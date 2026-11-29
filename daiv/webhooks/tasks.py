@@ -7,7 +7,9 @@ from django.core.management import call_command
 from django.tasks import task
 
 from crontask import cron
+from sessions.executor.lock import RunStoppedError, stopped_by_shutdown
 from sessions.inbox.kinds import SourceKey
+from sessions.merge_request_runs.starter import RunStarter
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.services import aget_session_ref, aget_task_run
 
@@ -60,6 +62,8 @@ async def address_issue_task(
         mention_note_id (int | None): The note that mentioned DAIV, which the run answers; with ``repo_id`` and the
             iid, the run's dedup key, so each reply in one GitLab discussion gets its own run.
         sandbox_environment_id (str | None): The env the callback selected; ``None``: the GLOBAL default.
+
+    A run a worker shutdown stopped starts again (:meth:`~sessions.merge_request_runs.starter.RunStarter.arestart`).
     """
     from webhooks.managers.issue_addressor import IssueAddressorManager
 
@@ -69,18 +73,23 @@ async def address_issue_task(
     # ``Session.ref`` exists to prevent.
     session_ref = await aget_session_ref(thread_id=thread_id)
     task_run = await aget_task_run(context.task_result.id)
-    return await IssueAddressorManager.address_issue(
-        repo_id=repo_id,
-        issue=issue,
-        mention_comment_id=mention_comment_id,
-        mention_note_id=mention_note_id,
-        ref=session_ref or None,
-        thread_id=thread_id,
-        sandbox_env_id=sandbox_environment_id,
-        run_id=task_run.run_id,
-        use_max=use_max,
-        acting_user_id=task_run.user_id,
-    )
+    try:
+        return await IssueAddressorManager.address_issue(
+            repo_id=repo_id,
+            issue=issue,
+            mention_comment_id=mention_comment_id,
+            mention_note_id=mention_note_id,
+            ref=session_ref or None,
+            thread_id=thread_id,
+            sandbox_env_id=sandbox_environment_id,
+            run_id=task_run.run_id,
+            use_max=use_max,
+            acting_user_id=task_run.user_id,
+        )
+    except RunStoppedError as exc:
+        if stopped_by_shutdown(exc):
+            await RunStarter.arestart(context.task_result)
+        raise
 
 
 # A label trigger whose run finished is a new request: DAIV's reaction, once removed, no longer blocks it.

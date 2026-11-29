@@ -6,7 +6,8 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
+from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
 from sessions.merge_request_runs.addressor import CommentsAddressorManager
 from sessions.models import Run, Session, SessionOrigin
 from sessions.services import acreate_run
@@ -397,6 +398,24 @@ class TestReviewAfterRunMatrix:
         run.create_agent.assert_not_awaited()
         [note] = mention.create_merge_request_comment.call_args_list
         assert _UNABLE in note.args[2]
+
+    async def test_a_mention_a_worker_shutdown_stopped_posts_nothing(self, mention, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address()
+
+        mention.create_merge_request_comment.assert_not_called()
+
+    async def test_a_job_a_worker_shutdown_stopped_says_daiv_was_restarted(self, captured_client, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci")
+
+        [note] = captured_client.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith(INTERRUPTED_NOTE)
+        assert "To have DAIV resume" in note.args[2]
 
 
 @pytest.mark.django_db(transaction=True)

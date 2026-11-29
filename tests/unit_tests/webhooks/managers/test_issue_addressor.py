@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
 from webhooks.managers.issue_addressor import (
     ADDRESS_ISSUE_PROMPT,
@@ -302,6 +302,14 @@ class TestIssueAfterRunMatrix:
         [note] = captured_client.create_issue_comment.call_args_list
         assert note.args[2] == "@alice I can't run yet: no model"
         assert note.kwargs["reply_to_id"] == "c-1"
+
+    async def test_a_run_a_worker_shutdown_stopped_posts_nothing(self, captured_client, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(**_mention(captured_client))
+
+        captured_client.create_issue_comment.assert_not_called()
 
     async def test_a_failed_clone_says_so_on_the_issue(self, captured_client):
         """B14: a failure before the agent starts posts the unable note instead of leaving only the 👀 reaction."""

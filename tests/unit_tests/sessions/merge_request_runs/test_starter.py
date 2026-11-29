@@ -1,14 +1,19 @@
 from unittest.mock import AsyncMock, Mock, patch
 
+from django.tasks import TaskResultStatus
+
 import pytest
+from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.kinds import SourceKey
 from sessions.merge_request_runs.starter import Caller, Request, RunStarter
 from sessions.merge_request_runs.tasks import address_merge_request_task
-from sessions.models import Run, SessionOrigin
+from sessions.models import Run, RunStatus, SessionOrigin
+from sessions.services import acreate_run
 
 from accounts.models import User
 from codebase.base import GitPlatform, Scope
+from core.constants import INTERRUPTED_MESSAGE
 
 
 def test_a_users_caller_names_them_alone():
@@ -125,3 +130,72 @@ async def test_a_mention_queued_under_its_old_task_path_starts_no_second_run(sta
 
     assert outcome.started is started
     assert await Run.objects.aexists() is started
+
+
+async def _interrupted_run(**task_kwargs) -> Run:
+    """A mention run on MR 7 whose task is still running and whose ``Run`` a worker shutdown ended."""
+    result, _created = await sync_to_async(address_merge_request_task.get_or_enqueue)(
+        repo_id="group/repo",
+        thread_id="t-7",
+        use_max=False,
+        merge_request_id=7,
+        request_key=SourceKey.note(5),
+        mention_comment_id="d",
+        mention_note_id=5,
+        **task_kwargs,
+    )
+    await DBTaskResult.objects.filter(id=result.id).aupdate(status=TaskResultStatus.RUNNING)
+    run = await acreate_run(
+        trigger_type=SessionOrigin.MR_WEBHOOK,
+        task_result_id=result.id,
+        thread_id="t-7",
+        repo_id="group/repo",
+        ref="feature",
+        agent_model="openrouter:x",
+        agent_thinking_level="low",
+        merge_request_iid=7,
+        external_username="bob",
+        external_provider=GitPlatform.GITLAB,
+        external_uid="12",
+        acts_as_user=False,
+        title="Fix it",
+    )
+    await Run.objects.filter(pk=run.pk).aupdate(status=RunStatus.FAILED, error_message=INTERRUPTED_MESSAGE)
+    return run
+
+
+async def _task_result(run: Run):
+    return (await DBTaskResult.objects.aget(id=run.task_result_id)).task_result
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_restart_enqueues_the_task_again_with_a_copy_of_its_run():
+    interrupted = await _interrupted_run()
+
+    restarted = await RunStarter.arestart(await _task_result(interrupted))
+
+    copied = ["session_id", "trigger_type", "repo_id", "ref", "agent_model", "agent_thinking_level"]
+    copied += ["merge_request_iid", "external_username", "external_provider", "external_uid", "acts_as_user", "title"]
+    assert [getattr(restarted, name) for name in copied] == [getattr(interrupted, name) for name in copied]
+    assert (restarted.status, restarted.pk) != (RunStatus.FAILED, interrupted.pk)
+    new_task = await DBTaskResult.objects.aget(id=restarted.task_result_id)
+    old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
+    assert (new_task.status, new_task.args_kwargs) == (TaskResultStatus.READY, old_task.args_kwargs)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key():
+    interrupted = await _interrupted_run()
+    old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
+    await DBTaskResult.objects.acreate(
+        **{
+            field: getattr(old_task, field)
+            for field in ("task_path", "args_kwargs", "queue_name", "backend_name", "run_after", "priority")
+        },
+        status=TaskResultStatus.READY,
+    )
+
+    assert await RunStarter.arestart(await _task_result(interrupted)) is None
+    assert await Run.objects.acount() == 1

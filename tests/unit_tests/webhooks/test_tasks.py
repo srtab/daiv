@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import webhooks.tasks as webhooks_tasks
+from sessions.executor.lock import RunStoppedError
 from sessions.services import TaskRun
 from webhooks.tasks import address_issue_task, address_mr_comments_task
 
@@ -111,3 +112,21 @@ class TestAddressIssueTaskRef:
             "acting_user_id": 5,
         }
         run_lookup.assert_awaited_once_with("tr-1")
+
+
+async def test_an_issue_run_a_worker_shutdown_stopped_starts_again(worker_shutdown):
+    worker_shutdown.request()
+
+    with (
+        patch("webhooks.tasks.RepoClient.create_instance", return_value=MagicMock()),
+        patch("webhooks.tasks.aget_session_ref", AsyncMock(return_value="")),
+        patch(
+            "webhooks.managers.issue_addressor.IssueAddressorManager.address_issue",
+            AsyncMock(side_effect=RunStoppedError("stop")),
+        ),
+        patch("webhooks.tasks.RunStarter.arestart") as arestart,
+        pytest.raises(RunStoppedError),
+    ):
+        await address_issue_task.func(_CONTEXT, repo_id="group/repo", issue_iid=10, thread_id="t-1", use_max=False)
+
+    arestart.assert_awaited_once_with(_CONTEXT.task_result)

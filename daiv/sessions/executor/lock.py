@@ -298,6 +298,11 @@ class RunStoppedError(Exception):
     """The run was asked to stop: by its ``should_stop``, or by its worker's shutdown (``core.worker_shutdown``)."""
 
 
+def stopped_by_shutdown(exc: BaseException) -> bool:
+    """Whether ``exc`` is the stop its worker's shutdown made the run raise."""
+    return isinstance(exc, RunStoppedError) and worker_shutdown.requested()
+
+
 class DeadWorkerError(Exception):
     """A task's worker died, and DAIV failed the task in its place."""
 

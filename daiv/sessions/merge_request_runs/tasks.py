@@ -10,8 +10,10 @@ from codebase.base import DiffLocation
 from codebase.clients import RepoClient
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
+from sessions.executor.lock import RunStoppedError, stopped_by_shutdown
 from sessions.inbox.drain import Drain
 from sessions.merge_request_runs.guards import JobGuard, JobNotStarted, MentionGuard
+from sessions.merge_request_runs.starter import RunStarter
 from sessions.services import aget_task_run
 
 if TYPE_CHECKING:
@@ -43,7 +45,9 @@ async def address_merge_request_task(
     Run the agent on a merge request, for a comment that mentioned DAIV on it or a job's ``prompt``.
 
     What a run that can't go ahead does is the guards' (:mod:`sessions.merge_request_runs.guards`): a job checks its
-    merge request and session again once its run holds the session's slot.
+    merge request and session again once its run holds the session's slot. A mention a worker shutdown stopped starts
+    again (:meth:`~sessions.merge_request_runs.starter.RunStarter.arestart`); a job stays stopped, as one in a session
+    that owns its merge request does, and the addressor says so on the merge request.
 
     Args:
         context (TaskContext): Names the task result the run's ``Run`` row is linked to.
@@ -106,3 +110,7 @@ async def address_merge_request_task(
         return stopped.result
     except CloneRefNotFoundError:
         return await guard.abranch_gone()
+    except RunStoppedError as exc:
+        if prompt is None and stopped_by_shutdown(exc):
+            await RunStarter.arestart(context.task_result)
+        raise

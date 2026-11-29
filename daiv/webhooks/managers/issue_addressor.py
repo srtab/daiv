@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
+from sessions.executor.lock import stopped_by_shutdown
 from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
@@ -138,8 +139,9 @@ class IssueAddressorManager(BaseManager):
             return await manager._address_issue(
                 ref=ref, sandbox_env_id=sandbox_env_id, run_id=run_id, use_max=use_max, acting_user_id=acting_user_id
             )
-        except Exception:
-            manager._add_unable_to_address_issue_note()
+        except Exception as exc:
+            if not stopped_by_shutdown(exc):
+                manager._add_unable_to_address_issue_note()
             raise
 
     async def _address_issue(
@@ -211,7 +213,9 @@ class IssueAddressorManager(BaseManager):
             self._add_unable_to_address_issue_note()
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        if self._said_cannot_run_yet(exc, author=self.issue.author.username):
+        """Say on the issue why the run failed; a run a worker shutdown stopped says nothing, since its task starts it
+        again."""
+        if stopped_by_shutdown(exc) or self._said_cannot_run_yet(exc, author=self.issue.author.username):
             return
         failure = provider_failure_of(exc)
         self._add_unable_to_address_issue_note(

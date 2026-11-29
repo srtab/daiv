@@ -1,11 +1,11 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from django.utils import timezone
 
 import pytest
 from langchain_core.messages import AIMessage
-from sessions.executor.lock import SessionLock
+from sessions.executor.lock import RunStoppedError, SessionLock
 from sessions.inbox.drain import Drain
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.merge_request_runs.tasks import address_merge_request_task
@@ -324,3 +324,26 @@ async def test_a_job_hands_its_prompt_and_model_to_the_addressor():
         }
         == address.await_args.kwargs
     )
+
+
+@pytest.mark.parametrize(
+    ("prompt", "shutdown", "restarted"),
+    [(None, True, True), ("/code-review", True, False), (None, False, False)],
+    ids=["mention", "job", "no-shutdown"],
+)
+async def test_only_a_mention_a_worker_shutdown_stopped_starts_again(worker_shutdown, prompt, shutdown, restarted):
+    client = MagicMock()
+    client.get_merge_request.return_value = _mr(merged=False)
+    if shutdown:
+        worker_shutdown.request()
+
+    with (
+        patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
+        patch("sessions.merge_request_runs.tasks.JobGuard.askip", AsyncMock(return_value=None)),
+        patch(_ADDRESS, AsyncMock(side_effect=RunStoppedError("stop"))),
+        patch("sessions.merge_request_runs.tasks.RunStarter.arestart") as arestart,
+        pytest.raises(RunStoppedError),
+    ):
+        await _mention_task(prompt=prompt)
+
+    assert arestart.await_args_list == ([call(_CONTEXT.task_result)] if restarted else [])

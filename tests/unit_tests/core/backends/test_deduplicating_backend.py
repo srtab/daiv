@@ -138,3 +138,31 @@ def test_a_task_enqueued_in_a_rolled_back_transaction_is_no_duplicate(database_t
         raise RuntimeError
 
     assert sample_mention_task.get_or_enqueue(repo_id="repo-1", note_id=5)[1] is True
+
+
+def _requeue(task_result_id: str):
+    task_result = DBTaskResult.objects.get(id=task_result_id).task_result
+    return task_result.task.requeue(task_result)
+
+
+@pytest.mark.django_db
+def test_a_requeue_is_no_duplicate_of_the_task_it_replaces_nor_of_a_successful_one(database_task_backend):
+    DBTaskResult.objects.get(id=sample_mention_task.enqueue(repo_id="repo-1", note_id=5).id).set_successful(
+        return_value=None
+    )
+    running = replace(sample_mention_task, dedup=False).enqueue(repo_id="repo-1", note_id=5, use_max=True)
+    DBTaskResult.objects.filter(id=running.id).update(status=TaskResultStatus.RUNNING)
+
+    result, created = _requeue(running.id)
+
+    assert created is True
+    assert result.id != running.id
+    assert DBTaskResult.objects.get(id=result.id).args_kwargs == DBTaskResult.objects.get(id=running.id).args_kwargs
+
+
+@pytest.mark.django_db
+def test_a_requeue_finds_another_queued_task_with_its_key(database_task_backend):
+    running = sample_mention_task.enqueue(repo_id="repo-1", note_id=5)
+    queued = replace(sample_mention_task, dedup=False).enqueue(repo_id="repo-1", note_id=5)
+
+    assert _requeue(running.id) == (queued, False)

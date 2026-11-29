@@ -15,8 +15,10 @@ from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from core.constants import BOT_NAME
+from sessions.executor.lock import stopped_by_shutdown
 from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
+from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
 from sessions.merge_request_runs.base import BaseManager
 from sessions.merge_request_runs.guards import JobNotStarted
 
@@ -144,8 +146,9 @@ class CommentsAddressorManager(BaseManager):
             )
         except CloneRefNotFoundError, JobNotStarted:
             raise
-        except Exception:
-            manager._add_unable_to_address_review_note()
+        except Exception as exc:
+            if not stopped_by_shutdown(exc):
+                manager._add_unable_to_address_review_note()
             raise
 
     async def _address_comments(
@@ -213,7 +216,7 @@ class CommentsAddressorManager(BaseManager):
             RunHooks(
                 on_context_ready=self.on_context_ready,
                 on_success=partial(self._on_success, asker=asker),
-                on_failure=self._on_failure,
+                on_failure=partial(self._on_failure, job=trigger == "job"),
             ),
         )
         return outcome.agent_result
@@ -232,17 +235,30 @@ class CommentsAddressorManager(BaseManager):
             logger.warning("Agent returned empty response for merge request %d", self.merge_request.merge_request_id)
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
-    async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
+    async def _on_failure(
+        self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None, job: bool = False
+    ) -> None:
+        """Say on the merge request why the run failed. A mention a worker shutdown stopped says nothing, since its task
+        starts it again; a job it stopped says DAIV was restarted."""
         if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
             return
         if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
             return
-        failure = provider_failure_of(exc)
+        if stopped_by_shutdown(exc) and not job:
+            return
         self._add_unable_to_address_review_note(
             draft_published=draft_published,
             fallback_footer=self._render_protected_branch_footer(snapshot),
-            failure_message=failure.message() if failure else None,
+            failure_message=self._failure_message(exc),
         )
+
+    @staticmethod
+    def _failure_message(exc: Exception) -> str | None:
+        """What replaces the generic first line of the unable note: DAIV's restart, or the provider's failure."""
+        if stopped_by_shutdown(exc):
+            return INTERRUPTED_NOTE
+        failure = provider_failure_of(exc)
+        return failure.message() if failure else None
 
     def _render_protected_branch_footer(self, snapshot) -> str | None:
         """
