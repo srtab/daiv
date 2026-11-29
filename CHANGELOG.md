@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
 - Fix GPT-6.2 Sol calls counting as unpriced, which left their runs without a cost ([#1877](https://github.com/srtab/daiv/pull/1877))
 - Fix merge request descriptions, comments and slash-command replies showing HTML entities such as `&quot;` and `&amp;` in place of quotes and ampersands ([#1880](https://github.com/srtab/daiv/pull/1880))
-- Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted
+- Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
 
 ## [3.0.0] - 2026-11-24
 
