@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import AsyncMock, Mock, patch
 
 from django.tasks import TaskResultStatus
@@ -176,18 +177,16 @@ async def _task_result(run: Run):
 
 
 async def _restart(run: Run) -> bool:
-    with patch("sessions.merge_request_runs.starter.logger") as logger:
-        restarted = await RunStarter.arestart(await _task_result(run))
-    _restart.logged = logger.warning.call_args.args
-    return restarted
+    return await RunStarter.arestart(await _task_result(run))
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_restart_enqueues_the_task_again_with_a_copy_of_its_run():
+async def test_a_restart_enqueues_the_task_again_with_a_copy_of_its_run(caplog):
     interrupted = await _interrupted_run()
 
-    assert await _restart(interrupted) is True
+    with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+        assert await _restart(interrupted) is True
 
     restarted = await Run.objects.exclude(pk=interrupted.pk).aget()
     copied = ["session_id", "trigger_type", "repo_id", "ref", "agent_model", "agent_thinking_level"]
@@ -198,7 +197,7 @@ async def test_a_restart_enqueues_the_task_again_with_a_copy_of_its_run():
     old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
     assert new_task.status == TaskResultStatus.READY
     assert new_task.args_kwargs["kwargs"] == old_task.args_kwargs["kwargs"] | {"restarts": 1}
-    assert str(restarted.pk) in _restart.logged[0] % _restart.logged[1:]
+    assert f"run_id={restarted.pk}" in caplog.text
 
 
 @pytest.mark.django_db(transaction=True)
@@ -240,7 +239,7 @@ async def test_a_trigger_restarted_too_often_stays_stopped():
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key():
+async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key(caplog):
     interrupted = await _interrupted_run()
     old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
     queued = await DBTaskResult.objects.acreate(
@@ -251,7 +250,8 @@ async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key(
         status=TaskResultStatus.READY,
     )
 
-    assert await _restart(interrupted) is True
+    with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+        assert await _restart(interrupted) is True
 
     assert await Run.objects.acount() == 1
-    assert str(queued.id) in _restart.logged[0] % _restart.logged[1:]
+    assert f"task {queued.id} with its key answers it" in caplog.text

@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
 
+from automation.agent.provider_errors import provider_failure_of
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from core.constants import BOT_NAME
 from sessions.executor.lock import stopped_by_shutdown, wait_for_slot
+from sessions.inbox.merge_request_jobs import restarted_note
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -31,19 +32,22 @@ class BaseManager:
     _unable_note_posted: bool = False
     """ Backing flag for :meth:`_claim_unable_note`; see that method for the rationale. """
 
-    restart: Callable[[], Awaitable[bool]] | None = None
-    """ Starts the run again after a worker shutdown stopped it, and says whether it goes on; ``None`` leaves it
-    stopped. """
-
-    _restarted: bool = False
-
     def __init__(
-        self, *, repo_id: str, thread_id: str, mention_comment_id: str | None = None, mention_note_id: int | None = None
+        self,
+        *,
+        repo_id: str,
+        thread_id: str,
+        mention_comment_id: str | None = None,
+        mention_note_id: int | None = None,
+        restart: Callable[[], Awaitable[bool]] | None = None,
     ):
+        """``restart`` starts the run again after a worker shutdown stopped it and says whether it goes on; ``None``
+        leaves it stopped."""
         self.repo_id = repo_id
         self.thread_id = thread_id
         self.mention_comment_id = mention_comment_id
         self.mention_note_id = mention_note_id
+        self.restart = restart
         self.client = RepoClient.create_instance()
 
     @property
@@ -100,20 +104,27 @@ class BaseManager:
         return True
 
     async def _arestart(self, exc: Exception) -> bool:
-        """Whether the run ``exc`` stopped goes on: a worker shutdown stopped it and :attr:`restart` started it again.
-        A failed restart is logged, and the caller says the run stopped."""
+        """Whether ``restart`` started the run again after a worker shutdown stopped it (``exc``), claiming the unable
+        note so nothing posts it. A failed restart is logged, and the caller says the run stopped."""
         if self.restart is None or not stopped_by_shutdown(exc):
             return False
         try:
-            self._restarted = await self.restart()
+            restarted = await self.restart()
         except Exception:
             logger.exception("%s: could not restart the run a worker shutdown stopped", type(self).__name__)
-        return self._restarted
+            return False
+        if restarted:
+            self._claim_unable_note()
+        return restarted
 
     @staticmethod
-    def _restarted_note(noun: str) -> str:
-        """The first line of the unable note for a run a worker shutdown stopped and nothing started again."""
-        return f"{BOT_NAME} was restarted while working on this {noun}, so it stopped before it finished."
+    def _failure_message(exc: Exception, noun: str) -> str | None:
+        """What replaces the generic first line of the unable note: that DAIV was restarted while working on this
+        ``noun``, or the provider's failure."""
+        if stopped_by_shutdown(exc):
+            return restarted_note(noun)
+        failure = provider_failure_of(exc)
+        return failure.message() if failure else None
 
     def _lock_policy(self) -> LockPolicy:
         """Wait for the session's slot, which :class:`~sessions.merge_request_runs.starter.RunStarter` opened before it

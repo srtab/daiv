@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.db import connection, transaction
 from django.db.models import Q
@@ -51,9 +51,9 @@ class DeduplicatingTask(Task):
         return self.get_backend().get_or_enqueue(self, args, kwargs)
 
     def requeue(self, task_result: TaskResult, **overrides: Any) -> tuple[TaskResult, bool]:
-        """Enqueue this task again in place of ``task_result``, which is ending without having done its work, with its
-        keyword arguments and ``overrides`` (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
-        return self.get_backend().requeue(self, task_result, overrides)
+        """Enqueue the task of ``task_result`` again in its place, through this task's backend
+        (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
+        return self.get_backend().requeue(task_result, overrides)
 
 
 class DeduplicatingDatabaseBackend(DatabaseBackend):
@@ -109,18 +109,16 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
                 return existing_result.task_result, False
             return super().enqueue(task, args, kwargs), True  # ty: ignore[invalid-argument-type]
 
-    def requeue(
-        self, task: DeduplicatingTask, task_result: TaskResult, overrides: dict[str, Any] | None = None
-    ) -> tuple[DatabaseTaskResult, bool]:
+    def requeue(self, task_result: TaskResult, overrides: dict[str, Any]) -> tuple[DatabaseTaskResult, bool]:
         """
-        Enqueue ``task`` again with the arguments of ``task_result`` and the keyword arguments ``overrides``, in place
+        Enqueue the task of ``task_result`` again with its arguments and the keyword arguments ``overrides``, in place
         of that task, which is ending without having done its work.
 
         Only another queued or running task with its dedup key is a duplicate, which then does the work: a successful
         one is not, since this one was enqueued after it. Inside a transaction, as :meth:`get_or_enqueue`.
         """
-        task = replace(task, dedup_successful=False)
-        kwargs = task_result.kwargs | (overrides or {})
+        task = replace(cast("DeduplicatingTask", task_result.task), dedup_successful=False)
+        kwargs = task_result.kwargs | overrides
         return self.get_or_enqueue(task, tuple(task_result.args), kwargs, replacing=task_result.id)
 
     def _dedup_key(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:

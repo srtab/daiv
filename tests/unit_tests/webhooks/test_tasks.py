@@ -53,7 +53,6 @@ async def test_the_old_merge_request_task_path_forwards_to_the_moved_task():
         mention_comment_id="d1",
         mention_note_id=5,
         sandbox_environment_id="e",
-        restarts=1,
     )
 
 

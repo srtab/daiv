@@ -57,7 +57,13 @@ NOT_STARTED_ACCESS_DENIED = (
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
 
-INTERRUPTED_NOTE = f"{BOT_NAME} was restarted while working on this job, so the job stopped before it finished."
+
+def restarted_note(noun: str) -> str:
+    """Why a run stopped, when a restart of DAIV stopped it while working on this ``noun`` and nothing ran it again."""
+    return f"{BOT_NAME} was restarted while working on this {noun}, so it stopped before it finished."
+
+
+INTERRUPTED_NOTE = restarted_note("job")
 
 
 class MergeRequestJobRefused(Exception):  # noqa: N818

@@ -8,17 +8,14 @@ from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
 
-from automation.agent.provider_errors import provider_failure_of
 from automation.agent.references import refs_from_stored
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from core.constants import BOT_NAME
-from sessions.executor.lock import stopped_by_shutdown
 from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
-from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
 from sessions.merge_request_runs.base import BaseManager
 from sessions.merge_request_runs.guards import JobNotStarted
 
@@ -49,14 +46,12 @@ class CommentsAddressorManager(BaseManager):
         merge_request: MergeRequest,
         mention_location: DiffLocation | None = None,
         on_context_ready: Callable[[str], Awaitable[None]] | None = None,
-        restart: Callable[[], Awaitable[bool]] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.merge_request = merge_request
         self.mention_location = mention_location
         self.on_context_ready = on_context_ready
-        self.restart = restart
 
     @property
     def mention_on_diff(self) -> bool:
@@ -112,7 +107,8 @@ class CommentsAddressorManager(BaseManager):
             references: A job's stored external references.
             mcp_overrides: A job's resolved MCP overrides.
             on_context_ready: The run's ``RunHooks.on_context_ready``, awaited once it holds the session's slot.
-            restart: Starts the run again after a worker shutdown stopped it; ``None`` leaves it stopped.
+            restart: Starts the run again after a worker shutdown stopped it; ``None`` leaves it stopped, as a job's
+                always is.
 
         Returns:
             An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished source branch
@@ -127,7 +123,7 @@ class CommentsAddressorManager(BaseManager):
             mention_location=mention_location,
             thread_id=thread_id,
             on_context_ready=on_context_ready,
-            restart=restart,
+            restart=restart if prompt is None else None,
         )
 
         try:
@@ -152,8 +148,7 @@ class CommentsAddressorManager(BaseManager):
         except CloneRefNotFoundError, JobNotStarted:
             raise
         except Exception:
-            if not manager._restarted:
-                manager._add_unable_to_address_review_note()
+            manager._add_unable_to_address_review_note()
             raise
 
     async def _address_comments(
@@ -221,7 +216,7 @@ class CommentsAddressorManager(BaseManager):
             RunHooks(
                 on_context_ready=self.on_context_ready,
                 on_success=partial(self._on_success, asker=asker),
-                on_failure=partial(self._on_failure, job=trigger == "job"),
+                on_failure=self._on_failure,
             ),
         )
         return outcome.agent_result
@@ -240,9 +235,7 @@ class CommentsAddressorManager(BaseManager):
             logger.warning("Agent returned empty response for merge request %d", self.merge_request.merge_request_id)
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
-    async def _on_failure(
-        self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None, job: bool = False
-    ) -> None:
+    async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
         """Say on the merge request why the run failed. A run a worker shutdown stopped says nothing once
         :attr:`restart` started it again, else that DAIV was restarted."""
         if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
@@ -254,19 +247,15 @@ class CommentsAddressorManager(BaseManager):
         self._add_unable_to_address_review_note(
             draft_published=draft_published,
             fallback_footer=self._render_protected_branch_footer(snapshot),
-            failure_message=self._failure_message(exc, job=job),
+            failure_message=self._failure_message(exc, self._noun),
         )
 
-    def _failure_message(self, exc: Exception, *, job: bool) -> str | None:
-        """What replaces the generic first line of the unable note: DAIV's restart, or the provider's failure."""
-        if stopped_by_shutdown(exc):
-            if job:
-                return INTERRUPTED_NOTE
-            return self._restarted_note(
-                "merge request" if self.client.git_platform == GitPlatform.GITLAB else "pull request"
-            )
-        failure = provider_failure_of(exc)
-        return failure.message() if failure else None
+    @property
+    def _noun(self) -> str:
+        """What the run works on, as its notes name it; a job has no mention note."""
+        if self.mention_note_id is None:
+            return "job"
+        return "merge request" if self.client.git_platform == GitPlatform.GITLAB else "pull request"
 
     def _render_protected_branch_footer(self, snapshot) -> str | None:
         """

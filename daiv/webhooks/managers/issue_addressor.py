@@ -9,12 +9,10 @@ from typing import TYPE_CHECKING
 from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
-from sessions.executor.lock import stopped_by_shutdown
 from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
 
-from automation.agent.provider_errors import provider_failure_of
 from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, Scope
@@ -92,10 +90,9 @@ class IssueAddressorManager(BaseManager):
     message's, so a re-run on a changed issue appends both instead of rewriting the earlier prompt in place.
     """
 
-    def __init__(self, *, issue: Issue, restart: Callable[[], Awaitable[bool]] | None = None, **kwargs):
+    def __init__(self, *, issue: Issue, **kwargs):
         super().__init__(**kwargs)
         self.issue = issue
-        self.restart = restart
 
     @classmethod
     async def address_issue(
@@ -146,8 +143,7 @@ class IssueAddressorManager(BaseManager):
                 ref=ref, sandbox_env_id=sandbox_env_id, run_id=run_id, use_max=use_max, acting_user_id=acting_user_id
             )
         except Exception:
-            if not manager._restarted:
-                manager._add_unable_to_address_issue_note()
+            manager._add_unable_to_address_issue_note()
             raise
 
     async def _address_issue(
@@ -223,12 +219,9 @@ class IssueAddressorManager(BaseManager):
         started it again, else that DAIV was restarted."""
         if self._said_cannot_run_yet(exc, author=self.issue.author.username) or await self._arestart(exc):
             return
-        if stopped_by_shutdown(exc):
-            failure_message = self._restarted_note("issue")
-        else:
-            failure = provider_failure_of(exc)
-            failure_message = failure.message() if failure else None
-        self._add_unable_to_address_issue_note(draft_published=draft_published, failure_message=failure_message)
+        self._add_unable_to_address_issue_note(
+            draft_published=draft_published, failure_message=self._failure_message(exc, "issue")
+        )
 
     def _add_unable_to_address_issue_note(self, *, draft_published: bool = False, failure_message: str | None = None):
         """

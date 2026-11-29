@@ -119,5 +119,4 @@ async def address_mr_comments_task(
         mention_comment_id=mention_comment_id,
         mention_note_id=mention_note_id,
         sandbox_environment_id=sandbox_environment_id,
-        restarts=restarts,
     )

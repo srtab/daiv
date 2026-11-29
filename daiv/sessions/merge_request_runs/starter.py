@@ -278,29 +278,25 @@ class RunStarter:
 
         @sync_to_async
         @transaction.atomic
-        def requeue_with_run() -> tuple[str, bool, Run | None]:
+        def requeue_with_run() -> None:
             result, created = cast("DeduplicatingTask", task_result.task).requeue(task_result, restarts=restarts + 1)
-            run = Run.objects.filter(task_result_id=task_result.id).first()
-            if run is None:
-                return result.id, created, None
-            Run.objects.filter(pk=run.pk).update(classify_eligible=False)
+            stopped = Run.objects.filter(task_result_id=task_result.id)
+            stopped.update(classify_eligible=False)
             if not created:
-                return result.id, created, None
-            fields = {name: getattr(run, name) for name in _RESTARTED_RUN_FIELDS}
-            return result.id, created, Run.objects.create(session_id=run.session_id, task_result_id=result.id, **fields)
-
-        task_id, created, restarted = await requeue_with_run()
-        if not created:
-            logger.warning(
-                "A worker shutdown stopped task %s; task %s with its key answers it", task_result.id, task_id
-            )
-        else:
+                logger.warning(
+                    "A worker shutdown stopped task %s; task %s with its key answers it", task_result.id, result.id
+                )
+                return
+            fields = stopped.values("session_id", *_RESTARTED_RUN_FIELDS).first()
+            run = Run.objects.create(task_result_id=result.id, **fields) if fields is not None else None
             logger.warning(
                 "A worker shutdown stopped task %s; restarted it as task %s, run_id=%s",
                 task_result.id,
-                task_id,
-                restarted.pk if restarted is not None else "<none>",
+                result.id,
+                run.pk if run is not None else "<none>",
             )
+
+        await requeue_with_run()
         return True
 
     def _queued_before_the_move(self, note_id: int | None, request_key: str | None) -> bool:

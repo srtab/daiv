@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from django.utils import timezone
 
@@ -327,21 +327,17 @@ async def test_a_job_hands_its_prompt_and_model_to_the_addressor():
     )
 
 
-@pytest.mark.parametrize(("prompt", "restarts"), [(None, True), ("/code-review", False)], ids=["mention", "job"])
-async def test_only_a_mention_can_start_again_after_a_worker_shutdown(prompt, restarts):
+async def test_the_addressor_restarts_the_runs_own_task():
     client = MagicMock()
     client.get_merge_request.return_value = _mr(merged=False)
     address = AsyncMock(return_value={"response": "done"})
 
     with (
         patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
-        patch("sessions.merge_request_runs.tasks.JobGuard.askip", AsyncMock(return_value=None)),
         patch(_ADDRESS, address),
         patch("sessions.merge_request_runs.tasks.RunStarter.arestart", AsyncMock(return_value=True)) as arestart,
     ):
-        await _mention_task(prompt=prompt)
-        restart = address.await_args.kwargs["restart"]
-        if restart is not None:
-            await restart()
+        await _mention_task()
+        await address.await_args.kwargs["restart"]()
 
-    assert (restart is not None, arestart.await_args_list) == (restarts, [call(_CONTEXT.task_result)] * restarts)
+    arestart.assert_awaited_once_with(_CONTEXT.task_result)

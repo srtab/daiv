@@ -420,12 +420,18 @@ class TestReviewAfterRunMatrix:
         assert note.args[2].startswith("DAIV was restarted while working on this merge request")
         assert "To have DAIV resume" in note.args[2]
 
-    async def test_a_job_a_worker_shutdown_stopped_says_daiv_was_restarted(self, captured_client, worker_shutdown):
+    async def test_a_job_a_worker_shutdown_stopped_stays_stopped_and_says_daiv_was_restarted(
+        self, captured_client, worker_shutdown
+    ):
         worker_shutdown.request()
+        restart = AsyncMock(return_value=True)
 
         with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
-            await _address(mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci")
+            await _address(
+                mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci", restart=restart
+            )
 
+        restart.assert_not_awaited()
         [note] = captured_client.create_merge_request_comment.call_args_list
         assert note.args[2].startswith(INTERRUPTED_NOTE)
         assert "To have DAIV resume" in note.args[2]

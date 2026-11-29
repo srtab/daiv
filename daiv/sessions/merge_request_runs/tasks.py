@@ -106,7 +106,7 @@ async def address_merge_request_task(
             references=references,
             mcp_overrides=mcp_overrides,
             on_context_ready=recheck,
-            restart=partial(RunStarter.arestart, context.task_result) if prompt is None else None,
+            restart=partial(RunStarter.arestart, context.task_result),
         )
     except JobNotStarted as stopped:
         # Its run ended while the slot was held, so that end's drain found the session busy.

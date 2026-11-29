@@ -27,11 +27,12 @@ def stub_client() -> MagicMock:
 
 
 def _stub_init(client: MagicMock):
-    def _init(self, *, repo_id, thread_id, mention_comment_id=None, mention_note_id=None):
+    def _init(self, *, repo_id, thread_id, mention_comment_id=None, mention_note_id=None, restart=None):
         self.repo_id = repo_id
         self.thread_id = thread_id
         self.mention_comment_id = mention_comment_id
         self.mention_note_id = mention_note_id
+        self.restart = restart
         self.client = client
 
     return _init
