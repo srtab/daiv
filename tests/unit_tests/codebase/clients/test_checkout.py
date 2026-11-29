@@ -212,6 +212,28 @@ class TestSubmoduleCheckout:
         assert git(top, "config", "submodule.libs/lib.url").strip() == clone_url
         assert git(top / "libs/lib", "remote", "get-url", "origin").strip() == clone_url
 
+    def test_each_submodule_commits_as_the_clone_does(self, world):
+        app_with_nested_lib(world)
+
+        repo, _ = _complete(world, _checkout(world))
+        top = Path(repo.working_dir)
+
+        for key in ("user.name", "user.email"):
+            expected = git(top, "config", "--local", key)
+            assert git(top / "libs/lib", "config", "--local", key) == expected
+            assert git(top / "libs/lib/vendor/inner", "config", "--local", key) == expected
+
+    def test_a_clone_without_an_identity_gives_its_submodules_none(self, world):
+        app_with_nested_lib(world)
+        repo = world.clone("group/app")
+        with repo.config_writer() as writer:
+            writer.remove_section("user")
+
+        _checkout(world).complete(repo, world.repository("group/app"), parent_base_branch="main")
+
+        sub = Path(repo.working_dir) / "libs/lib"
+        assert git(sub, "config", "--local", "--get-regexp", "^user[.]", check=False) == ""
+
     def test_a_shallow_submodule_is_cloned_whole_with_every_branch(self, world):
         world.create("group/lib", {"lib.h": "lib\n"})
         world.commit("group/lib", {"lib.h": "release\n"}, branch="release")

@@ -588,6 +588,17 @@ class _SubmoduleWalk:
         self.host = (parsed.hostname or "").lower()
         suffix = f"{repository.slug}.git"
         self.path_prefix = parsed.path[: -len(suffix)] if parsed.path.endswith(suffix) else "/"
+        self.identity = self._identity()
+
+    def _identity(self) -> list[tuple[str, str]]:
+        """The commit identity ``load_repo`` set in the clone's own config, which a submodule's config doesn't
+        inherit."""
+        identity = []
+        for key in ("user.name", "user.email"):
+            result = self.checkout.git(self.top, "config", "--local", "--get", key, check=False)
+            if result.exit_code == 0:
+                identity.append((key, result.stdout.decode(errors="replace").strip()))
+        return identity
 
     def run(self, base_branch: str, out: list[SubmoduleCheckout]) -> None:
         self._walk(
@@ -714,6 +725,8 @@ class _SubmoduleWalk:
         git("submodule", "init", "--", path)
         git("config", f"submodule.{decl.name}.url", sub_repository.clone_url)
         git("submodule", "update", "--checkout", "--no-recommend-shallow", "--", path)
+        for key, value in self.identity:
+            self.checkout.git(parent_dir / path, "config", key, value)
 
     def _discard_partial(self, parent_dir: Path, name: str, path: str) -> None:
         """Remove what a failed attempt left: the submodule's git directory and its files, keeping the empty

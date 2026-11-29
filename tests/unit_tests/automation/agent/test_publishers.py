@@ -2262,7 +2262,7 @@ async def _submodule_ctx(world, *, access=None, options=None, clone_branch="main
     """The run's context over a clone of ``group/app`` completed as the run would complete it."""
     from automation.agent.context import RepoHandle, _submodule_handles, _submodule_roles
     from codebase.clients.checkout import CheckoutOptions, RepoCheckout
-    from tests.unit_tests.submodule_repos import Access, git
+    from tests.unit_tests.submodule_repos import Access
 
     client = _PlatformStub(world)
     repo = world.clone("group/app", branch=clone_branch)
@@ -2270,9 +2270,6 @@ async def _submodule_ctx(world, *, access=None, options=None, clone_branch="main
     report = RepoCheckout(
         client, options=options or CheckoutOptions(submodules=True), access=access or Access(), allowed_protocol="file"
     ).complete(repo, world.repository("group/app"), parent_base_branch=clone_branch)
-    for path in [s.path for s in report.checked_out_submodules]:
-        git(Path(repo.working_dir) / path, "config", "user.name", "Test")
-        git(Path(repo.working_dir) / path, "config", "user.email", "test@example.com")
     main = RepoHandle(
         repo_id="group/app",
         client=client,
