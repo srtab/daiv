@@ -2875,3 +2875,21 @@ class TestSubmoduleHintsLoad:
 
         assert merged == frozenset({"owner/repo"})
         client.get_merge_request.assert_called_once_with("owner/repo", 5)
+
+    async def test_a_chat_sessions_parent_is_the_merge_request_its_latest_run_published(self):
+        from sessions.models import Run
+
+        session = await self._session()
+        for iid in (6, 7):
+            await Run.objects.acreate(
+                session=session, trigger_type="chat", repo_id="owner/repo", status="SUCCESSFUL", merge_request_iid=iid
+            )
+        event = SimpleNamespace(repo_id="g/lib", payload={"root_repo_id": "owner/repo"})
+        client = MagicMock()
+        client.get_merge_request.return_value = MagicMock(merged=True)
+
+        with patch("codebase.clients.RepoClient.create_instance", return_value=client):
+            merged = await SubmoduleHints._amerged_parents(make_spec(thread_id=session.thread_id), [event], [], [])
+
+        assert merged == frozenset({"owner/repo"})
+        client.get_merge_request.assert_called_once_with("owner/repo", 7)

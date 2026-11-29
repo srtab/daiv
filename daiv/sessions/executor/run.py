@@ -186,16 +186,22 @@ class SubmoduleHints:
     async def _amerged_parents(
         spec: RunSpec, events: Sequence[Any], rows: Sequence[Any], extra_rows: Sequence[Any]
     ) -> frozenset[str]:
-        """The parents of the pinned submodules whose merge request has merged, asked of the platform: the session's,
-        an extra repository's or an outer submodule's. One the platform can't answer for counts as open."""
+        """The parents of the pinned submodules whose merge request has merged, asked of the platform: the session's
+        (its own, or else the one its latest run published), an extra repository's or an outer submodule's. One the
+        platform can't answer for counts as open."""
         from codebase.clients import RepoClient
-        from sessions.models import Session
+        from sessions.models import Run, Session
 
         by_repo = {row.repo_id: row for row in rows}
         merge_requests = {row.repo_id: row.merge_request_iid for row in extra_rows}
         merge_requests |= {row.repo_id: row.merge_request_iid for row in rows}
         merge_requests[spec.repo_id] = (
             await Session.objects.filter(thread_id=spec.thread_id).values_list("merge_request_iid", flat=True).afirst()
+            or await Run.objects
+            .filter(session_id=spec.thread_id)
+            .that_published()
+            .values_list("merge_request_iid", flat=True)
+            .afirst()
         )
         merged: set[str] = set()
         client = RepoClient.create_instance()
