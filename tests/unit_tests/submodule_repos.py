@@ -49,6 +49,7 @@ def git(cwd: Path, *args: str, check: bool = True, env: Mapping[str, str] | None
         env={**os.environ, **_IDENTITY, **(env or {})},
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if check and result.returncode != 0:

@@ -499,6 +499,16 @@ def skill_roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     return builtin, custom
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _git_without_user_or_system_config():
+    """Git reads no user or system config here: a machine's ``git lfs install`` would filter and hook the repositories
+    the tests build."""
+    with pytest.MonkeyPatch.context() as patch_env:
+        patch_env.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        patch_env.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _clear_model_caches():
     # Provider/WebFetchAuthHeader/SiteConfiguration invalidate via

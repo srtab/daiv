@@ -63,8 +63,12 @@ GIT_INHERITED_ENV = (
     "GIT_SSL_CAPATH",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
 )
-"""The variables of the worker's environment a git subprocess keeps: the rest holds DAIV's secrets."""
+"""The variables of the worker's environment a git subprocess keeps, among them where git's config lives: the rest
+holds DAIV's secrets."""
 
 PLATFORM_ERRORS: tuple[type[Exception], ...] = (GitlabError, GithubException, OSError)
 """A failure of the platform rather than of DAIV: an API error, or a network one, since both SDKs transport over
