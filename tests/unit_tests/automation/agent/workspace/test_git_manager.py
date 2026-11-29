@@ -234,15 +234,15 @@ async def test_push_head_to_integrates_remote_and_retries_on_non_fast_forward() 
     assert issued[0].endswith("push origin HEAD:b")
     assert "rev-list --merges HEAD --not --remotes=origin" in issued[1]
     assert "fetch origin b" in issued[2]
-    assert "rebase FETCH_HEAD" in issued[3]
+    assert "rebase --autostash FETCH_HEAD" in issued[3]
     assert issued[4].endswith("push origin HEAD:b")
 
 
 @pytest.mark.parametrize(
     ("merges", "integrate", "abort"),
     [
-        pytest.param("", "rebase FETCH_HEAD", "rebase --abort", id="rebase"),
-        pytest.param("d" * 40 + "\n", "merge --no-edit FETCH_HEAD", "merge --abort", id="run-with-a-merge"),
+        pytest.param("", "rebase --autostash FETCH_HEAD", "rebase --abort", id="rebase"),
+        pytest.param("d" * 40 + "\n", "merge --autostash --no-edit FETCH_HEAD", "merge --abort", id="run-with-a-merge"),
     ],
 )
 async def test_push_head_to_aborts_a_conflicted_integration_and_raises_stale(
@@ -829,6 +829,31 @@ async def test_integrating_a_rejected_push_keeps_the_merged_branch_commits(tmp_p
     tip = Repo(origin_dir).commit("feature")
     assert [parent.hexsha for parent in tip.parents] == [merge_commit.hexsha, other.head.commit.hexsha]
     assert merge_commit.parents[1].hexsha == repo.commit("origin/target").hexsha
+
+
+@pytest.mark.parametrize("with_merge", [False, True], ids=["rebase", "merge"])
+async def test_integrating_a_rejected_push_keeps_the_changes_the_commit_left_out(tmp_path: Path, with_merge) -> None:
+    """A publish leaves LFS and read-only submodule changes in the working tree, which git won't integrate over."""
+    repo, origin_dir = _init_repo_with_origin(tmp_path)
+    if with_merge:
+        _push_fork_of_main(repo, "target", {"theirs.txt": "theirs\n"})
+        repo.git.merge("--no-ff", "-m", "Merge target", "origin/target")
+    other = Repo.clone_from(origin_dir.as_posix(), tmp_path / "other", branch="main")
+    _configure_repo_identity(other)
+    _commit_file(other, "concurrent.txt", "pushed meanwhile\n")
+    other.git.push("origin", "main")
+    top = Path(repo.working_tree_dir)
+    (top / "mine.txt").write_text("mine\n")
+    (top / "README.md").write_text("left out\n")
+    gm = GitManager(LocalGitRunner(repo))
+    await gm.commit_all("run", keep_out=("README.md",))
+
+    await gm.push_head_to("main", integrate_on_reject=True)
+
+    tip = Repo(origin_dir).commit("main")
+    assert {"concurrent.txt", "mine.txt"} <= {blob.path for blob in tip.tree.blobs}
+    assert tip.tree["README.md"].data_stream.read() == b"initial\n"
+    assert (top / "README.md").read_text() == "left out\n"
 
 
 async def test_integrating_a_force_pushed_branch_rebases_when_only_the_old_history_had_a_merge(tmp_path: Path) -> None:

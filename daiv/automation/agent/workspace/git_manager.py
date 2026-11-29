@@ -706,7 +706,12 @@ class GitManager:
         """
         # Before the fetch moves origin/<branch>: after a force-push, the fetched tip no longer holds the old history.
         merges = await self._git("rev-list", "--merges", "HEAD", "--not", "--remotes=origin")
-        integrate_args = ("merge", "--no-edit", "FETCH_HEAD") if merges.output.strip() else ("rebase", "FETCH_HEAD")
+        # --autostash: the changes a publish kept out of its commit are still in the working tree.
+        integrate_args = (
+            ("merge", "--autostash", "--no-edit", "FETCH_HEAD")
+            if merges.output.strip()
+            else ("rebase", "--autostash", "FETCH_HEAD")
+        )
         operation = integrate_args[0]
 
         fetch_args = ["fetch", "origin", branch]
