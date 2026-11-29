@@ -584,10 +584,10 @@ def test_round_tripped_delta_snapshot_seed_reconstructs_without_crash():
     stored + read back via the channel-values path (``_recursive_deserialize``), then used as a
     ``DeltaChannel`` seed. ``from_checkpoint`` + ``replay_writes`` must fold cleanly and NOT raise
     ``NotImplementedError`` from a double-nested value."""
-    from deepagents._messages_reducer import _messages_delta_reducer
     from langchain_core.messages import AIMessage
     from langgraph.channels.delta import DeltaChannel
     from langgraph.checkpoint.serde.types import _DeltaSnapshot
+    from langgraph.graph.message import _messages_delta_reducer
 
     serde = DAIVRedisSerializer()
     snap = _DeltaSnapshot([HumanMessage(content="q", id="h1")])

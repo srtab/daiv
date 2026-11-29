@@ -85,7 +85,7 @@ logger = logging.getLogger("daiv.automation")
 
 # Stamped by ``langchain_openai._convert_chunk_to_generation_chunk`` inside its
 # ``if finish_reason := choice.get("finish_reason")`` block — see the module docstring.
-FINISH_STAMPED_KEYS = ("finish_reason", "model_name", "system_fingerprint", "service_tier")
+FINISH_STAMPED_KEYS = ("finish_reason", "model_name", "system_fingerprint", "service_tier", "normalized_finish_reason")
 _FIRST_WINS_KEYS = (*FINISH_STAMPED_KEYS, REPORTED_COST_KEY)
 
 # ``parsed`` may hold arbitrary Pydantic models from structured output; dumping it
