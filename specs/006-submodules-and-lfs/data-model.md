@@ -49,7 +49,7 @@ executor; `DENY_ALL` answers no to everything.
 |---|---|
 | `can_read(repo_id) -> bool` | The person may read it, as DAIV's repository access records it |
 | `can_write(repo_id) -> bool` | The person may write it, as DAIV's repository access records it |
-| `in_catalog(repo_id) -> bool` | The repository is in DAIV's `RepositoryCatalog`; false when the catalog is empty |
+| `in_catalog(repo_id) -> bool` | The repository is in DAIV's `RepositoryCatalog`, whoever the person is; false when the catalog is empty |
 
 ### `SkipReason` (StrEnum)
 
@@ -125,6 +125,7 @@ What makes a `RepoHandle` a submodule's (R15): `path`, `parent_path`, `recorded_
 | `submodules` | `bool` | Keep gitlinks and changes inside submodules out (R8) |
 | `lfs` | `bool` | Keep LFS paths out (R8) |
 | `record` | `Mapping[str, str]` | Direct child path → commit to record (R16); the only gitlinks a commit may change |
+| `pinned` | `frozenset[str]` | The `record` paths holding a pin's merged commit (R21), recorded without R16's ancestry check |
 
 It tells `GitManager.status_snapshot`, `commit_all`, `fast_forward` and `push_head_to` (for `_integrate_remote`) what
 to keep out, what to record and which conflicts to resolve (R8, R16, R20). `PublishScope()` keeps today's commands
@@ -139,7 +140,8 @@ What a publish left out (FR-013): `lfs_paths: tuple[str, ...]`, and `submodules:
 - `commit_moved: bool`;
 - `removed: bool`: the submodule was deleted or moved;
 - `added: bool`: a gitlink or embedded repository the agent created;
-- `remote_moved: bool`: R20 kept the remote's commit;
+- `remote_moved: bool`: the parent kept the branch's commit, because R20 resolved a conflict to it or R16's check
+  found the commit to record doesn't contain it;
 - `block: PublishBlock | None`: why its changes were kept out;
 - `changed_files: tuple[str, ...]`, capped at 20, with a `more: int` count.
 
@@ -150,8 +152,8 @@ A submodule DAIV published, and whose parent recorded it, is not in `KeptOut`. `
 | Type | Module | Change |
 |---|---|---|
 | `RepoHandle` | `automation/agent/context.py` | `+ checkout: CheckoutReport` (defaults to the empty report); `+ workspace_path: str`; `+ submodules: tuple[RepoHandle, ...]`; `+ submodule: SubmoduleRole \| None` |
-| `RepoStatus` | `automation/agent/workspace/git_manager.py` | `+ kept_out: KeptOut` |
-| `PublishOutcome` | `automation/agent/publishers.py` | `+ kept_out: KeptOut \| None`; `published` stays false when `commit_all` made no commit (R8) |
+| `RepoStatus` | `automation/agent/workspace/git_manager.py` | `+ kept_out: KeptOut`; `+ head: str`; `+ record: Mapping[str, str]` (the `scope.record` entries the commit may write, R16) |
+| `PublishOutcome` | `automation/agent/publishers.py` | `+ kept_out: KeptOut \| None`; `published` stays false when `commit_all` made no commit (R8); `+ recorded: Mapping[str, str]` (the submodule commits its commit records, R16); `+ remote_head: str` (the commit it pushed, or `HEAD` when its merge request's branch already held all of it; R16) |
 | `RepoPublish` | `automation/agent/git_state.py` | `+ kept_out: KeptOut \| None`; `+ submodule_path: str` (`""` for an extra repository); `+ root_repo_id: str`; `+ parent_repo_id: str`; `+ recorded_sha: str` (what its parent's successful publish recorded, `""` otherwise; a pinned child gets an entry with `published` false and this set); all carried through `to_state` |
 | `RelatedMergeRequest` | `automation/agent/sibling_links.py` | `+ parent_repo_id: str` (R23) |
 

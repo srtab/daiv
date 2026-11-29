@@ -71,7 +71,9 @@ update --recursive`. For each submodule:
    run `git -c core.hooksPath=/dev/null submodule update --checkout --no-recommend-shallow -- <path>`. It clones the
    submodule with every branch and checks out the recorded commit. `--checkout` overrides any `update` mode a
    repository sets, and `--no-recommend-shallow` ignores a `shallow = true`, which would leave a single-branch shallow
-   clone that later steps can't diff or branch from (R17, R19).
+   clone that later steps can't diff or branch from (R17, R19). The `.gitmodules` name places the submodule's git
+   directory under `.git/modules`, which the cleanup of a failed attempt removes, so a name git calls suspicious (a
+   `..` component) is skipped, as git skips it, and an absolute one is joined under `.git/modules` as git joins it.
 5. Recurse into the submodule's own `.gitmodules`.
 
 The environment of step 3 holds only that submodule's credential (`client.get_git_auth_env(sub_repository)`), never the
@@ -107,7 +109,8 @@ write access) from the run's person, as recorded on its `Run` row, and passes it
   the session's owner (`Requester.of_event`), who is no DAIV user when an unlinked platform account started the
   session. The predicate then uses `Session.external_provider` and `Session.external_uid`, as for a platform account
   (FR-005). The run's own fields are left as they are, so attribution and grouping don't change.
-- **Neither, or no run id**: the predicate denies everything, so no submodule is fetched.
+- **Neither, or no run id**: the person may read and write nothing, so no submodule is fetched. Whether DAIV works on
+  a repository doesn't depend on the person, so the report still tells `not_catalogued` from `person_no_access`.
 
 The person used is the run's attributed one, whatever `acts_as_user` says: a CI identity run checks the pipeline's
 triggering account. The access check limits what the run sees; it grants no authority.
@@ -140,8 +143,12 @@ fetches no LFS content anywhere. A file that would pass the cap is reported as o
 can still fit.
 
 The selected files are fetched per repository with `git lfs pull --include=<paths>`, in batches that keep each argv
-under 64 KiB. Paths are escaped for git-lfs's gitignore-style patterns, and a path holding a comma (git-lfs's list
-separator) is fetched alone with `git lfs smudge`. Each command's environment holds:
+under 64 KiB, all under one credential minted for that repository. When every batch fails, the failure goes back to
+`with_git_auth`, so GitLab can retry a token it rejected; otherwise only the failed batches' files are
+`fetch_failed`. git-lfs reads `--include` by gitignore rules, so each path is escaped and anchored with a leading `/`:
+a pattern with no slash would match that name in every directory. A path holding a comma (git-lfs's list separator) is
+fetched alone with `git lfs smudge`. Paths travel as the bytes git wrote (`os.fsencode`), so a name that is not UTF-8
+is fetched like any other. Each command's environment holds:
 
 - the repository's own credential (R3);
 - `lfs.url=<clone_url>/info/lfs`, which overrides any `lfs.url` a repository's `.lfsconfig` sets (FR-006): git config
@@ -243,7 +250,9 @@ paths (`gitdir: ../.git/modules/lib`, verified), so they resolve inside the sand
   reports nothing published, so a turn whose only changes were kept out never fails on "nothing to commit"
   (FR-013). `reset` restores those paths' index entries from `HEAD`. That covers an
   edited, new, deleted or renamed LFS path, and a moved gitlink. The kept-out paths are the agent's few edits, so the
-  argv stays short.
+  argv stays short. During a pending merge, a path left out keeps what the merge staged for it instead, read with
+  `git diff --cached --raw HEAD` before `git add -A`: resetting it to `HEAD` would make the merge commit undo the
+  merged branch's submodule bumps and LFS changes. The merge commit is then made even when nothing is left to stage.
 - **FR-014**: `_integrate_remote` rebases or merges the run's commits, which never touch a gitlink, onto the remote,
   so the result keeps the remote's gitlink. The submodule's checkout then lags the index. The next publish's `reset`
   of gitlink paths keeps that lag out, where `git add -A` would otherwise revert the remote's bump.
@@ -341,16 +350,19 @@ operator cannot change.
 - A limit on the number or nesting depth of submodules: git sets none, and the person's own access bounds what can be
   fetched. Added later if runs show a need.
 - Refreshing a warm sandbox's submodules after `fast_forward` moves a gitlink: the sandbox holds no credential for the
-  submodule's repository. The publish guard keeps the remote's gitlink (FR-014), and the agent reads the checkout from
-  the turn that started the sandbox.
+  submodule's repository, so the agent reads the checkout from the turn that started the sandbox. The publish still
+  keeps the remote's gitlink (FR-014): R8's reset covers an unchanged submodule, and R16's check refuses to record a
+  commit DAIV built on the stale checkout.
 - Publishing LFS files: a later feature, per the clarification. Submodule changes are published (R14 to R22).
 - Refreshing a warm sandbox's submodule checkouts at the start of a turn, like the main repository's fast-forward:
   the sandbox holds no submodule credential until a publish (R18). A warm sandbox keeps the previous turn's submodule
   state; the publish integrates the submodule's remote branch on push (`integrate_on_reject` for an existing merge
-  request), so a push someone made between turns is kept, not overwritten. Nothing a parent records depends on the
-  sandbox's submodule checkout: R16 records only commits DAIV just pushed and the pins the worker checked (R21).
-- Recording a person's push to a submodule's branch in its parent when DAIV didn't change the submodule: it would
-  need the remote's state in the sandbox, and the next change DAIV makes there builds on that push anyway.
+  request), so a push someone made between turns is kept, not overwritten. A parent records the sandbox's submodule
+  `HEAD` only once that commit is on the submodule's merge request branch and contains what the parent records now
+  (R16).
+- Recording a person's push to a submodule's branch that the checkout doesn't hold, as a warm sandbox's doesn't: it
+  would need the remote's state in the sandbox, and the next change DAIV makes there builds on that push anyway. A
+  fresh checkout starts at the branch's tip (R19), so R16 records such a push there.
 - A setting that keeps submodules read-only while the person can write them: write access is the platform's own
   statement of who may change a repository (spec Assumptions).
 
@@ -377,7 +389,8 @@ R4's predicate becomes `RunRepoAccess`, with three methods that the executor bui
   `platform_account_can_write(uid, repo_id)` over the same fresh `RepositoryAccess` rows with
   `access_level == RepoAccessLevel.WRITE`. The sync maps GitLab Developer and above, and GitHub push and above, to
   write.
-- `in_catalog(repo_id)`: a new strict `is_catalogued(repo_id)`, false when the catalog is empty (R3).
+- `in_catalog(repo_id)`: a new strict `is_catalogued(repo_id)`, false when the catalog is empty (R3), whoever the
+  person is.
 
 `DENY_ALL` answers no to all three.
 
@@ -440,11 +453,21 @@ all. The publisher only needs a context and a `PublishWorkspace`, and both accep
    settings (nested submodules follow their superproject), so LFS paths and blocked nested submodules stay out of it
    as R8 describes.
 2. **What a parent records.** `PublishScope` gains `record: Mapping[str, str]`, which maps a direct child's path to
-   the commit its parent records. There are exactly two sources:
-   - a child published this turn records its `PublishOutcome.pushed_sha`;
+   the commit its parent records. There are three sources, the first two read from `PublishOutcome.remote_head`:
+   - a child published this turn records the commit it pushed;
+   - a child with nothing new to push whose merge request's branch already holds all of its `HEAD` records that
+     `HEAD`. This is how an earlier turn's push reaches a parent whose own publish failed that turn;
    - a child with a `pinned` commit records it (R21). A pin needs no checkout, because `update-index --cacheinfo`
      writes the gitlink directly. So it works the same on disk, in a fresh sandbox and in a warm one.
-   Nothing reads the sandbox's submodule `HEAD`, which a warm sandbox may hold from an earlier turn (R13).
+
+   Every entry but a pin is recorded only when it contains the commit the parent records now: `status_snapshot`'s
+   batch B runs `git -C <path> merge-base --is-ancestor <recorded> <new>` for each, and `RepoStatus.record` holds the
+   entries that pass. A commit missing from the submodule's clone counts as not contained. An entry that fails the check would undo the move of whoever moved the pointer past it:
+   the branch, a pending merge, or a person whose bump a warm sandbox's stale checkout lacks (R13). The parent then
+   keeps its commit and reports the path as `remote_moved`. A pin (`PublishScope.pinned`) skips the check: a squash
+   or rebase merge's commit contains no DAIV commit, and the worker already compared the parent's commit (R21).
+   `PublishOutcome.recorded` is what the publish's commit then records, which `mark_recorded` copies to the children's
+   `recorded_sha`.
 3. **How the parent commits it.**
    - `status_snapshot` counts an entry whose commit differs from the index as a change.
    - It adds `git diff --submodule=log -- <path>` for each entry to the diff the metadata reads. A pin's commit may be
@@ -475,7 +498,7 @@ all. The publisher only needs a context and a `PublishWorkspace`, and both accep
 
 - Publishing the parent first and amending it after the children, rejected because it makes two pushes to the parent
   per turn, and a failed child would leave the parent pointing at a commit that was never pushed.
-- Also recording an unchanged child whose remote branch moved (a person's push), rejected (R13).
+- Also recording an unchanged child whose remote branch moved by a push the checkout doesn't hold, rejected (R13).
 
 ## R17. The branch and target of a submodule's merge request (FR-020)
 
@@ -557,7 +580,8 @@ conflicted path is one of them, each is resolved to the remote's commit:
 - continue with `-c core.editor=true rebase --continue`, or commit the merge. A commit the resolution leaves empty is
   dropped.
 
-The publish reports the path in `KeptOut` as `remote_moved`. Any other conflict aborts as today. The submodule's own
+The publish reports the path in `KeptOut` as `remote_moved`, and the child's `recorded_sha` stays as it was: its
+parent records the remote's commit, not DAIV's. Any other conflict aborts as today. The submodule's own
 merge request is already pushed and stays. On the next turn R19 leaves the submodule at the remote's commit.
 
 **Rationale**: FR-014 says the remote's commit wins. Aborting would also throw away the parent's other changes.
@@ -667,7 +691,8 @@ merge request is already pushed and stays. On the next turn R19 leaves the submo
   - by the executor right after the checkout and before the agent starts, one row per checked-out submodule whose
     repository is not already the session's (FR-027), the first checkout in session order when there are several;
   - at turn end, by `apersist_submodule_state`. It takes the `RepoPublish` entries that carry a `submodule_path`, and
-    copies their `recorded_sha`. That is filled in only once the parent's publish succeeded with the record: by
+    copies their `recorded_sha`. That is filled in only once the parent's publish succeeded and recorded it, never
+    for a path it reports `remote_moved`: by
     `apublish_submodules` when the parent is a submodule, and by `GitMiddleware` or draft recovery after the root's
     own publish. A pinned child gets such an entry too, with `published` false. It runs after every run that
     published, whatever its `persist_ref`, so merge-request-comment runs (`persist_ref=False`) keep their submodule
