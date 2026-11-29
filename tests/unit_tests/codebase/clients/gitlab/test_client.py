@@ -18,9 +18,19 @@ from codebase.clients.gitlab.client import (
     _is_source_branch_missing_error,
 )
 from codebase.conf import settings as codebase_settings
-from codebase.exceptions import CloneCredentialUnavailableError, MergeRequestBranchNotVisibleError
+from codebase.exceptions import CloneCredentialUnavailableError, MergeRequestBranchNotVisibleError, PipelineRefusedError
 
 _CLONE_URL = "https://gitlab.com/group/repo.git"
+
+_REFUSAL_MESSAGES = [
+    pytest.param(
+        "The pipeline did not run. Review the workflow:rules configuration for the pipeline.", id="workflow-rules"
+    ),
+    pytest.param(
+        "The resulting pipeline would have been empty. Review the rules configuration for the relevant jobs.",
+        id="job-rules",
+    ),
+]
 
 
 def _expected_clone_env(token: str) -> dict[str, str]:
@@ -1326,6 +1336,64 @@ class TestGitLabClient:
         assert triggered.pipeline.status == "pending"
         assert triggered.pipeline.web_url.endswith("/pipelines/987")
 
+    @pytest.mark.parametrize("message", _REFUSAL_MESSAGES)
+    def test_trigger_merge_request_pipeline_reports_a_refusal(self, gitlab_client, message):
+        rec = self._wire_pipeline_trigger(gitlab_client)
+        rec.merge_request.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": [message]}, response_code=400
+        )
+
+        with pytest.raises(PipelineRefusedError):
+            gitlab_client.trigger_merge_request_pipeline("group/repo", 42)
+
+    def test_trigger_merge_request_pipeline_keeps_other_create_errors(self, gitlab_client):
+        rec = self._wire_pipeline_trigger(gitlab_client)
+        rec.merge_request.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": ["Reference not found"]}, response_code=400
+        )
+
+        with pytest.raises(GitlabCreateError):
+            gitlab_client.trigger_merge_request_pipeline("group/repo", 42)
+
+    def test_trigger_branch_pipeline_creates_one_on_the_branch(self, gitlab_client):
+        project = gitlab_client.client.projects.get.return_value
+        project.pipelines.create.return_value = self._pipeline_mock("a" * 40)
+
+        triggered = gitlab_client.trigger_branch_pipeline("group/repo", "feature", expected_sha="a" * 40)
+
+        project.pipelines.create.assert_called_once_with({"ref": "feature"})
+        assert triggered.head_synced is True
+        assert triggered.pipeline.id == 987
+        assert triggered.pipeline.jobs == []
+
+    @pytest.mark.parametrize(
+        "expected_sha", [pytest.param("b" * 40, id="a-later-push-won"), pytest.param(None, id="nothing-to-verify")]
+    )
+    def test_trigger_branch_pipeline_on_another_commit_is_not_head_synced(self, gitlab_client, expected_sha):
+        gitlab_client.client.projects.get.return_value.pipelines.create.return_value = self._pipeline_mock("a" * 40)
+
+        triggered = gitlab_client.trigger_branch_pipeline("group/repo", "feature", expected_sha=expected_sha)
+
+        assert triggered.head_synced is False
+
+    @pytest.mark.parametrize("message", _REFUSAL_MESSAGES)
+    def test_trigger_branch_pipeline_reports_a_refusal(self, gitlab_client, message):
+        gitlab_client.client.projects.get.return_value.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": [message]}, response_code=400
+        )
+
+        with pytest.raises(PipelineRefusedError):
+            gitlab_client.trigger_branch_pipeline("group/repo", "feature")
+
+    def test_trigger_branch_pipeline_keeps_a_config_error(self, gitlab_client):
+        """The branch endpoint saves no pipeline with config errors, so they come back as a 400 too."""
+        gitlab_client.client.projects.get.return_value.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": ["Project `group/ci` not found or access denied!"]}, response_code=400
+        )
+
+        with pytest.raises(GitlabCreateError):
+            gitlab_client.trigger_branch_pipeline("group/repo", "feature")
+
     @staticmethod
     def _pipeline_mock(sha: str):
         return Mock(id=987, iid=3, sha=sha, status="pending", web_url="https://gitlab.com/p/-/pipelines/987")
@@ -1428,6 +1496,13 @@ class TestGitLabClient:
         assert pipeline.id == 11
         newest_first = {"ref": "daiv/branch", "order_by": "id", "sort": "desc"}
         assert project.pipelines.list.call_args.kwargs.items() >= newest_first.items()
+
+    def test_the_latest_pipeline_of_a_branch_is_the_healed_branch_pipeline(self, gitlab_client):
+        """The service account's branch pipeline (source ``api``) is newer than the skip-ci push's placeholder."""
+        project = gitlab_client.client.projects.get.return_value
+        project.pipelines.list.return_value = [self._listed_pipeline(13, "api"), self._listed_pipeline(12, "push")]
+
+        assert gitlab_client.get_latest_pipeline_for_ref("group/repo", "daiv/branch").id == 13
 
     def test_a_branch_with_only_child_pipelines_has_no_latest_pipeline(self, gitlab_client):
         project = gitlab_client.client.projects.get.return_value

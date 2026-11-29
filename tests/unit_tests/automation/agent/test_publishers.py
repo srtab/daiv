@@ -1,5 +1,6 @@
 import inspect
 import json
+import logging
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 from urllib.parse import parse_qs, urlparse
@@ -32,7 +33,7 @@ from automation.agent.workspace.repo_view import RepoWorkspace
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from codebase.base import GitPlatform, Issue, MergeRequestDiffStats, Pipeline, Scope, TriggeredPipeline, User
 from codebase.clients.base import GitEgressCredential
-from codebase.exceptions import MergeRequestBranchNotVisibleError
+from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_AUTO_LABEL, BOT_NAME
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
@@ -1346,6 +1347,7 @@ class TestTriggerServiceAccountPipeline:
             await publisher._trigger_service_account_pipeline(mr, "abc123")
 
         assert any(r.levelname == "ERROR" for r in caplog.records)
+        publisher.client.trigger_branch_pipeline.assert_not_called()
         publisher.client.create_merge_request_comment.assert_called_once()
         body = publisher.client.create_merge_request_comment.call_args[0][2]
         assert "pipeline" in body.lower()
@@ -1356,6 +1358,46 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.create_merge_request_comment = Mock(side_effect=RuntimeError("note failed"))
 
         await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")  # must not raise
+
+    async def test_a_refused_mr_pipeline_falls_back_to_a_branch_pipeline(self, caplog):
+        """Branch-only CI refuses an MR pipeline, and the skip-ci push suppressed the branch one it would have run."""
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(return_value=_triggered(head_synced=True))
+
+        with caplog.at_level("INFO"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        publisher.client.trigger_branch_pipeline.assert_called_once_with("owner/repo", "feature", expected_sha="abc123")
+        publisher.client.create_merge_request_comment.assert_not_called()
+        assert not any(r.levelno >= logging.WARNING for r in caplog.records)
+
+    async def test_rules_that_refuse_both_pipelines_leave_nothing_to_start(self, caplog):
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(side_effect=PipelineRefusedError("no branch pipeline"))
+
+        with caplog.at_level("INFO"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        publisher.client.create_merge_request_comment.assert_not_called()
+        assert any(r.levelno == logging.INFO and "!42" in r.getMessage() for r in caplog.records)
+        assert not any(r.levelno >= logging.WARNING for r in caplog.records)
+
+    async def test_a_branch_pipeline_that_fails_to_start_stays_loud(self, caplog):
+        """Only a refusal is quiet: the branch endpoint does not save a pipeline with config errors, so an include
+        the service account cannot read comes back as an error here, not as a failed pipeline."""
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(
+            side_effect=GitlabError("Project `group/ci` not found or access denied!", response_code=400)
+        )
+
+        with caplog.at_level("ERROR"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        assert any(r.levelname == "ERROR" for r in caplog.records)
+        publisher.client.create_merge_request_comment.assert_called_once()
 
     async def test_notes_when_the_pipeline_cannot_be_confirmed_on_the_pushed_commit(self, caplog):
         """An unconfirmed pipeline leaves the MR blocked on its latest commit just as a missing one

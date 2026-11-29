@@ -116,9 +116,9 @@ class Pipeline(BaseModel):
 
 
 class TriggeredPipeline(BaseModel):
-    """A pipeline the agent asked the platform to create, and whether the platform's merge-request
-    head was confirmed to carry the commit it was asked for (see
-    :meth:`~codebase.clients.base.RepoClient.trigger_merge_request_pipeline`)."""
+    """A pipeline the agent asked the platform to create, and whether it was confirmed to run for the
+    commit it was asked for (see :meth:`~codebase.clients.base.RepoClient.trigger_merge_request_pipeline`
+    and :meth:`~codebase.clients.base.RepoClient.trigger_branch_pipeline`)."""
 
     pipeline: Pipeline
     head_synced: bool

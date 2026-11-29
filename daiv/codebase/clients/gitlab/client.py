@@ -38,6 +38,7 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
+    PipelineRefusedError,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
 from core.constants import BOT_NAME
@@ -86,6 +87,9 @@ MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0]
 # GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
 _CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
 
+# The messages of GitLab's ``filtered_by_workflow_rules``/``filtered_by_no_pipeline`` and ``filtered_by_rules``.
+_PIPELINE_REFUSED_MARKERS = ("The pipeline did not run", "The resulting pipeline would have been empty")
+
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
     """True when a clone failed because the remote rejected the credential (HTTP auth), as opposed
@@ -113,6 +117,18 @@ def _is_source_branch_missing_error(error: GitlabCreateError) -> bool:
         return False
     body = str(error.error_message).lower()
     return "source_branch" in body and "does not exist" in body
+
+
+def _is_pipeline_refused_error(error: GitlabCreateError) -> bool:
+    """True when GitLab created no pipeline because the project's rules leave nothing to run for it.
+
+    The 400 carries only GitLab's message, not its failure reason, so the message is the one signal there is.
+    Stringifies the body like :func:`_is_source_branch_missing_error`.
+    """
+    if error.response_code != 400:
+        return False
+    body = str(error.error_message)
+    return any(marker in body for marker in _PIPELINE_REFUSED_MARKERS)
 
 
 def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
@@ -968,7 +984,12 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         head_synced = bool(expected_sha and self._await_merge_request_head_ref(project, merge_request_id, expected_sha))
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
-        pipeline = merge_request.pipelines.create()
+        try:
+            pipeline = merge_request.pipelines.create()
+        except GitlabCreateError as exc:
+            if _is_pipeline_refused_error(exc):
+                raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for MR !{merge_request_id}") from exc
+            raise
         return TriggeredPipeline(
             pipeline=Pipeline(
                 id=pipeline.id,
@@ -978,6 +999,24 @@ class GitLabClient(RepoClient):
                 web_url=pipeline.web_url,
             ),
             head_synced=head_synced,
+        )
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a pipeline on ``branch``'s head (``POST /projects/:id/pipeline``, source ``api``) as the PAT user.
+
+        A push moves the branch ref before it returns, so there is nothing to wait for: ``head_synced`` is whether
+        the pipeline runs on ``expected_sha``, which a push landing in between would carry it past.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        try:
+            pipeline = project.pipelines.create({"ref": branch})
+        except GitlabCreateError as exc:
+            if _is_pipeline_refused_error(exc):
+                raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for branch '{branch}'") from exc
+            raise
+        return TriggeredPipeline(
+            pipeline=self._to_pipeline(pipeline, with_jobs=False),
+            head_synced=expected_sha is not None and pipeline.sha == expected_sha,
         )
 
     def _await_merge_request_head_ref(self, project: Project, merge_request_id: int, expected_sha: str) -> bool:

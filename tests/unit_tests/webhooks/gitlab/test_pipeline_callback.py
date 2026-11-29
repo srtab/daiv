@@ -71,15 +71,19 @@ def test_statuses_waiting_on_a_human_reach_the_judge(status, monkeypatch_depende
     assert make_callback(status).accept_callback() is True
 
 
-def test_a_pipeline_daiv_triggered_is_still_accepted(monkeypatch_dependencies, stub_client):
+@pytest.mark.parametrize(
+    "source", [pytest.param("merge_request_event", id="mr-pipeline"), pytest.param("api", id="branch-pipeline")]
+)
+def test_a_pipeline_daiv_triggered_is_still_accepted(monkeypatch_dependencies, stub_client, source):
     """The regression test that matters.
 
     On repos using ephemeral push tokens the publisher pushes with [skip ci] and heals CI as
     the service account, so the pipeline we must watch is attributed to DAIV itself. Every
     other callback in this codebase rejects self-attributed events; copying that here makes
-    the whole feature a no-op on exactly those repos.
+    the whole feature a no-op on exactly those repos. The heal falls back to a branch pipeline
+    (source ``api``) when the project's rules refuse an MR one.
     """
-    callback = make_callback("failed", user_id=stub_client.current_user.id)
+    callback = make_callback("failed", user_id=stub_client.current_user.id, source=source)
     assert callback.accept_callback() is True
 
 

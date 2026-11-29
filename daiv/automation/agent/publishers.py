@@ -22,9 +22,9 @@ from automation.agent.references import (
     render_references_block,
 )
 from automation.agent.utils import build_langsmith_config, repo_relative_text
-from codebase.base import GitPlatform, MergeRequest, MergeRequestDiffStats, Scope
+from codebase.base import GitPlatform, MergeRequest, MergeRequestDiffStats, Scope, TriggeredPipeline
 from codebase.clients.base import aget_open_merge_request
-from codebase.exceptions import MergeRequestBranchNotVisibleError
+from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.utils import diff_line_stats, redact_diff_content
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_NAME
 
@@ -410,13 +410,15 @@ class GitChangePublisher:
         Best-effort and never raises: this runs at turn-end publish, so a failure here must not sink
         the whole publish. Because the push was skip-ci'd, a failed trigger leaves the MR with no
         pipeline — surface that loudly (error log for Sentry) and visibly (an MR note), never
-        silently. A single attempt only: ``mr.pipelines.create()`` is a non-idempotent POST and
-        python-gitlab may already retry transient errors, so we add no retry multiplier of our own.
+        silently. A refusal by the project's CI rules is not a failure (see
+        :meth:`_create_service_account_pipeline`). A single attempt per pipeline source only:
+        creating one is a non-idempotent POST and python-gitlab may already retry transient errors,
+        so we add no retry multiplier of our own.
         """
         try:
-            triggered = await sync_to_async(self.client.trigger_merge_request_pipeline)(
-                merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
-            )
+            triggered = await self._create_service_account_pipeline(merge_request, pushed_sha)
+            if triggered is None:
+                return
             if pushed_sha is None:
                 logger.warning(
                     "Triggered CI pipeline %s for MR !%s without a pushed commit to verify it against",
@@ -424,8 +426,7 @@ class GitChangePublisher:
                     merge_request.merge_request_id,
                 )
             elif not triggered.head_synced:
-                # WARNING, not ERROR: the client already logged the exhausted budget at ERROR, and
-                # the MR note below is what actually reaches whoever has to re-run the pipeline.
+                # WARNING, not ERROR: the MR note below is what actually reaches whoever has to re-run the pipeline.
                 logger.warning(
                     "CI pipeline %s for MR !%s could not be confirmed to run on the pushed commit %s.",
                     triggered.pipeline.id,
@@ -452,6 +453,34 @@ class GitChangePublisher:
             await self._note_pipeline_problem(
                 merge_request, "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
             )
+
+    async def _create_service_account_pipeline(
+        self, merge_request: MergeRequest, pushed_sha: str | None
+    ) -> TriggeredPipeline | None:
+        """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one: the skip-ci push
+        suppressed both, and branch-only CI has no other. ``None`` when the rules refuse both, so there is no CI
+        to start. Any other failure raises."""
+        try:
+            return await sync_to_async(self.client.trigger_merge_request_pipeline)(
+                merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
+            )
+        except PipelineRefusedError:
+            logger.info(
+                "CI rules run no pipeline for MR !%s; creating one for its branch '%s' instead",
+                merge_request.merge_request_id,
+                merge_request.source_branch,
+            )
+        try:
+            return await sync_to_async(self.client.trigger_branch_pipeline)(
+                merge_request.repo_id, merge_request.source_branch, expected_sha=pushed_sha
+            )
+        except PipelineRefusedError:
+            logger.info(
+                "CI rules run no pipeline for MR !%s or its branch '%s'; there is no CI to start",
+                merge_request.merge_request_id,
+                merge_request.source_branch,
+            )
+            return None
 
     async def _note_pipeline_problem(self, merge_request: MergeRequest, body: str) -> None:
         """Post the CI-heal failure note, swallowing a failure to post it — the caller is already
