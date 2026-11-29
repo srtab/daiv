@@ -12,15 +12,21 @@ downgrade or regression.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import AsyncMock
 
 import orjson
 import pytest
 from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
+from langgraph.graph import START, StateGraph
 from pydantic import BaseModel
 
+from automation.agent.publish_errors import PushRejectedError
+from automation.agent.workspace.git_manager import GitPushNetworkError, GitPushPermissionError, GitPushStaleError
 from codebase.base import MergeRequest, User
 from core import checkpoint_types
 from core.checkpoint_types import register_checkpoint_type
@@ -163,6 +169,79 @@ def test_unregistered_pydantic_type_revives_as_its_raw_envelope(registered):
         "id": [_Snapshot.__module__, "_Snapshot"],
         "kwargs": {"note": "n"},
     }
+
+
+_PUBLISH_ERRORS = [
+    GitPushStaleError("Push rejected: the branch moved"),
+    GitPushPermissionError("Push denied"),
+    GitPushNetworkError("Host unreachable"),
+    PushRejectedError("Remote refused the push"),
+]
+
+
+@pytest.mark.parametrize("exc", _PUBLISH_ERRORS, ids=lambda exc: type(exc).__name__)
+@pytest.mark.usefixtures("isolated_checkpoint_types")
+def test_exception_is_checkpointed_as_its_repr(exc, caplog):
+    register_checkpoint_type(MergeRequest)
+    serde = DAIVRedisSerializer()
+
+    type_, blob = serde.dumps_typed(exc)
+    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
+        restored = serde.loads_typed((type_, blob))
+
+    assert orjson.loads(blob) == repr(exc)
+    assert restored == repr(exc)
+    assert caplog.records == []
+
+
+@pytest.mark.usefixtures("isolated_checkpoint_types")
+async def test_failed_node_error_write_reads_back_without_warning(caplog):
+    register_checkpoint_type(MergeRequest)
+
+    def publish(state: dict) -> dict:
+        raise GitPushStaleError("Push rejected: the branch moved")
+
+    builder = StateGraph(TypedDict("_State", {"value": str}))
+    builder.add_node("publish", publish)
+    builder.add_edge(START, "publish")
+    graph = builder.compile(checkpointer=InMemorySaver(serde=DAIVRedisSerializer()))
+    config = {"configurable": {"thread_id": "t-1"}}
+
+    with pytest.raises(GitPushStaleError):
+        await graph.ainvoke({"value": "v"}, config)
+    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
+        state = await graph.aget_state(config)
+
+    assert state.tasks[0].error == repr(GitPushStaleError("Push rejected: the branch moved"))
+    assert caplog.records == []
+
+
+@pytest.mark.usefixtures("isolated_checkpoint_types")
+def test_legacy_exception_envelope_revives_as_none_without_warning(caplog):
+    register_checkpoint_type(MergeRequest)
+    legacy = {
+        "lc": 2,
+        "type": "constructor",
+        "id": ["automation", "agent", "workspace", "git_manager", "GitPushStaleError"],
+        "kwargs": {},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
+        restored = DAIVRedisSerializer().loads_typed(("json", orjson.dumps({"error": legacy})))
+
+    assert restored == {"error": None}
+    assert caplog.records == []
+
+
+@pytest.mark.usefixtures("isolated_checkpoint_types")
+def test_unregistered_symbol_still_warns_on_decode(caplog):
+    register_checkpoint_type(MergeRequest)
+    serde = DAIVRedisSerializer()
+
+    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
+        serde.loads_typed(serde.dumps_typed({"snapshot": _Snapshot(note="n")}))
+
+    assert "not in the deserialization allowlist" in caplog.text
 
 
 def test_stock_redis_serializer_round_trips_sets():
