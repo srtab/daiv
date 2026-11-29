@@ -8,9 +8,12 @@ from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from sessions.executor.lock import wait_for_slot
+from core.constants import BOT_NAME
+from sessions.executor.lock import stopped_by_shutdown, wait_for_slot
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sessions.executor.lock import LockPolicy
     from sessions.executor.spec import RunOutcome
 
@@ -27,6 +30,12 @@ class BaseManager:
 
     _unable_note_posted: bool = False
     """ Backing flag for :meth:`_claim_unable_note`; see that method for the rationale. """
+
+    restart: Callable[[], Awaitable[bool]] | None = None
+    """ Starts the run again after a worker shutdown stopped it, and says whether it goes on; ``None`` leaves it
+    stopped. """
+
+    _restarted: bool = False
 
     def __init__(
         self, *, repo_id: str, thread_id: str, mention_comment_id: str | None = None, mention_note_id: int | None = None
@@ -89,6 +98,22 @@ class BaseManager:
         if self._claim_unable_note():
             self._leave_comment(f"@{author} I can't run yet: {exc}", reply_to_id=self.reply_to_id)
         return True
+
+    async def _arestart(self, exc: Exception) -> bool:
+        """Whether the run ``exc`` stopped goes on: a worker shutdown stopped it and :attr:`restart` started it again.
+        A failed restart is logged, and the caller says the run stopped."""
+        if self.restart is None or not stopped_by_shutdown(exc):
+            return False
+        try:
+            self._restarted = await self.restart()
+        except Exception:
+            logger.exception("%s: could not restart the run a worker shutdown stopped", type(self).__name__)
+        return self._restarted
+
+    @staticmethod
+    def _restarted_note(noun: str) -> str:
+        """The first line of the unable note for a run a worker shutdown stopped and nothing started again."""
+        return f"{BOT_NAME} was restarted while working on this {noun}, so it stopped before it finished."
 
     def _lock_policy(self) -> LockPolicy:
         """Wait for the session's slot, which :class:`~sessions.merge_request_runs.starter.RunStarter` opened before it

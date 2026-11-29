@@ -1,11 +1,11 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
 from django.utils import timezone
 
 import pytest
 from langchain_core.messages import AIMessage
-from sessions.executor.lock import RunStoppedError, SessionLock
+from sessions.executor.lock import SessionLock
 from sessions.inbox.drain import Drain
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.merge_request_runs.tasks import address_merge_request_task
@@ -141,6 +141,7 @@ async def test_address_mr_comments_hands_the_merge_request_and_its_run_to_the_ad
         "references": None,
         "mcp_overrides": None,
         "on_context_ready": None,
+        "restart": ANY,
     }
     run_lookup.assert_awaited_once_with("tr-1")
 
@@ -326,24 +327,21 @@ async def test_a_job_hands_its_prompt_and_model_to_the_addressor():
     )
 
 
-@pytest.mark.parametrize(
-    ("prompt", "shutdown", "restarted"),
-    [(None, True, True), ("/code-review", True, False), (None, False, False)],
-    ids=["mention", "job", "no-shutdown"],
-)
-async def test_only_a_mention_a_worker_shutdown_stopped_starts_again(worker_shutdown, prompt, shutdown, restarted):
+@pytest.mark.parametrize(("prompt", "restarts"), [(None, True), ("/code-review", False)], ids=["mention", "job"])
+async def test_only_a_mention_can_start_again_after_a_worker_shutdown(prompt, restarts):
     client = MagicMock()
     client.get_merge_request.return_value = _mr(merged=False)
-    if shutdown:
-        worker_shutdown.request()
+    address = AsyncMock(return_value={"response": "done"})
 
     with (
         patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
         patch("sessions.merge_request_runs.tasks.JobGuard.askip", AsyncMock(return_value=None)),
-        patch(_ADDRESS, AsyncMock(side_effect=RunStoppedError("stop"))),
-        patch("sessions.merge_request_runs.tasks.RunStarter.arestart") as arestart,
-        pytest.raises(RunStoppedError),
+        patch(_ADDRESS, address),
+        patch("sessions.merge_request_runs.tasks.RunStarter.arestart", AsyncMock(return_value=True)) as arestart,
     ):
         await _mention_task(prompt=prompt)
+        restart = address.await_args.kwargs["restart"]
+        if restart is not None:
+            await restart()
 
-    assert arestart.await_args_list == ([call(_CONTEXT.task_result)] if restarted else [])
+    assert (restart is not None, arestart.await_args_list) == (restarts, [call(_CONTEXT.task_result)] * restarts)

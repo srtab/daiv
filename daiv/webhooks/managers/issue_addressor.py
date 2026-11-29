@@ -21,6 +21,8 @@ from codebase.base import GitPlatform, Scope
 from core.constants import BOT_NAME, has_auto_label
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from langgraph.types import StateSnapshot
     from sessions.executor.result import AgentResult
     from sessions.executor.spec import RunOutcome
@@ -90,9 +92,10 @@ class IssueAddressorManager(BaseManager):
     message's, so a re-run on a changed issue appends both instead of rewriting the earlier prompt in place.
     """
 
-    def __init__(self, *, issue: Issue, **kwargs):
+    def __init__(self, *, issue: Issue, restart: Callable[[], Awaitable[bool]] | None = None, **kwargs):
         super().__init__(**kwargs)
         self.issue = issue
+        self.restart = restart
 
     @classmethod
     async def address_issue(
@@ -108,6 +111,7 @@ class IssueAddressorManager(BaseManager):
         sandbox_env_id: str | None = None,
         run_id: str | None = None,
         acting_user_id: int | None = None,
+        restart: Callable[[], Awaitable[bool]] | None = None,
     ) -> AgentResult:
         """
         Address the issue.
@@ -123,6 +127,7 @@ class IssueAddressorManager(BaseManager):
             sandbox_env_id: The sandbox environment the callback selected.
             run_id: The ``Run`` row this turn executes, or ``None`` when the callback created none.
             acting_user_id: The DAIV user the triggering author resolved to, whom the run acts as; ``None`` for none.
+            restart: Starts the run again after a worker shutdown stopped it; ``None`` leaves it stopped.
 
         Returns:
             An :class:`AgentResult`. A configuration refusal re-raises after saying so on the issue.
@@ -133,14 +138,15 @@ class IssueAddressorManager(BaseManager):
             mention_comment_id=mention_comment_id,
             mention_note_id=mention_note_id,
             thread_id=thread_id,
+            restart=restart,
         )
 
         try:
             return await manager._address_issue(
                 ref=ref, sandbox_env_id=sandbox_env_id, run_id=run_id, use_max=use_max, acting_user_id=acting_user_id
             )
-        except Exception as exc:
-            if not stopped_by_shutdown(exc):
+        except Exception:
+            if not manager._restarted:
                 manager._add_unable_to_address_issue_note()
             raise
 
@@ -213,14 +219,16 @@ class IssueAddressorManager(BaseManager):
             self._add_unable_to_address_issue_note()
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        """Say on the issue why the run failed; a run a worker shutdown stopped says nothing, since its task starts it
-        again."""
-        if stopped_by_shutdown(exc) or self._said_cannot_run_yet(exc, author=self.issue.author.username):
+        """Say on the issue why the run failed; a run a worker shutdown stopped says nothing once :attr:`restart`
+        started it again, else that DAIV was restarted."""
+        if self._said_cannot_run_yet(exc, author=self.issue.author.username) or await self._arestart(exc):
             return
-        failure = provider_failure_of(exc)
-        self._add_unable_to_address_issue_note(
-            draft_published=draft_published, failure_message=failure.message() if failure else None
-        )
+        if stopped_by_shutdown(exc):
+            failure_message = self._restarted_note("issue")
+        else:
+            failure = provider_failure_of(exc)
+            failure_message = failure.message() if failure else None
+        self._add_unable_to_address_issue_note(draft_published=draft_published, failure_message=failure_message)
 
     def _add_unable_to_address_issue_note(self, *, draft_published: bool = False, failure_message: str | None = None):
         """

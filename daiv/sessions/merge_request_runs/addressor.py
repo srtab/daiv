@@ -49,12 +49,14 @@ class CommentsAddressorManager(BaseManager):
         merge_request: MergeRequest,
         mention_location: DiffLocation | None = None,
         on_context_ready: Callable[[str], Awaitable[None]] | None = None,
+        restart: Callable[[], Awaitable[bool]] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.merge_request = merge_request
         self.mention_location = mention_location
         self.on_context_ready = on_context_ready
+        self.restart = restart
 
     @property
     def mention_on_diff(self) -> bool:
@@ -86,6 +88,7 @@ class CommentsAddressorManager(BaseManager):
         references: list[dict] | None = None,
         mcp_overrides: dict[str, str] | None = None,
         on_context_ready: Callable[[str], Awaitable[None]] | None = None,
+        restart: Callable[[], Awaitable[bool]] | None = None,
     ) -> AgentResult:
         """
         Process a comment that mentions DAIV, or a job's ``prompt``. The answer to a conversation comment or a job goes
@@ -109,6 +112,7 @@ class CommentsAddressorManager(BaseManager):
             references: A job's stored external references.
             mcp_overrides: A job's resolved MCP overrides.
             on_context_ready: The run's ``RunHooks.on_context_ready``, awaited once it holds the session's slot.
+            restart: Starts the run again after a worker shutdown stopped it; ``None`` leaves it stopped.
 
         Returns:
             An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished source branch
@@ -123,6 +127,7 @@ class CommentsAddressorManager(BaseManager):
             mention_location=mention_location,
             thread_id=thread_id,
             on_context_ready=on_context_ready,
+            restart=restart,
         )
 
         try:
@@ -146,8 +151,8 @@ class CommentsAddressorManager(BaseManager):
             )
         except CloneRefNotFoundError, JobNotStarted:
             raise
-        except Exception as exc:
-            if not stopped_by_shutdown(exc):
+        except Exception:
+            if not manager._restarted:
                 manager._add_unable_to_address_review_note()
             raise
 
@@ -238,25 +243,28 @@ class CommentsAddressorManager(BaseManager):
     async def _on_failure(
         self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None, job: bool = False
     ) -> None:
-        """Say on the merge request why the run failed. A mention a worker shutdown stopped says nothing, since its task
-        starts it again; a job it stopped says DAIV was restarted."""
+        """Say on the merge request why the run failed. A run a worker shutdown stopped says nothing once
+        :attr:`restart` started it again, else that DAIV was restarted."""
         if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
             return
         if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
             return
-        if stopped_by_shutdown(exc) and not job:
+        if await self._arestart(exc):
             return
         self._add_unable_to_address_review_note(
             draft_published=draft_published,
             fallback_footer=self._render_protected_branch_footer(snapshot),
-            failure_message=self._failure_message(exc),
+            failure_message=self._failure_message(exc, job=job),
         )
 
-    @staticmethod
-    def _failure_message(exc: Exception) -> str | None:
+    def _failure_message(self, exc: Exception, *, job: bool) -> str | None:
         """What replaces the generic first line of the unable note: DAIV's restart, or the provider's failure."""
         if stopped_by_shutdown(exc):
-            return INTERRUPTED_NOTE
+            if job:
+                return INTERRUPTED_NOTE
+            return self._restarted_note(
+                "merge request" if self.client.git_platform == GitPlatform.GITLAB else "pull request"
+            )
         failure = provider_failure_of(exc)
         return failure.message() if failure else None
 

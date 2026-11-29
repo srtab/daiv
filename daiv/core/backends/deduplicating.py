@@ -50,10 +50,10 @@ class DeduplicatingTask(Task):
         """``enqueue``, also saying whether it created the task: ``False`` when ``dedup`` matched an earlier one."""
         return self.get_backend().get_or_enqueue(self, args, kwargs)
 
-    def requeue(self, task_result: TaskResult) -> tuple[TaskResult, bool]:
-        """Enqueue this task again in place of ``task_result``, which is ending without having done its work
-        (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
-        return self.get_backend().requeue(self, task_result)
+    def requeue(self, task_result: TaskResult, **overrides: Any) -> tuple[TaskResult, bool]:
+        """Enqueue this task again in place of ``task_result``, which is ending without having done its work, with its
+        keyword arguments and ``overrides`` (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
+        return self.get_backend().requeue(self, task_result, overrides)
 
 
 class DeduplicatingDatabaseBackend(DatabaseBackend):
@@ -109,16 +109,19 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
                 return existing_result.task_result, False
             return super().enqueue(task, args, kwargs), True  # ty: ignore[invalid-argument-type]
 
-    def requeue(self, task: DeduplicatingTask, task_result: TaskResult) -> tuple[DatabaseTaskResult, bool]:
+    def requeue(
+        self, task: DeduplicatingTask, task_result: TaskResult, overrides: dict[str, Any] | None = None
+    ) -> tuple[DatabaseTaskResult, bool]:
         """
-        Enqueue ``task`` again with the arguments of ``task_result``, in place of that task, which is ending without
-        having done its work.
+        Enqueue ``task`` again with the arguments of ``task_result`` and the keyword arguments ``overrides``, in place
+        of that task, which is ending without having done its work.
 
         Only another queued or running task with its dedup key is a duplicate, which then does the work: a successful
         one is not, since this one was enqueued after it. Inside a transaction, as :meth:`get_or_enqueue`.
         """
         task = replace(task, dedup_successful=False)
-        return self.get_or_enqueue(task, tuple(task_result.args), task_result.kwargs, replacing=task_result.id)
+        kwargs = task_result.kwargs | (overrides or {})
+        return self.get_or_enqueue(task, tuple(task_result.args), kwargs, replacing=task_result.id)
 
     def _dedup_key(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
         """The JSON a duplicate matches: the whole ``args_kwargs``, or only the ``dedup_on`` kwargs."""

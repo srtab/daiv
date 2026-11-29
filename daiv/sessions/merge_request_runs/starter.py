@@ -48,6 +48,7 @@ logger = logging.getLogger("daiv.sessions")
 
 ARCHIVED_REPLY_TTL = 24 * 60 * 60
 MENTION_TASK_PATH_BEFORE_THE_MOVE = "webhooks.tasks.address_mr_comments_task"
+MAX_RESTARTS = 3
 _RESTARTED_RUN_FIELDS = (
     "trigger_type",
     "user_id",
@@ -260,28 +261,47 @@ class RunStarter:
         return await enqueue_with_run()
 
     @staticmethod
-    async def arestart(task_result: TaskResult) -> Run | None:
+    async def arestart(task_result: TaskResult) -> bool:
         """Start again the addressor run of ``task_result``, which a worker shutdown stopped: enqueue its task anew with
-        its arguments, and a copy of its ``Run``, in one transaction. ``None`` when another queued or running task has
-        its dedup key, which then answers the trigger; a task no ``Run`` is linked to starts again without one."""
+        its arguments and one more ``restarts``, and a copy of its ``Run``, in one transaction. Another queued or
+        running task with its dedup key answers the trigger in its place. Either way the stopped ``Run`` is never
+        classified, so no one is told it failed.
+
+        Returns whether the trigger goes on: ``False`` once a shutdown stopped it ``MAX_RESTARTS`` times.
+        """
+        restarts = task_result.kwargs.get("restarts", 0)
+        if restarts >= MAX_RESTARTS:
+            logger.warning(
+                "A worker shutdown stopped task %s again; not restarting it after %d restarts", task_result.id, restarts
+            )
+            return False
 
         @sync_to_async
         @transaction.atomic
-        def requeue_with_run() -> Run | None:
-            result, created = cast("DeduplicatingTask", task_result.task).requeue(task_result)
+        def requeue_with_run() -> tuple[str, bool, Run | None]:
+            result, created = cast("DeduplicatingTask", task_result.task).requeue(task_result, restarts=restarts + 1)
             run = Run.objects.filter(task_result_id=task_result.id).first()
-            if not created or run is None:
-                return None
+            if run is None:
+                return result.id, created, None
+            Run.objects.filter(pk=run.pk).update(classify_eligible=False)
+            if not created:
+                return result.id, created, None
             fields = {name: getattr(run, name) for name in _RESTARTED_RUN_FIELDS}
-            return Run.objects.create(session_id=run.session_id, task_result_id=result.id, **fields)
+            return result.id, created, Run.objects.create(session_id=run.session_id, task_result_id=result.id, **fields)
 
-        restarted = await requeue_with_run()
-        logger.warning(
-            "A worker shutdown stopped task %s; restarted as run_id=%s",
-            task_result.id,
-            restarted.pk if restarted else None,
-        )
-        return restarted
+        task_id, created, restarted = await requeue_with_run()
+        if not created:
+            logger.warning(
+                "A worker shutdown stopped task %s; task %s with its key answers it", task_result.id, task_id
+            )
+        else:
+            logger.warning(
+                "A worker shutdown stopped task %s; restarted it as task %s, run_id=%s",
+                task_result.id,
+                task_id,
+                restarted.pk if restarted is not None else "<none>",
+            )
+        return True
 
     def _queued_before_the_move(self, note_id: int | None, request_key: str | None) -> bool:
         """Whether the merge request mention ``note_id`` has a task queued, running or done under the path and key it
