@@ -38,3 +38,12 @@ async def test_help_command_lists_the_available_skills(help_slash_command: HelpS
 
     assert "| `/plan` | Plan work |" in message
     assert "| `/deploy` | Deploy the app |" in message
+
+
+@patch("slash_commands.actions.help.slash_command_registry.get_commands", new=Mock(return_value=[]))
+async def test_help_command_does_not_html_escape_descriptions(help_slash_command: HelpSlashCommand):
+    message = await help_slash_command.execute_for_agent(
+        args="", available_skills={"review": 'Review the MR\'s "risky" changes & <diffs>'}
+    )
+
+    assert '| `/review` | Review the MR\'s "risky" changes & <diffs> |' in message
