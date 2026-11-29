@@ -235,6 +235,15 @@ class TestSuggestContextFile:
         comment_body = publisher.client.create_merge_request_comment.call_args[0][2]
         assert "CLAUDE.md" in comment_body
 
+    async def test_issue_link_reaches_the_platform_unescaped(self):
+        publisher = _make_publisher(git_platform=GitPlatform.GITHUB)
+        publisher.client.get_repository_file.return_value = None
+
+        await publisher._suggest_context_file(make_merge_request())
+
+        comment_body = publisher.client.create_merge_request_comment.call_args[0][2]
+        assert f"({publisher._build_issue_creation_url('AGENTS.md')})" in comment_body
+
 
 def _publisher_no_issue(**kwargs) -> GitChangePublisher:
     """A publisher rendering the description template on its own, with no issue to close."""
@@ -291,7 +300,7 @@ class TestCreateMergeRequestDescription:
 
         assert publisher.client.update_or_create_merge_request.call_args.kwargs["target_branch"] == "master"
 
-    async def test_verification_report_is_rendered_as_markdown_after_the_escaped_description(self):
+    async def test_verification_report_is_rendered_as_markdown_after_the_description(self):
         publisher = _publisher_no_issue()
         outcome = {
             "status": "failed",
@@ -316,9 +325,7 @@ class TestCreateMergeRequestDescription:
         )
 
         description = publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
-        assert description.startswith(
-            "Fixes &lt;b&gt;bold&lt;/b&gt;\n\n<!-- daiv:verification -->\n\n### Verification\n"
-        )
+        assert description.startswith("Fixes <b>bold</b>\n\n<!-- daiv:verification -->\n\n### Verification\n")
         assert '- `pytest tests/test_a.py -k "x"` failed (exit 1)' in description
         assert "&quot;" not in description
         assert "after 2 fix attempts.\n\n<!-- /daiv:verification -->\n\n---\n" in description
@@ -346,6 +353,14 @@ class TestCreateMergeRequestDescription:
         kwargs = publisher.client.update_or_create_merge_request.call_args.kwargs
         assert kwargs["title"] == "Fix a.py"
         assert "Touches `b.py`." in kwargs["description"]
+
+    async def test_description_reaches_the_platform_unescaped(self):
+        publisher = _publisher_no_issue()
+        body = 'The README ends with "Added line.", and `a && b` keeps <br> as the author\'s markup.'
+
+        await publisher._create_merge_request("feature", "Title", body, target_branch="main")
+
+        assert body in publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
 
 
 _LINKS = SessionLinks(
