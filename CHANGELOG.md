@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump direct, dev and transitive dependencies to their latest versions; `ag-ui-protocol` stays below 1.0 ([#1884](https://github.com/srtab/daiv/pull/1884))
 - Answer a mention on a diff line or file of any merge request, telling the agent which file and line it is on ([#1869](https://github.com/srtab/daiv/pull/1869))
 - Keep a draft merge or pull request that someone else opened as a draft when DAIV pushes to it; DAIV marks ready only the drafts it opened ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Filter the repository picker by language and topic, select every match at once, unselect a repository from the list, and list only repositories you can run on; the MCP `list_repositories` tool also filters by `language` ([#1878](https://github.com/srtab/daiv/pull/1878))
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
 - Fix GPT-6.2 Sol calls counting as unpriced, which left their runs without a cost ([#1877](https://github.com/srtab/daiv/pull/1877))
 - Fix a failed run re-sending a follow-up job, chat message, mention or delegation result its agent had already acted on, which applied the same change again in the session's workspace ([#1883](https://github.com/srtab/daiv/pull/1883))
+- Fix merge request descriptions, comments and slash-command replies showing HTML entities such as `&quot;` and `&amp;` in place of quotes and ampersands ([#1880](https://github.com/srtab/daiv/pull/1880))
 
 ## [3.0.0] - 2026-11-24
 
