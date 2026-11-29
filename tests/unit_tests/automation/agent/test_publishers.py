@@ -128,6 +128,7 @@ def _make_publisher(
     publisher.client = Mock()
     publisher.client.is_branch_protected.return_value = False
     publisher.client.push_uses_ephemeral_token.return_value = False
+    publisher.client.has_ci_config.return_value = True
     return publisher
 
 
@@ -1484,6 +1485,7 @@ class TestPublishPipelineHeal:
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=False)
         trigger.assert_not_awaited()
+        publisher.client.has_ci_config.assert_not_called()
 
     async def test_a_freshly_opened_mr_is_left_to_gitlabs_own_pipeline(self, monkeypatch):
         """Opening the MR is itself a pipeline trigger: GitLab creates the ``merge_request_event``
@@ -1541,6 +1543,64 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=make_merge_request())
 
         trigger.assert_not_awaited()
+
+    async def test_a_project_without_its_own_ci_config_is_pushed_as_is(self):
+        """No CI config means no include the bot could fail to read: the push keeps whatever CI GitLab
+        gives it (Auto DevOps, or nothing), and no heal asks for an MR pipeline GitLab would refuse."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        publisher.client.has_ci_config.return_value = False
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+        ):
+            await publisher.publish(merge_request=make_merge_request())
+
+        publisher.client.has_ci_config.assert_called_once_with("owner/repo", "feature")
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=False)
+        trigger.assert_not_awaited()
+        publisher.client.create_merge_request_comment.assert_not_called()
+
+    async def test_a_new_mr_looks_for_the_ci_config_on_its_base_branch(self):
+        """The fresh branch is not on the remote yet, so the lookup reads the branch it forks from."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        publisher.client.has_ci_config.return_value = False
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()),
+            patch.object(publisher, "_suggest_context_file", AsyncMock()),
+        ):
+            await publisher.publish(merge_request=None)
+
+        publisher.client.has_ci_config.assert_called_once_with("owner/repo", "main")
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=False, skip_ci=False)
+
+    async def test_an_unanswered_ci_config_lookup_keeps_the_heal(self, caplog):
+        """Guessing "no CI" would push as the bot, whose pipeline fails on a private include."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        publisher.client.has_ci_config.side_effect = GitlabError("502 Bad Gateway", response_code=502)
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+        mr = make_merge_request()
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            caplog.at_level("WARNING"),
+        ):
+            await publisher.publish(merge_request=mr)
+
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
+        trigger.assert_awaited_once_with(mr, "post-push-sha")
+        assert any(r.levelname == "WARNING" for r in caplog.records)
 
     async def test_skip_ci_flag_disables_heal(self, monkeypatch):
         """Ephemeral token and an existing MR — everything the heal needs — so only the caller's

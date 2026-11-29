@@ -243,8 +243,10 @@ class GitChangePublisher:
         # private cross-project CI includes, so suppress that push's CI. The client capability
         # answers False for platforms without ephemeral tokens, so no platform check is needed
         # here; an explicit skip_ci ("no CI at all") leaves nothing to suppress.
-        suppress_bot_pipeline = not skip_ci and await sync_to_async(self.client.push_uses_ephemeral_token)(
-            self.ctx.repository
+        suppress_bot_pipeline = (
+            not skip_ci
+            and await sync_to_async(self.client.push_uses_ephemeral_token)(self.ctx.repository)
+            and await self._has_ci_config(branch_name if merge_request is not None else base_branch)
         )
         # Only an existing MR's source branch may have advanced under the run (a dependabot
         # force-push, or a concurrent push) — integrate + retry there so the work isn't lost.
@@ -373,6 +375,23 @@ class GitChangePublisher:
             base_branch,
         )
         return default_branch
+
+    async def _has_ci_config(self, ref: str) -> bool:
+        """Whether the project has a CI config of its own on the remote ``ref``, read before the push. A project
+        without one has no include the bot could fail to read, and GitLab would refuse the heal's MR pipeline.
+
+        A failed lookup answers True: a wrong False pushes as the bot, whose pipeline fails on a private include.
+        """
+        try:
+            return await sync_to_async(self.client.has_ci_config)(self.ctx.repository.slug, ref)
+        except Exception:
+            logger.warning(
+                "Could not tell whether %s has a CI config at '%s'; suppressing and healing its pipeline anyway",
+                self.ctx.repository.slug,
+                ref,
+                exc_info=True,
+            )
+            return True
 
     async def _trigger_service_account_pipeline(self, merge_request: MergeRequest, pushed_sha: str | None) -> None:
         """Create the MR's CI pipeline as the service account (which can read private cross-project

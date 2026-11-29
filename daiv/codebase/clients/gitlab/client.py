@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import tempfile
 import time
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
-from gitlab.exceptions import GitlabError, GitlabGetError
+from gitlab.exceptions import GitlabError, GitlabGetError, GitlabHeadError
 
 from codebase.base import (
     GitPlatform,
@@ -81,6 +82,9 @@ CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
 # tail capped: doubling past a few seconds would spend longer *asleep* past a synced ref than the
 # ref took to sync, and the publish holds a worker and a sandbox session while it waits.
 MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0] * 9))
+
+# GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
+_CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
 
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
@@ -584,6 +588,22 @@ class GitLabClient(RepoClient):
         # Asserts the credential *kind*, not the token value: a day-cache expiry mid-turn re-mints
         # another ephemeral token, so this boolean stays stable even when the value differs.
         return get_ephemeral_clone_token(self.client, repository.pk) is not None
+
+    def has_ci_config(self, repo_id: str, ref: str) -> bool:
+        """Whether ``ci_config_path`` (blank means ``.gitlab-ci.yml``) names a file present at ``ref``, or a config
+        in another project or at a URL, which count without a lookup. Auto DevOps does not count: GitLab falls
+        back to its built-in template, which includes nothing the ephemeral token's bot cannot read."""
+        project = self.client.projects.get(repo_id)
+        config_path = project.attributes.get("ci_config_path") or ".gitlab-ci.yml"
+        if _CI_CONFIG_OUTSIDE_REPOSITORY_RE.search(config_path):
+            return True
+        try:
+            project.files.head(config_path, ref=ref)
+        except GitlabHeadError as exc:
+            if exc.response_code == 404:
+                return False
+            raise
+        return True
 
     # Issue
     def get_issue(self, repo_id: str, issue_id: int) -> Issue:
