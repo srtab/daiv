@@ -2425,6 +2425,31 @@ class TestPublishSubmodules:
         assert record == {"libs/lib": merged}
         assert (pin.published, pin.submodule_path, client.opened) == (False, "libs/lib", [])
 
+    async def test_a_child_pinned_after_a_squash_merge_deleted_its_branch_is_not_published_again(self, tmp_path):
+        from codebase.clients.checkout import CheckoutOptions
+        from tests.unit_tests.submodule_repos import World, git
+
+        world = World(tmp_path)
+        world.create("group/lib", {"f": "1\n"})
+        daiv = world.commit("group/lib", {"f": "daiv\n"}, branch="daiv/fix")
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        app = world.work("group/app")
+        git(app / "libs/lib", "fetch", "-q", "origin")
+        git(app / "libs/lib", "checkout", "-q", daiv)
+        git(app, "commit", "-qam", "record DAIV's commit")
+        git(app, "push", "-q", "origin", "HEAD:main")
+        merged = world.commit("group/lib", {"f": "daiv\n"}, message="squashed")
+        git(world.work("group/lib"), "push", "-q", "origin", "--delete", "daiv/fix")
+        ctx, client = await _submodule_ctx(
+            world, options=CheckoutOptions(submodules=True, pins={"libs/lib": (daiv, merged)})
+        )
+
+        publishes, record = await self._publish(ctx)
+
+        (pin,) = publishes
+        assert record == {"libs/lib": merged}
+        assert (pin.published, client.opened) == (False, [])
+
     async def test_a_failed_publish_records_nothing_and_stops_no_other(self, tmp_path):
         from tests.unit_tests.submodule_repos import World
 

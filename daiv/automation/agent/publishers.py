@@ -831,8 +831,8 @@ async def apublish_submodules(
 
     Each child's commit is the one its publish pushed, the one its merge request's branch already held when it had
     nothing new to push (an earlier turn's push its parent never recorded), or the merged commit a pin records (R21); a
-    pinned child gets an entry with ``published`` false. A child's ``recorded_sha`` is set once its submodule parent's
-    publish recorded it.
+    pinned child is not published and gets an entry with ``published`` false. A child's ``recorded_sha`` is set once its
+    submodule parent's publish recorded it.
     A failed publish is recorded on its entry and never raised: it stops neither the others nor its parent, whose
     gitlink then stays as it was. Returns every entry, deepest first, and the record map of ``handle``'s direct
     children, which ``handle``'s own publish takes; whoever publishes ``handle`` marks those entries recorded.
@@ -862,7 +862,12 @@ async def apublish_submodules(
                 parent_repo_id=parent_repo_id(sub),
             )
 
-    publishable = [sub for sub in handle.submodules if cast("SubmoduleRole", sub.submodule).publish_block is None]
+    # A pinned child's work merged, but its commit is on no branch, so publishing it would propose that work again.
+    publishable = [
+        sub
+        for sub in handle.submodules
+        if (role := cast("SubmoduleRole", sub.submodule)).publish_block is None and not role.pinned
+    ]
     for sub in sorted(publishable, key=lambda s: -cast("SubmoduleRole", s.submodule).path.count("/")):
         role = cast("SubmoduleRole", sub.submodule)
         children = [child for child in sub.direct_submodules if cast("SubmoduleRole", child.submodule).path in commits]
