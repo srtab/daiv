@@ -2,8 +2,8 @@ site_name: DAIV
 site_url: https://docs.daivagent.com/
 repo_url: https://github.com/srtab/daiv
 site_description: >-
-  DAIV is an open-source, self-hosted SWE agent for GitLab and GitHub that turns
-  issues into merge requests, answers review comments, and fixes failing CI.
+  DAIV is an open-source, self-hosted AI coding agent for GitLab and GitHub that
+  turns issues into merge requests, answers review comments and fixes failing CI.
 site_author: Sandro Rodrigues
 strict: true
 edit_uri: edit/main/docs/
@@ -22,9 +22,8 @@ theme:
   logo: assets/mark.svg
   favicon: assets/favicon.png
 
-  font:
-    text: Inter
-    code: JetBrains Mono
+  # Geist is self-hosted from docs/assets/fonts, declared in extra.css.
+  font: false
 
   features:
     - search.highlight
@@ -38,30 +37,11 @@ theme:
     - content.code.copy
     - content.action.edit
 
+  # Keep this a mapping: a list makes Material restore a visitor's old light-mode choice.
   palette:
-    # Palette toggle for automatic mode
-    - media: "(prefers-color-scheme)"
-      toggle:
-        icon: material/brightness-auto
-        name: Switch to light mode
-
-    # Palette toggle for light mode
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: deep purple
-      accent: deep purple
-      toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
-
-    # Palette toggle for dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: deep purple
-      accent: deep purple
-      toggle:
-        icon: material/brightness-4
-        name: Switch to system preference
+    scheme: slate
+    primary: custom
+    accent: custom
 
 hooks:
   - docs/overrides/hooks/seo.py
@@ -76,10 +56,11 @@ plugins:
   - llmstxt:
       full_output: llms-full.txt
       markdown_description: >
-        DAIV is an open-source async software engineering agent that integrates
-        natively with GitLab and GitHub through webhooks. Create an issue, get a
-        merge request. Mention DAIV in a review, get the fix. Licensed under
-        Apache 2.0.
+        DAIV runs on your own servers with Docker Compose or Docker Swarm. You
+        choose the LLM provider, and every agent's commands run in a sandbox whose
+        network you define. Label an issue and DAIV posts a plan, then opens a merge
+        request once you approve it; mention it in a review and it applies the fix.
+        Licensed under Apache 2.0.
       sections:
         Getting Started:
         - getting-started/quickstart.md
@@ -99,6 +80,7 @@ plugins:
         - features/mcp-endpoint.md
         - features/notifications.md
         - features/merge-metrics.md
+        - features/spend.md
         - features/slash-commands.md
         - features/subagents.md
         - features/sandbox.md
@@ -174,6 +156,7 @@ nav:
     - MCP endpoint: features/mcp-endpoint.md
     - Notifications: features/notifications.md
     - Merge metrics: features/merge-metrics.md
+    - Spend: features/spend.md
     - Slash commands and skills: features/slash-commands.md
     - Subagents: features/subagents.md
     - Sandbox: features/sandbox.md

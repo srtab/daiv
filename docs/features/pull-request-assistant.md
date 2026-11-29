@@ -27,7 +27,7 @@ DAIV reacts to your comment with an eyes emoji to confirm it received the reques
 
 You can mention DAIV in two places:
 
-- **Inline on the diff** — comment directly on specific lines of code. This reaches DAIV only on a merge request a DAIV session owns (see [A merge request DAIV published](#a-merge-request-daiv-published))
+- **Inline on the diff** — comment directly on specific lines of code, or on a whole file. DAIV answers in that thread
 - **General discussion** — comment in the pull request conversation
 
 DAIV sees the diff and the comment's position, so an inline comment tells it exactly what you mean.
@@ -36,7 +36,7 @@ DAIV sees the diff and the comment's position, so an inline comment tells it exa
 
 When a DAIV session published the merge or pull request, a mention goes to that session instead of starting a new one: the session that owns it (see [The session inbox](sessions.md#the-session-inbox)). It picks up where the session left off, and acts as you: as the DAIV account you signed in to with that GitLab/GitHub account, with its personal MCP servers, never as the session's owner. If you never signed in to DAIV with that account, the run gets no personal tools, even when a DAIV user shares your username. Its final message, or its question, is posted in the thread of your mention; when you mentioned DAIV in several threads before it answered, the full reply goes in the latest one, and each other thread gets a line linking to it.
 
-A mention on a diff line reaches DAIV only on a merge request a session owns. On GitHub this also needs the App subscribed to **Pull request review comment** (see [Platform setup](../getting-started/platform-setup.md#github-app-permissions-and-events)). Comments that don't mention DAIV aren't answered, but the owning session remembers them, and its next run sees them. It remembers them from anyone but DAIV itself, even from people left out of [`allowed_usernames`](../customization/repository-config.md#access-control); only a mention needs its author on that list.
+On GitHub, a mention on a diff line needs the App subscribed to **Pull request review comment** (see [Platform setup](../getting-started/platform-setup.md#github-app-permissions-and-events)). Comments that don't mention DAIV aren't answered, but the owning session remembers them, and its next run sees them. It remembers them from anyone but DAIV itself, even from people left out of [`allowed_usernames`](../customization/repository-config.md#access-control); only a mention needs its author on that list.
 
 ## What DAIV can do
 
@@ -80,7 +80,7 @@ DAIV inspects the pipeline logs, identifies the root cause, and pushes a fix to 
 
 ### Answer a question from DAIV
 
-When your request is ambiguous in a way that changes the work, or the choice is yours to make, DAIV can post a question instead of guessing. The question mentions you and ends with "reply mentioning `@daiv` with your answer." To answer, leave a new comment that mentions DAIV. On GitLab, DAIV posts its question inside the discussion thread of the comment that triggered it, so replying in that same thread keeps the conversation together; on GitHub the question is a top-level comment, unless you asked on a diff line of a merge request a session owns, where it is posted in that thread.
+When your request is ambiguous in a way that changes the work, or the choice is yours to make, DAIV can post a question instead of guessing. The question mentions you and ends with "reply mentioning `@daiv` with your answer." To answer, leave a new comment that mentions DAIV. On GitLab, DAIV posts its question inside the discussion thread of the comment that triggered it, so replying in that same thread keeps the conversation together; on GitHub the question is a top-level comment, unless you asked on a diff line, where it is posted in that thread.
 
 ## Conversation continuity
 
@@ -90,18 +90,22 @@ DAIV keeps its context across the mentions on one pull request. Each new mention
 
 DAIV posts each review as a single comment on the pull request — findings grouped by
 severity (Critical / Important / Suggestions), open questions for the author, and, when
-there are Critical or Important findings, a short list of recommended actions. On GitLab, reviews **stack**: a re-review posts a new report
-covering only the commits since the previous one (after a force-push, the next report covers
-the full change again and says so). If a review could not cover one of its dimensions — say
-the security detector failed — the report says so, and the next review re-covers that span
-rather than treating it as done. A review requested when nothing has changed since the last
-one answers with a one-line "already reviewed" note instead of a fresh report.
+there are Critical or Important findings, a short list of recommended actions. Reviews
+**stack**: a re-review posts a new report covering only the commits since the previous one
+(after a force-push, the next report covers the full change again and says so). If a review
+could not cover one of its dimensions — say the security detector failed — the report says
+so, and the next review re-covers that span rather than treating it as done. A review
+requested when nothing has changed since the last one answers with a one-line "already
+reviewed" note instead of a fresh report.
 
-On GitHub the report carries no tracking marker: re-review scope comes from the conversation
-history on the pull request rather than from the reports themselves, so it is lost if that
-conversation is cleared — after which the next report covers the whole pull request again.
+Each report carries a hidden marker with its number and the commit it reviewed, and DAIV
+counts only the reports its own account posted. The re-review scope comes from those reports,
+not from the conversation, so `@daiv /clear` does not reset it. If you delete DAIV's earlier
+reports, the next review covers the whole pull request again.
 
 To ask about a finding or have DAIV apply a fix, reply on the pull request and mention DAIV.
+
+To review every push without a comment, run `/code-review` from CI through the jobs API's merge request target: see [Review every push to a merge request](jobs-api.md#review-every-push-to-a-merge-request).
 
 ## Custom review rules
 

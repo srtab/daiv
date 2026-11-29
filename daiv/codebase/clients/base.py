@@ -49,6 +49,12 @@ PLATFORM_ERRORS: tuple[type[Exception], ...] = (GitlabError, GithubException, OS
 ``requests`` and its ``RequestException`` is an ``OSError``."""
 
 
+def is_not_found(err: Exception) -> bool:
+    """Whether the platform answered that what was asked for doesn't exist: GitLab's ``response_code`` and GitHub's
+    ``status`` are both 404."""
+    return 404 in (getattr(err, "response_code", None), getattr(err, "status", None))
+
+
 def is_transient_platform_error(exc: BaseException) -> bool:
     """True for an anticipated GitLab/GitHub outage rather than a bug in how we call it.
 
@@ -192,6 +198,10 @@ class RepoClient(abc.ABC):
         callers act once per repo. A listing that can surface the same repo twice (e.g. GitLab's
         iterator ordered by the mutable ``last_activity_at``) must dedupe before returning.
         """
+
+    @abc.abstractmethod
+    def get_repository_languages(self, repo_id: str) -> dict[str, float]:
+        """Share of the repository's code per language, as percentages rounded to one decimal; ``{}`` when none."""
 
     @abc.abstractmethod
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
@@ -503,8 +513,11 @@ class RepoClient(abc.ABC):
         pass
 
     @abc.abstractmethod
-    def get_merge_request_note(self, repo_id: str, merge_request_id: int, note_id: int) -> Note:
-        """`note_id` names a conversation comment, as for `create_merge_request_note_emoji`."""
+    def get_merge_request_note(
+        self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False
+    ) -> Note:
+        """`note_id` names a conversation comment, or with `on_diff` a comment on the diff, as for
+        `create_merge_request_note_emoji`."""
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

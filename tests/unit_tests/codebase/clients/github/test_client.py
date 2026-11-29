@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 import pytest
@@ -7,6 +8,7 @@ from github import Consts
 from github.GithubException import GithubException
 from github.IssueComment import IssueComment
 from github.NamedUser import NamedUser
+from github.PullRequestComment import PullRequestComment
 from github.Repository import Repository as GhRepository
 
 from codebase.base import GitPlatform, MergeRequestCommit, Repository, User
@@ -40,6 +42,47 @@ class TestGitHubClient:
 
         events = repo.create_hook.call_args.args[2]
         assert "pull_request_review_comment" in events
+
+    def test_list_repositories_carries_pushed_at(self, github_client):
+        pushed_at = datetime(2026, 11, 20, 10, tzinfo=UTC)
+        gh_repo = Mock(
+            full_name="o/r",
+            id=1,
+            default_branch="main",
+            topics=[],
+            pushed_at=pushed_at,
+            clone_url="https://github.com/o/r.git",
+            html_url="https://github.com/o/r",
+        )
+        gh_repo.name = "r"
+        github_client.client_installation.get_repos.return_value = [gh_repo]
+
+        [repo] = github_client.list_repositories()
+
+        assert repo.activity_at == pushed_at
+
+    def test_get_repository_languages_converts_bytes_to_percentages(self, github_client):
+        github_client.client.get_repo.return_value.get_languages.return_value = {"Python": 300, "Shell": 100}
+
+        assert github_client.get_repository_languages("o/r") == {"Python": 75.0, "Shell": 25.0}
+        github_client.client.get_repo.assert_called_once_with("o/r", lazy=True)
+
+    @pytest.mark.parametrize("byte_counts", [{}, {"Python": 0}], ids=["no-languages", "zero-bytes"])
+    def test_get_repository_languages_empty_repo(self, github_client, byte_counts):
+        github_client.client.get_repo.return_value.get_languages.return_value = byte_counts
+
+        assert github_client.get_repository_languages("o/r") == {}
+
+    def test_get_repository_languages_missing_repo_is_empty(self, github_client):
+        github_client.client.get_repo.return_value.get_languages.side_effect = GithubException(404, {}, None)
+
+        assert github_client.get_repository_languages("o/r") == {}
+
+    def test_get_repository_languages_forbidden_raises(self, github_client):
+        github_client.client.get_repo.return_value.get_languages.side_effect = GithubException(403, {}, None)
+
+        with pytest.raises(GithubException):
+            github_client.get_repository_languages("o/r")
 
     @pytest.fixture
     def lazy_requester(self, github_client):
@@ -216,6 +259,20 @@ class TestGitHubClient:
         mock_repo.get_pull.assert_not_called()
         mock_issue.get_comment.assert_called_once_with(3645723306)
         assert (result.id, result.body, result.noteable_type) == (3645723306, "Test comment", "MergeRequest")
+
+    def test_get_merge_request_note_reads_a_diff_comment_as_a_review_comment(self, github_client):
+        mock_repo = Mock()
+        github_client.client.get_repo.return_value = mock_repo
+        review_comment = mock_repo.get_pull.return_value.get_review_comment
+        review_comment.return_value = Mock(
+            spec=PullRequestComment, id=901, body="@daiv shorten it", user=Mock(id=1, login="alice")
+        )
+
+        result = github_client.get_merge_request_note("owner/repo", 42, 901, on_diff=True)
+
+        mock_repo.get_issue.assert_not_called()
+        review_comment.assert_called_once_with(901)
+        assert (result.id, result.body, result.author.username) == (901, "@daiv shorten it", "alice")
 
     @patch("codebase.clients.github.client.Repo.clone_from")
     def test_load_repo_configures_git_identity_with_app_bot(self, mock_clone_from, github_client, monkeypatch):
@@ -511,10 +568,12 @@ class TestGitHubClient:
         assert "Multiple open PRs" in caplog.text
 
     @staticmethod
-    def _mock_pr(*, assignees=(), merged=False, draft=False):
+    def _mock_pr(*, assignees=(), merged=False, draft=False, state="open"):
         """A mock PR wired with the concrete attributes ``_serialize_pull_request`` reads, plus
         ``add_to_labels``/``add_to_assignees`` spies and the given ``assignees`` list."""
-        mock_pr = Mock(number=7, title="feat: add x", body="details", labels=[], merged=merged, draft=draft)
+        mock_pr = Mock(
+            number=7, title="feat: add x", body="details", labels=[], merged=merged, draft=draft, state=state
+        )
         mock_pr.head = Mock(ref="feat-x", sha="abc123")
         mock_pr.base = Mock(ref="main")
         mock_pr.html_url = "https://github.com/o/r/pull/7"
@@ -530,6 +589,14 @@ class TestGitHubClient:
         github_client.client.get_repo.return_value.get_pull.return_value = self._mock_pr(merged=merged)
 
         assert github_client.get_merge_request("owner/repo", 7).merged is merged
+
+    @pytest.mark.parametrize(
+        ("state", "merged", "closed"), [("open", False, False), ("closed", True, False), ("closed", False, True)]
+    )
+    def test_get_merge_request_says_whether_it_was_closed_without_merging(self, github_client, state, merged, closed):
+        github_client.client.get_repo.return_value.get_pull.return_value = self._mock_pr(merged=merged, state=state)
+
+        assert github_client.get_merge_request("owner/repo", 7).closed is closed
 
     @pytest.mark.parametrize("draft", [True, False])
     def test_get_merge_request_maps_draft_state(self, github_client, draft):

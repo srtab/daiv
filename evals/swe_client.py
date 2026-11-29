@@ -96,6 +96,10 @@ class SWERepoClient(RepoClient):
         """
         raise NotImplementedError("SWERepoClient does not support listing repositories")
 
+    def get_repository_languages(self, repo_id: str) -> dict[str, float]:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support repository languages")
+
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support listing repository members")
@@ -295,7 +299,9 @@ class SWERepoClient(RepoClient):
         MR lookup) then fall through gracefully."""
         return None
 
-    def get_merge_request_note(self, repo_id: str, merge_request_id: int, note_id: int) -> Note:
+    def get_merge_request_note(
+        self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False
+    ) -> Note:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request comments")
 

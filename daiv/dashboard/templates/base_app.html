@@ -6,6 +6,7 @@
 <script defer src="{% static 'core/js/menu-button.js' %}"></script>
 <script defer src="{% static 'core/js/sidebar.js' %}"></script>
 <script defer src="{% static 'core/js/sidebar-lists.js' %}"></script>
+<script defer src="{% static 'core/js/session-actions.js' %}"></script>
 {% endblock alpine_stores %}
 
 {% block content %}
@@ -15,6 +16,7 @@
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">
   {% include "dashboard/_sidebar.html" %}
+  {% include "dashboard/_session_archive_dialog.html" %}
 
   {% comment %}
   Mobile navigation sheet (< 768px) — reuses the sidebar partial WITHOUT the
@@ -60,9 +62,12 @@
       </a>
     </header>
 
+    {% include "core/_provider_failure_banner.html" %}
+
     {# A page that needs a bar or a side column beside its scrolling <main> replaces the whole body. #}
     {% block app_body %}
-    <main class="scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 {% block main_padding_bottom %}pb-10{% endblock %} sm:px-(--app-content-gutter) sm:pt-8">
+    {# `relative` keeps `sr-only` and other absolute descendants inside the scroll box, or they grow the page a second scrollbar. #}
+    <main class="scrollbar-thin relative flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 {% block main_padding_bottom %}pb-10{% endblock %} sm:px-(--app-content-gutter) sm:pt-8">
       {# container_width tier — allowed: max-w-3xl (narrow) | max-w-6xl (default) | max-w-screen-2xl (wide) | max-w-none (fluid) #}
       <div class="mx-auto {% block container_width %}max-w-6xl{% endblock %}">
         {% block breadcrumb %}{% endblock %}

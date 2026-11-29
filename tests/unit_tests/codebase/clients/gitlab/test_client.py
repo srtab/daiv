@@ -1,11 +1,11 @@
 import logging
+from datetime import UTC, datetime
 from unittest.mock import Mock, call, patch
-
-from django.core.exceptions import ImproperlyConfigured
 
 import pytest
 import requests
 from git import GitCommandError
+from gitlab import Gitlab
 from gitlab.exceptions import GitlabCreateError, GitlabGetError
 
 from codebase.base import GitPlatform, MergeRequestCommit, MergeRequestDiffStats, Repository, User
@@ -17,7 +17,8 @@ from codebase.clients.gitlab.client import (
     GitLabClient,
     _is_source_branch_missing_error,
 )
-from codebase.exceptions import MergeRequestBranchNotVisibleError
+from codebase.conf import settings as codebase_settings
+from codebase.exceptions import CloneCredentialUnavailableError, MergeRequestBranchNotVisibleError
 
 _CLONE_URL = "https://gitlab.com/group/repo.git"
 
@@ -43,6 +44,7 @@ def _gl_project(slug: str) -> Mock:
     project.web_url = f"https://gitlab.com/{slug}"
     project.default_branch = "main"
     project.topics = []
+    project.last_activity_at = "2026-11-20T10:00:00.000Z"
     return project
 
 
@@ -196,14 +198,19 @@ class TestGitLabClient:
         assert clone_from.call_args.kwargs["env"] == _expected_clone_env("pat-token")
         assert "with the configured PAT" in caplog.text
 
-    def test_load_repo_raises_when_pat_is_missing(self, gitlab_client, clone_setup):
-        """No ephemeral token and no PAT must fail with a named config error, not an oauth2:None@ URL."""
+    @pytest.mark.parametrize(
+        ("pat", "fallback"),
+        [pytest.param(None, True, id="no-pat"), pytest.param("pat-token", False, id="fallback-off")],
+    )
+    def test_load_repo_raises_without_a_clone_credential(self, gitlab_client, clone_setup, monkeypatch, pat, fallback):
+        """No ephemeral token and no usable PAT fails with a named error, not an oauth2:None@ URL or the PAT."""
         repository, clone_from, _ = clone_setup
-        gitlab_client.client.private_token = None
+        gitlab_client.client.private_token = pat
+        monkeypatch.setattr(codebase_settings, "GITLAB_PAT_FALLBACK", fallback)
 
         with (
             patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None),
-            pytest.raises(ImproperlyConfigured),
+            pytest.raises(CloneCredentialUnavailableError, match="CODEBASE_GITLAB_PAT_FALLBACK"),
             gitlab_client.load_repo(repository, "main"),
         ):
             pass
@@ -341,6 +348,26 @@ class TestGitLabClient:
         # Only the stale token slept; the PAT attempt adds no further backoff.
         assert mock_sleep.call_args_list == [call(delay) for delay in backoff]
 
+    def test_load_repo_remint_raises_when_pat_fallback_disabled(self, gitlab_client, clone_setup, monkeypatch):
+        """If the re-mint after a stale token yields nothing, the fallback-off clone fails without trying the PAT."""
+        repository, clone_from, _ = clone_setup
+        monkeypatch.setattr(codebase_settings, "GITLAB_PAT_FALLBACK", False)
+        stale_attempts = len(CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS) + 1
+        clone_from.side_effect = GitCommandError("git clone", 128, "fatal: Authentication failed for 'https://...'")
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=["glpat-stale", None]),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+            patch("codebase.clients.gitlab.client.shutil.rmtree"),
+            patch("codebase.clients.gitlab.client.time.sleep"),
+            pytest.raises(CloneCredentialUnavailableError),
+            gitlab_client.load_repo(repository, "main"),
+        ):
+            pass
+
+        invalidate.assert_called_once_with(1)
+        assert clone_from.call_count == stale_attempts
+
     def test_load_repo_does_not_retry_when_the_clone_used_the_pat(self, gitlab_client, clone_setup):
         """Re-minting can't fix a clone that already used the PAT directly (no ephemeral token to
         evict), so an auth-rejected PAT clone must surface immediately, not retry."""
@@ -368,12 +395,17 @@ class TestGitLabClient:
 
         assert auth_env == GitAuthEnv.for_token(_CLONE_URL, "glpat-eph")
 
-    def test_get_git_auth_env_none_when_no_token(self, gitlab_client, clone_setup, caplog):
-        """No token at all (no ephemeral, no PAT) means nothing to authenticate with — callers
-        get None instead of a bogus header, and a debug line records it so a provisioning failure
-        is distinguishable from a genuinely credential-less (public-repo) platform."""
+    @pytest.mark.parametrize(
+        ("pat", "fallback"),
+        [pytest.param(None, True, id="no-pat"), pytest.param("pat-token", False, id="fallback-off")],
+    )
+    def test_get_git_auth_env_none_when_no_token(self, gitlab_client, clone_setup, caplog, monkeypatch, pat, fallback):
+        """No usable token (no ephemeral, and no PAT or the fallback off) means nothing to authenticate
+        with — callers get None instead of a bogus header, and a debug line records it so a provisioning
+        failure is distinguishable from a genuinely credential-less (public-repo) platform."""
         repository, _, _ = clone_setup
-        gitlab_client.client.private_token = None
+        gitlab_client.client.private_token = pat
+        monkeypatch.setattr(codebase_settings, "GITLAB_PAT_FALLBACK", fallback)
 
         with (
             patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None),
@@ -426,10 +458,12 @@ class TestGitLabClient:
         assert exc_info.value.repo_slug == "group/repo"
         assert clone_from.call_count == 1
 
-    @pytest.mark.parametrize("merged", [True, False])
-    def test_get_merge_request_maps_merged_state(self, gitlab_client, merged):
-        """get_merge_request maps GitLab ``state == "merged"`` onto ``MergeRequest.merged`` — the
-        value the merged-MR skip guard in address_mr_comments_task reads."""
+    @pytest.mark.parametrize(
+        ("state", "merged", "closed"), [("merged", True, False), ("opened", False, False), ("closed", False, True)]
+    )
+    def test_get_merge_request_maps_its_state(self, gitlab_client, state, merged, closed):
+        """get_merge_request maps GitLab's ``state`` onto ``MergeRequest.merged`` and ``closed``, which the
+        merged-MR skip guard and the merge request job checks read."""
 
         def _mr(state):
             mock_mr = Mock()
@@ -449,8 +483,9 @@ class TestGitLabClient:
         mock_project = Mock()
         gitlab_client.client.projects.get.return_value = mock_project
 
-        mock_project.mergerequests.get.return_value = _mr("merged" if merged else "opened")
-        assert gitlab_client.get_merge_request("group/repo", 7).merged is merged
+        mock_project.mergerequests.get.return_value = _mr(state)
+        merge_request = gitlab_client.get_merge_request("group/repo", 7)
+        assert (merge_request.merged, merge_request.closed) == (merged, closed)
 
     @pytest.mark.parametrize(
         ("noteable", "fetch", "noteable_type"),
@@ -662,17 +697,20 @@ class TestGitLabClient:
         mock_project.mergerequests.create.assert_called_once()
         mock_sleep.assert_not_called()
 
-    def test_update_or_create_merge_request_updates_existing_on_conflict(self, gitlab_client):
-        """A 409 means an MR already exists for this branch pair -> update it in place, no retry."""
+    def _project_with_conflicting_merge_request(self, gitlab_client) -> tuple[Mock, Mock]:
+        """A project whose create answers 409 for an open merge request, returned with that merge request."""
         mock_project = Mock()
         mock_project.mergerequests.create.side_effect = GitlabCreateError(
             error_message="Another open merge request already exists", response_code=409
         )
         existing_mr = self._merge_request_mock(source_branch="feat/x")
-        mock_iterator = Mock()
-        mock_iterator.next.return_value = existing_mr
-        mock_project.mergerequests.list.return_value = mock_iterator
+        mock_project.mergerequests.list.return_value.next.return_value = existing_mr
         gitlab_client.client.projects.get.return_value = mock_project
+        return mock_project, existing_mr
+
+    def test_update_or_create_merge_request_updates_existing_on_conflict(self, gitlab_client):
+        """A 409 means an MR already exists for this branch pair -> update it in place, no retry."""
+        mock_project, existing_mr = self._project_with_conflicting_merge_request(gitlab_client)
 
         with patch("codebase.clients.gitlab.client.time.sleep") as mock_sleep:
             result = gitlab_client.update_or_create_merge_request(
@@ -688,6 +726,99 @@ class TestGitLabClient:
         existing_mr.save.assert_called_once()
         mock_project.mergerequests.create.assert_called_once()
         mock_sleep.assert_not_called()
+
+    def test_update_or_create_merge_request_keeps_an_existing_one_in_the_requested_draft_state(self, gitlab_client):
+        mock_project, existing_mr = self._project_with_conflicting_merge_request(gitlab_client)
+
+        gitlab_client.update_or_create_merge_request(
+            repo_id="group/repo",
+            source_branch="feat/x",
+            target_branch="main",
+            title="feat: add x",
+            description="Desc",
+            as_draft=True,
+        )
+
+        assert existing_mr.title == "Draft: feat: add x"
+        assert mock_project.mergerequests.list.call_args.kwargs["state"] == "opened"
+
+    def test_update_or_create_merge_request_opens_a_draft_through_the_title(self, gitlab_client):
+        """GitLab's create API has no draft parameter: the title prefix is its only draft switch."""
+        mock_project = Mock()
+        mock_project.mergerequests.create.return_value = self._merge_request_mock()
+        gitlab_client.client.projects.get.return_value = mock_project
+
+        gitlab_client.update_or_create_merge_request(
+            repo_id="group/repo",
+            source_branch="feat/x",
+            target_branch="main",
+            title="feat: add x",
+            description="Desc",
+            as_draft=True,
+        )
+
+        assert mock_project.mergerequests.create.call_args.args[0]["title"] == "Draft: feat: add x"
+
+    @staticmethod
+    def _gitlab_serving_merge_request(gitlab_client, *, title: str, draft: bool) -> Gitlab:
+        """A real python-gitlab client over a stubbed transport, so a test can assert the update's PUT body."""
+        attributes = {
+            "iid": 42,
+            "title": title,
+            "description": "Desc",
+            "source_branch": "feat/x",
+            "target_branch": "main",
+            "labels": [],
+            "web_url": "https://gitlab.com/group/repo/-/merge_requests/42",
+            "sha": "deadbeef",
+            "author": {"id": 1, "username": "alice", "name": "Alice"},
+            "work_in_progress": draft,
+        }
+        gl = Gitlab("https://gitlab.com", private_token="test-token")  # noqa: S106
+        gl.http_get = Mock(return_value=attributes)
+        gl.http_put = Mock(return_value=attributes)
+        gitlab_client.client.projects.get.return_value = gl.projects.get("group/repo", lazy=True)
+        return gl
+
+    def test_update_merge_request_marks_a_draft_ready_through_the_title(self, gitlab_client):
+        """GitLab answers 400 to an update carrying only a draft flag: the title prefix is its only draft switch."""
+        gl = self._gitlab_serving_merge_request(gitlab_client, title="Draft: feat: add x", draft=True)
+
+        gitlab_client.update_merge_request("group/repo", 42, as_draft=False)
+
+        assert gl.http_put.call_args.kwargs["post_data"] == {"title": "feat: add x"}
+
+    @pytest.mark.parametrize(("title", "draft"), [("Draft: feat: add x", True), ("feat: add x", False)])
+    def test_update_merge_request_already_in_the_requested_draft_state_sends_nothing(self, gitlab_client, title, draft):
+        gl = self._gitlab_serving_merge_request(gitlab_client, title=title, draft=draft)
+
+        gitlab_client.update_merge_request("group/repo", 42, as_draft=draft)
+
+        gl.http_put.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            pytest.param("Draft:", id="title-is-only-the-prefix"),
+            pytest.param("WIP: feat: add x", id="prefix-of-an-older-gitlab"),
+        ],
+    )
+    def test_update_merge_request_warns_when_the_title_cannot_mark_a_draft_ready(self, gitlab_client, title, caplog):
+        gl = self._gitlab_serving_merge_request(gitlab_client, title=title, draft=True)
+
+        with caplog.at_level("WARNING", logger="daiv.clients"):
+            gitlab_client.update_merge_request("group/repo", 42, as_draft=False)
+
+        gl.http_put.assert_not_called()
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert "group/repo!42" in caplog.text
+
+    def test_update_merge_request_keeps_a_new_title_in_the_requested_draft_state(self, gitlab_client):
+        gl = self._gitlab_serving_merge_request(gitlab_client, title="Draft: feat: add x", draft=True)
+
+        gitlab_client.update_merge_request("group/repo", 42, as_draft=True, title="feat: add y")
+
+        assert gl.http_put.call_args.kwargs["post_data"] == {"title": "Draft: feat: add y"}
 
     @pytest.mark.parametrize(
         ("error_message", "response_code", "expected"),
@@ -923,6 +1054,34 @@ class TestGitLabClient:
 
         assert [r.slug for r in gitlab_client.list_repositories(limit=limit)] == expected
 
+    def test_list_repositories_carries_last_activity(self, gitlab_client):
+        gitlab_client.client.projects.list.return_value = iter([_gl_project("g/a")])
+
+        [repo] = gitlab_client.list_repositories()
+
+        assert repo.activity_at == datetime(2026, 11, 20, 10, tzinfo=UTC)
+
+    def test_get_repository_languages_rounds_percentages(self, gitlab_client):
+        project = gitlab_client.client.projects.get.return_value
+        project.languages.return_value = {"Python": 72.456, "HTML": 27.544}
+
+        assert gitlab_client.get_repository_languages("g/r") == {"Python": 72.5, "HTML": 27.5}
+        gitlab_client.client.projects.get.assert_called_once_with("g/r", lazy=True)
+
+    @pytest.mark.parametrize("status", [403, 404])
+    def test_get_repository_languages_unavailable_is_empty(self, gitlab_client, status):
+        project = gitlab_client.client.projects.get.return_value
+        project.languages.side_effect = GitlabGetError("nope", response_code=status)
+
+        assert gitlab_client.get_repository_languages("g/r") == {}
+
+    def test_get_repository_languages_server_error_raises(self, gitlab_client):
+        project = gitlab_client.client.projects.get.return_value
+        project.languages.side_effect = GitlabGetError("boom", response_code=500)
+
+        with pytest.raises(GitlabGetError):
+            gitlab_client.get_repository_languages("g/r")
+
     def test_list_branches_passes_search_and_per_page(self, gitlab_client):
         """`list_branches` forwards `search` and caps `per_page` at `limit`."""
         mock_project = Mock()
@@ -1074,8 +1233,13 @@ class TestGitLabClient:
             cred = gitlab_client.get_git_egress_credential(self._egress_repo())
         assert cred.value.get_secret_value() == "Basic " + base64.b64encode(b"oauth2:pat-token").decode()
 
-    def test_get_git_egress_credential_no_token_returns_host_only(self, gitlab_client):
-        gitlab_client.client.private_token = None
+    @pytest.mark.parametrize(
+        ("pat", "fallback"),
+        [pytest.param(None, True, id="no-pat"), pytest.param("pat-token", False, id="fallback-off")],
+    )
+    def test_get_git_egress_credential_no_token_returns_host_only(self, gitlab_client, monkeypatch, pat, fallback):
+        gitlab_client.client.private_token = pat
+        monkeypatch.setattr(codebase_settings, "GITLAB_PAT_FALLBACK", fallback)
         with patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None):
             cred = gitlab_client.get_git_egress_credential(self._egress_repo())
         assert cred.host == "gitlab.example.com"

@@ -71,3 +71,15 @@ async def test_agents_command_with_subagents(agents_slash_command: AgentsSlashCo
     assert "General-purpose agent for researching and executing tasks." in message
     assert "Fast agent specialized for exploring codebases." in message
     assert "Agent for fetching up-to-date documentation." in message
+
+
+async def test_agents_command_does_not_html_escape_descriptions(agents_slash_command: AgentsSlashCommand):
+    subagent: SubAgent = {
+        "name": "reviewer",
+        "description": 'Reviews the MR\'s "risky" changes & <diffs>.',
+        "system_prompt": "Test prompt",
+    }
+
+    message = await agents_slash_command.execute_for_agent(args="", available_subagents=[subagent])
+
+    assert '**reviewer** - Reviews the MR\'s "risky" changes & <diffs>.' in message

@@ -10,8 +10,8 @@ Two messages, built from the events the run took:
   Capped at ``CONTEXT_MAX_CHARS``: past it, the oldest remembered lines collapse into ``N more <kind> events``.
   Omitted when there is nothing to report.
 - the **request**, a ``HumanMessage``: people's words when the run took any (chat messages, mentions with their
-  authors, the follow-up job's prompt), then DAIV's own sections (a delegated batch's summary, the CI fix prompt), in
-  precedence order and separated by a blank line.
+  authors, the follow-up job's prompt, a merge request job's prompt with whose job it is), then DAIV's own sections (a
+  delegated batch's summary, the CI fix prompt), in precedence order and separated by a blank line.
 
 An event about another of a multi-repository session's repositories names that repository beside its merge request
 and branch. Everything here is addressed to the model, so none of it is translated. The owner's identity never appears.
@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
 
+from codebase.base import DiffLocation
 from sessions.inbox.kinds import PRECEDENCE
 from sessions.models import EventKind, EventState, InboxEvent, QuietReason
 
@@ -142,13 +143,15 @@ class RunInput:
             return "\n\n".join(f"[{event.created_at:%H:%M}] {event.payload['text']}" for event in events)
         if kind == EventKind.MENTION:
             mentions = [
-                f"{EventText(event).author_name()} mentioned you on {EventText(event).merge_request()} "
+                f"{EventText(event).author_name()} mentioned you on {EventText(event).commented_on()} "
                 f"({event.payload['web_url']}):\n{EventText.blockquote(event.payload['body'])}"
                 for event in events
             ]
             return "\n\n".join([*mentions, MENTION_REPLY_NOTE])
         if kind in (EventKind.FOLLOW_UP_JOB, EventKind.LEG_FOLLOW_UP):
             return "\n\n".join(event.payload["prompt"] for event in events)
+        if kind == EventKind.MERGE_REQUEST_JOB:
+            return "\n\n".join(f"{event.payload['prompt']}\n\n{EventText(event).job_origin()}" for event in events)
         if kind == EventKind.DELEGATION_FINISHED:
             return "\n\n".join(event.payload["summary"] for event in events)
         return "\n\n".join(
@@ -249,9 +252,22 @@ class EventText:
         event = self.event
         return event.author_username or (event.author.username if event.author is not None else "someone")
 
+    def job_origin(self) -> str:
+        """Where a merge request job came from, naming its sender only by their platform account, which the model may
+        mention on the merge request."""
+        event = self.event
+        sender = f"{event.author_username} sent this" if event.author_username else "This was sent"
+        return f"{sender} as a job on {self.merge_request()}. {MENTION_REPLY_NOTE}"
+
     def merge_request(self, iid: int | None = None) -> str:
         """The event's merge request, or ``iid``, prefixed with its repository when it is not the session's own."""
         return f"{self.event.repo_id}!{iid or self.event.merge_request_iid}"
+
+    def commented_on(self) -> str:
+        """The comment's merge request, after the place on its diff when it was left there."""
+        if not (location := self.event.payload.get("location")):
+            return self.merge_request()
+        return f"{DiffLocation.model_validate(location).describe()} in {self.merge_request()}"
 
     def branch(self) -> str:
         """The event's branch, named with its repository when it is not the session's own."""
@@ -267,7 +283,7 @@ class EventText:
                 text = payload["text"]
             case EventKind.MENTION:
                 text = f"{self.author_name()} on {self.merge_request()}: {payload['body']}"
-            case EventKind.FOLLOW_UP_JOB | EventKind.LEG_FOLLOW_UP:
+            case EventKind.FOLLOW_UP_JOB | EventKind.LEG_FOLLOW_UP | EventKind.MERGE_REQUEST_JOB:
                 text = payload["prompt"]
             case EventKind.DELEGATION_FINISHED:
                 text = f"{payload['succeeded']} of {payload['total']} succeeded" if "total" in payload else ""
@@ -311,7 +327,7 @@ class EventText:
                 return f"{self.merge_request()} was closed by {payload['by_username']}."
             case EventKind.COMMENT:
                 return (
-                    f"Comment by {self.author_name()} on {self.merge_request()} (not addressed to you): "
+                    f"Comment by {self.author_name()} on {self.commented_on()} (not addressed to you): "
                     f'"{self.cut(payload["body"])}"'
                 )
             case EventKind.DELEGATED_CI_OUTCOME:
