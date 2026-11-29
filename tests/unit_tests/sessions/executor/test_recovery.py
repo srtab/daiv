@@ -351,13 +351,24 @@ class TestSubmoduleDrafts:
 
     async def test_submodules_recover_first_and_the_main_draft_records_them(self):
         order, agent = await self._recover(
-            main_publish=Mock(merge_request=_DRAFT_MR, protected_branch_fallback_source=None)
+            main_publish=Mock(
+                merge_request=_DRAFT_MR, protected_branch_fallback_source=None, recorded={"libs/lib": "lib-sha"}
+            )
         )
 
         assert order == ["submodules recovering=True", "main {'libs/lib': 'lib-sha'} draft=True"]
         call = next(c for c in agent.aupdate_state.await_args_list if "repo_publishes" in c.kwargs["values"])
         (publish,) = [RepoPublish.from_state(p) for p in call.kwargs["values"]["repo_publishes"]]
         assert publish.recorded_sha == "lib-sha"
+
+    async def test_a_main_draft_that_left_the_branchs_pointer_leaves_its_submodule_unrecorded(self):
+        _, agent = await self._recover(
+            main_publish=Mock(merge_request=_DRAFT_MR, protected_branch_fallback_source=None, recorded={})
+        )
+
+        call = next(c for c in agent.aupdate_state.await_args_list if "repo_publishes" in c.kwargs["values"])
+        (publish,) = [RepoPublish.from_state(p) for p in call.kwargs["values"]["repo_publishes"]]
+        assert publish.recorded_sha == ""
 
     async def test_a_failed_main_draft_leaves_its_submodules_unrecorded(self, caplog):
         with caplog.at_level("ERROR", logger="daiv.sessions"):

@@ -133,8 +133,7 @@ class PersonRepoAccess:
     def in_catalog(self, repo_id: str) -> bool:
         from codebase.authorization import is_catalogued
 
-        user, uid = self._resolve()
-        return (user is not None or bool(uid)) and is_catalogued(repo_id)
+        return is_catalogued(repo_id)
 
 
 @dataclass(frozen=True)

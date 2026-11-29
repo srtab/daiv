@@ -317,7 +317,8 @@ class RepoClient(abc.ABC):
         :class:`~codebase.clients.checkout.RepoCheckout`. Blocking: call it from a worker thread."""
         from codebase.clients.checkout import RepoCheckout
 
-        return RepoCheckout(self, options=options, access=access).complete(
+        protocol = urlparse(repository.clone_url).scheme or "https"
+        return RepoCheckout(self, options=options, access=access, allowed_protocol=protocol).complete(
             repo, repository, parent_base_branch=parent_base_branch
         )
 

@@ -795,7 +795,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         else:
             if outcome.published:
                 main_payload = published_outcome_payload(outcome, repository=ctx.repo.repo_id)
-        main_submodules = mark_recorded(main_submodules, main_record, recorded=outcome is not None)
+        main_submodules = mark_recorded(main_submodules, outcome.recorded if outcome is not None else {})
 
         extra_publishes: list[RepoPublish] = []
         if multi_repo:

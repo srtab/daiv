@@ -1429,7 +1429,8 @@ class TestRecord:
         missing = "d" * 40
 
         status = await _snapshot(
-            GitManager(LocalGitRunner(repo)), PublishScope(submodules=True, record={"libs/lib": missing})
+            GitManager(LocalGitRunner(repo)),
+            PublishScope(submodules=True, record={"libs/lib": missing}, pinned=frozenset({"libs/lib"})),
         )
 
         assert f"Submodule libs/lib {old[:7]}...{missing[:7]} (commits not present)" in status.diff
@@ -1448,6 +1449,110 @@ class TestRecord:
         assert git(top, "ls-tree", "HEAD", "libs/lib").split()[:3] == ["160000", "commit", unknown]
 
 
+def _point_the_remote_lib_at(world, commit: str, message: str = "someone moved the lib") -> str:
+    """Someone moves ``group/app``'s ``libs/lib`` to ``commit`` on ``main``; returns ``commit``."""
+    from tests.unit_tests.submodule_repos import git
+
+    app = world.work("group/app")
+    git(app, "checkout", "-q", "main")
+    git(app / "libs/lib", "fetch", "-q", "origin")
+    git(app / "libs/lib", "checkout", "-q", commit)
+    git(app, "commit", "-qam", message)
+    git(app, "push", "-q", "origin", "HEAD:main")
+    return commit
+
+
+def _bump_lib_on_the_remote(world) -> str:
+    return _point_the_remote_lib_at(world, world.commit("group/lib", {"f": "theirs\n"}, message="theirs"))
+
+
+class TestARecordThatWouldUndoTheBranchsPointer:
+    async def test_a_lib_commit_built_before_the_branch_moved_the_pointer_is_left_out(self, tmp_path):
+        from automation.agent.workspace.git_manager import KeptOutSubmodule, PublishScope
+        from tests.unit_tests.submodule_repos import git
+
+        world, repo, top = _submodule_app(tmp_path)
+        bumped = _bump_lib_on_the_remote(world)
+        gm = GitManager(LocalGitRunner(repo))
+        assert await gm.fast_forward("main", scope=PublishScope(submodules=True)) == "advanced"
+        git(top / "libs/lib", "commit", "-q", "--allow-empty", "-m", "built on the old pointer")
+        stale = git(top / "libs/lib", "rev-parse", "HEAD").strip()
+
+        status = await _snapshot(gm, PublishScope(submodules=True, record={"libs/lib": stale}))
+
+        assert KeptOutSubmodule(path="libs/lib", remote_moved=True) in status.kept_out.submodules
+        assert status.record == {}
+        assert status.dirty is False
+        assert "Submodule libs/lib" not in status.diff
+        assert git(top, "ls-files", "-s", "libs/lib").split()[1] == bumped
+
+    async def test_a_pinned_commit_is_recorded_whatever_it_contains(self, tmp_path):
+        from automation.agent.workspace.git_manager import PublishScope
+
+        world, repo, _ = _submodule_app(tmp_path)
+        squashed = world.commit("group/lib", {"g": "squashed\n"}, branch="other")
+
+        status = await _snapshot(
+            GitManager(LocalGitRunner(repo)),
+            PublishScope(submodules=True, record={"libs/lib": squashed}, pinned=frozenset({"libs/lib"})),
+        )
+
+        assert status.dirty is True
+        assert status.record == {"libs/lib": squashed}
+        assert status.kept_out.submodules == ()
+
+
+class TestCommitAllDuringAMerge:
+    def _merging(self, tmp_path, *, theirs: dict[str, str] | None = None):
+        """A clone of ``group/app`` on ``feature`` with a commit of its own, merging ``origin/main`` without committing,
+        after someone moved ``libs/lib`` and changed ``a.bin`` there."""
+        from tests.unit_tests.submodule_repos import git, lfs_pointer
+
+        world, repo, top = _submodule_app(tmp_path, lfs_files={"a.bin": b"ours"})
+        bumped = _bump_lib_on_the_remote(world)
+        pointer = lfs_pointer(b"theirs")
+        world.commit("group/app", {"a.bin": pointer, **(theirs or {})})
+        git(top, "checkout", "-q", "-b", "feature")
+        _commit_file(repo, "feature.txt", "feature\n")
+        git(top, "fetch", "-q", "origin")
+        _start_merge(repo, "origin/main")
+        return repo, top, bumped, pointer
+
+    async def test_a_merge_keeps_what_it_staged_for_the_paths_a_publish_leaves_out(self, tmp_path):
+        from tests.unit_tests.submodule_repos import git
+
+        repo, top, bumped, pointer = self._merging(tmp_path)
+        (top / "a.bin").write_text("an edit of the agent's\n")
+
+        committed = await GitManager(LocalGitRunner(repo)).commit_all(
+            "Merge", keep_out=("libs/lib", "a.bin"), record={}, merging=True
+        )
+
+        assert committed is True
+        assert git(top, "rev-parse", "-q", "--verify", "HEAD^2").strip()
+        assert git(top, "ls-tree", "HEAD", "libs/lib").split()[2] == bumped
+        assert git(top, "show", "HEAD:a.bin") == pointer
+
+    async def test_a_merge_that_staged_nothing_still_gets_its_commit(self, tmp_path):
+        from tests.unit_tests.submodule_repos import git
+
+        world, repo, top = _submodule_app(tmp_path)
+        world.commit("group/app", {"x.txt": "added\n"})
+        app = world.work("group/app")
+        git(app, "rm", "-q", "x.txt")
+        git(app, "commit", "-qm", "removed")
+        git(app, "push", "-q", "origin", "HEAD:main")
+        git(top, "checkout", "-q", "-b", "feature")
+        git(top, "commit", "-q", "--allow-empty", "-m", "feature")
+        git(top, "fetch", "-q", "origin")
+        _start_merge(repo, "origin/main")
+
+        committed = await GitManager(LocalGitRunner(repo)).commit_all("Merge", keep_out=(), record={}, merging=True)
+
+        assert committed is True
+        assert git(top, "rev-parse", "-q", "--verify", "HEAD^2").strip()
+
+
 class TestRemoteMovedARecordedCommit:
     """Research R20: a remote branch that moved a gitlink the run's commit also moves keeps the remote's commit."""
 
@@ -1461,11 +1566,7 @@ class TestRemoteMovedARecordedCommit:
         remote_commit = world.commit("group/lib", {"x": "x"}, branch="x")
         git(lib, "checkout", "-q", "-b", "y", base)
         run_commit = world.commit("group/lib", {"y": "y"}, branch="y")
-        app = world.work("group/app")
-        git(app / "libs/lib", "fetch", "-q", "origin")
-        git(app / "libs/lib", "checkout", "-q", remote_commit)
-        git(app, "commit", "-qam", "someone moved the lib")
-        git(app, "push", "-q", "origin", "HEAD:main")
+        _point_the_remote_lib_at(world, remote_commit)
         git(top / "libs/lib", "fetch", "-q", "origin")
         return world, repo, top, remote_commit, run_commit
 

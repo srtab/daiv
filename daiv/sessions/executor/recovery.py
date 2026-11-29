@@ -52,7 +52,7 @@ async def recover_draft(
     main_submodules, record = await _recover_submodule_drafts(
         ctx, thread_id=thread_id, workspace=workspace, settings=settings, session_links=session_links
     )
-    outcome, published = await _recover_main_draft(
+    outcome = await _recover_main_draft(
         ctx,
         agent,
         config,
@@ -62,14 +62,14 @@ async def recover_draft(
         session_links=session_links,
         record=record,
     )
-    publishes = mark_recorded(main_submodules, record, recorded=published)
+    publishes = mark_recorded(main_submodules, outcome.recorded if outcome is not None else {})
     if ctx.extra_repos:
         publishes += await _recover_extra_repo_drafts(
             ctx, thread_id=thread_id, workspace=workspace, settings=settings, session_links=session_links
         )
     if publishes:
         await _record_repo_drafts(agent, config, publishes, thread_id=thread_id, on_publish=on_publish)
-    return outcome
+    return outcome if outcome is not None and outcome.merge_request is not None else None
 
 
 async def _recover_submodule_drafts(
@@ -102,9 +102,9 @@ async def _recover_main_draft(
     settings: AgentSettings,
     session_links: SessionLinksResolver | None,
     record: Mapping[str, str],
-) -> tuple[PublishOutcome | None, bool]:
-    """The main repository's outcome when it landed a merge request, and whether its publish went through, which
-    decides whether the submodule commits it records count as recorded."""
+) -> PublishOutcome | None:
+    """The main repository's outcome when its publish went through: its ``recorded`` says which submodule commits
+    count as recorded."""
     from automation.agent.publishers import GitChangePublisher, UnresolvedMergeConflictsError
     from automation.agent.workspace.git_manager import PublishScope
 
@@ -128,14 +128,13 @@ async def _recover_main_draft(
             if outcome.protected_branch_fallback_source:
                 update_values["protected_branch_fallback_source"] = outcome.protected_branch_fallback_source
             await agent.aupdate_state(config=config, values=update_values)
-            return outcome, True
-        return None, True
+        return outcome
     except UnresolvedMergeConflictsError as exc:
         logger.info("executor: no draft recovered for thread_id=%s: %s", thread_id, exc)
     except Exception:
         logger.exception("executor: draft recovery failed after an agent error for thread_id=%s", thread_id)
 
-    return None, False
+    return None
 
 
 async def _recover_extra_repo_drafts(

@@ -139,3 +139,19 @@ def test_complete_checkout_with_both_settings_off_runs_no_git(monkeypatch):
 
     assert report.is_empty
     run_command.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("clone_url", "protocol"), [("https://gitlab.com/g/app.git", "https"), ("http://gl:8929/g/app.git", "http")]
+)
+def test_complete_checkout_allows_only_the_clone_urls_protocol(monkeypatch, clone_url, protocol):
+    from codebase.clients.checkout import DENY_ALL, CheckoutOptions, RepoCheckout
+
+    complete = MagicMock()
+    monkeypatch.setattr(RepoCheckout, "complete", lambda self, *args, **kwargs: complete(self.allowed_protocol))
+    repository = _base_repository().model_copy(update={"clone_url": clone_url})
+    client = MagicMock(spec=RepoClient)
+
+    RepoClient.complete_checkout(client, MagicMock(), repository, CheckoutOptions(lfs=True), DENY_ALL)
+
+    complete.assert_called_once_with(protocol)

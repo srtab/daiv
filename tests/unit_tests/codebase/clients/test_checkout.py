@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import tarfile
 import time
 from io import BytesIO
@@ -46,6 +47,7 @@ class Recorder:
     each included file's content from ``lfs_content``, ``smudge`` returns it."""
 
     def __init__(self, checkout: RepoCheckout, lfs_content: dict[str, bytes] | None = None, lfs_error=None):
+        """``lfs_error`` fails every ``git-lfs`` command, or, as a callable taking the argv, the ones it answers for."""
         self.calls: list[tuple[list[str], Path, dict[str, str]]] = []
         self.lfs_content = lfs_content or {}
         self.lfs_error = lfs_error
@@ -55,15 +57,16 @@ class Recorder:
     def __call__(self, argv, cwd, env, stdin):
         self.calls.append((list(argv), Path(cwd), dict(env)))
         if argv[0] == "git-lfs":
-            if self.lfs_error is not None:
-                if isinstance(self.lfs_error, BaseException):
-                    raise self.lfs_error
-                return CommandResult(1, b"", self.lfs_error)
+            error = self.lfs_error(argv) if callable(self.lfs_error) else self.lfs_error
+            if error is not None:
+                if isinstance(error, BaseException):
+                    raise error
+                return CommandResult(1, b"", error)
             if argv[1] == "smudge":
                 return CommandResult(0, self.lfs_content[argv[-1]], "")
             include = argv[2].removeprefix("--include=")
             for pattern in _split_include(include):
-                path = pattern.replace("\\", "")
+                path = pattern.replace("\\", "").removeprefix("/")
                 (Path(cwd) / path).write_bytes(self.lfs_content[path])
             return CommandResult(0, b"", "")
         return self._run(argv, cwd, env, stdin)
@@ -96,6 +99,11 @@ def _checkout(world, options=SUBMODULES, access=None, client=None, **kwargs) -> 
     return RepoCheckout(
         client or StubClient(world), options=options, access=access or Access(), allowed_protocol="file", **kwargs
     )
+
+
+def _rename_submodule(world, old: str, new: str) -> None:
+    gitmodules = (world.work("group/app") / ".gitmodules").read_text()
+    world.commit("group/app", {".gitmodules": gitmodules.replace(f'[submodule "{old}"]', f'[submodule "{new}"]')})
 
 
 def _complete(world, checkout, slug="group/app", *, base_branch="main"):
@@ -228,6 +236,32 @@ class TestSubmoduleCheckout:
         update = next(args for args in recorder.git_args() if args[:2] == ["submodule", "update"])
         assert update == ["submodule", "update", "--checkout", "--no-recommend-shallow", "--", "libs/lib"]
         assert all(argv[1:3] == ["-c", "core.hooksPath=/dev/null"] for argv, _, _ in recorder.calls)
+
+    @pytest.mark.parametrize("name", ["../../../victim", "ABSOLUTE"])
+    def test_a_submodule_name_never_reaches_outside_the_modules_directory(self, world, tmp_path, name):
+        victim = world.root / "clones/group/victim" if name.startswith("..") else tmp_path / "victim"
+        if name == "ABSOLUTE":
+            name = str(victim)
+        (victim / "keep").mkdir(parents=True)
+        world.create("group/first")
+        world.create("group/lib")
+        world.create("group/app", submodules={"a/first": "../first.git", "libs/lib": "../lib.git"})
+        _rename_submodule(world, "libs/lib", name)
+
+        _complete(world, _checkout(world))
+
+        assert (victim / "keep").is_dir()
+
+    def test_a_submodule_with_a_suspicious_name_is_not_checked_out(self, world, caplog):
+        world.create("group/lib")
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        _rename_submodule(world, "libs/lib", "a/../b")
+
+        with caplog.at_level(logging.WARNING, logger="daiv.clients"):
+            _, report = _complete(world, _checkout(world))
+
+        assert report.submodules == ()
+        assert "suspicious" in caplog.text
 
     def test_a_submodule_command_from_gitmodules_never_runs(self, world, tmp_path):
         marker = tmp_path / "pwned"
@@ -590,7 +624,7 @@ class TestLfs:
             ("b/2.bin", 30, SkipReason.OVER_LIMIT),
             ("c/3.bin", 5, None),
         ]
-        assert recorder.lfs_calls()[0][:3] == ["git-lfs", "pull", "--include=a/1.bin,c/3.bin"]
+        assert recorder.lfs_calls()[0][:3] == ["git-lfs", "pull", "--include=/a/1.bin,/c/3.bin"]
         assert (Path(repo.working_dir) / "a/1.bin").read_bytes() == b"x" * 10
         assert (Path(repo.working_dir) / "b/2.bin").read_text().startswith("version https://git-lfs")
 
@@ -603,6 +637,26 @@ class TestLfs:
 
         assert [f.skipped for f in report.lfs_files] == [SkipReason.OVER_LIMIT]
         assert recorder.lfs_calls() == []
+
+    def test_a_top_level_path_is_anchored_so_a_same_named_deeper_file_stays_out(self, world):
+        files = self._repo(world, {"a.bin": b"x", "sub/dir/a.bin": b"y" * 50})
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=10))
+        recorder = Recorder(checkout, lfs_content=files)
+
+        _complete(world, checkout)
+
+        assert [argv[2] for argv in recorder.lfs_calls()] == ["--include=/a.bin"]
+
+    def test_a_path_that_is_not_utf8_is_fetched(self, world):
+        name = os.fsdecode(b"caf\xe9.bin")
+        files = self._repo(world, {name: b"x", "z.bin": b"z"})
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=10))
+        Recorder(checkout, lfs_content=files)
+
+        repo, report = _complete(world, checkout)
+
+        assert [(f.path, f.skipped) for f in report.lfs_files] == [(name, None), ("z.bin", None)]
+        assert (Path(repo.working_dir) / name).read_bytes() == b"x"
 
     def test_a_blob_committed_without_lfs_is_skipped(self, world):
         world.create("group/app", {".gitattributes": LFS_ATTRIBUTES, "raw.bin": "not a pointer\n"})
@@ -620,8 +674,8 @@ class TestLfs:
         repo, report = _complete(world, checkout)
 
         calls = recorder.lfs_calls()
-        assert ["git-lfs", "pull", "--include=a\\[1\\]\\*.bin", "--exclude="] in calls
-        assert ["git-lfs", "pull", "--include=b\\?.bin", "--exclude="] in calls
+        assert ["git-lfs", "pull", "--include=/a\\[1\\]\\*.bin", "--exclude="] in calls
+        assert ["git-lfs", "pull", "--include=/b\\?.bin", "--exclude="] in calls
         assert ["git-lfs", "smudge", "--", "c,d.bin"] in calls
         assert (Path(repo.working_dir) / "c,d.bin").read_bytes() == b"3"
         assert all(f.skipped is None for f in report.lfs_files)
@@ -671,6 +725,52 @@ class TestLfs:
             ("libs/lib/m.bin", SkipReason.OVER_LIMIT),
         ]
         assert ("group/app", False) in client.auth_calls
+
+    def test_one_credential_fetches_every_batch_of_a_repository(self, world, monkeypatch):
+        files = self._repo(world, {"a.bin": b"1", "b.bin": b"2", "c,d.bin": b"3"})
+        monkeypatch.setattr("codebase.clients.checkout.LFS_ARGV_LIMIT", 8)
+        client = StubClient(world)
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=10), client=client)
+        recorder = Recorder(checkout, lfs_content=files)
+
+        _, report = _complete(world, checkout)
+
+        assert len(recorder.lfs_calls()) == 3
+        assert client.auth_calls == [("group/app", False)]
+        assert all(f.skipped is None for f in report.lfs_files)
+
+    def test_a_failed_batch_marks_only_its_own_files(self, world, monkeypatch):
+        files = self._repo(world, {"a.bin": b"1", "b.bin": b"2"})
+        monkeypatch.setattr("codebase.clients.checkout.LFS_ARGV_LIMIT", 8)
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=10))
+        Recorder(checkout, lfs_content=files, lfs_error=lambda argv: "fatal: gone" if "/a.bin" in argv[2] else None)
+
+        _, report = _complete(world, checkout)
+
+        assert [(f.path, f.skipped) for f in report.lfs_files] == [("a.bin", SkipReason.FETCH_FAILED), ("b.bin", None)]
+
+    def test_a_credential_every_batch_failed_on_is_handed_back_for_a_retry(self, world):
+        class RetryingClient(StubClient):
+            def with_git_auth(self, repository, operation, *, scoped_only=False):
+                try:
+                    return super().with_git_auth(repository, operation, scoped_only=scoped_only)
+                except GitCommandError:
+                    return super().with_git_auth(repository, operation, scoped_only=scoped_only)
+
+        files = self._repo(world, {"a.bin": b"1"})
+        client = RetryingClient(world)
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=10), client=client)
+        attempts = []
+        Recorder(
+            checkout,
+            lfs_content=files,
+            lfs_error=lambda argv: None if attempts.append(argv) or len(attempts) > 1 else "HTTP 401",
+        )
+
+        _, report = _complete(world, checkout)
+
+        assert len(client.auth_calls) == 2
+        assert [f.skipped for f in report.lfs_files] == [None]
 
     @pytest.mark.parametrize("error", ["fatal: batch failed", FileNotFoundError("git-lfs")], ids=["batch", "missing"])
     def test_a_failed_download_marks_its_files_and_logs(self, world, caplog, error):

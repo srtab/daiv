@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from textwrap import dedent
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -123,6 +123,11 @@ class PublishOutcome:
     kept_out: KeptOut | None = None
     """What the publish left out of its commit, each read-only submodule with its block; ``None`` when no publish was
     attempted. A submodule DAIV publishes on its own is not in it: its publish reports it."""
+    recorded: Mapping[str, str] = field(default_factory=dict)
+    """The submodule commits this publish's commit records, or the parent already recorded, by child path."""
+    remote_head: str = ""
+    """The commit ``HEAD`` is at once the remote holds it: the one this publish pushed, or the one its merge request's
+    branch already held; ``""`` otherwise. A submodule's parent records it."""
 
 
 def annotate_kept_out(kept_out: KeptOut, handle: RepoHandle) -> KeptOut:
@@ -191,6 +196,8 @@ class GitChangePublisher:
         protected_branch_fallback_source: str | None = None
         if scope is None:
             scope = PublishScope.from_config(self.ctx.config.checkout)
+        if scope.record:
+            scope = replace(scope, pinned=_pinned_children(self.ctx.repo, scope.record))
         default_branch = cast("str", self.ctx.config.default_branch)
         # The MR's real target, so a branch stacked off a release branch diffs against the release
         # branch. With no MR, the branch the run started from — which is what the fresh MR targets.
@@ -212,6 +219,9 @@ class GitChangePublisher:
             merge_head=pending_merge.head if pending_merge is not None else None,
             scope=scope,
         )
+        if scope.record:
+            scope = replace(scope, record=snapshot.record)
+        remote_head = snapshot.head if merge_request is not None and not snapshot.has_unpushed else ""
         # A merge that leaves the tree as it was still needs its commit, to record the merged parent.
         dirty = snapshot.dirty or pending_merge is not None
         kept_out = annotate_kept_out(snapshot.kept_out, self.ctx.repo)
@@ -221,12 +231,24 @@ class GitChangePublisher:
 
         if not dirty and not snapshot.diff.strip():
             logger.info("No changes to publish.")
-            return PublishOutcome(merge_request=None, published=False, diff_stats=diff_stats, kept_out=kept_out)
+            return PublishOutcome(
+                merge_request=None,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
+            )
 
         if not dirty and merge_request is not None and not snapshot.has_unpushed:
             logger.info("Changes already on MR !%s; nothing new.", merge_request.merge_request_id)
             return PublishOutcome(
-                merge_request=merge_request, published=False, diff_stats=diff_stats, kept_out=kept_out
+                merge_request=merge_request,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
             )
 
         fallback_from_mr: MergeRequest | None = None
@@ -244,7 +266,14 @@ class GitChangePublisher:
 
         if merge_request is None and not snapshot.diff.strip():
             logger.info("No changes to open a merge request with.")
-            return PublishOutcome(merge_request=None, published=False, diff_stats=diff_stats, kept_out=kept_out)
+            return PublishOutcome(
+                merge_request=None,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
+            )
 
         links = await self.session_links() if self.session_links else None
 
@@ -270,11 +299,17 @@ class GitChangePublisher:
                 self._with_trailers(commit_message, links),
                 keep_out=snapshot.kept_out.paths,
                 record=scope.record if scope.submodules else None,
+                merging=pending_merge is not None,
             )
             if not committed and not (merge_request is not None and snapshot.has_unpushed):
                 logger.info("Nothing to publish once the changes the publish keeps out were left out.")
                 return PublishOutcome(
-                    merge_request=merge_request, published=False, diff_stats=diff_stats, kept_out=kept_out
+                    merge_request=merge_request,
+                    published=False,
+                    diff_stats=diff_stats,
+                    kept_out=kept_out,
+                    recorded=scope.record,
+                    remote_head=remote_head,
                 )
 
         if merge_request is None:
@@ -304,6 +339,7 @@ class GitChangePublisher:
             )
         except GitCommandError as exc:
             raise PushRejectedError(str(exc)) from exc
+        recorded = {path: sha for path, sha in scope.record.items() if path not in git_manager.remote_moved}
         if git_manager.remote_moved:
             kept_out = replace(
                 kept_out,
@@ -359,6 +395,8 @@ class GitChangePublisher:
                     pushed_sha=pushed_sha,
                     diff_stats=diff_stats,
                     kept_out=kept_out,
+                    recorded=recorded,
+                    remote_head=pushed_sha,
                 )
             created_merge_request = True
             logger.info(
@@ -390,6 +428,8 @@ class GitChangePublisher:
             pushed_sha=pushed_sha,
             diff_stats=diff_stats,
             kept_out=kept_out,
+            recorded=recorded,
+            remote_head=pushed_sha,
         )
 
     async def _opened_by_daiv(self, merge_request: MergeRequest) -> bool:
@@ -761,7 +801,7 @@ async def apublish_extra_repos(
             skip_ci=skip_ci,
             recovering=recovering,
         )
-        publish = await _apublish_repo(
+        publish, outcome = await _apublish_repo(
             ctx,
             handle,
             workspace,
@@ -771,7 +811,7 @@ async def apublish_extra_repos(
             skip_ci=skip_ci,
             recovering=recovering,
         )
-        publishes += mark_recorded(submodule_publishes, record, recorded=publish.error is None)
+        publishes += mark_recorded(submodule_publishes, outcome.recorded if outcome is not None else {})
         publishes.append(publish)
     return publishes
 
@@ -789,8 +829,10 @@ async def apublish_submodules(
     """Publish the submodules of ``handle`` (the main or an extra repository) that DAIV publishes, deepest first, each
     recording its own published children (research R16).
 
-    Each child's commit is the one its publish pushed, or the merged commit a pin records (R21); a pinned child gets an
-    entry with ``published`` false. A child's ``recorded_sha`` is set once its submodule parent's publish succeeded.
+    Each child's commit is the one its publish pushed, the one its merge request's branch already held when it had
+    nothing new to push (an earlier turn's push its parent never recorded), or the merged commit a pin records (R21); a
+    pinned child gets an entry with ``published`` false. A child's ``recorded_sha`` is set once its submodule parent's
+    publish recorded it.
     A failed publish is recorded on its entry and never raised: it stops neither the others nor its parent, whose
     gitlink then stays as it was. Returns every entry, deepest first, and the record map of ``handle``'s direct
     children, which ``handle``'s own publish takes; whoever publishes ``handle`` marks those entries recorded.
@@ -825,7 +867,7 @@ async def apublish_submodules(
         role = cast("SubmoduleRole", sub.submodule)
         children = [child for child in sub.direct_submodules if cast("SubmoduleRole", child.submodule).path in commits]
         record = {sub.child_path(child): commits[cast("SubmoduleRole", child.submodule).path] for child in children}
-        publish = await _apublish_repo(
+        publish, outcome = await _apublish_repo(
             ctx,
             sub,
             workspace,
@@ -838,12 +880,13 @@ async def apublish_submodules(
             root_repo_id=handle.repo_id,
             parent_repo_id=parent_repo_id(sub),
         )
-        if publish.error is None:
+        if outcome is not None:
             for child in children:
-                path = cast("SubmoduleRole", child.submodule).path
-                entries[path] = replace(entries[path], recorded_sha=commits[path])
-        if publish.published and publish.pushed_sha:
-            commits[role.path] = publish.pushed_sha
+                if (sha := outcome.recorded.get(sub.child_path(child))) is not None:
+                    path = cast("SubmoduleRole", child.submodule).path
+                    entries[path] = replace(entries[path], recorded_sha=sha)
+            if outcome.remote_head and (outcome.published or role.path not in commits):
+                commits[role.path] = outcome.remote_head
         # A pinned child that published nothing this turn keeps its pin's entry.
         if publish.published or publish.error or role.path not in entries:
             entries[role.path] = publish
@@ -856,16 +899,23 @@ async def apublish_submodules(
     return ordered, record
 
 
-def mark_recorded(publishes: Sequence[RepoPublish], record: Mapping[str, str], *, recorded: bool) -> list[RepoPublish]:
-    """``publishes`` with ``recorded_sha`` set on the root's direct children ``record`` names, once the root's publish
-    succeeded (``recorded``). A root's ``record`` is keyed by its children's paths, which are their
-    ``submodule_path``."""
-    if not recorded:
-        return list(publishes)
+def mark_recorded(publishes: Sequence[RepoPublish], recorded: Mapping[str, str]) -> list[RepoPublish]:
+    """``publishes`` with ``recorded_sha`` set on the root's direct children its publish recorded (``recorded``, its
+    ``PublishOutcome.recorded``, keyed by their ``submodule_path``)."""
     return [
-        replace(publish, recorded_sha=record[publish.submodule_path]) if publish.submodule_path in record else publish
+        replace(publish, recorded_sha=sha) if (sha := recorded.get(publish.submodule_path)) is not None else publish
         for publish in publishes
     ]
+
+
+def _pinned_children(handle: RepoHandle, record: Mapping[str, str]) -> frozenset[str]:
+    """The ``record`` paths of ``handle``'s children that hold the merged commit their pin names (R21)."""
+    pinned = set()
+    for child in handle.direct_submodules:
+        path = handle.child_path(child)
+        if (pin := cast("SubmoduleRole", child.submodule).pinned) and record.get(path) == pin:
+            pinned.add(path)
+    return frozenset(pinned)
 
 
 async def _apublish_repo(
@@ -881,7 +931,8 @@ async def _apublish_repo(
     submodule_path: str = "",
     root_repo_id: str = "",
     parent_repo_id: str = "",
-) -> RepoPublish:
+) -> tuple[RepoPublish, PublishOutcome | None]:
+    """How ``handle``'s publish fared, and its outcome when it went through."""
     slug = handle.repository.slug
     branch = "" if handle.head_detached else handle.current_ref
     target: MergeRequest | None = None
@@ -905,7 +956,7 @@ async def _apublish_repo(
         error = publish_failure(slug, exc)
         error_kind = publish_error_kind(exc)
     else:
-        return RepoPublish(
+        publish = RepoPublish(
             repo_id=handle.repo_id,
             merge_request=outcome.merge_request,
             published=outcome.published,
@@ -918,7 +969,8 @@ async def _apublish_repo(
             root_repo_id=root_repo_id,
             parent_repo_id=parent_repo_id,
         )
-    return RepoPublish(
+        return publish, outcome
+    failed = RepoPublish(
         repo_id=handle.repo_id,
         merge_request=target,
         published=False,
@@ -930,6 +982,7 @@ async def _apublish_repo(
         root_repo_id=root_repo_id,
         parent_repo_id=parent_repo_id,
     )
+    return failed, None
 
 
 def publish_failure(slug: str, exc: Exception) -> str:

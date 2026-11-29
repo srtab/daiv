@@ -1787,7 +1787,7 @@ class TestSubmodulePublishOrder:
 
         def publish(**kwargs):
             order.append(f"publish {kwargs['scope'].record}")
-            return PublishOutcome(merge_request=_mr(), published=True)
+            return PublishOutcome(merge_request=_mr(), published=True, recorded=kwargs["scope"].record)
 
         with (
             patch("automation.agent.middlewares.git.apublish_submodules", side_effect=submodules),

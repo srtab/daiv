@@ -319,11 +319,8 @@ class GitHubClient(RepoClient):
 
         with tempfile.TemporaryDirectory(prefix=f"{safe_slug(repository.slug)}-{repository.pk}") as tmpdir:
             logger.debug("Cloning repository %s to %s", repository.clone_url, tmpdir)
-            # The token (valid for 1 hour) rides a command-scoped env header instead of the clone
-            # URL, so it never persists in .git/config — which is seeded into the sandbox — or
-            # appears on argv. In-sandbox git authenticates via the egress proxy's injected header;
-            # local-mode git gets the same env per invocation via RepoClient.get_git_auth_env. LFS content is never
-            # smudged here: RepoCheckout fetches it when the repository asks for it.
+            # The token rides a command-scoped env header, not the clone URL, so it stays out of argv and of the
+            # .git/config seeded into the sandbox. LFS content stays as pointers: RepoCheckout fetches it.
             clone_dir = Path(tmpdir) / "repo"
             clone_dir.mkdir(exist_ok=True)
 

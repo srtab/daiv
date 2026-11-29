@@ -681,7 +681,7 @@ class TestPublishPendingMerge:
 
         outcome = await publisher.publish(merge_request=make_merge_request())
 
-        gm.commit_all.assert_awaited_once_with(expected, keep_out=(), record=None)
+        gm.commit_all.assert_awaited_once_with(expected, keep_out=(), record=None, merging=True)
         assert gm.status_snapshot.await_args.kwargs["merge_head"] == "b" * 40
         assert outcome.published is True
 
@@ -1001,6 +1001,7 @@ class TestPublishSuggestsContextFile:
                 published=True,
                 created_merge_request=True,
                 pushed_sha="post-push-sha",
+                remote_head="post-push-sha",
                 diff_stats=_LOCAL_STATS,
                 kept_out=KeptOut(),
             )
@@ -1035,7 +1036,12 @@ class TestPublishSuggestsContextFile:
         )
         mock_suggest.assert_not_called()
         assert result == PublishOutcome(
-            merge_request=None, published=True, pushed_sha="post-push-sha", diff_stats=_LOCAL_STATS, kept_out=KeptOut()
+            merge_request=None,
+            published=True,
+            pushed_sha="post-push-sha",
+            remote_head="post-push-sha",
+            diff_stats=_LOCAL_STATS,
+            kept_out=KeptOut(),
         )
         assert "MR pending" in caplog.text
 
@@ -1067,6 +1073,7 @@ class TestPublishSuggestsContextFile:
             published=True,
             protected_branch_fallback_source="dev",
             pushed_sha="post-push-sha",
+            remote_head="post-push-sha",
             diff_stats=_LOCAL_STATS,
             kept_out=KeptOut(),
         )
@@ -1117,6 +1124,7 @@ class TestPublishSuggestsContextFile:
                 created_merge_request=True,
                 protected_branch_fallback_source="dev",
                 pushed_sha="post-push-sha",
+                remote_head="post-push-sha",
                 diff_stats=_LOCAL_STATS,
                 kept_out=KeptOut(),
             )
@@ -1319,7 +1327,12 @@ class TestPublishDecision:
             "feat/x", integrate_on_reject=True, skip_ci=False, scope=PublishScope(), from_detached=False
         )
         assert outcome == PublishOutcome(
-            merge_request=mr, published=True, pushed_sha="post-push-sha", diff_stats=_LOCAL_STATS, kept_out=KeptOut()
+            merge_request=mr,
+            published=True,
+            pushed_sha="post-push-sha",
+            remote_head="post-push-sha",
+            diff_stats=_LOCAL_STATS,
+            kept_out=KeptOut(),
         )
 
     async def test_commit_message_describes_only_the_uncommitted_work(self):
@@ -2449,6 +2462,27 @@ class TestPublishSubmodules:
         assert [o["repo_id"] for o in client.opened] == ["group/lib"]
         assert _remote_tree(world, "group/lib", "daiv/group-lib", "vendor/inner")[2] == world.head("group/inner")
         assert [(k.path, k.changed_files) for k in lib.kept_out.submodules] == [("vendor/inner", ("inner.c",))]
+
+    async def test_an_earlier_push_its_parent_never_recorded_is_recorded_when_nothing_new_is_pushed(self, tmp_path):
+        from codebase.clients.checkout import CheckoutOptions
+        from tests.unit_tests.submodule_repos import World
+
+        world = World(tmp_path)
+        world.create("group/lib", {"f": "1\n"})
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        pushed = world.commit("group/lib", {"f": "fixed\n"}, branch="daiv/group-lib")
+        ctx, client = await _submodule_ctx(
+            world, options=CheckoutOptions(submodules=True, branches={"libs/lib": "daiv/group-lib"})
+        )
+        open_mr = make_merge_request(repo_id="group/lib", source_branch="daiv/group-lib", target_branch="main")
+        client.get_merge_request_by_branches = lambda repo_id, source_branch: (
+            open_mr if repo_id == "group/lib" else None
+        )
+
+        (lib,), record = await self._publish(ctx)
+
+        assert (lib.published, client.opened) == (False, [])
+        assert record == {"libs/lib": pushed}
 
     async def test_an_unchanged_submodule_adds_no_record_entry(self, tmp_path):
         from tests.unit_tests.submodule_repos import World

@@ -2684,7 +2684,7 @@ class TestPersonRepoAccess:
         assert (run.user_id, run.external_uid) == (None, "")
 
     @pytest.mark.parametrize("run_id", [None, "missing"])
-    def test_no_person_answers_no(self, run_id):
+    def test_no_person_answers_no_but_the_catalog_still_answers(self, run_id):
         from sessions.models import Session
 
         if run_id == "missing":
@@ -2697,7 +2697,7 @@ class TestPersonRepoAccess:
             assert (access.can_read("g/lib"), access.can_write("g/lib"), access.in_catalog("g/lib")) == (
                 False,
                 False,
-                False,
+                True,
             )
 
     def test_the_lookup_happens_once_on_the_first_check(self, django_assert_num_queries, member_user):

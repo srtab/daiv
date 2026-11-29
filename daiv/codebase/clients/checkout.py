@@ -55,6 +55,7 @@ _LFS_SPEC_LINE = "version https://git-lfs.github.com/spec/v1"
 _GITLINK_MODE = "160000"
 _FETCHED_MTIME_LAG_SECONDS = 2
 _URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", re.IGNORECASE)
+_SUSPICIOUS_NAME = re.compile(r"(^|[/\\])\.\.([/\\]|$)")
 
 _EMPTY_MAPPING: Mapping = MappingProxyType({})
 
@@ -274,7 +275,7 @@ class RepoCheckout:
         client: The run's platform client: repository lookups and credentials.
         options: What to complete.
         access: What the run's person may read and write, and which repositories DAIV works on.
-        allowed_protocol: The only protocol a submodule fetch may use; tests allow ``file``.
+        allowed_protocol: The only protocol a submodule fetch may use: the clone URL's; tests allow ``file``.
         lfs_filter_config: The ``filter.lfs.*`` config that runs git-lfs; tests pass a stand-in.
     """
 
@@ -288,7 +289,7 @@ class RepoCheckout:
         *,
         options: CheckoutOptions,
         access: RunRepoAccess,
-        allowed_protocol: str = "https",
+        allowed_protocol: str,
         lfs_filter_config: Mapping[str, str] = LFS_FILTER_CONFIG,
     ) -> None:
         self.client = client
@@ -416,10 +417,10 @@ class RepoCheckout:
         if not entries:
             return []
         attrs = self.git(
-            repo_dir, "check-attr", "-z", "--stdin", "filter", stdin="\0".join(entries).encode() + b"\0"
+            repo_dir, "check-attr", "-z", "--stdin", "filter", stdin=os.fsencode("\0".join(entries)) + b"\0"
         ).stdout.split(b"\0")
         lfs_paths = [
-            attrs[i].decode()
+            os.fsdecode(attrs[i])
             for i in range(0, len(attrs) - 2, 3)
             if attrs[i + 1] == b"filter" and attrs[i + 2] == b"lfs"
         ]
@@ -448,7 +449,7 @@ class RepoCheckout:
 
     def _index_blobs(self, repo_dir: Path) -> dict[str, str]:
         """Each regular file the index holds, mapped to its blob's sha."""
-        output = self.git(repo_dir, "ls-files", "-s", "-z").stdout.decode(errors="surrogateescape")
+        output = os.fsdecode(self.git(repo_dir, "ls-files", "-s", "-z").stdout)
         blobs: dict[str, str] = {}
         for entry in output.split("\0"):
             meta, tab, path = entry.partition("\t")
@@ -469,44 +470,62 @@ class RepoCheckout:
         return blobs
 
     def _pull_lfs(self, selected: Sequence[_LfsCandidate]) -> set[str]:
-        """Fetch ``selected``, one repository at a time and in batches whose argv stays under ``LFS_ARGV_LIMIT``; a
-        path holding git-lfs's list separator (a comma) is fetched alone with ``git-lfs smudge``. Returns the report
-        paths that failed."""
+        """Fetch ``selected``, one repository at a time with one credential, in batches whose argv stays under
+        ``LFS_ARGV_LIMIT``; a path holding git-lfs's list separator (a comma) is fetched alone with ``git-lfs smudge``.
+        Returns the report paths that failed."""
         failed: set[str] = set()
         by_repo: dict[Path, list[_LfsCandidate]] = {}
         for candidate in selected:
             by_repo.setdefault(candidate.repo_dir, []).append(candidate)
-        missing_program = False
-        for repo_dir, files in by_repo.items():
-            if missing_program:
-                failed.update(file.report_path for file in files)
-                continue
+        repos = list(by_repo.items())
+        for position, (repo_dir, files) in enumerate(repos):
             repository = files[0].repository
             batches = _include_batches([file for file in files if "," not in file.path])
-            singles = [[file] for file in files if "," in file.path]
-            for batch in [*batches, *singles]:
-                try:
-                    self.client.with_git_auth(
-                        repository, partial(self._lfs_batch, repo_dir, repository, batch), scoped_only=files[0].scoped
-                    )
-                except FileNotFoundError:
-                    logger.error(  # noqa: TRY400
-                        "The git-lfs program is not installed on the worker, so no LFS content was downloaded; "
-                        "install the git-lfs package in DAIV's image"
-                    )
-                    missing_program = True
-                    failed.update(file.report_path for file in files)
-                    break
-                except Exception as exc:
-                    logger.error(  # noqa: TRY400
-                        "Downloading %d LFS file(s) of %s failed (%s): %s",
-                        len(batch),
-                        repository.slug,
-                        type(exc).__name__,
-                        _scrub(getattr(exc, "stderr", "") or str(exc)).strip(),
-                    )
-                    failed.update(file.report_path for file in batch)
+            batches += [[file] for file in files if "," in file.path]
+            try:
+                errors = self.client.with_git_auth(
+                    repository, partial(self._lfs_batches, repo_dir, repository, batches), scoped_only=files[0].scoped
+                )
+            except FileNotFoundError:
+                logger.error(  # noqa: TRY400
+                    "The git-lfs program is not installed on the worker, so no LFS content was downloaded; "
+                    "install the git-lfs package in DAIV's image"
+                )
+                failed.update(file.report_path for _, left in repos[position:] for file in left)
+                return failed
+            except Exception as exc:
+                errors = dict.fromkeys(range(len(batches)), exc)
+            for index, exc in errors.items():
+                logger.error(
+                    "Downloading %d LFS file(s) of %s failed (%s): %s",
+                    len(batches[index]),
+                    repository.slug,
+                    type(exc).__name__,
+                    _scrub(getattr(exc, "stderr", "") or str(exc)).strip(),
+                )
+                failed.update(file.report_path for file in batches[index])
         return failed
+
+    def _lfs_batches(
+        self,
+        repo_dir: Path,
+        repository: Repository,
+        batches: Sequence[Sequence[_LfsCandidate]],
+        auth_env: GitAuthEnv | None,
+    ) -> dict[int, Exception]:
+        """Fetch every batch; return each failure by batch index. When every batch failed, the last failure is raised,
+        so ``with_git_auth`` can retry a credential the platform rejected."""
+        errors: dict[int, Exception] = {}
+        for index, batch in enumerate(batches):
+            try:
+                self._lfs_batch(repo_dir, repository, batch, auth_env)
+            except FileNotFoundError:
+                raise
+            except Exception as exc:
+                errors[index] = exc
+        if errors and len(errors) == len(batches):
+            raise errors[max(errors)]
+        return errors
 
     def _lfs_batch(
         self, repo_dir: Path, repository: Repository, batch: Sequence[_LfsCandidate], auth_env: GitAuthEnv | None
@@ -518,7 +537,7 @@ class RepoCheckout:
             content = self._run(["git-lfs", "smudge", "--", file.path], repo_dir, env, file.pointer, check=True).stdout
             (repo_dir / file.path).write_bytes(content)
             return
-        include = ",".join(_LFS_PATTERN_SPECIALS.sub(r"\\\1", file.path) for file in batch)
+        include = ",".join(_include_pattern(file.path) for file in batch)
         self._run(["git-lfs", "pull", f"--include={include}", "--exclude="], repo_dir, env, None, check=True)
 
     def _settle_stat(self, repo_dir: Path, files: Sequence[_LfsCandidate]) -> None:
@@ -544,7 +563,7 @@ class RepoCheckout:
                 "--pathspec-from-file=-",
                 "--pathspec-file-nul",
                 config=self.lfs_filter_config,
-                stdin=b"".join(file.path.encode() + b"\0" for file in files),
+                stdin=b"".join(os.fsencode(file.path) + b"\0" for file in files),
             )
             if self.git(repo_dir, "diff", "--cached", "--quiet", check=False).exit_code != 0:
                 logger.error(
@@ -700,7 +719,7 @@ class _SubmoduleWalk:
         """Remove what a failed attempt left: the submodule's git directory and its files, keeping the empty
         directory git checked out for it."""
         git_dir = self.checkout.git(parent_dir, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
-        modules = Path(git_dir) / "modules" / name
+        modules = Path(git_dir, "modules", *name.split("/"))
         if modules.exists():
             shutil.rmtree(modules)
         sub_dir = parent_dir / path
@@ -760,7 +779,9 @@ class _SubmoduleWalk:
 
     # -- reading the parent ------------------------------------------------------------
     def _declared(self, parent_dir: Path) -> dict[str, _Declared]:
-        """The submodules ``.gitmodules`` declares, by path. Read with ``-f``, which follows no ``include``."""
+        """The submodules ``.gitmodules`` declares, by path. Read with ``-f``, which follows no ``include``. A name git
+        calls suspicious (a ``..`` component) is left out, as git leaves it: it names a directory under
+        ``.git/modules``."""
         if not (parent_dir / ".gitmodules").is_file():
             return {}
         result = self.checkout.git(
@@ -782,15 +803,24 @@ class _SubmoduleWalk:
                 continue
             name, _, attribute = key.removeprefix("submodule.").rpartition(".")
             fields.setdefault(name, {})[attribute] = value
-        return {
-            values["path"]: _Declared(name=name, url=values["url"], branch=values.get("branch", ""))
-            for name, values in fields.items()
-            if values.get("path") and values.get("url")
-        }
+        declared: dict[str, _Declared] = {}
+        for name, values in fields.items():
+            if not (values.get("path") and values.get("url")):
+                continue
+            if not name or _SUSPICIOUS_NAME.search(name):
+                logger.warning(
+                    "Not checking out the submodule %s of %s: git ignores its suspicious name %r",
+                    values["path"],
+                    self.repository.slug,
+                    name,
+                )
+                continue
+            declared[values["path"]] = _Declared(name=name, url=values["url"], branch=values.get("branch", ""))
+        return declared
 
     def _gitlinks(self, parent_dir: Path) -> list[tuple[str, str]]:
         """``(path, commit)`` of each submodule the parent's index records, in path order."""
-        output = self.checkout.git(parent_dir, "ls-files", "-s", "-z").stdout.decode(errors="surrogateescape")
+        output = os.fsdecode(self.checkout.git(parent_dir, "ls-files", "-s", "-z").stdout)
         links = []
         for entry in output.split("\0"):
             meta, tab, path = entry.partition("\t")
@@ -872,13 +902,19 @@ def _pointer_size(blob: bytes) -> int | None:
     return int(size)
 
 
+def _include_pattern(path: str) -> str:
+    """``path`` as a git-lfs ``--include`` pattern that matches it alone: git-lfs reads patterns by gitignore rules, so
+    one with no slash would match the name in every directory unless anchored at the top."""
+    return "/" + _LFS_PATTERN_SPECIALS.sub(r"\\\1", path)
+
+
 def _include_batches(files: Iterable[_LfsCandidate]) -> list[list[_LfsCandidate]]:
     """``files`` split so each ``--include`` argument stays under ``LFS_ARGV_LIMIT``."""
     batches: list[list[_LfsCandidate]] = []
     current: list[_LfsCandidate] = []
     length = 0
     for file in files:
-        cost = len(_LFS_PATTERN_SPECIALS.sub(r"\\\1", file.path).encode()) + 1
+        cost = len(os.fsencode(_include_pattern(file.path))) + 1
         if current and length + cost > LFS_ARGV_LIMIT:
             batches.append(current)
             current, length = [], 0

@@ -13,7 +13,7 @@ from codebase.clients.checkout import PublishBlock
 from codebase.utils import is_git_auth_error_text
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from typing import NoReturn
 
     from automation.agent.workspace.git_runners import GitResult, GitRunner
@@ -31,6 +31,7 @@ _CONFLICT_MARKER_PATTERN = r"^(<{7}|>{7})( |$)"
 KEPT_OUT_FILES_CAP = 20
 _GITLINK_MODE = "160000"
 _NO_MODE = "000000"
+_ZERO_SHA = "0" * 40
 _LFS_ONLY = ":(attr:filter=lfs)"
 _WITHOUT_LFS = (".", ":(exclude,attr:filter=lfs)")
 _NO_RECORD: Mapping[str, str] = MappingProxyType({})
@@ -42,12 +43,15 @@ class PublishScope:
 
     ``submodules`` keeps every gitlink and every change inside a submodule out; ``lfs`` keeps every LFS-tracked path
     out. ``record`` maps a direct child submodule's path to the commit the commit records for it: the only gitlinks a
-    commit may change. ``PublishScope()`` sends exactly the commands a publish sent before submodules and LFS.
+    commit may change. An entry is recorded only when it contains the commit the parent records now, unless
+    ``pinned`` names it: a merged commit the worker already checked (R21). ``PublishScope()`` sends exactly the
+    commands a publish sent before submodules and LFS.
     """
 
     submodules: bool = False
     lfs: bool = False
     record: Mapping[str, str] = field(default=_NO_RECORD)
+    pinned: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, checkout: Checkout, *, record: Mapping[str, str] | None = None) -> PublishScope:
@@ -148,6 +152,9 @@ class RepoStatus:
     has_unpushed: bool
     kept_out: KeptOut = KeptOut()
     """What the publish's scope keeps out of the commit; empty under ``PublishScope()``."""
+    head: str = ""
+    record: Mapping[str, str] = field(default=_NO_RECORD)
+    """The ``scope.record`` entries the commit may write; one left out is ``remote_moved`` in ``kept_out``."""
 
 
 @dataclass(frozen=True)
@@ -337,7 +344,9 @@ class GitManager:
         ``scope`` leaves submodules and LFS-tracked paths out of ``dirty`` and the diffs, and lists them in
         ``kept_out`` instead (batch A reads them, batch B the files changed inside each submodule). A ``scope.record``
         entry whose commit differs from the index counts as a change, and adds a ``Submodule <path> <a>..<b>:`` summary
-        of the commits it brings to the diffs.
+        of the commits it brings to the diffs. One that doesn't contain the index's commit (the branch or a pending
+        merge moved the pointer past it) would undo that move: batch B checks each, and those are left out of
+        ``record`` and are ``remote_moved`` in ``kept_out``.
         """
         flags, spec = scope.flags, scope.pathspec
         batch_a: list[tuple[str, ...]] = [
@@ -409,16 +418,14 @@ class GitManager:
         if record_idx >= 0:
             index = _parse_index_gitlinks(self._require_ok(batch_a[record_idx], res[record_idx]).output)
             recorded_from = {
-                path: index.get(path, "0" * 40) for path, sha in scope.record.items() if index.get(path) != sha
+                path: index.get(path, _ZERO_SHA) for path, sha in scope.record.items() if index.get(path) != sha
             }
+        checked = [(path, old) for path, old in recorded_from.items() if path not in scope.pinned and old != _ZERO_SHA]
 
         # Batch B: the working-tree diffs, plus one diff --no-index per untracked file. The main diff depends on the
         # merge-base from batch A, so batch B always runs.
-        if scope.is_default:
-            dirty = bool(status_res.output.strip())
-        else:
-            tracked = [line for line in status_res.output.splitlines() if line.strip() and not line.startswith("??")]
-            dirty = bool(tracked or untracked or recorded_from)
+        tracked = [line for line in status_res.output.splitlines() if line.strip() and not line.startswith("??")]
+        dirty = bool(status_res.output.strip()) if scope.is_default else bool(tracked or untracked or recorded_from)
         diffs_head = dirty and merge_head is None and base_ref != head
         diff_specs: list[tuple[str, ...]] = [
             ("diff", *flags, base_ref, *spec),
@@ -431,10 +438,18 @@ class GitManager:
             ("-C", path, "log", "--format=  > %s", f"{old}..{scope.record[path]}")
             for path, old in recorded_from.items()
         ]
-        batch_b = await self._git_batch(diff_specs + inside_specs + record_specs)
+        check_specs = [("-C", path, "merge-base", "--is-ancestor", old, scope.record[path]) for path, old in checked]
+        batch_b = await self._git_batch(diff_specs + inside_specs + record_specs + check_specs)
         base_diff_res, *other_diff_res = batch_b[: len(diff_specs)]
         inside_res = batch_b[len(diff_specs) : len(diff_specs) + len(inside_specs)]
-        record_res = batch_b[len(diff_specs) + len(inside_specs) :]
+        record_start = len(diff_specs) + len(inside_specs)
+        record_res = batch_b[record_start : record_start + len(record_specs)]
+        superseded = _superseded(checked, batch_b[record_start + len(record_specs) :], scope.record)
+        if superseded:
+            record_res = [res for path, res in zip(recorded_from, record_res, strict=True) if path not in superseded]
+            recorded_from = {path: old for path, old in recorded_from.items() if path not in superseded}
+            kept_submodules += [KeptOutSubmodule(path=path, remote_moved=True) for path in superseded]
+            dirty = bool(tracked or untracked or recorded_from)
         self._require_ok(diff_specs[0], base_diff_res)
         head_diff_res = other_diff_res.pop(0) if diffs_head else None
         diff = self._append_untracked(base_diff_res.output, untracked, other_diff_res)
@@ -485,11 +500,18 @@ class GitManager:
             remote_branches=self._parse_remote_branches(lsremote_res.output),
             has_unpushed=has_unpushed,
             kept_out=KeptOut(lfs_paths=lfs_paths, submodules=tuple(kept_submodules)),
+            head=head,
+            record=MappingProxyType({path: sha for path, sha in scope.record.items() if path not in superseded}),
         )
 
     # -- mutations -----------------------------------------------------------
     async def commit_all(
-        self, message: str, *, keep_out: Sequence[str] = (), record: Mapping[str, str] | None = None
+        self,
+        message: str,
+        *,
+        keep_out: Sequence[str] = (),
+        record: Mapping[str, str] | None = None,
+        merging: bool = False,
     ) -> bool:
         """Stage every change and commit it; return whether a commit was made. Callers should ensure the tree is dirty
         first (``git commit`` exits non-zero on an empty index).
@@ -497,24 +519,42 @@ class GitManager:
         ``keep_out`` paths stay as they are in ``HEAD``. With ``record`` (a publish that handles submodules), every
         gitlink ``git add -A`` staged that ``record`` doesn't name stays as in ``HEAD`` too, and each ``record`` entry
         is written as its gitlink's commit. When nothing is left to commit after that, no commit is made.
+
+        ``merging``: a merge is pending. A path left out then keeps what the merge staged for it instead of ``HEAD``'s,
+        and the merge commit is made even when the merge staged nothing.
         """
+        restricted = bool(keep_out) or record is not None
+        merge_staged: dict[str, tuple[str, str] | None] = {}
+        if merging and restricted:
+            raw = await self._git("diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "HEAD")
+            merge_staged = _parse_raw_entries(raw.output)
         await self._git("add", "-A")
-        if not keep_out and record is None:
+        if not restricted:
             await self._git("commit", "-m", message)
             return True
+        left_out = list(keep_out)
         if keep_out:
             await self._git("--literal-pathspecs", "reset", "-q", "--", *keep_out)
         if record is not None:
             raw = await self._git("diff", "--cached", "--raw", "-z", "--no-renames")
             if stray := [path for path in _parse_raw_gitlinks(raw.output) if path not in record]:
                 await self._git("--literal-pathspecs", "reset", "-q", "--", *stray)
-            for path, sha in record.items():
-                await self._git("update-index", "--cacheinfo", f"{_GITLINK_MODE},{sha},{path}")
+                left_out += stray
+        record = record or {}
+        restored = {path: merge_staged[path] for path in left_out if path in merge_staged}
+        cacheinfo = [f"{entry[0]},{entry[1]},{path}" for path, entry in restored.items() if entry is not None]
+        cacheinfo += [f"{_GITLINK_MODE},{sha},{path}" for path, sha in record.items()]
+        removed = [path for path, entry in restored.items() if entry is None and path not in record]
+        if cacheinfo or removed:
+            args = ["update-index", "--add"]
+            for info in cacheinfo:
+                args += ["--cacheinfo", info]
+            await self._git(*args, *(["--force-remove", "--", *removed] if removed else []))
         staged = await self._git("diff", "--cached", "--quiet", check=False)
-        if staged.exit_code == 0:
+        if staged.exit_code == 0 and not merging:
             logger.info("Nothing left to commit once the changes a publish keeps out were left out")
             return False
-        if staged.exit_code != 1:
+        if staged.exit_code not in (0, 1):
             raise GitCommandError(["git", "diff", "--cached", "--quiet"], staged.exit_code, staged.output)
         await self._git("commit", "-m", message)
         return True
@@ -973,15 +1013,42 @@ def _parse_index_gitlinks(output: str) -> dict[str, str]:
     return gitlinks
 
 
+def _raw_entries(output: str) -> Iterator[tuple[list[str], str]]:
+    """``(fields, path)`` of each entry ``git diff --raw -z --no-renames`` shows: its modes, shas and status."""
+    tokens = output.split("\0")
+    for meta, path in zip(tokens[0::2], tokens[1::2], strict=False):
+        yield meta.lstrip(":").split(), path
+
+
 def _parse_raw_gitlinks(output: str) -> list[str]:
     """The paths ``git diff --cached --raw -z --no-renames`` shows with a gitlink on either side."""
-    tokens = output.split("\0")
-    paths: list[str] = []
-    for meta, path in zip(tokens[0::2], tokens[1::2], strict=False):
-        parts = meta.lstrip(":").split()
-        if len(parts) >= 2 and _GITLINK_MODE in (parts[0], parts[1]):
-            paths.append(path)
-    return paths
+    return [path for fields, path in _raw_entries(output) if _GITLINK_MODE in fields[:2]]
+
+
+def _parse_raw_entries(output: str) -> dict[str, tuple[str, str] | None]:
+    """``path -> (mode, sha)`` of the new side of each entry ``git diff --raw -z --no-renames --no-abbrev`` shows,
+    ``None`` for a deleted path; unmerged entries are left out."""
+    return {
+        path: None if fields[1] == _NO_MODE else (fields[1], fields[3])
+        for fields, path in _raw_entries(output)
+        if len(fields) == 5 and fields[4] != "U"
+    }
+
+
+def _superseded(
+    checked: Sequence[tuple[str, str]], results: Sequence[GitResult], record: Mapping[str, str]
+) -> set[str]:
+    """The ``checked`` ``(path, old)`` entries whose ``record`` commit doesn't contain ``old``, by their ``merge-base
+    --is-ancestor`` ``results``; a commit missing from the submodule's clone counts as not contained."""
+    superseded = set()
+    for (path, old), result in zip(checked, results, strict=True):
+        if result.exit_code == 0:
+            continue
+        if result.exit_code != 1:
+            logger.warning("Could not tell whether %s contains %s (%s)", path, old, result.output.strip())
+        logger.info("Not recording %s in %s: it doesn't contain %s, which the parent records", record[path], path, old)
+        superseded.add(path)
+    return superseded
 
 
 def _parse_unmerged(output: str) -> dict[str, dict[str, str]]:
