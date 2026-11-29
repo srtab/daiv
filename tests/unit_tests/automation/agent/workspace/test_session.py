@@ -860,11 +860,31 @@ class TestSubmodulesAndLfsInTheSeed:
             assert "lfs/kept.txt" in members
             assert ".git/HEAD" in members
 
-    def test_without_an_lfs_store_the_members_are_unchanged(self, tmp_path: Path):
+    def test_hooks_are_left_out_of_both_archives(self, tmp_path: Path):
+        top = self._clone_with_submodule(tmp_path)
+        for hooks in (top / ".git/hooks", top / ".git/modules/libs/lib/hooks"):
+            hooks.mkdir(parents=True, exist_ok=True)
+            (hooks / "pre-push").write_text('#!/bin/sh\ngit lfs pre-push "$@"\n')
+        (top / "hooks").mkdir()
+        (top / "hooks/kept.txt").write_text("a worktree directory named hooks stays")
+
+        for members in (
+            _tar_members(_make_repo_archive(str(top))),
+            {
+                name.removeprefix("g/app/"): kind
+                for name, kind in _tar_members(_make_repos_archive({"g/app": str(top)})).items()
+            },
+        ):
+            assert not any(name.startswith((".git/hooks", ".git/modules/libs/lib/hooks")) for name in members)
+            assert "hooks/kept.txt" in members
+
+    def test_without_an_lfs_store_only_the_hooks_are_left_out(self, tmp_path: Path):
         top = self._clone_with_submodule(tmp_path)
         expected = set()
         for path in top.rglob("*"):
-            expected.add(str(path.relative_to(top)))
+            relative = path.relative_to(top)
+            if "hooks" not in relative.parts:
+                expected.add(str(relative))
 
         assert set(_tar_members(_make_repo_archive(str(top)))) == expected
 

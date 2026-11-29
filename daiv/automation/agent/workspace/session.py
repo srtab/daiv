@@ -426,22 +426,26 @@ class SandboxSession:
 
 
 def _make_repo_archive(working_dir: str) -> bytes:
-    """Tar the contents of `working_dir` (members are relative to working_dir), without git-lfs's object store."""
+    """Tar the contents of `working_dir` (members are relative to working_dir), without git-lfs's object store and
+    the git hooks."""
     repo_dir = Path(working_dir)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for child in repo_dir.iterdir():
-            tf.add(child, arcname=child.name, filter=_without_lfs_store(repo_dir))
+            tf.add(child, arcname=child.name, filter=_without_lfs_store_or_hooks(repo_dir))
     return buf.getvalue()
 
 
-def _without_lfs_store(root: Path, arc_prefix: str = "") -> Callable[[tarfile.TarInfo], tarfile.TarInfo | None]:
-    """A tar filter that leaves out the ``lfs`` directory directly inside every git directory (``.git/lfs``,
-    ``.git/modules/**/lfs``): git-lfs's object store, whose content the checked-out files already hold."""
+def _without_lfs_store_or_hooks(
+    root: Path, arc_prefix: str = ""
+) -> Callable[[tarfile.TarInfo], tarfile.TarInfo | None]:
+    """A tar filter that leaves out the ``lfs`` and ``hooks`` directories directly inside every git directory
+    (``.git/lfs``, ``.git/modules/**/hooks``): git-lfs's object store, whose content the checked-out files already
+    hold, and the hooks a worker's system-wide LFS filter installs, which fail in a sandbox that has no git-lfs."""
 
     def keep(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
         path = PurePosixPath(info.name.removeprefix(arc_prefix))
-        if info.isdir() and path.name == "lfs" and ".git" in path.parts and _is_git_dir(root / path.parent):
+        if info.isdir() and path.name in ("lfs", "hooks") and ".git" in path.parts and _is_git_dir(root / path.parent):
             return None
         return info
 
@@ -470,7 +474,11 @@ def _make_repos_archive(extra_dirs: Mapping[str, str]) -> bytes | None:
                     info.type, info.mode = tarfile.DIRTYPE, 0o755
                     tf.addfile(info)
             for child in Path(working_dir).iterdir():
-                tf.add(child, arcname=f"{slug}/{child.name}", filter=_without_lfs_store(Path(working_dir), f"{slug}/"))
+                tf.add(
+                    child,
+                    arcname=f"{slug}/{child.name}",
+                    filter=_without_lfs_store_or_hooks(Path(working_dir), f"{slug}/"),
+                )
     return buf.getvalue()
 
 
