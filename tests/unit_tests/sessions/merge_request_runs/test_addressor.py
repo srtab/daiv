@@ -491,6 +491,17 @@ class TestRenderProtectedBranchFooter:
         assert "#200" in rendered  # GitHub-style ref
         assert "pull request" in rendered  # GitHub vocabulary
 
+    def test_branch_name_reaches_the_platform_unescaped(self, stub_base_init):
+        manager = _make_manager()
+        snapshot = SimpleNamespace(
+            values={"protected_branch_fallback_source": "fix/tom&jerry's", "merge_request": _new_mr_value()}
+        )
+
+        rendered = manager._render_protected_branch_footer(snapshot)
+
+        assert rendered is not None
+        assert "`fix/tom&jerry's`" in rendered
+
     def test_returns_none_when_snapshot_is_none(self, stub_base_init):
         """A failed checkpoint read upstream surfaces as ``None``; render must short-circuit cleanly."""
         manager = _make_manager()
