@@ -167,6 +167,9 @@ PERSON_KINDS = frozenset({
 #: Kinds posted with a QUEUED run of their own, which only they run and whose end settles them, never retried.
 OWN_RUN_KINDS = frozenset({EventKind.LEG_FOLLOW_UP, EventKind.MERGE_REQUEST_JOB})
 
+#: Kinds whose caller follows the run that took them by its id, so they end with that run, never retried.
+JOB_KINDS = OWN_RUN_KINDS | {EventKind.FOLLOW_UP_JOB}
+
 _TRIGGERS: dict[str, str] = {
     EventKind.CHAT_MESSAGE: SessionOrigin.CHAT,
     EventKind.MENTION: SessionOrigin.MR_WEBHOOK,

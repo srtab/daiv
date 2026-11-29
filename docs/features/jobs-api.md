@@ -390,7 +390,7 @@ stateDiagram-v2
 
 A job on a merge request a busy session owns starts in `QUEUED` and runs as a turn of its own ([Run a job on a merge request](#run-a-job-on-a-merge-request)). Otherwise a job starts in `QUEUED` only when you supply a `thread_id` and the session is busy. The job then joins the session's next run for its branch (`ref`, or the session's branch when you leave it out), which starts at `READY` once the current run ends. Everything waiting for the session on that branch goes into the same run: another job, a chat message, a CI failure DAIV is fixing. So two jobs sent while the session is busy can return the same `job_id`; poll it once and read one `result` for both. A job on a different branch gets a next run of its own. Every other submission starts at `READY`.
 
-`SUCCESSFUL`, `WAITING_INPUT` and `FAILED` are final for that job. `WAITING_INPUT` does not progress to `SUCCESSFUL` on its own; it waits for a new job on the same thread (see [Answer a question](#answer-a-question)).
+`SUCCESSFUL`, `WAITING_INPUT` and `FAILED` are final for that job. Once a job's run has started, DAIV does not run that job again if the run fails, even when it retries a CI failure or chat message that shared the run; to retry the job, submit it again. `WAITING_INPUT` does not progress to `SUCCESSFUL` on its own; it waits for a new job on the same thread (see [Answer a question](#answer-a-question)).
 
 ## Examples
 

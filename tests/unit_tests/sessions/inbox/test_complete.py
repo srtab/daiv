@@ -690,6 +690,78 @@ class TestLegFollowUp:
         assert (stored.state, stored.failure, stored.attempts) == (EventState.FAILED, EventFailure.RUN_FAILED, 0)
 
 
+class TestFollowUpJob:
+    """A job sent with ``thread_id``: its caller follows the run that took it, so it ends with that run."""
+
+    async def _taken(self, status: str, **run_fields) -> tuple[Run, InboxEvent, InboxEvent]:
+        session = await amake_session()
+        run = await Run.objects.acreate(
+            session=session, trigger_type=SessionOrigin.API_JOB, repo_id=session.repo_id, status=status, **run_fields
+        )
+        job = await amake_event(session, EventKind.FOLLOW_UP_JOB, run=run, state=EventState.TAKEN)
+        pushed = await amake_event(
+            session, EventKind.BRANCH_PUSHED, run=run, state=EventState.TAKEN,
+            payload={"before": "a1", "after": "b2", "commit_count": 1, "pusher_username": "sfr"},
+        )  # fmt: skip
+        return run, job, pushed
+
+    async def test_a_failed_run_fails_it_for_good_and_gives_the_rest_another_attempt(self, drain):
+        run, job, pushed = await self._taken(RunStatus.FAILED, error_message="GitPushStaleError")
+
+        await RunEnd(run).aon_run_ended()
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure, stored.run_id) == (EventState.FAILED, EventFailure.RUN_FAILED, run.pk)
+        assert "tried_runs" not in stored.payload
+        remembered = await _state(pushed)
+        assert (remembered.state, remembered.attempts) == (EventState.PENDING, 1)
+        assert await sync_to_async(Drain.sessions_to_drain)() == []
+
+    async def test_a_run_its_worker_shutdown_interrupted_fails_it_and_puts_the_rest_back(self, drain):
+        task_result = await sync_to_async(make_task_result)(status="FAILED")
+        run, job, pushed = await self._taken(
+            RunStatus.FAILED, task_result=task_result, error_message=INTERRUPTED_MESSAGE
+        )
+
+        await RunEnd(run).aon_run_ended()
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure) == (EventState.FAILED, EventFailure.RUN_FAILED)
+        remembered = await _state(pushed)
+        assert (remembered.state, remembered.attempts) == (EventState.PENDING, 0)
+        assert await sync_to_async(Drain.sessions_to_drain)() == []
+
+    async def test_a_run_the_drain_could_not_hand_to_a_worker_puts_it_back(self, drain):
+        run, job, _ = await self._taken(
+            RunStatus.FAILED, error_message=f"{ENQUEUE_FAILED_PREFIX}: RuntimeError: broker down"
+        )
+
+        await RunEnd(run).aon_run_ended(drain=False)
+
+        stored = await _state(job)
+        assert (stored.state, stored.attempts, stored.run_id) == (EventState.PENDING, 1, None)
+
+    async def test_a_cancelled_run_dismisses_it(self, drain):
+        run, job, _ = await self._taken(RunStatus.FAILED, cancel_requested_at=timezone.now())
+
+        await RunEnd(run).aon_run_ended()
+
+        assert (await _state(job)).state == EventState.DISMISSED
+
+    async def test_the_stale_slot_sweep_leaves_it_to_its_runs_end(self, drain):
+        run, job, pushed = await self._taken(RunStatus.RUNNING)
+        await Session.objects.filter(pk=run.session_id).aupdate(
+            active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
+        )
+
+        assert await _recover() == 1
+        assert ((await _state(job)).state, (await _state(pushed)).state) == (EventState.TAKEN, EventState.PENDING)
+        await sync_to_async(Run.objects.finish)(run, RunStatus.FAILED, error_message=DEAD_RUN_MESSAGE)
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure) == (EventState.FAILED, EventFailure.RUN_FAILED)
+
+
 class TestMergeRequestJob:
     @pytest.fixture
     def client(self):

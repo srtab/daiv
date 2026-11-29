@@ -9,6 +9,9 @@
 | A leg follow-up's run ended, taken or not | ``handled`` when it succeeded, ``dismissed`` when it was cancelled, else
   ``failed`` (``run_failed``), never retried: a second run would start after its batch finished |
 | A merge request job's run ended, taken or not | as a leg follow-up's: the job reports that one run |
+| A follow-up job's run failed once the drain handed it to a worker, its worker's shutdown included | ``failed``
+  (``run_failed``), never retried: its caller follows that run, so a retry would run its prompt again unseen, over the
+  edits the failed run may have left in the workspace |
 
 A run that still holds its session's slot when it ends frees it: the drain claimed the slot when it created the run,
 and only the run's task releases it, so a run stopped or failed before its task ran would keep it. The session is then
@@ -32,8 +35,8 @@ Mentions whose runs kept failing get that note in their threads once they fail f
 events keep their state.
 
 The sweep (``sessions.tasks.drain_inboxes_cron_task``) settles events the same way when their run's slot went stale
-before the run ended. A leg follow-up or a merge request job waits for its run's end instead, which ``sync_stuck_runs``
-writes when the run's worker died.
+before the run ended. A leg follow-up, a merge request job or a follow-up job waits for its run's end instead, which
+``sync_stuck_runs`` writes when the run's worker died.
 
 An inline chat turn takes its events under its holder id until its clone is ready; when the turn ends before that,
 :meth:`sessions.inbox.chat_claim.ChatClaim.arelease` puts them back as ``pending`` for the next turn, without spending
@@ -59,10 +62,11 @@ from core import ui_events
 from core.constants import BOT_NAME
 from sessions.executor.lock import SessionLock, stale_cutoff
 from sessions.inbox.drain import OWN_RUNS, Drain
-from sessions.inbox.kinds import OWN_RUN_KINDS
+from sessions.inbox.kinds import JOB_KINDS, OWN_RUN_KINDS
 from sessions.inbox.post import Inbox
 from sessions.live.notify import session_changed
 from sessions.models import (
+    LINK_FAILED_PREFIX,
     EventFailure,
     EventKind,
     EventState,
@@ -72,9 +76,12 @@ from sessions.models import (
     RunStatus,
     Session,
 )
+from sessions.queue import ENQUEUE_FAILED_PREFIX
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+
+    from django.db.models import QuerySet
 
     from codebase.clients import RepoClient
 
@@ -151,30 +158,42 @@ class RunEnd:
             if taken.update(state=EventState.DISMISSED, updated_at=timezone.now()):
                 session_changed(run.session_id)
         elif run.is_interrupted:
-            # A restart is no attempt at the events, so they go back without spending one.
+            self._fail_follow_up_jobs(taken)
+            # A restart is no attempt at the other events, so they go back without spending one.
             if taken.update(state=EventState.PENDING, run=None, claim_token="", updated_at=timezone.now()):
                 session_changed(run.session_id)
         elif run.status == RunStatus.FAILED:
+            # A hand-off the drain failed ran nothing, and ``Drain._undo_take`` puts its events back.
+            if not run.error_message.startswith((ENQUEUE_FAILED_PREFIX, LINK_FAILED_PREFIX)):
+                self._fail_follow_up_jobs(taken)
             FailedAttempt(taken.exclude(kind__in=OWN_RUN_KINDS), cause=f"run={run.pk} failed").record()
 
     @classmethod
     def recover_stale_events(cls) -> int:
         """Settle the events taken on sessions whose slot went stale: by their run's outcome when it ended, else as a
-        failed attempt, since their run will never end. A leg follow-up or merge request job whose run has not ended is
-        left to that end, which settles it and tells its merge request (:mod:`sessions.inbox.own_runs`). Returns how
-        many events moved. SYNC ONLY."""
+        failed attempt, since their run will never end. A job (``JOB_KINDS``) whose run has not ended is left to that
+        end, which settles it, and a merge request job's tells its merge request (:mod:`sessions.inbox.own_runs`).
+        Returns how many events moved. SYNC ONLY."""
         stale = InboxEvent.objects.filter(state=EventState.TAKEN, session__last_active_at__lt=stale_cutoff())
         moved = 0
         for run in Run.objects.filter(pk__in=stale.filter(run__status__in=RunStatus.terminal()).values("run_id")):
             moved += InboxEvent.objects.filter(run=run, state=EventState.TAKEN).count()
             cls(run).settle_events()
-        unended = ~Q(run__status__in=RunStatus.terminal()) & ~Q(kind__in=OWN_RUN_KINDS)
+        unended = ~Q(run__status__in=RunStatus.terminal()) & ~Q(kind__in=JOB_KINDS)
         orphaned = stale.filter(Q(run__isnull=True) | unended)
         for thread_id in set(orphaned.values_list("session_id", flat=True)):
             events = orphaned.filter(session_id=thread_id)
             moved += events.count()
             FailedAttempt(events, cause="its run's slot went stale before the run ended").record()
         return moved
+
+    def _fail_follow_up_jobs(self, taken: QuerySet[InboxEvent]) -> None:
+        """Fail for good the follow-up jobs among the ``taken`` events of the failed run: their caller follows this
+        run, so a retry would run their prompt again unseen, over the edits this run may have left in the workspace."""
+        if taken.filter(kind=EventKind.FOLLOW_UP_JOB).update(
+            state=EventState.FAILED, failure=EventFailure.RUN_FAILED, updated_at=timezone.now()
+        ):
+            session_changed(self.run.session_id)
 
     def _report_to_merge_requests(self, woken_by_ci: list[InboxEvent]) -> None:
         """Post the run's reply (:meth:`MergeRequestReplies.reply`), addressed to no one, on the merge requests whose
