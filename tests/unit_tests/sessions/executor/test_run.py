@@ -21,7 +21,14 @@ from redisvl.exceptions import RedisSearchError
 from sessions.archive import ArchiveRestoreError
 from sessions.artifacts import RunArtifactStore, aresolve_active_run
 from sessions.executor.lock import Held, NoLock, SessionLockLostError, SessionLockTimeoutError, Wait
-from sessions.executor.run import RunStoppedError, _record_publish_result, _until_stopped, execute_run, stream_run
+from sessions.executor.run import (
+    RunStoppedError,
+    _amark_agent_started,
+    _record_publish_result,
+    _until_stopped,
+    execute_run,
+    stream_run,
+)
 from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
@@ -358,6 +365,56 @@ async def test_the_steps_run_in_order_inside_the_slot():
         "stream ended",
     ]
     assert await active_holder(thread_id) is None
+
+
+async def test_the_run_is_stamped_as_handed_to_the_agent_once_its_setup_is_done():
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        stack.agent_started.side_effect = lambda run_id: stack.events.append(f"agent started {run_id}")
+
+        async def _invoke(*_args, **_kwargs):
+            stack.events.append("invoked")
+            return {"messages": [MagicMock(content="done")]}
+
+        agent.ainvoke = AsyncMock(side_effect=_invoke)
+        await execute_run(make_spec(run_id="run-1"))
+
+    assert stack.events[:3] == ["context entered", "agent started run-1", "invoked"]
+
+
+async def test_a_run_whose_setup_failed_is_never_stamped():
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        stack.create_agent.side_effect = RuntimeError("bad agent config")
+        with pytest.raises(RuntimeError, match="bad agent config"):
+            await execute_run(make_spec(run_id="run-1"))
+
+    stack.agent_started.assert_not_awaited()
+
+
+async def test_a_failed_stamp_fails_the_run_before_the_agent_gets_its_request():
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        stack.agent_started.side_effect = RuntimeError("db down")
+        with pytest.raises(RuntimeError, match="db down"):
+            await execute_run(make_spec(run_id="run-1"))
+
+    agent.ainvoke.assert_not_awaited()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_stamp_lands_on_the_runs_row():
+    session = await Session.objects.acreate(thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="o/r")
+    run = await Run.objects.acreate(session=session, trigger_type=SessionOrigin.API_JOB, repo_id="o/r")
+
+    await _amark_agent_started(str(run.pk))
+    await _amark_agent_started(None)
+
+    await run.arefresh_from_db()
+    assert run.agent_started_at is not None
 
 
 @pytest.mark.django_db(transaction=True)

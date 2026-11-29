@@ -99,6 +99,7 @@ def agent_stack(
     ``delegator_for`` stubs ``SessionJobDelegator.afor``; the delegator it returns is the one a run that may delegate
     hands over.
     ``fast_forward`` stubs bringing a warm checkout up to the remote branch; it reports nothing tried.
+    ``agent_started`` stubs stamping the ``Run`` as handed to the agent.
     """
     last_checkpoint = None if checkpointed is None else SimpleNamespace(checkpoint={"channel_values": checkpointed})
     stack = SimpleNamespace(
@@ -168,6 +169,7 @@ def agent_stack(
         ),
         patch.object(Ownerships, "aclaim", _claim),
         patch("sessions.executor.run._fast_forward", new=AsyncMock(return_value=None)) as fast_forward,
+        patch("sessions.executor.run._amark_agent_started", new=AsyncMock()) as agent_started,
         patch(
             "sessions.executor.run.SessionJobDelegator.afor", new=AsyncMock(return_value=MagicMock())
         ) as delegator_for,
@@ -195,6 +197,7 @@ def agent_stack(
         stack.build_absolute_url = build_absolute_url
         stack.delegator_for = delegator_for
         stack.fast_forward = fast_forward
+        stack.agent_started = agent_started
         yield stack
 
 

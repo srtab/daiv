@@ -4,14 +4,23 @@
 |---|---|
 | SUCCESSFUL or WAITING_INPUT | ``handled`` |
 | FAILED after its owner asked it to stop | ``dismissed``: the owner chose to stop, so they are not retried |
+| FAILED after its agent got them (``Run.agent_started_at``) | a waking chat message, mention or delegation result
+  (``DELIVERED_ONCE_KINDS``) ``failed`` (``run_failed``): the agent may have acted on it, so a retry could do it twice;
+  the others as below |
 | FAILED otherwise | back to ``pending`` with ``attempts + 1``, or ``failed`` (``retries_exhausted``) at
-  ``MAX_EVENT_ATTEMPTS``, logged with ``logger.error`` |
+  ``MAX_EVENT_ATTEMPTS``, logged with ``logger.error``; a retried CI failure re-examines its merge request as it is
+  now |
+| FAILED by its worker's shutdown | as any FAILED run, but the events that go back spend no attempt |
 | A leg follow-up's run ended, taken or not | ``handled`` when it succeeded, ``dismissed`` when it was cancelled, else
   ``failed`` (``run_failed``), never retried: a second run would start after its batch finished |
 | A merge request job's run ended, taken or not | as a leg follow-up's: the job reports that one run |
 | A follow-up job's run failed once the drain handed it to a worker, its worker's shutdown included | ``failed``
   (``run_failed``), never retried: its caller follows that run, so a retry would run its prompt again unseen, over the
   edits the failed run may have left in the workspace |
+
+``Run.agent_started_at`` is stamped once the run's setup is done, just before the agent gets its request, and a failed
+stamp fails the run there (:mod:`sessions.executor`): a run without it failed in its clone, sandbox, agent build or
+hand-off, which changed nothing, and its requests are retried.
 
 A run that still holds its session's slot when it ends frees it: the drain claimed the slot when it created the run,
 and only the run's task releases it, so a run stopped or failed before its task ran would keep it. The session is then
@@ -31,12 +40,12 @@ SUCCESSFUL or WAITING_INPUT; its failure is said there by :mod:`sessions.inbox.m
 A run that took mentions and ended SUCCESSFUL or WAITING_INPUT answers them on their merge request (research.md R10):
 its final message, its question with how to answer it, or, when it ended with nothing to say, the note that DAIV could
 not address them, goes in the latest mention's thread, and each earlier mention's thread gets a line pointing there.
-Mentions whose runs kept failing get that note in their threads once they fail for good. A failed post is logged; the
-events keep their state.
+A mention that fails for good, out of attempts or with a run whose agent had it, gets that note in its thread. A failed
+post is logged; the events keep their state.
 
 The sweep (``sessions.tasks.drain_inboxes_cron_task``) settles events the same way when their run's slot went stale
-before the run ended. A leg follow-up, a merge request job or a follow-up job waits for its run's end instead, which
-``sync_stuck_runs`` writes when the run's worker died.
+before the run ended, reading from the run's row whether its agent got them. A leg follow-up, a merge request job or a
+follow-up job waits for its run's end instead, which ``sync_stuck_runs`` writes when the run's worker died.
 
 An inline chat turn takes its events under its holder id until its clone is ready; when the turn ends before that,
 :meth:`sessions.inbox.chat_claim.ChatClaim.arelease` puts them back as ``pending`` for the next turn, without spending
@@ -62,7 +71,7 @@ from core import ui_events
 from core.constants import BOT_NAME
 from sessions.executor.lock import SessionLock, stale_cutoff
 from sessions.inbox.drain import OWN_RUNS, Drain
-from sessions.inbox.kinds import JOB_KINDS, OWN_RUN_KINDS
+from sessions.inbox.kinds import DELIVERED_ONCE_KINDS, JOB_KINDS, OWN_RUN_KINDS
 from sessions.inbox.post import Inbox
 from sessions.live.notify import session_changed
 from sessions.models import (
@@ -79,6 +88,7 @@ from sessions.models import (
 from sessions.queue import ENQUEUE_FAILED_PREFIX
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Callable, Iterable
 
     from django.db.models import QuerySet
@@ -159,9 +169,9 @@ class RunEnd:
                 session_changed(run.session_id)
         elif run.is_interrupted:
             self._fail_follow_up_jobs(taken)
-            # A restart is no attempt at the other events, so they go back without spending one.
-            if taken.update(state=EventState.PENDING, run=None, claim_token="", updated_at=timezone.now()):
-                session_changed(run.session_id)
+            FailedAttempt(
+                taken.exclude(kind__in=OWN_RUN_KINDS), cause=f"run={run.pk} was interrupted", spends_attempt=False
+            ).record()
         elif run.status == RunStatus.FAILED:
             # A hand-off the drain failed ran nothing, and ``Drain._undo_take`` puts its events back.
             if not run.error_message.startswith((ENQUEUE_FAILED_PREFIX, LINK_FAILED_PREFIX)):
@@ -237,31 +247,39 @@ class RunEnd:
 
 
 class FailedAttempt:
-    """A failed attempt at ``events``: each goes back for the next run, or fails once out of attempts."""
+    """A failed attempt at ``events``: each goes back for the next run, or fails once out of attempts. A waking event
+    of ``DELIVERED_ONCE_KINDS`` whose run's agent had it fails at once. ``spends_attempt`` is ``False`` for a run its
+    worker's shutdown stopped, whose events go back without spending one."""
 
-    def __init__(self, events: Iterable[InboxEvent], *, cause: str):
+    def __init__(self, events: Iterable[InboxEvent], *, cause: str, spends_attempt: bool = True):
         self.events = events
         self.cause = cause
+        self.spends_attempt = spends_attempt
 
     def record(self) -> None:
-        """Put the events back for the next run, or fail the ones out of attempts. SYNC ONLY."""
+        """Put the events back for the next run, or fail the ones out of attempts or delivered once. SYNC ONLY."""
+        events = list(self.events)
+        delivered = self._delivered_once(events)
         exhausted: list[InboxEvent] = []
-        sessions: set[str] = set()
-        for event in self.events:
-            sessions.add(event.session_id)
-            event.attempts += 1
+        spent: list[InboxEvent] = []
+        for event in events:
+            if self.spends_attempt:
+                event.attempts += 1
             if event.kind in OWN_RUN_KINDS:
                 event.state, event.failure = EventState.FAILED, EventFailure.RUN_FAILED
+            elif event.pk in delivered:
+                event.state, event.failure = EventState.FAILED, EventFailure.RUN_FAILED
+                spent.append(event)
             elif event.attempts >= MAX_EVENT_ATTEMPTS:
                 event.state, event.failure = EventState.FAILED, EventFailure.RETRIES_EXHAUSTED
                 exhausted.append(event)
             else:
-                if event.wake and event.run_id is not None:
+                if self.spends_attempt and event.wake and event.run_id is not None:
                     tried = [*event.payload.get("tried_runs", []), str(event.run_id)]
                     event.payload = {**event.payload, "tried_runs": tried}
                 event.state, event.run, event.claim_token = EventState.PENDING, None, ""
             event.save(update_fields=["attempts", "state", "failure", "run", "claim_token", "payload", "updated_at"])
-        for thread_id in sessions:
+        for thread_id in {event.session_id for event in events}:
             session_changed(thread_id)
         if exhausted:
             logger.error(
@@ -272,18 +290,38 @@ class FailedAttempt:
                 self.cause,
                 ", ".join(f"{event.kind}:{event.source_key}" for event in exhausted),
             )
-            unfixed = [event for event in exhausted if event.kind == EventKind.CI_FAILED and event.wake]
-            on_merge_request = [event for event in unfixed if event.merge_request_iid is not None]
-            mentions = [
-                event for event in exhausted if event.kind == EventKind.MENTION and event.merge_request_iid is not None
-            ]
-            sessions = Session.objects.only("thread_id", "parent_id", "repo_id", "user").in_bulk({
-                event.session_id for event in [*unfixed, *mentions]
-            })
-            self._forget_examined(unfixed, sessions)
-            self._note_unfixed_ci_failures(on_merge_request, sessions)
-            self._tell_parents_nothing_was_pushed(on_merge_request, sessions)
-            self._tell_mentions_they_failed(mentions, sessions)
+        unfixed = [event for event in exhausted if event.kind == EventKind.CI_FAILED and event.wake]
+        on_merge_request = [event for event in unfixed if event.merge_request_iid is not None]
+        mentions = [
+            event
+            for event in [*exhausted, *spent]
+            if event.kind == EventKind.MENTION and event.merge_request_iid is not None
+        ]
+        if not unfixed and not mentions:
+            return
+        sessions = Session.objects.only("thread_id", "parent_id", "repo_id", "user").in_bulk({
+            event.session_id for event in [*unfixed, *mentions]
+        })
+        self._forget_examined(unfixed, sessions)
+        self._note_unfixed_ci_failures(on_merge_request, sessions)
+        self._tell_parents_nothing_was_pushed(on_merge_request, sessions)
+        self._tell_mentions_they_failed(mentions, sessions)
+
+    @staticmethod
+    def _delivered_once(events: list[InboxEvent]) -> set[uuid.UUID]:
+        """The waking ``DELIVERED_ONCE_KINDS`` among ``events`` whose run's agent had them (``Run.agent_started_at``),
+        read from the database, as a caller's run instance may predate the stamp."""
+        candidates = [
+            event for event in events if event.wake and event.kind in DELIVERED_ONCE_KINDS and event.run_id is not None
+        ]
+        if not candidates:
+            return set()
+        had = set(
+            Run.objects.filter(
+                pk__in={event.run_id for event in candidates}, agent_started_at__isnull=False
+            ).values_list("pk", flat=True)
+        )
+        return {event.pk for event in candidates if event.run_id in had}
 
     def _forget_examined(self, failures: list[InboxEvent], sessions: dict[str, Session]) -> None:
         """Leave unexamined the commits of CI failures no run got to examine, so a re-run pipeline on one can wake

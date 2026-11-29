@@ -523,6 +523,12 @@ class Run(models.Model):
 
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
     started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    agent_started_at = models.DateTimeField(
+        _("agent started at"),
+        null=True,
+        blank=True,
+        help_text=_("When the run's setup was done and the agent got its request; empty if it never did."),
+    )
     finished_at = models.DateTimeField(_("finished at"), null=True, blank=True)
     cancel_requested_at = models.DateTimeField(
         _("cancel requested at"),

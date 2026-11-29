@@ -125,7 +125,7 @@ The `goal` only titles the batch; it is never sent to a leg.
 | Only the coordinator's session can check or cancel its legs | The tools see the batches their own session delegated, and no other session's. |
 | At most **3 runs in a row** nobody asked for | After three runs in a row on the coordinator's session that no person started, DAIV only remembers a finished batch instead of resuming it, until a person starts a run there, and tells the session's owner. Failing legs cannot loop the coordinator. [The session inbox](sessions.md#the-session-inbox) describes the limit. |
 
-If no target starts, the tool says so and no resume comes: the coordinator deals with the failures in the same turn. If the resumed run cannot be queued when the last leg finishes, or gives up waiting for the coordinator's session, DAIV retries it within a few minutes, and it starts any leg left waiting after the coordinator's turn ended.
+If no target starts, the tool says so and no resume comes: the coordinator deals with the failures in the same turn. If the resumed run cannot be queued when the last leg finishes, or gives up waiting for the coordinator's session, DAIV retries it within a few minutes, and it starts any leg left waiting after the coordinator's turn ended. A resumed run that fails is started again only when it failed before the coordinator got the results; once the coordinator got them, it may already have acted on them, delegating another batch for example, so DAIV does not resume it again: send its session a message to carry on.
 
 The resumed run's summary never quotes DAIV's own error text, so the coordinator cannot post it on a public ticket: a leg that failed on DAIV's side links to its session instead.
 
