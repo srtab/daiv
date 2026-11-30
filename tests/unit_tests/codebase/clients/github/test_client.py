@@ -84,6 +84,36 @@ class TestGitHubClient:
         with pytest.raises(GithubException):
             github_client.get_repository_languages("o/r")
 
+    def test_get_repository_languages_coerces_string_byte_counts(self, github_client):
+        """PyGithub can return byte counts as numeric strings; the sync must not crash on them."""
+        github_client.client.get_repo.return_value.get_languages.return_value = {
+            "Python": "709829",
+            "Go": "31119",
+            "Dockerfile": "5825",
+            "Makefile": "2990",
+        }
+
+        result = github_client.get_repository_languages("o/r")
+
+        total = 709829 + 31119 + 5825 + 2990
+        assert result == {
+            "Python": round(709829 * 100 / total, 1),
+            "Go": round(31119 * 100 / total, 1),
+            "Dockerfile": round(5825 * 100 / total, 1),
+            "Makefile": round(2990 * 100 / total, 1),
+        }
+
+    def test_get_repository_languages_drops_non_numeric_entries(self, github_client):
+        """A stray non-numeric entry (e.g. a leaked ``url`` key) is dropped, not summed."""
+        github_client.client.get_repo.return_value.get_languages.return_value = {
+            "Python": "709829",
+            "url": "'/repos/srtab/daiv-sandbox/languages'",
+        }
+
+        result = github_client.get_repository_languages("o/r")
+
+        assert result == {"Python": 100.0}
+
     @pytest.fixture
     def lazy_requester(self, github_client):
         """Wire ``get_repo`` to a real Repository over a requester that mirrors production's

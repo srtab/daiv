@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix merge request descriptions, comments and slash-command replies showing HTML entities such as `&quot;` and `&amp;` in place of quotes and ampersands ([#1880](https://github.com/srtab/daiv/pull/1880))
 - Fix the worker logging a deserialization warning on every read of a session whose run failed to publish ([#1882](https://github.com/srtab/daiv/pull/1882))
 - Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
+- Fix the repository language sync crashing with `TypeError: unsupported operand type(s) for +: 'int' and 'str'` when PyGithub returns language byte counts as numeric strings, by coercing numeric values and dropping stray non-numeric entries before summing
 
 ## [3.0.0] - 2026-11-24
 

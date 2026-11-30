@@ -165,6 +165,10 @@ class GitHubClient(RepoClient):
         """GitHub reports bytes per language; converted to percentages of the total.
 
         Only a 404 means there are no languages to report: GitHub also answers 403 for rate limits.
+
+        PyGithub can return byte counts as numeric strings instead of integers, and may include
+        stray non-numeric entries (e.g. a ``url`` key); coerce numeric values and drop the rest
+        before summing so the sync does not crash.
         """
         try:
             byte_counts = self.client.get_repo(repo_id, lazy=True).get_languages()
@@ -172,10 +176,16 @@ class GitHubClient(RepoClient):
             if is_not_found(exc):
                 return {}
             raise
-        total = sum(byte_counts.values())
+        counts: dict[str, float] = {}
+        for name, count in byte_counts.items():
+            try:
+                counts[name] = float(count)
+            except TypeError, ValueError:
+                continue
+        total = sum(counts.values())
         if not total:
             return {}
-        return {name: round(count * 100 / total, 1) for name, count in byte_counts.items()}
+        return {name: round(count * 100 / total, 1) for name, count in counts.items()}
 
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
         """
