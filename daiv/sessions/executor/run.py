@@ -25,7 +25,13 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
-from sessions.executor.lock import RunStoppedError, SessionLockLostError, hold_session_lock, still_held
+from sessions.executor.lock import (
+    RunStoppedError,
+    SessionLockLostError,
+    WorkerShutdownError,
+    hold_session_lock,
+    still_held,
+)
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
@@ -92,8 +98,8 @@ async def execute_run(
 ) -> RunOutcome:
     """Run the agent once for ``spec``; the package docstring lists the order of the steps.
 
-    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, and a stopped ``Run`` ends
-    FAILED with ``INTERRUPTED_MESSAGE``.
+    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with
+    ``WorkerShutdownError``, and a ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
     """
     hooks = hooks or RunHooks()
     entered = False
@@ -104,7 +110,7 @@ async def execute_run(
     except Exception as exc:
         if not entered:
             await _notify_failure(hooks, exc)
-        if isinstance(exc, RunStoppedError) and spec.run_id and worker_shutdown.requested():
+        if spec.run_id and isinstance(exc, WorkerShutdownError):
             await _afinish_interrupted(spec.run_id)
         raise
 
@@ -235,21 +241,26 @@ async def _until_stopped(
     """Run ``invoke`` unless the worker's shutdown or ``should_stop`` asks to stop first, asking again every
     ``STOP_POLL_INTERVAL_S``.
 
-    A stop request raises ``RunStoppedError``, after cancelling the invocation and waiting for it to close the run's
-    context if it had started; an invocation that ends while ``should_stop`` is asked keeps its outcome.
+    A stop request raises ``RunStoppedError``, ``WorkerShutdownError`` for the shutdown, after cancelling the
+    invocation and waiting for it to close the run's context if it had started; an invocation that ends while
+    ``should_stop`` is asked keeps its outcome.
     """
 
-    async def stop_requested() -> bool:
-        return worker_shutdown.requested() or (should_stop is not None and await should_stop())
+    async def stop_requested() -> type[RunStoppedError] | None:
+        if worker_shutdown.requested():
+            return WorkerShutdownError
+        if should_stop is not None and await should_stop():
+            return RunStoppedError
+        return None
 
-    if await stop_requested():
-        raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop before it started")
+    if (stop := await stop_requested()) is not None:
+        raise stop(f"run for thread_id={thread_id} was asked to stop before it started")
     task = asyncio.ensure_future(invoke())
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=STOP_POLL_INTERVAL_S)
-            if not task.done() and await stop_requested() and not task.done():
-                raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop")
+            if not task.done() and (stop := await stop_requested()) is not None and not task.done():
+                raise stop(f"run for thread_id={thread_id} was asked to stop")
         return task.result()
     finally:
         if not task.done():

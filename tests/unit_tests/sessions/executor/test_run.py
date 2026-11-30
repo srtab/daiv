@@ -20,7 +20,14 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from redisvl.exceptions import RedisSearchError
 from sessions.archive import ArchiveRestoreError
 from sessions.artifacts import RunArtifactStore, aresolve_active_run
-from sessions.executor.lock import Held, NoLock, SessionLockLostError, SessionLockTimeoutError, Wait
+from sessions.executor.lock import (
+    Held,
+    NoLock,
+    SessionLockLostError,
+    SessionLockTimeoutError,
+    Wait,
+    WorkerShutdownError,
+)
 from sessions.executor.run import RunStoppedError, _record_publish_result, _until_stopped, execute_run, stream_run
 from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
@@ -957,18 +964,18 @@ async def test_a_worker_shutdown_stops_a_run_waiting_for_the_slot_and_ends_it_in
     with (
         agent_stack(_agent()) as stack,
         patch("sessions.executor.lock.LOCK_POLL_INTERVAL_S", 0.01),
-        pytest.raises(RunStoppedError),
+        pytest.raises(WorkerShutdownError),
     ):
         await asyncio.gather(execute_run(spec, RunHooks(on_failure=on_failure)), _shut_down_soon())
 
-    assert isinstance(on_failure.await_args.args[0], RunStoppedError)
+    assert isinstance(on_failure.await_args.args[0], WorkerShutdownError)
     stack.create_agent.assert_not_awaited()
     assert await active_holder(thread_id) == "chat-run"
     await run.arefresh_from_db()
     assert (run.status, run.error_message) == (RunStatus.FAILED, INTERRUPTED_MESSAGE)
 
 
-async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+def _agent_a_worker_shutdown_stops(worker_shutdown) -> AsyncMock:
     agent = _agent()
 
     async def _invoke(*_args, **_kwargs):
@@ -976,9 +983,58 @@ async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(w
         await asyncio.Event().wait()
 
     agent.ainvoke = AsyncMock(side_effect=_invoke)
+    return agent
 
-    with agent_stack(agent), patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01), pytest.raises(RunStoppedError):
+
+async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
         await execute_run(make_spec())
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_run_finished_sees_what_on_failure_wrote_to_a_run_a_worker_shutdown_stopped(
+    worker_shutdown, run_finished_spy
+):
+    session, run = await _job_run()
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        await Run.objects.filter(pk=run.pk).aupdate(classify_eligible=False)
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
+        await execute_run(spec, RunHooks(on_failure=_on_failure))
+
+    finished = run_finished_spy.call_args.kwargs["run"]
+    assert (finished.error_message, finished.classify_eligible) == (INTERRUPTED_MESSAGE, False)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_its_should_stop_stopped_is_not_interrupted_by_a_worker_shutdown_that_follows(worker_shutdown):
+    session, run = await _job_run()
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        worker_shutdown.request()
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with agent_stack(_agent()), pytest.raises(RunStoppedError) as stopped:
+        await execute_run(spec, RunHooks(on_failure=_on_failure), should_stop=AsyncMock(return_value=True))
+
+    assert not isinstance(stopped.value, WorkerShutdownError)
+    await run.arefresh_from_db()
+    assert run.status == RunStatus.RUNNING
 
 
 @pytest.mark.django_db(transaction=True)
