@@ -566,6 +566,19 @@ class TestFailures:
         ]
         assert (Path(repo.working_dir) / "libs/ui/ui.h").exists()
 
+    def test_a_missing_commit_leaves_none_of_the_submodules_repository_behind(self, world):
+        world.create("group/lib", {"lib.h": "lib\n"})
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        git(world.work("group/app") / "libs/lib", "commit", "-q", "--allow-empty", "-m", "never pushed")
+        git(world.work("group/app"), "commit", "-qam", "point at an unpushed commit")
+        git(world.work("group/app"), "push", "-q", "origin", "HEAD:main")
+
+        repo, report = _complete(world, _checkout(world))
+
+        assert report.submodules[0].skipped is SkipReason.COMMIT_MISSING
+        assert not (Path(repo.git_dir) / "modules/libs/lib").exists()
+        assert list((Path(repo.working_dir) / "libs/lib").iterdir()) == []
+
     @pytest.mark.parametrize(
         "error",
         [GitCommandError(["git"], 128, "fatal: Authentication failed"), RuntimeError("mint failed"), OSError("down")],

@@ -699,6 +699,7 @@ class _SubmoduleWalk:
                     repo_id,
                     commit,
                 )
+                self._discard_partial(parent_dir, decl.name, path)
                 return replace(base, skipped=SkipReason.COMMIT_MISSING), resolved_url
             logger.error(  # noqa: TRY400
                 "Fetching the submodule %s (%s) of %s failed: %s",
