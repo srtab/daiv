@@ -9,7 +9,7 @@ from django.db import DatabaseError
 import pytest
 from asgiref.sync import sync_to_async
 from mcp_connectors.models import MCPServer
-from sessions.executor.lock import Claimed, SessionLock, Wait
+from sessions.executor.lock import Claimed, SessionLock, Wait, WorkerShutdownError
 from sessions.executor.run import RunStoppedError
 from sessions.executor.tasks import run_job_task
 from sessions.inbox.ownership import Ownerships
@@ -793,7 +793,7 @@ class TestRunJobTaskAfterRunMatrix:
             _job_scaffolding(agent, claimed=[]),
             patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
             caplog.at_level("INFO", logger="daiv.sessions"),
-            pytest.raises(RunStoppedError),
+            pytest.raises(WorkerShutdownError),
         ):
             await run_job_task.func(repo_id="owner/repo", prompt="hi", thread_id=thread_id, run_id=str(run.pk))
 

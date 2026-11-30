@@ -39,10 +39,11 @@ step sits where it does:
    given, and whether its worker is shutting down (``core.worker_shutdown``, which also ends a ``Wait`` for the slot)
    once the slot is held, before step 2, and then every ``run.STOP_POLL_INTERVAL_S``: a stop request skips steps
    2-6, or cancels them in flight, which close as they do for a cancelled stream, and raises ``run.RunStoppedError``
-   for step 7, with no draft recovery; an invoke that ends while it asks keeps its outcome. If the agent or its stream
-   raises (a lost slot or a stop request included) and the spec asks for it (``recover_draft``), a draft merge request
-   is published from its checkpoint through that workspace, with the settings the run resolved, while the clone and
-   sandbox are still open, and the checkpoint is read again for the failure hook. Setup errors skip this.
+   (``lock.WorkerShutdownError`` for the shutdown) for step 7, with no draft recovery; an invoke that ends while it
+   asks keeps its outcome. If the agent or its stream raises (a lost slot or a stop request included) and the spec
+   asks for it (``recover_draft``), a draft merge request is published from its checkpoint through that workspace,
+   with the settings the run resolved, while the clone and sandbox are still open, and the checkpoint is read again
+   for the failure hook. Setup errors skip this.
 5. On success, still inside the context: the checkpoint is read once, the session's working branch is synced
    against the ref the clone landed on (``persist_ref``), a run that published claims its merge request for the
    session and has the branch's CI judged (``arm_watch``, ``sessions.inbox.ownership.Ownerships``), and the

@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
 from webhooks.managers.issue_addressor import (
     ADDRESS_ISSUE_PROMPT,
@@ -302,6 +302,27 @@ class TestIssueAfterRunMatrix:
         [note] = captured_client.create_issue_comment.call_args_list
         assert note.args[2] == "@alice I can't run yet: no model"
         assert note.kwargs["reply_to_id"] == "c-1"
+
+    async def test_a_run_a_worker_shutdown_stopped_starts_again_and_posts_nothing(
+        self, captured_client, worker_shutdown
+    ):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue, **_mention(captured_client))
+
+        requeue.assert_awaited_once_with()
+        captured_client.create_issue_comment.assert_not_called()
+
+    async def test_a_run_that_cannot_start_again_says_daiv_was_restarted(self, captured_client, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=AsyncMock(side_effect=RuntimeError("db")), **_mention(captured_client))
+
+        [note] = captured_client.create_issue_comment.call_args_list
+        assert note.args[2].startswith("DAIV was restarted while working on this issue")
 
     async def test_a_failed_clone_says_so_on_the_issue(self, captured_client):
         """B14: a failure before the agent starts posts the unable note instead of leaving only the 👀 reaction."""
