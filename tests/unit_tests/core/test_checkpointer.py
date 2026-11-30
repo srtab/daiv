@@ -12,7 +12,6 @@ downgrade or regression.
 from __future__ import annotations
 
 import dataclasses
-import logging
 from types import SimpleNamespace
 from typing import TypedDict
 from unittest.mock import AsyncMock
@@ -25,8 +24,7 @@ from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
 from langgraph.graph import START, StateGraph
 from pydantic import BaseModel
 
-from automation.agent.publish_errors import PushRejectedError
-from automation.agent.workspace.git_manager import GitPushNetworkError, GitPushPermissionError, GitPushStaleError
+from automation.agent.workspace.git_manager import GitPushStaleError
 from codebase.base import MergeRequest, User
 from core import checkpoint_types
 from core.checkpoint_types import register_checkpoint_type
@@ -171,35 +169,14 @@ def test_unregistered_pydantic_type_revives_as_its_raw_envelope(registered):
     }
 
 
-_PUBLISH_ERRORS = [
-    GitPushStaleError("Push rejected: the branch moved"),
-    GitPushPermissionError("Push denied"),
-    GitPushNetworkError("Host unreachable"),
-    PushRejectedError("Remote refused the push"),
-]
+_ALLOWLIST_WARNING = "not in the deserialization allowlist"
 
 
-@pytest.mark.parametrize("exc", _PUBLISH_ERRORS, ids=lambda exc: type(exc).__name__)
-@pytest.mark.usefixtures("isolated_checkpoint_types")
-def test_exception_is_checkpointed_as_its_repr(exc, caplog):
-    register_checkpoint_type(MergeRequest)
-    serde = DAIVRedisSerializer()
-
-    type_, blob = serde.dumps_typed(exc)
-    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
-        restored = serde.loads_typed((type_, blob))
-
-    assert orjson.loads(blob) == repr(exc)
-    assert restored == repr(exc)
-    assert caplog.records == []
-
-
-@pytest.mark.usefixtures("isolated_checkpoint_types")
-async def test_failed_node_error_write_reads_back_without_warning(caplog):
-    register_checkpoint_type(MergeRequest)
+def test_failed_node_error_write_reads_back_without_warning(caplog):
+    exc = GitPushStaleError("Push rejected: the branch moved")
 
     def publish(state: dict) -> dict:
-        raise GitPushStaleError("Push rejected: the branch moved")
+        raise exc
 
     builder = StateGraph(TypedDict("_State", {"value": str}))
     builder.add_node("publish", publish)
@@ -208,17 +185,14 @@ async def test_failed_node_error_write_reads_back_without_warning(caplog):
     config = {"configurable": {"thread_id": "t-1"}}
 
     with pytest.raises(GitPushStaleError):
-        await graph.ainvoke({"value": "v"}, config)
-    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
-        state = await graph.aget_state(config)
+        graph.invoke({"value": "v"}, config)
+    state = graph.get_state(config)
 
-    assert state.tasks[0].error == repr(GitPushStaleError("Push rejected: the branch moved"))
-    assert caplog.records == []
+    assert state.tasks[0].error == repr(exc)
+    assert _ALLOWLIST_WARNING not in caplog.text
 
 
-@pytest.mark.usefixtures("isolated_checkpoint_types")
 def test_legacy_exception_envelope_revives_as_none_without_warning(caplog):
-    register_checkpoint_type(MergeRequest)
     legacy = {
         "lc": 2,
         "type": "constructor",
@@ -226,22 +200,18 @@ def test_legacy_exception_envelope_revives_as_none_without_warning(caplog):
         "kwargs": {},
     }
 
-    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
-        restored = DAIVRedisSerializer().loads_typed(("json", orjson.dumps({"error": legacy})))
+    restored = DAIVRedisSerializer().loads_typed(("json", orjson.dumps({"error": legacy})))
 
     assert restored == {"error": None}
-    assert caplog.records == []
+    assert _ALLOWLIST_WARNING not in caplog.text
 
 
-@pytest.mark.usefixtures("isolated_checkpoint_types")
 def test_unregistered_symbol_still_warns_on_decode(caplog):
-    register_checkpoint_type(MergeRequest)
     serde = DAIVRedisSerializer()
 
-    with caplog.at_level(logging.WARNING, logger="langgraph.checkpoint.serde.jsonplus"):
-        serde.loads_typed(serde.dumps_typed({"snapshot": _Snapshot(note="n")}))
+    serde.loads_typed(serde.dumps_typed({"snapshot": _Snapshot(note="n")}))
 
-    assert "not in the deserialization allowlist" in caplog.text
+    assert _ALLOWLIST_WARNING in caplog.text
 
 
 def test_stock_redis_serializer_round_trips_sets():

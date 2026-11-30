@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import logging
-import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from inspect import isclass
 from typing import TYPE_CHECKING, Any
 
@@ -95,11 +94,9 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
     ``_check_allowed_json_modules`` and revives to the raw ``dict`` with a warning, so the
     allowlist is now a runtime gate, not just the documented decode gate it was in 0.5.1.
 
-    An exception a node raises (a failed publish's ``GitPushStaleError``) is checkpointed as LangGraph's ``ERROR``
-    pending write. The stock encoder wraps it in an ``lc:2`` envelope that never revives (LangGraph refuses to rebuild
-    exceptions) and, being off the allowlist, logs a warning each time a read loads that write, which the ``messages``
-    history replay does on every transcript read. This class stores ``repr(exc)`` instead, as LangGraph's msgpack
-    encoder does, and quietly revives the envelopes written before that to ``None``.
+    Exceptions (LangGraph's ``ERROR`` pending writes) are stored as ``repr(exc)``, as LangGraph's
+    msgpack encoder does; the ``lc:2`` exception envelopes written before revive to ``None``
+    without the allowlist warning.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -107,8 +104,11 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
         super().__init__(**kwargs)
 
     def _reviver(self, value: dict[str, Any]) -> Any:
-        if _is_exception_envelope(value):
-            return None
+        if value.get("lc") == 2:
+            with suppress(ValueError):
+                cls = self._constructor_class(value)
+                if isclass(cls) and issubclass(cls, BaseException):
+                    return None
         return super()._reviver(value)
 
     def _default_handler(self, obj: Any) -> Any:
@@ -130,17 +130,6 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
                 "kwargs": obj.model_dump(mode="json"),
             }
         return super()._default_handler(obj)
-
-
-def _is_exception_envelope(value: dict[str, Any]) -> bool:
-    """Whether ``value`` is the ``lc:2`` envelope the stock encoder wrote for a checkpointed exception."""
-    id_ = value.get("id")
-    if value.get("lc") != 2 or not isinstance(id_, list) or len(id_) < 2 or not all(isinstance(p, str) for p in id_):
-        return False
-    *module, name = id_
-    # Looked up, not imported: importing what a checkpoint names is the allowlist's call.
-    cls = getattr(sys.modules.get(".".join(module)), name, None)
-    return isclass(cls) and issubclass(cls, BaseException)
 
 
 @asynccontextmanager
