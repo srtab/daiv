@@ -6,7 +6,7 @@ from django.tasks import TaskResultStatus
 import pytest
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.kinds import SourceKey
-from sessions.merge_request_runs.starter import MAX_RESTARTS, Caller, Request, RunStarter
+from sessions.merge_request_runs.starter import MAX_REQUEUES, Caller, Request, RunRequeue, RunStarter
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.services import acreate_run
@@ -176,36 +176,36 @@ async def _task_result(run: Run):
     return (await DBTaskResult.objects.aget(id=run.task_result_id)).task_result
 
 
-async def _restart(run: Run) -> bool:
-    return await RunStarter.arestart(await _task_result(run))
+async def _requeue(run: Run) -> bool:
+    return await RunRequeue(await _task_result(run)).arequeue()
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_restart_enqueues_the_task_again_with_a_copy_of_its_run(caplog):
+async def test_a_requeue_enqueues_the_task_again_with_a_copy_of_its_run(caplog):
     interrupted = await _interrupted_run()
 
     with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
-        assert await _restart(interrupted) is True
+        assert await _requeue(interrupted) is True
 
-    restarted = await Run.objects.exclude(pk=interrupted.pk).aget()
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
     copied = ["session_id", "trigger_type", "repo_id", "ref", "agent_model", "agent_thinking_level"]
     copied += ["merge_request_iid", "external_username", "external_provider", "external_uid", "acts_as_user", "title"]
-    assert [getattr(restarted, name) for name in copied] == [getattr(interrupted, name) for name in copied]
-    assert restarted.status == RunStatus.READY
-    new_task = await DBTaskResult.objects.aget(id=restarted.task_result_id)
+    assert [getattr(requeued, name) for name in copied] == [getattr(interrupted, name) for name in copied]
+    assert requeued.status == RunStatus.READY
+    new_task = await DBTaskResult.objects.aget(id=requeued.task_result_id)
     old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
     assert new_task.status == TaskResultStatus.READY
-    assert new_task.args_kwargs["kwargs"] == old_task.args_kwargs["kwargs"] | {"restarts": 1}
-    assert f"run_id={restarted.pk}" in caplog.text
+    assert new_task.args_kwargs["kwargs"] == old_task.args_kwargs["kwargs"] | {"requeues": 1}
+    assert f"run_id={requeued.pk}" in caplog.text
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_the_run_a_restart_replaces_is_never_classified():
+async def test_the_run_a_requeue_replaces_is_never_classified():
     interrupted = await _interrupted_run()
 
-    await _restart(interrupted)
+    await _requeue(interrupted)
 
     await interrupted.arefresh_from_db()
     assert interrupted.classify_eligible is False
@@ -213,23 +213,23 @@ async def test_the_run_a_restart_replaces_is_never_classified():
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_restart_of_a_task_under_its_old_path_keeps_that_path():
+async def test_a_requeue_of_a_task_under_its_old_path_keeps_that_path():
     interrupted = await _interrupted_run(task_path="webhooks.tasks.address_mr_comments_task", request_key=None)
 
-    await _restart(interrupted)
+    await _requeue(interrupted)
 
-    restarted = await Run.objects.exclude(pk=interrupted.pk).aget()
-    new_task = await DBTaskResult.objects.aget(id=restarted.task_result_id)
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
+    new_task = await DBTaskResult.objects.aget(id=requeued.task_result_id)
     assert new_task.task_path == "webhooks.tasks.address_mr_comments_task"
-    assert new_task.args_kwargs["kwargs"]["restarts"] == 1
+    assert new_task.args_kwargs["kwargs"]["requeues"] == 1
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_trigger_restarted_too_often_stays_stopped():
-    interrupted = await _interrupted_run(restarts=MAX_RESTARTS)
+async def test_a_trigger_requeued_too_often_stays_stopped():
+    interrupted = await _interrupted_run(requeues=MAX_REQUEUES)
 
-    assert await _restart(interrupted) is False
+    assert await _requeue(interrupted) is False
 
     assert await Run.objects.acount() == 1
     assert await DBTaskResult.objects.acount() == 1
@@ -239,7 +239,7 @@ async def test_a_trigger_restarted_too_often_stays_stopped():
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("database_task_backend")
-async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key(caplog):
+async def test_a_requeue_leaves_the_trigger_to_another_queued_task_with_its_key(caplog):
     interrupted = await _interrupted_run()
     old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
     queued = await DBTaskResult.objects.acreate(
@@ -251,7 +251,7 @@ async def test_a_restart_leaves_the_trigger_to_another_queued_task_with_its_key(
     )
 
     with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
-        assert await _restart(interrupted) is True
+        assert await _requeue(interrupted) is True
 
     assert await Run.objects.acount() == 1
     assert f"task {queued.id} with its key answers it" in caplog.text

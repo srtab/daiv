@@ -25,13 +25,7 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
-from sessions.executor.lock import (
-    RunStoppedError,
-    SessionLockLostError,
-    hold_session_lock,
-    still_held,
-    stopped_by_shutdown,
-)
+from sessions.executor.lock import RunStoppedError, SessionLockLostError, hold_session_lock, still_held
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
@@ -110,7 +104,7 @@ async def execute_run(
     except Exception as exc:
         if not entered:
             await _notify_failure(hooks, exc)
-        if spec.run_id and stopped_by_shutdown(exc):
+        if spec.run_id and RunStoppedError.by_worker_shutdown(exc):
             await _afinish_interrupted(spec.run_id)
         raise
 

@@ -9,8 +9,8 @@ from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from sessions.executor.lock import stopped_by_shutdown, wait_for_slot
-from sessions.inbox.merge_request_jobs import restarted_note
+from core.constants import BOT_NAME
+from sessions.executor.lock import RunStoppedError, wait_for_slot
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.managers")
 
 _CANNOT_RUN_YET_ERRORS = (AgentConfigurationError, CloneCredentialUnavailableError)
+RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
 
 
 class BaseManager:
@@ -39,15 +40,15 @@ class BaseManager:
         thread_id: str,
         mention_comment_id: str | None = None,
         mention_note_id: int | None = None,
-        restart: Callable[[], Awaitable[bool]] | None = None,
+        requeue: Callable[[], Awaitable[bool]] | None = None,
     ):
-        """``restart`` starts the run again after a worker shutdown stopped it and says whether it goes on; ``None``
+        """``requeue`` enqueues the run again after a worker shutdown stopped it and says whether it goes on; ``None``
         leaves it stopped."""
         self.repo_id = repo_id
         self.thread_id = thread_id
         self.mention_comment_id = mention_comment_id
         self.mention_note_id = mention_note_id
-        self.restart = restart
+        self.requeue = requeue
         self.client = RepoClient.create_instance()
 
     @property
@@ -103,26 +104,26 @@ class BaseManager:
             self._leave_comment(f"@{author} I can't run yet: {exc}", reply_to_id=self.reply_to_id)
         return True
 
-    async def _arestart(self, exc: Exception) -> bool:
-        """Whether ``restart`` started the run again after a worker shutdown stopped it (``exc``), claiming the unable
-        note so nothing posts it. A failed restart is logged, and the caller says the run stopped."""
-        if self.restart is None or not stopped_by_shutdown(exc):
+    async def _arequeue(self, exc: Exception) -> bool:
+        """Whether ``requeue`` enqueued the run again after a worker shutdown stopped it (``exc``), claiming the unable
+        note so nothing posts it. A failed requeue is logged, and the caller says the run stopped."""
+        if self.requeue is None or not RunStoppedError.by_worker_shutdown(exc):
             return False
         try:
-            restarted = await self.restart()
+            requeued = await self.requeue()
         except Exception:
-            logger.exception("%s: could not restart the run a worker shutdown stopped", type(self).__name__)
+            logger.exception("%s: could not requeue the run a worker shutdown stopped", type(self).__name__)
             return False
-        if restarted:
+        if requeued:
             self._claim_unable_note()
-        return restarted
+        return requeued
 
     @staticmethod
     def _failure_message(exc: Exception, noun: str) -> str | None:
         """What replaces the generic first line of the unable note: that DAIV was restarted while working on this
         ``noun``, or the provider's failure."""
-        if stopped_by_shutdown(exc):
-            return restarted_note(noun)
+        if RunStoppedError.by_worker_shutdown(exc):
+            return RESTARTED_NOTE.format(noun=noun)
         failure = provider_failure_of(exc)
         return failure.message() if failure else None
 

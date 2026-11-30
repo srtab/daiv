@@ -29,7 +29,7 @@ def classify_on_run_finished(sender, run, **kwargs) -> None:
 
     Universal gate: every terminal, non-chat run gets a RunEnvelope, including a ``never_started`` FAILED one,
     which still deserves a ``failed`` envelope + failure notification; only a ``classify_eligible`` one, so a run a
-    worker shutdown stopped and DAIV started again (``RunStarter.arestart``) tells no one it failed.
+    worker shutdown stopped and DAIV enqueued again (``RunRequeue``) tells no one it failed.
 
     Exception-safe: classification must never affect the run lifecycle.
     """

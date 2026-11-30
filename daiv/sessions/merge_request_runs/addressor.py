@@ -83,7 +83,7 @@ class CommentsAddressorManager(BaseManager):
         references: list[dict] | None = None,
         mcp_overrides: dict[str, str] | None = None,
         on_context_ready: Callable[[str], Awaitable[None]] | None = None,
-        restart: Callable[[], Awaitable[bool]] | None = None,
+        requeue: Callable[[], Awaitable[bool]] | None = None,
     ) -> AgentResult:
         """
         Process a comment that mentions DAIV, or a job's ``prompt``. The answer to a conversation comment or a job goes
@@ -107,8 +107,8 @@ class CommentsAddressorManager(BaseManager):
             references: A job's stored external references.
             mcp_overrides: A job's resolved MCP overrides.
             on_context_ready: The run's ``RunHooks.on_context_ready``, awaited once it holds the session's slot.
-            restart: Starts the run again after a worker shutdown stopped it; ``None`` leaves it stopped, as a job's
-                always is.
+            requeue: Enqueues the run again after a worker shutdown stopped it; ``None`` leaves it stopped, as a
+                job's always is.
 
         Returns:
             An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished source branch
@@ -123,7 +123,7 @@ class CommentsAddressorManager(BaseManager):
             mention_location=mention_location,
             thread_id=thread_id,
             on_context_ready=on_context_ready,
-            restart=restart if prompt is None else None,
+            requeue=requeue if prompt is None else None,
         )
 
         try:
@@ -237,12 +237,12 @@ class CommentsAddressorManager(BaseManager):
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
         """Say on the merge request why the run failed. A run a worker shutdown stopped says nothing once
-        :attr:`restart` started it again, else that DAIV was restarted."""
+        :attr:`requeue` enqueued it again, else that DAIV was restarted."""
         if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
             return
         if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
             return
-        if await self._arestart(exc):
+        if await self._arequeue(exc):
             return
         self._add_unable_to_address_review_note(
             draft_published=draft_published,

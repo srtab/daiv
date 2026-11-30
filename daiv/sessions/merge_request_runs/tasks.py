@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from django.tasks import task
@@ -13,7 +12,7 @@ from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from sessions.inbox.drain import Drain
 from sessions.merge_request_runs.guards import JobGuard, JobNotStarted, MentionGuard
-from sessions.merge_request_runs.starter import RunStarter
+from sessions.merge_request_runs.starter import RunRequeue
 from sessions.services import aget_task_run
 
 if TYPE_CHECKING:
@@ -40,14 +39,14 @@ async def address_merge_request_task(
     agent_thinking_level: str | None = None,
     references: list[dict[str, Any]] | None = None,
     mcp_overrides: dict[str, str] | None = None,
-    restarts: int = 0,
+    requeues: int = 0,
 ) -> AgentResult:
     """
     Run the agent on a merge request, for a comment that mentioned DAIV on it or a job's ``prompt``.
 
     What a run that can't go ahead does is the guards' (:mod:`sessions.merge_request_runs.guards`): a job checks its
-    merge request and session again once its run holds the session's slot. A mention a worker shutdown stopped starts
-    again (:meth:`~sessions.merge_request_runs.starter.RunStarter.arestart`); a job stays stopped, as one in a session
+    merge request and session again once its run holds the session's slot. A mention a worker shutdown stopped is
+    enqueued again (:class:`~sessions.merge_request_runs.starter.RunRequeue`); a job stays stopped, as one in a session
     that owns its merge request does.
 
     Args:
@@ -69,8 +68,8 @@ async def address_merge_request_task(
         agent_thinking_level (str | None): The thinking level for ``agent_model``.
         references (list[dict] | None): A job's stored external references, for this run only.
         mcp_overrides (dict[str, str] | None): A job's resolved MCP overrides, for this run only.
-        restarts (int): How many times a worker shutdown stopped this trigger's run before; ``RunStarter.arestart``
-            reads it from the task.
+        requeues (int): How many times a worker shutdown stopped this trigger's run before; ``RunRequeue`` reads it
+            from the task.
     """
     from sessions.merge_request_runs.addressor import CommentsAddressorManager
 
@@ -106,7 +105,7 @@ async def address_merge_request_task(
             references=references,
             mcp_overrides=mcp_overrides,
             on_context_ready=recheck,
-            restart=partial(RunStarter.arestart, context.task_result),
+            requeue=RunRequeue(context.task_result).arequeue,
         )
     except JobNotStarted as stopped:
         # Its run ended while the slot was held, so that end's drain found the session busy.

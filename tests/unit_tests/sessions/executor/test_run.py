@@ -982,6 +982,33 @@ async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(w
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_run_finished_sees_what_on_failure_wrote_to_a_run_a_worker_shutdown_stopped(
+    worker_shutdown, run_finished_spy
+):
+    thread_id = await amake_job_session()
+    run = await Run.objects.acreate(
+        session_id=thread_id, trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo", status=RunStatus.RUNNING
+    )
+    agent = _agent()
+
+    async def _invoke(*_args, **_kwargs):
+        worker_shutdown.request()
+        await asyncio.Event().wait()
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        await Run.objects.filter(pk=run.pk).aupdate(classify_eligible=False)
+
+    agent.ainvoke = AsyncMock(side_effect=_invoke)
+    spec = make_spec(thread_id=thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with agent_stack(agent), patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01), pytest.raises(RunStoppedError):
+        await execute_run(spec, RunHooks(on_failure=_on_failure))
+
+    finished = run_finished_spy.call_args.kwargs["run"]
+    assert (finished.error_message, finished.classify_eligible) == (INTERRUPTED_MESSAGE, False)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_a_non_timeout_lock_error_reaches_on_failure_without_entering_the_context():
     thread_id = await amake_job_session()
     on_failure = AsyncMock()

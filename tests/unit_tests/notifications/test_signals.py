@@ -151,7 +151,7 @@ class TestClassifyOnRunFinished:
                 classify_on_run_finished(sender=Run, run=run)
             task_mock.enqueue.assert_called_once_with(str(run.pk))
 
-    def test_skips_a_run_its_restart_made_ineligible(self):
+    def test_skips_a_run_its_requeue_made_ineligible(self):
         run = self._schedule_run(status=RunStatus.FAILED, classify_eligible=False)
         with patch("notifications.signals.classify_run_task") as task_mock:
             classify_on_run_finished(sender=Run, run=run)

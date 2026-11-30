@@ -531,7 +531,7 @@ class Run(models.Model):
         help_text=_("When the run was asked to stop; it ends FAILED unless it finished first."),
     )
     # False on pre-feature rows backfilled at deploy, so the classifier never retro-runs the backlog, and on a run a
-    # worker shutdown stopped that was started again. Chat is excluded by origin (SessionOrigin.classified).
+    # worker shutdown stopped that was requeued. Chat is excluded by origin (SessionOrigin.classified).
     classify_eligible = models.BooleanField(_("classify eligible"), default=True)
 
     objects = RunManager()

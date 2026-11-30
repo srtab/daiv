@@ -141,7 +141,7 @@ async def test_address_mr_comments_hands_the_merge_request_and_its_run_to_the_ad
         "references": None,
         "mcp_overrides": None,
         "on_context_ready": None,
-        "restart": ANY,
+        "requeue": ANY,
     }
     run_lookup.assert_awaited_once_with("tr-1")
 
@@ -327,7 +327,7 @@ async def test_a_job_hands_its_prompt_and_model_to_the_addressor():
     )
 
 
-async def test_the_addressor_restarts_the_runs_own_task():
+async def test_the_addressor_requeues_the_runs_own_task():
     client = MagicMock()
     client.get_merge_request.return_value = _mr(merged=False)
     address = AsyncMock(return_value={"response": "done"})
@@ -335,9 +335,9 @@ async def test_the_addressor_restarts_the_runs_own_task():
     with (
         patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
         patch(_ADDRESS, address),
-        patch("sessions.merge_request_runs.tasks.RunStarter.arestart", AsyncMock(return_value=True)) as arestart,
+        patch("sessions.merge_request_runs.tasks.RunRequeue") as run_requeue,
     ):
         await _mention_task()
-        await address.await_args.kwargs["restart"]()
 
-    arestart.assert_awaited_once_with(_CONTEXT.task_result)
+    run_requeue.assert_called_once_with(_CONTEXT.task_result)
+    assert address.await_args.kwargs["requeue"] == run_requeue.return_value.arequeue

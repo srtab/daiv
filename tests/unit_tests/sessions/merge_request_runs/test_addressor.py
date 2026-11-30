@@ -401,37 +401,49 @@ class TestReviewAfterRunMatrix:
 
     async def test_a_mention_a_worker_shutdown_stopped_starts_again_and_posts_nothing(self, mention, worker_shutdown):
         worker_shutdown.request()
-        restart = AsyncMock(return_value=True)
+        requeue = AsyncMock(return_value=True)
 
         with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
-            await _address(restart=restart)
+            await _address(requeue=requeue)
 
-        restart.assert_awaited_once_with()
+        requeue.assert_awaited_once_with()
         mention.create_merge_request_comment.assert_not_called()
 
-    @pytest.mark.parametrize("restart", [AsyncMock(return_value=False), AsyncMock(side_effect=RuntimeError("db"))])
-    async def test_a_mention_that_cannot_start_again_says_daiv_was_restarted(self, mention, worker_shutdown, restart):
+    @pytest.mark.parametrize("requeue", [AsyncMock(return_value=False), AsyncMock(side_effect=RuntimeError("db"))])
+    async def test_a_mention_that_cannot_start_again_says_daiv_was_restarted(self, mention, worker_shutdown, requeue):
         worker_shutdown.request()
 
         with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
-            await _address(restart=restart)
+            await _address(requeue=requeue)
 
         [note] = mention.create_merge_request_comment.call_args_list
         assert note.args[2].startswith("DAIV was restarted while working on this merge request")
         assert "To have DAIV resume" in note.args[2]
 
+    async def test_a_pull_request_mention_that_cannot_start_again_names_the_pull_request(
+        self, mention, worker_shutdown
+    ):
+        mention.git_platform = GitPlatform.GITHUB
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(requeue=AsyncMock(return_value=False))
+
+        [note] = mention.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith("DAIV was restarted while working on this pull request")
+
     async def test_a_job_a_worker_shutdown_stopped_stays_stopped_and_says_daiv_was_restarted(
         self, captured_client, worker_shutdown
     ):
         worker_shutdown.request()
-        restart = AsyncMock(return_value=True)
+        requeue = AsyncMock(return_value=True)
 
         with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
             await _address(
-                mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci", restart=restart
+                mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci", requeue=requeue
             )
 
-        restart.assert_not_awaited()
+        requeue.assert_not_awaited()
         [note] = captured_client.create_merge_request_comment.call_args_list
         assert note.args[2].startswith(INTERRUPTED_NOTE)
         assert "To have DAIV resume" in note.args[2]

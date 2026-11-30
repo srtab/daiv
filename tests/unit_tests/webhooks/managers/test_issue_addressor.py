@@ -307,19 +307,19 @@ class TestIssueAfterRunMatrix:
         self, captured_client, worker_shutdown
     ):
         worker_shutdown.request()
-        restart = AsyncMock(return_value=True)
+        requeue = AsyncMock(return_value=True)
 
         with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
-            await _address(restart=restart, **_mention(captured_client))
+            await _address(requeue=requeue, **_mention(captured_client))
 
-        restart.assert_awaited_once_with()
+        requeue.assert_awaited_once_with()
         captured_client.create_issue_comment.assert_not_called()
 
     async def test_a_run_that_cannot_start_again_says_daiv_was_restarted(self, captured_client, worker_shutdown):
         worker_shutdown.request()
 
         with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
-            await _address(restart=AsyncMock(side_effect=RuntimeError("db")), **_mention(captured_client))
+            await _address(requeue=AsyncMock(side_effect=RuntimeError("db")), **_mention(captured_client))
 
         [note] = captured_client.create_issue_comment.call_args_list
         assert note.args[2].startswith("DAIV was restarted while working on this issue")

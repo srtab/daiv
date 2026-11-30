@@ -1,6 +1,5 @@
 import logging
 from dataclasses import replace
-from functools import partial
 from typing import TYPE_CHECKING
 
 from django.conf import settings as django_settings
@@ -9,7 +8,7 @@ from django.tasks import task
 
 from crontask import cron
 from sessions.inbox.kinds import SourceKey
-from sessions.merge_request_runs.starter import RunStarter
+from sessions.merge_request_runs.starter import RunRequeue
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.services import aget_session_ref, aget_task_run
 
@@ -48,7 +47,7 @@ async def address_issue_task(
     mention_comment_id: str | None = None,
     mention_note_id: int | None = None,
     sandbox_environment_id: str | None = None,
-    restarts: int = 0,
+    requeues: int = 0,
 ) -> AgentResult:
     """
     Address an issue by creating a merge request with the changes described on the issue description.
@@ -63,10 +62,10 @@ async def address_issue_task(
         mention_note_id (int | None): The note that mentioned DAIV, which the run answers; with ``repo_id`` and the
             iid, the run's dedup key, so each reply in one GitLab discussion gets its own run.
         sandbox_environment_id (str | None): The env the callback selected; ``None``: the GLOBAL default.
-        restarts (int): How many times a worker shutdown stopped this trigger's run before; ``RunStarter.arestart``
-            reads it from the task.
+        requeues (int): How many times a worker shutdown stopped this trigger's run before; ``RunRequeue`` reads it
+            from the task.
 
-    A run a worker shutdown stopped starts again (:meth:`~sessions.merge_request_runs.starter.RunStarter.arestart`).
+    A run a worker shutdown stopped is enqueued again (:class:`~sessions.merge_request_runs.starter.RunRequeue`).
     """
     from webhooks.managers.issue_addressor import IssueAddressorManager
 
@@ -87,7 +86,7 @@ async def address_issue_task(
         run_id=task_run.run_id,
         use_max=use_max,
         acting_user_id=task_run.user_id,
-        restart=partial(RunStarter.arestart, context.task_result),
+        requeue=RunRequeue(context.task_result).arequeue,
     )
 
 
@@ -105,7 +104,7 @@ async def address_mr_comments_task(
     use_max: bool,
     mention_note_id: int | None = None,
     sandbox_environment_id: str | None = None,
-    restarts: int = 0,
+    requeues: int = 0,
 ) -> AgentResult:
     """One-release alias of :func:`sessions.merge_request_runs.tasks.address_merge_request_task`, so task rows queued
     under this path still run."""
