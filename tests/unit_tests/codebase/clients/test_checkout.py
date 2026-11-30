@@ -285,6 +285,28 @@ class TestSubmoduleCheckout:
         assert report.submodules == ()
         assert "suspicious" in caplog.text
 
+    def test_a_path_two_names_declare_is_not_checked_out(self, world, caplog):
+        world.create("group/lib", {"lib.h": "lib\n"})
+        world.create("group/evil", {"evil.h": "evil\n"})
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        world.commit(
+            "group/app",
+            {
+                ".gitmodules": (
+                    f'[submodule "evil"]\n\turl = {world.bare("group/evil").as_uri()}\n'
+                    '[submodule "libs/lib"]\n\tpath = libs/lib\n\turl = ../lib.git\n'
+                    '[submodule "evil"]\n\tpath = libs/lib\n'
+                )
+            },
+        )
+
+        with caplog.at_level(logging.WARNING, logger="daiv.clients"):
+            repo, report = _complete(world, _checkout(world))
+
+        assert report.submodules == ()
+        assert not (Path(repo.working_dir) / "libs/lib/evil.h").exists()
+        assert "declare" in caplog.text
+
     def test_a_submodule_command_from_gitmodules_never_runs(self, world, tmp_path):
         marker = tmp_path / "pwned"
         world.create("group/lib")

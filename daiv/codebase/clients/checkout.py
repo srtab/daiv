@@ -806,7 +806,7 @@ class _SubmoduleWalk:
     def _declared(self, parent_dir: Path) -> dict[str, _Declared]:
         """The submodules ``.gitmodules`` declares, by path. Read with ``-f``, which follows no ``include``. A name git
         calls suspicious (a ``..`` component) is left out, as git leaves it: it names a directory under
-        ``.git/modules``."""
+        ``.git/modules``. So is a path several names declare: git would init it under a name DAIV didn't vet."""
         if not (parent_dir / ".gitmodules").is_file():
             return {}
         result = self.checkout.git(
@@ -828,9 +828,21 @@ class _SubmoduleWalk:
                 continue
             name, _, attribute = key.removeprefix("submodule.").rpartition(".")
             fields.setdefault(name, {})[attribute] = value
+        names_by_path: dict[str, list[str]] = {}
+        for name, values in fields.items():
+            if values.get("path"):
+                names_by_path.setdefault(values["path"], []).append(name)
         declared: dict[str, _Declared] = {}
         for name, values in fields.items():
             if not (values.get("path") and values.get("url")):
+                continue
+            if len(names := names_by_path[values["path"]]) > 1:
+                logger.warning(
+                    "Not checking out the submodule %s of %s: the names %r all declare it",
+                    values["path"],
+                    self.repository.slug,
+                    names,
+                )
                 continue
             if not name or _SUSPICIOUS_NAME.search(name):
                 logger.warning(
