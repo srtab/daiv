@@ -91,7 +91,7 @@ If that request fails, DAIV cannot confirm that the new commit has a pipeline th
 
 ## When DAIV falls back to its own token
 
-GitLab does not always let DAIV mint a project token. DAIV then uses its personal access token, for the clone and for the proxy, and logs that it did so on every clone ([GitLab client, fallback](https://github.com/srtab/daiv/blob/baf6f6d2367adb9dd100a3686ecfe1a51cb0d6c5/daiv/codebase/clients/gitlab/client.py#L529-L558)). After a failed mint, DAIV uses the personal access token for that project without asking GitLab again: for 5 minutes after a network error, a rate limit or a server error, and for an hour after any other failure ([clone_tokens.py, failures](https://github.com/srtab/daiv/blob/baf6f6d2367adb9dd100a3686ecfe1a51cb0d6c5/daiv/codebase/clients/gitlab/clone_tokens.py#L90-L116)), and a running session's proxy keeps that token until a mint succeeds and DAIV next updates the proxy, at the start of a turn or before a publish. The usual causes of the second kind are:
+GitLab does not always let DAIV mint a project token. By default, DAIV then uses its personal access token, for the clone and for the proxy, and logs that it did so on every clone ([GitLab client, fallback](https://github.com/srtab/daiv/blob/3fb22eff1f0eecd9000ec478c7c07b6201874c7b/daiv/codebase/clients/gitlab/client.py#L528-L554)). After a failed mint, DAIV uses the personal access token for that project without asking GitLab again: for 5 minutes after a network error, a rate limit or a server error, and for an hour after any other failure ([clone_tokens.py, failures](https://github.com/srtab/daiv/blob/baf6f6d2367adb9dd100a3686ecfe1a51cb0d6c5/daiv/codebase/clients/gitlab/clone_tokens.py#L90-L116)), and a running session's proxy keeps that token until a mint succeeds and DAIV next updates the proxy, at the start of a turn or before a publish. The usual causes of the second kind are:
 
 - DAIV's user is below Maintainer on the project;
 - the GitLab plan has no project access tokens, as on GitLab.com Free;
@@ -101,16 +101,18 @@ If GitLab rejects DAIV's own token, the fallback uses that same token, and the c
 
 The personal access token still never enters the sandbox. But the proxy adds it to every request for the GitLab host, and it has the `api` scope. While the fallback lasts, anything running in the sandbox can call the GitLab API with DAIV's permissions, through the proxy.
 
+Setting `CODEBASE_GITLAB_PAT_FALLBACK` to `false` turns the fallback off. A run that cannot get a project token then fails with an error that names the setting, and the proxy gets no credential for the GitLab host ([GitLab client, no fallback](https://github.com/srtab/daiv/blob/3fb22eff1f0eecd9000ec478c7c07b6201874c7b/daiv/codebase/clients/gitlab/client.py#L550-L566)). Runs on that project keep failing until DAIV asks GitLab again, after the same 5 minutes or hour, and the mint succeeds ([environment reference](https://docs.daivagent.com/latest/reference/env-variables/#gitlab)).
+
 ## What this does not protect against
 
 - **Using the token through the proxy.** The sandbox cannot read the token, but the proxy authenticates whatever it sends to the git host. With a project token, that means pushing to any branch of the project a Developer may push to. The command policy stops the agent typing `git push`. As I read it, it checks the command line, so a script the agent writes and runs is not checked. The token's scope is the real limit.
 - **CI on a branch the sandbox pushes.** A push from the sandbox can change the CI configuration on an unprotected branch, and that pipeline runs with the variables GitLab gives unprotected branches. On GitHub, a token with `workflows: write` can change `.github/workflows/` the same way. My reading: keep secrets that matter in protected variables, on branches Developers cannot push to, and grant `workflows: write` only where DAIV needs it.
 - **Tokens outliving the run.** A GitLab project token stays valid for up to three days after the run that used it.
 - **Several repositories in one session.** Each additional repository's token is added for its own path, and the main repository's token for every other request to the host, so the sandbox can push to each of them.
-- **The fallback.** Whenever GitLab won't mint a project token, the sandbox can use an `api`-scoped token through the proxy.
+- **The fallback, while it is on.** By default, whenever GitLab won't mint a project token, the sandbox can use an `api`-scoped token through the proxy. Turning the fallback off closes that gap, and those runs fail instead.
 
 ## Trying it
 
 The [platform setup guide](https://docs.daivagent.com/latest/getting-started/platform-setup/) covers DAIV's user, its role and its token on GitLab, and the GitHub App on GitHub.
 
-After DAIV's first run on a GitLab project, the project's **Settings** → **Access tokens** page lists a `daiv-clone` token with the `write_repository` scope, expiring within three days. If none is listed, the token may have expired or been revoked, or the runs used the personal access token. For a given clone, DAIV's logs confirm the fallback with `with the configured PAT (ephemeral clone token unavailable)` at INFO level.
+After DAIV's first run on a GitLab project, the project's **Settings** → **Access tokens** page lists a `daiv-clone` token with the `write_repository` scope, expiring within three days. If none is listed, the token may have expired or been revoked, or the runs used the personal access token. For a given clone, DAIV's logs confirm the fallback with `with the configured PAT (ephemeral clone token unavailable)` at INFO level. With the fallback off, those runs fail instead, with an error that begins `Cannot authenticate the git clone of`.
