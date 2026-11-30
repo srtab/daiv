@@ -4,6 +4,9 @@
 
 **Input**: Feature specification from `specs/006-review-commit-status/spec.md`
 
+**Status**: Approved by the maintainer on 2026-11-30, with refinements SR1–SR3 and the principle VI exception under
+Complexity Tracking.
+
 ## Summary
 
 Show every `/code-review` on a merge request as an entry named `daiv/code-review` on the commit it reviews: a commit

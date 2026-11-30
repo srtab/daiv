@@ -34,7 +34,7 @@ Principle V does not apply: no prompt, skill, tool description or middleware cha
 
 **Purpose**: approval, a clean baseline, and the two GitLab behaviours the design rests on.
 
-- [ ] T001 Record the maintainer's approval of plan.md in a **Status** line under its header in specs/006-review-commit-status/plan.md (constitution: implementation starts only after a maintainer approves the plan).
+- [X] T001 Record the maintainer's approval of plan.md in a **Status** line under its header in specs/006-review-commit-status/plan.md (constitution: implementation starts only after a maintainer approves the plan). Done 2026-11-30, with the principle VI exception.
 - [ ] T002 Confirm the next free migration number in daiv/sessions/migrations/ (0047 when this list was written; use the next one if `main` has moved). Run `make test` once before any change and note pre-existing failures.
 - [ ] T003 On the local GitLab (`make up`), run quickstart Q3 (a mismatched `pipeline_id` answers 404 and creates no pipeline) and the first half of Q4 (a `running` status added to a finished pipeline puts it back to running, and `success` settles it to its earlier status), and check that a `skipped` status in a pipeline whose other jobs passed leaves the pipeline `success`. Record the GitLab version and results in the PR. If either fails, stop and return to research R1 in specs/006-review-commit-status/research.md before Phase 4.
 
