@@ -41,12 +41,15 @@ else:
 """
 
 
-def git(cwd: Path, *args: str, check: bool = True, env: Mapping[str, str] | None = None) -> str:
+def git(
+    cwd: Path, *args: str, check: bool = True, env: Mapping[str, str] | None = None, stdin: str | None = None
+) -> str:
     """Run git in ``cwd`` as a test author, allowing ``file://`` submodules."""
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "protocol.file.allow=always", "-c", "init.defaultBranch=main", *args],  # noqa: S607
         cwd=cwd,
         env={**os.environ, **_IDENTITY, **(env or {})},
+        input=stdin,
         capture_output=True,
         text=True,
         errors="surrogateescape",

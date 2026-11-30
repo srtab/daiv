@@ -9,6 +9,7 @@ submodule or an LFS file that can't be fetched is reported, and the rest goes on
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -53,6 +54,7 @@ _LFS_POINTER_MAX_BYTES = 1024
 _LFS_PATTERN_SPECIALS = re.compile(r"([*?\[\]\\])")
 _LFS_SPEC_LINE = "version https://git-lfs.github.com/spec/v1"
 _GITLINK_MODE = "160000"
+_REGULAR_FILE_MODES = frozenset({"100644", "100755"})
 _FETCHED_MTIME_LAG_SECONDS = 2
 _URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/@\s]+@", re.IGNORECASE)
 _SUSPICIOUS_NAME = re.compile(r"(^|[/\\])\.\.([/\\]|$)")
@@ -454,7 +456,7 @@ class RepoCheckout:
         for entry in output.split("\0"):
             meta, tab, path = entry.partition("\t")
             parts = meta.split()
-            if tab and len(parts) == 3 and parts[0] != _GITLINK_MODE and parts[2] == "0":
+            if tab and len(parts) == 3 and parts[0] in _REGULAR_FILE_MODES and parts[2] == "0":
                 blobs[path] = parts[1]
         return blobs
 
@@ -535,10 +537,20 @@ class RepoCheckout:
         if len(batch) == 1 and "," in batch[0].path:
             (file,) = batch
             content = self._run(["git-lfs", "smudge", "--", file.path], repo_dir, env, file.pointer, check=True).stdout
-            (repo_dir / file.path).write_bytes(content)
+            self._write_inside(repo_dir, file.path, content)
             return
         include = ",".join(_include_pattern(file.path) for file in batch)
         self._run(["git-lfs", "pull", f"--include={include}", "--exclude="], repo_dir, env, None, check=True)
+
+    @staticmethod
+    def _write_inside(repo_dir: Path, path: str, content: bytes) -> None:
+        """Replace the file at ``path`` with ``content``, refusing a symlink on the way out of ``repo_dir``."""
+        target = repo_dir / path
+        if not target.parent.resolve().is_relative_to(repo_dir.resolve()):
+            raise OSError(errno.EXDEV, "The LFS file's directory is outside the repository", path)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o666)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
 
     def _settle_stat(self, repo_dir: Path, files: Sequence[_LfsCandidate]) -> None:
         """Make git see the fetched files as unchanged without an LFS filter, as a sandbox's git has none: git compares

@@ -687,6 +687,48 @@ class TestLfs:
 
         assert report.lfs_files == ()
 
+    def test_a_symlink_whose_target_reads_as_a_pointer_is_never_fetched(self, world, tmp_path):
+        outside = tmp_path / "outside"
+        outside.write_text("untouched\n")
+        world.create("group/app", {".gitattributes": LFS_ATTRIBUTES, "README.md": "r\n"})
+        work = world.work("group/app")
+        target = lfs_pointer(b"payload")
+        sha = git(work, "hash-object", "-w", "--stdin", stdin=target).strip()
+        for path in ("evil,link.bin", "plain.bin"):
+            git(work, "update-index", "--add", "--cacheinfo", f"120000,{sha},{path}")
+        git(work, "commit", "-qm", "symlinks")
+        git(work, "push", "-q", "origin", "HEAD:main")
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=100))
+        recorder = Recorder(checkout, lfs_content={"evil,link.bin": b"payload", "plain.bin": b"payload"})
+
+        _, report = _complete(world, checkout)
+
+        assert report.lfs_files == ()
+        assert recorder.lfs_calls() == []
+        assert outside.read_text() == "untouched\n"
+
+    def test_a_smudged_file_replaced_by_a_symlink_is_not_written_through(self, world, tmp_path):
+        outside = tmp_path / "outside"
+        outside.write_text("untouched\n")
+        files = self._repo(world, {"c,d.bin": b"3"})
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=100))
+        recorder = Recorder(checkout, lfs_content=files)
+        smudge = recorder.__call__
+
+        def swap_for_a_symlink(argv, cwd, env, stdin):
+            result = smudge(argv, cwd, env, stdin)
+            if argv[:2] == ["git-lfs", "smudge"]:
+                (Path(cwd) / argv[-1]).unlink()
+                (Path(cwd) / argv[-1]).symlink_to(outside)
+            return result
+
+        checkout.run_command = swap_for_a_symlink
+
+        _, report = _complete(world, checkout)
+
+        assert outside.read_text() == "untouched\n"
+        assert [(f.path, f.skipped) for f in report.lfs_files] == [("c,d.bin", SkipReason.FETCH_FAILED)]
+
     def test_paths_are_escaped_batched_and_a_comma_is_smudged_alone(self, world, monkeypatch):
         files = self._repo(world, {"a[1]*.bin": b"1", "b?.bin": b"2", "c,d.bin": b"3"})
         monkeypatch.setattr("codebase.clients.checkout.LFS_ARGV_LIMIT", 12)
