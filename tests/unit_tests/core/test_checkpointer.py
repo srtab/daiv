@@ -13,14 +13,18 @@ from __future__ import annotations
 
 import dataclasses
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import AsyncMock
 
 import orjson
 import pytest
 from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
+from langgraph.graph import START, StateGraph
 from pydantic import BaseModel
 
+from automation.agent.workspace.git_manager import GitPushStaleError
 from codebase.base import MergeRequest, User
 from core import checkpoint_types
 from core.checkpoint_types import register_checkpoint_type
@@ -163,6 +167,51 @@ def test_unregistered_pydantic_type_revives_as_its_raw_envelope(registered):
         "id": [_Snapshot.__module__, "_Snapshot"],
         "kwargs": {"note": "n"},
     }
+
+
+_ALLOWLIST_WARNING = "not in the deserialization allowlist"
+
+
+def test_failed_node_error_write_reads_back_without_warning(caplog):
+    exc = GitPushStaleError("Push rejected: the branch moved")
+
+    def publish(state: dict) -> dict:
+        raise exc
+
+    builder = StateGraph(TypedDict("_State", {"value": str}))
+    builder.add_node("publish", publish)
+    builder.add_edge(START, "publish")
+    graph = builder.compile(checkpointer=InMemorySaver(serde=DAIVRedisSerializer()))
+    config = {"configurable": {"thread_id": "t-1"}}
+
+    with pytest.raises(GitPushStaleError):
+        graph.invoke({"value": "v"}, config)
+    state = graph.get_state(config)
+
+    assert state.tasks[0].error == repr(exc)
+    assert _ALLOWLIST_WARNING not in caplog.text
+
+
+def test_legacy_exception_envelope_revives_as_none_without_warning(caplog):
+    legacy = {
+        "lc": 2,
+        "type": "constructor",
+        "id": ["automation", "agent", "workspace", "git_manager", "GitPushStaleError"],
+        "kwargs": {},
+    }
+
+    restored = DAIVRedisSerializer().loads_typed(("json", orjson.dumps({"error": legacy})))
+
+    assert restored == {"error": None}
+    assert _ALLOWLIST_WARNING not in caplog.text
+
+
+def test_unregistered_symbol_still_warns_on_decode(caplog):
+    serde = DAIVRedisSerializer()
+
+    serde.loads_typed(serde.dumps_typed({"snapshot": _Snapshot(note="n")}))
+
+    assert _ALLOWLIST_WARNING in caplog.text
 
 
 def test_stock_redis_serializer_round_trips_sets():
@@ -505,10 +554,10 @@ def test_round_tripped_delta_snapshot_seed_reconstructs_without_crash():
     stored + read back via the channel-values path (``_recursive_deserialize``), then used as a
     ``DeltaChannel`` seed. ``from_checkpoint`` + ``replay_writes`` must fold cleanly and NOT raise
     ``NotImplementedError`` from a double-nested value."""
-    from deepagents._messages_reducer import _messages_delta_reducer
     from langchain_core.messages import AIMessage
     from langgraph.channels.delta import DeltaChannel
     from langgraph.checkpoint.serde.types import _DeltaSnapshot
+    from langgraph.graph.message import _messages_delta_reducer
 
     serde = DAIVRedisSerializer()
     snap = _DeltaSnapshot([HumanMessage(content="q", id="h1")])

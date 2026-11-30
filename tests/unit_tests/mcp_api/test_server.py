@@ -3,6 +3,8 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
+from django.utils import timezone
+
 import pytest
 from mcp_api.server import (
     DEFAULT_LIST_LIMIT,
@@ -13,7 +15,7 @@ from mcp_api.server import (
     list_repositories,
     submit_job,
 )
-from sessions.models import HiddenSession, Run, RunStatus, Session, SessionOrigin
+from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 from tests.unit_tests.sessions.conftest import (
@@ -226,6 +228,15 @@ async def test_submit_job_forwards_muted_at_batch_boundary():
         await submit_job(repos=[{"repo_id": "group/project", "ref": None}], prompt="p", muted=True)
 
     assert captured.get("muted") is True
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_strips_slashes_around_the_repo_id():
+    captured: dict = {}
+    with _capture_asubmit_batch_runs(captured):
+        await submit_job(repos=[{"repo_id": "/group/project/", "ref": None}], prompt="p")
+
+    assert [target.repo_id for target in captured["repos"]] == ["group/project"]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -612,7 +623,7 @@ async def test_get_job_status_db_exception():
 # ---------------------------------------------------------------------------
 
 
-def _cat(slug: str, name: str, topics: list[str] | None = None):
+def _cat(slug: str, name: str, topics: list[str] | None = None, languages: dict[str, float] | None = None):
     from codebase.models import RepositoryCatalog
 
     return RepositoryCatalog(
@@ -622,6 +633,7 @@ def _cat(slug: str, name: str, topics: list[str] | None = None):
         default_branch="main",
         html_url=f"https://example.com/{slug}",
         topics=topics or [],
+        languages=languages or {},
     )
 
 
@@ -641,7 +653,9 @@ async def test_list_repositories_default():
     assert data["repositories"][0]["default_branch"] == "main"
     assert data["repositories"][0]["html_url"] == "https://example.com/group/alpha"
     assert data["next_cursor"] is None
-    mock_search.assert_awaited_once_with(ANY, search=None, topics=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug=None)
+    mock_search.assert_awaited_once_with(
+        ANY, search=None, topics=None, language=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
+    )
 
 
 async def test_list_repositories_with_search():
@@ -652,7 +666,7 @@ async def test_list_repositories_with_search():
 
     assert [r["slug"] for r in data["repositories"]] == ["group/alpha"]
     mock_search.assert_awaited_once_with(
-        ANY, search="alpha", topics=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
+        ANY, search="alpha", topics=None, language=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
     )
 
 
@@ -664,7 +678,19 @@ async def test_list_repositories_with_topics():
 
     assert len(data["repositories"]) == 2
     mock_search.assert_awaited_once_with(
-        ANY, search=None, topics=["python"], limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
+        ANY, search=None, topics=["python"], language=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
+    )
+
+
+async def test_list_repositories_with_language():
+    rows = [_cat("group/alpha", "alpha", languages={"Python": 80.0})]
+
+    with patch("mcp_api.server.asearch_viewable_repositories", new=AsyncMock(return_value=rows)) as mock_search:
+        data = await list_repositories(language="Python")
+
+    assert data["repositories"][0]["languages"] == {"Python": 80.0}
+    mock_search.assert_awaited_once_with(
+        ANY, search=None, topics=None, language="Python", limit=DEFAULT_LIST_LIMIT + 1, after_slug=None
     )
 
 
@@ -696,7 +722,7 @@ async def test_list_repositories_cursor_is_forwarded_as_after_slug():
         await list_repositories(search="api", cursor=_encode_cursor({"slug": "group/repo-4"}))
 
     mock_search.assert_awaited_once_with(
-        ANY, search="api", topics=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug="group/repo-4"
+        ANY, search="api", topics=None, language=None, limit=DEFAULT_LIST_LIMIT + 1, after_slug="group/repo-4"
     )
 
 
@@ -762,9 +788,8 @@ class TestMCPThreadContinuation:
 
         assert "Unknown provider prefix 'nopesuch'" in json.loads(result)["error"]
 
-    async def test_a_session_you_archived_is_not_continued(self, _default_mcp_user):
-        thread_id = await amake_job_session(user=_default_mcp_user)
-        await HiddenSession.objects.acreate(session_id=thread_id, user=_default_mcp_user)
+    async def test_an_archived_session_is_not_continued(self, _default_mcp_user):
+        thread_id = await amake_job_session(user=_default_mcp_user, archived_at=timezone.now())
 
         result = await submit_job(repos=[{"repo_id": "a/b", "ref": None}], prompt="x", thread_id=thread_id)
 

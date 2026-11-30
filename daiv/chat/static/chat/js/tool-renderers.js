@@ -212,6 +212,9 @@
     return name ? `${name}${skillArgs ? " " + truncate(String(skillArgs), 60) : ""}` : "";
   };
 
+  const SINGLE_GOTO_RE = /^\s*(?:await\s+)?page\.goto\(\s*(["'`])([^"'`]+)\1\s*(?:,[^()]*)?\)\s*;?\s*$/;
+  const singleGotoUrl = (code) => (typeof code === "string" ? (SINGLE_GOTO_RE.exec(code)?.[2] ?? "") : "");
+
   // `new URL` throws on partial streaming values; fall back to the raw string.
   const summarizeUrl = (url) => {
     if (!url) return "";
@@ -536,6 +539,24 @@
       badges: REDIRECT_TAG_RE.test(String(result ?? "")) ? [badge("redirect", "warn")] : [],
       category: { key: "fetch" },
     }),
+    browser_run: ({ args }) => {
+      const actions = pickKey(args, ["actions"]);
+      if (Array.isArray(actions)) {
+        const count = actions.length;
+        return {
+          icon: "browser",
+          key: count === 1 ? "browser_action" : "browser_actions",
+          vars: { count },
+          category: { key: "browser" },
+        };
+      }
+      const url = singleGotoUrl(pickKey(args, ["code"]));
+      return url
+        ? { icon: "browser", key: "browser_open", vars: { url: truncate(url, 80) }, category: { key: "browser" } }
+        : { icon: "browser", key: "browser_script", category: { key: "browser" } };
+    },
+    browser_snapshot: () => ({ icon: "browser", key: "browser_snapshot", category: { key: "browser" } }),
+    browser_screenshot: () => ({ icon: "browser", key: "browser_screenshot", category: { key: "browser" } }),
     gitlab: platformRow("GitLab", "gitlab"),
     gh: platformRow("GitHub", "github"),
     tool_search: ({ args }) => {
@@ -1693,6 +1714,8 @@
     state,
     merge_request_url: linkOf(leg, "merge_request_url", false),
     session_url: linkOf(leg, "session_url", true),
+    thread_id: legText(leg, "thread_id"),
+    leg_follow_up: leg.leg_follow_up === true,
     error,
   });
 
@@ -1708,12 +1731,17 @@
     ),
   ];
 
-  // A leg that failed to start has a row only when DAIV made one; one that still runs may have moved on since.
+  // A leg that failed to start has a row only when DAIV made one; one that still runs may have moved on since. A
+  // refused leg follow-up made none, so it is a row of its own.
   const mergedLegs = (enriched, data) => {
     const legs = enriched.filter(isRecord).map((leg) => cardLeg(leg, legText(leg, "state")));
     const claimed = new Set();
     for (const failed of recordsOf(data?.failed)) {
       const error = legText(failed, "error");
+      if (legText(failed, "thread_id")) {
+        legs.push({ ...cardLeg(failed, "failed", error), leg_follow_up: true });
+        continue;
+      }
       const mine = (leg) => legKey(leg) === legKey(failed);
       const index = claimIndex(legs, claimed, (leg) => mine(leg) && LOST_OR_FAILED.has(leg.state));
       if (index >= 0) legs[index].error = error;
@@ -1743,10 +1771,19 @@
 
   const noteOf = (data) => noteHTML(valueText(data.note).trim());
 
-  // A leg takes the first target left with its repository and branch, else with its repository (`ref` may differ).
-  const claimTarget = (targets, used, leg) => {
+  // A started entry says whether it is a leg follow-up; a failed one names a session only when it was one.
+  const isFollowUp = (leg, failed) => (failed ? legText(leg, "thread_id") !== "" : leg.leg_follow_up === true);
+
+  // A leg follow-up takes the target naming its leg's session. Any other leg takes the first target left with its
+  // repository and branch, else with its repository (`ref` may differ), among the targets naming no session first.
+  const claimTarget = (targets, used, leg, failed) => {
     const repo = legText(leg, "repo_id");
-    let index = claimIndex(targets, used, (target) => legKey(target) === legKey(leg));
+    const id = legText(leg, "thread_id");
+    const fresh = (target) => !legText(target, "thread_id");
+    const named = (target) => legText(target, "thread_id") === id;
+    let index = isFollowUp(leg, failed) ? claimIndex(targets, used, named) : -1;
+    if (index < 0) index = claimIndex(targets, used, (target) => fresh(target) && legKey(target) === legKey(leg));
+    if (index < 0) index = claimIndex(targets, used, (target) => fresh(target) && legText(target, "repo_id") === repo);
     if (index < 0) index = claimIndex(targets, used, (target) => legText(target, "repo_id") === repo);
     return index < 0 ? { index: targets.length, target: {} } : { index, target: targets[index] };
   };
@@ -1757,11 +1794,14 @@
     const used = new Set();
     const legs = [...started.map((leg) => ({ leg, failed: false })), ...failed.map((leg) => ({ leg, failed: true }))];
     const rows = legs.slice(0, STRUCTURED_ROWS).map(({ leg, failed: legFailed }) => {
-      const { index, target } = claimTarget(targets, used, leg);
+      const { index, target } = claimTarget(targets, used, leg, legFailed);
       const after = leg.starts_after_this_turn === true ? ` · ${escapeHtml(t("jobs_after_turn"))}` : "";
       const last = legFailed ? escapeHtml(valueText(leg.error)) : sessionLink(leg) + after;
-      const cells = [valueText(leg.repo_id), branchText(leg.ref), firstLine(target.prompt)].map(escapeHtml);
-      return { index, failed: legFailed, cells: [...cells, last] };
+      const followUp = isFollowUp(leg, legFailed);
+      const tag = followUp ? ` <span class="leg-tag">${escapeHtml(t("leg_follow_up"))}</span>` : "";
+      const branch = followUp && !legText(leg, "ref") ? "" : branchText(leg.ref);
+      const [repo, ...cells] = [valueText(leg.repo_id), branch, firstLine(target.prompt)].map(escapeHtml);
+      return { index, failed: legFailed, cells: [repo + tag, ...cells, last] };
     });
     rows.sort((a, b) => a.index - b.index);
     const headers = jobsHeaders("jobs_repository", "jobs_branch", "jobs_job", "jobs_session");
@@ -1971,6 +2011,104 @@
     return mcp ? mcpBody(mcp.readOnly) : defaultBody;
   };
 
+  const MEDIA_ERRORS = new Set(["not_saved", "too_large", "run_limit", "unsupported_type", "failed"]);
+
+  const mediaKindLabel = (item) => {
+    if (item.kind === "image") return t("media_image");
+    if (item.kind === "audio") return t("media_audio");
+    if (item.kind === "video") return t("media_video");
+    return item.mime_type === "application/pdf" ? t("media_pdf") : t("media_file");
+  };
+
+  // A server-built URL is same-origin; anything else must be plain http(s), never a script or data URL.
+  const safeMediaUrl = (url) => (/^\/(?![\/\\])/.test(url) || /^https?:\/\//i.test(url) ? url : null);
+
+  const urlHost = (url) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "";
+    }
+  };
+
+  const newTabLink = (url, cls, inner) =>
+    `<a class="${cls}" href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+
+  const mediaItemHTML = (item, index) => {
+    const label = mediaKindLabel(item);
+    const url = item.error ? null : safeMediaUrl(String(item.url ?? ""));
+    if (!url) {
+      const reason = MEDIA_ERRORS.has(item.error) ? item.error : item.error ? "failed" : "unsupported_type";
+      return `<span class="body-media-missing">${escapeHtml(`${label} · ${t(`media_${reason}`)}`)}</span>`;
+    }
+    const { iconHTML } = window.TranscriptLabels;
+    if (item.external) {
+      const text = escapeHtml(`${label} · ${urlHost(url)}`);
+      return newTabLink(url, "body-media-chip", text + iconHTML("arrow-top-right-on-square"));
+    }
+    if (item.kind === "image") {
+      const alt = escapeAttr(`${label} ${index + 1}`);
+      const img = `<img class="body-media-thumb" src="${escapeAttr(url)}" alt="${alt}" loading="lazy">`;
+      return newTabLink(url, "body-media-item", img);
+    }
+    // The endpoint serves every stored file but an image as an attachment, so a new tab would only flash.
+    const size = Number.isFinite(item.size) ? ` · ${kbSize(item.size)}` : "";
+    const text = escapeHtml(`${label}${size}`) + iconHTML("arrow-down-tray");
+    return `<a class="body-media-chip" href="${escapeAttr(url)}" download>${text}</a>`;
+  };
+
+  const mediaHTML = (media) => {
+    if (!Array.isArray(media) || !media.length) return "";
+    return section("body_media", `<div class="body-media">${media.map(mediaItemHTML).join("")}</div>`);
+  };
+
+  const ROW_THUMBS = 3;
+
+  const storedImageUrl = (item) =>
+    item?.kind === "image" && !item.error && !item.external ? safeMediaUrl(String(item.url ?? "")) : null;
+  window.storedImageUrl = storedImageUrl;
+
+  window.toolRowMediaHTML = (seg) => {
+    const urls = (Array.isArray(seg?.media) ? seg.media : []).map(storedImageUrl).filter(Boolean);
+    if (!urls.length) return "";
+    const label = t("media_image");
+    const thumbs = urls.slice(0, ROW_THUMBS).map((url, i) => {
+      const img = `<img class="step-row__thumb" src="${escapeAttr(url)}" alt="${escapeAttr(`${label} ${i + 1}`)}" loading="lazy">`;
+      return newTabLink(url, "step-row__thumb-link", img);
+    });
+    const rest = urls.length - ROW_THUMBS;
+    return thumbs.join("") + (rest > 0 ? `<span class="step-row__more">+${rest}</span>` : "");
+  };
+
+  // What the tool's pydantic bool takes as true: a frozen tools array can send a scalar arg as a string.
+  const TRUE_STRINGS = new Set(["1", "on", "t", "true", "y", "yes"]);
+  const flagSet = (value) =>
+    value === true || value === 1 || (typeof value === "string" && TRUE_STRINGS.has(value.toLowerCase()));
+
+  window.shownMedia = (seg) => {
+    if (seg?.name !== "browser_screenshot" || !flagSet(parseArgs(seg.args).showUser)) return [];
+    return Array.isArray(seg.media) ? seg.media : [];
+  };
+
+  const shotHTML = (url, index) => {
+    const label = t("media_screenshot");
+    const alt = escapeAttr(`${label} ${index + 1}`);
+    const img = `<img class="shot-card__img" src="${escapeAttr(url)}" alt="${alt}" loading="lazy">`;
+    const name = `<span class="shot-card__label">${window.TranscriptLabels.iconHTML("photo")}${escapeHtml(label)}</span>`;
+    const open = newTabLink(url, "shot-card__link", escapeHtml(t("open_link")));
+    const download = `<a class="shot-card__link" href="${escapeAttr(url)}" download>${escapeHtml(t("artifact_download"))}</a>`;
+    const meta = `<div class="shot-card__meta">${name}${open}${download}</div>`;
+    return `<figure class="shot-card__item">${newTabLink(url, "shot-card__frame", img)}${meta}</figure>`;
+  };
+
+  window.shownMediaHTML = (items) =>
+    (Array.isArray(items) ? items : [])
+      .map((item, i) => {
+        const url = storedImageUrl(item);
+        return url ? shotHTML(url, i) : `<div class="shot-card__item">${mediaItemHTML(item, i)}</div>`;
+      })
+      .join("");
+
   window.toolBodyHTML = (seg, ctx) => {
     if (!seg) return "";
     const name = String(seg.name ?? "");
@@ -1983,6 +2121,6 @@
       html = contextSection(seg.result, textHTML);
     }
     const wrong = wentWrong(seg);
-    return (wrong ? wrongHTML(wrong) : "") + html + rawHTML(seg);
+    return (wrong ? wrongHTML(wrong) : "") + html + mediaHTML(seg.media) + rawHTML(seg);
   };
 })();

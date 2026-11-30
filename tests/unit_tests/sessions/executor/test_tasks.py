@@ -8,13 +8,16 @@ from django.db import DatabaseError
 
 import pytest
 from asgiref.sync import sync_to_async
-from sessions.executor.lock import Claimed, SessionLock, Wait
+from mcp_connectors.models import MCPServer
+from sessions.executor.lock import Claimed, SessionLock, Wait, WorkerShutdownError
 from sessions.executor.run import RunStoppedError
 from sessions.executor.tasks import run_job_task
 from sessions.inbox.ownership import Ownerships
 from sessions.models import EventKind, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
 
+from core.constants import INTERRUPTED_MESSAGE
 from tests.unit_tests.conftest import stub_sandbox_spec
+from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session, claim_recorder, make_task_result
 from tests.unit_tests.sessions.executor.conftest import disk_ctx, resolved_to
 
@@ -302,6 +305,44 @@ class TestInboxRun:
         spec = (await _execute_run_call(run.session_id, run_id=str(run.pk), inbox=True))["spec"]
 
         assert spec.acting_user_id == admin_user.pk
+
+    async def test_a_run_only_attributed_to_its_user_acts_as_no_one(self, member_user):
+        run = await self._inbox_run(user=member_user)
+        await Run.objects.filter(pk=run.pk).aupdate(acts_as_user=False)
+
+        spec = (await _execute_run_call(run.session_id, run_id=str(run.pk), inbox=True))["spec"]
+
+        assert spec.acting_user_id is None
+
+    async def test_a_merge_request_jobs_switches_and_references_apply_to_its_run_only(self, member_user):
+        run = await self._inbox_run(user=member_user)
+        await Session.objects.filter(pk=run.session_id).aupdate(
+            mcp_overrides={"rt": "off"}, external_refs=[{"key": "PROJ-0"}]
+        )
+        await InboxEvent.objects.acreate(
+            session_id=run.session_id,
+            kind=EventKind.MERGE_REQUEST_JOB,
+            source_key="job:1",
+            payload={
+                "prompt": "/code-review",
+                "trigger_type": SessionOrigin.API_JOB,
+                "mcp_switches": {"grafana": True},
+                "references": [{"key": "PROJ-1"}],
+            },
+            wake=True,
+            ref="main",
+            merge_request_iid=9,
+            state=EventState.TAKEN,
+            run=run,
+        )
+        await sync_to_async(only_servers)(("rt", MCPServer.Status.ACTIVE), ("grafana", MCPServer.Status.ON_DEMAND))
+
+        spec = (await _execute_run_call(run.session_id, run_id=str(run.pk), inbox=True))["spec"]
+
+        assert spec.mcp_overrides == {"rt": "off", "grafana": "on"}
+        assert [ref.key for ref in spec.references] == ["PROJ-0", "PROJ-1"]
+        session = await Session.objects.aget(pk=run.session_id)
+        assert (session.mcp_overrides, session.external_refs) == ({"rt": "off"}, [{"key": "PROJ-0"}])
 
     async def test_the_input_factory_reuses_the_events_read_at_start(self, member_user):
         run = await self._inbox_run(user=member_user)
@@ -735,6 +776,33 @@ class TestRunJobTaskAfterRunMatrix:
         assert any(m.startswith("Job cancelled") for m in messages)
         assert not any(m.startswith("Job failed") for m in messages)
         assert await active_holder(thread_id) is None
+
+    async def test_a_run_its_worker_shutdown_stops_ends_interrupted(self, caplog, worker_shutdown):
+        thread_id = await amake_job_session()
+        run = await Run.objects.acreate(
+            session_id=thread_id, trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo", status=RunStatus.RUNNING
+        )
+        agent = _agent_with_mr(None)
+
+        async def _invoke(*_args, **_kwargs):
+            worker_shutdown.request()
+            await asyncio.Event().wait()
+
+        agent.ainvoke = AsyncMock(side_effect=_invoke)
+        with (
+            _job_scaffolding(agent, claimed=[]),
+            patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+            caplog.at_level("INFO", logger="daiv.sessions"),
+            pytest.raises(WorkerShutdownError),
+        ):
+            await run_job_task.func(repo_id="owner/repo", prompt="hi", thread_id=thread_id, run_id=str(run.pk))
+
+        await run.arefresh_from_db()
+        assert (run.status, run.error_message) == (RunStatus.FAILED, INTERRUPTED_MESSAGE)
+        assert run.finished_at is not None
+        messages = [r.getMessage() for r in caplog.records]
+        assert any(m.startswith("Job interrupted by a worker shutdown") for m in messages)
+        assert not any(m.startswith(("Job cancelled", "Job failed")) for m in messages)
 
     async def test_a_cancel_check_that_fails_is_logged_and_the_job_runs_on(self, caplog):
         with (

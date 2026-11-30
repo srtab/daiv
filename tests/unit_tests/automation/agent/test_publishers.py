@@ -1,7 +1,7 @@
 import inspect
 import json
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -234,6 +234,15 @@ class TestSuggestContextFile:
         comment_body = publisher.client.create_merge_request_comment.call_args[0][2]
         assert "CLAUDE.md" in comment_body
 
+    async def test_issue_link_reaches_the_platform_unescaped(self):
+        publisher = _make_publisher(git_platform=GitPlatform.GITHUB)
+        publisher.client.get_repository_file.return_value = None
+
+        await publisher._suggest_context_file(make_merge_request())
+
+        comment_body = publisher.client.create_merge_request_comment.call_args[0][2]
+        assert f"({publisher._build_issue_creation_url('AGENTS.md')})" in comment_body
+
 
 def _publisher_no_issue(**kwargs) -> GitChangePublisher:
     """A publisher rendering the description template on its own, with no issue to close."""
@@ -313,6 +322,14 @@ class TestCreateMergeRequestDescription:
         kwargs = publisher.client.update_or_create_merge_request.call_args.kwargs
         assert kwargs["title"] == "Fix a.py"
         assert "Touches `b.py`." in kwargs["description"]
+
+    async def test_description_reaches_the_platform_unescaped(self):
+        publisher = _publisher_no_issue()
+        body = 'The README ends with "Added line.", and `a && b` keeps <br> as the author\'s markup.'
+
+        await publisher._create_merge_request("feature", "Title", body, target_branch="main")
+
+        assert body in publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
 
 
 _LINKS = SessionLinks(
@@ -2117,3 +2134,34 @@ class TestRepoPublishState:
         state = json.loads(json.dumps(publish.to_state()))
 
         assert RepoPublish.from_state(state) == publish
+
+
+class TestPublishToADraftMergeRequest:
+    @staticmethod
+    async def _publish_to_a_draft_opened_by(author: User) -> tuple[GitChangePublisher, Mock]:
+        publisher = _make_publisher()
+        # GitHub names the bot by its app slug but authors its pull requests as "<slug>[bot]": only the id matches.
+        publisher.client.current_user = User(id=99, username="daiv")
+        publisher.client.update_merge_request.return_value = make_merge_request(author=author)
+        _use_git_manager(publisher, _fake_git_manager())
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()) as diff_to_metadata:
+            await publisher.publish(merge_request=make_merge_request(draft=True, author=author))
+        return publisher, diff_to_metadata
+
+    @pytest.mark.parametrize(
+        ("author", "updates"),
+        [
+            pytest.param(User(id=99, username="daiv[bot]"), [call("owner/repo", 42, as_draft=False)], id="daiv-opened"),
+            pytest.param(User(id=1, username="alice"), [], id="someone-else-opened"),
+        ],
+    )
+    async def test_only_a_draft_daiv_opened_is_marked_ready(self, author, updates):
+        publisher, _ = await self._publish_to_a_draft_opened_by(author)
+
+        assert publisher.client.update_merge_request.call_args_list == updates
+
+    async def test_marking_a_draft_ready_writes_no_merge_request_text(self):
+        _, diff_to_metadata = await self._publish_to_a_draft_opened_by(User(id=99, username="daiv[bot]"))
+
+        assert diff_to_metadata.call_args.kwargs["pr_metadata_diff"] is None

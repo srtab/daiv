@@ -32,8 +32,11 @@ from core.constants import (
     INTERRUPTED_MESSAGE,
     RUN_FAILED_MESSAGE,
 )
+from core.models import ProviderFailureKind
+from core.provider_failures import failure_message
 from sessions.artifacts import published_tool_result
 from sessions.executor.lock import SessionActivity
+from sessions.legs import Leg
 from sessions.models import (
     CHAT_PROMPT_MAX_LENGTH,
     EventState,
@@ -77,6 +80,8 @@ def _marker(run: Run) -> dict[str, Any] | None:
     # rendered verbatim. Fall those back to the generic sanitized message.
     if run.trigger_type == SessionOrigin.CHAT and run.is_cancelled:
         message, aborted = CANCELLED_BY_USER_MESSAGE, True
+    elif run.failure_kind in ProviderFailureKind.values and not run.is_cancelled:
+        message, aborted = failure_message(run.failure_kind, run.failure_provider), False
     elif run.trigger_type == SessionOrigin.CHAT:
         message = run.error_message if run.error_message in _CHAT_ERROR_MESSAGES else RUN_FAILED_MESSAGE
         # A user cancel and an interrupt (stale takeover / process shutdown) are neutral,
@@ -84,10 +89,14 @@ def _marker(run: Run) -> dict[str, Any] | None:
         # failure chip. This is the single, deliberate string-coupling point: nothing
         # persisted distinguishes them from a genuine failure except these shared messages.
         aborted = message in (CANCELLED_BY_USER_MESSAGE, INTERRUPTED_MESSAGE)
+    elif run.trigger_type == SessionOrigin.DELEGATED_JOB and (label := Leg.not_run_label(run)) is not None:
+        message, aborted = label, True
     elif run.is_cancelled:
         # Only a delegated leg is cancelled by its coordinator; any other run, by its owner from the session page.
         delegated = run.trigger_type == SessionOrigin.DELEGATED_JOB
         message, aborted = (CANCELLED_BY_COORDINATOR_MESSAGE if delegated else CANCELLED_BY_USER_MESSAGE), True
+    elif run.is_interrupted:
+        message, aborted = INTERRUPTED_MESSAGE, True
     else:
         message = RUN_FAILED_MESSAGE
         aborted = False
@@ -439,7 +448,8 @@ def _arrival(event: InboxEvent) -> tuple[Any, str]:
 def retry_message(turns: list[dict[str, Any]], runs: list[Run]) -> str:
     """What Retry on the newest of ``runs`` sends, for ``turns`` annotated from them; empty when it offers none.
 
-    Offered on a run that failed rather than stopped, from a ``SessionOrigin.retryable`` trigger. Retry posts a chat
+    Offered on a run that failed rather than stopped, from a ``SessionOrigin.retryable`` trigger, unless it was a job on
+    a merge request (``runs_alone``), which reports on the merge request as a chat turn doesn't. Retry posts a chat
     turn, which hands the agent only its own message: a run whose turns are in the checkpoint gets
     ``RETRY_MESSAGE``, and one ``rebuilt`` from its row has its prompt sent again.
     """
@@ -448,6 +458,8 @@ def retry_message(turns: list[dict[str, Any]], runs: list[Run]) -> str:
     run = runs[-1]
     marker = _marker(run)
     if marker is None or marker["status"] != "failed" or run.trigger_type not in SessionOrigin.retryable():
+        return ""
+    if run.runs_alone:
         return ""
     run_id = str(run.id)
     anchor = next((turn for turn in turns if turn.get("run_id") == run_id), None)

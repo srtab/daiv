@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, cast
 
 from django.db import connection, transaction
 from django.db.models import Q
@@ -50,6 +50,11 @@ class DeduplicatingTask(Task):
         """``enqueue``, also saying whether it created the task: ``False`` when ``dedup`` matched an earlier one."""
         return self.get_backend().get_or_enqueue(self, args, kwargs)
 
+    def requeue(self, task_result: TaskResult, **overrides: Any) -> tuple[TaskResult, bool]:
+        """Enqueue the task of ``task_result`` again in its place, through this task's backend
+        (:meth:`DeduplicatingDatabaseBackend.requeue`)."""
+        return self.get_backend().requeue(task_result, overrides)
+
 
 class DeduplicatingDatabaseBackend(DatabaseBackend):
     """
@@ -76,7 +81,7 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
         return await sync_to_async(self.enqueue)(task, args, kwargs)
 
     def get_or_enqueue(
-        self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]
+        self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any], *, replacing: str | None = None
     ) -> tuple[DatabaseTaskResult, bool]:
         """
         Enqueue a task unless a matching dedup key is already queued, running or done.
@@ -85,6 +90,7 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
             task: Task instance being enqueued.
             args: Positional arguments for the task.
             kwargs: Keyword arguments for the task.
+            replacing: The id of a task this one replaces, which is no duplicate of it.
 
         Returns:
             The task result for the new or existing task, and whether this call created it. The lookup and the insert
@@ -98,10 +104,22 @@ class DeduplicatingDatabaseBackend(DatabaseBackend):
         dedup_key = self._dedup_key(task, args, kwargs)
         with transaction.atomic():
             self._lock_dedup_key(task.module_path, dedup_key)
-            if existing_result := self._existing_task_results(task, dedup_key).first():
+            if existing_result := self._existing_task_results(task, dedup_key).exclude(id=replacing).first():
                 logger.info("Skipping duplicate task: %s with args: %r and kwargs: %r", task.module_path, args, kwargs)
                 return existing_result.task_result, False
             return super().enqueue(task, args, kwargs), True  # ty: ignore[invalid-argument-type]
+
+    def requeue(self, task_result: TaskResult, overrides: dict[str, Any]) -> tuple[DatabaseTaskResult, bool]:
+        """
+        Enqueue the task of ``task_result`` again with its arguments and the keyword arguments ``overrides``, in place
+        of that task, which is ending without having done its work.
+
+        Only another queued or running task with its dedup key is a duplicate, which then does the work: a successful
+        one is not, since this one was enqueued after it. Inside a transaction, as :meth:`get_or_enqueue`.
+        """
+        task = replace(cast("DeduplicatingTask", task_result.task), dedup_successful=False)
+        kwargs = task_result.kwargs | overrides
+        return self.get_or_enqueue(task, tuple(task_result.args), kwargs, replacing=task_result.id)
 
     def _dedup_key(self, task: DeduplicatingTask, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
         """The JSON a duplicate matches: the whole ``args_kwargs``, or only the ``dedup_on`` kwargs."""

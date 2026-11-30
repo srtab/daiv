@@ -83,8 +83,8 @@ msgstr "Execução via MCP"
 msgid "Scheduled Run"
 msgstr "Execução agendada"
 
-msgid "UI Run"
-msgstr "Execução via interface"
+msgid "Background Run"
+msgstr "Execução em segundo plano"
 
 msgid "Issue Webhook"
 msgstr "Webhook de issue"
@@ -262,9 +262,6 @@ msgstr "Todos"
 
 msgid "Type"
 msgstr "Tipo"
-
-msgid "Clear type filter"
-msgstr "Limpar filtro de tipo"
 
 msgid "All types"
 msgstr "Todos os tipos"
@@ -463,6 +460,9 @@ msgstr "HTML"
 
 msgid "Image"
 msgstr "Imagem"
+
+msgid "Screenshot"
+msgstr "Captura de ecrã"
 
 msgid "Text"
 msgstr "Texto"
@@ -1145,6 +1145,33 @@ msgstr "Argumentos"
 msgid "Result"
 msgstr "Resultado"
 
+msgid "Attached"
+msgstr "Anexado"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Audio"
+msgstr "Áudio"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Not saved"
+msgstr "Não guardado"
+
+msgid "Too large to keep"
+msgstr "Demasiado grande para guardar"
+
+msgid "Not kept: the run reached its limit"
+msgstr "Não guardado: a execução atingiu o limite"
+
+msgid "Can't be shown"
+msgstr "Não pode ser mostrado"
+
+msgid "Couldn't be kept"
+msgstr "Não foi possível guardar"
+
 msgid "{count} line"
 msgstr "{count} linha"
 
@@ -1263,6 +1290,20 @@ msgctxt "delegated jobs card"
 msgid "Delegated jobs"
 msgstr "Tarefas delegadas"
 
+msgctxt "external work-item references card"
+msgid "References"
+msgstr "Referências"
+
+msgctxt "an external reference the merge request closes"
+msgid "closes"
+msgstr "fecha"
+
+msgid "GitLab issue"
+msgstr "Issue do GitLab"
+
+msgid "GitHub issue"
+msgstr "Issue do GitHub"
+
 msgid "Delegated {count} job"
 msgstr "Delegou {count} tarefa"
 
@@ -1328,3 +1369,305 @@ msgstr "Mostrar nos detalhes"
 
 msgid "Suggested answer"
 msgstr "Resposta sugerida"
+
+msgid "used the browser"
+msgstr "usou o navegador"
+
+msgid "used the browser {count} times"
+msgstr "usou o navegador {count} vezes"
+
+msgid "using the browser"
+msgstr "a usar o navegador"
+
+msgid "Opened {url}"
+msgstr "Abriu {url}"
+
+msgid "Opening {url}"
+msgstr "A abrir {url}"
+
+msgid "Ran {count} browser action"
+msgstr "Executou {count} ação no navegador"
+
+msgid "Running {count} browser action"
+msgstr "A executar {count} ação no navegador"
+
+msgid "Ran {count} browser actions"
+msgstr "Executou {count} ações no navegador"
+
+msgid "Running {count} browser actions"
+msgstr "A executar {count} ações no navegador"
+
+msgid "Ran a browser script"
+msgstr "Executou um script no navegador"
+
+msgid "Running a browser script"
+msgstr "A executar um script no navegador"
+
+msgid "Read the page"
+msgstr "Leu a página"
+
+msgid "Reading the page"
+msgstr "A ler a página"
+
+msgid "Took a screenshot"
+msgstr "Fez uma captura de ecrã"
+
+msgid "Taking a screenshot"
+msgstr "A fazer uma captura de ecrã"
+
+msgid "Most recent"
+msgstr "Mais recentes"
+
+msgid "Cost"
+msgstr "Custo"
+
+msgid "Session titles"
+msgstr "Títulos de sessões"
+
+msgid "Run classification"
+msgstr "Classificação de execuções"
+
+msgid "Memory extraction"
+msgstr "Extração de memória"
+
+msgid "Memory consolidation"
+msgstr "Consolidação de memória"
+
+msgid "occurred at"
+msgstr "ocorreu em"
+
+msgid "background task"
+msgstr "tarefa em segundo plano"
+
+msgid "person name"
+msgstr "nome da pessoa"
+
+msgid "model"
+msgstr "modelo"
+
+msgid "provider"
+msgstr "fornecedor"
+
+msgid "provider name"
+msgstr "nome do fornecedor"
+
+msgid "cache read tokens"
+msgstr "tokens lidos da cache"
+
+msgid "cache write tokens"
+msgstr "tokens escritos na cache"
+
+msgid "reasoning tokens"
+msgstr "tokens de raciocínio"
+
+msgid "reported cost (USD)"
+msgstr "custo reportado (USD)"
+
+msgid "unpriced tokens"
+msgstr "tokens sem preço"
+
+msgid "cache reported"
+msgstr "cache reportada"
+
+msgid "cache saving (USD)"
+msgstr "poupança da cache (USD)"
+
+msgid "cache unpriced tokens"
+msgstr "tokens da cache sem preço"
+
+msgid "updated at"
+msgstr "atualizado em"
+
+msgid "Spend record"
+msgstr "Registo de gasto"
+
+msgid "Spend records"
+msgstr "Registos de gasto"
+
+msgid "Person"
+msgstr "Pessoa"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Any model"
+msgstr "Qualquer modelo"
+
+msgid "Provider"
+msgstr "Fornecedor"
+
+msgid "Any provider"
+msgstr "Qualquer fornecedor"
+
+msgid "Sort"
+msgstr "Ordenar"
+
+msgid "failure kind"
+msgstr "tipo de falha"
+
+msgid "failure provider"
+msgstr "fornecedor da falha"
+
+msgid "Any status"
+msgstr "Qualquer estado"
+
+msgctxt "sessions last active"
+msgid "Active"
+msgstr "Atividade"
+
+msgid "Any time"
+msgstr "Qualquer altura"
+
+msgid "Spent by"
+msgstr "Gasto por"
+
+msgid "Anyone"
+msgstr "Qualquer pessoa"
+
+msgid "Sort:"
+msgstr "Ordenar:"
+
+msgid "From Spend"
+msgstr "De Gastos"
+
+msgid "Sessions with spend"
+msgstr "Sessões com gastos"
+
+#, python-format
+msgid "between <b>%(start)s</b> and <b>%(end)s</b>"
+msgstr "entre <b>%(start)s</b> e <b>%(end)s</b>"
+
+#, python-format
+msgid "since <b>%(start)s</b>"
+msgstr "desde <b>%(start)s</b>"
+
+#, python-format
+msgid "until <b>%(end)s</b>"
+msgstr "até <b>%(end)s</b>"
+
+#, python-format
+msgid "on <span class=\"font-mono\">%(repo)s</span>"
+msgstr "em <span class=\"font-mono\">%(repo)s</span>"
+
+#, python-format
+msgid "started by %(trigger)s"
+msgstr "iniciadas por %(trigger)s"
+
+#, python-format
+msgid "background work: %(task)s"
+msgstr "trabalho em segundo plano: %(task)s"
+
+msgid "Leave the Spend view"
+msgstr "Sair da vista de Gastos"
+
+msgid "Loading…"
+msgstr "A carregar…"
+
+msgid "Unknown person"
+msgstr "Pessoa desconhecida"
+
+msgid "no price"
+msgstr "sem preço"
+
+msgid "Couldn't load these choices."
+msgstr "Não foi possível carregar estas opções."
+
+#, python-format
+msgid "Clear %(label)s filter"
+msgstr "Limpar filtro %(label)s"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "All kinds"
+msgstr "Todos os tipos"
+
+msgid "Filter"
+msgstr "Filtrar"
+
+msgid "Filter by…"
+msgstr "Filtrar por…"
+
+msgid "Filter by"
+msgstr "Filtrar por"
+
+msgid "Find…"
+msgstr "Procurar…"
+
+#, python-format
+msgid "Find a %(name)s"
+msgstr "Procurar %(name)s"
+
+#, python-format
+msgid "Clear %(name)s filter"
+msgstr "Limpar filtro %(name)s"
+
+msgid "Archived sessions"
+msgstr "Sessões arquivadas"
+
+msgid "Schedule"
+msgstr "Agendamento"
+
+msgid "Batch"
+msgstr "Lote"
+
+msgid "Ran on"
+msgstr "Executada em"
+
+msgid "Including archived"
+msgstr "Incluindo arquivadas"
+
+msgid "Display"
+msgstr "Apresentação"
+
+msgid "Group by"
+msgstr "Agrupar por"
+
+msgid "Sort by"
+msgstr "Ordenar por"
+
+msgid "Show archived"
+msgstr "Mostrar arquivadas"
+
+msgid "Date"
+msgstr "Data"
+
+msgid "No runs"
+msgstr "Sem execuções"
+
+msgid "now"
+msgstr "agora"
+
+#, python-format
+msgid "%(count)dm"
+msgstr "%(count)d min"
+
+#, python-format
+msgid "%(count)dh"
+msgstr "%(count)d h"
+
+#, python-format
+msgid "%(count)dd"
+msgstr "%(count)d d"
+
+#, python-format
+msgid "%(count)dw"
+msgstr "%(count)d sem"
+
+#, python-format
+msgid "%(count)dmo"
+msgstr "%(count)d meses"
+
+#, python-format
+msgid "%(count)dy"
+msgstr "%(count)d a"
+
+msgid "Clear search"
+msgstr "Limpar pesquisa"
+
+msgid "No matches."
+msgstr "Sem resultados."
+
+#, python-format
+msgid "Showing the %(limit)s most recent. Type to find others."
+msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."

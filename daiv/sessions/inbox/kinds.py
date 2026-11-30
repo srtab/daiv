@@ -37,6 +37,7 @@ class CommentPayload(TypedDict):
     discussion_id: NotRequired[str]
     review_comment_id: NotRequired[int]
     is_diff: NotRequired[bool]
+    location: NotRequired[dict[str, Any]]
     agent_model: NotRequired[str]
     agent_thinking_level: NotRequired[str]
 
@@ -103,6 +104,24 @@ class NoticePayload(TypedDict):
     text: str
 
 
+class LegFollowUpPayload(TypedDict):
+    prompt: str
+    batch_id: str
+    references: NotRequired[list[dict[str, Any]]]
+    muted: NotRequired[bool]
+
+
+class MergeRequestJobPayload(TypedDict):
+    prompt: str
+    trigger_type: str
+    agent_model: NotRequired[str]
+    agent_thinking_level: NotRequired[str]
+    muted: NotRequired[bool]
+    references: NotRequired[list[dict[str, Any]]]
+    mcp_switches: NotRequired[dict[str, bool]]
+    sandbox_environment_id: NotRequired[str]
+
+
 PAYLOADS: dict[str, type] = {
     EventKind.CHAT_MESSAGE: ChatMessagePayload,
     EventKind.MENTION: CommentPayload,
@@ -118,6 +137,8 @@ PAYLOADS: dict[str, type] = {
     EventKind.COMMENT: CommentPayload,
     EventKind.DELEGATED_CI_OUTCOME: DelegatedCiOutcomePayload,
     EventKind.NOTICE: NoticePayload,
+    EventKind.LEG_FOLLOW_UP: LegFollowUpPayload,
+    EventKind.MERGE_REQUEST_JOB: MergeRequestJobPayload,
 }
 
 #: Waking kinds, highest precedence first: the run that takes several gets the trigger type of the first (R6).
@@ -125,6 +146,8 @@ PRECEDENCE: dict[str, int] = {
     EventKind.CHAT_MESSAGE: 1,
     EventKind.MENTION: 2,
     EventKind.FOLLOW_UP_JOB: 3,
+    EventKind.LEG_FOLLOW_UP: 3,
+    EventKind.MERGE_REQUEST_JOB: 3,
     EventKind.DELEGATION_FINISHED: 4,
     EventKind.CI_FAILED: 5,
 }
@@ -134,7 +157,15 @@ WAKING_KINDS = frozenset(PRECEDENCE)
 GATED_KINDS = frozenset({EventKind.CI_FAILED, EventKind.DELEGATION_FINISHED})
 
 #: Waking kinds a person asked for; their words are the run's request, and their author may start it.
-PERSON_KINDS = frozenset({EventKind.CHAT_MESSAGE, EventKind.MENTION, EventKind.FOLLOW_UP_JOB})
+PERSON_KINDS = frozenset({
+    EventKind.CHAT_MESSAGE,
+    EventKind.MENTION,
+    EventKind.FOLLOW_UP_JOB,
+    EventKind.MERGE_REQUEST_JOB,
+})
+
+#: Kinds posted with a QUEUED run of their own, which only they run and whose end settles them, never retried.
+OWN_RUN_KINDS = frozenset({EventKind.LEG_FOLLOW_UP, EventKind.MERGE_REQUEST_JOB})
 
 _TRIGGERS: dict[str, str] = {
     EventKind.CHAT_MESSAGE: SessionOrigin.CHAT,
@@ -165,19 +196,22 @@ class EventContent:
             raise ValueError(f"unknown inbox event kind {self.kind!r}")
         if not isinstance(self.payload, Mapping):
             raise ValueError(f"a {self.kind} payload must be a mapping")
-        if missing := sorted(PAYLOADS[self.kind].__required_keys__ - self.payload.keys()):  # ty: ignore[unresolved-attribute]
+        if missing := sorted(PAYLOADS[self.kind].__required_keys__ - self.payload.keys()):  # ty: ignore[missing-attribute]
             raise ValueError(f"a {self.kind} payload is missing {', '.join(missing)}")
 
     def follows_session(self) -> bool:
         """Whether a waking event concerns whichever branch its session is on, not a branch of its own: a chat message,
-        a follow-up job sent without a branch, a finished delegated batch."""
+        a follow-up job sent without a branch, a finished delegated batch, a leg follow-up."""
         if self.kind == EventKind.FOLLOW_UP_JOB:
             return not self.payload.get("ref")
-        return self.kind in (EventKind.CHAT_MESSAGE, EventKind.DELEGATION_FINISHED)
+        return self.kind in (EventKind.CHAT_MESSAGE, EventKind.DELEGATION_FINISHED, EventKind.LEG_FOLLOW_UP)
 
     def run_trigger_type(self) -> str:
-        """The trigger type a run started by this kind gets."""
-        if self.kind == EventKind.FOLLOW_UP_JOB:
+        """The trigger type a run started by this kind gets. A leg follow-up's run is the delegated run it was posted
+        with, never a next run, so its trigger is outside ``INBOX_TRIGGERS``."""
+        if self.kind == EventKind.LEG_FOLLOW_UP:
+            return SessionOrigin.DELEGATED_JOB
+        if self.kind in (EventKind.FOLLOW_UP_JOB, EventKind.MERGE_REQUEST_JOB):
             trigger = self.payload.get("trigger_type")
             return trigger if trigger in _JOB_TRIGGERS else SessionOrigin.API_JOB
         if self.kind not in _TRIGGERS:
@@ -217,6 +251,10 @@ class SourceKey:
     @staticmethod
     def batch(batch_id: uuid.UUID | str) -> str:
         return _join("batch", batch_id)
+
+    @staticmethod
+    def leg_follow_up(batch_id: uuid.UUID | str) -> str:
+        return _join("leg-follow-up", batch_id)
 
     @staticmethod
     def chat(agui_message_id: str) -> str:

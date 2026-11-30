@@ -20,11 +20,12 @@ from notifications.tasks import (
     reclassify_missing_envelopes_cron_task,
     redrive_missing_notifications_cron_task,
 )
-from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin
+from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
+from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 
 from accounts.models import User
 from schedules.models import Frequency, Intent, ScheduledJob
-from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
+from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, aspending
 from tests.unit_tests.sessions.inbox.conftest import amake_event, make_event
 
 
@@ -625,6 +626,20 @@ async def test_ac5_failed_run_without_error_message_uses_generic_gloss():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_failed_run_with_a_provider_failure_summarises_it():
+    from core.provider_failures import failure_message
+
+    run = await _make_scheduled_run(status=RunStatus.FAILED, error_message="Traceback: boom")
+    await Run.objects.filter(pk=run.pk).aupdate(failure_kind="out_of_credits", failure_provider="openrouter")
+
+    await classify_run_task.func(str(run.pk))
+
+    envelope = await RunEnvelope.objects.aget(run=run)
+    assert envelope.status == EnvelopeStatus.FAILED
+    assert envelope.summary == failure_message("out_of_credits", "openrouter")
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_ac6_idempotent_writes_exactly_one_envelope():
     run = await _make_scheduled_run(intent=Intent.WATCH_FIND)
     classification = RunClassification(status="all-clear", summary="All good.", actionable=[])
@@ -966,3 +981,44 @@ async def test_a_ci_woken_run_with_empty_prose_is_all_clear_and_still_notifies_i
     build.assert_not_called()
     assert (await RunEnvelope.objects.aget(run=run)).status == EnvelopeStatus.ALL_CLEAR
     assert await Notification.objects.filter(recipient=member_user, source_id=str(run.pk)).acount() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("label", [NOT_RUN_MERGED, NOT_RUN_CLOSED])
+async def test_a_leg_follow_up_not_run_is_all_clear_with_why_and_no_model_call(label):
+    run = await _make_scheduled_run(status=RunStatus.FAILED, error_message=label, response_text="")
+
+    with patch("notifications.classification.llm._build_structured_llm") as llm:
+        await classify_run_task.func(str(run.pk))
+
+    llm.assert_not_called()
+    envelope = await RunEnvelope.objects.aget(run=run)
+    assert (envelope.status, envelope.summary, envelope.actionable) == (EnvelopeStatus.ALL_CLEAR, label, [])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_any_other_failed_run_is_still_failed():
+    run = await _make_scheduled_run(status=RunStatus.FAILED, error_message="Not run: something else", response_text="")
+
+    await classify_run_task.func(str(run.pk))
+
+    assert (await RunEnvelope.objects.aget(run=run)).status == EnvelopeStatus.FAILED
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_classification_records_its_spend_for_the_run():
+    run = await _make_scheduled_run()
+    classification = RunClassification(status="all-clear", summary="Fine.", actionable=[])
+    llm = _llm_returning(classification)
+    llm.with_config.return_value.ainvoke = AsyncMock(side_effect=aspending(classification))
+
+    with patch("notifications.classification.llm._build_structured_llm", return_value=llm):
+        await classify_run_task.func(str(run.pk))
+
+    record = await SpendRecord.objects.aget()
+    assert (record.task, record.run_id, record.session_id, record.repo_id) == (
+        SpendTask.RUN_CLASSIFICATION,
+        run.pk,
+        run.session_id,
+        run.repo_id,
+    )

@@ -3,10 +3,10 @@ that keeps an open page current (``session_turns``), so the two cannot drift.
 
 The session's revision (``core.ui_events``) is read before anything else, so a change that lands while the state is
 built costs the page one extra fetch, never a missed one. The caller's ``Session`` row is re-read after it for the same
-reason: a slot claim or release, or a rename, changes only that row. A merge request the checkpoint does not carry is
-looked up on the git platform on every render, but on a fetch only once nothing is in flight, and then from the answer
-cached per branch for a minute, which each render refreshes. A fetch while a run goes never calls the platform; it, like
-a lookup the platform failed, leaves ``merge_request`` out rather than report none.
+reason: a slot claim or release, a rename, or a follow-up job's references change only that row. A merge request the
+checkpoint does not carry is looked up on the git platform on every render, but on a fetch only once nothing is in
+flight, and then from the answer cached per branch for a minute, which each render refreshes. A fetch while a run goes
+never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out rather than report none.
 """
 
 from __future__ import annotations
@@ -52,8 +52,8 @@ logger = logging.getLogger("daiv.sessions")
 
 MERGE_REQUEST_CACHE_TIMEOUT = 60
 
-_HEADER_KEYS = ("latest_run", "run_count", "delegations", "ci", "watch", "up_next", "repositories")
-_ROW_FIELDS = ["active_run_id", "last_active_at", "title", "ref"]
+_HEADER_KEYS = ("latest_run", "run_count", "delegations", "ci", "watch", "up_next", "repositories", "references")
+_ROW_FIELDS = ["active_run_id", "last_active_at", "title", "ref", "external_refs", "archived_at"]
 
 
 @dataclass(frozen=True)
@@ -83,8 +83,8 @@ class SessionState:
 
 async def aload_session_state(session: Session, user: User, *, always_look_up_merge_request: bool) -> SessionState:
     """``session``'s :class:`SessionState` for ``user``; ``always_look_up_merge_request`` asks the platform for a
-    merge request the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs and
-    renames change, so ``session`` comes back current."""
+    merge request the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs,
+    renames and archiving change, so ``session`` comes back current."""
     revision = await aread_session_revision(session.thread_id)
     await session.arefresh_from_db(fields=_ROW_FIELDS)
     hydrated = await ahydrate_thread(session.thread_id)
@@ -97,7 +97,9 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     if merge_request is None and look_up and session.repo_id and session.ref:
         merge_request, merge_request_known = await _alook_up_merge_request(session, fresh=always_look_up_merge_request)
 
-    annotated = annotate_transcript(build_turns(hydrated.messages, in_flight=activity.in_flight), runs, activity)
+    annotated = annotate_transcript(
+        build_turns(hydrated.messages, in_flight=activity.in_flight, thread_id=session.thread_id), runs, activity
+    )
     expired_banner = hydrated.expired and not activity.in_flight and not annotated
     extra_repositories = await aload_extra_repos(session.thread_id)
     # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
@@ -261,6 +263,7 @@ def turns_payload(state: SessionState, session: Session) -> dict[str, Any]:
         "context_usage": state.hydrated.context_usage,
         "thread_ref": state.thread_ref,
         "title": session_title(session),
+        "archived": session.archived_at is not None,
     }
     if state.merge_request_known:
         payload["merge_request"] = state.merge_request

@@ -23,6 +23,11 @@ colors:
   status-found: "#D6A036"
   status-attn: "#38BDF8"
   status-fail: "#F8564E"
+  series-1: "#60A5FA"
+  series-2: "#F472B6"
+  series-3: "#FB923C"
+  series-4: "#C4B5FD"
+  series-5: "#FDE047"
 typography:
   body:
     fontFamily: Geist
@@ -215,6 +220,31 @@ components:
     backgroundColor: "{colors.surface-1}"
     textColor: "{colors.text-muted}"
     typography: "{typography.data}"
+  status-chip-clear:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.status-clear}"
+  status-chip-found:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.status-found}"
+  status-chip-attn:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.status-attn}"
+  status-chip-fail:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.status-fail}"
+  status-chip-neutral:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.text-muted}"
+  chart-series-1:
+    backgroundColor: "{colors.series-1}"
+  chart-series-2:
+    backgroundColor: "{colors.series-2}"
+  chart-series-3:
+    backgroundColor: "{colors.series-3}"
+  chart-series-4:
+    backgroundColor: "{colors.series-4}"
+  chart-series-5:
+    backgroundColor: "{colors.series-5}"
 ---
 
 # Design System Rules
@@ -272,14 +302,16 @@ documents the roles.
 | `surface-3` | hover / inset chips |
 | `border` | 1px hairline separators |
 | `text` / `text-strong` / `text-muted` / `text-faint` | text ramp |
-| `brand` / `brand-bright` | violet — WHO/brand & mark only, **never a CTA** |
+| `brand` / `brand-bright` | violet — WHO/brand & mark only, **never a CTA**; the one exception is a merged merge request's state |
 | `accent` / `accent-bright` / `accent-ink` | teal — DO/action; owns "clickable" |
 | `primary` | front matter only: names `accent`, the action color, because the design.md spec requires a `primary` |
 | `focus` | focus ring — reads the accent token, so the teal ramp moves as one |
 | `status-clear` / `status-found` / `status-attn` / `status-fail` | green / amber / cyan / red — each AA-legible on `ground` and every surface; a status color never signals "clickable" |
+| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds), hues apart from the status ramp, teal and violet; fills only, never text |
 
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
-`color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text.
+`color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
+neutral `surface-3` chip instead (`status-chip-*`: status badges, change pills, cache tags).
 
 ### Legacy raw utilities (pages not yet on the tokens)
 
@@ -340,8 +372,9 @@ The front matter's `typography` scale names these roles (`body`, `data`, `label-
 - **Responsive breakpoints**: mobile-first; `sm:` (640px), `lg:` (1024px), `xl:` (1280px).
   The app shell itself reflows at **768px** (`md:` — sidebar → sheet + slim top
   bar) and **1024px** (`lg:` — icon rail → full sidebar). `--app-sidebar-width` *is*
-  that second tier — 4rem, widened to 15rem in a `:root` switch at `lg:`, and back to 4rem
-  there when the user collapses it (`:root[data-sidebar="rail"]`) — so the
+  that second tier — 4rem, widened at `lg:` in a `:root` switch to the width the user dragged it
+  to (17rem to 32rem, see §App Shell), and back to 4rem there when the user collapses it
+  (`:root[data-sidebar="rail"]`) — so the
   sidebar's width lives in one place and everything keyed to it (the `--sheet-inset-*`
   switch, which tracks `md:` rather than `sm:`) follows both tiers for free.
 - **Focus & keyboard.** A global `:focus-visible` teal ring
@@ -375,8 +408,8 @@ Mobile-first approach. Common patterns:
 ```
 
 Breakpoints are viewport-relative, but from `md:` up a page sits next to the shell —
-a 64px icon rail, then `--app-sidebar-width` (15rem from `lg:`, or 4rem when the user
-collapses it) — so the
+a 64px icon rail, then `--app-sidebar-width` (17rem to 32rem from `lg:`, or 4rem when the
+user collapses it) — so the
 content area a rule switches on is always narrower than the width the rule names.
 Where the switch depends on whether two blocks still fit (a title and its actions, a
 list row and its controls), wrap on content instead: see §Page Header.
@@ -411,13 +444,16 @@ All components are Django templates. Reusable partials are **underscore-prefixed
 ### Buttons
 
 **Legacy until migrated** — `.btn-primary`'s white fill predates the token layer, where
-teal `accent` owns "clickable" (see the sidebar's `bg-accent text-accent-ink` CTA). Keep
+teal `accent` owns "clickable" (see the mobile top bar's `bg-accent text-accent-ink` New chat). Keep
 using these classes on pages still on the legacy utilities; a page moved to the tokens
-moves its primary action to `accent` at the same time.
+moves its primary action to `.btn-accent` at the same time.
 
 Defined as Tailwind `@layer components` classes in `input.css`:
 
 ```html
+<!-- Primary on a page moved to the tokens (teal accent, accent-ink text) -->
+<button class="btn-accent">Save</button>
+
 <!-- Primary (white bg, dark text) -->
 <button class="btn-primary">Save</button>
 
@@ -462,6 +498,37 @@ divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="fi
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or
 transform, so the popovers it hosts are not trapped in a stacking context. On phones a row's branch button
 wraps under the repository name.
+
+### Public homepage
+
+`dashboard/homepage.html` is on the tokens, through its own `landing-*` classes in `input.css`.
+What is particular to it:
+
+- **Display sizes.** The hero `<h1>` (`.landing-display`, 36px, 60px from `sm:`) and the section
+  `<h2>`s (`.landing-heading`, 30px, 36px from `sm:`) sit above `heading-page`. No other page uses them.
+- **Static cards.** `.landing-card` and the Why points are not links, so they carry no hover state;
+  only the comparison cards, `.landing-card--link`, do.
+- **Comparison pages.** `/compare/<slug>/` (`dashboard/comparison.html`) shares the homepage's nav and
+  footer partials. Its side-by-side rows (`.landing-compare*`) come from `dashboard/comparisons.py`,
+  where every cell names the public docs it was taken from.
+- **Flow diagram.** "How it works" is inline SVG (`.landing-flow*`), painted with the color tokens:
+  a wide drawing from `lg:` and a tall one below it, since SVG text scales with the drawing. DAIV's
+  steps carry the violet `brand` stroke, yours stay neutral. Screen readers get the `sr-only` list
+  beside it.
+- **FAQ.** `<details>` rows (`.landing-faq*`), no Alpine. The questions and answers live in
+  `dashboard/landing.py`, which the `FAQPage` JSON-LD repeats.
+- **Actions.** `.landing-button--primary` is the teal `accent`; `.btn-primary` stays white on legacy pages.
+- **Logo.** The nav keeps `accounts/img/logo.svg`, as the sign-in pages do: the violet tile with the white D
+  (`daiv-mark` icon) that the app shell's `brand-mark` draws, beside the wordmark.
+
+### Guide fold
+
+Reference material beside live data, e.g. Home's Ways to use DAIV (`dashboard/_ways_to_use.html`):
+a `<details>` with `.guide` — unfilled, a dashed border — so it never reads as a data card. Its
+summary holds the title, a one-line hint while folded, and Show/Hide; a `<summary>` is a button,
+so the section's `<h2>` sits outside it, `sr-only`. The open state is per
+browser (`localStorage` key `daiv.home.ways`), applied by an inline script right after the element
+so a folded guide never paints open.
 
 ### Empty State
 
@@ -515,11 +582,93 @@ when there is more than one:
 The title block takes whatever the actions leave and wraps its own text; the actions
 drop to a line of their own once it would go below `16rem`. **Never add a breakpoint
 for this**: a viewport breakpoint can't see the shell beside it — the sidebar is a
-64px rail from `md:` and 240px from `lg:`, so the content area a `sm:`/`lg:` rule
+64px rail from `md:` and 17rem to 32rem from `lg:`, so the content area a `sm:`/`lg:` rule
 switches on is never the width the rule names. The same wrap — grow the
 details, floor them, let the controls fall below — is how list rows with trailing
 controls stack (`mcp_connectors/_server_list.html`), and it adapts per row when the
 controls are conditional.
+
+### Segmented Nav
+
+Links to a page's views, each its own URL: a skill page's tabs, the Insights periods, and a list's
+always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, §Filter bar). The
+current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
+label goes in `.segmented-nav__count`. Tabs that switch in place without a URL use `.details-tabs`
+(§Session sidebar) instead.
+
+```html
+<nav aria-label="Skill" class="segmented-nav">
+    <a href="…" class="segmented-nav__item" aria-current="page">SKILL.md</a>
+    <a href="…" class="segmented-nav__item">Files<span class="segmented-nav__count">7</span></a>
+</nav>
+```
+
+### Filter bar
+
+The bar above a list. Every control is 42px (`h-10.5`), the height of `segmented-nav`, and rows
+wrap rather than switch at a breakpoint. A list with three filters or fewer (Artifacts, Memory)
+gives each its own dropdown; a list with more (Sessions) puts them behind one Filter button.
+
+- **Segment or dropdown**: an always-set choice of four options or fewer is a segmented nav;
+  anything with more options, or usually unset, is a dropdown or a Filter-menu entry.
+- **Controls never use a status colour or the accent** for their own state; menus are
+  `.filter-menu` surfaces. An option may lead with its status dot, as the Status values do.
+- **Context banner** (`.filter-context`): params another page links in with and no control here
+  (the Spend drill-down) read as one sentence with one ×.
+
+**Three filters or fewer** (`sessions/_filter_dropdown.html`):
+
+- **Row 1**: `.filter-search` first, growing; then a segmented nav for a scope choice.
+- **Row 2**: one dropdown per filter, then **Clear all** (`.filter-clear`, shown while any filter
+  is set), then — pushed right — sort and view switches (`aria-pressed`).
+- **One place per param**: a set param shows only in its control, which reads `Name: value` on
+  `surface-3` with an × beside it. Chips (`.filter-chip`) are for deep-link params with no control.
+
+Dropdowns render through `sessions/_filter_dropdown.html`, against an Alpine component that has
+`open` and `_apply()` and spreads `filterDropdown` (`sessions/js/filter-dropdown.js`).
+
+**More than three filters** (`sessions/_filter_bar.html`):
+
+- **One toolbar row**: `.filter-toolbar` holds the search, the **Filter** button (`.filter-badge`
+  counts the chips; active while any are set), the scope segment and a **Display** button.
+  Nothing in it grows as filters are set.
+- **Filter menu** (`sessions/_filter_menu.html`, `.filter-menu--drill`): a "Filter by…" box over
+  the filters by name; picking one shows its values in place, with a back row. Long value lists
+  load from the server when first opened. `F` opens it when focus is not in a field.
+- **Chip row** (`.filter-chips`, `sessions/_filter_chip.html`): every applied filter, deep links
+  and the archived view included, as `Name value ×`, in a fixed order, then **+ Filter** and
+  **Clear all**. A chip a menu can set reopens that filter's values; a param shows only as its chip.
+- **Display menu** (`sessions/_display_menu.html`): grouping, sort and the archived view, as
+  segments and an `aria-pressed` item. It shapes the list rather than narrowing it, so its button
+  is never styled active.
+
+Menus are disclosures, not ARIA menus: a toggle with `aria-expanded` over plain links and buttons
+that Tab reaches.
+
+```django
+{% translate "Model" as model_label %}{% translate "Any model" as any_model %}
+{% include "sessions/_filter_dropdown.html" with key="spend_model" label=model_label icon="cpu-chip" all_label=any_model options=spend_models current=current_spend.spend_model %}
+```
+
+### Insights
+
+Insights' Spend page is on the tokens.
+
+- **Stat tile** (`.stat-tile`): a figure in `stat-value`, its label in `text-muted`, and a
+  **change pill** (`dashboard/_change_badge.html`, `.change-badge--good|bad|neutral`) whose tone
+  says whether the figure moved the better way, not only which way.
+- **Cache tag** (`.cache-tag--good|fair|attention|unreported`): a hit rate's tone against the
+  85% and 70% thresholds.
+- **Split bar** (`.split-bar`, `dashboard/_spend_split.html`): one total split into kinds, each a
+  `series-*` fill with its share and meaning beside it.
+- **Chart hover card** (`.chart-card`): the overlay a chart column shows on hover or focus; an
+  overlay, so it takes `shadow-overlay`.
+- **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
+  keeps the global focus ring.
+- Chart series and split kinds take `series-*`, never a status colour, so a model's colour never
+  reads as good or bad. **Other** is `text-muted` at 40%.
+- A link is `.link` (accent, accent-bright on hover); a secondary action is `.btn-surface`, as
+  tall as a filter control.
 
 ### Badges / Pills
 
@@ -563,11 +712,11 @@ Requires `is_paginated` and `page_obj` in template context (standard Django `Lis
 `base_app.html` is the chrome every signed-in page inherits: the sidebar and a
 scrolling `<main>`. There is no top bar from `md:` up — everything global lives in the
 sidebar. Below `md:` the sidebar becomes a sheet, opened from a slim top bar (menu button,
-wordmark and the New split button) that is the only nav entry point on a phone.
+wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
 
 - **Tiers.** `< md` sheet + slim top bar; `md–lg` icon rail; `>= lg` full sidebar, which the
   collapse toggle (`sidebar__toggle`, by the brand, `lg:` only; shortcut `[`) folds back to the
-  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New, the
+  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New chat, the
   badges and the account menu. The choice is per browser (`localStorage` key `daiv.sidebar`):
   an inline script in `base.html`'s `<head>` sets `data-sidebar="rail"` on `<html>` before
   first paint, and the `sidebar` store (`core/js/sidebar.js`) owns it from there. The `[`
@@ -575,39 +724,92 @@ wordmark and the New split button) that is the only nav entry point on a phone.
   Meta held, or while a dialog, sheet or menu is open — any visible `data-surface`, the hook
   every floating surface carries and the one selector `surface-rise` animates. Every rail icon carries a `title`, its
   name and tooltip once the label is hidden.
-- **Groups.** Daily work comes first with no heading: Home (URL name `dashboard`), Sessions,
-  Notifications, Artifacts, Schedules. Then **Agent setup** — Sandbox environments, MCP
-  servers, Memory: pages set up once that most teammates can skip, so the heading carries
-  a one-line "optional" hint and each item a `.nav-description` under its label
-  (the item takes `sidebar__nav-item--described`). The rail hides that text, so each
-  item's `title` repeats label and description as its tooltip. Last, **Admin**
-  (`is_admin` only). Order and grouping are pinned by `dashboard/test_sidebar.py`.
+- **Width.** The full sidebar's right edge (`.sidebar__resize`, a focusable `role="separator"`)
+  resizes it: drag it, nudge it with the arrow keys (Home and End jump to the bounds), double-click
+  to reset. At rest it is the plain border; it turns teal under the pointer and through a drag, and
+  keyboard focus draws the global focus ring around it. Its `aria-valuenow`, `aria-valuemin` and
+  `aria-valuemax` are measured as it renders, and again on focus, through a drag, when the
+  sidebar expands and when the window resizes. The store writes `--app-sidebar-chosen` on `<html>`, and `input.css` clamps it
+  between `--app-sidebar-min` (17rem, the default) and `--app-sidebar-max` (32rem, less on
+  windows that would leave the content under 48rem), so the clamp also follows window resizes.
+  The width shown is what `localStorage` keeps (`daiv.sidebar.width`, dropped at the default),
+  and the same head script restores it before first paint. Neither the rail nor the sheet resizes.
+- **Layout.** Top to bottom: brand and toggle, then the `<nav>`, then the account chip with
+  the Settings cog beside it (`.sidebar__footer`; the rail stacks the cog above the chip). In the `<nav>`, fixed rows — Home (URL name `dashboard`), Notifications,
+  Artifacts — sit above a scroller holding two lists, `dashboard/_sidebar_lists.html` read from
+  `nav_sidebar` (`dashboard/sidebar.py`). Each list's heading carries icon actions
+  (`.nav-group-action`). **Sessions**: search (the sessions page's search box, `#search`;
+  shortcut `/`) and a teal `+` for New chat; the user's own sessions outside any
+  schedule, newest first, 8 at a time with "Show more" (up to 80, then it links the
+  sessions page), marked as the sessions list marks them: the pulsing dot while running,
+  the diamond while waiting, a red left edge (`.nav-row--failed`) when failed and nothing
+  otherwise, the state word kept for screen readers (`sr-only`). In place of a time, a
+  merge-request icon (`.nav-row__mr`) coloured by its MR's state as `.mr-pill` is (open
+  `status-clear`, draft `text-muted`, merged `brand-bright`, closed `status-fail`); the
+  last-active date moves into the row's `title`. Each row's ⋯ (`.nav-session__trigger`,
+  transparent but focusable until hover or focus, always shown on touch) opens a `menuButton`
+  menu — open the merge request, copy link, open in new tab, Archive (with run access to the
+  repository, as on the session page) — and while it shows the row's right padding widens so the MR
+  icon sits left of it. Archive asks in the one `dashboard/_session_archive_dialog.html` the session
+  page shares; the
+  menu opens upward only when it overflows the scroller below and fits above
+  (`[data-menu-bounds]`). The session being viewed is marked and appended when off the page. **Scheduled**: up to 10 schedules the user owns
+  or subscribes to that are enabled or fired in the last 14 days, each expanding to its 3
+  newest firings (one row per dispatch, worst status of its sessions, a repository count
+  past one) and "All runs". Its heading takes the `schedules` section's active state;
+  its list icon links the schedules page. Headings are `.nav-group-title`, on the `label-caps` utility, and
+  the rows' times and counts (`.nav-row__meta`, a firing's date) are Geist Mono. When the
+  lists cannot be read (`SidebarLists.failed`), each says so in place of its empty state, whose
+  "No sessions yet" would be untrue. The queries run once per page, behind the lazy
+  `nav_sidebar`. Order and contents are pinned by
+  `dashboard/test_sidebar.py` and `dashboard/test_sidebar_lists.py`.
+- **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
+  (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
+  — Back, **Agent setup** — Sandbox environments, MCP servers, Memory, set up once, so the
+  heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
+  `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
+  (`is_admin` only), then Help & docs, API documentation and the build line. The cog
+  (`.nav-cog`, a disclosure button) slides Settings in and Back or Escape slides it out, with
+  no page load; focus moves to Back, then back to the cog, and the hidden menu is `inert`.
+  Each sidebar copy keeps its own state in a `sidebarMenus` component (`core/js/sidebar.js`),
+  started open on a page whose section is in `_SETTINGS_SECTION_URL_NAMES`
+  (`dashboard/context_processors.py`), with the lists already behind it for Back. Schedules and Insights are not settings: their pages
+  open on the lists, and Insights is reached from Home.
+- **Live lists.** The `nav` store announces `daiv:runs-changed` when a frame moves the
+  running snapshot of the user's own sessions (`own_running_runs`, `own_latest_running_start`;
+  runs they merely see do not count) or the stream reopens; the `sidebarLists` store
+  (`core/js/sidebar-lists.js`) then refetches the `sidebar_lists` fragment, passing the
+  page's section so the Scheduled heading keeps its highlight, into every
+  `[data-testid="sidebar-lists"]`, both copies at once, and keeps the rows shown if the
+  response is not the lists. Expand state is the store's (per browser, `localStorage`
+  `daiv.sidebar.schedules`, over the server's open-when-failed default), so a swap cannot
+  close a schedule; focus follows `data-row-key` and the scroll position is kept per tab.
 - **Sidebar hooks.** The rail's rules are written once, under the `sidebar-rail` custom
   variant in `input.css`: forced between `md` and `lg`, and from `lg` up under
   `:root[data-sidebar="rail"]`, which also sets `--app-sidebar-width` to 4rem so the sheet
-  inset follows. Anything the rail must hide carries `sidebar__collapsible`, and
-  anything only the rail shows carries `sidebar__rail-only` (the dot that stands in for the
-  unread count). The elements it re-centres carry `sidebar__brand` / `sidebar__cta` /
-  `sidebar__nav-item` / `sidebar__footer-link` / `sidebar__account`, a group heading
-  keeps its box via `sidebar__group-heading`, and the toggle stacks under the mark with its
-  chevron (`sidebar__toggle-icon`) turned outward. A new nav item wraps its text in
-  `sidebar__collapsible`, or the label overflows the 4rem rail. The mobile sheet includes
-  the same partial *without* `sidebar--rail`, so it keeps its labels. A nav item's
-  appearance is the `.sidebar__nav-item` component class, not a utility chain, and its
-  active state comes from `{% nav_active %}` — which adds `sidebar__nav-item--active`,
-  the class that draws the 3px brand rail.
-- **New.** `dashboard/_new_split.html`, a split button: the main part starts a chat
-  (`session_new_chat`), the chevron opens a menu of Chat and Background run
-  (`runs:agent_run_new`). It sits above the `<nav>` in the sidebar and, with `compact=True`,
-  at the right of the mobile top bar. On the rail the chevron becomes a strip under the
-  icon and the menu opens beside the rail. Keyboard behaviour is the `menuButton` Alpine
-  component (`core/js/menu-button.js`); the `session_new` chooser page stays for the
-  Sessions list's New button and the empty states.
+  inset follows. Anything the rail must hide carries `sidebar__collapsible` — the lists'
+  whole scroller does — and anything only the rail shows carries `sidebar__rail-only`: the
+  dot that stands in for the unread count, and the New chat, Search, Sessions (dotted while
+  anything runs) and Scheduled icons that stand in for the lists and their headings. The elements it
+  re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__footer-link` /
+  `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
+  toggle stacks under the mark with its chevron (`sidebar__toggle-icon`) turned outward. A
+  new nav item wraps its text in `sidebar__collapsible`, or the label overflows the 4rem
+  rail. The mobile sheet includes the same partial *without* `sidebar--rail`, so it keeps
+  its labels and lists. A nav item's appearance is the `.sidebar__nav-item` component class,
+  not a utility chain, and its active state comes from `{% nav_active %}` — which adds
+  `sidebar__nav-item--active`, the class that draws the 3px brand rail. The lists' rows are
+  `.nav-row` (with `--active`, `--nested`, `--quiet`), never seen by the rail, so they are
+  not `sidebar__` hooks.
+- **New chat.** The `+` in the Sessions heading starts a chat (`session_new_chat`); the
+  rail, which hides that heading, shows its own `+` above Sessions, and the mobile top bar a
+  teal one. A background run (`runs:agent_run_new`) starts from the Sessions list's New
+  button, through the `session_new` chooser, or from Home's Ways to use DAIV.
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
   overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
-- **Only the `<nav>` scrolls.** The `<aside>` carries no `overflow`, so the footer
-  (API docs, build info, account chip) stays pinned and the account and New menus can
-  open past the rail's edge without being clipped.
+- **Only the lists scroll.** The `<aside>` and `<nav>` carry no `overflow` — the scroller
+  inside the `<nav>` does — so the fixed rows, the cog and the account chip stay pinned and
+  the account menu can open past the rail's edge without being clipped.
 - **Account menu.** The chip at the bottom of the sidebar (`.sidebar__account`) opens a
   menu holding the personal pages — notification channels, API keys, passkeys — and
   sign-out. It opens upward over the full sidebar and the sheet, and beside the rail
@@ -619,7 +821,8 @@ wordmark and the New split button) that is the only nav entry point on a phone.
 ### Session sidebar
 
 `sessions/_session_details.html` is the session page's home for repositories, merge requests, CI,
-environment and usage; the header (`_session_topbar.html`) keeps only title, status and the `⋯` menu.
+external references, environment and usage; the header (`_session_topbar.html`) keeps only title,
+status and the `⋯` menu.
 
 - **Column or sheet.** From 1100px (`WIDE` in `session-page.js`) it is an always-open column with
   no title and no close button; below that it is a sheet, opened by the header's `.session-summary`
@@ -636,8 +839,16 @@ environment and usage; the header (`_session_topbar.html`) keeps only title, sta
   `text-accent` because it links; the title; `.draft-badge` outside the link, so a status colour never marks
   something clickable), and a CI and diff row: `.ci-dot` tinted by `.ci-tone--attn|clear|found|fail` (the
   `status-*` tokens), the diff as `__added` / `__removed` counts in `font-mono`. Errors use `status-fail`.
+- **Reference card.** `.ref-card`, the last Overview fold: same fill, border and radius as the repository
+  card, one per external reference, from the header's `references` so it stays current. The provider's
+  icon (GitLab, GitHub, Sentry, Jira, else `link`; drawn by `TranscriptLabels.iconHTML`) in
+  `text-text-muted`, the key in `font-mono` (`#42` for a platform issue), a `__source` line (provider ·
+  host, truncating, then a "closes" that never does) in `text-text-faint`. A reference with a URL is a
+  link (`.ref-card[href]`): the key in `text-accent`, a hover fill and a trailing open-in-new-tab icon.
+  One without has no `href`, so it is not a link.
 - **Shared classes.** `.ci-dot`, `.ci-tone--<tone>` and `.draft-badge` are neutral: the header summary
-  and the cards both use them.
+  and the cards both use them. `.leg-tag` is the repository card's `__tag` pill for a leg follow-up, the
+  same on the Delegated jobs card, the details panel and the call's table.
 
 ### Prose / Markdown Content
 
@@ -749,9 +960,14 @@ branch, and the first row is the main repository.
 Both popovers are HTMX fragments served by `codebase.views` — debounced search on the input, and
 the repository list pages in on scroll via an `intersect`-triggered sentinel row. Adding to a
 multi-repository field keeps the picker open, with a selection count and a Done control; single
-choices and chip replacements close it. Selected rows show their branches and block duplicate
-choices. Successful repository results, search, and scroll position survive reopening on the same
-page; reopening after a failed request retries the current search. A failed fragment
+choices and chip replacements close it. While adding, a row toggles its repository on its default
+branch, and shows its branches only when one isn't the default. The list holds only repositories
+the user can run on. **Language** and **Topic** dropdowns under the search (`.filter-control` /
+`.filter-menu`, compact, from `codebase/_repo_picker_filter.html`) narrow it, each option with its
+count; a searched or filtered list offers a **Select all** row that adds matches up to the field's
+limit and says in the footer how many didn't fit. Successful repository results, search, filters
+and scroll position survive reopening on the same page; reopening after a failed request retries
+the current search. A failed fragment
 request is surfaced by `promptBox`, which listens for both `htmx:sendError` and `htmx:responseError`
 (HTMX skips the swap on 4xx/5xx, so without the latter the popover stays blank).
 

@@ -28,7 +28,7 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
-from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
+from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult, is_not_found
 from codebase.exceptions import CloneRefNotFoundError
 from codebase.utils import is_git_ref_not_found_text
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from github.IssueComment import IssueComment
     from github.PullRequest import PullRequest
+    from github.PullRequestComment import PullRequestComment
     from github.WorkflowRun import WorkflowRun
 
 
@@ -114,6 +115,7 @@ class GitHubClient(RepoClient):
             default_branch=repo.default_branch,
             git_platform=self.git_platform,
             topics=repo.topics,
+            activity_at=repo.pushed_at,
         )
 
     def list_repositories(
@@ -146,6 +148,7 @@ class GitHubClient(RepoClient):
                     topics=repo.topics,
                     clone_url=repo.clone_url,
                     html_url=repo.html_url,
+                    activity_at=repo.pushed_at,
                 )
             )
             # Break early only when no search filter needs full scan
@@ -157,6 +160,22 @@ class GitHubClient(RepoClient):
             if limit is not None:
                 repos = repos[:limit]
         return repos
+
+    def get_repository_languages(self, repo_id: str) -> dict[str, float]:
+        """GitHub reports bytes per language; converted to percentages of the total.
+
+        Only a 404 means there are no languages to report: GitHub also answers 403 for rate limits.
+        """
+        try:
+            byte_counts = self.client.get_repo(repo_id, lazy=True).get_languages()
+        except GithubException as exc:
+            if is_not_found(exc):
+                return {}
+            raise
+        total = sum(byte_counts.values())
+        if not total:
+            return {}
+        return {name: round(count * 100 / total, 1) for name, count in byte_counts.items()}
 
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
         """
@@ -777,20 +796,30 @@ class GitHubClient(RepoClient):
         """
         repo = self.client.get_repo(repo_id, lazy=True)
         mr = repo.get_pull(merge_request_id)
-        return self._serialize_pull_request(repo_id, mr, merged=mr.merged)
+        return self._serialize_pull_request(
+            repo_id, mr, merged=mr.merged, closed=mr.state == "closed" and not mr.merged
+        )
 
-    def get_merge_request_note(self, repo_id: str, merge_request_id: int, note_id: int) -> Note:
+    def get_merge_request_note(
+        self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False
+    ) -> Note:
         """
-        Get a comment on the pull request conversation.
+        Get a comment on the pull request conversation, or with ``on_diff`` a review comment on its diff.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The pull request number.
             note_id: The comment ID.
+            on_diff: Whether the comment is a review comment.
 
         Returns:
             The comment as a note.
         """
+        if on_diff:
+            pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
+            return self._serialize_comment(
+                pr.get_review_comment(note_id), NoteableType.MERGE_REQUEST, note_type=NoteType.DIFF_NOTE
+            )
         # A comment on the pull request conversation is an issue comment. Going through the issue
         # keeps this to one request: reaching it via ``get_pull`` would fetch the whole PR first.
         issue = self.client.get_repo(repo_id, lazy=True).get_issue(merge_request_id)
@@ -825,17 +854,24 @@ class GitHubClient(RepoClient):
         user = self.client.get_user(f"{self.client_installation.app_slug}[bot]")
         return User(id=user.id, username=self.client_installation.app_slug, name=user.name)
 
-    def _serialize_comment(self, comment: IssueComment, noteable_type: NoteableType) -> Note:
+    def _serialize_comment(
+        self,
+        comment: IssueComment | PullRequestComment,
+        noteable_type: NoteableType,
+        *,
+        note_type: NoteType = NoteType.DISCUSSION_NOTE,
+    ) -> Note:
         """
-        Serialize an issue comment, which is also what a pull request conversation comment is.
+        Serialize an issue comment, which is also what a pull request conversation comment is, or a review comment on
+        the diff, ``note_type`` ``DIFF_NOTE``.
 
-        Diff comments are review comments, which take another path. The author's ``name`` is left out: nothing reads
-        it, and PyGithub completes a missing one with a ``/users`` request per comment.
+        The author's ``name`` is left out: nothing reads it, and PyGithub completes a missing one with a ``/users``
+        request per comment.
         """
         return Note(
             id=comment.id,
             body=comment.body,
-            type=NoteType.DISCUSSION_NOTE,
+            type=note_type,
             noteable_type=noteable_type,
             system=False,
             resolvable=False,
@@ -843,7 +879,9 @@ class GitHubClient(RepoClient):
             author=User(id=comment.user.id, username=comment.user.login),
         )
 
-    def _serialize_pull_request(self, repo_id: str, pr: PullRequest, *, merged: bool = False) -> MergeRequest:
+    def _serialize_pull_request(
+        self, repo_id: str, pr: PullRequest, *, merged: bool = False, closed: bool = False
+    ) -> MergeRequest:
         return MergeRequest(
             repo_id=repo_id,
             merge_request_id=pr.number,
@@ -857,4 +895,5 @@ class GitHubClient(RepoClient):
             author=User(id=pr.user.id, username=pr.user.login, name=pr.user.name),
             draft=pr.draft,
             merged=merged,
+            closed=closed,
         )

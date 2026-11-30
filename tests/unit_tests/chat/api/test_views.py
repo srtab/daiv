@@ -3,10 +3,12 @@ import uuid
 from contextlib import nullcontext
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.utils import timezone
+
 import pytest
 from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
-from sessions.models import EventKind, HiddenSession, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
@@ -594,20 +596,19 @@ async def test_an_idle_turn_takes_the_pending_remembered_events(
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_turn_on_a_session_you_archived_returns_400(client: TestAsyncClient, authed):
+async def test_a_turn_on_an_archived_session_returns_400(client: TestAsyncClient, authed):
     _, raw, user = authed
-    session = await Session.objects.acreate(
-        origin=SessionOrigin.CHAT, thread_id="t-archived", user=user, repo_id="a/b", ref="main"
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-auto", user=user, repo_id="a/b", ref="main", archived_at=timezone.now()
     )
-    await HiddenSession.objects.acreate(session=session, user=user)
     response = await client.post(
         "/chat/completions",
-        json=_run_agent_input(threadId="t-archived"),
+        json=_run_agent_input(threadId="t-auto"),
         headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "You archived this session. Unarchive it to send follow-ups."
-    assert await active_holder("t-archived") is None
+    assert response.json()["detail"] == "This session is archived. Unarchive it to send follow-ups."
+    assert await active_holder("t-auto") is None
     await user.adelete()
 
 
@@ -904,6 +905,40 @@ async def test_a_first_turn_over_several_repos_opens_a_multi_repo_session(
     await user.adelete()
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_slashes_around_a_first_turns_repos_are_ignored(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    _, raw, user = authed
+    repos = [{"repo_id": "/a/b/", "ref": "main"}, {"repo_id": "/a/theme", "ref": "develop"}]
+
+    response = await _post_first_turn(client, raw, repos)
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    assert [r.repo_id for r in await aload_extra_repos("t-new")] == ["a/theme"]
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_slashes_around_the_x_repo_id_header_are_ignored(client: TestAsyncClient, authed):
+    from sessions.admission import RepoAccessError
+
+    _, raw, user = authed
+    check = AsyncMock(side_effect=RepoAccessError(["a/b"]))
+
+    with patch("chat.api.views.aassert_repo_access", new=check):
+        response = await client.post(
+            "/chat/completions",
+            json=_run_agent_input(threadId="t-new"),
+            headers=_auth_headers(raw, **{"X-Repo-ID": "/a/b/", "X-Ref": "main"}),
+        )
+
+    assert response.status_code == 404
+    assert check.await_args.args[1] == ["a/b"]
+    await user.adelete()
+
+
 @pytest.mark.parametrize(
     ("repos", "detail"),
     [
@@ -913,6 +948,7 @@ async def test_a_first_turn_over_several_repos_opens_a_multi_repo_session(
         pytest.param([{"repo_id": 7, "ref": "main"}], "a list of", id="non-str-repo-id"),
         pytest.param([{"repo_id": "a/b", "ref": 3}], "a list of", id="non-str-ref"),
         pytest.param([{"repo_id": "  ", "ref": "main"}], "a list of", id="blank-repo-id"),
+        pytest.param([{"repo_id": " / ", "ref": "main"}], "a list of", id="slashes-only-repo-id"),
         pytest.param([REPOS[1], REPOS[0]], "must start with", id="not-the-header-repository-first"),
         pytest.param(
             [REPOS[0], *({"repo_id": f"a/r{i}", "ref": ""} for i in range(5))], "at most 5", id="more-than-five"
@@ -1682,6 +1718,36 @@ async def test_cancel_stops_a_background_run_of_a_session_the_caller_owns(client
     await run.arefresh_from_db()
     assert run.cancel_requested_at is not None
     assert await RunRelay("t-bg", str(run.pk)).cancel_requested() is False
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_cancel_ends_a_background_run_whose_worker_stopped_heartbeating(
+    client: TestAsyncClient, authed, fake_redis
+):
+    from datetime import timedelta
+
+    from asgiref.sync import sync_to_async
+
+    from tests.unit_tests.sessions.conftest import hold_slot
+
+    _, raw, user = authed
+    session = await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-dead", user=user, repo_id="a/b", ref="main"
+    )
+    run = await Run.objects.acreate(
+        session=session, trigger_type=SessionOrigin.PIPELINE_WEBHOOK, repo_id="a/b", status=RunStatus.RUNNING
+    )
+    await sync_to_async(hold_slot)(run, silent_for=timedelta(minutes=10))
+
+    response = await client.post(
+        "/chat/cancel", json={"thread_id": "t-dead", "run_id": str(run.pk)}, headers=_auth_headers(raw)
+    )
+
+    assert response.json() == {"cancelled": True, "local": False}
+    await run.arefresh_from_db()
+    assert run.is_cancelled
+    assert (await Session.objects.aget(pk="t-dead")).active_run_id is None
     await user.adelete()
 
 

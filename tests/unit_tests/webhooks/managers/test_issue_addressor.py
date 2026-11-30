@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
 from webhooks.managers.issue_addressor import (
     ADDRESS_ISSUE_PROMPT,
@@ -17,12 +17,15 @@ from webhooks.managers.issue_addressor import (
 )
 
 from automation.agent.agent_settings import resolve_agent_settings
+from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.questions import render_questions
 from automation.agent.synthetic import SYNTHETIC_KWARG, is_synthetic
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform, Issue, MergeRequest, Scope, User
+from codebase.exceptions import CloneCredentialUnavailableError
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL
+from core.provider_failures import ProviderFailure
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import (
     SAMPLE_QUESTION_PAYLOAD,
@@ -32,7 +35,7 @@ from tests.unit_tests.conftest import (
 )
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.executor.conftest import publisher_through_workspace
-from tests.unit_tests.webhooks.managers.conftest import addressor_agent, addressor_run, clone_raising
+from tests.unit_tests.sessions.merge_request_runs.conftest import addressor_agent, addressor_run, clone_raising
 
 _AUTHOR = User(id=1, username="alice")
 _UNABLE = "An unexpected error occurred while working on this issue."
@@ -289,18 +292,37 @@ class TestIssueAfterRunMatrix:
         [note] = captured_client.create_issue_comment.call_args_list
         assert "To avoid losing progress" in note.args[2]
 
-    async def test_a_missing_model_says_it_cannot_run_yet_and_re_raises(self, captured_client):
+    @pytest.mark.parametrize("error_cls", [AgentConfigurationError, CloneCredentialUnavailableError])
+    async def test_a_configuration_refusal_says_it_cannot_run_yet_and_re_raises(self, captured_client, error_cls):
         """Re-raised like the merge request addressor's, so the task and its Run end FAILED, not an empty success."""
-        with (
-            addressor_run(addressor_agent(), kwargs_error=AgentConfigurationError("no model")) as run,
-            pytest.raises(AgentConfigurationError),
-        ):
+        with addressor_run(addressor_agent(), kwargs_error=error_cls("no model")) as run, pytest.raises(error_cls):
             await _address(**_mention(captured_client))
 
         run.create_agent.assert_not_awaited()
         [note] = captured_client.create_issue_comment.call_args_list
         assert note.args[2] == "@alice I can't run yet: no model"
         assert note.kwargs["reply_to_id"] == "c-1"
+
+    async def test_a_run_a_worker_shutdown_stopped_starts_again_and_posts_nothing(
+        self, captured_client, worker_shutdown
+    ):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue, **_mention(captured_client))
+
+        requeue.assert_awaited_once_with()
+        captured_client.create_issue_comment.assert_not_called()
+
+    async def test_a_run_that_cannot_start_again_says_daiv_was_restarted(self, captured_client, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=AsyncMock(side_effect=RuntimeError("db")), **_mention(captured_client))
+
+        [note] = captured_client.create_issue_comment.call_args_list
+        assert note.args[2].startswith("DAIV was restarted while working on this issue")
 
     async def test_a_failed_clone_says_so_on_the_issue(self, captured_client):
         """B14: a failure before the agent starts posts the unable note instead of leaving only the 👀 reaction."""
@@ -315,6 +337,19 @@ class TestIssueAfterRunMatrix:
         [note] = captured_client.create_issue_comment.call_args_list
         assert _UNABLE in note.args[2]
         assert "To avoid losing progress" not in note.args[2]
+
+    @patch("core.models.Provider.display_name_for", return_value="OpenRouter")
+    async def test_a_provider_failure_says_so_on_the_issue(self, _display_name, captured_client):
+        error = OSError("402 from provider")
+        tag_provider_failure(error, ProviderFailure("out_of_credits", "openrouter"))
+
+        with addressor_run(addressor_agent(), context=clone_raising(error)), pytest.raises(OSError, match="402"):
+            await _address()
+
+        [note] = captured_client.create_issue_comment.call_args_list
+        assert "OpenRouter is out of credits, so DAIV couldn't" in note.args[2]
+        assert "To have" in note.args[2]
+        assert "unexpected error" not in note.args[2]
 
     @pytest.mark.django_db(transaction=True)
     async def test_a_session_slot_that_never_frees_says_so_on_the_issue(self, captured_client):

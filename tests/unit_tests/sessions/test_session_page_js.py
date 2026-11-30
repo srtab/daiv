@@ -16,6 +16,7 @@ from tests.unit_tests.test_template_comments import DAIV_DIR
 pytestmark = requires_node
 
 SESSION_PAGE_JS = DAIV_DIR / "sessions/static/sessions/js/session-page.js"
+SESSION_ACTIONS_JS = DAIV_DIR / "core/static/core/js/session-actions.js"
 TRANSCRIPT_LABELS_JS = DAIV_DIR / "chat/static/chat/js/transcript-labels.js"
 
 HARNESS = """
@@ -23,10 +24,10 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const {
-  src, labelsSrc, initial, watch, delegations, repositories, thread, wide, storedTab, storedFolds, storageBlocked,
-  archived, steps,
+  src, labelsSrc, actionsSrc, initial, watch, delegations, repositories, thread, wide, storedTab, storedFolds,
+  storageBlocked, archived, steps,
 } = JSON.parse(readFileSync(0, "utf8"));
-const SECTIONS = ["repositories", "environment", "context", "spend", "outputs"];
+const SECTIONS = ["repositories", "environment", "context", "spend", "outputs", "references"];
 const components = {};
 const fetches = [];
 const pending = [];
@@ -51,6 +52,7 @@ const sandbox = {
     addEventListener: (name, cb) => { if (name === "alpine:init") cb(); },
     getElementById: (id) => {
       if (id === "session-details-context") return section;
+      if (id === "session-archive-dialog") return { dataset: { csrfToken: "tok" }, showModal() {} };
       return id in json ? { textContent: JSON.stringify(json[id]) } : null;
     },
   },
@@ -75,12 +77,18 @@ sandbox.document.title = "Old — DAIV Sessions";
 sandbox.navigator = { clipboard: { writeText: async (text) => { copied.push(text); } } };
 sandbox.window = {
   location: { href: "https://daiv.test/sessions/t-1/" },
+  showToast() {},
   matchMedia: () => ({ matches: wide, addEventListener: (_, cb) => { onMedia = cb; }, removeEventListener() {} }),
 };
 sandbox.URL = URL;
-sandbox.Alpine = { data: (name, factory) => { components[name] = factory; } };
+const stores = {};
+sandbox.Alpine = {
+  data: (name, factory) => { components[name] = factory; },
+  store: (name, value) => (value === undefined ? stores[name] : (stores[name] = value)),
+};
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(labelsSrc, "utf8"), sandbox);
+vm.runInContext(readFileSync(actionsSrc, "utf8"), sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
 const labels = {
@@ -94,7 +102,7 @@ const page = components.sessionPage({
 });
 const focused = [];
 Object.assign(page, {
-  streaming: false, resuming: false, waiting: false, archived, thread, csrfToken: "tok", $nextTick: (cb) => cb(),
+  streaming: false, resuming: false, waiting: false, archived, thread, $nextTick: (cb) => cb(),
   $watch: (expression, callback) => { watchers[expression] = callback; },
   $refs: {
     titleInput: { focus: () => focused.push("input"), select() {} },
@@ -147,7 +155,7 @@ for (const [action, value] of steps) {
       heading: page.repositoriesHeading, quiet: page.repositoryRows.map((row) => page.isQuiet(row)),
       explanations: page.ci.map((item) => page.ciExplanation(item)), upNext: page.upNext,
       ciTexts: page.ci.map((item) => page.ciText(item)),
-      delegations: page.delegations,
+      delegations: page.delegations, references: page.references,
       repositories: page.repositories, repositoryRows: page.repositoryRows,
       repositoriesKept: page.repositories === lastRepositories,
       timers: timers.map((timer) => timer.ms),
@@ -167,7 +175,14 @@ FAILED = {"label": "Failed", "variant": "failed"}
 RUNNING = {"variant": "running", "label": "Running"}
 WATCHING = {"state": "running", "label": "Waiting for CI", "tone": "attn", "open": True}
 WATCH_OFF = {"state": "failing", "label": "Failing", "tone": "fail", "open": False}
-DEFAULT_FOLDS = {"repositories": False, "environment": True, "context": False, "spend": True, "outputs": True}
+DEFAULT_FOLDS = {
+    "repositories": False,
+    "environment": True,
+    "context": False,
+    "spend": True,
+    "outputs": True,
+    "references": False,
+}
 
 
 def _ci(status="running", *, explanation=None, iid=7) -> dict:
@@ -198,6 +213,7 @@ def _run(
     payload = {
         "src": str(SESSION_PAGE_JS),
         "labelsSrc": str(TRANSCRIPT_LABELS_JS),
+        "actionsSrc": str(SESSION_ACTIONS_JS),
         "initial": initial,
         "watch": watch,
         "delegations": delegations,
@@ -296,9 +312,10 @@ def test_tab_and_folds_are_remembered():
 
 
 def test_a_reload_restores_the_tab_and_folds():
-    seen = _read(stored_tab="info", stored_folds=json.dumps({"spend": False, "context": True}))
+    stored = {"spend": False, "context": True, "references": True}
+    seen = _read(stored_tab="info", stored_folds=json.dumps(stored))
 
-    assert (seen["tab"], seen["folds"]) == ("info", {**DEFAULT_FOLDS, "spend": False, "context": True})
+    assert (seen["tab"], seen["folds"]) == ("info", {**DEFAULT_FOLDS, **stored})
 
 
 def test_garbage_or_blocked_storage_falls_back_to_the_defaults():
@@ -338,6 +355,19 @@ def test_polls_and_a_settled_run_update_the_run_count():
     ])
 
     assert [s["runs"] for s in result["seen"]] == [2, 3]
+
+
+def test_a_poll_replaces_the_references():
+    card = {"key": "PROJ-12", "url": "", "icon": "jira", "source": "Jira", "closing": ""}
+    result = _run([
+        ["read", None],
+        ["poll", {"latest_run": DONE, "watch": None, "run_count": 1, "references": [card]}],
+        ["read", None],
+        ["poll", {"latest_run": DONE, "watch": None, "run_count": 1}],
+        ["read", None],
+    ])
+
+    assert [s["references"] for s in result["seen"]] == [[], [card], [card]]
 
 
 def test_the_page_creates_no_timers():
@@ -720,6 +750,37 @@ def test_a_refused_archive_restores_the_state():
     result = _run([["archive", True], ["reply", {"status": 403, "body": {}}], ["read", None]])
 
     assert result["seen"][0]["archived"] is False
+
+
+@pytest.mark.parametrize(("initial", "polled"), [(False, {"archived": True}), (True, {"archived": False}), (True, {})])
+def test_a_poll_shows_whether_the_session_is_archived_and_one_without_it_keeps_it(initial, polled):
+    seen = _run([["poll", {"latest_run": DONE, **polled}], ["read", None]], archived=initial)["seen"][0]
+
+    assert seen["archived"] is polled.get("archived", initial)
+
+
+def test_a_toggle_while_one_is_in_flight_is_ignored():
+    steps = [["archive", False], ["archive", True], ["read", None], ["reply", {"body": {"archived": False}}]]
+
+    result = _run(steps, archived=True)
+
+    assert [seen["archived"] for seen in result["seen"]] == [False]
+    assert result["fetches"] == 1
+
+
+def test_a_poll_asked_for_before_the_archive_answered_does_not_undo_it():
+    unarchived = {"latest_run": DONE, "archived": False}
+    steps = [
+        ["archive", True],
+        ["poll", {**unarchived, "requestedAt": 11}],
+        ["reply", {"body": {"archived": True}}],
+        ["poll", {**unarchived, "requestedAt": 9}],
+        ["read", None],
+        ["poll", {**unarchived, "requestedAt": 11}],
+        ["read", None],
+    ]
+
+    assert [seen["archived"] for seen in _run(steps)["seen"]] == [True, False]
 
 
 RETRYABLE = {"marker_id": "run-status-r2", "label": "Failed", "variant": "failed", "retry": "Please try again."}

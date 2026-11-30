@@ -13,8 +13,9 @@ from django.utils import timezone
 import pytest
 from langchain_core.messages import AIMessage
 from sessions.artifacts import serialize_artifact
-from sessions.delegation import load_delegations
+from sessions.delegation import Delegations
 from sessions.executor.lock import LiveRun, SessionActivity
+from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import CHAT_PROMPT_MAX_LENGTH, Run, RunArtifact, RunStatus, Session, SessionOrigin
 from sessions.transcript import (
     RETRY_MESSAGE,
@@ -34,6 +35,7 @@ from core.constants import (
     INTERRUPTED_MESSAGE,
     RUN_FAILED_MESSAGE,
 )
+from core.provider_failures import failure_message
 from tests.unit_tests.sessions.conftest import (
     delegate_segment,
     delegate_turns,
@@ -71,6 +73,7 @@ def _run(
     started_at=None,
     finished_at=None,
     is_cancelled=False,
+    is_interrupted=False,
     publish_status="",
     publish_error="",
     files_changed=None,
@@ -82,6 +85,9 @@ def _run(
     repo_id="srtab/daiv",
     merge_request_title="",
     repo_publishes=(),
+    failure_kind="",
+    failure_provider="",
+    runs_alone=False,
 ):
     return SimpleNamespace(
         id=rid,
@@ -94,6 +100,7 @@ def _run(
         started_at=started_at,
         finished_at=finished_at,
         is_cancelled=is_cancelled,
+        is_interrupted=is_interrupted,
         publish_status=publish_status,
         publish_error=publish_error,
         files_changed=files_changed,
@@ -105,6 +112,9 @@ def _run(
         repo_id=repo_id,
         merge_request_title=merge_request_title,
         repo_publishes=list(repo_publishes),
+        failure_kind=failure_kind,
+        failure_provider=failure_provider,
+        runs_alone=runs_alone,
     )
 
 
@@ -234,6 +244,19 @@ def test_a_leg_its_delegating_session_cancelled_renders_aborted_marker():
     }
 
 
+@pytest.mark.parametrize("label", [NOT_RUN_MERGED, NOT_RUN_CLOSED])
+def test_a_leg_follow_up_not_run_renders_an_aborted_marker_with_why(label):
+    turns = [_user("h1"), _assistant("a1")]
+    runs = [_run("r1", trigger_type=SessionOrigin.DELEGATED_JOB, status=RunStatus.FAILED, error_message=label)]
+
+    assert annotate_transcript(turns, runs)[-1] == {
+        "id": "run-status-r1",
+        "role": "run_status",
+        "status": "aborted",
+        "message": label,
+    }
+
+
 def test_a_background_run_its_owner_stopped_is_not_blamed_on_a_coordinator():
     turns = [_user("h1"), _assistant("a1")]
     runs = [
@@ -323,6 +346,22 @@ def test_interrupted_run_renders_aborted_marker():
         "status": "aborted",
         "message": INTERRUPTED_MESSAGE,
     }
+
+
+@pytest.mark.parametrize("trigger_type", [SessionOrigin.PIPELINE_WEBHOOK, SessionOrigin.API_JOB])
+def test_a_background_run_a_worker_shutdown_interrupted_renders_aborted_marker(trigger_type):
+    turns = [_user("h1"), _assistant("a1")]
+    runs = [
+        _run(
+            "r1",
+            trigger_type=trigger_type,
+            status=RunStatus.FAILED,
+            error_message=INTERRUPTED_MESSAGE,
+            is_interrupted=True,
+        )
+    ]
+    marker = annotate_transcript(turns, runs)[-1]
+    assert (marker["status"], marker["message"]) == ("aborted", INTERRUPTED_MESSAGE)
 
 
 def test_message_id_match_flushes_intervening_unowned_segment():
@@ -746,8 +785,9 @@ def test_retry_message_looks_at_the_newest_run_only():
         _failed(trigger_type=SessionOrigin.API_JOB, is_cancelled=True),
         _failed(trigger_type=SessionOrigin.ISSUE_WEBHOOK),
         _failed(trigger_type=SessionOrigin.DELEGATED_JOB),
+        _failed(trigger_type=SessionOrigin.API_JOB, runs_alone=True),
     ],
-    ids=["user-cancel", "interrupted", "coordinator-cancel", "issue-webhook", "delegated"],
+    ids=["user-cancel", "interrupted", "coordinator-cancel", "issue-webhook", "delegated", "merge-request-job"],
 )
 def test_retry_message_offers_nothing_for_a_stopped_run_or_one_a_chat_turn_cannot_stand_in_for(run):
     assert retry_message(annotate_transcript([], [run]), [run]) == ""
@@ -1439,7 +1479,7 @@ def test_delegate_segment_gets_the_legs_current_states_oldest_first(owner):
     running = make_leg(coordinator, batch, status=RunStatus.RUNNING, repo_id="acme/b", finished_at=None)
     turns = delegate_turns(batch)
 
-    mark_delegations(turns, load_delegations(coordinator.thread_id, owner))
+    mark_delegations(turns, Delegations.load(coordinator.thread_id, owner))
 
     legs = turns[0]["segments"][0]["legs"]
     assert [leg["state"] for leg in legs] == ["finished", "running"]
@@ -1449,6 +1489,8 @@ def test_delegate_segment_gets_the_legs_current_states_oldest_first(owner):
         "state": "finished",
         "merge_request_url": "http://mr/1",
         "session_url": reverse("session_detail", kwargs={"thread_id": finished.session_id}),
+        "thread_id": finished.session_id,
+        "leg_follow_up": False,
     }
     assert legs[1]["session_url"] == reverse("session_detail", kwargs={"thread_id": running.session_id})
 
@@ -1469,7 +1511,7 @@ def test_leg_the_viewer_cannot_see_keeps_only_its_repository_and_state(owner, ot
     )
     turns = delegate_turns(batch)
 
-    mark_delegations(turns, load_delegations(coordinator.thread_id, other_user))
+    mark_delegations(turns, Delegations.load(coordinator.thread_id, other_user))
 
     (leg,) = turns[0]["segments"][0]["legs"]
     assert leg == {
@@ -1478,6 +1520,8 @@ def test_leg_the_viewer_cannot_see_keeps_only_its_repository_and_state(owner, ot
         "state": "finished",
         "merge_request_url": "",
         "session_url": "",
+        "thread_id": "",
+        "leg_follow_up": False,
     }
 
 
@@ -1489,7 +1533,7 @@ def test_two_batches_in_one_transcript_keep_their_own_legs(owner, admin_user, dj
     make_leg(coordinator, first, status=RunStatus.RUNNING)
     make_leg(coordinator, second, status=RunStatus.RUNNING)
     turns = delegate_turns(first, second)
-    delegations = load_delegations(coordinator.thread_id, admin_user)
+    delegations = Delegations.load(coordinator.thread_id, admin_user)
 
     with django_assert_num_queries(0):
         mark_delegations(turns, delegations)
@@ -1504,7 +1548,7 @@ def test_a_batch_belonging_to_another_session_is_left_untouched(owner):
     make_leg(stranger, batch, status=RunStatus.RUNNING)
     turns = delegate_turns(batch)
 
-    mark_delegations(turns, load_delegations(coordinator.thread_id, owner))
+    mark_delegations(turns, Delegations.load(coordinator.thread_id, owner))
 
     assert "legs" not in turns[0]["segments"][0]
 
@@ -1514,7 +1558,7 @@ def test_a_batch_without_runs_is_left_to_the_tool_result(owner):
     coordinator = make_coordinator(owner)
     turns = delegate_turns(uuid.uuid4())
 
-    mark_delegations(turns, load_delegations(coordinator.thread_id, owner))
+    mark_delegations(turns, Delegations.load(coordinator.thread_id, owner))
 
     assert "legs" not in turns[0]["segments"][0]
 
@@ -1530,7 +1574,7 @@ def test_a_delegate_result_without_a_batch_id_is_skipped(owner, result):
     segment["result"] = result
     turns = [{"role": "assistant", "segments": [segment]}]
 
-    goals = mark_delegations(turns, load_delegations(coordinator.thread_id, owner))
+    goals = mark_delegations(turns, Delegations.load(coordinator.thread_id, owner))
 
     assert "legs" not in segment
     assert goals == {}
@@ -1551,6 +1595,57 @@ def test_mark_delegations_returns_the_calls_own_trimmed_goals(owner):
     broken["args"] = "{not json"
     turns.append({"role": "assistant", "segments": [broken]})
 
-    goals = mark_delegations(turns, load_delegations(coordinator.thread_id, owner))
+    goals = mark_delegations(turns, Delegations.load(coordinator.thread_id, owner))
 
     assert goals == {named: "Bump auth"}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("trigger", [SessionOrigin.CHAT, SessionOrigin.API_JOB, SessionOrigin.ISSUE_WEBHOOK])
+def test_a_provider_failure_marker_names_the_provider(trigger):
+    runs = [
+        _run(
+            "r1",
+            trigger_type=trigger,
+            status=RunStatus.FAILED,
+            error_message="Traceback: raw",
+            failure_kind="out_of_credits",
+            failure_provider="openrouter",
+        )
+    ]
+    marker = annotate_transcript([_user("h1"), _assistant("a1")], runs)[-1]
+    assert (marker["status"], marker["message"]) == ("failed", failure_message("out_of_credits", "openrouter"))
+    assert "OpenRouter" in marker["message"]
+    assert "silent" not in marker
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("trigger", [SessionOrigin.CHAT, SessionOrigin.API_JOB])
+def test_a_stopped_run_keeps_the_stopped_marker_despite_a_provider_failure(trigger):
+    runs = [
+        _run(
+            "r1",
+            trigger_type=trigger,
+            status=RunStatus.FAILED,
+            is_cancelled=True,
+            failure_kind="out_of_credits",
+            failure_provider="openrouter",
+        )
+    ]
+    marker = annotate_transcript([_user("h1"), _assistant("a1")], runs)[-1]
+    assert (marker["status"], marker["message"]) == ("aborted", CANCELLED_BY_USER_MESSAGE)
+
+
+@pytest.mark.django_db
+def test_an_unknown_failure_kind_falls_back_to_the_generic_marker():
+    runs = [
+        _run(
+            "r1",
+            trigger_type=SessionOrigin.API_JOB,
+            status=RunStatus.FAILED,
+            failure_kind="from_the_future",
+            failure_provider="openrouter",
+        )
+    ]
+    marker = annotate_transcript([_user("h1"), _assistant("a1")], runs)[-1]
+    assert (marker["status"], marker["message"]) == ("failed", RUN_FAILED_MESSAGE)

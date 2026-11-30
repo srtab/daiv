@@ -5,23 +5,33 @@ from functools import partial
 from typing import Any
 
 from django.db import IntegrityError, transaction
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from django.tasks.signals import task_finished, task_started
 
 from allauth.socialaccount.models import SocialAccount
 from django_tasks_db.backend import TaskResult as DatabaseTaskResult
 
+from accounts.models import User
 from core import ui_events
-from sessions.delegation import resume_coordinator
+from sessions.auto_archive import MergeArchive
+from sessions.delegation import DelegatedBatch
 from sessions.inbox.complete import RunEnd
 from sessions.inbox.requester import Requester
 from sessions.live.notify import session_changed
-from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session
+from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session, SpendRecord
 from sessions.queue import dispatch_next_queued, release_runs_waiting_for
 from sessions.signal_defs import run_ended, run_finished
 
 logger = logging.getLogger("daiv.sessions")
+
+
+@receiver(pre_delete, sender=User, dispatch_uid="sessions.stamp_spend_of_deleted_user")
+def stamp_spend_of_deleted_user(sender: type, instance: User, **kwargs: Any) -> None:
+    """Keep a deleted user's spend under their id and the name the Spend page showed them by, as ``user`` goes NULL."""
+    SpendRecord.objects.filter(user=instance).update(
+        user=None, deleted_user_id=instance.pk, person_name=instance.name or instance.username
+    )
 
 
 @receiver(post_save, sender=SocialAccount, dispatch_uid="sessions.claim_runs_for_linked_account")
@@ -165,13 +175,21 @@ def settle_inbox_events(sender: type, run: Any, **kwargs: Any) -> None:
     RunEnd(run).on_run_ended(drain=not kwargs.get("skip_dispatch"))
 
 
+@receiver(run_ended, dispatch_uid="sessions.archive_settled_session")
+def archive_settled_session(sender: type, run: Any, **kwargs: Any) -> None:
+    """Archive the run's session and its coordinator if a merge left them waiting for work that has now ended
+    (:meth:`sessions.auto_archive.MergeArchive.settle`)."""
+    MergeArchive.settle(run.session_id)
+
+
 @receiver(run_finished, dispatch_uid="sessions.resume_delegating_session")
 def resume_delegating_session(sender: type, run: Any, **kwargs: Any) -> None:
-    """Resume the coordinator once its delegated batch has finished (:func:`sessions.delegation.resume_coordinator`).
+    """Resume the coordinator once its delegated batch has finished
+    (:meth:`sessions.delegation.DelegatedBatch.resume_after`).
 
     Ignores ``skip_dispatch``: a leg the dispatcher failed still finishes its batch.
     """
-    resume_coordinator(run)
+    DelegatedBatch.resume_after(run)
 
 
 @receiver(post_delete, sender="agent_sessions.RunArtifact", dispatch_uid="sessions.delete_artifact_file")
@@ -183,3 +201,12 @@ def delete_artifact_file(sender: type, instance: Any, **kwargs: Any) -> None:
         transaction.on_commit(
             partial(delete_artifact_files, instance.file.storage, instance.file.name, str(instance.pk))
         )
+
+
+@receiver(post_delete, sender="agent_sessions.ToolResultMedia", dispatch_uid="sessions.delete_tool_media_file")
+def delete_tool_media_file(sender: type, instance: Any, **kwargs: Any) -> None:
+    """Remove the stored bytes once the row's deletion commits (Django never deletes FileField content itself)."""
+    from sessions.artifacts import delete_stored_file
+
+    if instance.file.name:
+        transaction.on_commit(partial(delete_stored_file, instance.file.storage, instance.file.name))

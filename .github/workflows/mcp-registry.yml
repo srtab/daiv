@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
   pull_request:
     paths:
       - "server.json"
@@ -32,7 +33,7 @@ jobs:
           jq --exit-status '.valid == true' result.json > /dev/null
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,9 +62,10 @@ jobs:
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
 
-      - name: Set version from tag
+      - name: Set version from pyproject.toml
         run: |
-          jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' server.json > server.tmp
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          jq --arg v "$version" '.version = $v' server.json > server.tmp
           mv server.tmp server.json
 
       - name: Authenticate to MCP Registry

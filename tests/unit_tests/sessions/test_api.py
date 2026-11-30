@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from unittest.mock import AsyncMock, patch
+from decimal import Decimal
+from unittest.mock import AsyncMock, call, patch
 
+from django.core.cache import cache
 from django.utils import timezone
 
 import pytest
 from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.hydration import HydratedThread
-from sessions.models import HiddenSession, MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
+from sessions.inbox.drain import Drain
+from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin, SpendRecord
 
 from accounts.models import APIKey, User
 from daiv.api import api
@@ -673,13 +676,14 @@ async def test_session_actions_404_on_a_session_the_caller_cannot_see(client, au
 
     assert resp.status_code == 404
     await session.arefresh_from_db()
-    assert session.title == "Theirs"
-    assert not await HiddenSession.objects.aexists()
+    assert (session.title, session.archived_at) == ("Theirs", None)
     assert watch_world.evaluations == []
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(("path", "body"), [("", {"title": "New"}), ("/ci-watch", TURN_ON)])
+@pytest.mark.parametrize(
+    ("path", "body"), [("", {"title": "New"}), ("/ci-watch", TURN_ON), ("/archive", {"archived": True})]
+)
 async def test_session_actions_403_for_a_reader_who_cannot_run_on_the_repo(client, authed, watch_world, path, body):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user, title="Mine")
@@ -690,7 +694,7 @@ async def test_session_actions_403_for_a_reader_who_cannot_run_on_the_repo(clien
 
     assert resp.status_code == 403
     await session.arefresh_from_db()
-    assert session.title == "Mine"
+    assert (session.title, session.archived_at) == ("Mine", None)
     assert watch_world.evaluations == []
 
 
@@ -726,39 +730,27 @@ async def test_session_rename_refuses_a_blank_title(client, authed, title):
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_session_archive_marks_and_unmarks_it_for_the_caller_alone(client, authed):
+async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_its_page_on_a_change(client, authed):
     _key_obj, raw, user = authed
-    other = await User.objects.acreate_user(username="co-owner", email="co-owner@example.com", password="x")  # noqa: S106
-    session = await sync_to_async(_create_session)(user=user)
-    await HiddenSession.objects.acreate(session=session, user=other)
+    session = await sync_to_async(_create_session)(user=user, archive_pending=True)
     url = f"/sessions/{session.thread_id}/archive"
 
-    archived = await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
-    again = await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
-    marked = [u async for u in HiddenSession.objects.order_by("user_id").values_list("user_id", flat=True)]
-    restored = await client.post(url, json={"archived": False}, headers=_auth_headers(raw))
+    with (
+        patch("sessions.api.views.asession_changed", new=AsyncMock()) as poke,
+        patch.object(Drain, "start_logged", autospec=True) as drain,
+    ):
+        archived = await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        again = await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        await session.arefresh_from_db()
+        marked = (session.archived_at is not None, session.archive_pending)
+        restored = await client.post(url, json={"archived": False}, headers=_auth_headers(raw))
 
-    assert (archived.json(), again.json(), restored.json()) == (
-        {"archived": True},
-        {"archived": True},
-        {"archived": False},
-    )
-    assert marked == sorted([user.pk, other.pk])
-    assert [u async for u in HiddenSession.objects.values_list("user_id", flat=True)] == [other.pk]
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_session_archive_needs_no_run_access(client, authed):
-    _key_obj, raw, user = authed
-    session = await sync_to_async(_create_session)(user=user)
-
-    with patch("sessions.api.views.can_run", return_value=False):
-        resp = await client.post(
-            f"/sessions/{session.thread_id}/archive", json={"archived": True}, headers=_auth_headers(raw)
-        )
-
-    assert resp.status_code == 200
-    assert await HiddenSession.objects.filter(session=session, user=user).aexists()
+    assert [r.json()["archived"] for r in (archived, again, restored)] == [True, True, False]
+    assert marked == (True, False)
+    await session.arefresh_from_db()
+    assert session.archived_at is None
+    assert poke.await_args_list == [call(session.pk), call(session.pk)]
+    assert [c.args[0].thread_id for c in drain.call_args_list] == [session.pk, session.pk]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1008,3 +1000,106 @@ async def test_up_next_endpoint_404s_for_an_invisible_session(client, authed):
 
 async def _create_run_async(session, **kwargs):
     return await Run.objects.acreate(session=session, repo_id=session.repo_id, **kwargs)
+
+
+async def _spend_record(user=None, *, repo_id="acme/api", days_ago=0, cost="1", **fields):
+    return await SpendRecord.objects.acreate(
+        occurred_at=timezone.now() - timedelta(days=days_ago),
+        trigger_type=SessionOrigin.CHAT,
+        model="claude-sonnet-4-6",
+        repo_id=repo_id,
+        user=user,
+        cost_usd=Decimal(cost),
+        **fields,
+    )
+
+
+def _spend_range(days: int = 0) -> dict:
+    today = timezone.localdate()
+    return {"from": (today - timedelta(days=days)).isoformat(), "to": today.isoformat()}
+
+
+@pytest.fixture
+def _no_spend_throttle():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("_no_spend_throttle")
+class TestSpendRecordsApi:
+    async def test_no_credentials_is_401(self, client):
+        response = await client.get("/spend/records", query_params=_spend_range())
+
+        assert response.status_code == 401
+
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {},
+            {"from": "2026-11-01"},
+            {"from": "yesterday", "to": "2026-11-02"},
+            {"from": "2026-11-02", "to": "2026-11-01"},
+            {"from": "2026-01-01", "to": "2026-11-01"},
+            {"from": "2026-11-01", "to": "2026-11-02", "cursor": "not-a-cursor"},
+        ],
+    )
+    async def test_bad_params_are_400_with_a_short_detail(self, client, authed, params):
+        _, raw, _ = authed
+
+        response = await client.get("/spend/records", query_params=params, headers=_auth_headers(raw))
+
+        assert response.status_code == 400
+        assert set(response.json()) == {"detail"}
+
+    async def test_pages_follow_the_cursor_until_it_is_null_and_skip_a_row_rewritten_behind_it(self, client, authed):
+        _, raw, user = authed
+        records = [await _spend_record(user, days_ago=index) for index in range(5)]
+
+        seen, cursor = [], None
+        with patch("sessions.api.views.SPEND_PAGE_SIZE", 2):
+            while True:
+                params = {**_spend_range(10), **({"cursor": cursor} if cursor else {})}
+                response = await client.get("/spend/records", query_params=params, headers=_auth_headers(raw))
+                assert response.status_code == 200
+                body = response.json()
+                seen.extend(item["occurred_at"] for item in body["items"])
+                if len(seen) == 2:
+                    await SpendRecord.objects.filter(pk=records[-1].pk).aupdate(cost_usd=Decimal("9"))
+                cursor = body["next_cursor"]
+                if cursor is None:
+                    break
+
+        assert len(seen) == 5
+        assert seen == sorted(seen)
+
+    async def test_a_member_key_sees_only_the_records_it_may(self, client, authed):
+        _, raw, user = authed
+        other = await User.objects.acreate_user(username="spender", email="spender@example.com")
+        await sync_to_async(grant_read_access)(user, "acme/api")
+        await _spend_record(other, repo_id="acme/api")
+        await _spend_record(other, repo_id="acme/secret")
+
+        response = await client.get("/spend/records", query_params=_spend_range(), headers=_auth_headers(raw))
+
+        [item] = response.json()["items"]
+        assert (item["repo_id"], item["person"], item["kind"], item["cost_usd"]) == (
+            "acme/api",
+            "spender",
+            "run",
+            "1.000000",
+        )
+        assert item["reported_cost_usd"] is None and item["cost_source"] == "unknown"
+
+    async def test_the_mine_scope_keeps_what_the_caller_started(self, client, authed):
+        _, raw, user = authed
+        await _spend_record(user, repo_id="")
+        await sync_to_async(grant_read_access)(user, "acme/api")
+        await _spend_record(None, repo_id="acme/api")
+
+        response = await client.get(
+            "/spend/records", query_params={**_spend_range(), "scope": "mine"}, headers=_auth_headers(raw)
+        )
+
+        assert [item["person"] for item in response.json()["items"]] == ["sessuser"]

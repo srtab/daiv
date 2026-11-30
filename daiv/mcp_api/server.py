@@ -29,12 +29,16 @@ from sessions.admission import (
     check_agent_override,
 )
 from sessions.artifacts import aserialize_run_artifacts_for_status
+from sessions.inbox.merge_request_jobs import MergeRequestJobs
+from sessions.merge_request_runs.schemas import MergeRequestTarget
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import THREAD_NOT_FOUND, asubmit_jobs
 from sessions.services import MAX_REPOS_PER_BATCH, RepoTarget, alist_user_runs
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn
 from codebase.authorization import asearch_viewable_repositories
+from codebase.base import RepoId  # noqa: TC001 - runtime type for MCPServer
+from codebase.models import LANGUAGE_MATCH_MIN_SHARE
 from core.conf import settings as core_settings
 from core.models import ThinkingLevelChoices  # noqa: TC001 - runtime literal for MCPServer
 from daiv import __version__
@@ -79,6 +83,8 @@ in-review branch. Otherwise DAIV creates a new branch off `ref` and opens a new 
 
 Set `shared_session` to true to open one session over several repositories (at most 5, the first is the main one): \
 the agent sees all of them and DAIV opens one merge request per repository it changes.
+Set `merge_request` on the only `repos` entry, instead of `ref`, to run the prompt on that open merge request as a \
+mention would: the run works on its branch and its final message is posted on it (e.g. `/code-review`).
 A `thread_id` job sent to a session that is busy joins that session's next run for its branch, \
 so two such jobs may return the same `job_id`; poll that `job_id` and read its result once.
 
@@ -116,7 +122,9 @@ MAX_POLL_DURATION = 600.0  # 10 minutes
 
 
 class RepoSpec(BaseModel):
-    repo_id: str = Field(description='Repository identifier. "owner/repo" for GitHub or full project path for GitLab.')
+    repo_id: RepoId = Field(
+        description='Repository identifier. "owner/repo" for GitHub or full project path for GitLab.'
+    )
     ref: str | None = Field(
         default=None, description="Branch name to start from. None / empty string = default branch."
     )
@@ -127,7 +135,7 @@ class RepoScheduleSpec(RepoSpec):
     model_config = ConfigDict(extra="forbid")
 
 
-class RepoSubmitSpec(RepoSpec):
+class RepoSubmitSpec(MergeRequestTarget, RepoSpec):
     prompt: str | None = Field(
         default=None,
         pattern=r"\S",
@@ -204,8 +212,8 @@ async def submit_job(
             description=(
                 "Optional. Continue an existing thread by passing its UUID (from a prior"
                 " submit_job or get_job_status response). When set, ``repos`` must contain"
-                " exactly one entry whose session belongs to the calling user, who has not"
-                " archived it; a multi-repository session also accepts its full list, in order,"
+                " exactly one entry whose session belongs to the calling user and is not"
+                " archived for them; a multi-repository session also accepts its full list, in order,"
                 " with no ``ref``."
                 " If the session is busy, the job joins its next run for the job's branch,"
                 " which starts once the current run ends; jobs that join the same next run"
@@ -303,7 +311,10 @@ async def submit_job(
     try:
         result = await asubmit_jobs(
             user=mcp_user,
-            repos=[RepoTarget(repo_id=s.repo_id, ref=s.ref or "", prompt=s.prompt or "") for s in specs],
+            repos=[
+                RepoTarget(repo_id=s.repo_id, ref=s.ref or "", prompt=s.prompt or "", merge_request_iid=s.merge_request)
+                for s in specs
+            ],
             shared=shared_session,
             thread_id=thread_id_str,
             prompt=prompt,
@@ -344,7 +355,9 @@ async def submit_job(
 
 async def _build_job_response_dict(run: Run) -> dict:
     """Build a dict response from a Run (shared by single + batch paths)."""
-    error = "Job execution failed." if run.status == RunStatus.FAILED else None
+    error = None
+    if run.status == RunStatus.FAILED:
+        error = MergeRequestJobs.caller_failure_message(run) or "Job execution failed."
     artifacts, artifacts_error = await aserialize_run_artifacts_for_status(run)
     result = await sync_to_async(lambda: run.response_text)()
     return {
@@ -669,7 +682,14 @@ def _decode_repo_cursor(raw: str) -> str:
 def _serialize_repositories(repos: list[RepositoryCatalog]) -> list[dict]:
     """Convert catalog rows to the tool's repository payload."""
     return [
-        {"slug": r.slug, "name": r.name, "html_url": r.html_url, "default_branch": r.default_branch, "topics": r.topics}
+        {
+            "slug": r.slug,
+            "name": r.name,
+            "html_url": r.html_url,
+            "default_branch": r.default_branch,
+            "topics": r.topics,
+            "languages": r.languages,
+        }
         for r in repos
     ]
 
@@ -677,14 +697,25 @@ def _serialize_repositories(repos: list[RepositoryCatalog]) -> list[dict]:
 @mcp.tool()
 async def list_repositories(
     search: Annotated[str | None, Field(description="Filter repositories by name (partial match).")] = None,
-    topics: Annotated[list[str] | None, Field(description="Filter repositories by topic tags.")] = None,
+    topics: Annotated[
+        list[str] | None, Field(description="Filter repositories by topic tags: all must match, case-insensitive.")
+    ] = None,
+    language: Annotated[
+        str | None,
+        Field(
+            description=(
+                f"Filter by programming language: repositories where it is at least {LANGUAGE_MATCH_MIN_SHARE:g}% of"
+                " the code (case-insensitive)."
+            )
+        ),
+    ] = None,
     limit: LimitParam = DEFAULT_LIST_LIMIT,
     cursor: Annotated[
         str | None,
         Field(
             description=(
                 "Opaque pagination token from a prior call's ``next_cursor``. Omit for the first page;"
-                " reuse the SAME search/topics filters across pages."
+                " reuse the SAME search/topics/language filters across pages."
             )
         ),
     ] = None,
@@ -694,8 +725,9 @@ async def list_repositories(
     Members see only repositories for which they have at least read access; admins see the full
     catalog. Returns ``{"repositories": [...], "next_cursor": str | None}`` ordered by slug — pass
     ``next_cursor`` back to fetch the next page; ``None`` means no more rows. Narrowing with
-    ``search`` is cheaper than paging the whole catalog (``topics`` is matched server-side row by
-    row, so it is not); either way a filter matching more than ``limit`` is reachable by paging.
+    ``search`` is cheaper than paging the whole catalog (``topics`` and ``language`` are matched
+    server-side row by row, so they are not); either way a filter matching more than ``limit`` is
+    reachable by paging. Each repository carries its ``languages`` breakdown (percent of the code).
     """
     mcp_user, auth_error = await _resolve_mcp_user()
     if auth_error is not None:
@@ -710,7 +742,7 @@ async def list_repositories(
             return {"error": "Invalid cursor."}
     try:
         repos = await asearch_viewable_repositories(
-            mcp_user, search=search, topics=topics, limit=capped + 1, after_slug=after_slug
+            mcp_user, search=search, topics=topics, language=language, limit=capped + 1, after_slug=after_slug
         )
     except Exception:
         logger.exception("Failed to list repositories")
@@ -818,6 +850,7 @@ async def get_environment(
     return {
         **_serialize_environment_summary(env),
         "network_enabled": env.is_networked,
+        "browser_enabled": env.browser_enabled,
         "memory_bytes": env.memory_bytes,
         "cpus": float(env.cpus) if env.cpus is not None else None,
         "env_vars": [

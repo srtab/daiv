@@ -1,6 +1,6 @@
-An unexpected error occurred while working on this issue.
+{% autoescape off %}{% if failure_message %}{{ failure_message }}{% else %}An unexpected error occurred while working on this issue.{% endif %}
 {% if draft_published %}
 To avoid losing progress, {{ bot_name }} created a draft {% if is_gitlab %}merge request{% else %}pull request{% endif %}.
 {% endif %}
 
-To have {{ bot_name }} resume, leave a new comment mentioning @{{ bot_username }}.
+To have {{ bot_name }} resume, leave a new comment mentioning @{{ bot_username }}.{% endautoescape %}

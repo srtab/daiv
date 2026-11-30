@@ -9,8 +9,6 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from django.core.exceptions import ImproperlyConfigured
-
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
@@ -33,8 +31,13 @@ from codebase.base import (
 )
 from codebase.clients import RepoClient
 from codebase.clients.gitlab.clone_tokens import get_ephemeral_clone_token, invalidate_clone_token
-from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE
-from codebase.exceptions import CloneRefNotFoundError, MergeRequestBranchNotVisibleError
+from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE, title_in_draft_state
+from codebase.conf import settings as codebase_settings
+from codebase.exceptions import (
+    CloneCredentialUnavailableError,
+    CloneRefNotFoundError,
+    MergeRequestBranchNotVisibleError,
+)
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
 from core.constants import BOT_NAME
 from daiv import USER_AGENT
@@ -189,6 +192,7 @@ class GitLabClient(RepoClient):
             default_branch=project.default_branch,
             git_platform=self.git_platform,
             topics=project.topics,
+            activity_at=project.last_activity_at,
         )
 
     def list_repositories(
@@ -244,11 +248,25 @@ class GitLabClient(RepoClient):
                     default_branch=project.default_branch,
                     git_platform=self.git_platform,
                     topics=project.topics,
+                    activity_at=project.last_activity_at,
                 )
             )
             if limit is not None and len(repos) >= limit:
                 break
         return repos
+
+    def get_repository_languages(self, repo_id: str) -> dict[str, float]:
+        """GitLab already reports each language as a percentage of the repository's code.
+
+        A project whose repository is disabled or hidden from the bot (403/404) has no languages to report.
+        """
+        try:
+            languages = self.client.projects.get(repo_id, lazy=True).languages()
+        except GitlabGetError as exc:
+            if exc.response_code in (403, 404):
+                return {}
+            raise
+        return {name: round(float(share), 1) for name, share in languages.items()}
 
     def list_repository_members(self, repo_id: str) -> list[RepoMember]:
         """
@@ -470,10 +488,6 @@ class GitLabClient(RepoClient):
             )
 
         def attempt(clone_token: str) -> Repo:
-            # The PAT is long-lived, so a rejection is a real misconfiguration, not a mint-propagation
-            # blip: give it a single fail-fast attempt. A freshly minted ephemeral token may just be
-            # lagging propagation, so it gets the backoff window instead. Applied to both the initial
-            # token and the re-minted one (which resolves to the PAT if provisioning has since broken).
             if clone_token == self.client.private_token:
                 return clone_with(clone_token)
             return self._clone_awaiting_token_propagation(clone_with, clone_token, repository, clone_dir)
@@ -533,7 +547,8 @@ class GitLabClient(RepoClient):
         Prefers a short-lived project-scoped access token so the credential — which also feeds
         the sandbox egress proxy's injected header — cannot reach beyond this project's
         repository. Falls back to the configured PAT when the token cannot be provisioned
-        (e.g. PAT user below Maintainer, GitLab.com Free tier). Commit identity is unaffected:
+        (e.g. PAT user below Maintainer, GitLab.com Free tier), unless
+        ``CODEBASE_GITLAB_PAT_FALLBACK`` is off, in which case the clone fails instead. Commit identity is unaffected:
         _configure_commit_identity resolves the DAIV user through the PAT-authenticated client
         either way.
 
@@ -544,18 +559,26 @@ class GitLabClient(RepoClient):
         if token := get_ephemeral_clone_token(self.client, repository.pk):
             logger.debug("Cloning %s with an ephemeral project access token", repository.slug)
             return token
-        if not self.client.private_token:
-            raise ImproperlyConfigured(
-                "Cannot authenticate the git clone: no ephemeral clone token could be provisioned "
-                "and CODEBASE_GITLAB_AUTH_TOKEN is not configured."
-            )
-        logger.info("Cloning %s with the configured PAT (ephemeral clone token unavailable)", repository.slug)
-        return self.client.private_token
+        if pat := self._fallback_pat():
+            logger.info("Cloning %s with the configured PAT (ephemeral clone token unavailable)", repository.slug)
+            return pat
+        raise CloneCredentialUnavailableError(
+            f"Cannot authenticate the git clone of {repository.slug}: no project access token could be created, and "
+            "the personal access token can't stand in (CODEBASE_GITLAB_PAT_FALLBACK is off, or "
+            "CODEBASE_GITLAB_AUTH_TOKEN is unset). DAIV's logs have the cause."
+        )
+
+    def _fallback_pat(self) -> str | None:
+        """The PAT standing in for a missing ephemeral clone token, or ``None`` when it is unset or
+        ``CODEBASE_GITLAB_PAT_FALLBACK`` forbids it."""
+        if not codebase_settings.GITLAB_PAT_FALLBACK:
+            return None
+        return self.client.private_token or None
 
     def _git_egress_token(self, repository: Repository) -> str | None:
-        """Reuse the same short-lived, project-scoped clone token as the clone (PAT fallback; see
-        :meth:`_get_clone_token`); ``None`` (host-only reachability) when neither is available."""
-        return get_ephemeral_clone_token(self.client, repository.pk) or self.client.private_token or None
+        """Same credential as the clone (see :meth:`_get_clone_token`); ``None`` (host-only
+        reachability) when there is none."""
+        return get_ephemeral_clone_token(self.client, repository.pk) or self._fallback_pat()
 
     def push_uses_ephemeral_token(self, repository: Repository) -> bool:
         # Asserts the credential *kind*, not the token value: a day-cache expiry mid-turn re-mints
@@ -712,6 +735,7 @@ class GitLabClient(RepoClient):
             The merge request data.
         """
         project = self.client.projects.get(repo_id, lazy=True)
+        title = title_in_draft_state(title, draft=as_draft)
         payload = {
             "source_branch": source_branch,
             "target_branch": target_branch,
@@ -719,7 +743,6 @@ class GitLabClient(RepoClient):
             "description": description,
             "labels": labels or [],
             "assignee_id": assignee_id,
-            "work_in_progress": as_draft,
         }
         try:
             merge_request = self._create_merge_request_awaiting_branch(project, payload, source_branch)
@@ -728,14 +751,13 @@ class GitLabClient(RepoClient):
             if e.response_code != 409:
                 raise e
             if merge_requests := project.mergerequests.list(
-                source_branch=source_branch, target_branch=target_branch, iterator=True
+                source_branch=source_branch, target_branch=target_branch, state="opened", iterator=True
             ):
                 merge_request = merge_requests.next()
                 merge_request.title = title
                 merge_request.description = description
                 merge_request.labels = labels or []
                 merge_request.assignee_id = assignee_id
-                merge_request.work_in_progress = as_draft
                 merge_request.save()
                 return self._serialize_merge_request(repo_id, merge_request)
             raise e
@@ -857,10 +879,19 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         merge_request = project.mergerequests.get(merge_request_id)
 
+        if as_draft is not None:
+            title = title_in_draft_state(merge_request.title if title is None else title, draft=as_draft)
+            if title == merge_request.title and merge_request.work_in_progress != as_draft:
+                logger.warning(
+                    "Could not mark %s!%s as %s: GitLab reads the draft state from the title, and '%s' has no "
+                    "draft prefix to add or remove.",
+                    repo_id,
+                    merge_request_id,
+                    "a draft" if as_draft else "ready",
+                    title,
+                )
+
         has_changes = False
-        if as_draft is not None and merge_request.work_in_progress != as_draft:
-            merge_request.work_in_progress = as_draft
-            has_changes = True
         if title is not None and merge_request.title != title:
             merge_request.title = title
             has_changes = True
@@ -1110,16 +1141,19 @@ class GitLabClient(RepoClient):
         """
         project = self.client.projects.get(repo_id, lazy=True)
         mr = project.mergerequests.get(merge_request_id)
-        return self._serialize_merge_request(repo_id, mr, merged=mr.state == "merged")
+        return self._serialize_merge_request(repo_id, mr, merged=mr.state == "merged", closed=mr.state == "closed")
 
-    def get_merge_request_note(self, repo_id: str, merge_request_id: int, note_id: int) -> Note:
+    def get_merge_request_note(
+        self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False
+    ) -> Note:
         """
-        Get a note on a merge request.
+        Get a note on a merge request; a diff note is read the same way.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID.
             note_id: The note ID.
+            on_diff: Whether the note is on the diff.
 
         Returns:
             The note.
@@ -1183,7 +1217,7 @@ class GitLabClient(RepoClient):
         raise ValueError("Couldn't get current user profile")
 
     def _serialize_merge_request(
-        self, repo_id: str, merge_request: ProjectMergeRequest, *, merged: bool = False
+        self, repo_id: str, merge_request: ProjectMergeRequest, *, merged: bool = False, closed: bool = False
     ) -> MergeRequest:
         return MergeRequest(
             repo_id=repo_id,
@@ -1202,4 +1236,5 @@ class GitLabClient(RepoClient):
             ),
             draft=merge_request.work_in_progress,
             merged=merged,
+            closed=closed,
         )

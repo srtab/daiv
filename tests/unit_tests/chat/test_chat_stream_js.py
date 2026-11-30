@@ -15,6 +15,7 @@ from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload
 from automation.agent.questions import QUESTION_DELIVERED
 from tests.unit_tests.chat.chat_stream_driver import REACTIVITY, run_chat_stream
 from tests.unit_tests.chat.transcript_fixtures import (
+    STORED_SHOT,
     asst,
     bash,
     delegate,
@@ -22,6 +23,7 @@ from tests.unit_tests.chat.transcript_fixtures import (
     question,
     read,
     refused_question,
+    screenshot,
     status_turn,
     text,
     thinking,
@@ -411,6 +413,8 @@ for (const entry of script) {
   if (op === "markers") out.push(chat.turns.filter((t) => t.role === "run_status").map((t) => t.status));
   if (op === "segmentTypes") out.push(live().segments.map((s) => s.type));
   if (op === "segmentStatuses") out.push(live().segments.map((s) => s.status));
+  if (op === "media") out.push(segment(arg)?.media ?? null);
+  if (op === "screenshots") out.push(chat.shownScreenshots);
   if (op === "block0.publish") out.push(chat.runBlocks[0].publish);
   if (op === "hasFailedPublish") out.push(chat._hasFailedPublish());
   if (op === "break") broken = true;
@@ -1255,9 +1259,13 @@ def test_a_bubble_names_the_kind_of_request():
         {"kind": "job", "trigger_type": "mcp_job"},
         {"kind": "job", "trigger_type": "ui_job"},
         {"kind": "ci_failed", "trigger_type": "", "received": True},
+        {"kind": "leg_follow_up", "trigger_type": ""},
+        {"kind": "merge_request_job", "trigger_type": "mcp_job"},
     ]
 
-    assert _bubbles(bubbles=bubbles)["kinds"] == ["Chat", "Mention", "API job", "MCP job", "Job", ""]
+    assert _bubbles(bubbles=bubbles)["kinds"] == [
+        "Chat", "Mention", "API job", "MCP job", "Job", "", "Leg follow-up", "MCP job"
+    ]  # fmt: skip
 
 
 def test_a_received_bubble_names_its_source():
@@ -1298,9 +1306,13 @@ def test_a_run_opens_with_its_events_or_what_started_it():
 
 
 def test_an_event_daiv_could_not_handle_reads_not_handled():
-    events = [{"kind": "mention", "failure_label": "The runs that took it kept failing"}, {"kind": "comment"}]
+    events = [
+        {"kind": "mention", "failure_label": "The runs that took it kept failing"},
+        {"kind": "comment"},
+        {"kind": "merge_request_job", "failure_label": "Its merge request was merged"},
+    ]
 
-    assert _bubbles(events=events)["rows"] == ["Mention not handled", "Comment"]
+    assert _bubbles(events=events)["rows"] == ["Mention not handled", "Comment", "Merge request job not handled"]
 
 
 QUESTION_BODY = """
@@ -1533,3 +1545,41 @@ def test_the_drawer_shows_totals_only_where_the_page_has_no_sidebar_for_them(dif
     out = run_chat_stream(DRAWER_STATS_BODY, {"diffInDetails": diff_in_details})
 
     assert out["drawerDiffStats"] == shown
+
+
+MEDIA_ITEM = {"kind": "image", "mime_type": "image/png", "url": "/dashboard/sessions/t1/tool-media/x/"}
+
+
+def test_a_media_event_attaches_items_to_its_row():
+    value = json.dumps({"tool_call_id": "c1", "media": [MEDIA_ITEM]})
+
+    assert _drive(LIVE, script=[f"custom:daiv_tool_media:{value}", "media:c1"]) == [[MEDIA_ITEM]]
+
+
+def test_a_media_event_for_an_unknown_row_is_ignored():
+    value = json.dumps({"tool_call_id": "nope", "media": [MEDIA_ITEM]})
+
+    assert _drive(LIVE, script=[f"custom:daiv_tool_media:{value}", "media:c1", "errors"]) == [None, 0]
+
+
+SHOT_TURNS = [user("u1"), asst("a1", screenshot("s1", show_user=True), screenshot("s2"), text("done"))]
+
+
+def test_outputs_list_the_kept_shown_screenshots():
+    assert _drive(SHOT_TURNS, script=["screenshots"]) == [[{"url": STORED_SHOT["url"], "segmentId": "tool-s1"}]]
+
+
+def test_outputs_leave_out_a_shown_screenshot_that_was_not_kept():
+    lost = screenshot("s1", show_user=True, media=({"kind": "image", "mime_type": "image/png", "error": "failed"},))
+
+    assert _drive([user("u1"), asst("a1", lost, text("done"))], script=["screenshots"]) == [[]]
+
+
+def test_outputs_pick_up_a_screenshot_whose_media_lands_late():
+    live = [user("u1"), asst("a1", screenshot("s1", show_user=True, media=()), streaming=True)]
+    value = json.dumps({"tool_call_id": "s1", "media": [STORED_SHOT]})
+
+    assert _drive(live, script=["screenshots", f"custom:daiv_tool_media:{value}", "screenshots"]) == [
+        [],
+        [{"url": STORED_SHOT["url"], "segmentId": "tool-s1"}],
+    ]

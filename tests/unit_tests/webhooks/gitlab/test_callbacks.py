@@ -1,13 +1,13 @@
 from datetime import timedelta
 from typing import Literal
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, Mock, patch
 
 from django.utils import timezone
 
 import pytest
 from sessions.inbox.drain import Drain
 from sessions.inbox.ownership import Ownerships
-from sessions.models import InboxEvent
+from sessions.models import InboxEvent, Session
 from webhooks.dispatch import Author, Mention
 from webhooks.gitlab.callbacks import IssueCallback, MergeRequestCallback, NoteCallback, PushCallback
 from webhooks.gitlab.models import (
@@ -26,7 +26,7 @@ from webhooks.gitlab.models import (
     User,
 )
 
-from codebase.base import GitPlatform
+from codebase.base import DiffLocation, GitPlatform
 from codebase.base import User as BaseUser
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_MAX_LABEL
@@ -76,6 +76,7 @@ def create_note_callback(
     labels: list[str] | None = None,
     note_id: int = 100,
     note_type: Literal["DiffNote", "DiscussionNote"] | None = None,
+    position: dict | None = None,
 ) -> NoteCallback:
     """Helper to create a minimal NoteCallback instance."""
     return NoteCallback(
@@ -101,8 +102,12 @@ def create_note_callback(
             note=note_body,
             system=False,
             type=note_type,
+            position=position,
         ),
     )
+
+
+_FILE_POSITION = {"position_type": "file", "old_path": "CHANGELOG.md", "new_path": "CHANGELOG.md"}
 
 
 def test_accept_when_mention(monkeypatch_dependencies, stub_client):
@@ -348,7 +353,11 @@ class TestNoteCallbackAllowlist:
 
 
 def create_merge_request_callback(
-    action: MergeRequestAction = MergeRequestAction.MERGE, state: str = "merged", target_branch: str = "main"
+    action: MergeRequestAction = MergeRequestAction.MERGE,
+    state: str = "merged",
+    target_branch: str = "main",
+    draft: bool | None = None,
+    work_in_progress: bool | None = None,
 ) -> MergeRequestCallback:
     """Helper to create a MergeRequestCallback instance."""
     return MergeRequestCallback(
@@ -365,6 +374,8 @@ def create_merge_request_callback(
             target_branch=target_branch,
             author_id=2,
             merged_at="2026-04-01T10:00:00Z",
+            draft=draft,
+            work_in_progress=work_in_progress,
         ),
     )
 
@@ -372,20 +383,56 @@ def create_merge_request_callback(
 class TestMergeRequestCallback:
     """Tests for GitLab MergeRequestCallback."""
 
+    @pytest.fixture(autouse=True)
+    def archive(self):
+        with patch("webhooks.gitlab.callbacks.MergeArchive", autospec=True) as archive:
+            yield archive
+
+    async def test_a_merge_archives_its_sessions(self, archive):
+        with (
+            patch.object(Ownerships, "aclose", autospec=True),
+            patch("codebase.tasks.record_merge_metrics_task", aenqueue=AsyncMock()),
+        ):
+            await create_merge_request_callback().process_callback()
+
+        archive.assert_called_once_with("group/repo", 1)
+        archive.return_value.aarchive.assert_awaited_once_with()
+
+    async def test_a_close_without_merge_archives_nothing(self, archive):
+        callback = create_merge_request_callback(action=MergeRequestAction.CLOSE, state="closed")
+        with patch.object(Ownerships, "aclose", autospec=True):
+            await callback.process_callback()
+
+        archive.assert_not_called()
+
     @pytest.mark.parametrize(
         ("action", "state"),
         [
             (MergeRequestAction.MERGE, "merged"),
             (MergeRequestAction.CLOSE, "closed"),
             (MergeRequestAction.REOPEN, "opened"),
+            (MergeRequestAction.UPDATE, "opened"),
         ],
     )
-    def test_accept_a_merge_a_close_or_a_reopen(self, action, state):
+    def test_accept_a_merge_a_close_a_reopen_or_an_update(self, action, state):
         assert create_merge_request_callback(action=action, state=state).accept_callback() is True
 
-    @pytest.mark.parametrize("action", [MergeRequestAction.OPEN, MergeRequestAction.UPDATE])
-    def test_reject_the_rest(self, action):
-        assert create_merge_request_callback(action=action, state="opened").accept_callback() is False
+    def test_reject_the_rest(self):
+        assert create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened").accept_callback() is False
+
+    async def test_an_update_never_closes(self, archive):
+        callback = create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened", draft=True)
+        with (
+            patch.object(Ownerships, "aclose", autospec=True) as close,
+            patch.object(Ownerships, "aset_draft", autospec=True) as set_draft,
+            patch.object(MergeRequestCallback, "_record_merge_metrics", autospec=True) as metrics,
+        ):
+            await callback.process_callback()
+
+        close.assert_not_awaited()
+        metrics.assert_not_awaited()
+        set_draft.assert_awaited_once_with(ANY, 1, draft=True)
+        archive.assert_not_called()
 
     async def test_a_merge_into_the_default_branch_records_metrics_and_tells_the_owner(self):
         callback = create_merge_request_callback()
@@ -446,7 +493,7 @@ class TestMergeRequestCallback:
         with patch.object(Ownerships, "areopen", autospec=True) as reopen:
             await callback.process_callback()
 
-        reopen.assert_awaited_once_with(ANY, 1, by_username="developer")
+        reopen.assert_awaited_once_with(ANY, 1, by_username="developer", draft=None)
         assert reopen.await_args.args[0].repo_id == "group/repo"
 
     async def test_process_callback_coalesces_none_merged_at(self):
@@ -496,10 +543,59 @@ class TestMergeRequestStateOnAnOwnedMergeRequest:
         event = await InboxEvent.objects.aget(session_id=ownership.session_id)
         assert (event.kind, event.wake) == ("notice", False)
 
+    async def test_an_update_marks_it_draft_or_ready(self):
+        ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
+
+        for draft in (True, False):
+            update = create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened", draft=draft)
+            await update.process_callback()
+            await ownership.arefresh_from_db()
+            assert (ownership.draft, ownership.closed_at) == (draft, None)
+        assert not await InboxEvent.objects.aexists()
+
+    async def test_an_update_from_a_gitlab_without_draft_reads_work_in_progress(self):
+        ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
+        update = create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened", work_in_progress=True)
+
+        await update.process_callback()
+
+        await ownership.arefresh_from_db()
+        assert ownership.draft is True
+
+    async def test_a_reopen_records_whether_it_is_a_draft(self):
+        ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1, closed_at=timezone.now())
+
+        reopen = create_merge_request_callback(action=MergeRequestAction.REOPEN, state="opened", draft=True)
+        await reopen.process_callback()
+
+        await ownership.arefresh_from_db()
+        assert (ownership.draft, ownership.closed_at) == (True, None)
+
+    async def test_an_update_without_draft_leaves_it(self):
+        ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1, draft=True)
+
+        await create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened").process_callback()
+
+        await ownership.arefresh_from_db()
+        assert (ownership.draft, ownership.closed_at) == (True, None)
+
     async def test_an_unowned_merge_request_posts_nothing(self):
         await create_merge_request_callback(action=MergeRequestAction.CLOSE, state="closed").process_callback()
 
         assert not await InboxEvent.objects.aexists()
+
+    @pytest.mark.parametrize(
+        ("action", "state", "archived"),
+        [(MergeRequestAction.MERGE, "merged", True), (MergeRequestAction.CLOSE, "closed", False)],
+    )
+    async def test_only_a_merge_archives_the_owning_session(self, action, state, archived):
+        ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
+
+        with patch("codebase.tasks.record_merge_metrics_task") as mock_task:
+            mock_task.aenqueue = AsyncMock()
+            await create_merge_request_callback(action=action, state=state).process_callback()
+
+        assert ((await Session.objects.aget(pk=ownership.session_id)).archived_at is not None) is archived
 
 
 def create_push_callback(*, ref: str = "refs/heads/feat/x", after: str = "0a1b2c3d" * 5) -> PushCallback:
@@ -670,6 +766,33 @@ class TestProcessCallback:
         )
 
 
+@pytest.mark.parametrize(
+    ("position", "location"),
+    [
+        (None, None),
+        (_FILE_POSITION, DiffLocation(path="CHANGELOG.md")),
+        (
+            {"position_type": "text", "old_path": "a.py", "new_path": "b.py", "old_line": 4, "new_line": 5},
+            DiffLocation(path="b.py", line=5),
+        ),
+        (
+            {"position_type": "text", "old_path": "a.py", "new_path": "b.py", "old_line": 4, "new_line": None},
+            DiffLocation(path="a.py", line=4, old_line=True),
+        ),
+    ],
+    ids=["conversation", "file", "line", "removed-line"],
+)
+async def test_a_notes_position_is_where_its_mention_was_left(
+    monkeypatch_dependencies, stub_client, position, location
+):
+    callback = create_note_callback("@daiv shorter", note_type="DiffNote" if position else None, position=position)
+
+    with patch("webhooks.gitlab.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as run:
+        await callback.process_callback()
+
+    assert run.await_args.kwargs["mention"].location == location
+
+
 async def deliver(callback: NoteCallback) -> None:
     """What the webhook view does with a parsed payload."""
     if callback.accept_callback():
@@ -690,11 +813,14 @@ class TestNotesOnAnOwnedMergeRequest:
     async def test_a_diff_mention_reaches_the_owning_session(self):
         ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
 
-        await create_note_callback("@daiv why this line?", note_type="DiffNote").process_callback()
+        await create_note_callback(
+            "@daiv why this line?", note_type="DiffNote", position=_FILE_POSITION
+        ).process_callback()
 
         event = await InboxEvent.objects.aget(session_id=ownership.session_id)
         assert (event.kind, event.wake, event.source_key) == ("mention", True, "note:100")
         assert (event.payload["is_diff"], event.payload["discussion_id"]) == (True, "discussion_1")
+        assert event.payload["location"] == {"path": "CHANGELOG.md", "line": None, "old_line": False}
 
     async def test_a_mention_on_a_daiv_max_merge_request_asks_for_the_max_model(self):
         ownership = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
@@ -704,11 +830,20 @@ class TestNotesOnAnOwnedMergeRequest:
         event = await InboxEvent.objects.aget(session_id=ownership.session_id)
         assert (event.kind, event.payload["agent_model"]) == ("mention", site_settings.agent_max_model_name)
 
-    async def test_a_diff_mention_on_an_unowned_merge_request_is_still_ignored(self):
-        with patch("webhooks.dispatch.address_mr_comments_task") as task:
-            await create_note_callback("@daiv why this line?", note_type="DiffNote").process_callback()
+    async def test_a_diff_mention_on_an_unowned_merge_request_starts_a_run(self):
+        with (
+            patch("sessions.merge_request_runs.service.address_merge_request_task") as task,
+            patch("sessions.merge_request_runs.starter.create_run"),
+            patch("sessions.merge_request_runs.starter.resolve_env_for_run", new=AsyncMock(return_value=None)),
+        ):
+            task.get_or_enqueue.return_value = (Mock(id="task-1"), True)
+            await create_note_callback(
+                "@daiv why this line?", note_type="DiffNote", position=_FILE_POSITION
+            ).process_callback()
 
-        task.get_or_enqueue.assert_not_called()
+        task_kwargs = task.get_or_enqueue.call_args.kwargs
+        assert task_kwargs["mention_note_id"] == 100
+        assert task_kwargs["mention_location"] == {"path": "CHANGELOG.md", "line": None, "old_line": False}
         assert not await InboxEvent.objects.aexists()
 
     async def test_a_note_without_a_mention_is_remembered(self):
@@ -732,7 +867,7 @@ class TestNotesOnAnOwnedMergeRequest:
         repo_config.allowed_usernames = ("alice",)
         await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=1)
 
-        with patch("webhooks.dispatch.address_mr_comments_task") as task:
+        with patch("sessions.merge_request_runs.service.address_merge_request_task") as task:
             await deliver(create_note_callback("@daiv fix it", username="mallory"))
 
         task.get_or_enqueue.assert_not_called()

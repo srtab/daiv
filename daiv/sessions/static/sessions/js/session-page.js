@@ -4,7 +4,14 @@
 document.addEventListener("alpine:init", () => {
   const WIDE = "(min-width: 1100px)";
   const TABS = ["overview", "info"];
-  const FOLDED = { repositories: false, environment: true, context: false, spend: true, outputs: true };
+  const FOLDED = {
+    repositories: false,
+    environment: true,
+    context: false,
+    spend: true,
+    outputs: true,
+    references: false,
+  };
   const CI_TONES_WORST_FIRST = ["fail", "found", "attn", "clear"];
 
   const stored = (key) => {
@@ -94,6 +101,7 @@ document.addEventListener("alpine:init", () => {
     runCount: 0,
     delegations: null,
     repositories: null,
+    references: [],
     title: config.title || "",
     titleDraft: "",
     titleWidth: 0,
@@ -107,6 +115,7 @@ document.addEventListener("alpine:init", () => {
     _folds: { ...FOLDED },
     _settling: false,
     _watchAt: -Infinity,
+    _archivedAt: -Infinity,
     _media: null,
     _onMedia: null,
     _provisional: [],
@@ -211,6 +220,8 @@ document.addEventListener("alpine:init", () => {
       if ("up_next" in data) this._applyUpNext(data.up_next ?? null, data.requestedAt ?? -Infinity);
       if ("delegations" in data) this.delegations = data.delegations ?? null;
       if ("repositories" in data) this._applyRepositories(data.repositories ?? null);
+      if ("references" in data) this.references = data.references ?? [];
+      if ("archived" in data && !(data.requestedAt <= this._archivedAt)) this.archived = data.archived;
       if (data.title && !this.editingTitle) this._showTitle(data.title);
     },
     // An unchanged card is left alone, as rewriting its errors would have them announced again.
@@ -291,12 +302,8 @@ document.addEventListener("alpine:init", () => {
       const jobs = item.status === "failing" ? (item.failed_jobs ?? []) : [];
       return [item.label, jobs.join(", ")].filter(Boolean).join(" · ");
     },
-    async _send(url, method, body) {
-      return fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": this.csrfToken },
-        body: JSON.stringify(body),
-      });
+    _send(url, method, body) {
+      return Alpine.store("sessionActions").send(url, method, body);
     },
     // The input takes the title's width, so the bar does not jump when it swaps in.
     startRename() {
@@ -367,27 +374,28 @@ document.addEventListener("alpine:init", () => {
       }
     },
     askArchive() {
-      document.getElementById("session-archive-dialog")?.showModal();
+      Alpine.store("sessionActions").askArchive(() => this.setArchived(true));
     },
+    // A toggle while one is in flight is ignored, as the CI watch toggle is.
     async setArchived(archived) {
+      if (this._archivedAt === Infinity) return;
       const previous = this.archived;
       this.archived = archived;
+      this._archivedAt = Infinity;
       try {
         const res = await this._send(config.archiveUrl, "POST", { archived });
         if (!res.ok) throw new Error(`archive failed: ${res.status}`);
       } catch {
         this.archived = previous;
+      } finally {
+        this._archivedAt = performance.now();
       }
     },
-    async copyText(text) {
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        // Clipboard access denied: the text stays on the page for a manual copy.
-      }
+    copyText(text) {
+      return Alpine.store("sessionActions").copyText(text);
     },
     copyLink(url) {
-      return this.copyText(new URL(url, window.location.href).href);
+      return Alpine.store("sessionActions").copyLink(url);
     },
   }));
 });

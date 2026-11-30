@@ -7,10 +7,10 @@ import re
 import time
 
 import pytest
-from sessions.delegation import outcome_states
+from sessions.delegation import LegRun
 
 from tests.unit_tests.chat.transcript_driver import run_transcript
-from tests.unit_tests.chat.transcript_fixtures import tool_call
+from tests.unit_tests.chat.transcript_fixtures import STORED_SHOT, screenshot, tool_call
 from tests.unit_tests.jsdriver import requires_node
 
 pytestmark = requires_node
@@ -186,7 +186,7 @@ def _body_seg(seg: dict, *, show_raw: bool = False, servers: list[dict] | None =
     rows = servers or []
     ctx = {"mcpRows": rows, "mergeRequestUrl": mr_url}
     expr = "toolBodyHTML(vars.seg, { ...vars.ctx, latestArtifactsById: new Map() })"
-    labels = {"show_raw": show_raw, "session_path": SESSION_PATH, "leg_states": outcome_states()}
+    labels = {"show_raw": show_raw, "session_path": SESSION_PATH, "leg_states": LegRun.outcome_states()}
     return run_transcript(expr, {"seg": seg, "ctx": ctx}, blocks=False, labels=labels, markdown=True)
 
 
@@ -1301,6 +1301,41 @@ def test_delegate_jobs_legs_of_the_same_repository_and_branch_match_in_order():
     assert html.index("one") < html.index("/t1/") < html.index("two") < html.index("/t2/")
 
 
+def test_delegate_jobs_a_follow_up_takes_the_target_naming_its_leg_even_beside_a_new_leg_on_its_branch():
+    args = {
+        "goal": "g",
+        "targets": [
+            {"repo_id": "a/x", "prompt": "new leg"},
+            {"repo_id": "a/x", "prompt": "follow it up", "thread_id": "t-old"},
+            {"repo_id": "a/y", "prompt": "refused one", "thread_id": "t-gone"},
+        ],
+    }
+    result = {
+        "batch_id": "b",
+        "started": [
+            _leg("a/x", "daiv/leg", "t-old", leg_follow_up=True),
+            _leg("a/x", "", "t-new", leg_follow_up=False),
+        ],
+        "failed": [
+            {"repo_id": "a/y", "ref": "", "error": "Still working.", "still_runs": False, "thread_id": "t-gone"}
+        ],
+    }
+    html = _body("delegate_jobs", args, result=json.dumps(result))
+    changed = html.split('<div class="body-label">Input', 1)[0]
+    assert html.index("new leg") < html.index("/t-new/") < html.index("follow it up") < html.index("/t-old/")
+    tag = '<span class="leg-tag">Leg follow-up</span>'
+    assert f"<td>a/x {tag}</td><td>daiv/leg</td><td>follow it up</td>" in changed
+    assert "<td>a/x</td><td>default branch</td><td>new leg</td>" in changed
+    assert f'<tr class="body-row-failed"><td>a/y {tag}</td><td></td><td>refused one</td>' in changed
+
+
+def test_delegate_jobs_a_leg_from_before_leg_follow_ups_is_no_follow_up():
+    args = {"goal": "g", "targets": [{"repo_id": "a/x", "prompt": "one"}]}
+    result = {"batch_id": "b", "started": [_leg("a/x", "", "t1")], "failed": []}
+    html = _body("delegate_jobs", args, result=json.dumps(result))
+    assert "Leg follow-up" not in html and "<td>a/x</td>" in html
+
+
 def test_delegate_jobs_where_no_leg_started_is_what_went_wrong():
     result = {
         "batch_id": None,
@@ -1575,3 +1610,221 @@ def test_a_body_builder_that_throws_falls_back_to_the_result_as_text():
     html = _body_with(seg, 'window.Diff = { diffLines() { throw new Error("boom"); } }')
     assert html.startswith('<div class="body-section"><div class="body-label">Loaded into context')
     assert '<pre class="body-pre">Successfully replaced 1 instance(s)' in html and "Changed" not in html
+
+
+STORED_IMAGE = {"kind": "image", "mime_type": "image/png", "size": 2048, "url": "/dashboard/sessions/t1/tool-media/i1/"}
+STORED_PDF = {
+    "kind": "file",
+    "mime_type": "application/pdf",
+    "size": 4096,
+    "url": "/dashboard/sessions/t1/tool-media/p1/",
+}
+
+
+MEDIA_ICONS = {"arrow-down-tray": "<i>download</i>", "arrow-top-right-on-square": "<i>open</i>"}
+
+
+def _media_body(media: list[dict], *, name: str = "read_file", result: str = "", args: dict | None = None) -> str:
+    seg = tool_call("c1", name, args or {"file_path": "/workspace/repo/a.png"}, result=result) | {"media": media}
+    return run_transcript("toolBodyHTML(vars.seg, {})", {"seg": seg}, blocks=False, labels={"icons": MEDIA_ICONS})
+
+
+def test_an_image_renders_as_a_thumbnail_linking_to_itself():
+    html = _media_body([STORED_IMAGE])
+
+    assert f'<img class="body-media-thumb" src="{STORED_IMAGE["url"]}"' in html
+    assert f'href="{STORED_IMAGE["url"]}" target="_blank" rel="noopener noreferrer"' in html
+    assert "Attached" in html
+    assert "Loaded into context" not in html
+
+
+def test_a_pdf_renders_as_a_chip_with_its_size():
+    html = _media_body([STORED_PDF])
+
+    assert "PDF · 4.0 KB" in html
+    assert f'href="{STORED_PDF["url"]}"' in html
+    assert "<img" not in html
+
+
+def test_an_external_image_is_a_link_not_an_img():
+    html = _media_body([{"kind": "image", "mime_type": "image/png", "url": "https://x.test/a.png", "external": True}])
+
+    assert "<img" not in html
+    assert 'href="https://x.test/a.png" target="_blank" rel="noopener noreferrer"' in html
+    assert "x.test<i>open</i>" in html
+
+
+def test_a_stored_file_downloads_in_place():
+    html = _media_body([STORED_PDF])
+
+    assert f'href="{STORED_PDF["url"]}" download>' in html
+    assert "target=" not in html
+    assert "<i>download</i>" in html
+
+
+def test_each_thumbnail_is_numbered_in_its_alt_text():
+    html = _media_body([STORED_IMAGE, STORED_IMAGE | {"url": "/dashboard/sessions/t1/tool-media/i2/"}])
+
+    assert 'alt="Image 1"' in html and 'alt="Image 2"' in html
+
+
+def test_an_unsafe_url_is_never_rendered():
+    html = _media_body([{"kind": "image", "mime_type": "image/png", "url": "javascript:alert(1)", "external": True}])
+
+    assert "javascript:" not in html
+
+
+def test_an_error_item_shows_its_reason():
+    html = _media_body([{"kind": "image", "mime_type": "image/png", "error": "run_limit"}])
+
+    assert "Not kept: the run reached its limit" in html
+    assert "<img" not in html
+
+
+def test_mcp_text_and_image_show_together():
+    html = _media_body([STORED_IMAGE], name="browser_screenshot", result="taken", args={})
+
+    assert "taken" in html
+    assert "<img" in html
+
+
+def test_a_quote_in_a_media_url_cannot_break_out_of_the_attribute():
+    external = _media_body([
+        {
+            "kind": "image",
+            "mime_type": "image/png",
+            "url": 'https://x.test/a.png" onmouseover="alert(1)',
+            "external": True,
+        }
+    ])
+    stored = _media_body([{"kind": "image", "mime_type": "image/png", "url": '/dashboard/x.png" onerror="alert(1)'}])
+
+    assert 'onmouseover="' not in external
+    assert 'onerror="' not in stored
+
+
+def test_a_backslash_path_is_not_treated_as_same_origin():
+    html = _media_body([{"kind": "image", "mime_type": "image/png", "url": "/\\evil.test/a.png"}])
+
+    assert "evil.test" not in html
+
+
+def _row_media(seg: dict) -> str:
+    return run_transcript("toolRowMediaHTML(vars.seg)", {"seg": seg}, blocks=False, labels={"icons": MEDIA_ICONS})
+
+
+def _with_media(media: list[dict]) -> dict:
+    return tool_call("c1", "browser_screenshot", {}, result="") | {"media": media}
+
+
+def test_a_row_shows_up_to_three_image_thumbnails_and_counts_the_rest():
+    images = [STORED_IMAGE | {"url": f"/dashboard/sessions/t1/tool-media/i{n}/"} for n in range(5)]
+
+    html = _row_media(_with_media(images))
+
+    assert html.count('<img class="step-row__thumb"') == 3
+    assert 'href="/dashboard/sessions/t1/tool-media/i0/" target="_blank" rel="noopener noreferrer"' in html
+    assert "i3/" not in html and '<span class="step-row__more">+2</span>' in html
+
+
+def test_a_row_thumbnail_leaves_out_links_errors_and_files():
+    external = {"kind": "image", "mime_type": "image/png", "url": "https://x.test/a.png", "external": True}
+    missing = {"kind": "image", "mime_type": "image/png", "error": "too_large"}
+
+    assert _row_media(_with_media([external, missing, STORED_PDF])) == ""
+
+
+def test_a_row_without_media_has_no_thumbnails():
+    assert _row_media(tool_call("c1", "read_file", {"file_path": "/workspace/repo/a"}, result="x")) == ""
+
+
+def _shown(seg: dict) -> list[dict]:
+    return run_transcript("shownMedia(vars.seg)", {"seg": seg}, blocks=False)
+
+
+def test_shown_media_is_the_media_of_a_flagged_browser_screenshot_only():
+    assert _shown(screenshot("c1", show_user=True)) == [STORED_SHOT]
+    assert _shown(screenshot("c1")) == []
+    assert _shown(screenshot("c1", show_user=False)) == []
+    assert _shown(tool_call("c1", "read_file", {"showUser": True}, result="") | {"media": [STORED_SHOT]}) == []
+
+
+def test_shown_media_accepts_a_stringified_flag():
+    assert _shown(screenshot("c1", show_user="true")) == [STORED_SHOT]
+
+
+@pytest.mark.parametrize("flag", ["True", "1", "yes", "ON", "t", "Y", 1])
+def test_shown_media_accepts_every_value_the_tool_takes_as_true(flag):
+    assert _shown(screenshot("c1", show_user=flag)) == [STORED_SHOT]
+
+
+@pytest.mark.parametrize("flag", ["false", "0", "2", " true", 0, 2])
+def test_shown_media_rejects_values_the_tool_does_not_take_as_true(flag):
+    assert _shown(screenshot("c1", show_user=flag)) == []
+
+
+def _card(items: list[dict]) -> str:
+    labels = {"icons": MEDIA_ICONS | {"photo": "<i>photo</i>"}}
+    return run_transcript("shownMediaHTML(vars.items)", {"items": items}, blocks=False, labels=labels)
+
+
+def test_a_shown_screenshot_renders_large_with_open_and_download():
+    html = _card([STORED_SHOT])
+
+    assert f'<img class="shot-card__img" src="{STORED_SHOT["url"]}"' in html
+    assert 'alt="Screenshot 1"' in html and "<i>photo</i>Screenshot" in html
+    assert f'href="{STORED_SHOT["url"]}" download' in html
+    assert f'href="{STORED_SHOT["url"]}" target="_blank" rel="noopener noreferrer"' in html
+
+
+def test_a_shown_screenshot_that_was_not_kept_says_why():
+    html = _card([{"kind": "image", "mime_type": "image/png", "error": "too_large"}])
+
+    assert "Too large to keep" in html and "<img" not in html
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "phrase", "live"),
+    [
+        (
+            "browser_run",
+            {"code": 'await page.goto("http://localhost:5173/login")'},
+            "Opened http://localhost:5173/login",
+            "Opening http://localhost:5173/login",
+        ),
+        (
+            "browser_run",
+            {"code": "await page.goto('http://localhost:3000', { waitUntil: 'domcontentloaded' });"},
+            "Opened http://localhost:3000",
+            "Opening http://localhost:3000",
+        ),
+        (
+            "browser_run",
+            {"actions": [{"op": "click", "id": "1-2"}, {"op": "fill", "id": "1-3", "value": "a"}]},
+            "Ran 2 browser actions",
+            "Running 2 browser actions",
+        ),
+        (
+            "browser_run",
+            {"actions": [{"op": "click", "id": "1-2"}]},
+            "Ran 1 browser action",
+            "Running 1 browser action",
+        ),
+        (
+            "browser_run",
+            {"code": 'await page.goto("http://localhost:5173");\nreturn await page.title();'},
+            "Ran a browser script",
+            "Running a browser script",
+        ),
+        ("browser_snapshot", {}, "Read the page", "Reading the page"),
+        ("browser_screenshot", {"fullPage": True}, "Took a screenshot", "Taking a screenshot"),
+    ],
+)
+def test_browser_calls_have_readable_rows(name, args, phrase, live):
+    row = _row(name, args)
+    assert (row["phrase"], row["livePhrase"], row["icon"], row["category"]) == (
+        phrase,
+        live,
+        "browser",
+        {"key": "browser"},
+    )

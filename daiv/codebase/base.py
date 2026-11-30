@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime  # noqa: TC003 - required at runtime by Pydantic
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+MAX_REPOS_PER_BATCH = 20
 
 
 class GitPlatform(StrEnum):
@@ -11,6 +14,21 @@ class GitPlatform(StrEnum):
     GITHUB = "github"
     SWE = "swe"
     """SWE-bench evals (``evals/swe_client.py``): public repositories, no platform API. Never ``CODEBASE_CLIENT``."""
+
+
+def normalize_repo_id(value: str) -> str:
+    """``value`` without surrounding whitespace and slashes: ``/group/project/`` is ``group/project``."""
+    return value.strip().strip("/")
+
+
+def _require_repo_id(value: str) -> str:
+    if not (repo_id := normalize_repo_id(value)):
+        raise ValueError("repo_id must name a repository.")
+    return repo_id
+
+
+RepoId = Annotated[str, AfterValidator(_require_repo_id)]
+"""A repository path as a caller sends it, through :func:`normalize_repo_id`; a blank one is refused."""
 
 
 class Scope(StrEnum):
@@ -54,6 +72,7 @@ class Repository(BaseModel):
     default_branch: str
     git_platform: GitPlatform
     topics: list[str] = Field(default_factory=list)
+    activity_at: datetime | None = None
 
 
 class Job(BaseModel):
@@ -121,6 +140,8 @@ class MergeRequest(BaseModel):
     """Whether the MR/PR is merged. Only populated by ``get_merge_request`` — the fetch path the
     merged-MR skip guard reads. Other construction sites keep the ``False`` default, so do not
     treat it as a source of truth off those paths."""
+    closed: bool = False
+    """Whether the MR/PR was closed without being merged. Populated only by ``get_merge_request``, as ``merged``."""
 
 
 class User(BaseModel):
@@ -154,6 +175,20 @@ class NoteableType(StrEnum):
 class NoteType(StrEnum):
     DIFF_NOTE = "DiffNote"
     DISCUSSION_NOTE = "DiscussionNote"
+
+
+class DiffLocation(BaseModel):
+    """Where a comment on a merge request's diff was left: ``line`` is ``None`` on a comment on the whole file, and
+    ``old_line`` says it counts in the file before the change, as on a removed line."""
+
+    path: str
+    line: int | None = None
+    old_line: bool = False
+
+    def describe(self) -> str:
+        if self.line is None:
+            return f"the file `{self.path}`"
+        return f"line {self.line}{' (before the change)' if self.old_line else ''} of `{self.path}`"
 
 
 class Note(BaseModel):

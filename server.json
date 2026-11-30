@@ -3,12 +3,12 @@
   "name": "io.github.srtab/daiv",
   "title": "DAIV",
   "description": "Delegate coding tasks to a self-hosted DAIV agent that opens merge requests on GitLab and GitHub",
-  "websiteUrl": "https://srtab.github.io/daiv/latest/features/mcp-endpoint/",
+  "websiteUrl": "https://docs.daivagent.com/latest/features/mcp-endpoint/",
   "repository": {
     "url": "https://github.com/srtab/daiv",
     "source": "github"
   },
-  "version": "2.0.0",
+  "version": "3.0.0",
   "remotes": [
     {
       "type": "streamable-http",

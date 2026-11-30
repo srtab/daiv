@@ -249,7 +249,7 @@ class TestResumeDelegatingSession:
             session_id=str(uuid.uuid4()), status=RunStatus.SUCCESSFUL, trigger_type=SessionOrigin.DELEGATED_JOB
         )
 
-        with patch("sessions.signals.resume_coordinator") as resume:
+        with patch("sessions.signals.DelegatedBatch.resume_after") as resume:
             run_finished.send(sender=Run, run=finished, skip_dispatch=True)
 
         resume.assert_called_once_with(finished)
@@ -287,6 +287,18 @@ class TestSettleInboxEvents:
 
         settle.assert_called_once()
         assert (settle.call_args.args[0].run, settle.call_args.kwargs) == (ended, {"drain": False})
+
+
+@pytest.mark.django_db(transaction=True)
+class TestArchiveSettledSession:
+    def test_a_run_ending_archives_its_session_a_merge_left_pending(self):
+        session = _make_session()
+        Session.objects.filter(pk=session.pk).update(archive_pending=True)
+
+        run_ended.send(sender=Run, run=_create_run(session=session, status=RunStatus.SUCCESSFUL))
+
+        session.refresh_from_db()
+        assert (session.archived_at is not None, session.archive_pending) == (True, False)
 
 
 @pytest.mark.django_db(transaction=True)

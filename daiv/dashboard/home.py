@@ -12,8 +12,8 @@ from django.utils.translation import gettext_lazy as _
 
 from notifications.choices import EnvelopeStatus
 from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, Outcome
-from sessions.filters import SCOPE_MINE
-from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
+from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
 
 from codebase.base import GitPlatform
@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 
 
 INBOX_LIMIT = 8
-RECENT_SESSIONS_LIMIT = 5
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at INBOX_MAX_AGE, a schedule when it can run again.
 INBOX_FINDINGS_WINDOW = timedelta(days=7)
@@ -112,8 +111,7 @@ def _runs_needing(user: User) -> list[dict]:
     return list(
         Run.objects
         .started_by(user)
-        .not_archived_by(user)
-        .filter(session__last_active_at__gte=now - INBOX_MAX_AGE)
+        .filter(session__archived_at__isnull=True, session__last_active_at__gte=now - INBOX_MAX_AGE)
         .latest_in_session()
         .with_retried(user)
         .annotate(
@@ -167,17 +165,9 @@ def inbox(user: User) -> dict:
     return {"items": items[:INBOX_LIMIT], "total": len(runs) + len(schedules), "see_all": see_all_links}
 
 
-def recent_sessions(user: User) -> list[Session]:
-    return list(
-        Session.objects.listed_for(user, mine=True).with_row_runs().order_by("-last_active_at")[:RECENT_SESSIONS_LIMIT]
-    )
-
-
-def in_flight_run_ids(sessions: list[Session]) -> str:
-    """The unfinished runs of ``sessions``, comma-separated, for the live status stream."""
-    return ",".join(
-        str(run.id) for session in sessions for run in session.runs.all() if run.status not in RunStatus.terminal()
-    )
+def has_started_runs(user: User) -> bool:
+    """Whether ``user`` started anything: the runs Your week counts, archived sessions' included."""
+    return Run.objects.started_by(user).exists()
 
 
 def _platform_terms() -> tuple[str, str]:
@@ -216,17 +206,26 @@ def _merge_requests(runs: QuerySet[Run]) -> list[dict]:
 def your_week(user: User) -> dict:
     """What the runs ``user`` started came to over the last 7 days, a column a day.
 
-    Counts runs, so one session can add to several days; each day opens the sessions that ran that day.
+    Counts runs, archived sessions' included, so one session can add to several days; each day opens the sessions
+    that ran that day.
     """
     window = insights.window_for("7d")
-    runs = Run.objects.started_by(user).not_archived_by(user)
+    runs = Run.objects.started_by(user)
     in_window = runs.filter(window.date_q("created_at"))
     counted = in_window.filter(reduce(or_, (q for *_rest, q in WEEK_OUTCOMES)))
     chart = insights.stacked_chart(
-        runs, "created_at", window, WEEK_OUTCOMES, lambda day: my_sessions_url(ran_on=day.end.isoformat())
+        runs,
+        "created_at",
+        window,
+        WEEK_OUTCOMES,
+        lambda day: my_sessions_url(ran_on=day.end.isoformat(), archived=ARCHIVED_INCLUDED),
     )
     sessions = counted.aggregate(n=Count("session", distinct=True))["n"]
     merge_requests = _merge_requests(in_window)
+    shown_merge_requests = merge_requests[:MR_LIST_LIMIT]
+    states = MergeRequestOwnership.states_of((mr["repo_id"], mr["iid"]) for mr in shown_merge_requests)
+    for mr in shown_merge_requests:
+        mr["state"] = states[mr["repo_id"], mr["iid"]]
     triggers = counted.order_by().values("trigger_type").annotate(n=Count("pk"))
     by_trigger = dict(triggers.values_list("trigger_type", "n"))
     started_from = [
@@ -239,10 +238,10 @@ def your_week(user: User) -> dict:
         "chart": chart,
         "runs": sum(by_trigger.values()),
         "sessions": sessions,
-        "merge_requests": merge_requests[:MR_LIST_LIMIT],
+        "merge_requests": shown_merge_requests,
         "merge_requests_total": len(merge_requests),
         "merge_requests_more": max(len(merge_requests) - MR_LIST_LIMIT, 0),
-        "merge_requests_more_url": my_sessions_url(**window.list_params()),
+        "merge_requests_more_url": my_sessions_url(**window.list_params(), archived=ARCHIVED_INCLUDED),
         "started_from": started_from,
     }
 

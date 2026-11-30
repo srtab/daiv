@@ -7,6 +7,7 @@ import pytest
 from tests.unit_tests.chat.transcript_driver import run_transcript
 from tests.unit_tests.chat.transcript_fixtures import (
     ENDED,
+    STORED_SHOT,
     asst,
     bash,
     delegate,
@@ -18,6 +19,7 @@ from tests.unit_tests.chat.transcript_fixtures import (
     question,
     read,
     refused_question,
+    screenshot,
     started_leg,
     status_turn,
     subagent,
@@ -148,6 +150,46 @@ def test_live_run_keeps_its_publishes_in_place_as_one_card():
     assert _kinds(b["items"]) == ["step", "artifacts", "step"]
     assert [it["id"] for it in b["items"][1]["items"]] == ["art-p1", "art-p2"]
     assert b["cards"] == [] and b["endingText"] == [] and b["endingTail"] == []
+
+
+def test_a_folded_run_shows_its_shown_screenshots_after_the_artifacts():
+    b = _blocks([user("u1"), asst("a1", read("c1"), publish("p1"), screenshot("s1", show_user=True), text("done"))])[0]
+
+    assert _kinds(b["cards"]) == ["artifacts", "screenshots"]
+    assert b["cards"][1]["items"] == [STORED_SHOT]
+
+
+def test_an_unflagged_screenshot_gets_no_card():
+    b = _blocks([user("u1"), asst("a1", read("c1"), screenshot("s1"), text("done"))])[0]
+
+    assert b["cards"] == []
+
+
+def test_a_live_run_has_no_screenshot_card():
+    b = _blocks([user("u1"), asst("a1", screenshot("s1", show_user=True), streaming=True)], in_flight=True)[0]
+
+    assert "screenshots" not in _kinds(b["items"]) and b["cards"] == []
+
+
+def test_a_flagged_screenshot_that_failed_gets_no_card():
+    failed = screenshot("s1", show_user=True, media=(), status="error")
+    b = _blocks([user("u1"), asst("a1", read("c1"), failed, text("done"))])[0]
+
+    assert b["cards"] == []
+
+
+def test_a_second_build_reuses_the_screenshot_card():
+    expr = """(() => {
+      const build = (previous) => buildRunBlocks(vars.turns, {latestArtifactsById: new Map(), mcpRows: [], previous});
+      const first = build();
+      const segs = vars.turns[1].segments;
+      segs[2] = {...segs[2], content: `${segs[2].content} More.`};
+      const second = build(first);
+      return [first[0].cards[0].kind, second[0].cards[0] === first[0].cards[0], second[0] === first[0]];
+    })()"""
+    turns = [user("u1"), asst("a1", read("c1"), screenshot("s1", show_user=True), text("Here it is."))]
+
+    assert run_transcript(expr, {"turns": turns}) == ["screenshots", True, False]
 
 
 def test_checking_delegated_jobs_is_a_step_and_delegating_is_not():
@@ -528,6 +570,20 @@ def test_a_leg_keeps_only_web_or_page_links():
         ("a/y", mr, ""),
         ("a/z", "", ""),
     ]
+
+
+def test_a_refused_follow_up_is_a_row_of_its_own_and_a_followed_up_leg_keeps_its_mark():
+    refused = {"repo_id": "a/x", "ref": "", "error": "Still working.", "still_runs": False, "thread_id": "t-a-x"}
+    result = {"batch_id": "b", "started": [started_leg("a/y")], "failed": [refused]}
+    legs = [enriched_leg("a/x", "", state="failed"), enriched_leg("a/y", "", state="running", leg_follow_up=True)]
+    seg = delegate(result=result, legs=legs)
+    shown = _cards(_blocks([user("u1"), asst("a1", read("c1"), seg, text("done"))])[0])[0]["legs"]
+    assert [(leg["repo_id"], leg["state"], leg["error"], leg["leg_follow_up"]) for leg in shown] == [
+        ("a/x", "failed", "", False),
+        ("a/y", "running", "", True),
+        ("a/x", "failed", "Still working.", True),
+    ]
+    assert shown[2]["thread_id"] == "t-a-x"
 
 
 def test_a_started_leg_links_to_the_pages_own_session_path():

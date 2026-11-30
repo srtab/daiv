@@ -23,6 +23,7 @@ from automation.agent.publish_errors import publish_error_kind
 from automation.agent.workspace.git_manager import GitPushStaleError
 from automation.agent.workspace.session import SandboxAcquisition
 from codebase.base import MergeRequestDiffStats
+from core.constants import INTERRUPTED_MESSAGE
 from tests.unit_tests.automation.agent.conftest import make_merge_request
 
 pytestmark = pytest.mark.django_db
@@ -111,11 +112,32 @@ def test_retryable_origins_exclude_webhooks_and_the_runs_reporting_to_a_coordina
     }
 
 
+@pytest.mark.parametrize(("acts_as_user", "acting"), [(True, 7), (False, None)])
+def test_a_run_acts_as_its_user_only_when_it_says_so(acts_as_user, acting):
+    assert Run(user_id=7, acts_as_user=acts_as_user).acting_user_id == acting
+
+
 def test_one_active_api_run_per_session_constraint():
     session = _mk_session()
     _mk_run(session, status=RunStatus.READY, trigger_type=SessionOrigin.API_JOB)
     with pytest.raises(IntegrityError):
         _mk_run(session, status=RunStatus.RUNNING, trigger_type=SessionOrigin.API_JOB)
+
+
+def test_two_active_merge_request_jobs_share_its_session():
+    session = _mk_session()
+    _mk_run(session, status=RunStatus.READY, trigger_type=SessionOrigin.API_JOB, merge_request_iid=7, runs_alone=True)
+    _mk_run(session, status=RunStatus.READY, trigger_type=SessionOrigin.API_JOB, merge_request_iid=7, runs_alone=True)
+
+    assert session.runs.count() == 2
+
+
+def test_a_job_run_that_recorded_a_merge_request_still_holds_the_active_place():
+    session = _mk_session()
+    _mk_run(session, status=RunStatus.RUNNING, trigger_type=SessionOrigin.API_JOB, merge_request_iid=7)
+
+    with pytest.raises(IntegrityError):
+        _mk_run(session, status=RunStatus.READY, trigger_type=SessionOrigin.API_JOB)
 
 
 def test_webhook_runs_exempt_from_active_constraint():
@@ -194,6 +216,26 @@ def test_run_duration():
     assert run.duration == 90.0
 
 
+@pytest.mark.parametrize(
+    ("response", "summary", "chars", "expected"),
+    [
+        ("a" * 2500, "a" * 2000, 4000, ("a" * 2500, False)),
+        ("a" * 4500, "a" * 2000, 4000, ("a" * 4000, True)),
+        ("a" * 2500, "a" * 2000, 1000, ("a" * 1000, True)),
+        (None, "a" * 2000, 4000, ("a" * 2000, True)),
+        (None, " Bumped.\n", 4000, ("Bumped.", False)),
+    ],
+    ids=["whole", "cut", "summary-cut", "pruned-task-result", "short-summary"],
+)
+def test_response_text_within_says_whether_it_was_cut(response, summary, chars, expected):
+    from django_tasks_db.models import DBTaskResult
+
+    task_result = DBTaskResult(return_value={"response": response}) if response else None
+    run = Run(task_result=task_result, result_summary=summary)
+
+    assert run.response_text_within(chars) == expected
+
+
 # --- Enum / constraint drift guards ----------------------------------------
 
 
@@ -205,6 +247,7 @@ def test_active_constraint_literals_match_enums():
     conditions = dict(constraint.condition.children)
     assert set(conditions["status__in"]) == {RunStatus.READY, RunStatus.RUNNING}
     assert set(conditions["trigger_type__in"]) == SessionOrigin.one_active()
+    assert conditions["runs_alone"] is False
 
 
 @pytest.mark.parametrize("name", ["run_one_next_run_per_user", "run_one_next_run_per_account"])
@@ -213,9 +256,39 @@ def test_next_run_constraint_literals_match_the_inbox_triggers(name):
     conditions = dict(constraint.condition.children)
     assert conditions["status"] == RunStatus.QUEUED
     assert set(conditions["trigger_type__in"]) == INBOX_TRIGGERS
+    assert conditions["runs_alone"] is False
 
 
 class TestOneNextRunPerBranch:
+    @pytest.mark.parametrize("linked", [True, False], ids=["user", "account"])
+    @pytest.mark.parametrize("second_alone", [True, False], ids=["two-jobs", "job-and-next-run"])
+    def test_a_run_that_runs_alone_never_takes_a_next_runs_place(self, django_user_model, linked, second_alone):
+        session = _mk_session()
+        person = (
+            {"user": django_user_model.objects.create_user(username="ci", email="ci@x.io")}
+            if linked
+            else {"external_provider": "gitlab", "external_uid": "77"}
+        )
+        fields = {"status": RunStatus.QUEUED, "trigger_type": SessionOrigin.API_JOB, "ref": "feat/x", **person}
+        _mk_run(session, runs_alone=True, **fields)
+        _mk_run(session, runs_alone=second_alone, **fields)
+
+        assert session.runs.count() == 2
+
+    @pytest.mark.parametrize("linked", [True, False], ids=["user", "account"])
+    def test_two_ordinary_next_runs_for_one_person_are_rejected(self, django_user_model, linked):
+        session = _mk_session()
+        person = (
+            {"user": django_user_model.objects.create_user(username="ci", email="ci@x.io")}
+            if linked
+            else {"external_provider": "gitlab", "external_uid": "77"}
+        )
+        fields = {"status": RunStatus.QUEUED, "trigger_type": SessionOrigin.API_JOB, "ref": "feat/x", **person}
+        _mk_run(session, **fields)
+
+        with pytest.raises(IntegrityError):
+            _mk_run(session, **fields)
+
     def test_a_second_next_run_on_one_branch_is_rejected(self):
         session = _mk_session()
         _mk_run(session, status=RunStatus.QUEUED, trigger_type=SessionOrigin.PIPELINE_WEBHOOK, ref="feat/x")
@@ -586,3 +659,28 @@ def test_by_owner_does_not_match_a_run_the_inbox_ran_for_someone_else_in_a_priva
     _mk_run(session, trigger_type=SessionOrigin.MR_WEBHOOK, user=mentioner)
     assert list(Session.objects.by_owner(owner)) == [session]
     assert list(Session.objects.by_owner(mentioner)) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "task_result_id", "error_message", "interrupted"),
+    [
+        pytest.param(RunStatus.FAILED, uuid.uuid4(), INTERRUPTED_MESSAGE, True, id="task-backed"),
+        pytest.param(RunStatus.FAILED, None, INTERRUPTED_MESSAGE, False, id="inline-chat"),
+        pytest.param(RunStatus.FAILED, uuid.uuid4(), "boom", False, id="other-failure"),
+        pytest.param(RunStatus.SUCCESSFUL, uuid.uuid4(), INTERRUPTED_MESSAGE, False, id="not-failed"),
+    ],
+)
+def test_only_a_task_backed_run_its_worker_shutdown_stopped_is_interrupted(
+    status, task_result_id, error_message, interrupted
+):
+    run = Run(status=status, task_result_id=task_result_id, error_message=error_message)
+
+    assert run.is_interrupted is interrupted
+
+
+@pytest.mark.django_db
+def test_provider_failure_message_ignores_an_unknown_kind():
+    run = Run(failure_kind="from_the_future", failure_provider="openrouter")
+    assert run.provider_failure_message() is None
+    run.failure_kind = "out_of_credits"
+    assert "OpenRouter" in run.provider_failure_message()

@@ -17,14 +17,13 @@ import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
 from sessions.conf import settings as sessions_settings
-from sessions.delegation import outcome_states
+from sessions.delegation import LegRun
 from sessions.executor.lock import STALE_RUN_MINUTES
 from sessions.hydration import HydratedThread
 from sessions.models import (
     EventFailure,
     EventKind,
     EventState,
-    HiddenSession,
     MergeRequestOwnership,
     Run,
     RunStatus,
@@ -116,7 +115,7 @@ def test_the_new_chat_page_subscribes_to_no_session(member_client):
         resp = member_client.get(reverse("session_new_chat"))
 
     assert "url: '/api/nav/events'" in resp.content.decode()
-    assert "nav_session_thread_id" not in resp.context
+    assert resp.context["nav_session_thread_id"] == ""
 
 
 @pytest.mark.django_db
@@ -1327,7 +1326,7 @@ def test_detail_top_bar_sits_outside_the_scrolling_main(member_client, member_us
     ("origin", "started_by"),
     [
         (SessionOrigin.CHAT, "Chat"),
-        (SessionOrigin.UI_JOB, "UI Run"),
+        (SessionOrigin.UI_JOB, "Background Run"),
         (SessionOrigin.MR_WEBHOOK, "MR/PR Webhook"),
         (SessionOrigin.PIPELINE_WEBHOOK, "Pipeline Webhook"),
     ],
@@ -1344,6 +1343,30 @@ def test_detail_info_tab_shows_origin_owner_runs_and_session_id(member_client, m
     assert str(session.thread_id) in info
     assert f"copyText('{escapejs(session.thread_id)}')" in info
     assert "Created" in info and "Today, " in info
+
+
+@pytest.mark.django_db
+def test_detail_overview_lists_the_sessions_external_references_last(member_client, member_user):
+    jira_url = "https://jira.example.com/browse/PROJ-12"
+    session = _create_session(
+        user=member_user, external_refs=[{"key": "PROJ-12", "url": jira_url, "provider": "jira", "relation": "closes"}]
+    )
+
+    resp = _get_detail(member_client, session)
+    details = _details(resp)
+    refs = BeautifulSoup(_section(details, "session-details-references"), "html.parser")
+
+    order = [details.index(f'id="session-details-{part}"') for part in ("outputs", "references", "info")]
+    assert order == sorted(order)
+    assert [card["key"] for card in resp.context["header"]["references"]] == ["PROJ-12"]
+    assert 'id="session-details-references" x-show="references.length"' in details
+    assert refs.select_one(".details-fold__summary")["x-text"] == "references.length"
+    # soupsieve 4 no longer descends into <template> from an ancestor; the ref-card
+    # lives inside the Alpine <template x-for>, so query the template element directly
+    # (select still reaches a template's contents when called on the template itself).
+    card = refs.select_one("template").select_one("a.ref-card")
+    assert card[":href"] == "ref.url || null"
+    assert card["target"] == "_blank" and card["rel"] == ["noopener", "noreferrer"]
 
 
 @pytest.mark.django_db
@@ -1549,9 +1572,10 @@ def test_detail_sidebar_has_overview_and_info_tabs(member_client, member_user):
 
 @pytest.mark.django_db
 def test_detail_overview_sections_fold(member_client, member_user):
-    details = _details(_get_detail(member_client, _create_session(user=member_user)))
+    session = _create_session(user=member_user, external_refs=[{"key": "PROJ-1"}])
+    details = _details(_get_detail(member_client, session))
 
-    for section in ("repositories", "environment", "context", "spend", "outputs"):
+    for section in ("repositories", "environment", "context", "spend", "outputs", "references"):
         assert f"toggleFold('{section}')" in details
         assert f":aria-expanded=\"(!isFolded('{section}')).toString()\"" in details
         assert f"x-show=\"!isFolded('{section}')\"" in details
@@ -1563,7 +1587,8 @@ def test_detail_overview_sections_keep_their_visibility_conditions(member_client
 
     assert 'x-show="contextUsage"' in _section(details, "session-details-context")
     assert 'x-show="spend"' in _section(details, "session-details-spend")
-    assert 'x-show="latestArtifactsById.size"' in _section(details, "session-details-outputs")
+    outputs = _section(details, "session-details-outputs")
+    assert 'x-show="latestArtifactsById.size || shownScreenshots.length"' in outputs
 
 
 @pytest.mark.django_db
@@ -1600,7 +1625,7 @@ def test_other_sessions_is_offered_on_the_main_card_only(member_client, member_u
     card = _card(_get_detail(member_client, _create_session(user=member_user)))
 
     assert 'x-if="index === 0 && row.mr_iid"' in card
-    assert f"{reverse('session_list')}?repo=group/project&amp;mr=" in card
+    assert f"{reverse('session_list')}?repo=group/project&amp;archived=all&amp;mr=" in card
 
 
 @pytest.mark.django_db
@@ -1691,7 +1716,7 @@ def test_detail_offers_rename_the_ci_toggle_and_archive_to_a_runner(member_clien
 
 
 @pytest.mark.django_db
-def test_detail_offers_only_archive_to_a_viewer_who_cannot_run(member_client, member_user):
+def test_detail_offers_no_actions_to_a_viewer_who_cannot_run(member_client, member_user):
     session = _create_session(user=member_user, title="Fix the login redirect")
 
     with patch("sessions.page_state.runnable_repo_ids", return_value=set()):
@@ -1699,17 +1724,14 @@ def test_detail_offers_only_archive_to_a_viewer_who_cannot_run(member_client, me
     topbar = _topbar(resp)
 
     assert 'title="Fix the login redirect">Fix the login redirect</h1>' in topbar
-    for testid in ("session-rename", "session-title-input", "session-ci-toggle"):
+    for testid in ("session-rename", "session-title-input", "session-ci-toggle", "session-archive"):
         assert f'data-testid="{testid}"' not in topbar
-    assert 'data-testid="session-archive"' in topbar
-    assert b'data-testid="session-archive-dialog"' in resp.content
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("archived", [False, True])
-def test_detail_marks_a_session_the_viewer_archived(member_client, member_user, admin_user, archived):
-    session = _create_session(user=member_user)
-    HiddenSession.objects.create(session=session, user=member_user if archived else admin_user)
+def test_detail_marks_an_archived_session(member_client, member_user, archived):
+    session = _create_session(user=member_user, archived_at=timezone.now() if archived else None)
 
     resp = _get_detail(member_client, session)
     topbar = _topbar(resp)
@@ -1725,6 +1747,19 @@ def test_detail_marks_a_session_the_viewer_archived(member_client, member_user, 
 
 
 @pytest.mark.django_db
+def test_an_archived_session_offers_no_unarchive_to_a_viewer_who_cannot_run(member_client, member_user):
+    session = _create_session(user=member_user, archived_at=timezone.now())
+
+    with patch("sessions.page_state.runnable_repo_ids", return_value=set()):
+        resp = _get_detail(member_client, session)
+    html = resp.content.decode()
+    composer = html[html.index('data-testid="composer-archived"') :]
+
+    assert "This session is archived." in composer
+    assert "setArchived(false)" not in html
+
+
+@pytest.mark.django_db
 def test_detail_and_new_chat_embed_the_transcript_labels(member_client, member_user):
     session = _create_session(user=member_user)
     with patch("sessions.page_state.ahydrate_thread", _null_hydration()):
@@ -1733,7 +1768,7 @@ def test_detail_and_new_chat_embed_the_transcript_labels(member_client, member_u
     assert 'id="chat-transcript-labels"' in detail.content.decode()
     assert 'id="chat-transcript-labels"' in new_chat.content.decode()
     assert detail.context["transcript_labels_payload"]["icons"] == transcript_icons()
-    assert detail.context["transcript_labels_payload"]["leg_states"] == outcome_states()
+    assert detail.context["transcript_labels_payload"]["leg_states"] == LegRun.outcome_states()
 
 
 def _detail_html(client, session: Session) -> str:

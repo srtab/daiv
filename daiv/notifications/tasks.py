@@ -13,6 +13,7 @@ from django.utils.translation import gettext
 
 from asgiref.sync import sync_to_async
 from crontask import cron
+from sessions.legs import Leg
 from sessions.models import Run, RunStatus, SessionOrigin
 
 from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_QUEUE_INTERACTIVE
@@ -143,7 +144,9 @@ async def classify_run_task(run_id: str) -> None:
     one envelope (the OneToOne would otherwise raise on a second insert).
 
     The load-bearing invariants are enforced here, in code, so no future method choice can break
-    them: a FAILED run is a tooling problem (``failed``, no LLM call); a WAITING_INPUT run is
+    them: a leg follow-up that stopped at its start because its leg's merge request was merged or closed
+    is ``all-clear`` with its not-run label (nothing failed, and its coordinator acts on it); any other FAILED run is
+    a tooling problem (``failed``, no LLM call); a WAITING_INPUT run is
     ``needs-input`` with its question lines (no LLM call); a ``report``-intent run never
     yields a finding (``actionable == []``); a ``found-issues`` draft with no items is coerced to
     ``needs-attention``; and — the reverse direction — only a ``found-issues`` envelope ever carries
@@ -155,6 +158,9 @@ async def classify_run_task(run_id: str) -> None:
     unclassified ("classifying…"). An unrecoverable method error propagates (task FAILED, no partial
     envelope written).
     """
+    from sessions.models import SpendTask
+    from sessions.spend_recording import BackgroundSpend
+
     from notifications.classification.llm import classify_response_text
 
     run = (
@@ -189,11 +195,16 @@ async def classify_run_task(run_id: str) -> None:
         # synchronous ORM, so they run in the shared sync executor rather than on the event loop.
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)
 
+    if run.status == RunStatus.FAILED and (label := Leg.not_run_label(run)) is not None:
+        await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=label, actionable=[])
+        return
+
     # Deterministic FAILED gating (AC5): a failed run is a tooling problem, decided before — and
     # without — any LLM call. Its prose report may be empty, so the summary comes from error_message.
     if run.status == RunStatus.FAILED:
         first_line = next((line.strip() for line in run.error_message.splitlines() if line.strip()), "")
-        await _persist(status=EnvelopeStatus.FAILED, summary=first_line or gettext("Run failed."), actionable=[])
+        summary = run.provider_failure_message() or first_line or gettext("Run failed.")
+        await _persist(status=EnvelopeStatus.FAILED, summary=summary, actionable=[])
         return
 
     if run.status == RunStatus.WAITING_INPUT:
@@ -240,7 +251,8 @@ async def classify_run_task(run_id: str) -> None:
         await _persist(status=EnvelopeStatus.ALL_CLEAR, summary="", actionable=[])
         return
 
-    draft = await classify_response_text(text, intent=intent, model_names=model_names, task=run.prompt)
+    async with BackgroundSpend(SpendTask.RUN_CLASSIFICATION, run=run):
+        draft = await classify_response_text(text, intent=intent, model_names=model_names, task=run.prompt)
 
     # Apply the load-bearing invariants in code (never delegated to the method), speaking the
     # ``EnvelopeStatus`` enum rather than raw strings so the vocabulary has a single source of truth:

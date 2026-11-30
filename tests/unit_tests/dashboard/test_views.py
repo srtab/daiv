@@ -1,5 +1,10 @@
+import csv
+import io
+import json
+import re
 import uuid
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -8,17 +13,38 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from asgiref.sync import async_to_sync
+from bs4 import BeautifulSoup
+from dashboard import landing
+from dashboard.comparisons import CHECKED, COMPARISONS
+from dashboard.conf import DashboardSettings
+from dashboard.conf import settings as dashboard_settings
 from dashboard.home import INBOX_LIMIT
+from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
-from sessions.models import EventKind, HiddenSession, QuietReason, Run, RunStatus, Session, SessionOrigin
+from sessions.models import (
+    EventKind,
+    MergeRequestOwnership,
+    MergeRequestState,
+    QuietReason,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SpendTask,
+)
+from sessions.spend_ledger import COLUMNS
 
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
+from daiv import __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob
+from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
+from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
 
@@ -49,6 +75,174 @@ class TestHomepage:
         response = member_client.get(reverse("homepage"))
         assert response.status_code == 302
         assert response.url == reverse("dashboard")
+
+    def test_faq_json_ld_repeats_the_visible_faq(self):
+        content = Client().get(reverse("homepage")).content.decode()
+
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+        faq_page = next(data for data in map(json.loads, blocks) if data["@type"] == "FAQPage")
+        assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq_page["mainEntity"]] == [
+            (faq.question, faq.answer) for faq in landing.FAQS
+        ]
+        for faq in landing.FAQS:
+            assert faq.answer in content
+
+    def test_footer_links_the_social_accounts_the_json_ld_names(self):
+        content = Client().get(reverse("homepage")).content.decode()
+
+        footer = BeautifulSoup(content, "html.parser").select_one("footer.landing-footer")
+        for link in landing.SOCIAL_LINKS:
+            assert "me" in footer.find("a", href=link.url)["rel"]
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
+        assert app["sameAs"] == ["https://github.com/srtab/daiv", *(link.url for link in landing.SOCIAL_LINKS)]
+
+    def test_json_ld_and_hero_state_the_definition_on_daivagent_com(self):
+        content = Client(HTTP_HOST="daiv.internal.example").get(reverse("homepage")).content.decode()
+
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
+        assert (app["url"], app["description"], app["softwareVersion"]) == (
+            "https://daivagent.com/",
+            landing.DEFINITION,
+            __version__,
+        )
+        hero = BeautifulSoup(content, "html.parser").select_one("section.landing-hero")
+        assert landing.DEFINITION in hero.get_text(" ", strip=True)
+
+    def test_hero_deploy_link_is_the_quickstart(self):
+        content = Client().get(reverse("homepage")).content.decode()
+
+        assert f'href="{landing.QUICKSTART_URL}"' in content
+
+    def test_demo_plays_muted_and_never_on_its_own(self):
+        content = Client().get(reverse("homepage")).content.decode()
+
+        assert re.search(r"<video[^>]*\bmuted\b[^>]*\bplaysinline\b[^>]*\bpreload=\"none\"", content)
+        assert "autoplay" not in content
+        assert '<source src="/static/dashboard/video/demo.mp4" type="video/mp4">' in content
+
+    def test_links_every_comparison(self):
+        content = Client().get(reverse("homepage")).content.decode()
+
+        for comparison in COMPARISONS:
+            assert f'href="{reverse("comparison", args=[comparison.slug])}"' in content
+
+
+@pytest.mark.django_db
+class TestComparison:
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_page_shows_both_sides_with_their_sources(self, comparison):
+        response = Client().get(reverse("comparison", args=[comparison.slug]))
+
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert f"DAIV and {comparison.name}</h1>" in content
+        assert f'<meta property="og:title" content="DAIV and {comparison.name} compared">' in content
+        for row in comparison.rows:
+            for source in (*row.daiv.sources, *row.theirs.sources):
+                assert f'href="{source}"' in content
+
+    def test_unknown_comparison_is_not_found(self):
+        assert Client().get("/compare/nothing-like-this/").status_code == 404
+
+    def test_signed_in_user_can_read_it_without_links_into_the_homepage(self, member_client):
+        response = member_client.get(reverse("comparison", args=[COMPARISONS[0].slug]))
+
+        assert response.status_code == 200
+        assert f'href="{reverse("homepage")}#' not in response.content.decode()
+
+    def test_sitemap_lists_every_comparison(self):
+        content = Client().get(reverse("sitemap")).content.decode()
+
+        for comparison in COMPARISONS:
+            assert reverse("comparison", args=[comparison.slug]) in content
+        assert f"<lastmod>{CHECKED:%Y-%m-%d}</lastmod>" in content
+
+    def test_page_says_when_it_was_checked(self):
+        content = Client().get(reverse("comparison", args=[COMPARISONS[0].slug])).content.decode()
+
+        assert f"as of {CHECKED:%B %Y}." in content
+
+    def test_json_ld_dates_the_comparison(self):
+        comparison = COMPARISONS[0]
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)[1])
+        assert (data["@type"], data["dateModified"], data["url"]) == (
+            "WebPage",
+            f"{CHECKED:%Y-%m-%d}",
+            f"https://daivagent.com/compare/{comparison.slug}/",
+        )
+        assert [item["name"] for item in data["about"]] == ["DAIV", comparison.name]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("path", "canonical"),
+    [
+        ("/?utm_source=x", "https://daivagent.com/"),
+        (f"/compare/{COMPARISONS[0].slug}/", f"https://daivagent.com/compare/{COMPARISONS[0].slug}/"),
+    ],
+)
+def test_canonical_points_at_daivagent_com_on_any_host(path, canonical):
+    content = Client(HTTP_HOST="daiv.internal.example").get(path).content.decode()
+
+    assert f'<link rel="canonical" href="{canonical}">' in content
+    assert f'<meta property="og:url" content="{canonical}">' in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["/", f"/compare/{COMPARISONS[0].slug}/"])
+def test_share_image_is_on_daivagent_com_on_any_host(path):
+    content = Client(HTTP_HOST="daiv.internal.example").get(path).content.decode()
+
+    image = "https://daivagent.com/static/dashboard/img/social-preview.png"
+    assert f'<meta property="og:image" content="{image}">' in content
+    assert '<meta name="twitter:card" content="summary_large_image">' in content
+
+
+@pytest.mark.django_db
+def test_sitemap_lists_urls_at_daivagent_com_on_any_host():
+    content = Client(HTTP_HOST="daiv.internal.example").get(reverse("sitemap")).content.decode()
+
+    locations = re.findall(r"<loc>(.*?)</loc>", content)
+    assert locations
+    assert all(location.startswith("https://daivagent.com/") for location in locations)
+
+
+UMAMI_WEBSITE_ID = uuid.UUID("0b6bd0c4-5d6c-4f2e-9a43-1d2e3f4a5b6c")
+UMAMI_TAG = f'data-website-id="{UMAMI_WEBSITE_ID}"'
+COMPARISON = ("comparison", [COMPARISONS[0].slug])
+
+
+@pytest.mark.django_db
+class TestUmamiAnalytics:
+    @pytest.fixture
+    def umami(self, monkeypatch):
+        monkeypatch.setattr(dashboard_settings, "UMAMI_WEBSITE_ID", UMAMI_WEBSITE_ID)
+        monkeypatch.setattr(dashboard_settings, "UMAMI_SCRIPT_URL", "https://stats.example.com/script.js")
+
+    def test_off_unless_an_install_sets_a_website_id(self, monkeypatch):
+        monkeypatch.delenv("DAIV_UMAMI_WEBSITE_ID", raising=False)
+        monkeypatch.setattr(dashboard_settings, "UMAMI_WEBSITE_ID", DashboardSettings().UMAMI_WEBSITE_ID)
+
+        assert "data-website-id" not in Client().get(reverse("homepage")).content.decode()
+
+    @pytest.mark.usefixtures("umami")
+    @pytest.mark.parametrize(("name", "args"), [("homepage", []), COMPARISON])
+    def test_public_pages_load_the_tracker_for_signed_out_visitors(self, name, args):
+        content = Client().get(reverse(name, args=args)).content.decode()
+
+        assert f'<script defer src="https://stats.example.com/script.js" {UMAMI_TAG}' in content
+
+    @pytest.mark.usefixtures("umami")
+    @pytest.mark.parametrize(("name", "args"), [COMPARISON, ("dashboard", [])])
+    def test_signed_in_users_are_never_tracked(self, member_client, name, args):
+        response = member_client.get(reverse(name, args=args))
+
+        assert response.status_code == 200
+        assert UMAMI_TAG not in response.content.decode()
 
 
 @pytest.mark.django_db
@@ -331,16 +525,12 @@ class TestNeedsYouInbox:
         assert inbox["items"] == []
         assert inbox["total"] == 0
 
-    def test_leaves_out_what_you_archived(self, admin_user, member_user, member_client):
+    def test_leaves_out_archived_sessions(self, member_user, member_client):
         asking = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT)
-        failed = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
-        HiddenSession.objects.create(session=asking, user=member_user)
-        HiddenSession.objects.create(session=failed, user=admin_user)
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        Session.objects.filter(pk=asking.pk).update(archived_at=timezone.now())
 
-        inbox = _inbox(member_client)
-
-        assert _keys(inbox) == ["failed"]
-        assert inbox["total"] == 1
+        assert _keys(_inbox(member_client)) == ["failed"]
 
     def test_caps_the_list_and_links_to_the_lists_it_came_from(self, member_user, member_client):
         for days_ago in range(INBOX_LIMIT + 2):
@@ -365,44 +555,6 @@ class TestNeedsYouInbox:
         content = member_client.get(reverse("dashboard")).content.decode()
 
         assert "Nothing needs you" in content
-
-
-@pytest.mark.django_db
-class TestRecentSessions:
-    def test_shows_your_five_newest(self, admin_user, member_user, member_client):
-        mine = [_make_session(member_user, SessionOrigin.CHAT, days_ago=days_ago) for days_ago in range(6)]
-        _make_session(admin_user, SessionOrigin.CHAT)
-
-        response = member_client.get(reverse("dashboard"))
-
-        assert [s.pk for s in response.context["recent_sessions"]] == [s.pk for s in mine[:5]]
-        assert response.context["my_sessions_url"] == f"{reverse('session_list')}?scope=mine"
-
-    def test_rows_leave_the_model_to_the_full_list(self, member_user, member_client):
-        session = _make_session(member_user, SessionOrigin.CHAT)
-        Run.objects.filter(session=session).update(agent_model="claude-test-model")
-
-        home = member_client.get(reverse("dashboard")).content.decode()
-        listed = member_client.get(reverse("session_list")).content.decode()
-
-        assert "claude-test-model" not in home
-        assert "claude-test-model" in listed
-
-    def test_leaves_out_what_you_archived(self, member_user, member_client):
-        shown = _make_session(member_user, SessionOrigin.CHAT, days_ago=1)
-        HiddenSession.objects.create(session=_make_session(member_user, SessionOrigin.CHAT), user=member_user)
-
-        response = member_client.get(reverse("dashboard"))
-
-        assert [s.pk for s in response.context["recent_sessions"]] == [shown.pk]
-
-    def test_hidden_when_you_have_none(self, admin_user, member_client):
-        _make_session(admin_user, SessionOrigin.CHAT)
-
-        response = member_client.get(reverse("dashboard"))
-
-        assert response.context["recent_sessions"] == []
-        assert 'data-testid="recent-sessions"' not in response.content.decode()
 
 
 @pytest.mark.django_db
@@ -450,14 +602,33 @@ class TestWaysToUse:
 
         RepoClient.create_instance.assert_not_called()
 
-    def test_prominent_until_you_have_a_session(self, member_user, member_client):
-        before = member_client.get(reverse("dashboard")).content.decode()
+    def test_a_fold_that_starts_open_after_your_week(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT)
-        after = member_client.get(reverse("dashboard")).content.decode()
 
-        assert "Start work from wherever you already are" in before
-        assert "Start work from wherever you already are" not in after
-        assert 'data-testid="ways-to-use"' in after
+        main = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser").select_one("main")
+        sections = main.select('[data-testid="your-week"], [data-testid="ways-to-use"]')
+
+        assert [node["data-testid"] for node in sections] == ["your-week", "ways-to-use"]
+        assert sections[1].name == "details"
+        assert sections[1].has_attr("open")
+        heading = main.select_one("#ways-heading")
+        assert heading.name == "h2"
+        assert not heading.find_parent("summary")
+
+    def test_someone_new_gets_the_intro_and_the_slash_commands_open(self, member_user, member_client):
+        def ways():
+            return BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser").select_one(
+                '[data-testid="ways-to-use"]'
+            )
+
+        intro = "Start work from wherever you already are"
+        first = ways()
+        assert intro in first.get_text()
+        assert first.select_one('[data-testid="ways-git"] details').has_attr("open")
+        _make_session(member_user, SessionOrigin.CHAT)
+        later = ways()
+        assert intro not in later.get_text()
+        assert not later.select_one('[data-testid="ways-git"] details').has_attr("open")
 
 
 def _insights(client, **params):
@@ -500,9 +671,10 @@ class TestInsightsPage:
         context = _insights(member_client)
 
         assert context["activity"]["total"] == 2
-        assert context["activity"]["total_change"] == {"direction": "up", "amount": "1", "was": "1"}
+        assert context["activity"]["total_change"] == {"direction": "up", "amount": "100%", "was": "1", "tone": "good"}
         chat = context["breakdown"]["segments"][0]
-        assert (chat["value"], chat["change"]["was"], chat["change"]["pct"]) == (2, "1", "+100%")
+        assert chat["value"] == 2
+        assert (chat["change"]["was"], chat["change"]["relative"], chat["change"]["tone"]) == ("1", "100%", "good")
 
     def test_a_session_active_in_both_periods_counts_in_both(self, member_user, member_client):
         session = _make_session(member_user, SessionOrigin.CHAT)
@@ -546,15 +718,16 @@ class TestInsightsPage:
         assert _list_count(member_client, breakdown["sessions_url"]) == breakdown["sessions_total"] == 2
         assert _list_count(member_client, breakdown["sessions_failed_url"]) == breakdown["sessions_failed"] == 1
 
-    def test_sessions_you_archived_are_not_counted(self, member_user, member_client):
+    def test_archived_sessions_are_still_counted(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT)
         archived = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
-        HiddenSession.objects.create(session=archived, user=member_user)
+        Session.objects.filter(pk=archived.pk).update(archived_at=timezone.now())
 
         breakdown = _insights(member_client)["breakdown"]
 
-        assert (breakdown["sessions_total"], breakdown["sessions_failed"]) == (1, 0)
-        assert _list_count(member_client, breakdown["sessions_url"]) == 1
+        assert (breakdown["sessions_total"], breakdown["sessions_failed"]) == (2, 1)
+        assert _list_count(member_client, breakdown["sessions_url"]) == 2
+        assert _list_count(member_client, breakdown["sessions_failed_url"]) == 1
 
     def test_runs_chart_has_a_column_per_day_by_outcome(self, member_user, member_client):
         changed = _make_session(member_user, SessionOrigin.UI_JOB, days_ago=2)
@@ -582,7 +755,7 @@ class TestInsightsPage:
 
         change = _insights(member_client)["activity"]["success_rate_change"]
 
-        assert change == {"direction": "down", "amount": "100 pts", "was": "100%"}
+        assert change == {"direction": "down", "amount": "100 pts", "was": "100%", "tone": "bad"}
 
     def test_no_runs_shows_an_empty_state_not_a_blank_chart(self, member_client):
         response = member_client.get(reverse("insights"))
@@ -711,16 +884,17 @@ class TestYourWeek:
         assert legend == {"Changed code": 1, "Done, no changes": 1, "Needed you": 2, "Failed": 1}
         assert (week["runs"], week["sessions"]) == (5, 1)
 
-    def test_leaves_out_sessions_you_archived(self, member_user, member_client):
+    def test_still_counts_archived_sessions(self, member_user, member_client):
         _week_run(_bare_session(member_user))
         archived = _bare_session(member_user, title="Archived work")
         _week_run(archived, RunStatus.FAILED, merge_request_iid=7)
-        HiddenSession.objects.create(session=archived, user=member_user)
+        Session.objects.filter(pk=archived.pk).update(archived_at=timezone.now())
 
         week = _week(member_client)
 
-        assert (week["runs"], week["sessions"]) == (1, 1)
-        assert week["merge_requests"] == []
+        assert (week["runs"], week["sessions"]) == (2, 2)
+        assert len(week["merge_requests"]) == 1
+        assert "archived=all" in week["chart"]["columns"][-1]["url"]
 
     def test_only_your_sessions_and_the_last_seven_days(self, admin_user, member_user, member_client):
         mine = _bare_session(member_user, days_ago=7)
@@ -795,6 +969,26 @@ class TestYourWeek:
         assert (week["merge_requests_total"], week["merge_requests_more"]) == (4, 1)
         assert week["merge_requests"][0]["title"] == "Change 4"
 
+    @pytest.mark.parametrize("state", [MergeRequestState.MERGED, MergeRequestState.CLOSED])
+    def test_a_merge_request_carries_its_state(self, member_user, member_client, state):
+        session = _bare_session(member_user)
+        _week_run(session, merge_request_iid=7)
+        MergeRequestOwnership.objects.create(
+            session=session,
+            repo_id=session.repo_id,
+            merge_request_iid=7,
+            source_branch="chore/x",
+            merged=state == MergeRequestState.MERGED,
+            closed_at=timezone.now(),
+        )
+
+        assert _week(member_client)["merge_requests"][0]["state"] == state
+
+    def test_a_merge_request_daiv_does_not_own_is_open(self, member_user, member_client):
+        _week_run(_bare_session(member_user), merge_request_iid=7)
+
+        assert _week(member_client)["merge_requests"][0]["state"] == MergeRequestState.OPEN
+
     def test_started_from_groups_triggers(self, member_user, member_client):
         session = _bare_session(member_user, SessionOrigin.ISSUE_WEBHOOK)
         _week_run(session)
@@ -831,3 +1025,227 @@ class TestYourWeek:
 
         assert response.context["your_week"] is None
         assert 'data-testid="your-week"' not in response.content.decode()
+
+    def test_shown_when_all_your_sessions_are_archived(self, member_user, member_client):
+        archived = _make_session(member_user, SessionOrigin.CHAT)
+        Session.objects.filter(pk=archived.pk).update(archived_at=timezone.now())
+
+        assert member_client.get(reverse("dashboard")).context["your_week"] is not None
+
+
+@pytest.mark.django_db
+class TestSidebarListsView:
+    def test_requires_login(self, client):
+        response = client.get(reverse("sidebar_lists"))
+
+        assert response.status_code == 302
+        assert response.url.startswith("/accounts/login/")
+
+    @pytest.mark.parametrize(("query", "limit"), [("", 8), ("?limit=16", 16), ("?limit=9999", 9999), ("?limit=abc", 8)])
+    def test_parses_limit(self, member_user, member_client, mocker, query, limit):
+        spy = mocker.patch("dashboard.views.Sidebar")
+        spy.return_value.lists.return_value = SidebarLists()
+
+        member_client.get(reverse("sidebar_lists") + query)
+
+        spy.assert_called_once_with(member_user, viewing="")
+        spy.return_value.lists.assert_called_once_with(limit=limit)
+
+    def test_passes_viewing(self, member_user, member_client, mocker):
+        spy = mocker.patch("dashboard.views.Sidebar")
+        spy.return_value.lists.return_value = SidebarLists()
+
+        member_client.get(reverse("sidebar_lists") + "?viewing=thread-1")
+
+        spy.assert_called_once_with(member_user, viewing="thread-1")
+
+    @pytest.mark.parametrize(("query", "section"), [("?section=schedules", "schedules"), ("", "")])
+    def test_highlights_the_section_of_the_page_it_refreshes(self, member_client, query, section):
+        response = member_client.get(reverse("sidebar_lists") + query)
+
+        assert response.context["nav_active_section"] == section
+        heading = BeautifulSoup(response.content, "html.parser").select_one('[data-testid="nav-scheduled-group"] h2')
+        assert ("sidebar__nav-item--active" in heading["class"]) is bool(section)
+
+
+def _spend_page(client, **params):
+    return client.get(reverse("insights_spend"), params)
+
+
+@pytest.fixture
+def other_user(django_user_model):
+    return django_user_model.objects.create_user(username="other", email="other@x.io")
+
+
+@pytest.mark.django_db
+class TestInsightsSpendPage:
+    def test_signed_out_visitors_are_sent_to_sign_in(self, client):
+        assert _spend_page(client).status_code == 302
+
+    @pytest.mark.parametrize(("client_fixture", "scope"), [("admin_client", "all"), ("member_client", "mine")])
+    def test_opens_on_thirty_days_and_on_everyone_for_admins_and_mine_for_members(self, request, client_fixture, scope):
+        response = _spend_page(request.getfixturevalue(client_fixture))
+
+        assert response.status_code == 200
+        assert (response.context["current_period"], response.context["current_scope"]) == ("30d", scope)
+        assert response.context["nav_active_section"] == "insights"
+
+    def test_an_invalid_period_or_scope_falls_back_to_the_default(self, member_client):
+        context = _spend_page(member_client, period="1y", scope="theirs").context
+
+        assert (context["current_period"], context["current_scope"]) == ("30d", "mine")
+
+    def test_an_empty_period_says_so_alone(self, admin_client):
+        soup = BeautifulSoup(_spend_page(admin_client).content, "html.parser")
+
+        assert soup.select_one("[data-testid=spend-empty]").get_text(strip=True) == "Nothing was spent in this period"
+        assert soup.select_one("[data-testid=spend-summary]") is None
+
+    def test_both_insights_views_link_each_other_on_the_same_period(self, admin_client):
+        for name in ("insights", "insights_spend"):
+            soup = BeautifulSoup(admin_client.get(reverse(name), {"period": "90d"}).content, "html.parser")
+            nav = soup.select_one("nav[aria-label=Insights]")
+            hrefs = [f"{reverse('insights')}?period=90d", f"{reverse('insights_spend')}?period=90d"]
+            assert [a["href"] for a in nav.select("a")] == hrefs
+            assert nav.select_one("[aria-current]")["href"] == f"{reverse(name)}?period=90d"
+
+    def test_tiles_badges_panels_and_tables_render(self, admin_user, admin_client):
+        for index in range(7):
+            run = spend_run(spend_session(admin_user, repo_id=f"r/{index}"), days_ago=index * 4)
+            spend_record(run, model=f"m{index}", cost=str(index + 1), days_ago=index * 4, cache_reported=True)
+        old = spend_run(spend_session(admin_user), days_ago=40)
+        spend_record(old, days_ago=40, cost="1", cache_reported=True, cache_read_tokens=90)
+
+        soup = BeautifulSoup(_spend_page(admin_client).content, "html.parser")
+
+        tiles = [tile["data-testid"] for tile in soup.select(".stat-tile[data-testid^=tile-]")]
+        assert tiles == ["tile-cost", "tile-tokens", "tile-cache", "tile-runs", "tile-avg", "tile-avg-changed"]
+        tones = {
+            tile["data-testid"]: tile.select_one("[data-testid=change-badge]")["data-tone"]
+            for tile in soup.select(".stat-tile[data-testid^=tile-]")
+            if tile.select_one("[data-testid=change-badge]")
+        }
+        assert (tones["tile-cost"], tones["tile-cache"], tones["tile-runs"]) == ("bad", "bad", "neutral")
+        assert len(soup.select("[data-testid=spend-split]")) == 2
+        assert soup.select("[data-testid=spend-chart] [data-testid=chart-card][role=tooltip]")
+        repos = soup.select_one("[data-testid=breakdown-repository]")
+        assert len(repos.select("[data-testid=hidden-row]")) == 2
+        assert (
+            repos.select_one("[data-testid=show-all]").get_text(" ", strip=True).startswith("Show all 7 repositories")
+        )
+        assert repos.select_one("[data-testid=rest-row]")
+        started_by = soup.select_one("[data-testid=breakdown-started_by]")
+        assert started_by.select_one("[data-testid=show-all]") is None
+        assert soup.select_one("[data-testid=top-sessions]")
+        assert soup.select_one("[data-testid=download-csv]")["href"].endswith("?period=30d&scope=all")
+
+    def test_the_activity_chart_has_no_hover_cards(self, admin_user, admin_client):
+        for days_ago in (0, 3):
+            spend_run(spend_session(admin_user), days_ago=days_ago)
+
+        soup = BeautifulSoup(admin_client.get(reverse("insights")).content, "html.parser")
+
+        assert soup.select_one("[data-testid=runs-chart]")
+        assert soup.select("[data-testid=chart-card]") == []
+
+    def test_rows_without_a_list_say_why(self, admin_user, admin_client):
+        spend_record(spend_run(spend_session(admin_user)))
+        spend_record(None, task=SpendTask.MEMORY_CONSOLIDATION, repo_id="acme/api", cost="1")
+
+        soup = BeautifulSoup(_spend_page(admin_client).content, "html.parser")
+        people = soup.select_one("[data-testid=breakdown-person]")
+
+        daiv = next(span for span in people.select("[data-testid=no-link]") if span.find(string=True).strip() == "DAIV")
+        assert daiv["title"]
+        assert daiv.select_one(".sr-only").get_text(strip=True) == f"({daiv['title']})"
+
+    def test_the_mine_scope_says_what_it_covers(self, member_user, member_client):
+        spend_record(spend_run(spend_session(member_user)))
+
+        soup = BeautifulSoup(_spend_page(member_client).content, "html.parser")
+
+        assert soup.select_one("[data-testid=mine-note]")
+        assert "What your work with DAIV cost." in soup.get_text()
+
+    def test_a_member_sees_nothing_from_a_repository_they_cannot_read(self, member_user, other_user, member_client):
+        grant_read_access(member_user, "acme/api")
+        spend_record(spend_run(spend_session(member_user)), model="mine-model")
+        spend_record(spend_run(spend_session(other_user, repo_id="acme/api", title="Shared")), model="shared-model")
+        secret = spend_run(spend_session(other_user, repo_id="acme/secret", title="Secret session"))
+        spend_record(secret, model="secret-model", unpriced_tokens=5, cost="0", provider="secret-provider")
+
+        mine = _spend_page(member_client, scope="mine")
+        everyone = _spend_page(member_client, scope="all")
+
+        assert mine.context["totals"]["cost"] == Decimal("1")
+        assert everyone.context["totals"]["cost"] == Decimal("2")
+        page = everyone.content.decode()
+        for leak in ("acme/secret", "secret-model", "Secret session", "Secret-Provider"):
+            assert leak not in page
+        assert everyone.context["coverage"]["unpriced_models"] == []
+
+
+def _streamed(response) -> str:
+    """The body of a response streamed from an async iterator, as ASGI serves it."""
+
+    async def _collect():
+        return b"".join([chunk.encode() if isinstance(chunk, str) else chunk async for chunk in response])
+
+    return async_to_sync(_collect)().decode()
+
+
+@pytest.mark.django_db
+class TestSpendExport:
+    @pytest.fixture(autouse=True)
+    def _fresh_throttle(self):
+        cache.clear()
+
+    @staticmethod
+    def _csv(client, **params):
+        response = client.get(reverse("insights_spend_export"), params)
+        assert response.status_code == 200
+        return response, list(csv.DictReader(io.StringIO(_streamed(response))))
+
+    def test_past_ten_exports_an_hour_the_next_waits(self, admin_user, admin_client):
+        statuses = [admin_client.get(reverse("insights_spend_export")).status_code for _ in range(11)]
+
+        assert statuses == [200] * 10 + [429]
+
+    def test_the_cost_column_sums_to_the_page_total(self, admin_user, admin_client):
+        for index in range(3):
+            spend_record(spend_run(spend_session(admin_user)), cost=f"{index}.25", days_ago=index)
+        spend_record(None, task=SpendTask.TITLE, user=admin_user, cost="0.5")
+        spend_record(spend_run(spend_session(admin_user), days_ago=45), cost="9", days_ago=45)
+
+        response, rows = self._csv(admin_client, period="30d")
+
+        total = _spend_page(admin_client, period="30d").context["totals"]["cost"]
+        assert sum(Decimal(row["cost_usd"]) for row in rows) == total
+        assert response["Content-Type"] == "text/csv; charset=utf-8"
+        assert response["Content-Disposition"].startswith('attachment; filename="daiv-spend-')
+
+    def test_the_header_follows_the_contract(self, admin_client):
+        response = admin_client.get(reverse("insights_spend_export"))
+
+        header = _streamed(response).splitlines()[0]
+
+        assert header.split(",") == list(COLUMNS)
+
+    def test_a_value_a_spreadsheet_would_run_as_a_formula_is_quoted(self, admin_client):
+        spend_record(
+            None, task=SpendTask.TITLE, deleted_user_id=7, person_name='=HYPERLINK("http://x")', repo_id="@acme/api"
+        )
+
+        _response, rows = self._csv(admin_client)
+
+        assert (rows[0]["person"], rows[0]["repo_id"]) == ('\'=HYPERLINK("http://x")', "'@acme/api")
+        assert rows[0]["cost_usd"] == "1.000000"
+
+    def test_a_member_never_gets_a_row_from_a_private_repository(self, member_user, other_user, member_client):
+        grant_read_access(member_user, "acme/api")
+        spend_record(spend_run(spend_session(other_user, repo_id="acme/api")))
+        spend_record(spend_run(spend_session(other_user, repo_id="acme/secret")), repo_id="acme/secret")
+
+        _response, rows = self._csv(member_client, scope="all")
+
+        assert [row["repo_id"] for row in rows] == ["acme/api"]

@@ -34,6 +34,7 @@
   };
 
   const PUBLISH_RESULT_EVENT = "daiv_publish_result";
+  const TOOL_MEDIA_EVENT = "daiv_tool_media";
 
   // Structured-response tools of the diff_to_metadata subagents: their lifecycle only names the
   // working line's phase; the raw JSON never surfaces as a tool card.
@@ -287,11 +288,12 @@
     return [];
   };
 
-  // One walk for two outputs. `files`: every file the agent has written, most-recent first, as
-  // { path, op, fromPath?, segmentId }. `artifacts`: the last publish result per artifact id, what its URL serves now.
+  // One walk for three outputs. `files`: each file written, most-recent first ({ path, op, fromPath?, segmentId }).
+  // `artifacts`: the last publish result per artifact id. `screenshots`: kept images shown to the user ({ url, segmentId }).
   const collectOutputs = (turns) => {
     const files = new Map();
     const artifacts = new Map();
+    const screenshots = [];
     const record = (path, op, seg, extra = {}) => {
       if (!path) return;
       files.set(path, { path, op, segmentId: `tool-${seg.id}`, ...extra });
@@ -300,6 +302,9 @@
       if (t.role === "run_status") continue;
       for (const seg of t.segments ?? []) {
         if (seg.type !== "tool_call") continue;
+        for (const url of window.shownMedia(seg).map(window.storedImageUrl).filter(Boolean)) {
+          screenshots.push({ url, segmentId: `tool-${seg.id}` });
+        }
         if (seg.name === "publish_artifact") {
           const payload = artifactPayload(seg);
           if (payload?.id) artifacts.set(payload.id, payload);
@@ -313,7 +318,7 @@
         }
       }
     }
-    return { files: [...files.values()].reverse(), artifacts: [...artifacts.values()] };
+    return { files: [...files.values()].reverse(), artifacts: [...artifacts.values()], screenshots };
   };
 
   // Whether a freshly derived list still says what the published one does, by the fields a
@@ -324,6 +329,7 @@
   const TODO_FIELDS = ["content", "status"];
   const FILE_FIELDS = ["path", "op", "fromPath", "segmentId"];
   const ARTIFACT_FIELDS = ["id", "status", "title", "filename", "kind", "size", "url", "download_url"];
+  const SCREENSHOT_FIELDS = ["url", "segmentId"];
 
   const sameDrawer = (a, b) =>
     a === b ||
@@ -340,6 +346,7 @@
   let publishedFiles = [];
   let publishedArtifacts = [];
   let publishedArtifactsById = new Map();
+  let publishedScreenshots = [];
   let publishedBlocks = [];
   let publishedGroupKey = null;
   let publishedDrawer = null;
@@ -354,7 +361,8 @@
     // from the first render — assigning a *new* key onto an existing reactive
     // proxy after init doesn't always re-render templates.
     thread: config.thread ? { ...config.thread, merge_request: loadInitialMergeRequest() } : null,
-    // Set by sessionPage's Archive through Alpine's merged scope; an archived session takes no follow-ups.
+    // Set by sessionPage, from its Archive and each turns fetch, through Alpine's merged scope; an archived session
+    // takes no follow-ups.
     archived: Boolean(config.archived),
     selectedSandboxEnvId: config.selectedSandboxEnvId || "",
     // The locked model and env labels, kept current by ``daiv:agent-changed`` / ``daiv:env-changed``: on a new chat
@@ -433,6 +441,7 @@
     // The drawer's bar, or ``null`` when it has nothing to show; derived by its own effect in `init()`.
     progressDrawer: null,
     latestArtifactsById: new Map(),
+    shownScreenshots: [],
     runBlocks: [],
     currentGroupKey: null,
     // User-toggled open state by block/group/step key, kept outside `runBlocks` so a re-derive never resets it.
@@ -804,9 +813,12 @@
       const mcpRows = this.mcpCatalog;
       this._deriveTranscript = window.Alpine.effect(() => {
         const todos = findLatestTodos(this.turns);
-        const { files, artifacts } = collectOutputs(this.turns);
+        const { files, artifacts, screenshots } = collectOutputs(this.turns);
         if (!sameList(todos, publishedTodos, TODO_FIELDS)) this.latestTodos = publishedTodos = todos;
         if (!sameList(files, publishedFiles, FILE_FIELDS)) this.filesTouched = publishedFiles = files;
+        if (!sameList(screenshots, publishedScreenshots, SCREENSHOT_FIELDS)) {
+          this.shownScreenshots = publishedScreenshots = screenshots;
+        }
         if (!sameList(artifacts, publishedArtifacts, ARTIFACT_FIELDS)) {
           publishedArtifacts = artifacts;
           publishedArtifactsById = new Map(artifacts.map((a) => [a.id, a]));
@@ -1018,15 +1030,19 @@
     // A call rendered from the checkpoint before its ToolMessage landed has no result, and
     // this deduped event is the only place it arrives — so fill it in place.
     _fillReplayedResult(evt) {
-      for (let i = this.turns.length - 1; i >= 0; i--) {
-        const seg = this.turns[i].segments?.find((s) => s.type === "tool_call" && s.id === evt.toolCallId);
-        if (!seg) continue;
-        if (seg.result == null) {
-          seg.result = evt.content;
-          seg.status = "done";
-        }
-        return;
+      const seg = this._findToolSegment(evt.toolCallId);
+      if (seg && seg.result == null) {
+        seg.result = evt.content;
+        seg.status = "done";
       }
+    },
+
+    _findToolSegment(id) {
+      for (let i = this.turns.length - 1; i >= 0; i--) {
+        const seg = this.turns[i].segments?.find((s) => s.type === "tool_call" && s.id === id);
+        if (seg) return seg;
+      }
+      return null;
     },
 
     // Reasoning events key on a per-thought id (the provider's, else a fresh uuid), which is
@@ -1758,7 +1774,8 @@
       const T = window.TranscriptLabels;
       if (bubble.kind === "chat_message") return T.t("bubble_chat");
       if (bubble.kind === "mention") return T.t("inbox_mention");
-      if (bubble.kind !== "follow_up_job" && bubble.kind !== "job") return "";
+      if (bubble.kind === "leg_follow_up") return T.t("inbox_leg_follow_up");
+      if (!["follow_up_job", "merge_request_job", "job"].includes(bubble.kind)) return "";
       return T.t({ api_job: "bubble_api_job", mcp_job: "bubble_mcp_job" }[bubble.trigger_type] ?? "bubble_job");
     },
 
@@ -1988,6 +2005,10 @@
         } else if (this.selectedSandboxEnvId) {
           console.debug("chat: ignored resolved_env (user picked %o)", this.selectedSandboxEnvId, v);
         }
+      } else if (type === AGUI.CUSTOM && evt.name === TOOL_MEDIA_EVENT) {
+        // Follows the call's TOOL_CALL_RESULT, and on replay may target a row rendered from the checkpoint.
+        const seg = this._findToolSegment(evt.value?.tool_call_id);
+        if (seg) seg.media = evt.value.media || [];
       } else if (type === AGUI.CUSTOM && evt.name === PUBLISH_RESULT_EVENT) {
         this.publishPhase = "";
         const entry = publishEntry(evt.value, window.TranscriptLabels);

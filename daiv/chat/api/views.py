@@ -12,7 +12,7 @@ from mcp_connectors.selection import build_selection_pool, diff_selection, parse
 from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
-from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sandbox_envs.selection import aresolve_repo_envs, resolve_env_for_run
 from sessions.admission import AdmissionError, RepoAccessError, aassert_repo_access, aresolve_environment
 from sessions.executor.lock import SessionLock, session_activity, stale_cutoff
@@ -30,6 +30,7 @@ from sessions.spend import build_session_spend
 from accounts.api.security import AuthBearer
 from automation.agent.validators import AgentOverrideError, ensure_agent_model_available, validate_agent_override
 from codebase.authorization import can_view
+from codebase.base import RepoId, normalize_repo_id
 from core.api.throttling import JobsRateThrottle
 from core.constants import CANCELLED_BY_USER_MESSAGE
 from core.sse import KEEP_ALIVE_FRAME, STREAM_MAX_DURATION_S, data_frame, end_frame, retry_frame, sse_response
@@ -121,7 +122,7 @@ async def stream_run_events(request: HttpRequest, thread_id: str, run_id: str):
     is thread visibility: the relay key embeds the thread id, so a run id from
     another thread reads an empty stream even if guessed.
     """
-    user = request.auth  # ty: ignore[unresolved-attribute]
+    user = request.auth  # ty: ignore[missing-attribute]
     if not await sync_to_async(lambda: Session.objects.visible_to(user).filter(thread_id=thread_id).exists())():
         raise HttpError(404, "Thread not found")
     last_id = request.headers.get("Last-Event-ID") or "0-0"
@@ -180,13 +181,13 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     ``forwarded_props.repos`` (``[{repo_id, ref}]``) opens a new session over several repositories: first turn
     only, its first entry must match ``X-Repo-ID``/``X-Ref``, and a continuation ignores it.
     """
-    repo_id = request.headers.get(HEADER_REPO_ID)
+    repo_id = normalize_repo_id(request.headers.get(HEADER_REPO_ID, ""))
     if not repo_id:
         raise Http404("Repository ID not found")
     # Blank runs on the default branch: a job submitted without a ref leaves its session's ref blank.
     ref = request.headers.get(HEADER_REF) or ""
 
-    user = request.auth  # ty: ignore[unresolved-attribute]
+    user = request.auth  # ty: ignore[missing-attribute]
     thread_id = input_data.thread_id
     run_id = input_data.run_id
 
@@ -253,8 +254,8 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     # ``thread.user_id != user.id`` equality check and the ChatThreadFromActivity bridge.
     if not created and not await Session.objects.by_owner(user).filter(pk=session.pk).aexists():
         raise HttpError(403, "Thread not found")
-    if not created and await session.hidden_by.filter(user=user).aexists():
-        raise HttpError(400, "You archived this session. Unarchive it to send follow-ups.")
+    if not created and session.archived_at is not None:
+        raise HttpError(400, "This session is archived. Unarchive it to send follow-ups.")
     repo_ids = [session.repo_id] if created else await session.arepo_ids()
     if len(repo_ids) > 1:
         try:
@@ -388,7 +389,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
 
 
 class ForwardedRepo(BaseModel):
-    repo_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    repo_id: RepoId
     ref: str = ""
 
 
@@ -482,7 +483,7 @@ async def cancel_chat_run(request: HttpRequest, payload: CancelIn):
     event boundary wherever it executes, and the local task cancel is immediate when the run lives in this process;
     a background run is asked to stop through ``RunManager.cancel``, which its task checks.
     """
-    user = request.auth  # ty: ignore[unresolved-attribute]
+    user = request.auth  # ty: ignore[missing-attribute]
     session = await Session.objects.by_owner(user).filter(thread_id=payload.thread_id).afirst()
     if session is None:
         raise HttpError(404, "Thread not found")
@@ -516,7 +517,7 @@ async def session_spend(request: HttpRequest, thread_id: str):
     persisted the turn (the end sentinel is published by the runner's ``finally`` once the
     generator, finalize included, completed) — never on RUN_FINISHED, which races the write.
     """
-    user = request.auth  # ty: ignore[unresolved-attribute]
+    user = request.auth  # ty: ignore[missing-attribute]
 
     def _load():
         # ``visible_to`` resolves platform identity at query-build time (sync only).
@@ -532,7 +533,7 @@ async def session_spend(request: HttpRequest, thread_id: str):
 @chat_router.get("/environment", url_name="chat_auto_environment")
 async def auto_environment(request: HttpRequest, repo: str):
     """The environment "Auto" picks for ``repo`` on a new chat's first turn; ``{}`` when none."""
-    user = request.auth  # ty: ignore[unresolved-attribute]
+    user = request.auth  # ty: ignore[missing-attribute]
     if not await sync_to_async(can_view)(user, repo):
         raise HttpError(404, "Repository not found")
     env = await resolve_env_for_run(user=user, repo_id=repo)
