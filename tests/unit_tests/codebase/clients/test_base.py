@@ -155,3 +155,18 @@ def test_complete_checkout_allows_only_the_clone_urls_protocol(monkeypatch, clon
     RepoClient.complete_checkout(client, MagicMock(), repository, CheckoutOptions(lfs=True), DENY_ALL)
 
     complete.assert_called_once_with(protocol)
+
+
+def test_download_lfs_allows_only_the_clone_urls_protocol(monkeypatch):
+    from codebase.clients.checkout import CheckoutOptions, CheckoutReport, RepoCheckout
+
+    download = MagicMock(return_value="downloaded")
+    monkeypatch.setattr(
+        RepoCheckout, "download_lfs", lambda self, *args: download(self.allowed_protocol, self.options, *args)
+    )
+    repository = _base_repository().model_copy(update={"clone_url": "http://gl:8929/g/app.git"})
+    repo, report = MagicMock(), CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+
+    assert RepoClient.download_lfs(MagicMock(spec=RepoClient), repo, repository, report) == "downloaded"
+
+    download.assert_called_once_with("http", report.options, repo, repository, report)

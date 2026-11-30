@@ -630,7 +630,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             await _persist_resolved_agent(spec, model=model, thinking_level=settings.agent.thinking_level or "")
             session_links = _session_links(spec, settings)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
-                await acquire_sandbox(workspace.session, ctx, await _checkpointed_values(checkpointer, thread_id))
+                ctx = await acquire_sandbox(workspace.session, ctx, await _checkpointed_values(checkpointer, thread_id))
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
             delegator = (

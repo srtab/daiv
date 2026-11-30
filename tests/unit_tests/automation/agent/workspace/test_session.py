@@ -641,13 +641,44 @@ async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_globa
     write_skill(builtin, "skill-one", "x")
     client = FakeSandboxClient.opened()
     session = _session(client)
+    ctx = Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=())
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
 
-    await acquire_sandbox(session, Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=()), {})
+    await acquire_sandbox(session, ctx, {})
 
     seeded = client.sessions[session.session_id]
     assert seeded.repo_files == {"README.md"}
     assert seeded.skills_files == {"skill-one/SKILL.md"}
     assert seeded.repos_files is None
+
+
+async def test_a_fresh_container_is_seeded_after_the_deferred_lfs_download(tmp_path: Path):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    client = FakeSandboxClient.opened()
+    session = _session(client)
+    downloaded = Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=())
+
+    def download():
+        (repo_dir / "big.bin").write_bytes(b"content")
+        return downloaded
+
+    ctx = Mock(adownload_deferred_lfs=AsyncMock(side_effect=download))
+
+    assert await acquire_sandbox(session, ctx, {}) is downloaded
+    assert client.sessions[session.session_id].repo_files == {"big.bin"}
+
+
+async def test_a_warm_container_downloads_no_lfs():
+    client = FakeSandboxClient.opened()
+    prior_id = await _running(client, None)
+    session = _session(client)
+    ctx = Mock(adownload_deferred_lfs=AsyncMock())
+
+    checkpointed = {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint}
+    assert await acquire_sandbox(session, ctx, checkpointed) is ctx
+    assert session.acquisition is SandboxAcquisition.WARM
+    ctx.adownload_deferred_lfs.assert_not_awaited()
 
 
 class TestGlobalSkillsArchive:
@@ -733,6 +764,7 @@ async def test_acquire_seeds_extra_repos(tmp_path: Path):
     client = FakeSandboxClient.opened()
     session = _session(client)
     ctx = Mock(gitrepo=Mock(working_dir=str(main_dir)), extra_repos=(_extra_handle("g/mod", mod_dir),))
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
 
     await acquire_sandbox(session, ctx, {})
 

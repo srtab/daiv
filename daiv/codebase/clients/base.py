@@ -326,6 +326,16 @@ class RepoClient(abc.ABC):
             repo, repository, parent_base_branch=parent_base_branch
         )
 
+    def download_lfs(self, repo: Repo, repository: Repository, report: CheckoutReport) -> CheckoutReport:
+        """Download the LFS content ``report``'s completion deferred; see
+        :meth:`~codebase.clients.checkout.RepoCheckout.download_lfs`. Blocking: call it from a worker thread."""
+        from codebase.clients.checkout import DENY_ALL, RepoCheckout
+
+        protocol = urlparse(repository.clone_url).scheme or "https"
+        # No submodule walk runs here, so no access check is ever asked.
+        checkout = RepoCheckout(self, options=report.options, access=DENY_ALL, allowed_protocol=protocol)
+        return checkout.download_lfs(repo, repository, report)
+
     def with_git_auth(
         self, repository: Repository, operation: Callable[[GitAuthEnv | None], T], *, scoped_only: bool = False
     ) -> T:

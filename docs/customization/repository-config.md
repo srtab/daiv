@@ -166,7 +166,7 @@ DAIV checks out a submodule only when all of these hold:
 - Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's account is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.
 - The person the run belongs to can read the repository, as DAIV's repository access records it. DAIV records members only, so a public or internal repository counts only for its members. For a run a DAIV user started, the rules that decide which repositories that user sees apply; for a label, mention or pipeline from a platform account, that account's access applies; for a run DAIV starts on its own, the session owner's.
 
-Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an `lfs.url` in the repository's `.lfsconfig` is ignored. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.
+Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an `lfs.url` in the repository's `.lfsconfig` is ignored. In a sandbox, DAIV downloads it when it starts the session's sandbox, and a later turn that reuses that sandbox keeps what was downloaded then. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.
 
 ### Which submodule changes DAIV publishes
 

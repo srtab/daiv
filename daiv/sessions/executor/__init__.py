@@ -23,7 +23,9 @@ step sits where it does:
    so a run that fails mid-way still shows what it ran with, on the ``Run`` alone: chat and CI fix runs read the
    session's model as a pinned override.
 4. A sandbox run acquires its container (``automation.agent.workspace.session.acquire_sandbox``), reusing the warm one
-   the thread's last checkpoint names when it can, so building the agent can read the repository's subagents from it;
+   the thread's last checkpoint names when it can, so building the agent can read the repository's subagents from it.
+   Only a fresh one downloads the LFS content the checkout deferred (``RuntimeCtx.adownload_deferred_lfs``) before its
+   seed, and the agent is built with that download's reports;
    a builtin slash command that does not read the repository acquires none, as it never reaches the agent loop
    (``automation.agent.middlewares.slash_commands.skips_sandbox``). The agent is then built over the run's workspace
    (that sandbox session, or else the worker's clone) with a ``sessions.artifacts.RunArtifactStore``, so

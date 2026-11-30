@@ -1657,7 +1657,7 @@ async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
 
 def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False) -> MagicMock:
     """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source."""
-    return MagicMock(
+    ctx = MagicMock(
         repo=SimpleNamespace(ref="main", clone_seconds=2.5),
         sandbox=sandbox_spec(browser=browser),
         sandbox_client=client,
@@ -1666,6 +1666,20 @@ def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: 
         scope=Scope.GLOBAL,
         fetched_submodules=(),
     )
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    return ctx
+
+
+async def test_the_agent_is_built_with_the_lfs_a_fresh_containers_seed_downloaded():
+    client = FakeSandboxClient.opened()
+    ctx = _sandbox_ctx(client)
+    downloaded = _sandbox_ctx(client)
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=downloaded)
+
+    with agent_stack(_agent(), ctx=ctx) as stack:
+        await execute_run(make_spec())
+
+    assert stack.create_agent.await_args.kwargs["ctx"] is downloaded
 
 
 async def test_a_run_that_fetched_the_warm_containers_submodules_reuses_it():

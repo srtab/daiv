@@ -542,16 +542,24 @@ async def _seed_archives(working_dir: str, extra_dirs: Mapping[str, str] | None 
     return SessionSeed(repo_archive, skills_archive, skills_seed_errors, repos_archive)
 
 
-async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> None:
+async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> RuntimeCtx:
     """Acquire the run's container, reusing the warm one ``checkpointed`` (the thread's last checkpoint values) names
-    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clone."""
+    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clone once the LFS content its
+    checkout deferred is downloaded. Returns ``ctx``, or for a seeded container ``ctx`` with that download's reports."""
+    acquired = ctx
+
+    async def seed() -> SessionSeed:
+        nonlocal acquired
+        acquired = await ctx.adownload_deferred_lfs()
+        return await _seed_archives(
+            str(acquired.gitrepo.working_dir),
+            {h.repository.slug: str(h.gitrepo.working_dir) for h in acquired.extra_repos},
+        )
+
     await session.acquire(
-        prior_id=checkpointed.get("session_id"),
-        prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
-        seed=lambda: _seed_archives(
-            str(ctx.gitrepo.working_dir), {h.repository.slug: str(h.gitrepo.working_dir) for h in ctx.extra_repos}
-        ),
+        prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed
     )
+    return acquired
 
 
 async def _wait_out(tasks: set[asyncio.Task[None]]) -> None:

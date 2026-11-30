@@ -70,12 +70,14 @@ class CheckoutOptions:
     """What one clone completes.
 
     ``branches`` maps a submodule's path to the working branch an earlier turn published it on (research R19), and
-    ``pins`` maps it to ``(recorded_sha, merged_sha)`` for a ``submodule_merged`` run (R21).
+    ``pins`` maps it to ``(recorded_sha, merged_sha)`` for a ``submodule_merged`` run (R21). ``defer_lfs_download``
+    leaves the LFS content for :meth:`RepoCheckout.download_lfs`: completing only lists the files and applies the cap.
     """
 
     submodules: bool = False
     lfs: bool = False
     lfs_max_bytes: int = 0
+    defer_lfs_download: bool = False
     branches: Mapping[str, str] = field(default=_EMPTY_MAPPING)
     pins: Mapping[str, tuple[str, str]] = field(default=_EMPTY_MAPPING)
 
@@ -91,11 +93,13 @@ class CheckoutOptions:
         *,
         branches: Mapping[str, str] | None = None,
         pins: Mapping[str, tuple[str, str]] | None = None,
+        defer_lfs_download: bool = False,
     ) -> CheckoutOptions:
         return cls(
             submodules=checkout.submodules,
             lfs=checkout.lfs,
             lfs_max_bytes=lfs_max_bytes,
+            defer_lfs_download=defer_lfs_download,
             branches=MappingProxyType(dict(branches or {})),
             pins=MappingProxyType(dict(pins or {})),
         )
@@ -328,11 +332,23 @@ class RepoCheckout:
             if self.options.submodules:
                 _SubmoduleWalk(self, top, repository).run(parent_base_branch, submodules)
             if self.options.lfs:
-                self._fetch_lfs(top, repository, submodules, lfs_files)
+                self._fetch_lfs(top, repository, submodules, lfs_files, download=not self.options.defer_lfs_download)
         except Exception:
             # The clone itself is intact: the run goes on with what was fetched, and the report says the rest.
             logger.exception("Completing the checkout of %s failed part-way", repository.slug)
         return CheckoutReport(options=self.options, submodules=tuple(submodules), lfs_files=tuple(lfs_files))
+
+    def download_lfs(self, repo: Repo, repository: Repository, report: CheckoutReport) -> CheckoutReport:
+        """Download the LFS content ``report``'s completion deferred, under the same cap, and return the report with
+        what failed; never raises. A report with LFS off comes back as it is."""
+        if not report.options.lfs:
+            return report
+        lfs_files: list[LfsFile] = []
+        try:
+            self._fetch_lfs(Path(repo.working_dir), repository, report.submodules, lfs_files, download=True)
+        except Exception:
+            logger.exception("Downloading the LFS content of %s failed part-way", repository.slug)
+        return replace(report, options=replace(report.options, defer_lfs_download=False), lfs_files=tuple(lfs_files))
 
     # -- commands --------------------------------------------------------------
     def git(
@@ -379,11 +395,17 @@ class RepoCheckout:
 
     # -- LFS ---------------------------------------------------------------------
     def _fetch_lfs(
-        self, top: Path, repository: Repository, submodules: Sequence[SubmoduleCheckout], out: list[LfsFile]
+        self,
+        top: Path,
+        repository: Repository,
+        submodules: Sequence[SubmoduleCheckout],
+        out: list[LfsFile],
+        *,
+        download: bool,
     ) -> None:
         """List the LFS pointers of the superproject and of every checked-out submodule, take them in path order,
-        superproject first, while they fit under the cap, fetch those, and make git see the fetched files as
-        unchanged."""
+        superproject first, while they fit under the cap, and, when ``download``, fetch those and make git see the
+        fetched files as unchanged."""
         repos: list[tuple[Path, str, Repository, bool]] = [(top, "", repository, False)]
         repos += [
             (top / sub.path, f"{sub.path}/", sub.repository, True)
@@ -414,15 +436,16 @@ class RepoCheckout:
         if skipped:
             logger.info("Left %d LFS file(s) of %s over the download limit", len(skipped), repository.slug)
 
-        failed = self._pull_lfs(selected)
-        fetched: dict[Path, list[_LfsCandidate]] = {}
-        for candidate in selected:
-            if candidate.report_path in failed:
-                skipped[candidate.report_path] = SkipReason.FETCH_FAILED
-            else:
-                fetched.setdefault(candidate.repo_dir, []).append(candidate)
-        for repo_dir, files in fetched.items():
-            self._settle_stat(repo_dir, files)
+        if download:
+            failed = self._pull_lfs(selected)
+            fetched: dict[Path, list[_LfsCandidate]] = {}
+            for candidate in selected:
+                if candidate.report_path in failed:
+                    skipped[candidate.report_path] = SkipReason.FETCH_FAILED
+                else:
+                    fetched.setdefault(candidate.repo_dir, []).append(candidate)
+            for repo_dir, files in fetched.items():
+                self._settle_stat(repo_dir, files)
         out.extend(
             LfsFile(path=candidate.report_path, size=candidate.size, skipped=skipped.get(candidate.report_path))
             for candidate in candidates

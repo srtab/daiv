@@ -120,6 +120,19 @@ class RepoHandle:
         own_path = self.submodule.path if self.submodule is not None else ""
         return tuple(sub for sub in self.submodules if cast("SubmoduleRole", sub.submodule).parent_path == own_path)
 
+    async def adownload_deferred_lfs(self) -> RepoHandle:
+        """This handle with the LFS content its checkout deferred downloaded into the clone, in a worker thread; itself
+        when it deferred none. A download that raises keeps the planned report, as a checkout that raises does."""
+        options = self.checkout.options
+        if not (options.lfs and options.defer_lfs_download):
+            return self
+        try:
+            report = await asyncio.to_thread(self.client.download_lfs, self.gitrepo, self.repository, self.checkout)
+        except Exception:
+            logger.exception("Could not download the LFS content of %s", self.repository.slug)
+            return self
+        return replace(self, checkout=report)
+
 
 @dataclass(frozen=True)
 class RuntimeCtx:
@@ -181,6 +194,14 @@ class RuntimeCtx:
     @property
     def config(self) -> RepositoryConfig:
         return self.repo.config
+
+    async def adownload_deferred_lfs(self) -> RuntimeCtx:
+        """This context with the LFS content each repository's checkout deferred downloaded, all in parallel; itself
+        when none deferred any. A sandbox run's seed calls it, so a warm container's turn downloads nothing."""
+        repos = tuple(await asyncio.gather(*(handle.adownload_deferred_lfs() for handle in self.repos)))
+        if all(new is old for new, old in zip(repos, self.repos, strict=True)):
+            return self
+        return replace(self, repos=repos)
 
     @property
     def fetched_submodules(self) -> tuple[str, ...]:
@@ -305,9 +326,11 @@ async def _complete_checkouts(
     branches: Mapping[str, Mapping[str, str]],
     pins: Mapping[str, Mapping[str, tuple[str, str]]],
     offline: bool,
+    defer_lfs_download: bool,
 ) -> list[RepoHandle]:
     """Complete every clone, each in a worker thread and all in parallel, then settle across the session which
-    checkout publishes each repository and bind a handle per checked-out submodule."""
+    checkout publishes each repository and bind a handle per checked-out submodule. ``defer_lfs_download`` leaves the
+    LFS content to :meth:`RuntimeCtx.adownload_deferred_lfs`."""
     reports = await asyncio.gather(
         *(
             asyncio.to_thread(
@@ -319,6 +342,7 @@ async def _complete_checkouts(
                     codebase_settings.LFS_MAX_CLONE_BYTES,
                     branches=branches.get(handle.repo_id),
                     pins=pins.get(handle.repo_id),
+                    defer_lfs_download=defer_lfs_download,
                 ),
                 access,
             )
@@ -525,6 +549,7 @@ async def set_runtime_ctx(
                 branches=submodule_branches or {},
                 pins=submodule_pins or {},
                 offline=offline,
+                defer_lfs_download=sandbox_client is not None,
             )
             ctx = RuntimeCtx(
                 bot_username=repo_client.current_user.username,

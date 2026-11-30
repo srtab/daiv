@@ -709,6 +709,42 @@ class TestLfs:
         assert (Path(repo.working_dir) / "a/1.bin").read_bytes() == b"x" * 10
         assert (Path(repo.working_dir) / "b/2.bin").read_text().startswith("version https://git-lfs")
 
+    def test_a_deferred_download_lists_and_caps_but_fetches_nothing(self, world):
+        files = self._repo(world, {"a.bin": b"x" * 10, "b.bin": b"y" * 30})
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=20, defer_lfs_download=True))
+        recorder = Recorder(checkout, lfs_content=files)
+
+        repo, report = _complete(world, checkout)
+
+        assert [(f.path, f.skipped) for f in report.lfs_files] == [("a.bin", None), ("b.bin", SkipReason.OVER_LIMIT)]
+        assert recorder.lfs_calls() == []
+        assert (Path(repo.working_dir) / "a.bin").read_text().startswith("version https://git-lfs")
+
+    def test_download_lfs_fetches_what_completing_deferred(self, world):
+        files = self._repo(world, {"a.bin": b"x" * 10, "b.bin": b"y" * 30, "c,d.bin": b"z"})
+        checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=20, defer_lfs_download=True))
+        Recorder(checkout, lfs_content=files, lfs_error=lambda argv: "boom" if argv[1] == "smudge" else None)
+        repo, deferred = _complete(world, checkout)
+
+        report = checkout.download_lfs(repo, world.repository("group/app"), deferred)
+
+        assert [(f.path, f.skipped) for f in report.lfs_files] == [
+            ("a.bin", None),
+            ("b.bin", SkipReason.OVER_LIMIT),
+            ("c,d.bin", SkipReason.FETCH_FAILED),
+        ]
+        assert (Path(repo.working_dir) / "a.bin").read_bytes() == b"x" * 10
+        assert not report.options.defer_lfs_download
+
+    def test_download_lfs_leaves_a_report_without_lfs_alone(self, world):
+        world.create("group/app")
+        checkout = _checkout(world)
+        recorder = Recorder(checkout)
+        repo, report = _complete(world, checkout)
+
+        assert checkout.download_lfs(repo, world.repository("group/app"), report) is report
+        assert recorder.lfs_calls() == []
+
     def test_a_zero_cap_downloads_nothing(self, world):
         self._repo(world, {"a.bin": b"x"})
         checkout = _checkout(world, options=CheckoutOptions(lfs=True, lfs_max_bytes=0))

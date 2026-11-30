@@ -398,6 +398,50 @@ def test_repo_is_main_and_extra_repos_are_the_rest():
     assert ctx.extra_repos == (mod,)
 
 
+class TestDownloadingDeferredLfs:
+    @staticmethod
+    def _handle(slug, report, client):
+        from dataclasses import replace
+
+        return replace(_make_handle(slug), client=client, checkout=report)
+
+    async def test_only_the_deferred_reports_are_downloaded_and_replaced(self):
+        from codebase.clients.checkout import CheckoutOptions, CheckoutReport, LfsFile
+
+        deferred = CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+        downloaded = CheckoutReport(CheckoutOptions(lfs=True), lfs_files=(LfsFile("a.bin", 1),))
+        client = Mock(download_lfs=Mock(return_value=downloaded))
+        main = self._handle("g/app", deferred, client)
+        mod = self._handle("g/mod", CheckoutReport(CheckoutOptions(lfs=True)), client)
+
+        seeded = await RuntimeCtx(bot_username="daiv", repos=(main, mod)).adownload_deferred_lfs()
+
+        assert seeded.repo.checkout is downloaded
+        assert seeded.extra_repos[0].checkout is mod.checkout
+        client.download_lfs.assert_called_once_with(main.gitrepo, main.repository, deferred)
+
+    async def test_a_context_that_deferred_nothing_comes_back_as_it_is(self):
+        from codebase.clients.checkout import CheckoutReport
+
+        client = Mock()
+        ctx = RuntimeCtx(bot_username="daiv", repos=(self._handle("g/app", CheckoutReport.EMPTY, client),))
+
+        assert await ctx.adownload_deferred_lfs() is ctx
+        client.download_lfs.assert_not_called()
+
+    async def test_a_download_that_raises_keeps_the_planned_report(self, caplog):
+        from codebase.clients.checkout import CheckoutOptions, CheckoutReport
+
+        deferred = CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+        client = Mock(download_lfs=Mock(side_effect=RuntimeError("boom")))
+        ctx = RuntimeCtx(bot_username="daiv", repos=(self._handle("g/app", deferred, client),))
+
+        seeded = await ctx.adownload_deferred_lfs()
+
+        assert seeded.repo.checkout is deferred
+        assert "Could not download the LFS content of g/app" in caplog.text
+
+
 def test_fetched_submodules_name_every_checked_out_submodule_by_its_root_in_order():
     from dataclasses import replace
 
@@ -645,6 +689,25 @@ class TestCompletingTheCheckout:
             async with set_runtime_ctx("g/app", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None)):
                 pass
         assert calls[0][2] is DENY_ALL
+
+    @pytest.mark.parametrize(
+        ("base_image", "deferred"), [(None, False), ("python:3.14", True)], ids=["disk", "sandbox"]
+    )
+    async def test_a_sandbox_run_defers_the_lfs_download_to_the_seed(self, base_image, deferred):
+        from codebase.clients.checkout import CheckoutReport
+
+        repo_client, _ = _multi_repo_client()
+        repo_client.complete_checkout.side_effect = lambda repo, repository, options, *a, **k: CheckoutReport(options)
+
+        with (
+            _context_deps(repo_client),
+            _configs({}),
+            patch("automation.agent.context.DAIVSandboxClient", FakeSandboxClient),
+        ):
+            async with set_runtime_ctx(
+                "g/app", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=base_image)
+            ) as ctx:
+                assert ctx.repo.checkout.options.defer_lfs_download is deferred
 
     async def test_a_checkout_that_raises_leaves_the_clone_with_an_empty_report(self, caplog):
         from codebase.clients.checkout import CheckoutReport
