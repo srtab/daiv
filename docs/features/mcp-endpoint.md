@@ -50,7 +50,7 @@ Add DAIV to `.codex/config.toml` for one project, or to `~/.codex/config.toml` f
 url = "https://daiv.example.com/mcp/"
 ```
 
-### From the MCP Registry
+### From the MCP registry
 
 DAIV is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `com.daivagent/daiv`. A client that installs servers from the registry asks for `daiv_host`, the hostname of your DAIV instance (`daiv.example.com` in these examples), and connects to `https://<daiv_host>/mcp/`.
 
