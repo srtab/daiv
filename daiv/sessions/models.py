@@ -35,6 +35,7 @@ from sessions.managers import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from accounts.models import User
     from automation.agent.usage_tracking import LedgerEntry
     from sessions.executor.result import AgentResult
 
@@ -307,6 +308,13 @@ class Session(models.Model):
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""
         return list(self.submodules.values_list("repo_id", flat=True))
+
+    def submodules_readable_by(self, user: User) -> bool:
+        """Whether ``user`` may read every submodule DAIV fetched in the session (SC-008). SYNC ONLY."""
+        from codebase.authorization import viewable_repo_ids
+
+        repo_ids = self.submodule_repo_ids()
+        return not repo_ids or viewable_repo_ids(user, repo_ids) >= set(repo_ids)
 
     async def aholds_other_repositories(self) -> bool:
         """Whether the session holds code from a repository besides its main one: an extra repository or a submodule

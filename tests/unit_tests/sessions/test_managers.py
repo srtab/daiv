@@ -453,11 +453,24 @@ class TestSubmoduleRows:
         assert Session.objects.visible_to(other_user).filter(pk=session.pk).exists()
         assert Run.objects.visible_to(other_user).filter(pk=run.pk).exists()
 
-    def test_owners_and_admins_see_it_without_access(self, member_user, admin_user):
-        session, _run = self._session(user=member_user)
+    def test_an_admin_sees_it_without_access(self, admin_user):
+        session, run = self._session()
 
-        for user in (member_user, admin_user):
-            assert Session.objects.visible_to(user).filter(pk=session.pk).exists()
+        assert Session.objects.visible_to(admin_user).filter(pk=session.pk).exists()
+        assert Run.objects.visible_to(admin_user).filter(pk=run.pk).exists()
+
+    def test_hidden_from_its_owner_and_run_starter_who_cant_read_a_submodule(self, member_user):
+        session, run = self._session(user=member_user)
+        Run.objects.filter(pk=run.pk).update(user=member_user)
+
+        assert not Session.objects.visible_to(member_user).filter(pk=session.pk).exists()
+        assert not Run.objects.visible_to(member_user).filter(pk=run.pk).exists()
+
+    def test_visible_to_its_owner_who_reads_every_submodule(self, member_user):
+        session, _run = self._session(user=member_user)
+        grant_read_access(member_user, "g/core")
+
+        assert Session.objects.visible_to(member_user).filter(pk=session.pk).exists()
 
     def test_a_submodule_merge_pending_is_live_work(self):
         session, _run = self._session()
