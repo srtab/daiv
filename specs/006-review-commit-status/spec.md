@@ -32,7 +32,7 @@ A developer pushes to a merge request whose CI asks DAIV to review each push. Wi
 
 **Why this priority**: It closes the gap that started this feature. Without it, a review started from CI is invisible for the minutes it runs.
 
-**Independent Test**: Submit `/code-review` on a merge request through the jobs API. The reviewed commit shows DAIV's review in progress, linked to the run, shortly after the run starts, and shows it completed once the report is posted. Repeat with a review that is stopped and with a review whose run fails; each entry says so.
+**Independent Test**: Submit `/code-review` on a merge request through the jobs API. The reviewed commit shows DAIV's review in progress, linked to the run, within 30 seconds of the run starting (SC-001), and shows it completed once the report is posted. Repeat with a review that is stopped and with a review whose run fails; each entry says so.
 
 **Acceptance Scenarios**:
 

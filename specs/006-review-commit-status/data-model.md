@@ -33,7 +33,7 @@ Constraints and indexes:
 | `queued` | The platform shows the review queued. |
 | `in_progress` | The platform shows the review in progress. |
 | `finished` | The platform shows a finished state; `sent_outcome` says which. Terminal. |
-| `absent` | DAIV decided this review gets no entry: the setting was off when it was accepted, GitLab had no pipeline for the commit, or the platform refused it (no permission). Terminal; nothing to finish. |
+| `absent` | DAIV decided this review gets no entry: the setting was off at its first send, GitLab had no pipeline for the commit, or the platform refused it (no permission). Terminal; nothing to finish. |
 
 ### ReviewOutcome (`TextChoices`)
 
@@ -78,11 +78,12 @@ unsent ──▶ queued ──▶ in_progress ──▶ finished
 ```
 
 No transition leaves `finished` or `absent`. A queued entry superseded at start finishes on its old commit while a
-new row starts on the new one.
+new row starts on the new one. Where a rule counts time from a run's end, the end is `Run.finished_at`, or the row's
+`updated_at` once the run is gone.
 
 ## Related changes
 
-- `PullRequestAssistant.review_status: bool = True` in `daiv/codebase/repo_config.py` (R6). Read when the review is
-  accepted; a row created while it is off is `absent`.
+- `PullRequestAssistant.review_status: bool = True` in `daiv/codebase/repo_config.py` (R6). Read on a row's first
+  send, in the sync task; off makes the row `absent`.
 - `REVIEW_CHECK_NAME = "daiv/code-review"` in `daiv/core/constants.py`: the entry's name on both platforms.
 - No change to `Run`, `Session` or `InboxEvent`.

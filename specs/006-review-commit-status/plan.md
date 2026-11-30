@@ -38,6 +38,8 @@ task pickup and one platform request
 **Constraints**:
 
 - No platform call on the run's path (FR-011): hooks only enqueue.
+- The sync runs on the `interactive` queue, so no agent run delays it (SC-001, FR-009): a worker runs one task to
+  completion (`daiv/core/constants.py`).
 - GitLab: never cause a pipeline to be created (FR-008), never send a failing state (FR-004).
 - An entry is finished within 10 minutes of its run ending (FR-009).
 
@@ -54,7 +56,7 @@ task pickup and one platform request
 | III. Platform and provider neutrality | Pass: GitLab and GitHub both get the entry. | Pass. One `set_review_check` contract, two implementations (R1–R4). |
 | IV. Tests prove project behaviour | Plan: each behaviour below lists its test. | Pass, subject to the tasks: every row of the test list fails without its change. |
 | V. Measured agent behaviour | Not applicable: no prompt, skill, tool description or middleware changes. | Not applicable. The one read of model text (an "already reviewed" answer, R14) only labels the entry. |
-| VI. Honest failure handling | Watch: on GitLab a failed review finishes as `success`. | Pass with a recorded choice. The state stays non-blocking (FR-004); the description says "Review failed" or "Review stopped", and the run's link holds the detail (R3). A refused permission logs at ERROR once; a sweep that still cannot finish an entry ten minutes after its run ended logs at ERROR (R9). |
+| VI. Honest failure handling | Watch: a review that did not complete must not show as a success. | Pass with one exception. Reviews that did not complete end `skipped` on GitLab and `neutral` on GitHub; neither claims success (R3, R4). On a GitLab that rejects `skipped`, the fallback `success` is the exception recorded under Complexity Tracking. A refused permission logs at ERROR once; a sweep that still cannot finish an entry ten minutes after its run ended logs at ERROR (R9). |
 | VII. Documentation users can act on | Plan: docs listed below. | Pass, subject to the tasks. |
 
 ## Project Structure
@@ -86,7 +88,7 @@ daiv/codebase/repo_config.py                    # pull_request_assistant.review_
 daiv/sessions/models.py                         # ReviewEntry, ReviewEntryState, ReviewOutcome
 daiv/sessions/migrations/00NN_reviewentry.py
 daiv/sessions/review_entries.py                 # ReviewEntries: accept, astart, sync, sweep (R7–R14)
-daiv/sessions/tasks.py                          # sync_review_entries_task, sweep cron task
+daiv/sessions/tasks.py                          # sync_review_entries_task, sweep cron task (interactive queue)
 daiv/sessions/signals.py                        # run_ended receiver (R13)
 daiv/sessions/inbox/merge_request_jobs.py       # accept: job on an owned MR (R10)
 daiv/sessions/merge_request_runs/service.py     # accept: job or mention on an unowned MR (R10)
@@ -152,4 +154,6 @@ Docs and the changelog ship with step 1 and gain the setting in step 2.
 
 ## Complexity Tracking
 
-No constitution violations to justify.
+| Violation | Why Needed | Simpler Alternative Rejected Because |
+|---|---|---|
+| Principle VI: on a GitLab version without `skipped` commit statuses, a review that did not complete ends `success`, with a description that says how it ended. Owner: the maintainer. Expiry: when DAIV states a minimum GitLab version that accepts `skipped`. Remaining gap: those versions show a green check for a failed review. | Every other state fails or cancels the pipeline, or leaves the entry running, and each of those blocks merges (FR-004). | A running entry blocks the pipeline; `failed` and `canceled` block "Pipelines must succeed". |

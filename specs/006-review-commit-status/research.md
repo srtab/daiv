@@ -56,16 +56,16 @@ in the documented recipe anyway. Not needed for a first version.
 
 ## R3. GitLab: the finished state
 
-**Decision**: Every finished outcome posts `success`, and the description says how the review ended.
+**Decision**: Completed and already reviewed post `success`. Stopped, failed, waiting for input, not started and
+superseded post `skipped`, with the outcome in the description. If GitLab answers `400` to `skipped` (a version
+without it), DAIV posts `success` with the same description and logs once per process at WARNING.
 
-**Rationale**: `failed` and `canceled` fail or cancel the pipeline and block "Pipelines must succeed" (spec FR-004).
-`skipped` is accepted by current GitLab, but the version that added it to this endpoint is unknown, so relying on it
-would make a supported GitLab version reject every non-completed outcome. CodeRabbit's default
-(`fail_commit_status: false`) is the same: success, with the error in the description.
+**Rationale**: `failed` and `canceled` fail or cancel the pipeline and block "Pipelines must succeed" (FR-004).
+`skipped` neither fails nor cancels it and does not claim a success (principle VI). The fallback keeps older GitLab
+versions from leaving the entry running; it is the one recorded exception (plan.md, Complexity Tracking).
 
-**Alternatives considered**: `skipped` for stopped and failed reviews, falling back to `success` on a 400. A second
-code path to test, for a grey icon instead of a green one. Rejected for now; revisit once DAIV states a minimum
-GitLab version.
+**Alternatives considered**: `success` for every outcome, as CodeRabbit does by default
+(`fail_commit_status: false`). It reports a success that did not happen, which principle VI forbids. Rejected.
 
 ## R4. GitHub: check run
 
@@ -210,7 +210,9 @@ starts, `sync_stuck_runs`, worker shutdown, enqueue failures. The drain sends it
 
 **Decision**: The finished outcome comes from the Run: SUCCESSFUL → completed, or already reviewed when the response
 starts with "Already reviewed" (the skill's prescribed text, `SKILL.md`); FAILED with `cancel_requested_at` →
-stopped; FAILED → failed; WAITING_INPUT → waiting for input; no run, or never started → not started. The link is
+stopped; FAILED → failed; WAITING_INPUT → waiting for input; no run, or never started → not started. Not started
+means the run is terminal and its entry was never started; its reason is the first line of `Run.response_text`, the
+note its guard posted. The link is
 `build_absolute_url(reverse("session_detail", kwargs={"thread_id": ...}))` plus `#run-<run_id>`
 (`daiv/core/utils.py`, `daiv/sessions/transcript.py`), left out when the repository's `session_link` is off.
 
