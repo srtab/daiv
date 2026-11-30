@@ -71,8 +71,7 @@ GitLab version.
 
 **Decision**: A check run named `daiv/code-review` on the reviewed commit, created by the App
 (`POST /repos/{repo}/check-runs`, PyGithub `Repository.create_check_run`, available in the pinned 2.10.0) with
-`external_id` set to the Run id and `details_url` set to the run's page, then updated by id
-(`CheckRun.edit`). States: `queued`, `in_progress`, `completed`. Conclusions: `success` for completed and already
+`details_url` set to the run's page, then updated by the id DAIV stores (`CheckRun.edit`). States: `queued`, `in_progress`, `completed`. Conclusions: `success` for completed and already
 reviewed, `neutral` for stopped, failed, waiting for input, superseded and not started. The title says the outcome.
 
 **Rationale**: Check runs are the App-native kind of check, show an in-progress state, and carry a details link.

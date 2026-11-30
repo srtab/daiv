@@ -22,8 +22,8 @@ Name on both platforms: `daiv/code-review` (`REVIEW_CHECK_NAME`).
   `cancelled` or `action_required` (R4). No outcome fails a pipeline or a required check (FR-004).
 - Link: GitLab `target_url`, GitHub `details_url`: the run on its session page, omitted when the repository's
   `session_link` is off (R14).
-- GitLab: posted with `pipeline_id` and without `ref`, so it never creates a pipeline (R1, R2). GitHub: the check
-  run's `external_id` is the Run id.
+- GitLab: posted with `pipeline_id` and without `ref`, so it never creates a pipeline (R1, R2). GitHub: updated by
+  the check run id DAIV stores.
 - Descriptions stay under GitLab's 255-character limit.
 
 ## RepoClient
@@ -62,7 +62,7 @@ def set_review_check(
 
 - GitLab: with no `platform_id`, picks the pipeline (R2) and posts; with one, posts to that pipeline. Maps
   `SUCCESS` and `NEUTRAL` to `success`. Request timeout 10 s, no transport retries; one retry on `409`.
-- GitHub: with no `platform_id`, `create_check_run(name, head_sha, status, details_url, external_id, output)`;
+- GitHub: with no `platform_id`, `create_check_run(name, head_sha, status, details_url, output)`;
   with one, edits that check run. A 403 is `ReviewCheckRefused`.
 - `ReviewCheckRefused` lives in `daiv/codebase/exceptions.py`.
 
