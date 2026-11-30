@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess  # noqa: S404
 import time
 from collections.abc import Mapping  # noqa: TC003
@@ -50,6 +51,8 @@ LFS_FILTER_CONFIG: Mapping[str, str] = MappingProxyType({
 """The git config that runs git-lfs as the LFS filter, passed per command: the worker's git config is left alone."""
 
 LFS_ARGV_LIMIT = 64 * 1024
+COMMAND_TIMEOUT_SECONDS = 15 * 60
+"""How long one checkout command (a submodule's clone, a batch of LFS downloads) may run before it is killed."""
 _LFS_POINTER_MAX_BYTES = 1024
 _LFS_PATTERN_SPECIALS = re.compile(r"([*?\[\]\\])")
 _LFS_SPEC_LINE = "version https://git-lfs.github.com/spec/v1"
@@ -259,10 +262,23 @@ def _scrub(text: str) -> str:
 
 
 def _run_command(argv: Sequence[str], cwd: Path, env: Mapping[str, str], stdin: bytes | None) -> CommandResult:
-    proc = subprocess.run(  # noqa: S603
-        list(argv), cwd=cwd, env=dict(env), input=stdin, capture_output=True, check=False
-    )
-    return CommandResult(proc.returncode, proc.stdout, proc.stderr.decode(errors="replace"))
+    """Run ``argv`` in a process group of its own, so a timeout kills the helpers git starts along with it."""
+    with subprocess.Popen(  # noqa: S603
+        list(argv),
+        cwd=cwd,
+        env=dict(env),
+        stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(stdin, timeout=COMMAND_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            raise
+    return CommandResult(proc.returncode, stdout, stderr.decode(errors="replace"))
 
 
 class RepoCheckout:

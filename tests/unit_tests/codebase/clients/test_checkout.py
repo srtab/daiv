@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess  # noqa: S404
 import tarfile
 import time
 from io import BytesIO
@@ -21,6 +22,7 @@ from codebase.clients.checkout import (
     RepoCheckout,
     SkipReason,
     SubmoduleNote,
+    _run_command,
     _SubmoduleWalk,
 )
 from tests.unit_tests.submodule_repos import (
@@ -109,6 +111,28 @@ def _rename_submodule(world, old: str, new: str) -> None:
 def _complete(world, checkout, slug="group/app", *, base_branch="main"):
     repo = world.clone(slug)
     return repo, checkout.complete(repo, world.repository(slug), parent_base_branch=base_branch)
+
+
+class TestCommandTimeout:
+    def test_a_command_past_the_timeout_is_killed_with_everything_it_started(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("codebase.clients.checkout.COMMAND_TIMEOUT_SECONDS", 0.5)
+        pid_file = tmp_path / "pid"
+
+        with pytest.raises(subprocess.TimeoutExpired):
+            _run_command(
+                ["sh", "-c", f"sleep 30 & echo $! > {pid_file}; wait"], tmp_path, {"PATH": os.environ["PATH"]}, None
+            )
+
+        child = int(pid_file.read_text())
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{child}").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not Path(f"/proc/{child}").exists()
+
+    def test_a_command_within_the_timeout_returns_its_output(self, tmp_path):
+        result = _run_command(["cat"], tmp_path, {"PATH": os.environ["PATH"]}, b"hello")
+
+        assert (result.exit_code, result.stdout, result.stderr) == (0, b"hello", "")
 
 
 class TestOff:
