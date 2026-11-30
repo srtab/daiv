@@ -120,6 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added role-based user management (admin/member) with role-based data scoping across all views, distinguishable user avatars, and a landing page for anonymous users.
 - Added dashboard activity counters (jobs processed, success rate, issues resolved, MRs assisted, active API keys) with temporal filtering and today's deltas, plus code merge analytics (lines added/removed, files changed, DAIV vs human attribution) under a "Code Velocity" section.
 - Added MCP (Model Context Protocol) server endpoint at `/mcp/` with OAuth 2.0 + PKCE authentication, metadata discovery, and dynamic client registration — MCP clients like Claude Code can connect to DAIV remotely.
+- Each release publishes the MCP endpoint to the official MCP Registry as `io.github.srtab/daiv`, so clients that install servers from the registry can add DAIV by entering your instance's hostname.
 - Added async Jobs API (`POST /api/jobs`, `GET /api/jobs/{id}`) with configurable per-user rate limiting (`DAIV_JOBS_THROTTLE_RATE`).
 - Added `release_orphan_queued_threads` management command to recover `QUEUED` runs left behind on threads with no active sibling.
 - Added `setup_langsmith_dashboard` management command (27 monitoring charts) and `model`/`thinking_level` metadata on all LangSmith traces.

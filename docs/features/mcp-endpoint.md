@@ -73,6 +73,10 @@ Add to `.codex/config.toml` (project) or `~/.codex/config.toml` (global):
 url = "https://daiv.example.com/mcp/"
 ```
 
+### From the MCP Registry
+
+DAIV is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.srtab/daiv`. A client that installs servers from the registry asks for `daiv_host`, the hostname of your DAIV instance (e.g. `daiv.example.com`), and connects to `https://<daiv_host>/mcp/`.
+
 !!! tip
     Any MCP client that supports Streamable HTTP transport can connect to DAIV using the same `/mcp/` URL.
 
