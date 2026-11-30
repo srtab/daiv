@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 if TYPE_CHECKING:
-    from sentry_sdk._types import DataCollectionUserOptions
-    from sentry_sdk.types import Event, Hint
+    from sentry_sdk.types import DataCollectionUserOptions, Event, Hint
 
 
 def before_send(event: Event, hint: Hint) -> Event | None:

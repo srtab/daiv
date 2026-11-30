@@ -41,11 +41,7 @@ if SENTRY_DSN:
     sentry_sdk.init(
         ignore_errors=[DisallowedHost, KeyboardInterrupt],
         integrations=[
-            LoggingIntegration(
-                breadcrumb_level=logging.INFO,
-                level=logging.INFO if SENTRY_ENABLE_LOGS else None,
-                event_level=logging.ERROR,
-            ),
+            LoggingIntegration(level=logging.INFO if SENTRY_ENABLE_LOGS else None, event_level=logging.ERROR),
             AnthropicIntegration(),
             GoogleGenAIIntegration(),
             LangchainIntegration(),

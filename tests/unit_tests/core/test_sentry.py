@@ -4,7 +4,7 @@ import pytest
 import sentry_sdk
 from langchain_core.tools import tool
 from pydantic import BaseModel, ValidationError
-from sentry_sdk.integrations._wsgi_common import _filter_headers
+from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
 
 from core.sentry import before_send, data_collection
 
@@ -60,18 +60,14 @@ def test_keeps_events_without_an_exception():
 def _sentry_client(*, send_pii: bool):
     events = []
     client = sentry_sdk.Client(
-        dsn="https://key@o0.ingest.sentry.io/0",
         default_integrations=False,
         auto_enabling_integrations=False,
         data_collection=data_collection(send_pii=send_pii),
         before_send=lambda event, hint: events.append(event),
     )
-    try:
-        with sentry_sdk.isolation_scope() as scope:
-            scope.set_client(client)
-            yield events
-    finally:
-        client.close()
+    with sentry_sdk.isolation_scope() as scope:
+        scope.set_client(client)
+        yield events
 
 
 def _clone(repository: str, gitlab_token: str) -> None:
@@ -90,9 +86,27 @@ def test_filters_secrets_from_stack_frame_locals(send_pii):
     assert frame_vars == {"repository": "'srtab/daiv'", "gitlab_token": "'[Filtered]'"}
 
 
-@pytest.mark.parametrize(("send_pii", "client_ip"), [(False, "[Filtered]"), (True, "203.0.113.7")])
-def test_sends_client_ip_headers_only_with_pii(send_pii, client_ip):
-    with _sentry_client(send_pii=send_pii):
-        headers = _filter_headers({"X-Forwarded-For": "203.0.113.7", "X-Real-IP": "203.0.113.7", "Accept": "*/*"})
+async def _failing_app(scope, receive, send):
+    raise RuntimeError("boom")
 
-    assert headers == {"X-Forwarded-For": client_ip, "X-Real-IP": client_ip, "Accept": "*/*"}
+
+@pytest.mark.parametrize(
+    ("send_pii", "header_ip", "env"),
+    [(False, "[Filtered]", None), (True, "203.0.113.7", {"REMOTE_ADDR": "203.0.113.7"})],
+)
+async def test_sends_the_client_ip_only_with_pii(send_pii, header_ip, env):
+    request = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "query_string": b"",
+        "headers": [(b"x-forwarded-for", b"203.0.113.7"), (b"x-real-ip", b"203.0.113.7"), (b"accept", b"*/*")],
+        "client": ("203.0.113.7", 4321),
+        "server": ("testserver", 80),
+    }
+    with _sentry_client(send_pii=send_pii) as events, pytest.raises(RuntimeError):
+        await SentryAsgiMiddleware(_failing_app)(request, None, None)
+
+    sent = events[0]["request"]
+    assert sent["headers"] == {"x-forwarded-for": header_ip, "x-real-ip": header_ip, "accept": "*/*"}
+    assert sent.get("env") == env
