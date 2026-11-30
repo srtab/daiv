@@ -144,8 +144,8 @@ Docs and the changelog ship with step 1 and gain the setting in step 2.
 
 ## Open points for review
 
-- **SR1–SR3** in [research.md](research.md#spec-refinements-proposed-by-this-plan) change the spec's wording on
-  triggers, the queued state's scope and one edge case. They are applied to the spec once approved.
+- **SR1–SR3** in [research.md](research.md#spec-refinements-proposed-by-this-plan), on triggers, the queued state's
+  scope and one edge case, were approved on 2026-11-30 and are applied to the spec.
 - **GitLab behaviour still to confirm live** (quickstart Q3–Q5): the 404 on a mismatched `pipeline_id` and the
   pipeline returning to running are read from GitLab's current source, not observed. If either fails on the local
   GitLab, the plan returns here before implementation.

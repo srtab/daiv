@@ -220,7 +220,7 @@ place the entry depends on model text, and a miss only says "completed" for an a
 
 ## Spec refinements proposed by this plan
 
-To approve with the plan; the spec is not changed until then.
+Approved with the plan on 2026-11-30 and applied to the spec.
 
 - **SR1** (FR-001, user story 1 scenario 4): the triggers that can review a merge request are the jobs API, the MCP
   endpoint (both also through CI identity tokens) and mentions. The dashboard form and schedules cannot target a

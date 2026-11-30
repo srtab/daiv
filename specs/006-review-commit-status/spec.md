@@ -8,7 +8,7 @@
 
 **Input**: User description: "Show code review progress as a commit status (GitLab) / check run (GitHub) on the reviewed commit of a merge/pull request, replacing the temporary 👀 reaction proposed in srtab/daiv#1879." The review of that pull request concluded:
 
-- A review started from CI through the jobs API is fire-and-forget: the CI job ends as soon as DAIV accepts the review, and nothing on the merge request shows that it is running until the report appears. Reviews started from MCP, the dashboard, a schedule or a mention have the same gap, on both platforms.
+- A review started from CI through the jobs API is fire-and-forget: the CI job ends as soon as DAIV accepts the review, and nothing on the merge request shows that it is running until the report appears. Reviews started from MCP or a mention have the same gap, on both platforms.
 - An entry on the reviewed commit sits where people look for "is something still running", links to the run, says how the review ended, and is keyed by commit, so reviews of different pushes need no bookkeeping. A reaction on the merge request says none of that, and keeping it right across overlapping reviews needed shared state of its own.
 - On GitLab such an entry is a job inside a pipeline. Unless the feature is built around that, it can hide failing CI, hold merges and wake DAIV's own pipeline watch.
 
@@ -22,6 +22,7 @@ Throughout, "merge request" means a GitLab merge request or a GitHub pull reques
 - Q: On GitLab, when the merge request's pipeline for the reviewed commit has already finished as a review starts, does DAIV still add its entry? → A: Yes, as CodeRabbit does. The entry goes on that pipeline whether it is running or finished, and a finished pipeline runs again until the review ends (FR-008).
 - Q: While a review waits for its session to free up, does the commit already show DAIV's entry as queued? → A: Yes. The queued state is in this feature, as its last priority (user story 4, FR-014).
 - Q: When a review ends, does the entry say only how it ended, or also how many findings of each severity it posted? → A: Only how it ended, with the link to the run. No finding counts (FR-003).
+- Q: Which refinements from planning does the spec adopt? → A: All three in the plan's research, approved with the plan: SR1 (FR-001, user story 1), SR2 (FR-014, user story 4) and SR3 (Edge Cases).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -31,14 +32,14 @@ A developer pushes to a merge request whose CI asks DAIV to review each push. Wi
 
 **Why this priority**: It closes the gap that started this feature. Without it, a review started from CI is invisible for the minutes it runs.
 
-**Independent Test**: Submit `/code-review` on a merge request through the jobs API. The reviewed commit shows DAIV's review in progress, linked to the run, shortly after the run starts, and shows it completed once the report is posted. Repeat with a review stopped from the dashboard and with a review whose run fails; each entry says so.
+**Independent Test**: Submit `/code-review` on a merge request through the jobs API. The reviewed commit shows DAIV's review in progress, linked to the run, shortly after the run starts, and shows it completed once the report is posted. Repeat with a review that is stopped and with a review whose run fails; each entry says so.
 
 **Acceptance Scenarios**:
 
 1. **Given** a merge request with a pipeline for its head commit, **When** a code review of that commit starts, **Then** the commit shows a DAIV review entry in progress that links to the run.
 2. **Given** a review in progress, **When** the review posts its report or its "already reviewed" note, **Then** the entry shows the review completed or already reviewed.
 3. **Given** a review in progress, **When** its run fails or someone stops it, **Then** the entry's description says so, and the entry is not a failed check.
-4. **Given** a review started by a mention, the MCP endpoint, the dashboard or a schedule, **When** it starts, **Then** the same entry appears as for a review started through the jobs API.
+4. **Given** a review started by a mention or through the MCP endpoint, **When** it starts, **Then** the same entry appears as for a review started through the jobs API.
 5. **Given** a GitHub pull request, **When** a review starts and later ends, **Then** the pull request shows a DAIV check in progress and then a completed check with the outcome.
 
 ---
@@ -78,7 +79,7 @@ A maintainer who does not want DAIV in their pipelines, for example because a ru
 
 ### User Story 4 - See a review that is waiting to start (Priority: P3)
 
-A review accepted while its session is busy waits before it starts. During that wait, the commit it will review shows DAIV's entry as queued, so the developer knows the request arrived.
+A review job accepted while its session is busy waits before it starts. During that wait, the commit it will review shows DAIV's entry as queued, so the developer knows the request arrived. The same holds for a mention on a merge request no DAIV session owns. A mention on a merge request a session owns waits in that session's inbox, where its run may be created later or replaced, so its entry appears when its run starts; the 👀 on the comment already acknowledges it.
 
 **Why this priority**: Most reviews start within seconds, so the wait is rarely visible. It matters only when a merge request's session is busy, and the feature is useful without it.
 
@@ -86,7 +87,7 @@ A review accepted while its session is busy waits before it starts. During that 
 
 **Acceptance Scenarios**:
 
-1. **Given** a review accepted while its session is busy, **When** it waits, **Then** the commit it will review shows DAIV's entry as queued, linked to the run.
+1. **Given** a review job accepted while its session is busy, **When** it waits, **Then** the commit it will review shows DAIV's entry as queued, linked to the run.
 2. **Given** a queued review, **When** it starts on a newer commit because someone pushed during the wait, **Then** the entry on the older commit is finished as superseded, and the newer commit shows the review in progress.
 3. **Given** a queued review, **When** it never starts, for example because the merge request was merged, **Then** its entry is finished with that reason.
 
@@ -95,9 +96,10 @@ A review accepted while its session is busy waits before it starts. During that 
 ### Edge Cases
 
 - **Push during a review**: the entry stays on the reviewed commit and finishes there. The new commit has no entry until a review of it starts.
+- **Push in the seconds between the checkout and the first entry**: the entry may sit on the newer commit. The report names the commit it reviewed, and the next review corrects the entry.
 - **Two reviews of the same commit at once**, such as a rerun CI job and a mention: the entry shows in progress until the last of them ends, then that review's outcome.
 - **Commit already reviewed**: the review answers with its "already reviewed" note, and the entry finishes as already reviewed.
-- **Pipeline finished before the review started** (GitLab), as with a review started from a mention or the dashboard after CI: DAIV still adds the entry, so the pipeline runs again until the review ends, then settles back to its CI result. The plan establishes whether the platform then repeats its notification for that result. If it does, the docs say so.
+- **Pipeline finished before the review started** (GitLab), as with a review started from a mention after CI: DAIV still adds the entry, so the pipeline runs again until the review ends, then settles back to its CI result. The plan establishes whether the platform then repeats its notification for that result. If it does, the docs say so.
 - **Merge request pipeline and branch pipeline for one commit** (GitLab): the entry goes on the pipeline the merge request shows.
 - **The platform cannot attach the entry to that pipeline** (GitLab version or behaviour): DAIV adds no entry rather than let a new pipeline be created, and the review runs as usual.
 - **Missing permission**, such as a GitHub App installation whose owner has not accepted the new permission: reviews run without entries, and the operator can tell why from DAIV's logs.
@@ -109,7 +111,7 @@ A review accepted while its session is busy waits before it starts. During that 
 
 ### Functional Requirements
 
-- **FR-001**: DAIV MUST show a review entry, under one fixed name, on the commit a code review covers, for every run that reviews a merge request with DAIV's code review command, whatever its trigger type: jobs API, MCP, dashboard, schedule or mention.
+- **FR-001**: DAIV MUST show a review entry, under one fixed name, on the commit a code review covers, for every run that reviews a merge request with DAIV's code review command, whatever started it: the jobs API, the MCP endpoint (both also through CI identity tokens) or a mention. The dashboard form and schedules cannot target a merge request.
 - **FR-002**: The entry MUST show in progress from when the review run starts working on the commit until the run ends.
 - **FR-003**: When the run ends, the entry MUST move to a finished state whose description says only how the review ended: completed (report posted), already reviewed, stopped, failed, or waiting for input. It carries no finding counts.
 - **FR-004**: A finished entry MUST NOT count as a failure that fails a pipeline or a required check, whatever the review's outcome.
@@ -122,7 +124,7 @@ A review accepted while its session is busy waits before it starts. During that 
 - **FR-011**: Failing to add or update an entry MUST NOT fail or stop a review, nor delay its start by more than 5 seconds. Each failure is logged so the operator can tell why an entry is missing or unfinished, without disclosing credentials.
 - **FR-012**: A per-repository setting in `.daiv.yml` MUST turn entries on or off, and it is on by default. Turning it off stops new entries; entries already in progress are still finished.
 - **FR-013**: The user documentation MUST describe the entry on the pages for code review, the jobs API's review-every-push section, the `.daiv.yml` reference and the GitHub App permissions, including the new permission and that existing installations must accept it.
-- **FR-014**: A review accepted while its session is busy MUST show its entry as queued on the commit it will review, and that entry MUST be finished, as superseded or with the reason the run did not start, when the review starts on another commit or never starts.
+- **FR-014**: A review accepted while its session is busy MUST show its entry as queued on the commit it will review, when it is a job on any merge request or a mention on a merge request no DAIV session owns. That entry MUST be finished, as superseded or with the reason the run did not start, when the review starts on another commit or never starts. A mention on a merge request a session owns shows its entry from when its run starts.
 
 ### Key Entities
 
@@ -143,7 +145,7 @@ A review accepted while its session is busy waits before it starts. During that 
 ## Assumptions
 
 - **Why the entry is review-specific.** Spec 005 avoided review-specific switches because code review is one prompt among many. A commit entry, though, describes work on one fixed commit. A review examines a fixed commit and changes nothing, while a run that pushes moves the head, so its entry would be stale as soon as it publishes. Other runs on merge requests keep today's acknowledgement, the 👀 on the comment that mentioned DAIV.
-- **What counts as a code review.** A run whose request is DAIV's `/code-review` command, as a mention or as a job's prompt. A free-form prompt that asks for a review does not get an entry.
+- **What counts as a code review.** A run whose request is DAIV's `/code-review` command, as a mention or as a job's prompt. A free-form prompt that asks for a review does not get an entry, and neither does a chat turn in a session that owns a merge request.
 - **On by default.** On GitHub a check holds a merge only if the repository makes it required. On GitLab the entry never fails a pipeline; it only keeps it running while the review runs, which teams that review from CI generally want before auto-merge, since a review posted after the merge is too late.
 - **No pipeline, no entry, on GitLab.** A review started from CI always has a pipeline. Projects without CI get no entry rather than a pipeline created for DAIV. A review started by a mention still gets the 👀 on that comment.
 - **Permissions.** On GitLab, DAIV's user already has the Maintainer role, which can post commit statuses. On GitHub, the App needs a permission it does not have today. Installation owners must accept it, and until they do, reviews run without entries.
