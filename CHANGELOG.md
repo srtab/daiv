@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Publish the MCP endpoint to the official MCP Registry as `io.github.srtab/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
+- Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
 
 ### Fixed
 

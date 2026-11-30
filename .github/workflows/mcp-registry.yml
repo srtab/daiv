@@ -36,9 +36,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
+    environment: mcp-registry-publish
     env:
       MCP_PUBLISHER_VERSION: v1.8.21
     steps:
@@ -69,7 +67,9 @@ jobs:
           mv server.tmp server.json
 
       - name: Authenticate to MCP Registry
-        run: ./mcp-publisher login github-oidc
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: ./mcp-publisher login dns --domain daivagent.com
 
       - name: Publish to MCP Registry
         run: ./mcp-publisher publish

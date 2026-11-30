@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.srtab/daiv",
+  "name": "com.daivagent/daiv",
   "title": "DAIV",
   "description": "Delegate coding tasks to a self-hosted DAIV agent that opens merge requests on GitLab and GitHub",
   "websiteUrl": "https://docs.daivagent.com/latest/features/mcp-endpoint/",

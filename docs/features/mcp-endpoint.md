@@ -52,7 +52,7 @@ url = "https://daiv.example.com/mcp/"
 
 ### From the MCP Registry
 
-DAIV is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.srtab/daiv`. A client that installs servers from the registry asks for `daiv_host`, the hostname of your DAIV instance (`daiv.example.com` in these examples), and connects to `https://<daiv_host>/mcp/`.
+DAIV is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `com.daivagent/daiv`. A client that installs servers from the registry asks for `daiv_host`, the hostname of your DAIV instance (`daiv.example.com` in these examples), and connects to `https://<daiv_host>/mcp/`.
 
 Any other MCP client that supports the Streamable HTTP transport connects to the same `/mcp/` URL.
 
