@@ -26,10 +26,10 @@ from asgiref.sync import sync_to_async
 from mcp_connectors.selection import build_selection_pool, overrides_from_switches
 
 from automation.agent.references import merge_stored_refs, refs_from_stored
+from core.constants import BOT_NAME
 from sessions.inbox.own_runs import MERGE_REQUEST_STOPS, OwnRunEvents
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.live.notify import session_changed
-from sessions.merge_request_runs.base import RESTARTED_NOTE
 from sessions.models import (
     EventFailure,
     EventKind,
@@ -56,6 +56,7 @@ NOT_STARTED_ACCESS_DENIED = (
     "The person this job would run as can't run on every repository its session works on, so I didn't run it."
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
+RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
 INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
 
 

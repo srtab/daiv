@@ -9,8 +9,8 @@ from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from core.constants import BOT_NAME
-from sessions.executor.lock import RunStoppedError, wait_for_slot
+from sessions.executor.lock import WorkerShutdownError, wait_for_slot
+from sessions.inbox.merge_request_jobs import RESTARTED_NOTE
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -21,7 +21,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.managers")
 
 _CANNOT_RUN_YET_ERRORS = (AgentConfigurationError, CloneCredentialUnavailableError)
-RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
 
 
 class BaseManager:
@@ -107,7 +106,7 @@ class BaseManager:
     async def _arequeue(self, exc: Exception) -> bool:
         """Whether ``requeue`` enqueued the run again after a worker shutdown stopped it (``exc``), claiming the unable
         note so nothing posts it. A failed requeue is logged, and the caller says the run stopped."""
-        if self.requeue is None or not RunStoppedError.by_worker_shutdown(exc):
+        if self.requeue is None or not isinstance(exc, WorkerShutdownError):
             return False
         try:
             requeued = await self.requeue()
@@ -122,7 +121,7 @@ class BaseManager:
     def _failure_message(exc: Exception, noun: str) -> str | None:
         """What replaces the generic first line of the unable note: that DAIV was restarted while working on this
         ``noun``, or the provider's failure."""
-        if RunStoppedError.by_worker_shutdown(exc):
+        if isinstance(exc, WorkerShutdownError):
             return RESTARTED_NOTE.format(noun=noun)
         failure = provider_failure_of(exc)
         return failure.message() if failure else None
