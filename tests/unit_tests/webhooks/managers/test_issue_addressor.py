@@ -49,6 +49,7 @@ def _ctx() -> SimpleNamespace:
         gitrepo=SimpleNamespace(working_dir="/clone"),
         extra_repos=(),
         repos=(),
+        fetched_submodules=(),
         sandbox=None,
         sandbox_client=None,
         bot_username="daiv",

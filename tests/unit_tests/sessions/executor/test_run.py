@@ -47,6 +47,7 @@ from automation.agent.workspace.browser import SandboxBrowser
 from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.git_runners import LocalGitRunner
 from automation.agent.workspace.sandbox import SandboxWorkspace
+from automation.agent.workspace.session import SandboxSession
 from codebase.base import MergeRequest, MergeRequestDiffStats, Scope, User
 from codebase.clients.base import GitEgressCredential
 from codebase.repo_config import RepositoryConfig
@@ -1663,7 +1664,21 @@ def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: 
         credential_source=credential_source,
         bot_username="daiv",
         scope=Scope.GLOBAL,
+        fetched_submodules=(),
     )
+
+
+async def test_a_run_that_fetched_the_warm_containers_submodules_reuses_it():
+    client = FakeSandboxClient.opened()
+    session_id = client.add_running_session("sess-1")
+    ctx = _sandbox_ctx(client)
+    ctx.fetched_submodules = ("g/app:libs/core=g/core",)
+    earlier = SandboxSession(client, ctx.sandbox, fetched_submodules=ctx.fetched_submodules).fingerprint
+
+    with agent_stack(_agent(), ctx=ctx, checkpointed={"session_id": session_id, "sandbox_fingerprint": earlier}):
+        await execute_run(make_spec())
+
+    assert client.calls_to("close_session") == [(session_id, False)]
 
 
 @pytest.mark.parametrize(

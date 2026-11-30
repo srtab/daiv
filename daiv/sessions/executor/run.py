@@ -736,7 +736,14 @@ def _build_workspace(ctx: RuntimeCtx) -> Workspace:
         raise ValueError("The run's sandbox spec and its sandbox client disagree: both or neither must be set")
     if ctx.sandbox is None or ctx.sandbox_client is None:
         return DiskWorkspace(ctx)
-    return SandboxWorkspace(SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source))
+    return SandboxWorkspace(
+        SandboxSession(
+            ctx.sandbox_client,
+            ctx.sandbox,
+            credential_source=ctx.credential_source,
+            fetched_submodules=ctx.fetched_submodules,
+        )
+    )
 
 
 def _session_links(spec: RunSpec, settings: AgentSettings) -> SessionLinksResolver | None:

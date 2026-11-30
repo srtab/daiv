@@ -182,6 +182,17 @@ class RuntimeCtx:
     def config(self) -> RepositoryConfig:
         return self.repo.config
 
+    @property
+    def fetched_submodules(self) -> tuple[str, ...]:
+        """``<root>:<path>=<repository>`` for each submodule the run checked out, sorted."""
+        return tuple(
+            sorted(
+                f"{handle.repo_id}:{cast('SubmoduleRole', sub.submodule).path}={sub.repo_id}"
+                for handle in self.repos
+                for sub in handle.submodules
+            )
+        )
+
 
 runtime_ctx: ContextVar[RuntimeCtx | None] = ContextVar[RuntimeCtx | None]("runtime_ctx", default=None)
 

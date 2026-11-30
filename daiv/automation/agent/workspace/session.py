@@ -10,6 +10,7 @@ recovery. Subagents share their parent's session.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import logging
 import tarfile
@@ -60,7 +61,7 @@ class SandboxAcquisition(StrEnum):
     GONE = "gone"
     """A fresh container: the one the checkpoint named no longer exists, or could not be confirmed."""
     ENV_CHANGED = "env_changed"
-    """A fresh container: the warm one was started from another spec."""
+    """A fresh container: the warm one was started from another spec, or holds other submodules."""
     EGRESS_FAILED = "egress_failed"
     """A fresh container: the run's egress could not be pushed onto the warm one."""
     NOT_ACQUIRED = "not_acquired"
@@ -92,16 +93,23 @@ class SandboxSession:
         spec: The run's sandbox spec; its fingerprint tells a warm container started from another spec.
         credential_source: Mints every repository's git egress credential, main first; ``None`` provisions the spec's
             egress alone.
+        fetched_submodules: ``RuntimeCtx.fetched_submodules``; a warm container that holds another set is replaced.
     """
 
     def __init__(
-        self, client: DAIVSandboxClient, spec: SandboxSpec, *, credential_source: CredentialSource | None = None
+        self,
+        client: DAIVSandboxClient,
+        spec: SandboxSpec,
+        *,
+        credential_source: CredentialSource | None = None,
+        fetched_submodules: tuple[str, ...] = (),
     ) -> None:
         if not spec.enabled:
             raise ValueError("A sandbox session needs a spec with a base image")
         self._client = client
         self._spec = spec
         self._credential_source = credential_source
+        self._fetched_submodules = fetched_submodules
         self._session_id: str | None = None
         self._egress: EgressConfigRequest | None = None
         self._credentials: list[GitEgressCredential | None] = []
@@ -141,8 +149,11 @@ class SandboxSession:
 
     @property
     def fingerprint(self) -> str:
-        """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec."""
-        return self._spec.fingerprint
+        """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec, and
+        folded with the submodules the run fetched, so a run never inherits one its person couldn't fetch."""
+        if not self._fetched_submodules:
+            return self._spec.fingerprint
+        return hashlib.sha256("\n".join((self._spec.fingerprint, *self._fetched_submodules)).encode()).hexdigest()
 
     def mark_checkpointed(self) -> None:
         """Note that the thread's checkpoint now names the held container, so ``release`` may keep it for reuse."""
@@ -316,8 +327,10 @@ class SandboxSession:
 
         One started from another spec is removed without being woken first; one whose egress push failed is removed too.
         """
-        if prior_fingerprint is not None and prior_fingerprint != self._spec.fingerprint:
-            logger.info("Sandbox environment changed since session %s started; replacing it", prior_id)
+        if prior_fingerprint is not None and prior_fingerprint != self.fingerprint:
+            logger.info(
+                "Sandbox environment or fetched submodules changed since session %s started; replacing it", prior_id
+            )
             await self._close(prior_id, force=True, after="an environment change")
             return SandboxAcquisition.ENV_CHANGED
         if not await self._exists(prior_id):

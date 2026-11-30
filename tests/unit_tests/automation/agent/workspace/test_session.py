@@ -237,6 +237,33 @@ class TestAcquire:
         assert session_id != prior_id
         assert session.acquisition is SandboxAcquisition.ENV_CHANGED
 
+    async def test_another_set_of_fetched_submodules_replaces_the_warm_container(self):
+        client = FakeSandboxClient.opened()
+        prior_id = await _running(client, None)
+        earlier = SandboxSession(client, sandbox_spec(), fetched_submodules=("g/app:libs/core=g/core",))
+        session = SandboxSession(client, sandbox_spec())
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=earlier.fingerprint, seed=_seed())
+
+        assert prior_id not in client.sessions
+        assert session.session_id != prior_id
+        assert session.acquisition is SandboxAcquisition.ENV_CHANGED
+
+    async def test_the_same_fetched_submodules_reuse_the_warm_container(self):
+        client = FakeSandboxClient.opened()
+        prior_id = await _running(client, None)
+        fetched = ("g/app:libs/core=g/core",)
+        earlier = SandboxSession(client, sandbox_spec(), fetched_submodules=fetched)
+        session = SandboxSession(client, sandbox_spec(), fetched_submodules=fetched)
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=earlier.fingerprint, seed=_seed())
+
+        assert session.session_id == prior_id
+        assert session.acquisition is SandboxAcquisition.WARM
+
+    def test_with_no_fetched_submodules_the_fingerprint_is_the_specs(self):
+        assert SandboxSession(FakeSandboxClient.opened(), sandbox_spec()).fingerprint == sandbox_spec().fingerprint
+
     @pytest.mark.parametrize("browser", [True, False], ids=["turned-on", "turned-off"])
     async def test_turning_the_browser_on_or_off_reuses_the_warm_container(self, browser):
         """FR-017a: the Browser field is outside the fingerprint, so the next run keeps the session's sandbox."""

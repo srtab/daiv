@@ -398,6 +398,25 @@ def test_repo_is_main_and_extra_repos_are_the_rest():
     assert ctx.extra_repos == (mod,)
 
 
+def test_fetched_submodules_name_every_checked_out_submodule_by_its_root_in_order():
+    from dataclasses import replace
+
+    from automation.agent.context import SubmoduleRole
+
+    def sub(path, repo_id):
+        return replace(_make_handle(repo_id), submodule=SubmoduleRole(path, "", "sha", "main"))
+
+    main = replace(_make_handle("g/app"), submodules=(sub("libs/z", "g/z"), sub("libs/a", "g/a")))
+    mod = replace(_make_handle("g/mod"), submodules=(sub("vendor/x", "g/x"),))
+
+    assert RuntimeCtx(bot_username="daiv", repos=(main, mod)).fetched_submodules == (
+        "g/app:libs/a=g/a",
+        "g/app:libs/z=g/z",
+        "g/mod:vendor/x=g/x",
+    )
+    assert RuntimeCtx(bot_username="daiv", repos=(_make_handle(),)).fetched_submodules == ()
+
+
 def _multi_repo_client(*, gone: set[str] = frozenset()):
     """A client whose ``load_repo`` yields a fake clone per repository slug, or a vanished-ref failure."""
     repo_client = _repo_client()
