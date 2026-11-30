@@ -1,3 +1,5 @@
+import logging
+
 from django.core.exceptions import DisallowedHost
 
 from decouple import config
@@ -31,6 +33,7 @@ if SENTRY_DSN:
     from sentry_sdk.integrations.google_genai import GoogleGenAIIntegration
     from sentry_sdk.integrations.langchain import LangchainIntegration
     from sentry_sdk.integrations.langgraph import LanggraphIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.openai import OpenAIIntegration
 
     from core.sentry import before_send
@@ -38,21 +41,26 @@ if SENTRY_DSN:
     sentry_sdk.init(
         ignore_errors=[DisallowedHost, KeyboardInterrupt],
         integrations=[
-            AnthropicIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            GoogleGenAIIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            LangchainIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            LanggraphIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            OpenAIIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
+            LoggingIntegration(
+                breadcrumb_level=logging.INFO,
+                level=logging.WARNING if SENTRY_ENABLE_LOGS else None,
+                event_level=logging.ERROR,
+            ),
+            AnthropicIntegration(),
+            GoogleGenAIIntegration(),
+            LangchainIntegration(),
+            LanggraphIntegration(),
+            OpenAIIntegration(),
         ],
         dsn=SENTRY_DSN,
         release=RELEASE,
         environment=ENVIRONMENT,
         debug=SENTRY_DEBUG,
-        enable_logs=SENTRY_ENABLE_LOGS,
         traces_sampler=_traces_sampler,
         before_send=before_send,
-        profiles_sample_rate=SENTRY_PROFILES_SAMPLE_RATE,
-        send_default_pii=SENTRY_SEND_DEFAULT_PII,
+        profile_session_sample_rate=SENTRY_PROFILES_SAMPLE_RATE,
+        profile_lifecycle="trace",
+        data_collection={"gen_ai": {"inputs": SENTRY_SEND_DEFAULT_PII, "outputs": SENTRY_SEND_DEFAULT_PII}},
         server_name=config("NODE_HOSTNAME", default=None),
     )
 
