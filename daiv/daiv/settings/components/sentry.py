@@ -36,14 +36,14 @@ if SENTRY_DSN:
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.openai import OpenAIIntegration
 
-    from core.sentry import before_send
+    from core.sentry import before_send, data_collection
 
     sentry_sdk.init(
         ignore_errors=[DisallowedHost, KeyboardInterrupt],
         integrations=[
             LoggingIntegration(
                 breadcrumb_level=logging.INFO,
-                level=logging.WARNING if SENTRY_ENABLE_LOGS else None,
+                level=logging.INFO if SENTRY_ENABLE_LOGS else None,
                 event_level=logging.ERROR,
             ),
             AnthropicIntegration(),
@@ -60,7 +60,7 @@ if SENTRY_DSN:
         before_send=before_send,
         profile_session_sample_rate=SENTRY_PROFILES_SAMPLE_RATE,
         profile_lifecycle="trace",
-        data_collection={"gen_ai": {"inputs": SENTRY_SEND_DEFAULT_PII, "outputs": SENTRY_SEND_DEFAULT_PII}},
+        data_collection=data_collection(send_pii=SENTRY_SEND_DEFAULT_PII),
         server_name=config("NODE_HOSTNAME", default=None),
     )
 
