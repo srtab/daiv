@@ -1952,7 +1952,7 @@ A `workflow_run` event reports a single workflow, not the branch's whole CI. A r
 
 ### GitLab: child pipelines
 
-A child pipeline (`trigger: include:`) runs on its parent's branch and commit, so DAIV ignores it and judges the parent pipeline, which is the merge request's result. For a child's failure to count, trigger it with `strategy: depend`, so the parent pipeline fails with it.
+A child pipeline (`trigger: include:`) runs on its parent's branch and commit, so DAIV ignores it and judges the parent pipeline, which is the merge request's result. For a child's failure to count, trigger it with `strategy: mirror` or `strategy: depend`, so the parent pipeline fails with it.
 
 ### GitLab: merge-request pipelines and the reconciler poll
 
@@ -2016,7 +2016,7 @@ Memory forms in three steps, none of which needs you to act.
 
 DAIV extracts observations from every finished run, failed ones included. It extracts nothing from:
 
-- A run started from the dashboard chat.
+- A run started from the dashboard chat. A later run in the same session reads the whole session, chat turns included.
 - A run in a [multi-repository session](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions), whose transcript holds the other repositories' code.
 - A run whose session's working state expired before DAIV read it. [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/#redis) gives how long that state lives.
 - A run that failed or was cancelled before it started.
@@ -6668,7 +6668,7 @@ ______________________________________________________________________
 
 - **25 pull requests.** The test set is a sample of the 219-pull-request full set, which DAIV has not been measured on.
 - **One pass.** Results move between identical runs. Two identical runs on the 14 smaller pull requests found 70 and 67 known issues, with single pull requests moving by up to 3.
-- **An LLM judge.** The judge model changes the scores. On the same findings, Sonnet 5.5 counted 32 false positives where Sonnet 5 counted 17.
+- **An LLM judge.** The judge model changes the scores. On the same 314 findings, Sonnet 5.5 counted 32 false positives where Sonnet 5 counted 19.
 - **Augmented recall grows with the reviewer's own findings.** Its denominator includes the reviewer's novel true positives, so ReviewBench recommends grounded recall for comparing reviewers.
 - **One reviewer configuration.** Only Claude Haiku 5.5 at `xhigh` was measured on this version of the skill. Other models will score differently.
 - **One retried pull request.** jadx took three attempts: the driver rejected the first report because it lacked the `## Code Review` heading, and the second review skipped the skill. The third is the one scored. The first two cost $0.13, which is not in the cost above.
