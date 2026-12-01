@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Answer a mention on a diff line or file of any merge request, telling the agent which file and line it is on ([#1869](https://github.com/srtab/daiv/pull/1869))
 - Keep a draft merge or pull request that someone else opened as a draft when DAIV pushes to it; DAIV marks ready only the drafts it opened ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Filter the repository picker by language and topic, select every match at once, unselect a repository from the list, and list only repositories you can run on; the MCP `list_repositories` tool also filters by `language` ([#1878](https://github.com/srtab/daiv/pull/1878))
+- Sample Sentry profiling per process: `SENTRY_PROFILES_SAMPLE_RATE` is now the share of processes that profile while a sampled trace runs, not the share of transactions ([#1886](https://github.com/srtab/daiv/pull/1886))
+
+### Added
+
+- Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
 
 ### Fixed
 
@@ -21,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix GPT-6.2 Sol calls counting as unpriced, which left their runs without a cost ([#1877](https://github.com/srtab/daiv/pull/1877))
 - Fix a failed run re-sending a follow-up job, chat message, mention or delegation result its agent had already acted on, which applied the same change again in the session's workspace ([#1883](https://github.com/srtab/daiv/pull/1883))
 - Fix merge request descriptions, comments and slash-command replies showing HTML entities such as `&quot;` and `&amp;` in place of quotes and ampersands ([#1880](https://github.com/srtab/daiv/pull/1880))
+- Fix the worker logging a deserialization warning on every read of a session whose run failed to publish ([#1882](https://github.com/srtab/daiv/pull/1882))
+- Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
+- Fix the repository language sync crashing with `TypeError: unsupported operand type(s) for +: 'int' and 'str'` when PyGithub returns language byte counts as numeric strings, by coercing numeric values and dropping stray non-numeric entries before summing ([#1891](https://github.com/srtab/daiv/pull/1891))
 
 ## [3.0.0] - 2026-11-24
 

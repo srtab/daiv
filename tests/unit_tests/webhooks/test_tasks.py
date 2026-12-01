@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 import webhooks.tasks as webhooks_tasks
@@ -39,6 +39,7 @@ async def test_the_old_merge_request_task_path_forwards_to_the_moved_task():
             use_max=True,
             mention_note_id=5,
             sandbox_environment_id="e",
+            requeues=1,
         )
 
     assert result == {"response": "done"}
@@ -109,5 +110,21 @@ class TestAddressIssueTaskRef:
             "run_id": "run-1",
             "use_max": False,
             "acting_user_id": 5,
+            "requeue": ANY,
         }
         run_lookup.assert_awaited_once_with("tr-1")
+
+
+async def test_an_issue_run_can_start_again_after_a_worker_shutdown():
+    address = AsyncMock(return_value={"response": "", "code_changes": False})
+
+    with (
+        patch("webhooks.tasks.RepoClient.create_instance", return_value=MagicMock()),
+        patch("webhooks.tasks.aget_session_ref", AsyncMock(return_value="")),
+        patch("webhooks.managers.issue_addressor.IssueAddressorManager.address_issue", address),
+        patch("webhooks.tasks.RunRequeue") as run_requeue,
+    ):
+        await address_issue_task.func(_CONTEXT, repo_id="group/repo", issue_iid=10, thread_id="t-1", use_max=False)
+
+    run_requeue.assert_called_once_with(_CONTEXT.task_result)
+    assert address.await_args.kwargs["requeue"] == run_requeue.return_value.arequeue

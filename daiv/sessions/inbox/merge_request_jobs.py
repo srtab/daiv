@@ -56,8 +56,8 @@ NOT_STARTED_ACCESS_DENIED = (
     "The person this job would run as can't run on every repository its session works on, so I didn't run it."
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
-
-INTERRUPTED_NOTE = f"{BOT_NAME} was restarted while working on this job, so the job stopped before it finished."
+RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
+INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
 
 
 class MergeRequestJobRefused(Exception):  # noqa: N818

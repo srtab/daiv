@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# SSH forced command for the deploy key, installed by hand as /usr/local/bin/daiv-deploy on the
+# production host; edits here take effect only after re-installing it there.
+set -euo pipefail
+
+read -r -a ARGS <<<"${SSH_ORIGINAL_COMMAND:-}"
+if [ "${#ARGS[@]}" -lt 2 ] || [ "${#ARGS[@]}" -gt 3 ] || [ "${ARGS[0]}" != "deploy" ]; then
+  echo "usage: deploy <image-tag> [<expected-commit-sha>]" >&2
+  exit 2
+fi
+DAIV_IMAGE_TAG="${ARGS[1]}"
+EXPECTED_SHA="${ARGS[2]:-}"
+if ! [[ "$DAIV_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+  echo "ERROR: invalid image tag." >&2
+  exit 2
+fi
+if [ -n "$EXPECTED_SHA" ] && ! [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "ERROR: invalid commit sha." >&2
+  exit 2
+fi
+export DAIV_IMAGE_TAG
+
+cd /home/daiv
+
+# Roll what this server actually defines, so a stack missing an optional service
+# (worker-interactive on a stack that predates the queue split) still deploys.
+DEFINED="$(docker compose config --services)"
+SERVICES=""
+for svc in app worker worker-interactive scheduler; do
+  if printf '%s\n' "$DEFINED" | grep -qx "$svc"; then
+    SERVICES="$SERVICES$svc "
+  fi
+done
+if [ -z "$SERVICES" ]; then
+  echo "ERROR: the server compose file defines none of DAIV's services." >&2
+  exit 1
+fi
+
+# STRICT=1 (pinned sha rollback) fails unless that exact build ends up serving;
+# continuous deploys verify softly, tolerating being superseded by a newer :main.
+STRICT=0
+if [ "$DAIV_IMAGE_TAG" != "main" ]; then
+  for svc in $SERVICES; do
+    if ! docker compose config "$svc" | grep -qF -- "ghcr.io/srtab/daiv:${DAIV_IMAGE_TAG}"; then
+      echo "ERROR: service '${svc}' ignored DAIV_IMAGE_TAG=${DAIV_IMAGE_TAG}." >&2
+      echo "Every service must reference the image as ghcr.io/srtab/daiv:\${DAIV_IMAGE_TAG:-main}." >&2
+      exit 1
+    fi
+  done
+  case "$DAIV_IMAGE_TAG" in
+    sha-*) EXPECTED_SHA="${DAIV_IMAGE_TAG#sha-}"; STRICT=1 ;;
+  esac
+fi
+
+echo "Pulling images (tag: ${DAIV_IMAGE_TAG})..."
+docker compose pull $SERVICES
+
+echo "Recreating containers..."
+docker compose up -d $SERVICES
+
+echo "Pruning dangling images..."
+docker image prune -f
+
+echo "Waiting for app to become healthy..."
+for i in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:8000/-/alive/ >/dev/null 2>&1; then
+    BUILD="$(curl -fsS http://127.0.0.1:8000/-/version/ 2>/dev/null || true)"
+    if [ -n "$EXPECTED_SHA" ] && ! printf '%s' "$BUILD" | grep -qF -- "$EXPECTED_SHA"; then
+      if [ "$STRICT" = "1" ]; then
+        echo "  app is up but not yet serving the pinned build ($i/30); retrying in 5s..."
+        sleep 5
+        continue
+      fi
+      echo "WARNING: healthy, but serving a different build than this run built (expected ${EXPECTED_SHA}; got: ${BUILD:-no /-/version/ endpoint}). Likely superseded by a newer push to main."
+    fi
+    echo "App is healthy. Build: ${BUILD:-unknown (no /-/version/ endpoint)}"
+    docker compose ps $SERVICES
+    exit 0
+  fi
+  echo "  not ready yet ($i/30); retrying in 5s..."
+  sleep 5
+done
+
+echo "ERROR: app did not become healthy (expected build '${EXPECTED_SHA:-any}') within 150s" >&2
+docker compose ps $SERVICES
+docker compose logs --tail=50 app >&2 || true
+exit 1

@@ -6,14 +6,15 @@ session's slot and knows its ``Run``. The task's ``dedup_on`` key names the trig
 comment finds the earlier trigger's task, which has its ``Run`` already, and stops without writing. The enqueue holds
 the key's lock until the transaction commits, so of concurrent deliveries exactly one creates the task and its
 ``Run``. A trigger whose session is archived starts nothing; a mention is answered once, linking the session, for
-someone with run access to unarchive it.
+someone with run access to unarchive it. A run a worker shutdown stopped is enqueued again the same way
+(:class:`RunRequeue`).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.core.cache import cache
 from django.db import transaction
@@ -30,21 +31,43 @@ from core.site_settings import site_settings
 from core.utils import build_absolute_url
 from sessions.ids import compute_thread_id
 from sessions.inbox.kinds import SourceKey
-from sessions.models import Session
+from sessions.models import Run, Session
 from sessions.services import create_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from django.tasks import TaskResult
+
     from accounts.models import User
     from codebase.base import DiffLocation
     from core.backends.deduplicating import DeduplicatingTask
-    from sessions.models import Run, SessionOrigin
+    from sessions.models import SessionOrigin
 
 logger = logging.getLogger("daiv.sessions")
 
 ARCHIVED_REPLY_TTL = 24 * 60 * 60
 MENTION_TASK_PATH_BEFORE_THE_MOVE = "webhooks.tasks.address_mr_comments_task"
+MAX_REQUEUES = 3
+_REQUEUED_RUN_FIELDS = (
+    "trigger_type",
+    "user_id",
+    "external_username",
+    "external_provider",
+    "external_uid",
+    "acts_as_user",
+    "runs_alone",
+    "title",
+    "repo_id",
+    "ref",
+    "prompt",
+    "agent_model",
+    "agent_thinking_level",
+    "muted",
+    "merge_request_iid",
+    "merge_request_web_url",
+    "sandbox_environment_id",
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -287,3 +310,48 @@ class RunStarter:
         except PLATFORM_ERRORS:
             await cache.adelete(key)
             logger.exception("Failed to tell %s that session %s is archived", caller.username, thread_id)
+
+
+class RunRequeue:
+    """Enqueues the addressor run of ``task_result`` again once a worker shutdown stopped it."""
+
+    def __init__(self, task_result: TaskResult):
+        self.task_result = task_result
+
+    async def arequeue(self) -> bool:
+        """Enqueue the task anew with its arguments and one more ``requeues``, and a copy of its ``Run``, in one
+        transaction. Another queued or running task with its dedup key answers the trigger in its place. Either way the
+        stopped ``Run`` is never classified, so no one is told it failed.
+
+        Returns whether the trigger goes on: ``False`` once a shutdown stopped it ``MAX_REQUEUES`` times.
+        """
+        task_result = self.task_result
+        requeues = task_result.kwargs.get("requeues", 0)
+        if requeues >= MAX_REQUEUES:
+            logger.warning(
+                "A worker shutdown stopped task %s again; not requeuing it after %d requeues", task_result.id, requeues
+            )
+            return False
+
+        @sync_to_async
+        @transaction.atomic
+        def requeue_with_run() -> None:
+            result, created = cast("DeduplicatingTask", task_result.task).requeue(task_result, requeues=requeues + 1)
+            stopped = Run.objects.filter(task_result_id=task_result.id)
+            stopped.update(classify_eligible=False)
+            if not created:
+                logger.warning(
+                    "A worker shutdown stopped task %s; task %s with its key answers it", task_result.id, result.id
+                )
+                return
+            fields = stopped.values("session_id", *_REQUEUED_RUN_FIELDS).first()
+            run = Run.objects.create(task_result_id=result.id, **fields) if fields is not None else None
+            logger.warning(
+                "A worker shutdown stopped task %s; requeued it as task %s, run_id=%s",
+                task_result.id,
+                result.id,
+                run.pk if run is not None else "<none>",
+            )
+
+        await requeue_with_run()
+        return True

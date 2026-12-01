@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from django.utils import timezone
 
@@ -141,6 +141,7 @@ async def test_address_mr_comments_hands_the_merge_request_and_its_run_to_the_ad
         "references": None,
         "mcp_overrides": None,
         "on_context_ready": None,
+        "requeue": ANY,
     }
     run_lookup.assert_awaited_once_with("tr-1")
 
@@ -324,3 +325,19 @@ async def test_a_job_hands_its_prompt_and_model_to_the_addressor():
         }
         == address.await_args.kwargs
     )
+
+
+async def test_the_addressor_requeues_the_runs_own_task():
+    client = MagicMock()
+    client.get_merge_request.return_value = _mr(merged=False)
+    address = AsyncMock(return_value={"response": "done"})
+
+    with (
+        patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
+        patch(_ADDRESS, address),
+        patch("sessions.merge_request_runs.tasks.RunRequeue") as run_requeue,
+    ):
+        await _mention_task()
+
+    run_requeue.assert_called_once_with(_CONTEXT.task_result)
+    assert address.await_args.kwargs["requeue"] == run_requeue.return_value.arequeue

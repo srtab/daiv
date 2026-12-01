@@ -5,6 +5,10 @@ site_description: >-
   DAIV is an open-source, self-hosted AI coding agent for GitLab and GitHub that
   turns issues into merge requests, answers review comments and fixes failing CI.
 site_author: Sandro Rodrigues
+copyright: >-
+  <a href="https://daivagent.com/">DAIV website</a> ·
+  <a href="https://daivagent.com/blog/">Blog</a> ·
+  <a href="https://github.com/srtab/daiv">GitHub</a>
 strict: true
 edit_uri: edit/main/docs/
 

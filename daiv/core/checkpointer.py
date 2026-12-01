@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from inspect import isclass
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -92,13 +93,27 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
     the allowlist (and not a known-safe LangGraph/LangChain type) is refused by
     ``_check_allowed_json_modules`` and revives to the raw ``dict`` with a warning, so the
     allowlist is now a runtime gate, not just the documented decode gate it was in 0.5.1.
+
+    Exceptions (LangGraph's ``ERROR`` pending writes) are stored as ``repr(exc)``, as LangGraph's
+    msgpack encoder does; the ``lc:2`` exception envelopes written before revive to ``None``
+    without the allowlist warning.
     """
 
     def __init__(self, **kwargs: Any) -> None:
         kwargs.setdefault("allowed_json_modules", registered_checkpoint_types())
         super().__init__(**kwargs)
 
+    def _reviver(self, value: dict[str, Any]) -> Any:
+        if value.get("lc") == 2:
+            with suppress(ValueError):
+                cls = self._constructor_class(value)
+                if isclass(cls) and issubclass(cls, BaseException):
+                    return None
+        return super()._reviver(value)
+
     def _default_handler(self, obj: Any) -> Any:
+        if isinstance(obj, BaseException):
+            return repr(obj)
         # Intercept plain pydantic models (those without ``to_json``) and encode them
         # via ``model_dump(mode="json")`` rather than the stock ``__dict__`` path, so
         # nested models and types serialise cleanly. LangChain messages are pydantic

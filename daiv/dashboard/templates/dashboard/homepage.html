@@ -528,6 +528,28 @@
     </div>
 </section>
 
+{% if blog_latest_post %}
+<!-- Blog -->
+<section id="blog" class="landing-section">
+    <div class="landing-container">
+        <div class="animate-fade-up">
+            <p class="landing-eyebrow">From the blog</p>
+            <h2 class="landing-heading">Building DAIV in the open</h2>
+        </div>
+
+        <a href="{% url 'blog:post' blog_latest_post.slug %}" class="animate-fade-up landing-card landing-card--link group mt-12">
+            <p class="landing-eyebrow"><time datetime="{{ blog_latest_post.date|date:'Y-m-d' }}">{{ blog_latest_post.date|date:"j M Y" }}</time></p>
+            <h3 class="landing-item-title mt-3 flex items-center justify-between gap-3">
+                {{ blog_latest_post.title }}
+                {% icon "arrow-right" "h-4 w-4 shrink-0 text-text-faint transition-colors duration-200 group-hover:text-accent" %}
+            </h3>
+            <p class="landing-item-body">{{ blog_latest_post.summary }}</p>
+        </a>
+        <p class="mt-6 text-[14px]"><a href="{% url 'blog:index' %}" class="landing-inline-link">All posts</a></p>
+    </div>
+</section>
+{% endif %}
+
 <!-- FAQ -->
 <section id="faq" class="landing-section">
     <div class="landing-container">
