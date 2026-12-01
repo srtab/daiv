@@ -29,10 +29,11 @@ step sits where it does:
    (that sandbox session, or else the worker's clone) with a ``sessions.artifacts.RunArtifactStore``, so
    ``publish_artifact`` files land on the bound run. A session thread whose checkpoint expired is first seeded from its
    archive (``sessions.archive.arestore_thread``), unless the run resets it (``/clear``: ``resets_thread``, beside
-   ``skips_sandbox``); a context that fails to restore fails the run there, as a setup error. The agent is then
-   invoked (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page
-   streams it; a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as
-   they come. Between its events, at
+   ``skips_sandbox``); a context that fails to restore fails the run there, as a setup error. The agent is then invoked
+   (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page streams it;
+   a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as they come; its
+   first tool call stamps the ``Run``'s ``agent_acted_at`` first (``acted.stamp_first_tool_call``), which tells the
+   inbox the agent may have acted on the run's request (``sessions.inbox.complete``). Between its events, at
    most every ``run.STREAM_HEARTBEAT_INTERVAL_S``, a stream heartbeats its slot and asks ``should_stop``: a slot a stale
    takeover reassigned raises ``lock.SessionLockLostError``, a stop request ``run.RunStoppedError``, and either one
    closes the stream (the trigger's generator), abandoning the graph run inside it. An invoke asks ``should_stop``, if

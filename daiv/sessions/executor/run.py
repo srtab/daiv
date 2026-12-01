@@ -25,6 +25,7 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
+from sessions.executor.acted import stamp_first_tool_call
 from sessions.executor.lock import (
     RunStoppedError,
     SessionLockLostError,
@@ -497,7 +498,12 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             reset = resets_thread(spec.input_messages, ctx, settings)
             if archiving and not reset:
                 await arestore_thread(agent, checkpointer, config)
-            with track_usage_metadata() as usage, record_publish_result() as publish, bind_active_run(spec.run_id):
+            with (
+                track_usage_metadata() as usage,
+                record_publish_result() as publish,
+                bind_active_run(spec.run_id),
+                stamp_first_tool_call(spec.run_id),
+            ):
                 recording = RunSpendRecorder(spec.run_id, usage) if spec.run_id is not None else nullcontext()
                 async with recording:
                     run = AgentRun(

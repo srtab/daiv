@@ -56,7 +56,8 @@ async def run_job_task(
     run's user, whom ``sessions.inbox.drain`` chose, not the session's, and a merge request job's MCP switches and
     references apply to it alone (``MergeRequestJobs.run_options``).
     A shutdown of the worker stops the run as a stop request does (``execute_run``); the inbox events it took go back
-    for the session's next run without spending an attempt (``RunEnd.settle_events``).
+    for the session's next run without spending an attempt, but a follow-up job fails with it, as do a chat message, a
+    mention and a delegation result its agent acted on (``RunEnd.settle_events``).
     Webhook callers (issue/review addressors) bypass this task; ``use_max`` is therefore
     not accepted here.
     """
