@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
-from gitlab.exceptions import GitlabError, GitlabGetError, GitlabHeadError
+from gitlab.exceptions import GitlabError, GitlabGetError
 
 from codebase.base import (
     GitPlatform,
@@ -87,8 +87,15 @@ MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0]
 # GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
 _CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
 
-# The messages of GitLab's ``filtered_by_workflow_rules``/``filtered_by_no_pipeline`` and ``filtered_by_rules``.
-_PIPELINE_REFUSED_MARKERS = ("The pipeline did not run", "The resulting pipeline would have been empty")
+# GitLab's workflow-rules and empty-pipeline refusals, current and older wordings. English only: GitLab translates
+# API errors into the user's preferred language, so the service account must keep English.
+_PIPELINE_REFUSED_MARKERS = (
+    "The pipeline did not run",
+    "The resulting pipeline would have been empty",
+    "Pipeline filtered out by workflow rules",
+    "Pipeline will not run for the selected trigger",
+    "No stages / jobs for this pipeline",
+)
 
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
@@ -605,21 +612,19 @@ class GitLabClient(RepoClient):
         # another ephemeral token, so this boolean stays stable even when the value differs.
         return get_ephemeral_clone_token(self.client, repository.pk) is not None
 
-    def has_ci_config(self, repo_id: str, ref: str) -> bool:
-        """Whether ``ci_config_path`` (blank means ``.gitlab-ci.yml``) names a file present at ``ref``, or a config
-        in another project or at a URL, which count without a lookup. Auto DevOps does not count: GitLab falls
-        back to its built-in template, which includes nothing the ephemeral token's bot cannot read."""
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path ``ci_config_path`` names (blank means ``.gitlab-ci.yml``), or ``None`` when the
+        project's CI may come from outside the repository: a config in another project or at a URL, a compliance
+        framework, or a ``ci_config_path`` this token is not shown. Auto DevOps does not count: GitLab falls back to
+        its built-in template, which includes nothing the ephemeral token's bot cannot read. Pipeline execution
+        policies are not visible here, so a project whose CI comes only from one reads as having none."""
         project = self.client.projects.get(repo_id)
-        config_path = project.attributes.get("ci_config_path") or ".gitlab-ci.yml"
+        if "ci_config_path" not in project.attributes or project.attributes.get("compliance_frameworks"):
+            return None
+        config_path = project.attributes["ci_config_path"] or ".gitlab-ci.yml"
         if _CI_CONFIG_OUTSIDE_REPOSITORY_RE.search(config_path):
-            return True
-        try:
-            project.files.head(config_path, ref=ref)
-        except GitlabHeadError as exc:
-            if exc.response_code == 404:
-                return False
-            raise
-        return True
+            return None
+        return config_path
 
     # Issue
     def get_issue(self, repo_id: str, issue_id: int) -> Issue:

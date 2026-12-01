@@ -1189,3 +1189,17 @@ async def test_fast_forward_through_a_sandbox_that_cannot_reach_the_remote_chang
 
     assert not client.ran("FETCH_HEAD")
     assert "Could not fetch origin/b" in caplog.text
+
+
+async def test_has_path_looks_in_the_committed_tree(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    repo_dir = Path(repo.working_dir)
+    (repo_dir / "ci").mkdir()
+    (repo_dir / "ci" / "pipeline.yml").write_text("test: {script: [true]}\n")
+    (repo_dir / ".gitlab-ci.yml").write_text("uncommitted\n")
+    repo.git.add("ci")
+    repo.index.commit("Add CI")
+    gm = GitManager(LocalGitRunner(repo))
+
+    assert await gm.has_path("ci/pipeline.yml") is True
+    assert await gm.has_path(".gitlab-ci.yml") is False

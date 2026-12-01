@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from automation.agent.context import RepoHandle, RuntimeCtx
     from automation.agent.session_links import SessionLinks, SessionLinksResolver
     from automation.agent.workspace.base import PublishWorkspace, Workspace
-    from automation.agent.workspace.git_manager import PendingMerge
+    from automation.agent.workspace.git_manager import GitManager, PendingMerge
 
 
 logger = logging.getLogger("daiv.tools")
@@ -246,7 +246,7 @@ class GitChangePublisher:
         suppress_bot_pipeline = (
             not skip_ci
             and await sync_to_async(self.client.push_uses_ephemeral_token)(self.ctx.repository)
-            and await self._has_ci_config(branch_name if merge_request is not None else base_branch)
+            and await self._has_ci_config(git_manager)
         )
         # Only an existing MR's source branch may have advanced under the run (a dependabot
         # force-push, or a concurrent push) — integrate + retry there so the work isn't lost.
@@ -312,6 +312,8 @@ class GitChangePublisher:
                 merge_request.draft,
             )
             await self._suggest_context_file(merge_request)
+            if suppress_bot_pipeline:
+                await self._trigger_service_account_pipeline(merge_request, pushed_sha or None, branch_only=True)
         else:
             if merge_request.draft and as_draft is False and await self._opened_by_daiv(merge_request):
                 merge_request = await sync_to_async(self.client.update_merge_request)(
@@ -376,30 +378,34 @@ class GitChangePublisher:
         )
         return default_branch
 
-    async def _has_ci_config(self, ref: str) -> bool:
-        """Whether the project has a CI config of its own on the remote ``ref``, read before the push. A project
-        without one has no include the bot could fail to read, and GitLab would refuse the heal's MR pipeline.
+    async def _has_ci_config(self, git_manager: GitManager) -> bool:
+        """Whether the commit about to be pushed can run CI from outside the repository, or carries the project's
+        CI config file: read in the local ``HEAD``, so the commit's own changes to the config count. A project
+        without one has no include the bot could fail to read, and GitLab would refuse the heal's pipelines.
 
         A failed lookup answers True: a wrong False pushes as the bot, whose pipeline fails on a private include.
         """
         try:
-            return await sync_to_async(self.client.has_ci_config)(self.ctx.repository.slug, ref)
+            config_file = await sync_to_async(self.client.ci_config_file)(self.ctx.repository.slug)
+            return config_file is None or await git_manager.has_path(config_file)
         except Exception:
             logger.warning(
-                "Could not tell whether %s has a CI config at '%s'; suppressing and healing its pipeline anyway",
+                "Could not tell whether %s has a CI config; suppressing and healing its pipeline anyway",
                 self.ctx.repository.slug,
-                ref,
                 exc_info=True,
             )
             return True
 
-    async def _trigger_service_account_pipeline(self, merge_request: MergeRequest, pushed_sha: str | None) -> None:
+    async def _trigger_service_account_pipeline(
+        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False
+    ) -> None:
         """Create the MR's CI pipeline as the service account (which can read private cross-project
         CI includes), used after a ``-o ci.skip`` push suppressed the ephemeral bot's pipeline.
 
-        Only for a push to an already-open merge request, where that push is the sole trigger and
-        ``ci.skip`` suppresses its merge-request pipeline along with its branch one. Opening an MR
-        triggers a pipeline of its own, as the MR's author, so the caller does not heal that path.
+        On a push to an already-open merge request that push is the sole trigger, and ``ci.skip``
+        suppresses its merge-request pipeline along with its branch one. Opening an MR triggers a
+        merge-request pipeline of its own, as the MR's author, so a new MR (``branch_only``) gets
+        only the branch pipeline its push would have run.
 
         ``pushed_sha`` is the commit the publish just pushed; the client waits for the platform to
         make it the MR's head before creating and answers whether it got there. A pipeline that
@@ -416,7 +422,7 @@ class GitChangePublisher:
         so we add no retry multiplier of our own.
         """
         try:
-            triggered = await self._create_service_account_pipeline(merge_request, pushed_sha)
+            triggered = await self._create_service_account_pipeline(merge_request, pushed_sha, branch_only=branch_only)
             if triggered is None:
                 return
             if pushed_sha is None:
@@ -455,30 +461,31 @@ class GitChangePublisher:
             )
 
     async def _create_service_account_pipeline(
-        self, merge_request: MergeRequest, pushed_sha: str | None
+        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False
     ) -> TriggeredPipeline | None:
-        """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one: the skip-ci push
-        suppressed both, and branch-only CI has no other. ``None`` when the rules refuse both, so there is no CI
-        to start. Any other failure raises."""
-        try:
-            return await sync_to_async(self.client.trigger_merge_request_pipeline)(
-                merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
-            )
-        except PipelineRefusedError:
-            logger.info(
-                "CI rules run no pipeline for MR !%s; creating one for its branch '%s' instead",
-                merge_request.merge_request_id,
-                merge_request.source_branch,
-            )
+        """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one (or
+        ``branch_only``): the skip-ci push suppressed both, and branch-only CI has no other. ``None`` when the rules
+        refuse every pipeline asked for, so there is no CI to start. Any other failure raises."""
+        if not branch_only:
+            try:
+                return await sync_to_async(self.client.trigger_merge_request_pipeline)(
+                    merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
+                )
+            except PipelineRefusedError:
+                logger.info(
+                    "CI rules run no pipeline for MR !%s; creating one for its branch '%s' instead",
+                    merge_request.merge_request_id,
+                    merge_request.source_branch,
+                )
         try:
             return await sync_to_async(self.client.trigger_branch_pipeline)(
                 merge_request.repo_id, merge_request.source_branch, expected_sha=pushed_sha
             )
         except PipelineRefusedError:
             logger.info(
-                "CI rules run no pipeline for MR !%s or its branch '%s'; there is no CI to start",
-                merge_request.merge_request_id,
+                "CI rules run no pipeline for branch '%s' of MR !%s; there is no branch pipeline to start",
                 merge_request.source_branch,
+                merge_request.merge_request_id,
             )
             return None
 

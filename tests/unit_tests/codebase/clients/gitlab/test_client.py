@@ -6,7 +6,7 @@ import pytest
 import requests
 from git import GitCommandError
 from gitlab import Gitlab
-from gitlab.exceptions import GitlabCreateError, GitlabGetError, GitlabHeadError
+from gitlab.exceptions import GitlabCreateError, GitlabGetError
 
 from codebase.base import GitPlatform, MergeRequestCommit, MergeRequestDiffStats, Repository, User
 from codebase.clients.base import Emoji, GitAuthEnv
@@ -30,6 +30,13 @@ _REFUSAL_MESSAGES = [
         "The resulting pipeline would have been empty. Review the rules configuration for the relevant jobs.",
         id="job-rules",
     ),
+    pytest.param("Pipeline filtered out by workflow rules.", id="older-workflow-rules"),
+    pytest.param(
+        "Pipeline will not run for the selected trigger. The rules configuration prevented any jobs from being "
+        "added to the pipeline.",
+        id="older-job-rules",
+    ),
+    pytest.param("No stages / jobs for this pipeline.", id="oldest-job-rules"),
 ]
 
 
@@ -1275,50 +1282,35 @@ class TestGitLabClient:
             assert gitlab_client.push_uses_ephemeral_token(self._repo()) is False
 
     @pytest.mark.parametrize(
-        ("ci_config_path", "looked_up"),
+        ("ci_config_path", "config_file"),
         [
             pytest.param(None, ".gitlab-ci.yml", id="default"),
             pytest.param("", ".gitlab-ci.yml", id="blank-means-default"),
             pytest.param("ci/pipeline.yml", "ci/pipeline.yml", id="custom-path"),
         ],
     )
-    def test_has_ci_config_looks_for_the_config_file_at_the_ref(self, gitlab_client, ci_config_path, looked_up):
+    def test_ci_config_file_names_the_file_in_the_repository(self, gitlab_client, ci_config_path, config_file):
         project = gitlab_client.client.projects.get.return_value
         project.attributes = {"ci_config_path": ci_config_path}
 
-        assert gitlab_client.has_ci_config("group/repo", "feature") is True
-        project.files.head.assert_called_once_with(looked_up, ref="feature")
-
-    def test_has_ci_config_false_when_the_config_file_is_missing(self, gitlab_client):
-        project = gitlab_client.client.projects.get.return_value
-        project.attributes = {"ci_config_path": None}
-        project.files.head.side_effect = GitlabHeadError("404 Not Found", response_code=404)
-
-        assert gitlab_client.has_ci_config("group/repo", "feature") is False
+        assert gitlab_client.ci_config_file("group/repo") == config_file
 
     @pytest.mark.parametrize(
-        "ci_config_path",
+        "attributes",
         [
-            pytest.param(".gitlab-ci.yml@group/ci-templates", id="other-project"),
-            pytest.param("pipeline.yaml@group/ci-templates:stable", id="other-project-ref"),
-            pytest.param("https://ci.example.com/pipeline.yml", id="remote-url"),
+            pytest.param({"ci_config_path": ".gitlab-ci.yml@group/ci-templates"}, id="other-project"),
+            pytest.param({"ci_config_path": "pipeline.yaml@group/ci-templates:stable"}, id="other-project-ref"),
+            pytest.param({"ci_config_path": "https://ci.example.com/pipeline.yml"}, id="remote-url"),
+            pytest.param({"ci_config_path": None, "compliance_frameworks": ["sox"]}, id="compliance-framework"),
+            pytest.param({}, id="path-not-shown"),
         ],
     )
-    def test_has_ci_config_counts_a_config_outside_the_repository(self, gitlab_client, ci_config_path):
+    def test_ci_config_file_is_none_when_ci_may_come_from_outside_the_repository(self, gitlab_client, attributes):
         """A config in another project is the private-include case itself, so it must keep the heal."""
         project = gitlab_client.client.projects.get.return_value
-        project.attributes = {"ci_config_path": ci_config_path}
+        project.attributes = attributes
 
-        assert gitlab_client.has_ci_config("group/repo", "feature") is True
-        project.files.head.assert_not_called()
-
-    def test_has_ci_config_raises_when_gitlab_does_not_answer(self, gitlab_client):
-        project = gitlab_client.client.projects.get.return_value
-        project.attributes = {"ci_config_path": None}
-        project.files.head.side_effect = GitlabHeadError("500", response_code=500)
-
-        with pytest.raises(GitlabHeadError):
-            gitlab_client.has_ci_config("group/repo", "feature")
+        assert gitlab_client.ci_config_file("group/repo") is None
 
     def test_trigger_merge_request_pipeline_creates_mr_pipeline(self, gitlab_client):
         """Without a sha to wait for there is nothing to poll — and nothing confirmed either."""

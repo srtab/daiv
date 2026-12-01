@@ -308,10 +308,11 @@ class RepoClient(abc.ABC):
         includes and must be re-triggered as the service account. Base default: ``False``."""
         return False
 
-    def has_ci_config(self, repo_id: str, ref: str) -> bool:
-        """Whether the project defines a CI config of its own for ``ref``, which is what could include
-        configs the ephemeral token's bot cannot read. GitLab-only, like :meth:`trigger_merge_request_pipeline`:
-        the publish path asks only when :meth:`push_uses_ephemeral_token` is true."""
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path of the project's CI config, which is what could include configs the ephemeral
+        token's bot cannot read, or ``None`` when its CI may come from outside the repository. GitLab-only, like
+        :meth:`trigger_merge_request_pipeline`: the publish path asks only when :meth:`push_uses_ephemeral_token`
+        is true."""
         raise NotImplementedError
 
     def trigger_merge_request_pipeline(

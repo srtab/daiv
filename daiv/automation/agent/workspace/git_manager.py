@@ -315,6 +315,11 @@ class GitManager:
         """
         return self._sha_from(("rev-parse", "HEAD"), await self._git("rev-parse", "HEAD"))
 
+    async def has_path(self, path: str, ref: str = "HEAD") -> bool:
+        """Whether the repo-relative ``path`` is in ``ref``'s tree. Raises ``GitCommandError`` when git cannot say."""
+        result = await self._git("ls-tree", "--full-tree", "--name-only", ref, "--", path)
+        return path in self._nonempty_lines(result.output)
+
     @classmethod
     def _sha_from(cls, args: tuple[str, ...], result: GitResult) -> str:
         """The full sha a ``rev-parse`` printed: its last line, refusing anything that is not a full sha rather than
