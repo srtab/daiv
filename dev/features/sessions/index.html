@@ -2855,6 +2855,7 @@
 <li><strong>Different people, different runs</strong>: requests from different people wait for runs of their own, one after another, so one person's request never runs with another's access or tools.</li>
 <li><strong>Which branch</strong>: a message you sent while the session was busy, a follow-up job sent without a branch and a finished delegated batch follow the branch the current run publishes to. A mention or a CI result stays with its merge request's branch, and a run on another of the session's merge requests updates that merge request.</li>
 <li><strong>Warm sandbox</strong>: a run that a warm sandbox started, on a branch someone pushed to, brings its checkout up to the remote first, unless it holds commits it has not published, and tells the agent it did.</li>
+<li><strong>A failed run</strong>: DAIV starts another run for its requests only when it failed before the agent started working on them, for example when the repository could not be cloned, the sandbox could not start or the model provider did not answer, up to three attempts in all. Once the agent started working on them, a chat message, a mention and a finished delegated batch fail with the run, since the agent may already have acted on them and its changes stay in the session's sandbox: select <a href="#retry-a-run"><strong>Retry</strong></a> or send a message to carry on, and a mention gets a reply in its thread that DAIV could not address it. A CI failure is tried again either way, within the merge request's <a href="../pipeline-watch/">attempts</a>. A follow-up job, a job on a merge request and a leg follow-up fail with their run. What the session only remembered goes to its next run.</li>
 </ul>
 <p>A run acts as the person whose request woke it:</p>
 <ul>
@@ -2923,7 +2924,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 27, 2026 01:23:46 UTC">November 27, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 14:03:19 UTC">December 1, 2026</span>
   </span>
 
     
