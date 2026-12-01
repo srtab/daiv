@@ -105,7 +105,7 @@ Setting `CODEBASE_GITLAB_PAT_FALLBACK` to `false` turns the fallback off. A run 
 
 ## What this does not protect against
 
-- **Using the token through the proxy.** The sandbox cannot read the token, but the proxy authenticates whatever it sends to the git host. With a project token, that means pushing to any branch of the project a Developer may push to. The command policy stops the agent typing `git push`. As I read it, it checks the command line, so a script the agent writes and runs is not checked. The token's scope is the real limit.
+- **Using the token through the proxy.** The sandbox cannot read the token, but the proxy authenticates whatever it sends to the git host. With a project token, that means pushing to any branch of the project a Developer may push to. The command policy stops the agent typing `git push`. It checks the command line, so a script the agent writes and runs is not checked. The token's scope is the real limit.
 - **CI on a branch the sandbox pushes.** A push from the sandbox can change the CI configuration on an unprotected branch, and that pipeline runs with the variables GitLab gives unprotected branches. On GitHub, a token with `workflows: write` can change `.github/workflows/` the same way. My reading: keep secrets that matter in protected variables, on branches Developers cannot push to, and grant `workflows: write` only where DAIV needs it.
 - **Tokens outliving the run.** A GitLab project token stays valid for up to three days after the run that used it.
 - **Several repositories in one session.** Each additional repository's token is added for its own path, and the main repository's token for every other request to the host, so the sandbox can push to each of them.
