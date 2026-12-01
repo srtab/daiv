@@ -452,7 +452,6 @@ def _job_scaffolding(agent, *, real_lock: bool = False, claimed: list[dict] | No
         patch("automation.agent.usage_tracking.build_usage_summary", return_value=MagicMock(to_dict=lambda: {})),
         patch("automation.agent.usage_tracking.track_usage_metadata"),
         patch("sessions.executor.run._record_measurements", new=AsyncMock()),
-        patch("sessions.executor.run._amark_agent_started", new=AsyncMock()),
     ):
         rc_ctx.return_value.__aenter__.return_value = disk_ctx(
             config=MagicMock(models=MagicMock(agent=object())), repo=SimpleNamespace(ref="main", head_detached=False)
@@ -978,7 +977,6 @@ async def _drive(state_values: dict, *, run_id: str | None = None, user_id: int 
         patch("sessions.executor.run.apersist_session_ref", new=AsyncMock()),
         patch.object(Ownerships, "aclaim", claim_recorder(claimed)),
         patch("sessions.executor.run._record_measurements", new=AsyncMock()),
-        patch("sessions.executor.run._amark_agent_started", new=AsyncMock()),
     ):
         cp_ctx.return_value.__aenter__.return_value = object()
         rc_ctx.return_value.__aenter__.return_value = runtime_ctx

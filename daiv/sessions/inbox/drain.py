@@ -49,7 +49,7 @@ from sandbox_envs.selection import resolve_env_for_run
 from automation.agent.references import merge_stored_refs
 from sessions.admission import RepoAccessError, assert_repo_access
 from sessions.executor.lock import SessionLock, stale_cutoff
-from sessions.inbox.kinds import OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
+from sessions.inbox.kinds import JOB_KINDS, OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
 from sessions.inbox.leg_follow_ups import LegFollowUps
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.inbox.next_runs import NextRuns
@@ -155,8 +155,8 @@ class Drain:
     def _undo_take(self, run: Run, charges: list[_Charge]) -> None:
         """Free the slot claimed for ``run``, put its events back and refund the CI attempts its take spent, after its
         enqueue failed. The slot and events are usually back already: the failed run's ``run_ended`` did both
-        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A leg follow-up or a
-        merge request job stays with its run, whose end settles it.
+        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A job (``JOB_KINDS``)
+        stays with its run, whose end settles it: its caller may already follow that run.
 
         A refund leaves the merge request's examined commit blank, as the one before is not kept. That commit is older
         than the failure's, so it is no longer the head DAIV pushed, the only commit whose failure wakes the session. A
@@ -166,7 +166,7 @@ class Drain:
         with transaction.atomic():
             Session.objects.select_for_update().filter(pk=run.session_id).exists()
             SessionLock.release_for_run(run.session_id, run.pk)
-            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=OWN_RUN_KINDS).update(
+            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=JOB_KINDS).update(
                 state=EventState.PENDING, run=None, updated_at=timezone.now()
             )
             retaken = set(

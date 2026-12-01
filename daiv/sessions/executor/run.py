@@ -25,6 +25,7 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
+from sessions.executor.acted import stamp_first_tool_call
 from sessions.executor.lock import RunStoppedError, SessionLockLostError, hold_session_lock, still_held
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
@@ -486,8 +487,12 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             reset = resets_thread(spec.input_messages, ctx, settings)
             if archiving and not reset:
                 await arestore_thread(agent, checkpointer, config)
-            await _amark_agent_started(spec.run_id)
-            with track_usage_metadata() as usage, record_publish_result() as publish, bind_active_run(spec.run_id):
+            with (
+                track_usage_metadata() as usage,
+                record_publish_result() as publish,
+                bind_active_run(spec.run_id),
+                stamp_first_tool_call(spec.run_id),
+            ):
                 recording = RunSpendRecorder(spec.run_id, usage) if spec.run_id is not None else nullcontext()
                 async with recording:
                     run = AgentRun(
@@ -778,14 +783,6 @@ async def _persist_resolved_agent(spec: RunSpec, *, model: str, thinking_level: 
         await Run.objects.filter(pk=spec.run_id).aupdate(agent_model=model, agent_thinking_level=thinking_level)
     except Exception:
         logger.exception("executor: failed to persist resolved agent model for thread_id=%s", spec.thread_id)
-
-
-async def _amark_agent_started(run_id: str | None) -> None:
-    """Stamp the run's ``agent_started_at``: its setup is done and the agent gets its request now. Raises, unlike the
-    other writes here: the inbox retries a failed run's requests only when this stamp is missing
-    (:mod:`sessions.inbox.complete`), so a run must not reach the agent without it."""
-    if run_id:
-        await Run.objects.filter(pk=run_id).aupdate(agent_started_at=timezone.now())
 
 
 async def _record_measurements(run_id: str | None, ctx: RuntimeCtx, workspace: Workspace) -> None:

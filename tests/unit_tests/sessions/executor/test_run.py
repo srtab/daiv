@@ -2,7 +2,7 @@ import asyncio
 import dataclasses
 import json
 import uuid
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
@@ -14,21 +14,16 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redisvl.exceptions import RedisSearchError
 from sessions.archive import ArchiveRestoreError
 from sessions.artifacts import RunArtifactStore, aresolve_active_run
+from sessions.executor.acted import stamp_first_tool_call
 from sessions.executor.lock import Held, NoLock, SessionLockLostError, SessionLockTimeoutError, Wait
-from sessions.executor.run import (
-    RunStoppedError,
-    _amark_agent_started,
-    _record_publish_result,
-    _until_stopped,
-    execute_run,
-    stream_run,
-)
+from sessions.executor.run import RunStoppedError, _record_publish_result, _until_stopped, execute_run, stream_run
 from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
@@ -367,54 +362,102 @@ async def test_the_steps_run_in_order_inside_the_slot():
     assert await active_holder(thread_id) is None
 
 
-async def test_the_run_is_stamped_as_handed_to_the_agent_once_its_setup_is_done():
+def _touch_tool(events: list[str], *, is_async: bool = False):
+    def touch(path: str) -> str:
+        """Touch ``path``."""
+        events.append(f"touched {path}")
+        return "ok"
+
+    async def atouch(path: str) -> str:
+        """Touch ``path``."""
+        return touch(path)
+
+    return tool(atouch if is_async else touch)
+
+
+def _agent_touching(agent: MagicMock, touch, *paths: str) -> None:
+    async def _invoke(*_args, **_kwargs):
+        for path in paths:
+            await touch.ainvoke({"path": path})
+        return {"messages": [MagicMock(content="done")]}
+
+    agent.ainvoke = AsyncMock(side_effect=_invoke)
+
+
+@contextmanager
+def _stamp_writes(events: list[str], *, side_effect=None):
+    """The stamp's ``Run`` write, recorded in ``events``."""
+    write = AsyncMock(side_effect=side_effect or (lambda **_: events.append("stamped")))
+    with patch("sessions.executor.acted.Run") as run_model:
+        run_model.objects.filter.return_value.aupdate = write
+        yield run_model.objects.filter
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_agents_first_tool_call_stamps_the_run_before_the_tool_runs(is_async):
     agent = _agent()
 
     with agent_stack(agent) as stack:
-        stack.agent_started.side_effect = lambda run_id: stack.events.append(f"agent started {run_id}")
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a", "b")
+        with _stamp_writes(stack.events) as stamped_rows:
+            await execute_run(make_spec(run_id="run-1"))
 
-        async def _invoke(*_args, **_kwargs):
-            stack.events.append("invoked")
-            return {"messages": [MagicMock(content="done")]}
+    assert [event for event in stack.events if event == "stamped" or event.startswith("touched")] == [
+        "stamped",
+        "touched a",
+        "touched b",
+    ]
+    stamped_rows.assert_called_once_with(pk="run-1", agent_acted_at__isnull=True)
 
-        agent.ainvoke = AsyncMock(side_effect=_invoke)
+
+async def test_a_run_whose_agent_called_no_tool_is_never_stamped():
+    agent = _agent()
+
+    with agent_stack(agent) as stack, _stamp_writes(stack.events) as stamped_rows:
         await execute_run(make_spec(run_id="run-1"))
 
-    assert stack.events[:3] == ["context entered", "agent started run-1", "invoked"]
+    stamped_rows.assert_not_called()
 
 
-async def test_a_run_whose_setup_failed_is_never_stamped():
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_a_failed_stamp_fails_the_run_before_the_tool_runs(is_async):
     agent = _agent()
 
     with agent_stack(agent) as stack:
-        stack.create_agent.side_effect = RuntimeError("bad agent config")
-        with pytest.raises(RuntimeError, match="bad agent config"):
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a")
+        with (
+            _stamp_writes(stack.events, side_effect=RuntimeError("db down")),
+            pytest.raises(RuntimeError, match="db down"),
+        ):
             await execute_run(make_spec(run_id="run-1"))
 
-    stack.agent_started.assert_not_awaited()
-
-
-async def test_a_failed_stamp_fails_the_run_before_the_agent_gets_its_request():
-    agent = _agent()
-
-    with agent_stack(agent) as stack:
-        stack.agent_started.side_effect = RuntimeError("db down")
-        with pytest.raises(RuntimeError, match="db down"):
-            await execute_run(make_spec(run_id="run-1"))
-
-    agent.ainvoke.assert_not_awaited()
+    assert "touched a" not in stack.events
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_the_stamp_lands_on_the_runs_row():
-    session = await Session.objects.acreate(thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="o/r")
-    run = await Run.objects.acreate(session=session, trigger_type=SessionOrigin.API_JOB, repo_id="o/r")
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_stamp_lands_on_the_runs_row_and_keeps_the_first_call(is_async):
+    run = await Run.objects.acreate(
+        session_id=await amake_job_session(), trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo"
+    )
+    touch = _touch_tool([], is_async=is_async)
 
-    await _amark_agent_started(str(run.pk))
-    await _amark_agent_started(None)
-
+    await touch.ainvoke({"path": "outside"})
+    with stamp_first_tool_call(None):
+        await touch.ainvoke({"path": "unbound"})
     await run.arefresh_from_db()
-    assert run.agent_started_at is not None
+    assert run.agent_acted_at is None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "a"})
+    await run.arefresh_from_db()
+    first = run.agent_acted_at
+    assert first is not None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "b"})
+    await run.arefresh_from_db()
+    assert run.agent_acted_at == first
 
 
 @pytest.mark.django_db(transaction=True)

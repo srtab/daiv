@@ -170,8 +170,8 @@ OWN_RUN_KINDS = frozenset({EventKind.LEG_FOLLOW_UP, EventKind.MERGE_REQUEST_JOB}
 #: Kinds whose caller follows the run that took them by its id, so they end with that run, never retried.
 JOB_KINDS = OWN_RUN_KINDS | {EventKind.FOLLOW_UP_JOB}
 
-#: Waking kinds that fail with a run whose agent had them, as the agent may have acted on them. A CI failure is not
-#: one: its retry re-examines its merge request as it is now.
+#: Waking kinds that fail with a run whose agent acted, as it may have acted on them. A CI failure is not one: its
+#: retry re-examines its merge request as it is now.
 DELIVERED_ONCE_KINDS = frozenset({EventKind.CHAT_MESSAGE, EventKind.MENTION, EventKind.DELEGATION_FINISHED})
 
 _TRIGGERS: dict[str, str] = {
