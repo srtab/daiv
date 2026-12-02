@@ -1189,3 +1189,40 @@ async def test_fast_forward_through_a_sandbox_that_cannot_reach_the_remote_chang
 
     assert not client.ran("FETCH_HEAD")
     assert "Could not fetch origin/b" in caplog.text
+
+
+async def test_has_path_looks_in_the_committed_tree(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    repo_dir = Path(repo.working_dir)
+    (repo_dir / "ci").mkdir()
+    (repo_dir / "ci" / "pipeline.yml").write_text("test: {script: [true]}\n")
+    (repo_dir / ".gitlab-ci.yml").write_text("uncommitted\n")
+    repo.git.add("ci")
+    repo.index.commit("Add CI")
+    gm = GitManager(LocalGitRunner(repo))
+
+    assert await gm.has_path("ci/pipeline.yml") is True
+    assert await gm.has_path(".gitlab-ci.yml") is False
+
+
+async def test_commit_all_probes_a_path_in_the_new_commit(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    (Path(repo.working_dir) / ".gitlab-ci.yml").write_text("test: {script: [true]}\n")
+    gm = GitManager(LocalGitRunner(repo))
+
+    assert await gm.commit_all("Add CI", probe_path=".gitlab-ci.yml") is True
+    (Path(repo.working_dir) / "notes.txt").write_text("notes\n")
+    assert await gm.commit_all("Add notes", probe_path="ci/pipeline.yml") is False
+
+
+async def test_commit_all_with_a_probe_is_one_sandbox_round_trip() -> None:
+    gm, client = _sandbox_manager({"ls-tree": (0, ".gitlab-ci.yml\n")})
+
+    assert await gm.commit_all("msg", probe_path=".gitlab-ci.yml") is True
+    assert len(client.calls_to("run_commands")) == 1
+
+
+async def test_a_failed_probe_leaves_the_commit_standing() -> None:
+    gm, _ = _sandbox_manager({"ls-tree": (128, "fatal: not a tree object")})
+
+    assert await gm.commit_all("msg", probe_path=".gitlab-ci.yml") is None

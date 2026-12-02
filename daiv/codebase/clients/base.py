@@ -308,6 +308,13 @@ class RepoClient(abc.ABC):
         includes and must be re-triggered as the service account. Base default: ``False``."""
         return False
 
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path of the project's CI config, which is what could include configs the ephemeral
+        token's bot cannot read, or ``None`` when its CI may come from outside the repository. GitLab-only, like
+        :meth:`trigger_merge_request_pipeline`: the publish path asks only when :meth:`push_uses_ephemeral_token`
+        is true."""
+        raise NotImplementedError
+
     def trigger_merge_request_pipeline(
         self, repo_id: str, merge_request_id: int, expected_sha: str | None = None
     ) -> TriggeredPipeline:
@@ -319,7 +326,16 @@ class RepoClient(abc.ABC):
         ``expected_sha`` is the sha the caller just pushed, for platforms that must wait for it to
         become the merge request's head before the pipeline resolves to the right commit. Passing
         ``None`` (nothing to wait for) must answer ``head_synced=False``: the commit is unverified,
-        which is not the same as verified-and-wrong but is equally not a confirmed success."""
+        which is not the same as verified-and-wrong but is equally not a confirmed success.
+
+        Raises :class:`~codebase.exceptions.PipelineRefusedError` when the project's CI rules run no
+        merge-request pipeline."""
+        raise NotImplementedError
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a CI pipeline on ``branch``'s head as the service account: the fallback for a project whose CI
+        rules refuse a merge-request pipeline. GitLab-only, like :meth:`trigger_merge_request_pipeline`, with the
+        same ``expected_sha`` contract and the same :class:`~codebase.exceptions.PipelineRefusedError`."""
         raise NotImplementedError
 
     def get_pipeline(self, repo_id: str, pipeline_id: int) -> Pipeline | None:

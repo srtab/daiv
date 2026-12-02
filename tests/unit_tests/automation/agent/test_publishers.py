@@ -1,5 +1,6 @@
 import inspect
 import json
+import logging
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 from urllib.parse import parse_qs, urlparse
@@ -32,7 +33,7 @@ from automation.agent.workspace.repo_view import RepoWorkspace
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from codebase.base import GitPlatform, Issue, MergeRequestDiffStats, Pipeline, Scope, TriggeredPipeline, User
 from codebase.clients.base import GitEgressCredential
-from codebase.exceptions import MergeRequestBranchNotVisibleError
+from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_AUTO_LABEL, BOT_NAME
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
@@ -73,9 +74,10 @@ def _fake_git_manager(
             has_unpushed=has_unpushed,
         )
     )
-    gm.commit_all = AsyncMock()
+    gm.commit_all = AsyncMock(return_value=None)
     gm.push_head_to = AsyncMock(return_value="pushed")
     gm.head_sha = AsyncMock(return_value="post-push-sha")
+    gm.has_path = AsyncMock(return_value=True)
     gm.unique_branch_name = Mock(side_effect=lambda name, existing: name)
     return gm
 
@@ -128,6 +130,7 @@ def _make_publisher(
     publisher.client = Mock()
     publisher.client.is_branch_protected.return_value = False
     publisher.client.push_uses_ephemeral_token.return_value = False
+    publisher.client.ci_config_file.return_value = ".gitlab-ci.yml"
     return publisher
 
 
@@ -686,7 +689,7 @@ class TestPublishPendingMerge:
 
         outcome = await publisher.publish(merge_request=make_merge_request())
 
-        gm.commit_all.assert_awaited_once_with(expected)
+        gm.commit_all.assert_awaited_once_with(expected, probe_path=None)
         assert gm.status_snapshot.await_args.kwargs["merge_head"] == "b" * 40
         assert outcome.published is True
 
@@ -1362,6 +1365,7 @@ class TestTriggerServiceAccountPipeline:
             await publisher._trigger_service_account_pipeline(mr, "abc123")
 
         assert any(r.levelname == "ERROR" for r in caplog.records)
+        publisher.client.trigger_branch_pipeline.assert_not_called()
         publisher.client.create_merge_request_comment.assert_called_once()
         body = publisher.client.create_merge_request_comment.call_args[0][2]
         assert "pipeline" in body.lower()
@@ -1372,6 +1376,58 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.create_merge_request_comment = Mock(side_effect=RuntimeError("note failed"))
 
         await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")  # must not raise
+
+    async def test_a_refused_mr_pipeline_falls_back_to_a_branch_pipeline(self, caplog):
+        """Branch-only CI refuses an MR pipeline, and the skip-ci push suppressed the branch one it would have run."""
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(return_value=_triggered(head_synced=True))
+
+        with caplog.at_level("INFO"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        publisher.client.trigger_branch_pipeline.assert_called_once_with("owner/repo", "feature", expected_sha="abc123")
+        publisher.client.create_merge_request_comment.assert_not_called()
+        assert not any(r.levelno >= logging.WARNING for r in caplog.records)
+
+    async def test_a_new_mr_asks_only_for_its_branch_pipeline(self):
+        """GitLab starts the new MR's merge-request pipeline itself, on opening it."""
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock()
+        publisher.client.trigger_branch_pipeline = Mock(return_value=_triggered(head_synced=True))
+
+        await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123", branch_only=True)
+
+        publisher.client.trigger_merge_request_pipeline.assert_not_called()
+        publisher.client.trigger_branch_pipeline.assert_called_once_with("owner/repo", "feature", expected_sha="abc123")
+        publisher.client.create_merge_request_comment.assert_not_called()
+
+    async def test_rules_that_refuse_both_pipelines_leave_nothing_to_start(self, caplog):
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(side_effect=PipelineRefusedError("no branch pipeline"))
+
+        with caplog.at_level("INFO"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        publisher.client.create_merge_request_comment.assert_not_called()
+        assert any(r.levelno == logging.INFO and "!42" in r.getMessage() for r in caplog.records)
+        assert not any(r.levelno >= logging.WARNING for r in caplog.records)
+
+    async def test_a_branch_pipeline_that_fails_to_start_stays_loud(self, caplog):
+        """Only a refusal is quiet: the branch endpoint does not save a pipeline with config errors, so an include
+        the service account cannot read comes back as an error here, not as a failed pipeline."""
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
+        publisher.client.trigger_branch_pipeline = Mock(
+            side_effect=GitlabError("Project `group/ci` not found or access denied!", response_code=400)
+        )
+
+        with caplog.at_level("ERROR"):
+            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+
+        assert any(r.levelname == "ERROR" for r in caplog.records)
+        publisher.client.create_merge_request_comment.assert_called_once()
 
     async def test_notes_when_the_pipeline_cannot_be_confirmed_on_the_pushed_commit(self, caplog):
         """An unconfirmed pipeline leaves the MR blocked on its latest commit just as a missing one
@@ -1425,7 +1481,7 @@ class TestPublishPipelineHeal:
         ):
             await publisher.publish(merge_request=mr)
 
-        trigger.assert_awaited_once_with(mr, "post-rebase-sha")
+        trigger.assert_awaited_once_with(mr, "post-rebase-sha", branch_only=False)
 
     @pytest.mark.parametrize("ephemeral", [True, False])
     async def test_every_push_records_the_sha_that_landed(self, ephemeral):
@@ -1463,7 +1519,7 @@ class TestPublishPipelineHeal:
         assert outcome.published is True
         assert outcome.merge_request is mr
         assert outcome.pushed_sha == ""
-        trigger.assert_awaited_once_with(mr, None)
+        trigger.assert_awaited_once_with(mr, None, branch_only=False)
         assert any(r.levelname == "ERROR" for r in caplog.records)
 
     async def test_pat_push_does_not_skip_ci_or_trigger(self, monkeypatch):
@@ -1501,27 +1557,29 @@ class TestPublishPipelineHeal:
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=False)
         trigger.assert_not_awaited()
+        publisher.client.ci_config_file.assert_not_called()
 
-    async def test_a_freshly_opened_mr_is_left_to_gitlabs_own_pipeline(self, monkeypatch):
+    async def test_a_freshly_opened_mr_gets_only_the_branch_pipeline_its_push_skipped(self, monkeypatch):
         """Opening the MR is itself a pipeline trigger: GitLab creates the ``merge_request_event``
-        pipeline as the MR author — the service account — which is exactly what the heal is for.
-        Racing it either duplicates that pipeline or loses and gets ``405 no commits to build``,
-        because the MR's diff is still being built when the heal fires ~1s after creation."""
+        pipeline as the MR author — the service account. Racing it either duplicates that pipeline or
+        loses and gets ``405 no commits to build``, because the MR's diff is still being built when the
+        heal fires ~1s after creation. The branch pipeline the skip-ci push suppressed has no such trigger."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
         gm = _fake_git_manager()
         _use_git_manager(publisher, gm)
+        mr = make_merge_request()
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()),
+            patch.object(publisher, "_create_merge_request", return_value=mr),
             patch.object(publisher, "_suggest_context_file", AsyncMock()),
             patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=None)
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=False, skip_ci=True)
-        trigger.assert_not_awaited()
+        trigger.assert_awaited_once_with(mr, "post-push-sha", branch_only=True)
 
     async def test_a_push_to_an_existing_mr_still_heals(self, monkeypatch):
         """No MR-open event here, so the skip-ci push suppresses the merge-request pipeline too and
@@ -1539,25 +1597,112 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=mr)
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
-        trigger.assert_awaited_once_with(mr, "post-push-sha")
+        trigger.assert_awaited_once_with(mr, "post-push-sha", branch_only=False)
 
-    async def test_a_protected_branch_fallback_mr_is_also_left_to_gitlab(self, monkeypatch):
+    async def test_a_protected_branch_fallback_mr_is_also_healed_as_a_new_one(self, monkeypatch):
         """The fallback opens a *fresh* MR, so it is the create path however it got there."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
         publisher.client.is_branch_protected.return_value = True
         gm = _fake_git_manager()
         _use_git_manager(publisher, gm)
+        fresh_mr = make_merge_request()
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()),
+            patch.object(publisher, "_create_merge_request", return_value=fresh_mr),
             patch.object(publisher, "_suggest_context_file", AsyncMock()),
             patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=make_merge_request())
 
+        trigger.assert_awaited_once_with(fresh_mr, "post-push-sha", branch_only=True)
+
+    async def test_a_project_without_its_own_ci_config_is_pushed_as_is(self):
+        """No CI config means no include the bot could fail to read: the push keeps whatever CI GitLab
+        gives it (Auto DevOps, or nothing), and no heal asks for an MR pipeline GitLab would refuse."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        gm = _fake_git_manager()
+        gm.commit_all = AsyncMock(return_value=False)
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+        ):
+            await publisher.publish(merge_request=make_merge_request())
+
+        publisher.client.ci_config_file.assert_called_once_with("owner/repo")
+        assert gm.commit_all.await_args.kwargs == {"probe_path": ".gitlab-ci.yml"}
+        gm.has_path.assert_not_awaited()
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=False)
         trigger.assert_not_awaited()
+        publisher.client.create_merge_request_comment.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("dirty", "looked_up"),
+        [pytest.param(False, True, id="nothing-to-commit"), pytest.param(True, False, id="probe-unanswered")],
+    )
+    async def test_only_a_clean_tree_looks_the_config_up_apart(self, dirty, looked_up):
+        """The commit probes for the config file in its own round-trip, and a probe git left unanswered keeps the
+        heal rather than asking again; with nothing to commit, a separate lookup reads ``HEAD``."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        gm = _fake_git_manager(dirty=dirty)
+        gm.has_path = AsyncMock(return_value=False)
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+        ):
+            await publisher.publish(merge_request=make_merge_request())
+
+        assert gm.has_path.await_count == int(looked_up)
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=not looked_up)
+
+    async def test_ci_from_outside_the_repository_keeps_the_heal_without_a_lookup(self):
+        """A config in another project, or a compliance framework's, is the private-include case itself."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        publisher.client.ci_config_file.return_value = None
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+        ):
+            await publisher.publish(merge_request=make_merge_request())
+
+        gm.has_path.assert_not_awaited()
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
+
+    @pytest.mark.parametrize("failing", ["platform", "git"])
+    async def test_an_unanswered_ci_config_lookup_keeps_the_heal(self, caplog, failing):
+        """Guessing "no CI" would push as the bot, whose pipeline fails on a private include."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        if failing == "platform":
+            gm = _fake_git_manager()
+            publisher.client.ci_config_file.side_effect = GitlabError("502 Bad Gateway", response_code=502)
+        else:
+            gm = _fake_git_manager(dirty=False)
+            gm.has_path = AsyncMock(side_effect=GitCommandError(["git", "ls-tree"], 128))
+        _use_git_manager(publisher, gm)
+        mr = make_merge_request()
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            caplog.at_level("WARNING"),
+        ):
+            await publisher.publish(merge_request=mr)
+
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
+        trigger.assert_awaited_once_with(mr, "post-push-sha", branch_only=False)
+        assert any(r.levelname == "WARNING" for r in caplog.records)
 
     async def test_skip_ci_flag_disables_heal(self, monkeypatch):
         """Ephemeral token and an existing MR — everything the heal needs — so only the caller's

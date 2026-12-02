@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the worker logging a deserialization warning on every read of a session whose run failed to publish ([#1882](https://github.com/srtab/daiv/pull/1882))
 - Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
 - Fix the repository language sync crashing with `TypeError: unsupported operand type(s) for +: 'int' and 'str'` when PyGithub returns language byte counts as numeric strings, by coercing numeric values and dropping stray non-numeric entries before summing ([#1891](https://github.com/srtab/daiv/pull/1891))
+- Fix every DAIV push to a merge request on a GitLab project without CI logging an error and noting on the merge request that its pipeline could not start, and DAIV's pushes running no CI on projects whose jobs run only in branch pipelines ([#1881](https://github.com/srtab/daiv/pull/1881))
 
 ## [3.0.0] - 2026-11-24
 
