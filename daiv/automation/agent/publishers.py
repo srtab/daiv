@@ -312,21 +312,20 @@ class GitChangePublisher:
                 merge_request.draft,
             )
             await self._suggest_context_file(merge_request)
-            if suppress_bot_pipeline:
-                await self._trigger_service_account_pipeline(merge_request, pushed_sha or None, branch_only=True)
-        else:
-            if merge_request.draft and as_draft is False and await self._opened_by_daiv(merge_request):
-                merge_request = await sync_to_async(self.client.update_merge_request)(
-                    merge_request.repo_id, merge_request.merge_request_id, as_draft=as_draft
-                )
-                logger.info(
-                    "Updated merge request: %s [merge_request_id: %s, draft: %r]",
-                    merge_request.web_url,
-                    merge_request.merge_request_id,
-                    merge_request.draft,
-                )
-            if suppress_bot_pipeline:
-                await self._trigger_service_account_pipeline(merge_request, pushed_sha or None)
+        elif merge_request.draft and as_draft is False and await self._opened_by_daiv(merge_request):
+            merge_request = await sync_to_async(self.client.update_merge_request)(
+                merge_request.repo_id, merge_request.merge_request_id, as_draft=as_draft
+            )
+            logger.info(
+                "Updated merge request: %s [merge_request_id: %s, draft: %r]",
+                merge_request.web_url,
+                merge_request.merge_request_id,
+                merge_request.draft,
+            )
+        if suppress_bot_pipeline:
+            await self._trigger_service_account_pipeline(
+                merge_request, pushed_sha or None, branch_only=created_merge_request
+            )
 
         return PublishOutcome(
             merge_request=merge_request,
@@ -461,7 +460,7 @@ class GitChangePublisher:
             )
 
     async def _create_service_account_pipeline(
-        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False
+        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool
     ) -> TriggeredPipeline | None:
         """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one (or
         ``branch_only``): the skip-ci push suppressed both, and branch-only CI has no other. ``None`` when the rules

@@ -315,9 +315,9 @@ class GitManager:
         """
         return self._sha_from(("rev-parse", "HEAD"), await self._git("rev-parse", "HEAD"))
 
-    async def has_path(self, path: str, ref: str = "HEAD") -> bool:
-        """Whether the repo-relative ``path`` is in ``ref``'s tree. Raises ``GitCommandError`` when git cannot say."""
-        result = await self._git("ls-tree", "--full-tree", "--name-only", ref, "--", path)
+    async def has_path(self, path: str) -> bool:
+        """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""
+        result = await self._git("ls-tree", "--full-tree", "--name-only", "HEAD", "--", path)
         return path in self._nonempty_lines(result.output)
 
     @classmethod

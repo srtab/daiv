@@ -1464,7 +1464,7 @@ class TestPublishPipelineHeal:
         ):
             await publisher.publish(merge_request=mr)
 
-        trigger.assert_awaited_once_with(mr, "post-rebase-sha")
+        trigger.assert_awaited_once_with(mr, "post-rebase-sha", branch_only=False)
 
     @pytest.mark.parametrize("ephemeral", [True, False])
     async def test_every_push_records_the_sha_that_landed(self, ephemeral):
@@ -1502,7 +1502,7 @@ class TestPublishPipelineHeal:
         assert outcome.published is True
         assert outcome.merge_request is mr
         assert outcome.pushed_sha == ""
-        trigger.assert_awaited_once_with(mr, None)
+        trigger.assert_awaited_once_with(mr, None, branch_only=False)
         assert any(r.levelname == "ERROR" for r in caplog.records)
 
     async def test_pat_push_does_not_skip_ci_or_trigger(self, monkeypatch):
@@ -1580,7 +1580,7 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=mr)
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
-        trigger.assert_awaited_once_with(mr, "post-push-sha")
+        trigger.assert_awaited_once_with(mr, "post-push-sha", branch_only=False)
 
     async def test_a_protected_branch_fallback_mr_is_also_healed_as_a_new_one(self, monkeypatch):
         """The fallback opens a *fresh* MR, so it is the create path however it got there."""
@@ -1660,7 +1660,7 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=mr)
 
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=True)
-        trigger.assert_awaited_once_with(mr, "post-push-sha")
+        trigger.assert_awaited_once_with(mr, "post-push-sha", branch_only=False)
         assert any(r.levelname == "WARNING" for r in caplog.records)
 
     async def test_skip_ci_flag_disables_heal(self, monkeypatch):

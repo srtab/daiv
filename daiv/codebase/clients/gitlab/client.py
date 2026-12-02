@@ -126,16 +126,20 @@ def _is_source_branch_missing_error(error: GitlabCreateError) -> bool:
     return "source_branch" in body and "does not exist" in body
 
 
-def _is_pipeline_refused_error(error: GitlabCreateError) -> bool:
-    """True when GitLab created no pipeline because the project's rules leave nothing to run for it.
+@contextmanager
+def _pipeline_refusal(subject: str) -> Generator[None]:
+    """Raise :class:`PipelineRefusedError` for a pipeline create GitLab refused because the project's rules leave
+    nothing to run for ``subject``; other create errors pass through.
 
     The 400 carries only GitLab's message, not its failure reason, so the message is the one signal there is.
     Stringifies the body like :func:`_is_source_branch_missing_error`.
     """
-    if error.response_code != 400:
-        return False
-    body = str(error.error_message)
-    return any(marker in body for marker in _PIPELINE_REFUSED_MARKERS)
+    try:
+        yield
+    except GitlabCreateError as exc:
+        if exc.response_code == 400 and any(marker in str(exc.error_message) for marker in _PIPELINE_REFUSED_MARKERS):
+            raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for {subject}") from exc
+        raise
 
 
 def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
@@ -989,22 +993,9 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         head_synced = bool(expected_sha and self._await_merge_request_head_ref(project, merge_request_id, expected_sha))
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
-        try:
+        with _pipeline_refusal(f"MR !{merge_request_id}"):
             pipeline = merge_request.pipelines.create()
-        except GitlabCreateError as exc:
-            if _is_pipeline_refused_error(exc):
-                raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for MR !{merge_request_id}") from exc
-            raise
-        return TriggeredPipeline(
-            pipeline=Pipeline(
-                id=pipeline.id,
-                iid=getattr(pipeline, "iid", None),
-                sha=pipeline.sha,
-                status=pipeline.status,
-                web_url=pipeline.web_url,
-            ),
-            head_synced=head_synced,
-        )
+        return TriggeredPipeline(pipeline=self._to_pipeline(pipeline, with_jobs=False), head_synced=head_synced)
 
     def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
         """Create a pipeline on ``branch``'s head (``POST /projects/:id/pipeline``, source ``api``) as the PAT user.
@@ -1013,12 +1004,8 @@ class GitLabClient(RepoClient):
         the pipeline runs on ``expected_sha``, which a push landing in between would carry it past.
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        try:
+        with _pipeline_refusal(f"branch '{branch}'"):
             pipeline = project.pipelines.create({"ref": branch})
-        except GitlabCreateError as exc:
-            if _is_pipeline_refused_error(exc):
-                raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for branch '{branch}'") from exc
-            raise
         return TriggeredPipeline(
             pipeline=self._to_pipeline(pipeline, with_jobs=False),
             head_synced=expected_sha is not None and pipeline.sha == expected_sha,
