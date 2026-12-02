@@ -549,6 +549,11 @@ class RepoClient(abc.ABC):
         """
 
     @abc.abstractmethod
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way. A
+        platform whose merge request page lists the review check itself does nothing."""
+
+    @abc.abstractmethod
     def create_merge_request_note_emoji(
         self, repo_id: str, merge_request_id: int, emoji: Emoji, note_id: int, *, on_diff: bool = False
     ):

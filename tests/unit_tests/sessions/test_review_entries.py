@@ -470,6 +470,83 @@ class TestTheRepositorySetting:
         assert _shown(platform) == [(ReviewCheckState.SUCCESS, "Review completed", "head1", 42)]
 
 
+@pytest.mark.django_db
+class TestTheMergeRequestReaction:
+    def test_a_review_shown_queued_puts_it_on_its_merge_request(self, platform):
+        run = _run(RunStatus.READY)
+        _entry(run, started=False)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_called_once_with(REPO, 7, reviewing=True)
+
+    def test_a_review_that_ends_takes_it_off(self, platform):
+        run = _ended(RunStatus.SUCCESSFUL)
+        _entry(run, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_called_once_with(REPO, 7, reviewing=False)
+
+    def test_it_stays_while_a_review_of_another_commit_is_shown(self, platform):
+        first = _ended(RunStatus.SUCCESSFUL)
+        _entry(first, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+        _entry(_run(), sha="head2", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=43)
+
+        _sync(first)
+
+        platform.client.set_review_reaction.assert_called_once_with(REPO, 7, reviewing=True)
+
+    def test_a_queued_review_that_starts_leaves_it_alone(self, platform):
+        run = _run()
+        _entry(run, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        assert _shown(platform) == [(ReviewCheckState.IN_PROGRESS, "Review in progress", "head1", 42)]
+        platform.client.set_review_reaction.assert_not_called()
+
+    def test_a_review_that_gets_no_entry_gets_none(self, platform):
+        platform.client.set_review_check.side_effect = None
+        platform.client.set_review_check.return_value = None
+        run = _run()
+        _entry(run)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_not_called()
+
+    def test_with_the_repository_setting_off_a_review_gets_none(self, platform):
+        platform.set_config("pull_request_assistant:\n  review_status: false\n")
+        run = _run()
+        _entry(run)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_not_called()
+
+    def test_a_shown_review_the_platform_then_rejects_takes_it_off(self, platform):
+        platform.client.set_review_check.side_effect = GitlabCreateError(error_message="bad", response_code=400)
+        run = _run()
+        _entry(run, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_called_once_with(REPO, 7, reviewing=False)
+
+    def test_a_platform_error_is_logged_and_keeps_what_the_entry_sent(self, platform, caplog):
+        platform.client.set_review_reaction.side_effect = GitlabCreateError(error_message="boom", response_code=500)
+        run = _run(RunStatus.READY)
+        entry = _entry(run, started=False)
+
+        with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+            _sync(run)
+
+        entry.refresh_from_db()
+        assert entry.sent_state == ReviewEntryState.QUEUED
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
 @pytest.mark.django_db(transaction=True)
 class TestStart:
     async def test_it_marks_the_runs_entries_started_and_enqueues_their_sync(self, mock_repo_client):

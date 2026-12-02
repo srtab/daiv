@@ -18,6 +18,10 @@ its run ended unless the head is still the commit it was queued on, a repository
 ``pull_request_assistant.review_status`` off when the row is first sent, a GitLab merge request or pipeline that is
 gone, and a platform that refuses or rejects DAIV's check. A review that ends waiting for an answer finishes so, and
 the run the answer starts reviews again (:meth:`ReviewEntries.resume`).
+
+While any entry of a merge request shows queued or in progress, the merge request carries DAIV's reaction
+(``RepoClient.set_review_reaction``), set again each time one of its entries starts or stops showing so: GitLab's merge
+request page shows an entry only as its pipeline's state.
 """
 
 from __future__ import annotations
@@ -317,11 +321,15 @@ class ReviewEntries:
         key = f"review-entry:{entry.repo_id}:{entry.merge_request_iid}:{entry.sha}"
         try:
             with cache.lock(key, timeout=SEND_LOCK_SECONDS, blocking_timeout=SEND_LOCK_SECONDS):  # ty: ignore[missing-attribute]
-                self._send_locked(entry)
+                toggled = self._send_locked(entry)
         except LockError:
             logger.warning("Could not hold the lock on review entry pk=%s; a later sync retries it", entry.pk)
+            return
+        if toggled:
+            self._sync_reaction(entry.repo_id, entry.merge_request_iid)
 
-    def _send_locked(self, entry: ReviewEntry) -> None:
+    def _send_locked(self, entry: ReviewEntry) -> bool:
+        """Returns whether the platform entry started or stopped showing queued or in progress."""
         rows = list(
             ReviewEntry.objects.filter(
                 repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid, sha=entry.sha
@@ -329,18 +337,19 @@ class ReviewEntries:
         )
         entry = next((row for row in rows if row.pk == entry.pk), entry)
         if entry.sent_state in ReviewEntryState.terminal():
-            return
+            return False
         group = [row for row in rows if row.pk == entry.pk or row.sent_state in SENT]
         runs = Run.objects.select_related("task_result").in_bulk([row.run_id for row in group if row.run_id])
         desired = {row.pk: self._desired(row, runs.get(row.run_id)) for row in group}
         if desired[entry.pk].state == ReviewEntryState.ABSENT:
             self._mark_absent([entry.pk])
-            return
+            return False
         sent = next((row for row in group if row.pk != entry.pk), entry)
         shown = self._shown(group, runs, desired)
         if shown.state == ReviewEntryState.QUEUED and sent.sent_state == ReviewEntryState.IN_PROGRESS:
             shown = Shown(ReviewEntryState.IN_PROGRESS)
         platform_id = sent.platform_id
+        was_shown = sent.sent_state in SENT
         if shown.state != sent.sent_state:
             try:
                 platform_id = self.client.set_review_check(
@@ -357,7 +366,7 @@ class ReviewEntries:
                         entry.sha,
                         exc_info=True,
                     )
-                    return
+                    return False
                 logger.warning(
                     "The git platform rejected the review check of %s@%s; it gets none",
                     entry.repo_id,
@@ -370,15 +379,32 @@ class ReviewEntries:
                     logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
             if platform_id is None:
                 self._mark_absent([row.pk for row in group])
-                return
+                return was_shown
         sent_fields = (shown.state, shown.outcome or "", platform_id)
         if all((row.sent_state, row.sent_outcome, row.platform_id) == sent_fields for row in group):
-            return
+            return False
         ReviewEntry.objects.filter(pk__in=[row.pk for row in group]).exclude(
             sent_state__in=ReviewEntryState.terminal()
         ).update(
             sent_state=shown.state, sent_outcome=shown.outcome or "", platform_id=platform_id, updated_at=timezone.now()
         )
+        return was_shown != (shown.state in SENT)
+
+    def _sync_reaction(self, repo_id: str, merge_request_iid: int) -> None:
+        """Set DAIV's reaction on the merge request from whether any of its entries shows queued or in progress, read
+        under a lock on the merge request so the last sync to hold it sends what its rows show now. A failure is
+        logged; the next entry there to start or stop showing so sets it again."""
+        key = f"review-reaction:{repo_id}:{merge_request_iid}"
+        try:
+            with cache.lock(key, timeout=SEND_LOCK_SECONDS, blocking_timeout=SEND_LOCK_SECONDS):  # ty: ignore[missing-attribute]
+                reviewing = ReviewEntry.objects.filter(
+                    repo_id=repo_id, merge_request_iid=merge_request_iid, sent_state__in=SENT
+                ).exists()
+                self.client.set_review_reaction(repo_id, merge_request_iid, reviewing=reviewing)
+        except LockError:
+            logger.warning("Could not hold the lock on the review reaction of %s!%s", repo_id, merge_request_iid)
+        except PLATFORM_ERRORS:
+            logger.warning("Could not set the review reaction on %s!%s", repo_id, merge_request_iid, exc_info=True)
 
     def _shown(self, group: list[ReviewEntry], runs: dict, desired: dict[int, Shown]) -> Shown:
         """In progress while any row wants it, else queued while any wants that, else finished as the row whose run

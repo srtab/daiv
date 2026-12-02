@@ -318,6 +318,10 @@ class SWERepoClient(RepoClient):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support review checks")
 
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support review reactions")
+
     @cached_property
     def current_user(self) -> User:
         """

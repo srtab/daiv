@@ -6,7 +6,7 @@ import pytest
 import requests
 from git import GitCommandError
 from gitlab import Gitlab
-from gitlab.exceptions import GitlabCreateError, GitlabGetError, GitlabListError
+from gitlab.exceptions import GitlabCreateError, GitlabDeleteError, GitlabGetError, GitlabListError
 
 from codebase.base import (
     GitPlatform,
@@ -1678,3 +1678,63 @@ class TestSetReviewCheck:
 
         with pytest.raises(GitlabCreateError):
             self._set()
+
+
+class TestSetReviewReaction:
+    """DAIV's eyes on a merge request while one of its reviews shows queued or in progress."""
+
+    REQUEST = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+
+    @pytest.fixture
+    def merge_request(self, monkeypatch):
+        mock_gitlab = Mock()
+        with patch("codebase.clients.gitlab.client.Gitlab", return_value=mock_gitlab):
+            self.client = GitLabClient(auth_token="test-token", url="https://gitlab.com")  # noqa: S106
+        monkeypatch.setattr(GitLabClient, "current_user", User(id=123, username="daiv", name="DAIV"))
+        return mock_gitlab.projects.get.return_value.mergerequests.get.return_value
+
+    @staticmethod
+    def _award(name: str, user_id: int) -> Mock:
+        award = Mock()
+        award.name = name
+        award.user = {"id": user_id}
+        return award
+
+    def test_reviewing_puts_eyes_on_the_merge_request(self, merge_request):
+        self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+        self.client.client.projects.get.return_value.mergerequests.get.assert_called_once_with(7, lazy=True)
+        merge_request.awardemojis.create.assert_called_once_with({"name": "eyes"}, **self.REQUEST)
+
+    def test_eyes_daiv_already_put_there_are_no_error(self, merge_request):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(
+            error_message="Award Emoji Name has already been taken", response_code=404
+        )
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+    def test_done_reviewing_takes_off_only_daivs_eyes(self, merge_request):
+        daivs = self._award("eyes", 123)
+        someone_elses = self._award("eyes", 456)
+        daivs_thumbsup = self._award("thumbsup", 123)
+        merge_request.awardemojis.list.return_value = [someone_elses, daivs_thumbsup, daivs]
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=False)
+
+        merge_request.awardemojis.list.assert_called_once_with(iterator=True, **self.REQUEST)
+        daivs.delete.assert_called_once_with(**self.REQUEST)
+        someone_elses.delete.assert_not_called()
+        daivs_thumbsup.delete.assert_not_called()
+
+    def test_eyes_already_gone_are_no_error(self, merge_request):
+        daivs = self._award("eyes", 123)
+        daivs.delete.side_effect = GitlabDeleteError(response_code=404)
+        merge_request.awardemojis.list.return_value = [daivs]
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=False)
+
+    def test_other_failures_propagate(self, merge_request):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(response_code=500)
+
+        with pytest.raises(GitlabCreateError):
+            self.client.set_review_reaction("group/repo", 7, reviewing=True)
