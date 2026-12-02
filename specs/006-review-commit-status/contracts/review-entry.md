@@ -68,6 +68,19 @@ def set_review_check(
   with one, edits that check run. A 403 is `ReviewCheckRefused`.
 - `ReviewCheckRefused` lives in `daiv/codebase/exceptions.py`.
 
+For the merge request reaction (FR-015), called only where `reacts_while_reviewing` is true (GitLab):
+
+```python
+reacts_while_reviewing: ClassVar[bool] = False
+
+def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+    """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way.
+    Raises ``ReviewCheckRefused`` when the platform refuses DAIV, and lets other platform errors propagate."""
+```
+
+- GitLab: awards `eyes` on the merge request, an award already made being a success; or deletes DAIV's own `eyes`,
+  leaving other people's. A 403 is `ReviewCheckRefused`. Same request settings as the status.
+
 ## Repository setting
 
 `.daiv.yml`:

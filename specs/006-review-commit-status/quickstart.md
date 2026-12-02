@@ -45,5 +45,6 @@ The unit tests stub both platform clients; the scenarios below are the only chec
 | Q9 | Submit a review job on a merge request whose owning session is running another run. | The commit shows `pending` "Review queued", then `running` once the review starts. Push during the wait: the old commit's entry finishes "Superseded by a review of a newer commit". | US4-1, US4-2 |
 | Q10 | GitHub: review on the installation without the Checks permission. | The review runs and posts its report; one ERROR log names the missing permission. | FR-011 |
 | Q11 | A merge request with no pipeline (CI disabled): mention `@daiv /code-review`. | No entry, no pipeline created, the review runs. | US2-2 |
+| Q12 | GitLab: run Q1 and watch the merge request page. | DAIV's 👀 appears on the merge request when the entry shows queued or running, and is gone once it finishes. A review that gets no entry (Q8, Q11) gets no reaction. | FR-015, SC-007 |
 
 Record each scenario's result in the implementation PR; a scenario not run is reported as not run.
