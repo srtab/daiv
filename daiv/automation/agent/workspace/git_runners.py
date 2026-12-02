@@ -54,7 +54,7 @@ class SandboxGitProtocolError(RuntimeError):
 class GitRunner(Protocol):
     """Where a :class:`~automation.agent.workspace.git_manager.GitManager` runs its git commands.
 
-    Neither method raises on a non-zero exit: the manager decides which exits are failures.
+    No method raises on a non-zero exit: the manager decides which exits are failures.
     """
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
@@ -66,6 +66,11 @@ class GitRunner(Protocol):
 
         A non-zero exit never stops the rest: ``diff --no-index`` exits 1 when it finds differences.
         """
+        ...
+
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        """Run the commands one after another, in one round-trip where the transport allows it, stopping at the
+        first non-zero exit: the results end with that one, and the commands after it never ran."""
         ...
 
 
@@ -144,6 +149,14 @@ class LocalGitRunner:
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         return list(await asyncio.gather(*(self.run(args) for args in commands)))
 
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        results: list[GitResult] = []
+        for args in commands:
+            results.append(await self.run(args))
+            if results[-1].exit_code != 0:
+                break
+        return results
+
 
 @dataclass(frozen=True)
 class SandboxGitRunner:
@@ -157,11 +170,7 @@ class SandboxGitRunner:
     repo_path: str = REPO_PATH
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
-        response = await self.backend.run_commands([self._command(args)], fail_fast=True)
-        if not response.results:
-            raise SandboxGitProtocolError(f"Sandbox returned no result for: git {' '.join(args)}")
-        result = response.results[0]
-        return GitResult(exit_code=result.exit_code, output=result.output)
+        return (await self.run_sequence([args]))[0]
 
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=False)
@@ -170,6 +179,17 @@ class SandboxGitRunner:
                 f"Sandbox returned {len(response.results)} results for {len(commands)} git commands"
             )
         return [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=True)
+        results = [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+        count = len(results)
+        if not 0 < count <= len(commands) or (count < len(commands) and results[-1].exit_code == 0):
+            subcommands = ", ".join(args[0] for args in commands)
+            raise SandboxGitProtocolError(
+                f"Sandbox returned {count} results for git {subcommands}, run until one failed"
+            )
+        return results
 
     def _command(self, args: tuple[str, ...]) -> str:
         return " ".join(_shell_quote(token) for token in ("git", "-C", self.repo_path, *args))

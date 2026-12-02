@@ -12,6 +12,13 @@ class MergeRequestBranchNotVisibleError(RuntimeError):
         self.source_branch = source_branch
 
 
+class PipelineRefusedError(RuntimeError):
+    """Raised when the platform creates no pipeline because the project's CI rules leave nothing to run for it.
+
+    Not a failure of the request: the rules decided, so retrying the same pipeline source cannot change the answer.
+    """
+
+
 class CloneRefNotFoundError(RuntimeError):
     """Raised when a clone fails because the requested branch/ref no longer exists on the remote.
 

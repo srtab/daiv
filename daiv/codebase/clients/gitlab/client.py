@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import tempfile
 import time
@@ -39,6 +40,7 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
+    PipelineRefusedError,
     ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
@@ -96,6 +98,19 @@ _REVIEW_STATUS_STATES = {
     ReviewCheckState.NEUTRAL: "skipped",
 }
 
+# GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
+_CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
+
+# GitLab's workflow-rules and empty-pipeline refusals, current and older wordings. English only: GitLab translates
+# API errors into the user's preferred language, so the service account must keep English.
+_PIPELINE_REFUSED_MARKERS = (
+    "The pipeline did not run",
+    "The resulting pipeline would have been empty",
+    "Pipeline filtered out by workflow rules",
+    "Pipeline will not run for the selected trigger",
+    "No stages / jobs for this pipeline",
+)
+
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
     """True when a clone failed because the remote rejected the credential (HTTP auth), as opposed
@@ -123,6 +138,22 @@ def _is_source_branch_missing_error(error: GitlabCreateError) -> bool:
         return False
     body = str(error.error_message).lower()
     return "source_branch" in body and "does not exist" in body
+
+
+@contextmanager
+def _pipeline_refusal(subject: str) -> Generator[None]:
+    """Raise :class:`PipelineRefusedError` for a pipeline create GitLab refused because the project's rules leave
+    nothing to run for ``subject``; other create errors pass through.
+
+    The 400 carries only GitLab's message, not its failure reason, so the message is the one signal there is.
+    Stringifies the body like :func:`_is_source_branch_missing_error`.
+    """
+    try:
+        yield
+    except GitlabCreateError as exc:
+        if exc.response_code == 400 and any(marker in str(exc.error_message) for marker in _PIPELINE_REFUSED_MARKERS):
+            raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for {subject}") from exc
+        raise
 
 
 def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
@@ -600,6 +631,20 @@ class GitLabClient(RepoClient):
         # another ephemeral token, so this boolean stays stable even when the value differs.
         return get_ephemeral_clone_token(self.client, repository.pk) is not None
 
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path ``ci_config_path`` names (blank means ``.gitlab-ci.yml``), or ``None`` when the
+        project's CI may come from outside the repository: a config in another project or at a URL, a compliance
+        framework, or a ``ci_config_path`` this token is not shown. Auto DevOps does not count: GitLab falls back to
+        its built-in template, which includes nothing the ephemeral token's bot cannot read. Pipeline execution
+        policies are not visible here, so a project whose CI comes only from one reads as having none."""
+        project = self.client.projects.get(repo_id)
+        if "ci_config_path" not in project.attributes or project.attributes.get("compliance_frameworks"):
+            return None
+        config_path = project.attributes["ci_config_path"] or ".gitlab-ci.yml"
+        if _CI_CONFIG_OUTSIDE_REPOSITORY_RE.search(config_path):
+            return None
+        return config_path
+
     # Issue
     def get_issue(self, repo_id: str, issue_id: int) -> Issue:
         """
@@ -963,16 +1008,22 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         head_synced = bool(expected_sha and self._await_merge_request_head_ref(project, merge_request_id, expected_sha))
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
-        pipeline = merge_request.pipelines.create()
+        with _pipeline_refusal(f"MR !{merge_request_id}"):
+            pipeline = merge_request.pipelines.create()
+        return TriggeredPipeline(pipeline=self._to_pipeline(pipeline, with_jobs=False), head_synced=head_synced)
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a pipeline on ``branch``'s head (``POST /projects/:id/pipeline``, source ``api``) as the PAT user.
+
+        A push moves the branch ref before it returns, so there is nothing to wait for: ``head_synced`` is whether
+        the pipeline runs on ``expected_sha``, which a push landing in between would carry it past.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        with _pipeline_refusal(f"branch '{branch}'"):
+            pipeline = project.pipelines.create({"ref": branch})
         return TriggeredPipeline(
-            pipeline=Pipeline(
-                id=pipeline.id,
-                iid=getattr(pipeline, "iid", None),
-                sha=pipeline.sha,
-                status=pipeline.status,
-                web_url=pipeline.web_url,
-            ),
-            head_synced=head_synced,
+            pipeline=self._to_pipeline(pipeline, with_jobs=False),
+            head_synced=expected_sha is not None and pipeline.sha == expected_sha,
         )
 
     def _await_merge_request_head_ref(self, project: Project, merge_request_id: int, expected_sha: str) -> bool:
