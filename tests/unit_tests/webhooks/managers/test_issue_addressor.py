@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
-from asgiref.sync import sync_to_async
 from langchain_core.messages import AIMessage, HumanMessage
 from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
@@ -36,7 +34,7 @@ from tests.unit_tests.conftest import (
     sandbox_spec,
 )
 from tests.unit_tests.sessions.conftest import active_holder
-from tests.unit_tests.sessions.executor.conftest import publisher_through_workspace
+from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, publisher_through_workspace
 from tests.unit_tests.sessions.merge_request_runs.conftest import addressor_agent, addressor_run, clone_raising
 
 _AUTHOR = User(id=1, username="alice")
@@ -456,13 +454,8 @@ async def test_a_run_asked_to_stop_mid_agent_stops_and_posts_nothing(captured_cl
         session_id=thread_id, trigger_type=SessionOrigin.ISSUE_WEBHOOK, repo_id="owner/repo"
     )
 
-    async def _invoke(*_args, **_kwargs):
-        await sync_to_async(Run.objects.cancel)(run)
-        await asyncio.sleep(2)
-        return {"messages": [AIMessage(content="done")]}
-
     with (
-        addressor_run(addressor_agent(side_effect=_invoke), ctx=_ctx()),
+        addressor_run(addressor_agent(side_effect=cancelling_invoke(run)), ctx=_ctx()),
         patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
         pytest.raises(RunStoppedError),
     ):

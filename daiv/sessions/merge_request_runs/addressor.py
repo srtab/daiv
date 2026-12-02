@@ -14,7 +14,7 @@ from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from core.constants import BOT_NAME
-from sessions.executor.run import cancel_check, execute_run
+from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
 from sessions.merge_request_runs.guards import JobNotStarted
@@ -195,7 +195,7 @@ class CommentsAddressorManager(BaseManager):
                 scope=Scope.MERGE_REQUEST,
                 input_messages=(request,),
                 trigger=trigger,
-                lock=self._lock_policy(),
+                lock=self._lock_policy(run_id),
                 ref=self.merge_request.source_branch,
                 merge_request=self.merge_request,
                 use_max=use_max,
@@ -218,7 +218,6 @@ class CommentsAddressorManager(BaseManager):
                 on_success=partial(self._on_success, asker=asker),
                 on_failure=self._on_failure,
             ),
-            should_stop=cancel_check(run_id),
         )
         return outcome.agent_result
 
@@ -239,11 +238,12 @@ class CommentsAddressorManager(BaseManager):
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
         """Say on the merge request why the run failed. A run someone stopped says nothing; one a worker shutdown
         stopped says nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
-        if isinstance(exc, CloneRefNotFoundError | JobNotStarted) or self._stopped_on_request(exc):
-            return
-        if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
-            return
-        if await self._arequeue(exc):
+        if (
+            isinstance(exc, CloneRefNotFoundError | JobNotStarted)
+            or self._said_nothing_on_stop(exc)
+            or self._said_cannot_run_yet(exc, author=self.merge_request.author.username)
+            or await self._arequeue(exc)
+        ):
             return
         self._add_unable_to_address_review_note(
             draft_published=draft_published,

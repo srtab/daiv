@@ -65,7 +65,7 @@ async def run_job_task(
     # this module.
     from langchain_core.messages import HumanMessage
 
-    from sessions.executor.run import cancel_check, execute_run
+    from sessions.executor.run import execute_run
     from sessions.inbox.merge_request_jobs import MergeRequestJobs, RunOptions
     from sessions.inbox.render import RunInput
     from sessions.multi_repo import acontinues_multi_repo_session
@@ -140,7 +140,6 @@ async def run_job_task(
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),
         RunHooks(on_failure=_log_failure),
-        should_stop=cancel_check(run_id),
     )
 
     logger.info("Job completed for repo_id=%s, thread_id=%s", repo_id, thread_id)

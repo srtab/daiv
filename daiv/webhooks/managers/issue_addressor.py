@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
-from sessions.executor.run import cancel_check, execute_run
+from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
 
@@ -164,7 +164,7 @@ class IssueAddressorManager(BaseManager):
                 scope=Scope.ISSUE,
                 input_messages=(issue_message, prompt_message),
                 trigger="mention" if self.mention_comment_id else "label",
-                lock=self._lock_policy(),
+                lock=self._lock_policy(run_id),
                 ref=ref,
                 issue=self.issue,
                 fallback_ref_on_missing=True,
@@ -183,7 +183,6 @@ class IssueAddressorManager(BaseManager):
                 },
             ),
             RunHooks(on_success=partial(self._on_success, asker=triggered_by), on_failure=self._on_failure),
-            should_stop=cancel_check(run_id),
         )
         return outcome.agent_result
 
@@ -219,7 +218,7 @@ class IssueAddressorManager(BaseManager):
         """Say on the issue why the run failed. A run someone stopped says nothing; one a worker shutdown stopped says
         nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
         if (
-            self._stopped_on_request(exc)
+            self._said_nothing_on_stop(exc)
             or self._said_cannot_run_yet(exc, author=self.issue.author.username)
             or await self._arequeue(exc)
         ):

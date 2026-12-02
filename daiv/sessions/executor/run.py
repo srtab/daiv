@@ -95,12 +95,6 @@ class AgentRun:
     fast_forward: FastForward | None = None
 
 
-def cancel_check(run_id: str | None) -> Callable[[], Awaitable[bool]] | None:
-    """The ``should_stop`` of :func:`execute_run` for the run ``run_id``: whether it was asked to stop; ``None``
-    without a run row."""
-    return partial(_acancel_requested, run_id) if run_id else None
-
-
 async def _acancel_requested(run_id: str) -> bool:
     """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
     stops a live run."""
@@ -116,10 +110,13 @@ async def execute_run(
 ) -> RunOutcome:
     """Run the agent once for ``spec``; the package docstring lists the order of the steps.
 
-    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with
-    ``WorkerShutdownError``, and a ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
+    ``should_stop`` defaults to whether ``RunManager.cancel`` asked the ``Run`` ``spec.run_id`` to stop. The worker's
+    shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with ``WorkerShutdownError``, and a
+    ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
     """
     hooks = hooks or RunHooks()
+    if should_stop is None and spec.run_id:
+        should_stop = partial(_acancel_requested, spec.run_id)
     entered = False
     try:
         async with _hold_slot(spec) as holder_id:
