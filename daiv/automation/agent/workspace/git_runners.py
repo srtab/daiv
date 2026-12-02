@@ -54,7 +54,7 @@ class SandboxGitProtocolError(RuntimeError):
 class GitRunner(Protocol):
     """Where a :class:`~automation.agent.workspace.git_manager.GitManager` runs its git commands.
 
-    Neither method raises on a non-zero exit: the manager decides which exits are failures.
+    No method raises on a non-zero exit: the manager decides which exits are failures.
     """
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
@@ -66,6 +66,11 @@ class GitRunner(Protocol):
 
         A non-zero exit never stops the rest: ``diff --no-index`` exits 1 when it finds differences.
         """
+        ...
+
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        """Run the commands one after another, in one round-trip where the transport allows it, stopping at the
+        first non-zero exit: the results end with that one, and the commands after it never ran."""
         ...
 
 
@@ -144,6 +149,14 @@ class LocalGitRunner:
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         return list(await asyncio.gather(*(self.run(args) for args in commands)))
 
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        results: list[GitResult] = []
+        for args in commands:
+            results.append(await self.run(args))
+            if results[-1].exit_code != 0:
+                break
+        return results
+
 
 @dataclass(frozen=True)
 class SandboxGitRunner:
@@ -170,6 +183,16 @@ class SandboxGitRunner:
                 f"Sandbox returned {len(response.results)} results for {len(commands)} git commands"
             )
         return [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=True)
+        results = [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+        stopped_early = len(results) < len(commands)
+        if not results or len(results) > len(commands) or (stopped_early and results[-1].exit_code == 0):
+            raise SandboxGitProtocolError(
+                f"Sandbox returned {len(results)} results for {len(commands)} git commands run until one failed"
+            )
+        return results
 
     def _command(self, args: tuple[str, ...]) -> str:
         return " ".join(_shell_quote(token) for token in ("git", "-C", self.repo_path, *args))

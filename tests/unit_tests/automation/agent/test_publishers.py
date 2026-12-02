@@ -74,7 +74,7 @@ def _fake_git_manager(
             has_unpushed=has_unpushed,
         )
     )
-    gm.commit_all = AsyncMock()
+    gm.commit_all = AsyncMock(return_value=None)
     gm.push_head_to = AsyncMock(return_value="pushed")
     gm.head_sha = AsyncMock(return_value="post-push-sha")
     gm.has_path = AsyncMock(return_value=True)
@@ -672,7 +672,7 @@ class TestPublishPendingMerge:
 
         outcome = await publisher.publish(merge_request=make_merge_request())
 
-        gm.commit_all.assert_awaited_once_with(expected)
+        gm.commit_all.assert_awaited_once_with(expected, probe_path=None)
         assert gm.status_snapshot.await_args.kwargs["merge_head"] == "b" * 40
         assert outcome.published is True
 
@@ -1607,7 +1607,7 @@ class TestPublishPipelineHeal:
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
         gm = _fake_git_manager()
-        gm.has_path = AsyncMock(return_value=False)
+        gm.commit_all = AsyncMock(return_value=False)
         _use_git_manager(publisher, gm)
 
         with (
@@ -1617,10 +1617,39 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=make_merge_request())
 
         publisher.client.ci_config_file.assert_called_once_with("owner/repo")
-        gm.has_path.assert_awaited_once_with(".gitlab-ci.yml")
+        assert gm.commit_all.await_args.kwargs == {"probe_path": ".gitlab-ci.yml"}
+        gm.has_path.assert_not_awaited()
         gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=False)
         trigger.assert_not_awaited()
         publisher.client.create_merge_request_comment.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("dirty", "probed", "looked_up", "skip_ci"),
+        [
+            pytest.param(False, None, True, False, id="nothing-to-commit"),
+            pytest.param(True, None, True, False, id="probe-unanswered"),
+            pytest.param(True, True, False, True, id="probe-answered"),
+        ],
+    )
+    async def test_the_config_is_looked_up_apart_only_when_the_commit_did_not_answer(
+        self, dirty, probed, looked_up, skip_ci
+    ):
+        """The commit probes for the config file in its own round-trip; a separate lookup covers the rest."""
+        publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
+        publisher.client.push_uses_ephemeral_token.return_value = True
+        gm = _fake_git_manager(dirty=dirty)
+        gm.commit_all = AsyncMock(return_value=probed)
+        gm.has_path = AsyncMock(return_value=False)
+        _use_git_manager(publisher, gm)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+        ):
+            await publisher.publish(merge_request=make_merge_request())
+
+        assert gm.has_path.await_count == int(looked_up)
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=skip_ci)
 
     async def test_ci_from_outside_the_repository_keeps_the_heal_without_a_lookup(self):
         """A config in another project, or a compliance framework's, is the private-include case itself."""

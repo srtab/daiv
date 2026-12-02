@@ -111,6 +111,33 @@ async def test_sandbox_runner_batch_is_one_round_trip_that_runs_past_a_failure()
     assert len(client.calls_to("run_commands")) == 1
 
 
+async def test_sandbox_runner_sequence_is_one_round_trip_that_stops_at_a_failure() -> None:
+    runner, client = _sandbox_runner({"add -A": (1, "fatal: boom")})
+
+    results = await runner.run_sequence([("add", "-A"), ("commit", "-m", "msg")])
+
+    assert [r.exit_code for r in results] == [1]
+    assert len(client.calls_to("run_commands")) == 1
+
+
+async def test_sandbox_runner_sequence_raises_when_it_stops_without_a_failure() -> None:
+    runner = SandboxGitRunner(
+        sandbox_backend_on(_replying(RunCommandResult(command="git", exit_code=0, output="")), "sid")
+    )
+
+    with pytest.raises(SandboxGitProtocolError, match="run until one failed"):
+        await runner.run_sequence([("add", "-A"), ("commit", "-m", "msg")])
+
+
+async def test_local_runner_sequence_stops_at_the_first_failure(tmp_path: Path) -> None:
+    runner = LocalGitRunner(_init_repo(tmp_path))
+
+    results = await runner.run_sequence([("rev-parse", "--verify", "missing"), ("rev-parse", "--is-inside-work-tree")])
+
+    assert len(results) == 1
+    assert results[0].exit_code != 0
+
+
 async def test_sandbox_runner_runs_git_in_its_repo_path() -> None:
     client = FakeSandboxClient.opened()
     runner = SandboxGitRunner(

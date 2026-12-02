@@ -301,11 +301,22 @@ class GitManager:
         )
 
     # -- mutations -----------------------------------------------------------
-    async def commit_all(self, message: str) -> None:
-        """Stage every change and commit it. Callers should ensure the tree is dirty first
-        (``git commit`` exits non-zero on an empty index)."""
-        await self._git("add", "-A")
-        await self._git("commit", "-m", message)
+    async def commit_all(self, message: str, *, probe_path: str | None = None) -> bool | None:
+        """Stage every change and commit it, in one round-trip. Callers should ensure the tree is dirty first
+        (``git commit`` exits non-zero on an empty index).
+
+        With ``probe_path``, also answers :meth:`has_path` for the new commit in the same round-trip, or ``None``
+        when git could not say; the commit stands either way. ``None`` without one.
+        """
+        commands: list[tuple[str, ...]] = [("add", "-A"), ("commit", "-m", message)]
+        if probe_path is not None:
+            commands.append(self._ls_tree_args(probe_path))
+        results = await self._runner.run_sequence(commands)
+        for args, result in zip(commands[:2], results, strict=False):
+            self._require_ok(args, result)
+        if probe_path is None or len(results) < len(commands) or results[-1].exit_code != 0:
+            return None
+        return probe_path in self._nonempty_lines(results[-1].output)
 
     async def head_sha(self) -> str:
         """The full sha of the current ``HEAD``.
@@ -317,8 +328,12 @@ class GitManager:
 
     async def has_path(self, path: str) -> bool:
         """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""
-        result = await self._git("ls-tree", "--full-tree", "--name-only", "HEAD", "--", path)
+        result = await self._git(*self._ls_tree_args(path))
         return path in self._nonempty_lines(result.output)
+
+    @staticmethod
+    def _ls_tree_args(path: str) -> tuple[str, ...]:
+        return ("ls-tree", "--full-tree", "--name-only", "HEAD", "--", path)
 
     @classmethod
     def _sha_from(cls, args: tuple[str, ...], result: GitResult) -> str:
