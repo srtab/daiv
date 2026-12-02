@@ -40,6 +40,12 @@ class PullRequestAssistant(BaseModel):
     """
 
     enabled: bool = Field(default=True, description="Enable pull request assistant features.")
+    review_status: bool = Field(
+        default=True,
+        description=(
+            "Show running code reviews as a commit status (GitLab) or check run (GitHub) on the reviewed commit."
+        ),
+    )
 
 
 class PipelineWatch(BaseModel):

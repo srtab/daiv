@@ -158,6 +158,15 @@ class RepoStatus:
 
 
 @dataclass(frozen=True)
+class CommitResult:
+    """What ``GitManager.commit_all`` did."""
+
+    committed: bool
+    has_probe_path: bool | None = None
+    """Whether ``HEAD`` carries the ``probe_path`` after the commit; ``None`` without one or when git could not say."""
+
+
+@dataclass(frozen=True)
 class PendingMerge:
     """A merge the agent started with ``git merge --no-commit`` and left for the publisher to commit."""
 
@@ -512,9 +521,10 @@ class GitManager:
         keep_out: Sequence[str] = (),
         record: Mapping[str, str] | None = None,
         merging: bool = False,
-    ) -> bool:
-        """Stage every change and commit it; return whether a commit was made. Callers should ensure the tree is dirty
-        first (``git commit`` exits non-zero on an empty index).
+        probe_path: str | None = None,
+    ) -> CommitResult:
+        """Stage every change and commit it. Callers should ensure the tree is dirty first (``git commit`` exits
+        non-zero on an empty index).
 
         ``keep_out`` paths stay as they are in ``HEAD``. With ``record`` (a publish that handles submodules), every
         gitlink ``git add -A`` staged that ``record`` doesn't name stays as in ``HEAD`` too, and each ``record`` entry
@@ -522,16 +532,23 @@ class GitManager:
 
         ``merging``: a merge is pending. A path left out then keeps what the merge staged for it instead of ``HEAD``'s,
         and the merge commit is made even when the merge staged nothing.
+
+        With ``probe_path``, also answers :meth:`has_path` for the resulting ``HEAD`` in the commit's own round-trip;
+        the commit stands either way. Without either restriction, staging and committing are that one round-trip too.
         """
+        probe = [self._ls_tree_args(probe_path)] if probe_path is not None else []
         restricted = bool(keep_out) or record is not None
+        if not restricted:
+            commands: list[tuple[str, ...]] = [("add", "-A"), ("commit", "-m", message)]
+            results = await self._runner.run_sequence([*commands, *probe])
+            for args, result in zip(commands, results, strict=False):
+                self._require_ok(args, result)
+            return CommitResult(committed=True, has_probe_path=self._probe_answer(probe_path, results[len(commands) :]))
         merge_staged: dict[str, tuple[str, str] | None] = {}
-        if merging and restricted:
+        if merging:
             raw = await self._git("diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "HEAD")
             merge_staged = _parse_raw_entries(raw.output)
         await self._git("add", "-A")
-        if not restricted:
-            await self._git("commit", "-m", message)
-            return True
         left_out = list(keep_out)
         if keep_out:
             await self._git("--literal-pathspecs", "reset", "-q", "--", *keep_out)
@@ -551,13 +568,24 @@ class GitManager:
                 args += ["--cacheinfo", info]
             await self._git(*args, *(["--force-remove", "--", *removed] if removed else []))
         staged = await self._git("diff", "--cached", "--quiet", check=False)
-        if staged.exit_code == 0 and not merging:
-            logger.info("Nothing left to commit once the changes a publish keeps out were left out")
-            return False
         if staged.exit_code not in (0, 1):
             raise GitCommandError(["git", "diff", "--cached", "--quiet"], staged.exit_code, staged.output)
-        await self._git("commit", "-m", message)
-        return True
+        committed = staged.exit_code == 1 or merging
+        if not committed:
+            logger.info("Nothing left to commit once the changes a publish keeps out were left out")
+        commands = [("commit", "-m", message)] if committed else []
+        results = await self._runner.run_sequence([*commands, *probe]) if commands or probe else []
+        for command, result in zip(commands, results, strict=False):
+            self._require_ok(command, result)
+        return CommitResult(
+            committed=committed, has_probe_path=self._probe_answer(probe_path, results[len(commands) :])
+        )
+
+    def _probe_answer(self, probe_path: str | None, results: list[GitResult]) -> bool | None:
+        """What the ``ls-tree`` probe ``commit_all`` ran last says, or ``None`` without one or when git failed."""
+        if probe_path is None or not results or results[0].exit_code != 0:
+            return None
+        return self._tree_lists(probe_path, results[0])
 
     async def head_sha(self) -> str:
         """The full sha of the current ``HEAD``.
@@ -566,6 +594,18 @@ class GitManager:
         ``.gitconfig``, a gc hint) would otherwise be returned as part of the sha; see :meth:`_sha_from`.
         """
         return self._sha_from(("rev-parse", "HEAD"), await self._git("rev-parse", "HEAD"))
+
+    async def has_path(self, path: str) -> bool:
+        """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""
+        return self._tree_lists(path, await self._git(*self._ls_tree_args(path)))
+
+    @staticmethod
+    def _ls_tree_args(path: str) -> tuple[str, ...]:
+        return ("ls-tree", "--full-tree", "--name-only", "HEAD", "--", path)
+
+    @classmethod
+    def _tree_lists(cls, path: str, ls_tree: GitResult) -> bool:
+        return path in cls._nonempty_lines(ls_tree.output)
 
     @classmethod
     def _sha_from(cls, args: tuple[str, ...], result: GitResult) -> str:

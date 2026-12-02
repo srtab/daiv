@@ -2,7 +2,7 @@ import asyncio
 import dataclasses
 import json
 import uuid
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
@@ -14,13 +14,22 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redisvl.exceptions import RedisSearchError
 from sessions.archive import ArchiveRestoreError
 from sessions.artifacts import RunArtifactStore, aresolve_active_run
-from sessions.executor.lock import Held, NoLock, SessionLockLostError, SessionLockTimeoutError, Wait
+from sessions.executor.acted import stamp_first_tool_call
+from sessions.executor.lock import (
+    Held,
+    NoLock,
+    SessionLockLostError,
+    SessionLockTimeoutError,
+    Wait,
+    WorkerShutdownError,
+)
 from sessions.executor.run import (
     PersonRepoAccess,
     RunStoppedError,
@@ -371,6 +380,104 @@ async def test_the_steps_run_in_order_inside_the_slot():
         "stream ended",
     ]
     assert await active_holder(thread_id) is None
+
+
+def _touch_tool(events: list[str], *, is_async: bool = False):
+    def touch(path: str) -> str:
+        """Touch ``path``."""
+        events.append(f"touched {path}")
+        return "ok"
+
+    async def atouch(path: str) -> str:
+        """Touch ``path``."""
+        return touch(path)
+
+    return tool(atouch if is_async else touch)
+
+
+def _agent_touching(agent: MagicMock, touch, *paths: str) -> None:
+    async def _invoke(*_args, **_kwargs):
+        for path in paths:
+            await touch.ainvoke({"path": path})
+        return {"messages": [MagicMock(content="done")]}
+
+    agent.ainvoke = AsyncMock(side_effect=_invoke)
+
+
+@contextmanager
+def _stamp_writes(events: list[str], *, side_effect=None):
+    """The stamp's ``Run`` write, recorded in ``events``."""
+    write = AsyncMock(side_effect=side_effect or (lambda **_: events.append("stamped")))
+    with patch("sessions.executor.acted.Run") as run_model:
+        run_model.objects.filter.return_value.aupdate = write
+        yield run_model.objects.filter
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_agents_first_tool_call_stamps_the_run_before_the_tool_runs(is_async):
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a", "b")
+        with _stamp_writes(stack.events) as stamped_rows:
+            await execute_run(make_spec(run_id="run-1"))
+
+    assert [event for event in stack.events if event == "stamped" or event.startswith("touched")] == [
+        "stamped",
+        "touched a",
+        "touched b",
+    ]
+    stamped_rows.assert_called_once_with(pk="run-1", agent_acted_at__isnull=True)
+
+
+async def test_a_run_whose_agent_called_no_tool_is_never_stamped():
+    agent = _agent()
+
+    with agent_stack(agent) as stack, _stamp_writes(stack.events) as stamped_rows:
+        await execute_run(make_spec(run_id="run-1"))
+
+    stamped_rows.assert_not_called()
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_a_failed_stamp_fails_the_run_before_the_tool_runs(is_async):
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a")
+        with (
+            _stamp_writes(stack.events, side_effect=RuntimeError("db down")),
+            pytest.raises(RuntimeError, match="db down"),
+        ):
+            await execute_run(make_spec(run_id="run-1"))
+
+    assert "touched a" not in stack.events
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_stamp_lands_on_the_runs_row_and_keeps_the_first_call(is_async):
+    run = await Run.objects.acreate(
+        session_id=await amake_job_session(), trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo"
+    )
+    touch = _touch_tool([], is_async=is_async)
+
+    await touch.ainvoke({"path": "outside"})
+    with stamp_first_tool_call(None):
+        await touch.ainvoke({"path": "unbound"})
+    await run.arefresh_from_db()
+    assert run.agent_acted_at is None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "a"})
+    await run.arefresh_from_db()
+    first = run.agent_acted_at
+    assert first is not None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "b"})
+    await run.arefresh_from_db()
+    assert run.agent_acted_at == first
 
 
 @pytest.mark.django_db(transaction=True)
@@ -970,18 +1077,18 @@ async def test_a_worker_shutdown_stops_a_run_waiting_for_the_slot_and_ends_it_in
     with (
         agent_stack(_agent()) as stack,
         patch("sessions.executor.lock.LOCK_POLL_INTERVAL_S", 0.01),
-        pytest.raises(RunStoppedError),
+        pytest.raises(WorkerShutdownError),
     ):
         await asyncio.gather(execute_run(spec, RunHooks(on_failure=on_failure)), _shut_down_soon())
 
-    assert isinstance(on_failure.await_args.args[0], RunStoppedError)
+    assert isinstance(on_failure.await_args.args[0], WorkerShutdownError)
     stack.create_agent.assert_not_awaited()
     assert await active_holder(thread_id) == "chat-run"
     await run.arefresh_from_db()
     assert (run.status, run.error_message) == (RunStatus.FAILED, INTERRUPTED_MESSAGE)
 
 
-async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+def _agent_a_worker_shutdown_stops(worker_shutdown) -> AsyncMock:
     agent = _agent()
 
     async def _invoke(*_args, **_kwargs):
@@ -989,9 +1096,58 @@ async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(w
         await asyncio.Event().wait()
 
     agent.ainvoke = AsyncMock(side_effect=_invoke)
+    return agent
 
-    with agent_stack(agent), patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01), pytest.raises(RunStoppedError):
+
+async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
         await execute_run(make_spec())
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_run_finished_sees_what_on_failure_wrote_to_a_run_a_worker_shutdown_stopped(
+    worker_shutdown, run_finished_spy
+):
+    session, run = await _job_run()
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        await Run.objects.filter(pk=run.pk).aupdate(classify_eligible=False)
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
+        await execute_run(spec, RunHooks(on_failure=_on_failure))
+
+    finished = run_finished_spy.call_args.kwargs["run"]
+    assert (finished.error_message, finished.classify_eligible) == (INTERRUPTED_MESSAGE, False)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_its_should_stop_stopped_is_not_interrupted_by_a_worker_shutdown_that_follows(worker_shutdown):
+    session, run = await _job_run()
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        worker_shutdown.request()
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with agent_stack(_agent()), pytest.raises(RunStoppedError) as stopped:
+        await execute_run(spec, RunHooks(on_failure=_on_failure), should_stop=AsyncMock(return_value=True))
+
+    assert not isinstance(stopped.value, WorkerShutdownError)
+    await run.arefresh_from_db()
+    assert run.status == RunStatus.RUNNING
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1640,6 +1796,32 @@ async def test_a_failing_on_context_ready_fails_the_run_before_any_agent_is_buil
 
     stack.create_agent.assert_not_awaited()
     on_failure.assert_awaited_once_with(error, draft_published=False, snapshot=None)
+
+
+async def test_a_run_is_announced_started_once_its_on_context_ready_passed():
+    order: list = []
+
+    async def _ready(_ref):
+        order.append("ready")
+
+    started = AsyncMock(side_effect=lambda run_id: order.append(("started", run_id)))
+    with agent_stack(_agent()), patch("sessions.review_entries.ReviewEntries.astart", started):
+        await execute_run(make_spec(run_id="run-1"), RunHooks(on_context_ready=_ready))
+
+    assert order == ["ready", ("started", "run-1")]
+
+
+async def test_a_run_whose_on_context_ready_failed_is_never_announced_started():
+    hooks = RunHooks(on_context_ready=AsyncMock(side_effect=RuntimeError("stopped")))
+
+    with (
+        agent_stack(_agent()),
+        patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as started,
+        pytest.raises(RuntimeError, match="stopped"),
+    ):
+        await execute_run(make_spec(run_id="run-1"), hooks)
+
+    started.assert_not_awaited()
 
 
 async def test_an_unknown_environment_id_fails_the_run_before_the_clone():

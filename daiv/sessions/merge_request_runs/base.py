@@ -4,13 +4,17 @@ from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
 
+from automation.agent.provider_errors import provider_failure_of
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from sessions.executor.lock import wait_for_slot
+from sessions.executor.lock import RunStoppedError, WorkerShutdownError, wait_for_slot
+from sessions.inbox.merge_request_jobs import RESTARTED_NOTE
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sessions.executor.lock import LockPolicy
     from sessions.executor.spec import RunOutcome
 
@@ -29,12 +33,21 @@ class BaseManager:
     """ Backing flag for :meth:`_claim_unable_note`; see that method for the rationale. """
 
     def __init__(
-        self, *, repo_id: str, thread_id: str, mention_comment_id: str | None = None, mention_note_id: int | None = None
+        self,
+        *,
+        repo_id: str,
+        thread_id: str,
+        mention_comment_id: str | None = None,
+        mention_note_id: int | None = None,
+        requeue: Callable[[], Awaitable[bool]] | None = None,
     ):
+        """``requeue`` enqueues the run again after a worker shutdown stopped it and says whether it goes on; ``None``
+        leaves it stopped."""
         self.repo_id = repo_id
         self.thread_id = thread_id
         self.mention_comment_id = mention_comment_id
         self.mention_note_id = mention_note_id
+        self.requeue = requeue
         self.client = RepoClient.create_instance()
 
     @property
@@ -90,7 +103,39 @@ class BaseManager:
             self._leave_comment(f"@{author} I can't run yet: {exc}", reply_to_id=self.reply_to_id)
         return True
 
-    def _lock_policy(self) -> LockPolicy:
+    def _said_nothing_on_stop(self, exc: Exception) -> bool:
+        """Whether someone asked the run to stop (``exc``), in which case it claims the unable note so nothing posts
+        it. A worker shutdown is not that."""
+        if not isinstance(exc, RunStoppedError) or isinstance(exc, WorkerShutdownError):
+            return False
+        self._claim_unable_note()
+        return True
+
+    async def _arequeue(self, exc: Exception) -> bool:
+        """Whether ``requeue`` enqueued the run again after a worker shutdown stopped it (``exc``), claiming the unable
+        note so nothing posts it. A failed requeue is logged, and the caller says the run stopped."""
+        if self.requeue is None or not isinstance(exc, WorkerShutdownError):
+            return False
+        try:
+            requeued = await self.requeue()
+        except Exception:
+            logger.exception("%s: could not requeue the run a worker shutdown stopped", type(self).__name__)
+            return False
+        if requeued:
+            self._claim_unable_note()
+        return requeued
+
+    @staticmethod
+    def _failure_message(exc: Exception, noun: str) -> str | None:
+        """What replaces the generic first line of the unable note: that DAIV was restarted while working on this
+        ``noun``, or the provider's failure."""
+        if isinstance(exc, WorkerShutdownError):
+            return RESTARTED_NOTE.format(noun=noun)
+        failure = provider_failure_of(exc)
+        return failure.message() if failure else None
+
+    def _lock_policy(self, run_id: str | None) -> LockPolicy:
         """Wait for the session's slot, which :class:`~sessions.merge_request_runs.starter.RunStarter` opened before it
-        enqueued this run."""
-        return wait_for_slot(f"webhook-{uuid.uuid4().hex}")
+        enqueued this run, under ``run_id`` so the cancel endpoint can stop it; a run without a ``Run`` row uses an id
+        of its own."""
+        return wait_for_slot(run_id or f"webhook-{uuid.uuid4().hex}")

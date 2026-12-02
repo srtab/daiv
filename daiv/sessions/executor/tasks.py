@@ -7,8 +7,7 @@ from django.tasks import task
 from asgiref.sync import sync_to_async
 
 from codebase.base import Scope
-from core import worker_shutdown
-from sessions.executor.lock import Claimed, wait_for_slot
+from sessions.executor.lock import Claimed, RunStoppedError, WorkerShutdownError, wait_for_slot
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.models import EventState, Run, Session
 
@@ -57,7 +56,8 @@ async def run_job_task(
     run's user, whom ``sessions.inbox.drain`` chose, not the session's, and a merge request job's MCP switches and
     references apply to it alone (``MergeRequestJobs.run_options``).
     A shutdown of the worker stops the run as a stop request does (``execute_run``); the inbox events it took go back
-    for the session's next run without spending an attempt (``RunEnd.settle_events``).
+    for the session's next run without spending an attempt, but a follow-up job fails with it, as do a chat message, a
+    mention and a delegation result its agent acted on (``RunEnd.settle_events``).
     Webhook callers (issue/review addressors) bypass this task; ``use_max`` is therefore
     not accepted here.
     """
@@ -65,7 +65,7 @@ async def run_job_task(
     # this module.
     from langchain_core.messages import HumanMessage
 
-    from sessions.executor.run import RunStoppedError, execute_run
+    from sessions.executor.run import execute_run
     from sessions.inbox.merge_request_jobs import MergeRequestJobs, RunOptions
     from sessions.inbox.render import RunInput
     from sessions.multi_repo import acontinues_multi_repo_session
@@ -103,11 +103,11 @@ async def run_job_task(
         options = RunOptions(session_row.mcp_overrides, session_row.external_references())
 
     async def _log_failure(exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
+        if isinstance(exc, WorkerShutdownError):
+            logger.warning("Job interrupted by a worker shutdown for repo_id=%s, thread_id=%s", repo_id, thread_id)
+            return
         if isinstance(exc, RunStoppedError):
-            if worker_shutdown.requested():
-                logger.warning("Job interrupted by a worker shutdown for repo_id=%s, thread_id=%s", repo_id, thread_id)
-            else:
-                logger.info("Job cancelled for repo_id=%s, thread_id=%s", repo_id, thread_id)
+            logger.info("Job cancelled for repo_id=%s, thread_id=%s", repo_id, thread_id)
             return
         logger.error(
             "Job failed for repo_id=%s, ref=%s, agent_model=%s", repo_id, ref, agent_model or "<auto>", exc_info=exc
@@ -140,7 +140,6 @@ async def run_job_task(
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),
         RunHooks(on_failure=_log_failure),
-        should_stop=partial(_acancel_requested, run_id) if run_id else None,
     )
 
     logger.info("Job completed for repo_id=%s, thread_id=%s", repo_id, thread_id)
@@ -150,13 +149,3 @@ async def run_job_task(
 async def _ainbox_input(run: Run, run_input: RunInput, fast_forward: FastForward | None) -> tuple[BaseMessage, ...]:
     """An inbox run's input, rendered once its checkout is ready, so it can say whether the checkout moved."""
     return run_input.render(run, fast_forward=fast_forward).messages
-
-
-async def _acancel_requested(run_id: str) -> bool:
-    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
-    stops a live run."""
-    try:
-        return await Run.objects.acancel_requested(run_id)
-    except Exception:
-        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
-        return False

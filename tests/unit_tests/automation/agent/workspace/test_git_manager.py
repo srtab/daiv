@@ -10,6 +10,7 @@ from git import GitCommandError, Repo
 from unidiff import PatchSet
 
 from automation.agent.workspace.git_manager import (
+    CommitResult,
     GitManager,
     GitPushNetworkError,
     GitPushPermissionError,
@@ -1236,6 +1237,10 @@ class _RecordingRunner:
         self.calls.extend(tuple(c) for c in commands)
         return await self._runner.run_batch(commands)
 
+    async def run_sequence(self, commands):
+        self.calls.extend(tuple(c) for c in commands)
+        return await self._runner.run_sequence(commands)
+
 
 def _submodule_app(tmp_path: Path, *, lfs_files: dict[str, bytes] | None = None):
     from tests.unit_tests.submodule_repos import LFS_ATTRIBUTES, World, git, lfs_pointer
@@ -1273,7 +1278,7 @@ class TestDefaultScopeSendsTodaysCommands:
 
         status = await gm.status_snapshot(base_branch="main", mr_source_branch="main", scope=PublishScope())
         assert status.kept_out.lfs_paths == () and status.kept_out.submodules == ()
-        assert await gm.commit_all("msg") is True
+        assert (await gm.commit_all("msg")).committed is True
         await gm.fast_forward("main")
         await gm.push_head_to("main", integrate_on_reject=True)
 
@@ -1320,7 +1325,7 @@ class TestSubmoduleScope:
 
         status = await _snapshot(gm, self._scope())
         assert status.dirty
-        assert await gm.commit_all("msg", keep_out=status.kept_out.paths, record={}) is True
+        assert (await gm.commit_all("msg", keep_out=status.kept_out.paths, record={})).committed is True
 
         assert _committed_paths(top) == ["README.md"]
 
@@ -1389,7 +1394,7 @@ class TestSubmoduleScope:
 
         assert status.dirty is False
         assert [(sub.path, sub.added) for sub in status.kept_out.submodules] == [("tools/vendored", True)]
-        assert await gm.commit_all("msg", keep_out=status.kept_out.paths, record={}) is False
+        assert (await gm.commit_all("msg", keep_out=status.kept_out.paths, record={})).committed is False
         assert git(top, "rev-parse", "HEAD") == head
 
     async def test_more_than_twenty_files_are_capped(self, tmp_path):
@@ -1469,7 +1474,7 @@ class TestRecord:
         unknown = "e" * 40
         gm = GitManager(LocalGitRunner(repo))
 
-        assert await gm.commit_all("msg", keep_out=("libs/lib",), record={"libs/lib": unknown}) is True
+        assert (await gm.commit_all("msg", keep_out=("libs/lib",), record={"libs/lib": unknown})).committed is True
 
         assert git(top, "ls-tree", "HEAD", "libs/lib").split()[:3] == ["160000", "commit", unknown]
 
@@ -1553,7 +1558,7 @@ class TestCommitAllDuringAMerge:
             "Merge", keep_out=("libs/lib", "a.bin"), record={}, merging=True
         )
 
-        assert committed is True
+        assert committed.committed is True
         assert git(top, "rev-parse", "-q", "--verify", "HEAD^2").strip()
         assert git(top, "ls-tree", "HEAD", "libs/lib").split()[2] == bumped
         assert git(top, "show", "HEAD:a.bin") == pointer
@@ -1574,7 +1579,7 @@ class TestCommitAllDuringAMerge:
 
         committed = await GitManager(LocalGitRunner(repo)).commit_all("Merge", keep_out=(), record={}, merging=True)
 
-        assert committed is True
+        assert committed.committed is True
         assert git(top, "rev-parse", "-q", "--verify", "HEAD^2").strip()
 
 
@@ -1728,3 +1733,40 @@ async def test_a_push_from_a_detached_head_creates_the_branch(tmp_path):
     assert await gm.push_head_to("daiv/fresh", from_detached=True) == "daiv/fresh"
 
     assert Repo(origin_dir).git.rev_parse("refs/heads/daiv/fresh") == repo.head.commit.hexsha
+
+
+async def test_has_path_looks_in_the_committed_tree(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    repo_dir = Path(repo.working_dir)
+    (repo_dir / "ci").mkdir()
+    (repo_dir / "ci" / "pipeline.yml").write_text("test: {script: [true]}\n")
+    (repo_dir / ".gitlab-ci.yml").write_text("uncommitted\n")
+    repo.git.add("ci")
+    repo.index.commit("Add CI")
+    gm = GitManager(LocalGitRunner(repo))
+
+    assert await gm.has_path("ci/pipeline.yml") is True
+    assert await gm.has_path(".gitlab-ci.yml") is False
+
+
+async def test_commit_all_probes_a_path_in_the_new_commit(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+    (Path(repo.working_dir) / ".gitlab-ci.yml").write_text("test: {script: [true]}\n")
+    gm = GitManager(LocalGitRunner(repo))
+
+    assert (await gm.commit_all("Add CI", probe_path=".gitlab-ci.yml")).has_probe_path is True
+    (Path(repo.working_dir) / "notes.txt").write_text("notes\n")
+    assert (await gm.commit_all("Add notes", probe_path="ci/pipeline.yml")).has_probe_path is False
+
+
+async def test_commit_all_with_a_probe_is_one_sandbox_round_trip() -> None:
+    gm, client = _sandbox_manager({"ls-tree": (0, ".gitlab-ci.yml\n")})
+
+    assert (await gm.commit_all("msg", probe_path=".gitlab-ci.yml")).has_probe_path is True
+    assert len(client.calls_to("run_commands")) == 1
+
+
+async def test_a_failed_probe_leaves_the_commit_standing() -> None:
+    gm, _ = _sandbox_manager({"ls-tree": (128, "fatal: not a tree object")})
+
+    assert await gm.commit_all("msg", probe_path=".gitlab-ci.yml") == CommitResult(committed=True)

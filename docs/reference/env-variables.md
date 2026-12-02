@@ -69,10 +69,10 @@ In the tables, :material-lock: marks a sensitive variable (an API key, password 
 | `SENTRY_DSN` :material-lock:            | Sentry DSN                         | *(none)*       |                 |
 | `ENVIRONMENT`           | Deployment environment name, reported to Sentry as the event environment | *(none)* | `production` |
 | `SENTRY_DEBUG`          | Enable Sentry debug mode           | `False`        | `True`          |
-| `SENTRY_ENABLE_LOGS`    | Enable Sentry logs                 | `False`        | `True`          |
+| `SENTRY_ENABLE_LOGS`    | Send `INFO` and higher log records to Sentry Logs | `False`        | `True`          |
 | `SENTRY_TRACES_SAMPLE_RATE` | Sentry traces sample rate          | `0.0`          | `1.0`           |
-| `SENTRY_PROFILES_SAMPLE_RATE` | Sentry profiles sample rate        | `0.0`          | `1.0`           |
-| `SENTRY_SEND_DEFAULT_PII` | Enable Sentry default PII           | `False`        | `True`          |
+| `SENTRY_PROFILES_SAMPLE_RATE` | Share of processes that profile while a sampled trace runs | `0.0`          | `1.0`           |
+| `SENTRY_SEND_DEFAULT_PII` | Send user details, client IPs, cookies, database query values and LLM and MCP inputs and outputs to Sentry | `False`        | `True`          |
 | `NODE_HOSTNAME`         | Node hostname, reported to Sentry as the event server name | *(none)*       |                 |
 | `SERVICE_NAME`          | Service name, reported to Sentry as the `service_name` tag | *(none)*       |                 |
 

@@ -5,7 +5,7 @@ import django_extensions.db.fields
 
 
 class Migration(migrations.Migration):
-    dependencies = [("agent_sessions", "0046_run_runs_alone_and_constraints")]
+    dependencies = [("agent_sessions", "0048_reviewentry")]
 
     operations = [
         migrations.CreateModel(

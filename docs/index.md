@@ -150,6 +150,15 @@ For the tools the agent works with and when each is on, see [Agent tools](refere
 
 </div>
 
+## Comparisons with other coding agents
+
+The DAIV website compares where each tool runs, which git platforms and models it supports, how work starts, and what it costs:
+
+- [DAIV and GitHub Copilot](https://daivagent.com/compare/github-copilot/)
+- [DAIV and GitLab Duo](https://daivagent.com/compare/gitlab-duo/)
+- [DAIV and Claude Code](https://daivagent.com/compare/claude-code/)
+- [DAIV and OpenHands](https://daivagent.com/compare/openhands/)
+
 ## Contributing
 
 DAIV is open-source under Apache 2.0. See [Community](community.md) for how to contribute, report issues, and get support.

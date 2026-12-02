@@ -8,7 +8,6 @@ from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
 
-from automation.agent.provider_errors import provider_failure_of
 from automation.agent.references import refs_from_stored
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, MergeRequest, Scope
@@ -84,6 +83,7 @@ class CommentsAddressorManager(BaseManager):
         references: list[dict] | None = None,
         mcp_overrides: dict[str, str] | None = None,
         on_context_ready: Callable[[str], Awaitable[None]] | None = None,
+        requeue: Callable[[], Awaitable[bool]] | None = None,
     ) -> AgentResult:
         """
         Process a comment that mentions DAIV, or a job's ``prompt``. The answer to a conversation comment or a job goes
@@ -107,6 +107,8 @@ class CommentsAddressorManager(BaseManager):
             references: A job's stored external references.
             mcp_overrides: A job's resolved MCP overrides.
             on_context_ready: The run's ``RunHooks.on_context_ready``, awaited once it holds the session's slot.
+            requeue: Enqueues the run again after a worker shutdown stopped it; ``None`` leaves it stopped, as a
+                job's always is.
 
         Returns:
             An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished source branch
@@ -121,6 +123,7 @@ class CommentsAddressorManager(BaseManager):
             mention_location=mention_location,
             thread_id=thread_id,
             on_context_ready=on_context_ready,
+            requeue=requeue if prompt is None else None,
         )
 
         try:
@@ -192,7 +195,7 @@ class CommentsAddressorManager(BaseManager):
                 scope=Scope.MERGE_REQUEST,
                 input_messages=(request,),
                 trigger=trigger,
-                lock=self._lock_policy(),
+                lock=self._lock_policy(run_id),
                 ref=self.merge_request.source_branch,
                 merge_request=self.merge_request,
                 use_max=use_max,
@@ -233,16 +236,27 @@ class CommentsAddressorManager(BaseManager):
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
+        """Say on the merge request why the run failed. A run someone stopped says nothing; one a worker shutdown
+        stopped says nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
+        if (
+            isinstance(exc, CloneRefNotFoundError | JobNotStarted)
+            or self._said_nothing_on_stop(exc)
+            or self._said_cannot_run_yet(exc, author=self.merge_request.author.username)
+            or await self._arequeue(exc)
+        ):
             return
-        if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
-            return
-        failure = provider_failure_of(exc)
         self._add_unable_to_address_review_note(
             draft_published=draft_published,
             fallback_footer=self._render_protected_branch_footer(snapshot),
-            failure_message=failure.message() if failure else None,
+            failure_message=self._failure_message(exc, self._noun),
         )
+
+    @property
+    def _noun(self) -> str:
+        """What the run works on, as its notes name it; a job has no mention note."""
+        if self.mention_note_id is None:
+            return "job"
+        return "merge request" if self.client.git_platform == GitPlatform.GITLAB else "pull request"
 
     def _render_protected_branch_footer(self, snapshot) -> str | None:
         """

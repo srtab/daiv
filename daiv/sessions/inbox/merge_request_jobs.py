@@ -40,6 +40,7 @@ from sessions.models import (
     RunStatus,
     Session,
 )
+from sessions.review_entries import ReviewEntries
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -56,8 +57,8 @@ NOT_STARTED_ACCESS_DENIED = (
     "The person this job would run as can't run on every repository its session works on, so I didn't run it."
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
-
-INTERRUPTED_NOTE = f"{BOT_NAME} was restarted while working on this job, so the job stopped before it finished."
+RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
+INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
 
 
 class MergeRequestJobRefused(Exception):  # noqa: N818
@@ -85,9 +86,13 @@ class MergeRequestJobs(OwnRunEvents):
         self.repo_id = repo_id
         self.merge_request_iid = merge_request_iid
 
-    def post(self, caller: Caller, request: Request, *, ref: str, merge_request_web_url: str = "") -> Run:
+    def post(
+        self, caller: Caller, request: Request, *, ref: str, merge_request_web_url: str = "", head_sha: str = ""
+    ) -> Run:
         """Create the ``merge_request_job`` event and its QUEUED run for ``caller`` in one transaction, with the
-        session row locked, drain the session once that commits, and return the run as the drain left it. The job's
+        session row locked, drain the session once that commits, and return the run as the drain left it. A
+        ``/code-review`` job shows queued on ``head_sha``, the merge request's head when the caller read it
+        (:class:`~sessions.review_entries.ReviewEntries`). The job's
         named environment reaches its run as a follow-up job's does (:mod:`sessions.inbox.drain`), and its MCP switches
         and references as :meth:`run_options` applies them. A merge request of another of the session's repositories
         is posted as that repository's event, whose run is on the session's branch. Raises
@@ -141,6 +146,8 @@ class MergeRequestJobs(OwnRunEvents):
                 **caller.author_fields,
                 run=run,
             )
+            if ReviewEntries.is_review_request(request.prompt):
+                ReviewEntries.accept(run, self.repo_id, self.merge_request_iid, sha=head_sha, queue=True)
             session_changed(session.thread_id)
             transaction.on_commit(Drain(session.thread_id).start_logged, robust=True)
         run.refresh_from_db()

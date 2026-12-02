@@ -20,8 +20,10 @@ from slash_commands.registry import slash_command_registry
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Iterator
 
     from sessions.models import InboxEvent
+    from slash_commands.parser import SlashCommandCommand
 
 _MENTIONED = re.compile(r"(?<![\w@])@([\w.-]+)")
 
@@ -63,12 +65,17 @@ class RequestSplits:
 
         The bot's username is not known here, so a command after any mention counts: a wrong match costs only a run of
         its own, while a command that joined other requests would answer for all of them, or be read as prose."""
-        text = RunInput([event]).request()
+        return any(
+            slash_command_registry.get_commands(scope=Scope.GLOBAL, command=command.command)
+            for command in RequestSplits.commands_in(RunInput([event]).request())
+        )
+
+    @staticmethod
+    def commands_in(text: str) -> Iterator[SlashCommandCommand]:
+        """The slash command ``text`` makes after each name it mentions, or bare when it mentions none."""
         for name in set(_MENTIONED.findall(text)) or {""}:
-            command = parse_slash_command(text, name)
-            if command is not None and slash_command_registry.get_commands(scope=Scope.GLOBAL, command=command.command):
-                return True
-        return False
+            if (command := parse_slash_command(text, name)) is not None:
+                yield command
 
     def holding(self, run_id: uuid.UUID) -> int:
         """The index of the split the next run ``run_id`` serves: the last holding one of its events, else the first.

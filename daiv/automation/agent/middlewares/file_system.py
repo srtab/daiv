@@ -152,7 +152,7 @@ if _REGEX_HINT_PATCH_APPLIED:
 # They read this global at call time; a rename must fail here, not reopen every dot path.
 if not isinstance(getattr(_upstream_fs_module, "_FS_WCMATCH_FLAGS", None), int):
     raise ImportError("deepagents.middleware.filesystem no longer defines _FS_WCMATCH_FLAGS")
-_upstream_fs_module._FS_WCMATCH_FLAGS |= wcglob.DOTGLOB  # ty: ignore[invalid-assignment]
+_upstream_fs_module._FS_WCMATCH_FLAGS |= wcglob.DOTGLOB
 
 # Upstream's zero-match body.
 _NO_MATCHES_PREFIX = "No matches found"

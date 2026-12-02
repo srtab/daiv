@@ -8,6 +8,7 @@ as far as the next reader is concerned.
 | --- | --- | --- |
 | Session | One conversation with the agent; its primary key `thread_id` is also the LangGraph checkpoint key | thread, chat, activity |
 | Run | One agent execution inside a Session. The Jobs API and MCP tools call it a job, and their `job_id` is the Run's id | activity, execution |
+| Review entry | DAIV's mark on one commit for a code review: a commit status on GitLab, a check run on GitHub (`ReviewEntry` row; sent as a `ReviewCheck`) | review status, check |
 | Origin | What started a Session (`SessionOrigin`, `Session.origin`) | source |
 | Trigger type | What started one Run (`Run.trigger_type`); a Session started by a webhook can hold chat Runs | origin |
 | Workspace | What a run's agent works in: its files, its git and, on a sandbox run, its shell (`DiskWorkspace`, `SandboxWorkspace`) | backend |

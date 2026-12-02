@@ -27,6 +27,7 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
     TriggeredPipeline,
     User,
 )
@@ -374,6 +375,13 @@ class RepoClient(abc.ABC):
         includes and must be re-triggered as the service account. Base default: ``False``."""
         return False
 
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path of the project's CI config, which is what could include configs the ephemeral
+        token's bot cannot read, or ``None`` when its CI may come from outside the repository. GitLab-only, like
+        :meth:`trigger_merge_request_pipeline`: the publish path asks only when :meth:`push_uses_ephemeral_token`
+        is true."""
+        raise NotImplementedError
+
     def trigger_merge_request_pipeline(
         self, repo_id: str, merge_request_id: int, expected_sha: str | None = None
     ) -> TriggeredPipeline:
@@ -385,7 +393,16 @@ class RepoClient(abc.ABC):
         ``expected_sha`` is the sha the caller just pushed, for platforms that must wait for it to
         become the merge request's head before the pipeline resolves to the right commit. Passing
         ``None`` (nothing to wait for) must answer ``head_synced=False``: the commit is unverified,
-        which is not the same as verified-and-wrong but is equally not a confirmed success."""
+        which is not the same as verified-and-wrong but is equally not a confirmed success.
+
+        Raises :class:`~codebase.exceptions.PipelineRefusedError` when the project's CI rules run no
+        merge-request pipeline."""
+        raise NotImplementedError
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a CI pipeline on ``branch``'s head as the service account: the fallback for a project whose CI
+        rules refuse a merge-request pipeline. GitLab-only, like :meth:`trigger_merge_request_pipeline`, with the
+        same ``expected_sha`` contract and the same :class:`~codebase.exceptions.PipelineRefusedError`."""
         raise NotImplementedError
 
     def get_pipeline(self, repo_id: str, pipeline_id: int) -> Pipeline | None:
@@ -593,6 +610,18 @@ class RepoClient(abc.ABC):
     ) -> Note:
         """`note_id` names a conversation comment, or with `on_diff` a comment on the diff, as for
         `create_merge_request_note_emoji`."""
+
+    @abc.abstractmethod
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """Create DAIV's review check on ``check.sha``, or update the one ``platform_id`` names.
+
+        Returns the ``platform_id`` to pass next time, or ``None`` when there is nowhere to put it:
+        on GitLab, the merge request has no pipeline for ``check.sha``, or it or that pipeline is gone.
+        Raises ``ReviewCheckRefused`` when the platform refuses DAIV (no permission), and lets other
+        platform errors (``PLATFORM_ERRORS``) propagate for a retry.
+        """
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

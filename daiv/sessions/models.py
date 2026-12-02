@@ -599,6 +599,12 @@ class Run(models.Model):
 
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
     started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    agent_acted_at = models.DateTimeField(
+        _("agent acted at"),
+        null=True,
+        blank=True,
+        help_text=_("When the agent first called a tool on the run's request; empty if it never did."),
+    )
     finished_at = models.DateTimeField(_("finished at"), null=True, blank=True)
     cancel_requested_at = models.DateTimeField(
         _("cancel requested at"),
@@ -606,8 +612,8 @@ class Run(models.Model):
         blank=True,
         help_text=_("When the run was asked to stop; it ends FAILED unless it finished first."),
     )
-    # False only on pre-feature rows backfilled at deploy, so the classifier never retro-runs the
-    # backlog; every new run is eligible. Chat is excluded by origin (SessionOrigin.classified), not this.
+    # False on pre-feature rows backfilled at deploy, so the classifier never retro-runs the backlog, and on a run a
+    # worker shutdown stopped that was requeued. Chat is excluded by origin (SessionOrigin.classified).
     classify_eligible = models.BooleanField(_("classify eligible"), default=True)
 
     objects = RunManager()
@@ -1336,3 +1342,75 @@ class SpendRecord(models.Model):
             "cache_saving_usd": entry.cache_saving,
             "cache_unpriced_tokens": entry.cache_unpriced_tokens,
         }
+
+
+class ReviewEntryState(models.TextChoices):
+    """What DAIV last sent for a review entry (``sessions.review_entries``)."""
+
+    UNSENT = "unsent", _("Unsent")
+    QUEUED = "queued", _("Queued")
+    IN_PROGRESS = "in_progress", _("In progress")
+    FINISHED = "finished", _("Finished")
+    ABSENT = "absent", _("Absent")
+
+    @classmethod
+    def terminal(cls) -> frozenset[str]:
+        return frozenset({cls.FINISHED, cls.ABSENT})
+
+
+class ReviewOutcome(models.TextChoices):
+    COMPLETED = "completed", _("Completed")
+    ALREADY_REVIEWED = "already_reviewed", _("Already reviewed")
+    STOPPED = "stopped", _("Stopped")
+    FAILED = "failed", _("Failed")
+    WAITING_INPUT = "waiting_input", _("Waiting for input")
+    NOT_STARTED = "not_started", _("Not started")
+    SUPERSEDED = "superseded", _("Superseded")
+
+
+class ReviewEntry(models.Model):
+    """DAIV's mark on one commit for a code review run: a commit status on GitLab, a check run on GitHub. The rows of
+    overlapping reviews of one commit share one platform entry (``sessions.review_entries``)."""
+
+    run = models.ForeignKey(
+        Run, on_delete=models.SET_NULL, null=True, blank=True, related_name="review_entries", verbose_name=_("run")
+    )
+    repo_id = models.CharField(_("repository"), max_length=255)
+    merge_request_iid = models.PositiveIntegerField(_("merge request IID"))
+    sha = models.CharField(_("commit"), max_length=64, blank=True, default="")
+    platform_id = models.BigIntegerField(
+        _("platform ID"),
+        null=True,
+        blank=True,
+        help_text=_("GitLab: the pipeline the status was added to. GitHub: the check run's id."),
+    )
+    started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    superseded = models.BooleanField(_("superseded"), default=False)
+    sent_state = models.CharField(
+        _("sent state"), max_length=16, choices=ReviewEntryState.choices, default=ReviewEntryState.UNSENT
+    )
+    sent_outcome = models.CharField(
+        _("sent outcome"), max_length=20, choices=ReviewOutcome.choices, blank=True, default=""
+    )
+    created_at = models.DateTimeField(_("created at"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("updated at"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Review entry")
+        verbose_name_plural = _("Review entries")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "sha"], condition=models.Q(run__isnull=False), name="review_entry_one_per_run_and_sha"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["repo_id", "sha"], name="review_entry_commit_idx"),
+            models.Index(
+                fields=["sent_state"],
+                name="review_entry_unfinished_idx",
+                condition=~models.Q(sent_state__in=["finished", "absent"]),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Review entry on {self.repo_id}@{self.sha or '?'} ({self.sent_state})"

@@ -756,6 +756,7 @@ def mock_repo_client():
         mock_client.create_merge_request_note_emoji.return_value = None
         mock_client.get_merge_request_commits.return_value = []
         mock_client.get_bot_commit_email.return_value = "daiv@users.noreply.gitlab.com"
+        mock_client.set_review_check.return_value = None
 
         # Mock load_repo to return a temporary directory context manager
         @contextmanager

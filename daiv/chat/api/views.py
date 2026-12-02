@@ -479,7 +479,7 @@ class CancelIn(Schema):
 @chat_router.post("/cancel", response=dict, url_name="chat_run_cancel")
 async def cancel_chat_run(request: HttpRequest, payload: CancelIn):
     """Explicitly stop the run holding a session's slot: a chat turn, or a background run of a session the caller
-    owns (a job, or a run the session's inbox started).
+    owns (a job, a webhook run, or a run the session's inbox started).
 
     Required because disconnects no longer cancel runs: for a chat turn the Redis flag stops the run at its next
     event boundary wherever it executes, and the local task cancel is immediate when the run lives in this process;

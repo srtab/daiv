@@ -25,7 +25,14 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
-from sessions.executor.lock import RunStoppedError, SessionLockLostError, hold_session_lock, still_held
+from sessions.executor.acted import stamp_first_tool_call
+from sessions.executor.lock import (
+    RunStoppedError,
+    SessionLockLostError,
+    WorkerShutdownError,
+    hold_session_lock,
+    still_held,
+)
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
@@ -39,6 +46,7 @@ from sessions.multi_repo import (
     arecord_fetched_submodules,
 )
 from sessions.services import aget_session_ref, apersist_session_ref, areset_session_ref
+from sessions.signal_defs import run_started
 from sessions.spend_recording import RunSpendRecorder
 from sessions.tool_media import RunToolMediaStore
 
@@ -256,15 +264,28 @@ class AgentRun:
     fast_forward: FastForward | None = None
 
 
+async def _acancel_requested(run_id: str) -> bool:
+    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
+    stops a live run."""
+    try:
+        return await Run.objects.acancel_requested(run_id)
+    except Exception:
+        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
+        return False
+
+
 async def execute_run(
     spec: RunSpec, hooks: RunHooks | None = None, *, should_stop: Callable[[], Awaitable[bool]] | None = None
 ) -> RunOutcome:
     """Run the agent once for ``spec``; the package docstring lists the order of the steps.
 
-    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, and a stopped ``Run`` ends
-    FAILED with ``INTERRUPTED_MESSAGE``.
+    ``should_stop`` defaults to whether ``RunManager.cancel`` asked the ``Run`` ``spec.run_id`` to stop. The worker's
+    shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with ``WorkerShutdownError``, and a
+    ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
     """
     hooks = hooks or RunHooks()
+    if should_stop is None and spec.run_id:
+        should_stop = partial(_acancel_requested, spec.run_id)
     entered = False
     try:
         async with _hold_slot(spec) as holder_id:
@@ -273,7 +294,7 @@ async def execute_run(
     except Exception as exc:
         if not entered:
             await _notify_failure(hooks, exc)
-        if isinstance(exc, RunStoppedError) and spec.run_id and worker_shutdown.requested():
+        if spec.run_id and isinstance(exc, WorkerShutdownError):
             await _afinish_interrupted(spec.run_id)
         raise
 
@@ -404,21 +425,26 @@ async def _until_stopped(
     """Run ``invoke`` unless the worker's shutdown or ``should_stop`` asks to stop first, asking again every
     ``STOP_POLL_INTERVAL_S``.
 
-    A stop request raises ``RunStoppedError``, after cancelling the invocation and waiting for it to close the run's
-    context if it had started; an invocation that ends while ``should_stop`` is asked keeps its outcome.
+    A stop request raises ``RunStoppedError``, ``WorkerShutdownError`` for the shutdown, after cancelling the
+    invocation and waiting for it to close the run's context if it had started; an invocation that ends while
+    ``should_stop`` is asked keeps its outcome.
     """
 
-    async def stop_requested() -> bool:
-        return worker_shutdown.requested() or (should_stop is not None and await should_stop())
+    async def stop_requested() -> type[RunStoppedError] | None:
+        if worker_shutdown.requested():
+            return WorkerShutdownError
+        if should_stop is not None and await should_stop():
+            return RunStoppedError
+        return None
 
-    if await stop_requested():
-        raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop before it started")
+    if (stop := await stop_requested()) is not None:
+        raise stop(f"run for thread_id={thread_id} was asked to stop before it started")
     task = asyncio.ensure_future(invoke())
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=STOP_POLL_INTERVAL_S)
-            if not task.done() and await stop_requested() and not task.done():
-                raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop")
+            if not task.done() and (stop := await stop_requested()) is not None and not task.done():
+                raise stop(f"run for thread_id={thread_id} was asked to stop")
         return task.result()
     finally:
         if not task.done():
@@ -624,6 +650,8 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 await _repin_fallback_ref(thread_id, ctx.repo.ref)
             if hooks.on_context_ready is not None:
                 await hooks.on_context_ready(ctx.repo.ref)
+            if spec.run_id:
+                await run_started.asend_robust(sender=Run, run_id=spec.run_id)
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]
@@ -664,7 +692,12 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             reset = resets_thread(spec.input_messages, ctx, settings)
             if archiving and not reset:
                 await arestore_thread(agent, checkpointer, config)
-            with track_usage_metadata() as usage, record_publish_result() as publish, bind_active_run(spec.run_id):
+            with (
+                track_usage_metadata() as usage,
+                record_publish_result() as publish,
+                bind_active_run(spec.run_id),
+                stamp_first_tool_call(spec.run_id),
+            ):
                 recording = RunSpendRecorder(spec.run_id, usage) if spec.run_id is not None else nullcontext()
                 async with recording:
                     run = AgentRun(

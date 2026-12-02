@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import tempfile
 import time
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
@@ -26,6 +27,8 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
+    ReviewCheckState,
     TriggeredPipeline,
     User,
 )
@@ -38,9 +41,11 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
+    PipelineRefusedError,
+    ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
@@ -48,6 +53,7 @@ if TYPE_CHECKING:
 
     from gitlab.v4.objects import (
         Project,
+        ProjectCommitStatusManager,
         ProjectHook,
         ProjectIssue,
         ProjectIssueNote,
@@ -83,6 +89,28 @@ CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
 # ref took to sync, and the publish holds a worker and a sandbox session while it waits.
 MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0] * 9))
 
+# A review check is cosmetic: the sync that sends it retries, so a transport retry only holds a worker.
+_REVIEW_CHECK_REQUEST: dict[str, Any] = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+# Never ``failed`` or ``canceled``: either would fail or cancel the merge request's pipeline.
+_REVIEW_STATUS_STATES = {
+    ReviewCheckState.QUEUED: "pending",
+    ReviewCheckState.IN_PROGRESS: "running",
+    ReviewCheckState.SUCCESS: "success",
+}
+
+# GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
+_CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
+
+# GitLab's workflow-rules and empty-pipeline refusals, current and older wordings. English only: GitLab translates
+# API errors into the user's preferred language, so the service account must keep English.
+_PIPELINE_REFUSED_MARKERS = (
+    "The pipeline did not run",
+    "The resulting pipeline would have been empty",
+    "Pipeline filtered out by workflow rules",
+    "Pipeline will not run for the selected trigger",
+    "No stages / jobs for this pipeline",
+)
+
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
     """True when a clone failed because the remote rejected the credential (HTTP auth), as opposed
@@ -112,6 +140,22 @@ def _is_source_branch_missing_error(error: GitlabCreateError) -> bool:
     return "source_branch" in body and "does not exist" in body
 
 
+@contextmanager
+def _pipeline_refusal(subject: str) -> Generator[None]:
+    """Raise :class:`PipelineRefusedError` for a pipeline create GitLab refused because the project's rules leave
+    nothing to run for ``subject``; other create errors pass through.
+
+    The 400 carries only GitLab's message, not its failure reason, so the message is the one signal there is.
+    Stringifies the body like :func:`_is_source_branch_missing_error`.
+    """
+    try:
+        yield
+    except GitlabCreateError as exc:
+        if exc.response_code == 400 and any(marker in str(exc.error_message) for marker in _PIPELINE_REFUSED_MARKERS):
+            raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for {subject}") from exc
+        raise
+
+
 def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
     """True when GitLab rejected the award because this user already made it.
 
@@ -137,6 +181,7 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
+    _skips_unsupported: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
         self.client = Gitlab(
@@ -604,6 +649,20 @@ class GitLabClient(RepoClient):
         # another ephemeral token, so this boolean stays stable even when the value differs.
         return get_ephemeral_clone_token(self.client, repository.pk) is not None
 
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path ``ci_config_path`` names (blank means ``.gitlab-ci.yml``), or ``None`` when the
+        project's CI may come from outside the repository: a config in another project or at a URL, a compliance
+        framework, or a ``ci_config_path`` this token is not shown. Auto DevOps does not count: GitLab falls back to
+        its built-in template, which includes nothing the ephemeral token's bot cannot read. Pipeline execution
+        policies are not visible here, so a project whose CI comes only from one reads as having none."""
+        project = self.client.projects.get(repo_id)
+        if "ci_config_path" not in project.attributes or project.attributes.get("compliance_frameworks"):
+            return None
+        config_path = project.attributes["ci_config_path"] or ".gitlab-ci.yml"
+        if _CI_CONFIG_OUTSIDE_REPOSITORY_RE.search(config_path):
+            return None
+        return config_path
+
     # Issue
     def get_issue(self, repo_id: str, issue_id: int) -> Issue:
         """
@@ -967,16 +1026,22 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         head_synced = bool(expected_sha and self._await_merge_request_head_ref(project, merge_request_id, expected_sha))
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
-        pipeline = merge_request.pipelines.create()
+        with _pipeline_refusal(f"MR !{merge_request_id}"):
+            pipeline = merge_request.pipelines.create()
+        return TriggeredPipeline(pipeline=self._to_pipeline(pipeline, with_jobs=False), head_synced=head_synced)
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a pipeline on ``branch``'s head (``POST /projects/:id/pipeline``, source ``api``) as the PAT user.
+
+        A push moves the branch ref before it returns, so there is nothing to wait for: ``head_synced`` is whether
+        the pipeline runs on ``expected_sha``, which a push landing in between would carry it past.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        with _pipeline_refusal(f"branch '{branch}'"):
+            pipeline = project.pipelines.create({"ref": branch})
         return TriggeredPipeline(
-            pipeline=Pipeline(
-                id=pipeline.id,
-                iid=getattr(pipeline, "iid", None),
-                sha=pipeline.sha,
-                status=pipeline.status,
-                web_url=pipeline.web_url,
-            ),
-            head_synced=head_synced,
+            pipeline=self._to_pipeline(pipeline, with_jobs=False),
+            head_synced=expected_sha is not None and pipeline.sha == expected_sha,
         )
 
     def _await_merge_request_head_ref(self, project: Project, merge_request_id: int, expected_sha: str) -> bool:
@@ -1172,6 +1237,88 @@ class GitLabClient(RepoClient):
     def is_ancestor(self, repo_id: str, ancestor: str, descendant: str) -> bool:
         merge_base = self.client.projects.get(repo_id, lazy=True).repository_merge_base([ancestor, descendant])
         return merge_base.get("id") == ancestor
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """A commit status named ``REVIEW_CHECK_NAME`` in the pipeline ``platform_id``, else in the pipeline the merge
+        request shows for ``check.sha``; ``None`` when it has none. It is posted with that ``pipeline_id`` and no
+        ``ref``, so GitLab answers 404 rather than create a pipeline. A 403 is :class:`ReviewCheckRefused`; a 404, a
+        merge request or pipeline that is gone, is ``None``."""
+        project = self.client.projects.get(repo_id, lazy=True)
+        open_job = platform_id is not None
+        try:
+            if (
+                platform_id is None
+                and (platform_id := self._review_pipeline_id(project, merge_request_id, check)) is None
+            ):
+                return None
+            statuses = project.commits.get(check.sha, lazy=True).statuses
+            data: dict[str, Any] = {
+                "name": REVIEW_CHECK_NAME,
+                "pipeline_id": platform_id,
+                "description": check.description,
+            }
+            if check.details_url:
+                data["target_url"] = check.details_url
+            if check.state == ReviewCheckState.NEUTRAL:
+                self._skip_review_status(statuses, data, open_job=open_job)
+            else:
+                self._create_review_status(statuses, data | {"state": _REVIEW_STATUS_STATES[check.state]})
+        except GitlabError as err:
+            if err.response_code == 403:
+                raise ReviewCheckRefused(f"GitLab refused the review check on {repo_id}: {err.response_code}") from err
+            if err.response_code == 404:
+                return None
+            raise
+        return platform_id
+
+    def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
+        """The merge request's newest parent pipeline on ``check.sha``: its head pipeline while the head is there.
+        GitLab lists them newest first, so the first page usually answers."""
+        merge_request = project.mergerequests.get(merge_request_id, lazy=True)
+        pipelines = merge_request.pipelines.list(iterator=True, **_REVIEW_CHECK_REQUEST)
+        return next(
+            (p.id for p in pipelines if p.sha == check.sha and getattr(p, "source", None) != CHILD_PIPELINE_SOURCE),
+            None,
+        )
+
+    def _skip_review_status(
+        self, statuses: ProjectCommitStatusManager, data: dict[str, Any], *, open_job: bool
+    ) -> None:
+        """End the review ``skipped``. GitLab skips only a job that has not started, so an open job is first finished
+        ``success``; the skipped job then retries it. A GitLab without skipped statuses keeps a success."""
+        if open_job or self._skips_unsupported:
+            self._create_review_status(statuses, data | {"state": "success"})
+        if self._skips_unsupported:
+            return
+        try:
+            self._create_review_status(statuses, data | {"state": "skipped"})
+        except GitlabCreateError as err:
+            if err.response_code != 400:
+                raise
+            self._note_skips_unsupported()
+            if not open_job:
+                self._create_review_status(statuses, data | {"state": "success"})
+
+    @staticmethod
+    def _create_review_status(statuses: ProjectCommitStatusManager, data: dict[str, Any]) -> None:
+        """Post ``data``, once more on a 409: GitLab already retried its own lock before answering it."""
+        try:
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+        except GitlabCreateError as err:
+            if err.response_code != 409:
+                raise
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+
+    @classmethod
+    def _note_skips_unsupported(cls) -> None:
+        if not cls._skips_unsupported:
+            cls._skips_unsupported = True
+            logger.warning(
+                "This GitLab rejects a skipped commit status; review checks that did not complete show success, "
+                "with their outcome in the description"
+            )
 
     def get_merge_request_note(
         self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False

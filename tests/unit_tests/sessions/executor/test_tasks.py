@@ -9,7 +9,7 @@ from django.db import DatabaseError
 import pytest
 from asgiref.sync import sync_to_async
 from mcp_connectors.models import MCPServer
-from sessions.executor.lock import Claimed, SessionLock, Wait
+from sessions.executor.lock import Claimed, SessionLock, Wait, WorkerShutdownError
 from sessions.executor.run import RunStoppedError
 from sessions.executor.tasks import run_job_task
 from sessions.inbox.ownership import Ownerships
@@ -19,7 +19,7 @@ from core.constants import INTERRUPTED_MESSAGE
 from tests.unit_tests.conftest import stub_sandbox_spec
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import active_holder, amake_job_session, claim_recorder, make_task_result
-from tests.unit_tests.sessions.executor.conftest import disk_ctx, resolved_to
+from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_ctx, resolved_to
 
 
 @pytest.mark.django_db(transaction=True)
@@ -208,8 +208,8 @@ async def test_run_job_task_persists_resolved_model():
 async def _execute_run_call(thread_id: str, **task_kwargs) -> dict:
     captured: dict = {}
 
-    async def _execute_run(spec, hooks=None, *, should_stop=None):
-        captured.update(spec=spec, should_stop=should_stop)
+    async def _execute_run(spec, hooks=None):
+        captured.update(spec=spec)
         return SimpleNamespace(agent_result={"response": "ok"})
 
     with patch("sessions.executor.run.execute_run", _execute_run):
@@ -606,14 +606,6 @@ async def test_run_job_task_hands_fork_branch_to_the_agent(fork_branch):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(("run_id", "checks"), [("run-9", True), (None, False)], ids=["run", "no-run"])
-async def test_run_job_task_checks_for_a_cancel_only_when_it_has_a_run(run_id, checks):
-    captured = await _execute_run_call(await amake_job_session(), run_id=run_id)
-
-    assert (captured["should_stop"] is not None) is checks
-
-
-@pytest.mark.django_db(transaction=True)
 class TestRunJobTaskAfterRunMatrix:
     @pytest.mark.parametrize(("run_id", "holder"), [("run-9", "run-9"), (None, "job-3f2c9a1b")])
     async def test_it_holds_the_session_lock_while_the_agent_runs(self, run_id, holder):
@@ -758,12 +750,7 @@ class TestRunJobTaskAfterRunMatrix:
             session_id=thread_id, trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo", status=RunStatus.RUNNING
         )
         agent = _agent_with_mr(None)
-
-        async def _invoke(*_args, **_kwargs):
-            await sync_to_async(Run.objects.cancel)(run)
-            await asyncio.Event().wait()
-
-        agent.ainvoke = AsyncMock(side_effect=_invoke)
+        agent.ainvoke = AsyncMock(side_effect=cancelling_invoke(run))
         with (
             _job_scaffolding(agent, claimed=[]),
             patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
@@ -793,7 +780,7 @@ class TestRunJobTaskAfterRunMatrix:
             _job_scaffolding(agent, claimed=[]),
             patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
             caplog.at_level("INFO", logger="daiv.sessions"),
-            pytest.raises(RunStoppedError),
+            pytest.raises(WorkerShutdownError),
         ):
             await run_job_task.func(repo_id="owner/repo", prompt="hi", thread_id=thread_id, run_id=str(run.pk))
 

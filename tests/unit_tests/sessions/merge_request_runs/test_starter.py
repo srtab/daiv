@@ -1,11 +1,15 @@
+import logging
 from unittest.mock import AsyncMock, Mock, patch
+
+from django.tasks import TaskResultStatus
 
 import pytest
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.kinds import SourceKey
-from sessions.merge_request_runs.starter import Caller, Request, RunStarter
+from sessions.merge_request_runs.starter import MAX_REQUEUES, Caller, Request, RunRequeue, RunStarter
 from sessions.merge_request_runs.tasks import address_merge_request_task
-from sessions.models import Run, SessionOrigin
+from sessions.models import ReviewEntry, Run, RunStatus, SessionOrigin
+from sessions.services import acreate_run
 
 from accounts.models import User
 from codebase.base import GitPlatform, Scope
@@ -125,3 +129,142 @@ async def test_a_mention_queued_under_its_old_task_path_starts_no_second_run(sta
 
     assert outcome.started is started
     assert await Run.objects.aexists() is started
+
+
+async def _interrupted_run(*, task_path: str = address_merge_request_task.module_path, **kwargs) -> Run:
+    """A mention run on MR 7 whose task is still running when a worker shutdown stops it."""
+    task = await DBTaskResult.objects.acreate(
+        status=TaskResultStatus.RUNNING,
+        task_path=task_path,
+        args_kwargs={
+            "args": [],
+            "kwargs": {
+                "repo_id": "group/repo",
+                "thread_id": "t-7",
+                "use_max": False,
+                "merge_request_id": 7,
+                "request_key": SourceKey.note(5),
+                "mention_comment_id": "d",
+                "mention_note_id": 5,
+            }
+            | kwargs,
+        },
+        queue_name="default",
+        backend_name="default",
+        run_after=get_date_max(),
+        return_value={},
+    )
+    return await acreate_run(
+        trigger_type=SessionOrigin.MR_WEBHOOK,
+        task_result_id=task.id,
+        thread_id="t-7",
+        repo_id="group/repo",
+        ref="feature",
+        agent_model="openrouter:x",
+        agent_thinking_level="low",
+        merge_request_iid=7,
+        external_username="bob",
+        external_provider=GitPlatform.GITLAB,
+        external_uid="12",
+        acts_as_user=False,
+        title="Fix it",
+        status=RunStatus.RUNNING,
+    )
+
+
+async def _task_result(run: Run):
+    return (await DBTaskResult.objects.aget(id=run.task_result_id)).task_result
+
+
+async def _requeue(run: Run) -> bool:
+    return await RunRequeue(await _task_result(run)).arequeue()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_requeue_enqueues_the_task_again_with_a_copy_of_its_run(caplog):
+    interrupted = await _interrupted_run()
+
+    with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+        assert await _requeue(interrupted) is True
+
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
+    copied = ["session_id", "trigger_type", "repo_id", "ref", "agent_model", "agent_thinking_level"]
+    copied += ["merge_request_iid", "external_username", "external_provider", "external_uid", "acts_as_user", "title"]
+    assert [getattr(requeued, name) for name in copied] == [getattr(interrupted, name) for name in copied]
+    assert requeued.status == RunStatus.READY
+    new_task = await DBTaskResult.objects.aget(id=requeued.task_result_id)
+    old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
+    assert new_task.status == TaskResultStatus.READY
+    assert new_task.args_kwargs["kwargs"] == old_task.args_kwargs["kwargs"] | {"requeues": 1}
+    assert f"run_id={requeued.pk}" in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_requeued_review_reviews_again():
+    interrupted = await _interrupted_run()
+    await ReviewEntry.objects.acreate(run=interrupted, repo_id="group/repo", merge_request_iid=7, sha="abc")
+
+    await _requeue(interrupted)
+
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
+    entry = await ReviewEntry.objects.aget()
+    assert (entry.run_id, entry.repo_id, entry.merge_request_iid, entry.sha) == (requeued.pk, "group/repo", 7, "abc")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_the_run_a_requeue_replaces_is_never_classified():
+    interrupted = await _interrupted_run()
+
+    await _requeue(interrupted)
+
+    await interrupted.arefresh_from_db()
+    assert interrupted.classify_eligible is False
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_requeue_of_a_task_under_its_old_path_keeps_that_path():
+    interrupted = await _interrupted_run(task_path="webhooks.tasks.address_mr_comments_task", request_key=None)
+
+    await _requeue(interrupted)
+
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
+    new_task = await DBTaskResult.objects.aget(id=requeued.task_result_id)
+    assert new_task.task_path == "webhooks.tasks.address_mr_comments_task"
+    assert new_task.args_kwargs["kwargs"]["requeues"] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_trigger_requeued_too_often_stays_stopped():
+    interrupted = await _interrupted_run(requeues=MAX_REQUEUES)
+
+    assert await _requeue(interrupted) is False
+
+    assert await Run.objects.acount() == 1
+    assert await DBTaskResult.objects.acount() == 1
+    await interrupted.arefresh_from_db()
+    assert interrupted.classify_eligible is True
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_requeue_leaves_the_trigger_to_another_queued_task_with_its_key(caplog):
+    interrupted = await _interrupted_run()
+    old_task = await DBTaskResult.objects.aget(id=interrupted.task_result_id)
+    queued = await DBTaskResult.objects.acreate(
+        **{
+            field: getattr(old_task, field)
+            for field in ("task_path", "args_kwargs", "queue_name", "backend_name", "run_after", "priority")
+        },
+        status=TaskResultStatus.READY,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+        assert await _requeue(interrupted) is True
+
+    assert await Run.objects.acount() == 1
+    assert f"task {queued.id} with its key answers it" in caplog.text

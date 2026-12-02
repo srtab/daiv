@@ -104,8 +104,8 @@ def session_activity(session: Session, runs: Iterable[Run]) -> SessionActivity:
 
 def _stoppable(run: Run, holder_id: str) -> bool:
     """Whether the cancel endpoint can stop ``run``: an inline chat turn through its relay's cancel flag, or a
-    task-backed run that holds the slot under its own pk (a job, or a run the inbox started) through
-    ``RunManager.cancel``. A webhook run holds the slot under an id of its own and checks for neither."""
+    task-backed run that holds the slot under its own pk (a job, a webhook run, or a run the inbox started)
+    through ``RunManager.cancel``."""
     if run.task_result_id is None:
         return run.trigger_type == SessionOrigin.CHAT
     return str(run.pk) == holder_id
@@ -295,7 +295,12 @@ class SessionLockLostError(Exception):
 
 
 class RunStoppedError(Exception):
-    """The run was asked to stop: by its ``should_stop``, or by its worker's shutdown (``core.worker_shutdown``)."""
+    """The run was asked to stop: by its ``should_stop``, or, as :class:`WorkerShutdownError`, by its worker's
+    shutdown."""
+
+
+class WorkerShutdownError(RunStoppedError):
+    """The run was stopped by its worker's shutdown (``core.worker_shutdown``)."""
 
 
 class DeadWorkerError(Exception):
@@ -348,8 +353,8 @@ async def still_held(thread_id: str, holder_id: str) -> bool:
 async def _acquire_session_lock(policy: LockPolicy, thread_id: str) -> str | None:
     """Return the holder id that now holds the slot, or ``None`` to run unlocked.
 
-    ``Wait`` raises ``SessionLockTimeoutError`` if the slot never frees within ``timeout_s``, ``RunStoppedError`` once
-    the worker shuts down, and ``Session.DoesNotExist`` at once when there is no slot to free: the thread has no
+    ``Wait`` raises ``SessionLockTimeoutError`` if the slot never frees within ``timeout_s``, ``WorkerShutdownError``
+    once the worker shuts down, and ``Session.DoesNotExist`` at once when there is no slot to free: the thread has no
     ``Session`` row. Takeover needs the holder's last heartbeat to be ``STALE_RUN_MINUTES`` old, so with
     ``timeout_s`` at that length (``LOCK_WAIT_TIMEOUT_S``) a waiter that started before a crashed holder's last
     heartbeat times out before it can take over.
@@ -369,7 +374,7 @@ async def _acquire_session_lock(policy: LockPolicy, thread_id: str) -> str | Non
     polled = False
     while time.monotonic() < deadline:
         if worker_shutdown.requested():
-            raise RunStoppedError(f"the worker shut down while thread_id={thread_id} waited for its slot")
+            raise WorkerShutdownError(f"the worker shut down while thread_id={thread_id} waited for its slot")
         if await SessionLock.try_claim(thread_id, policy.holder_id):
             if polled:
                 logger.info(

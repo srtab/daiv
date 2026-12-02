@@ -27,6 +27,7 @@ from codebase.clients.utils import safe_slug
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from codebase.base import ReviewCheck
     from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
 
 logger = logging.getLogger("daiv.clients")
@@ -318,6 +319,12 @@ class SWERepoClient(RepoClient):
     ):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request emojis")
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support review checks")
 
     @cached_property
     def current_user(self) -> User:

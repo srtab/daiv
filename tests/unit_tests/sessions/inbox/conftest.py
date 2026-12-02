@@ -133,10 +133,11 @@ def post_merge_request_job(ownership, *, request_key: str = "job:1", **fields):
 
     person = {"user": None, "username": "pusher", "provider": "gitlab", "uid": "9", "acts_as_user": False}
     person |= {name: fields.pop(name) for name in list(fields) if name in person}
+    head_sha = fields.pop("head_sha", "")
     request = Request(
         **{"prompt": "/code-review", "trigger_type": SessionOrigin.API_JOB, "request_key": request_key}
         | fields
         | {"references": tuple(fields.get("references", ())), "environment_named": "sandbox_environment_id" in fields}
     )
     jobs = MergeRequestJobs(ownership.session_id, ownership.repo_id, ownership.merge_request_iid)
-    return jobs.post(Caller(**person), request, ref=ownership.source_branch)
+    return jobs.post(Caller(**person), request, ref=ownership.source_branch, head_sha=head_sha)

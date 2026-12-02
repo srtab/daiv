@@ -11,7 +11,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.drain import Drain
-from sessions.models import EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventFailure, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.services import (
     BatchSubmitFailure,
     RepoTarget,
@@ -740,8 +740,9 @@ class TestSessionContinuation:
         assert result.runs == []
         assert [failure.error for failure in result.failed] == ["FollowUpNotStarted: not_started"]
         event = await InboxEvent.objects.aget(session_id=thread)
-        assert (event.state, event.run_id) == (EventState.DISMISSED, None)
-        assert not await Run.objects.filter(session_id=thread).exclude(status=RunStatus.FAILED).aexists()
+        failed_run = await Run.objects.aget(session_id=thread)
+        assert (event.state, event.failure, event.run_id) == (EventState.FAILED, EventFailure.RUN_FAILED, failed_run.pk)
+        assert failed_run.status == RunStatus.FAILED
         assert (await Session.objects.aget(pk=thread)).active_run_id is None
 
     async def test_a_follow_up_whose_drain_lost_the_slot_joins_the_next_run(self, member_user):

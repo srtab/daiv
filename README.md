@@ -16,6 +16,7 @@
   <a href="https://github.com/srtab/daiv/blob/main/LICENSE"><img src="https://img.shields.io/github/license/srtab/daiv" alt="License"></a>
   <a href="https://github.com/srtab/daiv/actions"><img src="https://github.com/srtab/daiv/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/srtab/daiv/stargazers"><img src="https://img.shields.io/github/stars/srtab/daiv?style=flat" alt="GitHub stars"></a>
+  <a href="https://glama.ai/mcp/servers/srtab/daiv"><img src="https://glama.ai/mcp/servers/srtab/daiv/badges/score.svg" alt="DAIV MCP server on Glama"></a>
 </p>
 <p align="center">
   <img src="https://github.com/user-attachments/assets/52fc593f-ab5e-4fcb-8660-1a885448c40f" alt="A GitLab issue is labelled daiv; DAIV posts a plan; the author replies @daiv proceed; DAIV opens a merge request whose pipeline passes" width="800">

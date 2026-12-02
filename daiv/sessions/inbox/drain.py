@@ -51,7 +51,7 @@ from automation.agent.references import merge_stored_refs
 from codebase.authorization import viewable_repo_ids
 from sessions.admission import RepoAccessError, assert_repo_access
 from sessions.executor.lock import SessionLock, stale_cutoff
-from sessions.inbox.kinds import OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
+from sessions.inbox.kinds import JOB_KINDS, OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
 from sessions.inbox.leg_follow_ups import LegFollowUps
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.inbox.next_runs import NextRuns
@@ -68,11 +68,13 @@ from sessions.models import (
     InboxEvent,
     MergeRequestOwnership,
     QuietReason,
+    ReviewEntry,
     Run,
     RunStatus,
     Session,
 )
 from sessions.queue import aenqueue_run
+from sessions.review_entries import ReviewEntries
 from sessions.services import pinned_agent_override
 
 if TYPE_CHECKING:
@@ -157,8 +159,8 @@ class Drain:
     def _undo_take(self, run: Run, charges: list[_Charge]) -> None:
         """Free the slot claimed for ``run``, put its events back and refund the CI attempts its take spent, after its
         enqueue failed. The slot and events are usually back already: the failed run's ``run_ended`` did both
-        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A leg follow-up or a
-        merge request job stays with its run, whose end settles it.
+        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A job (``JOB_KINDS``)
+        stays with its run, whose end settles it: its caller may already follow that run.
 
         A refund leaves the merge request's examined commit blank, as the one before is not kept. That commit is older
         than the failure's, so it is no longer the head DAIV pushed, the only commit whose failure wakes the session. A
@@ -168,7 +170,7 @@ class Drain:
         with transaction.atomic():
             Session.objects.select_for_update().filter(pk=run.session_id).exists()
             SessionLock.release_for_run(run.session_id, run.pk)
-            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=OWN_RUN_KINDS).update(
+            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=JOB_KINDS).update(
                 state=EventState.PENDING, run=None, updated_at=timezone.now()
             )
             retaken = set(
@@ -508,12 +510,36 @@ class _Take:
         }
         if requester is not None:
             fields |= requester.run_fields(person.author_username if person is not None else "")
+        created = run is None
         if run is None:
-            return Run.objects.create(session=session, repo_id=session.repo_id, **fields)
-        for name, value in fields.items():
-            setattr(run, name, value)
-        run.save(update_fields=list(fields))
+            run = Run.objects.create(session=session, repo_id=session.repo_id, **fields)
+        else:
+            for name, value in fields.items():
+                setattr(run, name, value)
+            run.save(update_fields=list(fields))
+        self._accept_review(run, waking, person=person, created=created)
         return run
+
+    def _accept_review(self, run: Run, waking: list[InboxEvent], *, person: InboxEvent | None, created: bool) -> None:
+        """Mark ``run`` a code review of the merge request a mention it takes asks to review, or, when it takes a
+        ``person``'s message, of the review its session's last run asked them about; unless it is one already: a job
+        posted with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
+        mention = next(
+            (
+                event
+                for event in waking
+                if event.kind == EventKind.MENTION
+                and event.merge_request_iid
+                and ReviewEntries.is_review_request(event.payload.get("body", ""))
+            ),
+            None,
+        )
+        if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
+            return
+        if mention is not None:
+            ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+        else:
+            ReviewEntries.resume(run)
 
     def _agent_override(self, person: InboxEvent | None) -> tuple[str, str]:
         if person is not None and person.payload.get("agent_model"):
