@@ -14,7 +14,7 @@ from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from core.constants import BOT_NAME
-from sessions.executor.run import execute_run
+from sessions.executor.run import cancel_check, execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
 from sessions.merge_request_runs.guards import JobNotStarted
@@ -218,6 +218,7 @@ class CommentsAddressorManager(BaseManager):
                 on_success=partial(self._on_success, asker=asker),
                 on_failure=self._on_failure,
             ),
+            should_stop=cancel_check(run_id),
         )
         return outcome.agent_result
 
@@ -236,9 +237,9 @@ class CommentsAddressorManager(BaseManager):
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        """Say on the merge request why the run failed. A run a worker shutdown stopped says nothing once
-        :attr:`requeue` enqueued it again, else that DAIV was restarted."""
-        if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
+        """Say on the merge request why the run failed. A run someone stopped says nothing; one a worker shutdown
+        stopped says nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
+        if isinstance(exc, CloneRefNotFoundError | JobNotStarted) or self._stopped_on_request(exc):
             return
         if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
             return

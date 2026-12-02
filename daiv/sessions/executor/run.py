@@ -95,6 +95,22 @@ class AgentRun:
     fast_forward: FastForward | None = None
 
 
+def cancel_check(run_id: str | None) -> Callable[[], Awaitable[bool]] | None:
+    """The ``should_stop`` of :func:`execute_run` for the run ``run_id``: whether it was asked to stop; ``None``
+    without a run row."""
+    return partial(_acancel_requested, run_id) if run_id else None
+
+
+async def _acancel_requested(run_id: str) -> bool:
+    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
+    stops a live run."""
+    try:
+        return await Run.objects.acancel_requested(run_id)
+    except Exception:
+        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
+        return False
+
+
 async def execute_run(
     spec: RunSpec, hooks: RunHooks | None = None, *, should_stop: Callable[[], Awaitable[bool]] | None = None
 ) -> RunOutcome:

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
+from asgiref.sync import sync_to_async
 from langchain_core.messages import AIMessage, HumanMessage
 from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
@@ -454,6 +456,27 @@ async def test_a_webhook_run_records_the_model_it_ran_on_its_run_row(mention):
 
     await run.arefresh_from_db()
     assert (run.agent_model, run.agent_thinking_level) == ("m", "medium")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_asked_to_stop_mid_agent_stops_and_posts_nothing(mention):
+    thread_id = str(uuid.uuid4())
+    session = await _review_session(thread_id)
+    run = await Run.objects.acreate(session=session, trigger_type=SessionOrigin.MR_WEBHOOK, repo_id="owner/repo")
+
+    async def _invoke(*_args, **_kwargs):
+        await sync_to_async(Run.objects.cancel)(run)
+        await asyncio.sleep(2)
+        return {"messages": [AIMessage(content="done")]}
+
+    with (
+        addressor_run(addressor_agent(side_effect=_invoke), ctx=addressor_ctx()),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(RunStoppedError),
+    ):
+        await _address(thread_id=thread_id, run_id=str(run.pk))
+
+    mention.create_merge_request_comment.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)
