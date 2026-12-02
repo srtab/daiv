@@ -19,8 +19,18 @@ from sessions.delegation import DelegatedBatch
 from sessions.inbox.complete import RunEnd
 from sessions.inbox.requester import Requester
 from sessions.live.notify import session_changed
-from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session, SpendRecord
+from sessions.models import (
+    EventState,
+    InboxEvent,
+    MergeRequestOwnership,
+    ReviewEntry,
+    Run,
+    RunStatus,
+    Session,
+    SpendRecord,
+)
 from sessions.queue import dispatch_next_queued, release_runs_waiting_for
+from sessions.review_entries import ReviewEntries
 from sessions.signal_defs import run_ended, run_finished
 
 logger = logging.getLogger("daiv.sessions")
@@ -180,6 +190,13 @@ def archive_settled_session(sender: type, run: Any, **kwargs: Any) -> None:
     """Archive the run's session and its coordinator if a merge left them waiting for work that has now ended
     (:meth:`sessions.auto_archive.MergeArchive.settle`)."""
     MergeArchive.settle(run.session_id)
+
+
+@receiver(run_ended, dispatch_uid="sessions.sync_review_entries")
+def sync_review_entries(sender: type, run: Any, **kwargs: Any) -> None:
+    """Finish the review entries of ``run`` once its end commits (:mod:`sessions.review_entries`)."""
+    if ReviewEntry.objects.filter(run=run).exists():
+        ReviewEntries.sync_on_commit(run.pk)
 
 
 @receiver(run_finished, dispatch_uid="sessions.resume_delegating_session")

@@ -9,7 +9,16 @@ from django.tasks.signals import task_finished, task_started
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from sessions.inbox.complete import RunEnd
-from sessions.models import EventKind, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
+from sessions.models import (
+    EventKind,
+    InboxEvent,
+    MergeRequestOwnership,
+    ReviewEntry,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+)
 from sessions.signal_defs import run_ended, run_finished
 
 from accounts.models import User
@@ -379,3 +388,27 @@ def test_artifact_file_delete_failure_is_logged(django_capture_on_commit_callbac
 
     assert not RunArtifact.objects.filter(pk=artifact.pk).exists()
     assert "Failed to delete artifact file" in caplog.text
+
+
+@pytest.mark.django_db
+class TestSyncReviewEntries:
+    def test_a_review_runs_end_syncs_its_entries_once_that_commits(self, django_capture_on_commit_callbacks):
+        run = make_run(session_id=str(uuid.uuid4()), status=RunStatus.SUCCESSFUL)
+        ReviewEntry.objects.create(run=run, repo_id="acme/api", merge_request_iid=7)
+
+        with patch("sessions.tasks.sync_review_entries_task") as task:
+            with django_capture_on_commit_callbacks() as callbacks:
+                run_ended.send(sender=Run, run=run)
+            task.enqueue.assert_not_called()
+            for callback in callbacks:
+                callback()
+
+        task.enqueue.assert_called_once_with(str(run.pk))
+
+    def test_the_end_of_a_run_that_is_no_review_enqueues_nothing(self, django_capture_on_commit_callbacks):
+        run = make_run(session_id=str(uuid.uuid4()), status=RunStatus.SUCCESSFUL)
+
+        with patch("sessions.tasks.sync_review_entries_task") as task, django_capture_on_commit_callbacks(execute=True):
+            run_ended.send(sender=Run, run=run)
+
+        task.enqueue.assert_not_called()

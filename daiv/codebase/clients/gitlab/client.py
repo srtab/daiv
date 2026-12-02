@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
@@ -26,6 +26,8 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
+    ReviewCheckState,
     TriggeredPipeline,
     User,
 )
@@ -37,9 +39,10 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
+    ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
 
     from gitlab.v4.objects import (
         Project,
+        ProjectCommitStatusManager,
         ProjectHook,
         ProjectIssue,
         ProjectIssueNote,
@@ -81,6 +85,16 @@ CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
 # tail capped: doubling past a few seconds would spend longer *asleep* past a synced ref than the
 # ref took to sync, and the publish holds a worker and a sandbox session while it waits.
 MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0] * 9))
+
+# A review check is cosmetic: the sync that sends it retries, so a transport retry only holds a worker.
+_REVIEW_CHECK_REQUEST: dict[str, Any] = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+# Never ``failed`` or ``canceled``: either would fail or cancel the merge request's pipeline.
+_REVIEW_STATUS_STATES = {
+    ReviewCheckState.QUEUED: "pending",
+    ReviewCheckState.IN_PROGRESS: "running",
+    ReviewCheckState.SUCCESS: "success",
+    ReviewCheckState.NEUTRAL: "skipped",
+}
 
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
@@ -136,6 +150,7 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
+    _skipped_unsupported_warned: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
         self.client = Gitlab(
@@ -1142,6 +1157,84 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         mr = project.mergerequests.get(merge_request_id)
         return self._serialize_merge_request(repo_id, mr, merged=mr.state == "merged", closed=mr.state == "closed")
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """A commit status named ``REVIEW_CHECK_NAME`` in the pipeline ``platform_id``, else in the pipeline the merge
+        request shows for ``check.sha``; ``None`` when it has none. It is posted with that ``pipeline_id`` and no
+        ``ref``, so GitLab answers 404 rather than create a pipeline. A 403 or 404 is :class:`ReviewCheckRefused`."""
+        project = self.client.projects.get(repo_id, lazy=True)
+        open_job = platform_id is not None
+        try:
+            if (
+                platform_id is None
+                and (platform_id := self._review_pipeline_id(project, merge_request_id, check)) is None
+            ):
+                return None
+            statuses = project.commits.get(check.sha, lazy=True).statuses
+            data: dict[str, Any] = {
+                "name": REVIEW_CHECK_NAME,
+                "pipeline_id": platform_id,
+                "description": check.description,
+            }
+            if check.details_url:
+                data["target_url"] = check.details_url
+            if check.state == ReviewCheckState.NEUTRAL:
+                self._skip_review_status(statuses, data, open_job=open_job)
+            else:
+                self._create_review_status(statuses, data | {"state": _REVIEW_STATUS_STATES[check.state]})
+        except GitlabError as err:
+            if err.response_code in (403, 404):
+                raise ReviewCheckRefused(f"GitLab refused the review check on {repo_id}: {err.response_code}") from err
+            raise
+        return platform_id
+
+    def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
+        """The merge request's head pipeline when it is on ``check.sha``, else its newest parent pipeline on it."""
+        merge_request = project.mergerequests.get(merge_request_id, **_REVIEW_CHECK_REQUEST)
+        if (head := getattr(merge_request, "head_pipeline", None)) and head.get("sha") == check.sha:
+            return head["id"]
+        pipelines = merge_request.pipelines.list(iterator=True, **_REVIEW_CHECK_REQUEST)
+        return next(
+            (p.id for p in pipelines if p.sha == check.sha and getattr(p, "source", None) != CHILD_PIPELINE_SOURCE),
+            None,
+        )
+
+    def _skip_review_status(
+        self, statuses: ProjectCommitStatusManager, data: dict[str, Any], *, open_job: bool
+    ) -> None:
+        """End the review ``skipped``. GitLab skips only a job that has not started, so an open job is first finished
+        ``success``; the skipped job then retries it. A GitLab without skipped statuses keeps a success."""
+        if open_job:
+            self._create_review_status(statuses, data | {"state": "success"})
+        try:
+            self._create_review_status(statuses, data | {"state": "skipped"})
+        except GitlabCreateError as err:
+            if err.response_code != 400:
+                raise
+            self._warn_skipped_unsupported()
+            if not open_job:
+                self._create_review_status(statuses, data | {"state": "success"})
+
+    @staticmethod
+    def _create_review_status(statuses: ProjectCommitStatusManager, data: dict[str, Any]) -> None:
+        """Post ``data``, once more on a 409: GitLab already retried its own lock before answering it."""
+        try:
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+        except GitlabCreateError as err:
+            if err.response_code != 409:
+                raise
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+
+    @classmethod
+    def _warn_skipped_unsupported(cls) -> None:
+        if not cls._skipped_unsupported_warned:
+            cls._skipped_unsupported_warned = True
+            logger.warning(
+                "This GitLab rejects a skipped commit status; review checks that did not complete show success, "
+                "with their outcome in the description"
+            )
 
     def get_merge_request_note(
         self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False

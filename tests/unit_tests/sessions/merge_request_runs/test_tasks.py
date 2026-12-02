@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage
 from sessions.executor.lock import SessionLock
 from sessions.inbox.drain import Drain
 from sessions.legs import NOT_RUN_ARCHIVED
+from sessions.merge_request_runs.guards import JobGuard, JobNotStarted
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 from sessions.services import TaskRun
@@ -140,10 +141,62 @@ async def test_address_mr_comments_hands_the_merge_request_and_its_run_to_the_ad
         "agent_thinking_level": None,
         "references": None,
         "mcp_overrides": None,
-        "on_context_ready": None,
+        "on_context_ready": ANY,
         "requeue": ANY,
     }
     run_lookup.assert_awaited_once_with("tr-1")
+
+
+class TestOnContextReady:
+    """The hook the addressor's run awaits once its checkout is ready."""
+
+    async def _hook(self, task):
+        client = MagicMock()
+        client.get_merge_request.return_value = _mr(merged=False)
+        address = AsyncMock(return_value={"response": "done"})
+        with (
+            patch("sessions.merge_request_runs.tasks.RepoClient.create_instance", return_value=client),
+            patch("sessions.merge_request_runs.guards.JobGuard.askip", AsyncMock(return_value=None)),
+            patch(_ADDRESS, address),
+        ):
+            await task()
+        return address.await_args.kwargs["on_context_ready"]
+
+    async def test_a_mentions_run_marks_its_review_started(self):
+        hook = await self._hook(_mention_task)
+
+        with patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as astart:
+            await hook("chore/x")
+
+        astart.assert_awaited_once_with("run-1")
+
+    async def test_a_jobs_run_marks_its_review_started_after_its_guard_checked_again(self):
+        calls = []
+
+        def recheck(_guard, _ref):
+            calls.append("recheck")
+
+        with patch.object(JobGuard, "arecheck", autospec=True, side_effect=recheck):
+            hook = await self._hook(_job_task)
+            with patch(
+                "sessions.review_entries.ReviewEntries.astart",
+                AsyncMock(side_effect=lambda run_id: calls.append(("astart", run_id))),
+            ):
+                await hook("chore/x")
+
+        assert calls == ["recheck", ("astart", "run-1")]
+
+    async def test_a_job_its_guard_stops_is_not_marked_started(self):
+        stopped = JobNotStarted({"response": "not run"})
+        with patch.object(JobGuard, "arecheck", autospec=True, side_effect=stopped):
+            hook = await self._hook(_job_task)
+            with (
+                patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as astart,
+                pytest.raises(JobNotStarted),
+            ):
+                await hook("chore/x")
+
+        astart.assert_not_awaited()
 
 
 def _job_task(**kwargs):

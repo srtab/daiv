@@ -25,6 +25,7 @@ from sessions.inbox.post import Inbox
 from sessions.merge_request_runs.starter import Mention, Request, RunStarter, StartOutcome
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.models import EventKind, Run, RunStatus, SessionOrigin
+from sessions.review_entries import ReviewEntries
 from sessions.services import BatchSubmitFailure
 
 if TYPE_CHECKING:
@@ -87,10 +88,18 @@ class MergeRequestRuns:
             title=title,
             reply=self._reply_under(mention),
             ref=ref,
+            reviews=ReviewEntries.is_review_request(mention.body),
         )
 
     async def astart_job(
-        self, caller: Caller, request: Request, *, title: str, ref: str, merge_request_web_url: str = ""
+        self,
+        caller: Caller,
+        request: Request,
+        *,
+        title: str,
+        ref: str,
+        merge_request_web_url: str = "",
+        head_sha: str = "",
     ) -> StartOutcome:
         """Start ``request`` on the merge request's branch ``ref``: as a ``merge_request_job`` with a run of its own in
         the session that owns the merge request when one does, in the environment it names, else the session's; else
@@ -99,9 +108,11 @@ class MergeRequestRuns:
 
         Raises :class:`~sessions.inbox.merge_request_jobs.MergeRequestJobRefused` with the merge request's state when it
         finds the merge request merged or closed in the owning session.
+
+        ``head_sha`` is the merge request's head when the caller read it, where a ``/code-review`` shows queued.
         """
         if (ownership := await Ownerships(self.repo_id).afind_open(self.merge_request_iid, title=title)) is not None:
-            return await self._apost_job(ownership, caller, request, merge_request_web_url)
+            return await self._apost_job(ownership, caller, request, merge_request_web_url, head_sha)
         return await self.starter.astart(
             address_merge_request_task,
             caller,
@@ -122,15 +133,26 @@ class MergeRequestRuns:
             ref=ref,
             request=request,
             merge_request_web_url=merge_request_web_url,
+            reviews=ReviewEntries.is_review_request(request.prompt),
+            head_sha=head_sha,
         )
 
     async def _apost_job(
-        self, ownership: MergeRequestOwnership, caller: Caller, request: Request, merge_request_web_url: str
+        self,
+        ownership: MergeRequestOwnership,
+        caller: Caller,
+        request: Request,
+        merge_request_web_url: str,
+        head_sha: str,
     ) -> StartOutcome:
         thread_id = ownership.session.thread_id
         try:
             run = await MergeRequestJobs(thread_id, self.repo_id, self.merge_request_iid).apost(
-                caller, request, ref=ownership.source_branch, merge_request_web_url=merge_request_web_url
+                caller,
+                request,
+                ref=ownership.source_branch,
+                merge_request_web_url=merge_request_web_url,
+                head_sha=head_sha,
             )
         except MergeRequestJobRefused as refused:
             if refused.reason != ARCHIVED:
@@ -164,6 +186,7 @@ class MergeRequestRuns:
                 title=merge_request.title,
                 ref=merge_request.source_branch,
                 merge_request_web_url=merge_request.web_url or "",
+                head_sha=merge_request.sha or "",
             )
         except MergeRequestJobRefused as job_refused:
             return refused(NOT_OPEN.format(iid=iid, state=job_refused.reason))

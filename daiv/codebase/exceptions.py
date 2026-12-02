@@ -28,3 +28,7 @@ class CloneRefNotFoundError(RuntimeError):
 
 class CloneCredentialUnavailableError(RuntimeError):
     """Raised when no ephemeral clone token could be provisioned and the PAT can't stand in for it."""
+
+
+class ReviewCheckRefused(Exception):  # noqa: N818
+    """The platform refused DAIV's review check: no permission, or GitLab has no such pipeline."""

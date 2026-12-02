@@ -67,6 +67,14 @@ versions from leaving the entry running; it is the one recorded exception (plan.
 **Alternatives considered**: `success` for every outcome, as CodeRabbit does by default
 (`fail_commit_status: false`). It reports a success that did not happen, which principle VI forbids. Rejected.
 
+**Implementation finding (2026-12-02, approved by the maintainer the same day)**: in GitLab's `CommitStatus` state machine,
+`skip` transitions only from `created`, `waiting_for_resource`, `preparing` and `pending`, and
+`Ci::CreateCommitStatusService#apply_job_state!` rescues no invalid transition, so `skipped` posted onto the running
+job errors instead of finishing it. A review that did not complete therefore posts `success` to its open job, then
+`skipped`, which adds a fresh job and marks the first retried. The end state matches the decision above; the pipeline
+shows the `success` for the instant between the two posts. A GitLab that rejects `skipped` keeps that `success`, the
+recorded exception. Not yet observed on a live GitLab (quickstart Q4).
+
 ## R4. GitHub: check run
 
 **Decision**: A check run named `daiv/code-review` on the reviewed commit, created by the App

@@ -69,6 +69,7 @@ async def run_job_task(
     from sessions.inbox.merge_request_jobs import MergeRequestJobs, RunOptions
     from sessions.inbox.render import RunInput
     from sessions.multi_repo import acontinues_multi_repo_session
+    from sessions.review_entries import ReviewEntries
 
     if not thread_id:
         raise ValueError("run_job_task requires a non-empty thread_id; mint one before enqueueing")
@@ -139,7 +140,7 @@ async def run_job_task(
             agent_options={"fork_branch": fork_branch},
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),
-        RunHooks(on_failure=_log_failure),
+        RunHooks(on_context_ready=ReviewEntries.start_hook(run_id), on_failure=_log_failure),
         should_stop=partial(_acancel_requested, run_id) if run_id else None,
     )
 

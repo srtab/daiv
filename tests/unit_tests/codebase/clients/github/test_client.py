@@ -11,10 +11,10 @@ from github.NamedUser import NamedUser
 from github.PullRequestComment import PullRequestComment
 from github.Repository import Repository as GhRepository
 
-from codebase.base import GitPlatform, MergeRequestCommit, Repository, User
+from codebase.base import GitPlatform, MergeRequestCommit, Repository, ReviewCheck, ReviewCheckState, User
 from codebase.clients.base import CommentThread, Emoji, GitAuthEnv
 from codebase.clients.github.client import GitHubClient
-from codebase.exceptions import CloneRefNotFoundError
+from codebase.exceptions import CloneRefNotFoundError, ReviewCheckRefused
 
 
 class TestGitHubClient:
@@ -769,3 +769,78 @@ class TestGitHubClient:
 
         assert exc_info.value.ref == "gone-branch"
         assert exc_info.value.repo_slug == "owner/repo"
+
+
+class TestSetReviewCheck:
+    """DAIV's review check as a check run created by the App."""
+
+    REPO_URL = "https://api.github.com/repos/owner/repo"
+
+    @pytest.fixture
+    def requester(self):
+        integration = Mock()
+        integration.get_app_installation.return_value.get_github_for_installation.return_value = Mock()
+        self.client = GitHubClient(integration=integration, installation_id=67890)
+        requester = Mock(base_url="https://api.github.com", is_not_lazy=False)
+        requester.requestJsonAndCheck.return_value = ({}, {"id": 77})
+        self.client.client.get_repo.return_value = GhRepository(requester, {}, {"url": self.REPO_URL}, completed=True)
+        return requester
+
+    def _set(self, state=ReviewCheckState.IN_PROGRESS, *, platform_id=None, details_url="https://daiv/s#run-1"):
+        check = ReviewCheck(sha="abc", state=state, description="Review in progress", details_url=details_url)
+        return self.client.set_review_check("owner/repo", 7, check, platform_id=platform_id)
+
+    def test_it_creates_a_check_run_on_the_commit(self, requester):
+        assert self._set() == 77
+
+        requester.requestJsonAndCheck.assert_called_once_with(
+            "POST",
+            f"{self.REPO_URL}/check-runs",
+            input={
+                "name": "daiv/code-review",
+                "head_sha": "abc",
+                "details_url": "https://daiv/s#run-1",
+                "status": "in_progress",
+                "output": {"title": "Review in progress", "summary": "Review in progress"},
+            },
+        )
+
+    def test_it_edits_the_check_run_it_created(self, requester):
+        assert self._set(ReviewCheckState.SUCCESS, platform_id=77) == 77
+
+        requester.requestJsonAndCheck.assert_called_once()
+        verb, url = requester.requestJsonAndCheck.call_args.args
+        assert (verb, url) == ("PATCH", f"{self.REPO_URL}/check-runs/77")
+        assert requester.requestJsonAndCheck.call_args.kwargs["input"]["conclusion"] == "success"
+
+    @pytest.mark.parametrize(
+        ("state", "fields"),
+        [
+            (ReviewCheckState.QUEUED, {"status": "queued"}),
+            (ReviewCheckState.IN_PROGRESS, {"status": "in_progress"}),
+            (ReviewCheckState.SUCCESS, {"status": "completed", "conclusion": "success"}),
+            (ReviewCheckState.NEUTRAL, {"status": "completed", "conclusion": "neutral"}),
+        ],
+    )
+    def test_no_state_fails_a_required_check(self, requester, state, fields):
+        self._set(state)
+
+        sent = requester.requestJsonAndCheck.call_args.kwargs["input"]
+        assert {key: sent[key] for key in ("status", "conclusion") if key in sent} == fields
+
+    def test_without_a_link_it_sends_no_details_url(self, requester):
+        self._set(details_url=None)
+
+        assert "details_url" not in requester.requestJsonAndCheck.call_args.kwargs["input"]
+
+    def test_a_missing_checks_permission_is_review_check_refused(self, requester):
+        requester.requestJsonAndCheck.side_effect = GithubException(403, {"message": "Resource not accessible"}, None)
+
+        with pytest.raises(ReviewCheckRefused):
+            self._set()
+
+    def test_another_failure_propagates(self, requester):
+        requester.requestJsonAndCheck.side_effect = GithubException(500, None, None)
+
+        with pytest.raises(GithubException):
+            self._set(platform_id=77)

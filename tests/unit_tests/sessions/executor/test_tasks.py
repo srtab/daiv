@@ -209,7 +209,7 @@ async def _execute_run_call(thread_id: str, **task_kwargs) -> dict:
     captured: dict = {}
 
     async def _execute_run(spec, hooks=None, *, should_stop=None):
-        captured.update(spec=spec, should_stop=should_stop)
+        captured.update(spec=spec, hooks=hooks, should_stop=should_stop)
         return SimpleNamespace(agent_result={"response": "ok"})
 
     with patch("sessions.executor.run.execute_run", _execute_run):
@@ -603,6 +603,16 @@ async def test_run_job_task_hands_fork_branch_to_the_agent(fork_branch):
     captured = await _execute_run_call(await amake_job_session(), fork_branch=fork_branch)
 
     assert captured["spec"].agent_options == {"fork_branch": fork_branch}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_run_job_task_marks_its_review_started_once_its_checkout_is_ready():
+    captured = await _execute_run_call(await amake_job_session(), run_id="run-9")
+
+    with patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as astart:
+        await captured["hooks"].on_context_ready("main")
+
+    astart.assert_awaited_once_with("run-9")
 
 
 @pytest.mark.django_db(transaction=True)
