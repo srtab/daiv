@@ -1721,7 +1721,7 @@ class TestSetReviewReaction:
 
         self.client.set_review_reaction("group/repo", 7, reviewing=False)
 
-        merge_request.awardemojis.list.assert_called_once_with(iterator=True, **self.REQUEST)
+        merge_request.awardemojis.list.assert_called_once_with(iterator=True, per_page=100, **self.REQUEST)
         daivs.delete.assert_called_once_with(**self.REQUEST)
         someone_elses.delete.assert_not_called()
         daivs_thumbsup.delete.assert_not_called()

@@ -49,8 +49,9 @@ from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
 
+    from gitlab.base import RESTObject
     from gitlab.v4.objects import (
         Project,
         ProjectCommitStatusManager,
@@ -172,6 +173,24 @@ def _create_award_emoji(target: AwardEmojiTarget, emoji: Emoji, **request: Any):
     except GitlabCreateError as e:
         if not _is_award_emoji_taken_error(e):
             raise
+
+
+def _own_awards(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any) -> Iterator[RESTObject]:
+    """The awards of `emoji` user `user_id` made on `target`: at most one, as GitLab takes one per user and name."""
+    for award in target.awardemojis.list(iterator=True, **request):
+        if award.name == emoji and award.user["id"] == user_id:
+            yield award
+
+
+def _delete_award_emoji(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any):
+    """Take back the `emoji` user `user_id` awarded on `target`, idempotently — an award already gone is a success."""
+    for award in _own_awards(target, emoji, user_id, per_page=100, **request):
+        try:
+            award.delete(**request)
+        except GitlabDeleteError as e:
+            if e.response_code != 404:
+                raise
+        return
 
 
 class GitLabClient(RepoClient):
@@ -759,13 +778,7 @@ class GitLabClient(RepoClient):
         """
         project = self.client.projects.get(repo_id, lazy=True)
         issue = project.issues.get(issue_id, lazy=True)
-        current_user_id = self.current_user.id
-
-        for award_emoji in issue.awardemojis.list(iterator=True):
-            if award_emoji.name == emoji and award_emoji.user["id"] == current_user_id:
-                return True
-
-        return False
+        return any(_own_awards(issue, emoji, self.current_user.id))
 
     # Merge request
     def update_or_create_merge_request(
@@ -1250,16 +1263,8 @@ class GitLabClient(RepoClient):
         try:
             if reviewing:
                 _create_award_emoji(merge_request, Emoji.EYES, **_REVIEW_CHECK_REQUEST)
-                return
-            current_user_id = self.current_user.id
-            for award in merge_request.awardemojis.list(iterator=True, **_REVIEW_CHECK_REQUEST):
-                if award.name != Emoji.EYES or award.user["id"] != current_user_id:
-                    continue
-                try:
-                    award.delete(**_REVIEW_CHECK_REQUEST)
-                except GitlabDeleteError as err:
-                    if err.response_code != 404:
-                        raise
+            else:
+                _delete_award_emoji(merge_request, Emoji.EYES, self.current_user.id, **_REVIEW_CHECK_REQUEST)
         except GitlabError as err:
             if err.response_code == 403:
                 raise ReviewCheckRefused(f"GitLab refused the review reaction on {repo_id}: 403") from err

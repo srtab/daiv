@@ -28,11 +28,9 @@ REPO = "group/repo"
 @pytest.fixture(autouse=True)
 def fresh_state():
     cache.clear()
-    ReviewEntries._refused_repos.clear()
-    ReviewEntries._reaction_refused_repos.clear()
+    ReviewEntries._refused.clear()
     yield
-    ReviewEntries._refused_repos.clear()
-    ReviewEntries._reaction_refused_repos.clear()
+    ReviewEntries._refused.clear()
 
 
 @pytest.fixture
