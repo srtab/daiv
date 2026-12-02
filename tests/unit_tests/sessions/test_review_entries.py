@@ -12,7 +12,8 @@ from django.utils import timezone
 
 import pytest
 from asgiref.sync import sync_to_async
-from gitlab.exceptions import GitlabCreateError
+from github import GithubException
+from gitlab.exceptions import GitlabCreateError, GitlabGetError
 from sessions.inbox.merge_request_jobs import NOT_STARTED_MERGED
 from sessions.models import ReviewEntry, ReviewEntryState, ReviewOutcome, Run, RunStatus, Session, SessionOrigin
 from sessions.review_entries import ReviewEntries
@@ -102,6 +103,13 @@ class TestWhatAnEntryShows:
                 ReviewOutcome.ALREADY_REVIEWED,
             ),
             (
+                RunStatus.SUCCESSFUL,
+                {"result_summary": "## Code review\n\n**Already reviewed at `abc1234`** — no new commits."},
+                ReviewCheckState.SUCCESS,
+                "Already reviewed: no new commits",
+                ReviewOutcome.ALREADY_REVIEWED,
+            ),
+            (
                 RunStatus.FAILED,
                 {"cancel_requested_at": timezone.now()},
                 ReviewCheckState.NEUTRAL,
@@ -117,11 +125,19 @@ class TestWhatAnEntryShows:
                 ReviewOutcome.WAITING_INPUT,
             ),
         ],
-        ids=["running", "completed", "already-reviewed", "stopped", "failed", "waiting-input"],
+        ids=[
+            "running",
+            "completed",
+            "already-reviewed",
+            "already-reviewed-formatted",
+            "stopped",
+            "failed",
+            "waiting-input",
+        ],
     )
     def test_a_started_review_shows_how_its_run_is_going(self, platform, status, fields, state, description, outcome):
         run = _run(status, **fields)
-        entry = _entry(run)
+        entry = _entry(run, sha="head1")
 
         _sync(run)
 
@@ -189,6 +205,26 @@ class TestWhatAnEntryShows:
 
         assert platform.sent[0].check.details_url is None
 
+    def test_a_review_that_ended_before_it_was_shown_is_not_put_on_a_newer_head(self, platform):
+        run = _ended(RunStatus.SUCCESSFUL)
+        entry = _entry(run, sha="reviewed")
+
+        _sync(run)
+
+        assert platform.sent == []
+        entry.refresh_from_db()
+        assert entry.sent_state == ReviewEntryState.ABSENT
+
+    def test_a_review_that_ended_before_it_was_shown_on_no_known_commit_gets_no_entry(self, platform):
+        run = _ended(RunStatus.SUCCESSFUL)
+        entry = _entry(run)
+
+        _sync(run)
+
+        assert platform.sent == []
+        entry.refresh_from_db()
+        assert entry.sent_state == ReviewEntryState.ABSENT
+
     def test_a_description_is_cut_to_what_the_platform_takes(self, platform):
         run = _run(RunStatus.FAILED, error_message=NOT_STARTED_MERGED + " " + "x" * 300)
         _entry(run, started=False, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
@@ -239,6 +275,32 @@ class TestWhenThePlatformCannotTakeIt:
         assert entry.sent_state == ReviewEntryState.QUEUED
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
+    @pytest.mark.parametrize(
+        "error",
+        [GitlabCreateError(error_message="bad", response_code=400), GithubException(422, {"message": "No commit"})],
+        ids=["gitlab-400", "github-422"],
+    )
+    def test_a_check_the_platform_rejects_for_good_is_not_retried(self, platform, error):
+        platform.client.set_review_check.side_effect = error
+        run = _run()
+        entry = _entry(run, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        entry.refresh_from_db()
+        assert entry.sent_state == ReviewEntryState.ABSENT
+
+    def test_a_shown_review_whose_merge_request_is_gone_is_still_finished(self, platform):
+        platform.client.get_merge_request.side_effect = GitlabGetError(response_code=404)
+        run = _run()
+        entry = _entry(run, sha="head1", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+
+        _sync(run)
+
+        assert _shown(platform) == [(ReviewCheckState.IN_PROGRESS, "Review in progress", "head1", 42)]
+        entry.refresh_from_db()
+        assert entry.sent_state == ReviewEntryState.IN_PROGRESS
+
 
 @pytest.mark.django_db
 class TestReviewsOfOneCommit:
@@ -285,6 +347,15 @@ class TestReviewsOfOneCommit:
         _sync(first)
 
         assert platform.sent == []
+
+    def test_a_review_of_another_merge_request_on_the_commit_gets_an_entry_of_its_own(self, platform):
+        first, second = _run(), _run()
+        _entry(first, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+        ReviewEntry.objects.create(run=second, repo_id=REPO, merge_request_iid=8, started_at=timezone.now())
+
+        _sync(second)
+
+        assert [(item.merge_request_id, item.id) for item in platform.sent] == [(8, None)]
 
     def test_a_review_of_a_commit_whose_entry_finished_starts_a_new_one(self, platform):
         _entry(_ended(RunStatus.SUCCESSFUL), sha="head1", sent_state=ReviewEntryState.FINISHED, platform_id=42)
@@ -477,3 +548,56 @@ class TestSweep:
         errors = [record for record in caplog.records if record.levelno == logging.ERROR]
         assert len(errors) == 1
         assert f"[{late.pk}, {gone.pk}]" in errors[0].getMessage()
+
+    def test_an_entry_another_running_review_holds_open_is_no_error(self, platform, caplog):
+        _entry(
+            _ended(RunStatus.FAILED, ago=timedelta(minutes=11)), sha="head1", sent_state=ReviewEntryState.IN_PROGRESS
+        )
+        _entry(_run(), sha="head1", sent_state=ReviewEntryState.IN_PROGRESS)
+
+        with caplog.at_level(logging.WARNING, logger="daiv.sessions"):
+            ReviewEntries().sweep()
+
+        assert platform.sent == []
+        assert not [record for record in caplog.records if record.levelno == logging.ERROR]
+
+
+@pytest.mark.django_db
+class TestCarryingAReviewOn:
+    def _next_run(self, run: Run) -> Run:
+        return Run.objects.create(
+            session=run.session, trigger_type=SessionOrigin.API_JOB, repo_id=REPO, status=RunStatus.READY
+        )
+
+    def test_the_run_answering_a_reviews_question_reviews_again(self):
+        asked = _ended(RunStatus.WAITING_INPUT)
+        _entry(asked, sha="head1", sent_state=ReviewEntryState.FINISHED)
+        answer = self._next_run(asked)
+
+        ReviewEntries.resume(answer)
+
+        entry = ReviewEntry.objects.get(run=answer)
+        assert (entry.repo_id, entry.merge_request_iid, entry.sha, entry.sent_state) == (
+            REPO, 7, "", ReviewEntryState.UNSENT,
+        )  # fmt: skip
+
+    def test_a_run_after_a_review_that_asked_nothing_is_no_review(self):
+        done = _ended(RunStatus.SUCCESSFUL)
+        _entry(done, sha="head1", sent_state=ReviewEntryState.FINISHED)
+        follow_up = self._next_run(done)
+
+        ReviewEntries.resume(follow_up)
+
+        assert not ReviewEntry.objects.filter(run=follow_up).exists()
+
+    def test_a_requeued_run_takes_over_the_stopped_runs_open_entry(self):
+        stopped = _run()
+        entry = _entry(stopped, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+        requeued = self._next_run(stopped)
+
+        ReviewEntries.carry_over(Run.objects.filter(pk=stopped.pk), requeued)
+
+        entry.refresh_from_db()
+        assert (entry.run_id, entry.started_at, entry.sent_state) == (
+            requeued.pk, None, ReviewEntryState.IN_PROGRESS,
+        )  # fmt: skip

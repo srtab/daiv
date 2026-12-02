@@ -509,8 +509,9 @@ class _Take:
         return run
 
     def _accept_review(self, run: Run, waking: list[InboxEvent]) -> None:
-        """Mark ``run`` a code review of the merge request a mention it takes asks to review, unless it is one already:
-        a job posted with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
+        """Mark ``run`` a code review of the merge request a mention it takes asks to review, or, when it takes a
+        person's message, of the review its session's last run asked them about; unless it is one already: a job posted
+        with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
         mention = next(
             (
                 event
@@ -521,8 +522,13 @@ class _Take:
             ),
             None,
         )
-        if mention is not None and not ReviewEntry.objects.filter(run=run).exists():
+        answering = mention is None and any(event.kind in PERSON_KINDS for event in waking)
+        if not (mention is not None or answering) or ReviewEntry.objects.filter(run=run).exists():
+            return
+        if mention is not None:
             ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+        else:
+            ReviewEntries.resume(run)
 
     def _agent_override(self, person: InboxEvent | None) -> tuple[str, str]:
         if person is not None and person.payload.get("agent_model"):

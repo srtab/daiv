@@ -209,8 +209,8 @@ async def test_a_requeued_review_reviews_again():
     await _requeue(interrupted)
 
     requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
-    entry = await ReviewEntry.objects.aget(run=requeued)
-    assert (entry.repo_id, entry.merge_request_iid, entry.sha) == ("group/repo", 7, "")
+    entry = await ReviewEntry.objects.aget()
+    assert (entry.run_id, entry.repo_id, entry.merge_request_iid, entry.sha) == (requeued.pk, "group/repo", 7, "abc")
 
 
 @pytest.mark.django_db(transaction=True)

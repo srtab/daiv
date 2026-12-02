@@ -31,4 +31,4 @@ class CloneCredentialUnavailableError(RuntimeError):
 
 
 class ReviewCheckRefused(Exception):  # noqa: N818
-    """The platform refused DAIV's review check: no permission, or GitLab has no such pipeline."""
+    """The platform refused DAIV's review check: no permission."""

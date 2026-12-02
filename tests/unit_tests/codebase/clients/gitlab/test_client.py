@@ -1529,18 +1529,21 @@ class TestSetReviewCheck:
         assert self._posted(project) == posted * 2
         assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
-    @pytest.mark.parametrize("code", [403, 404])
-    def test_a_refusal_is_review_check_refused(self, project, code):
-        project.commits.get.return_value.statuses.create.side_effect = GitlabCreateError(response_code=code)
+    def test_a_refusal_is_review_check_refused(self, project):
+        project.commits.get.return_value.statuses.create.side_effect = GitlabCreateError(response_code=403)
 
         with pytest.raises(ReviewCheckRefused):
             self._set()
 
-    def test_a_merge_request_it_cannot_read_is_review_check_refused(self, project):
+    def test_a_pipeline_that_is_gone_gets_nothing(self, project):
+        project.commits.get.return_value.statuses.create.side_effect = GitlabCreateError(response_code=404)
+
+        assert self._set(ReviewCheckState.SUCCESS, platform_id=5) is None
+
+    def test_a_merge_request_that_is_gone_gets_nothing(self, project):
         project.mergerequests.get.side_effect = GitlabGetError(response_code=404)
 
-        with pytest.raises(ReviewCheckRefused):
-            self._set()
+        assert self._set() is None
 
     def test_a_conflict_is_retried_once(self, project):
         statuses = project.commits.get.return_value.statuses

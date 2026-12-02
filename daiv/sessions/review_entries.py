@@ -13,30 +13,35 @@ entry converges whatever order they arrive in. Nothing on the run's own path cal
 An entry's commit is the merge request's head when DAIV first sends it. A queued entry whose run starts after the head
 moved finishes superseded, and a new row takes the new head. Overlapping reviews of one commit share one platform entry:
 in progress while any of them is, never back to queued, and finished with the outcome of the one that ended last. A row
-never sent whose run ended before it started, or was deleted, gets no entry (``absent``), as does a repository with
-``pull_request_assistant.review_status`` off when the row is first sent, a GitLab merge request without a pipeline for
-the commit, and a platform that refuses DAIV.
+never sent whose run ended before it started, or was deleted, gets no entry (``absent``), as does one first sent after
+its run ended unless the head is still the commit it was queued on, a repository with
+``pull_request_assistant.review_status`` off when the row is first sent, a GitLab merge request or pipeline that is
+gone, and a platform that refuses or rejects DAIV's check. A review that ends waiting for an answer finishes so, and
+the run the answer starts reviews again (:meth:`ReviewEntries.resume`).
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 
+from redis.exceptions import LockError
 from skills.constants import CODE_REVIEW_SKILL
 
 from automation.agent.agent_settings import resolve_features
 from codebase.base import ReviewCheck, ReviewCheckState
 from codebase.clients import RepoClient
-from codebase.clients.base import PLATFORM_ERRORS, is_not_found
+from codebase.clients.base import PLATFORM_ERRORS, is_not_found, is_transient_platform_error
 from codebase.exceptions import ReviewCheckRefused
 from codebase.repo_config import RepositoryConfig
 from core.site_settings import site_settings
@@ -53,8 +58,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.sessions")
 
 DESCRIPTION_MAX_LENGTH = 255
-ALREADY_REVIEWED_PREFIX = "Already reviewed"
+ALREADY_REVIEWED = re.compile(r"^\W*already reviewed at\W+[0-9a-f]{7,40}\b", re.IGNORECASE | re.MULTILINE)
 STUCK_AFTER = timedelta(minutes=10)
+SEND_LOCK_SECONDS = 120
 NOT_STARTED = "Review did not start"
 SENT = (ReviewEntryState.QUEUED, ReviewEntryState.IN_PROGRESS)
 
@@ -75,6 +81,12 @@ CHECK_STATES = {
     ReviewOutcome.COMPLETED: ReviewCheckState.SUCCESS,
     ReviewOutcome.ALREADY_REVIEWED: ReviewCheckState.SUCCESS,
 }
+
+
+def _rejected(err: Exception) -> bool:
+    """Whether the platform turned the check down for good: a 4xx other than a conflict or an expired token."""
+    code = getattr(err, "response_code", None) or getattr(err, "status", None)
+    return isinstance(code, int) and 400 <= code < 500 and code != 409 and not is_transient_platform_error(err)
 
 
 @dataclass(frozen=True)
@@ -111,8 +123,36 @@ class ReviewEntries:
 
     @staticmethod
     def carry_over(stopped: QuerySet[Run], run: Run) -> None:
-        """Give ``run``, which repeats the ``stopped`` run a worker shutdown ended, that run's review. SYNC ONLY."""
+        """Give ``run``, which repeats the ``stopped`` run a worker shutdown ended, that run's review: its unfinished
+        entries move to ``run`` unstarted, so the commit never shows the stop; else ``run`` gets a new one. SYNC
+        ONLY."""
+        unfinished = ReviewEntry.objects.filter(run__in=stopped).exclude(sent_state__in=ReviewEntryState.terminal())
+        if unfinished.update(run=run, started_at=None, updated_at=timezone.now()):
+            return
         if (entry := ReviewEntry.objects.filter(run__in=stopped).order_by("pk").first()) is not None:
+            ReviewEntry.objects.create(run=run, repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid)
+
+    @staticmethod
+    def resume(run: Run) -> None:
+        """Give ``run``, which a person's message starts, the review its session's last run ended asking them about.
+        SYNC ONLY."""
+        asked = (
+            Run.objects
+            .filter(session_id=run.session_id, finished_at__isnull=False)
+            .exclude(pk=run.pk)
+            .order_by("-finished_at")
+            .first()
+        )
+        if asked is None or asked.status != RunStatus.WAITING_INPUT:
+            return
+        entry = (
+            ReviewEntry.objects
+            .filter(run=asked, superseded=False)
+            .exclude(sent_state=ReviewEntryState.ABSENT)
+            .order_by("-pk")
+            .first()
+        )
+        if entry is not None:
             ReviewEntry.objects.create(run=run, repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid)
 
     @classmethod
@@ -167,7 +207,8 @@ class ReviewEntries:
     def sweep(self) -> None:
         """Finish the unfinished entries whose run ended or was deleted, which a missed ``run_ended`` left behind, and
         log at ERROR those still unfinished ``STUCK_AFTER`` their run ended: the run's ``finished_at``, or the row's
-        ``updated_at`` once the run is gone. SYNC ONLY."""
+        ``updated_at`` once the run is gone. A row whose platform entry another review still running holds open is not
+        stuck. SYNC ONLY."""
         unfinished = ReviewEntry.objects.exclude(sent_state__in=ReviewEntryState.terminal()).filter(
             Q(run__isnull=True) | Q(run__status__in=RunStatus.terminal())
         )
@@ -178,9 +219,17 @@ class ReviewEntries:
                 # One row's failure must not keep the sweep from the others; the next sweep tries it again.
                 logger.exception("Could not sync review entry pk=%s", pk)
         cutoff = timezone.now() - STUCK_AFTER
+        held_open = ReviewEntry.objects.filter(
+            repo_id=OuterRef("repo_id"),
+            merge_request_iid=OuterRef("merge_request_iid"),
+            sha=OuterRef("sha"),
+            sent_state__in=SENT,
+            run__isnull=False,
+        ).exclude(run__status__in=RunStatus.terminal())
         stuck = list(
             unfinished
             .filter(Q(run__finished_at__lt=cutoff) | Q(run__isnull=True, updated_at__lt=cutoff))
+            .exclude(Exists(held_open))
             .order_by("pk")
             .values_list("pk", flat=True)
         )
@@ -214,7 +263,8 @@ class ReviewEntries:
 
     def _ready_to_send(self, entry: ReviewEntry, *, head: str | None) -> bool:
         """Before ``entry``'s first send: mark it absent when it gets no entry, else fix its commit, the merge
-        request's head unless it is queued on the head its caller knew."""
+        request's head unless it is queued on the head its caller knew. A review that already ended keeps only the head
+        it was queued on: a later head may hold commits it never saw."""
         desired = self._desired(entry, entry.run)
         if (
             desired.state == ReviewEntryState.ABSENT
@@ -225,6 +275,10 @@ class ReviewEntries:
         if entry.sha and (desired.state == ReviewEntryState.QUEUED or entry.sha == head):
             return True
         if (head := head or self._head(entry)) is None:
+            return False
+        if desired.state == ReviewEntryState.FINISHED and head != entry.sha:
+            logger.info("Review entry pk=%s ended before it was shown, off the head %s; it gets none", entry.pk, head)
+            self._mark_absent([entry.pk])
             return False
         if head != entry.sha:
             try:
@@ -278,52 +332,70 @@ class ReviewEntries:
         return True
 
     def _send(self, entry: ReviewEntry) -> None:
-        """Lock the rows on ``entry``'s commit, work out what their shared platform entry shows, and send it when that
-        differs from what was last sent."""
-        with transaction.atomic():
-            locked = list(
-                ReviewEntry.objects.select_for_update().filter(repo_id=entry.repo_id, sha=entry.sha).order_by("pk")
-            )
-            entry = next((row for row in locked if row.pk == entry.pk), entry)
-            if entry.sent_state in ReviewEntryState.terminal():
+        """Under a lock on ``entry``'s merge request and commit, work out what the rows there show on their shared
+        platform entry, and send it when that differs from what was last sent. The lock is the cache's, so no database
+        transaction stays open while the platform answers."""
+        key = f"review-entry:{entry.repo_id}:{entry.merge_request_iid}:{entry.sha}"
+        try:
+            with cache.lock(key, timeout=SEND_LOCK_SECONDS, blocking_timeout=SEND_LOCK_SECONDS):  # ty: ignore[missing-attribute]
+                self._send_locked(entry)
+        except LockError:
+            logger.warning("Could not hold the lock on review entry pk=%s; a later sync retries it", entry.pk)
+
+    def _send_locked(self, entry: ReviewEntry) -> None:
+        rows = list(
+            ReviewEntry.objects.filter(
+                repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid, sha=entry.sha
+            ).order_by("pk")
+        )
+        entry = next((row for row in rows if row.pk == entry.pk), entry)
+        if entry.sent_state in ReviewEntryState.terminal():
+            return
+        group = [row for row in rows if row.pk == entry.pk or row.sent_state in SENT]
+        runs = Run.objects.select_related("task_result").in_bulk([row.run_id for row in group if row.run_id])
+        if self._desired(entry, runs.get(entry.run_id)).state == ReviewEntryState.ABSENT:
+            self._mark_absent([entry.pk])
+            return
+        sent = next((row for row in group if row.pk != entry.pk), entry)
+        shown = self._shown(group, runs)
+        if shown.state == ReviewEntryState.QUEUED and sent.sent_state == ReviewEntryState.IN_PROGRESS:
+            shown = Shown(ReviewEntryState.IN_PROGRESS)
+        platform_id = sent.platform_id
+        if shown.state != sent.sent_state:
+            try:
+                platform_id = self.client.set_review_check(
+                    entry.repo_id, entry.merge_request_iid, self._check(entry, shown, runs), platform_id=platform_id
+                )
+            except ReviewCheckRefused as refused:
+                self._log_refused(entry.repo_id, refused)
+                self._mark_absent([row.pk for row in group])
                 return
-            group = [row for row in locked if row.pk == entry.pk or row.sent_state in SENT]
-            runs = Run.objects.select_related("task_result").in_bulk([row.run_id for row in group if row.run_id])
-            if self._desired(entry, runs.get(entry.run_id)).state == ReviewEntryState.ABSENT:
-                self._mark_absent([entry.pk])
-                return
-            sent = next((row for row in group if row.pk != entry.pk), entry)
-            shown = self._shown(group, runs)
-            if shown.state == ReviewEntryState.QUEUED and sent.sent_state == ReviewEntryState.IN_PROGRESS:
-                shown = Shown(ReviewEntryState.IN_PROGRESS)
-            platform_id = sent.platform_id
-            if shown.state != sent.sent_state:
-                try:
-                    platform_id = self.client.set_review_check(
-                        entry.repo_id, entry.merge_request_iid, self._check(entry, shown, runs), platform_id=platform_id
-                    )
-                except ReviewCheckRefused as refused:
-                    self._log_refused(entry.repo_id, refused)
-                    self._mark_absent([row.pk for row in group])
-                    return
-                except PLATFORM_ERRORS:
+            except PLATFORM_ERRORS as err:
+                if _rejected(err):
                     logger.warning(
-                        "Could not set the review check of %s@%s; a later sync retries it",
+                        "The git platform rejected the review check of %s@%s; it gets none",
                         entry.repo_id,
                         entry.sha,
                         exc_info=True,
                     )
-                    return
-                if platform_id is None:
-                    logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
                     self._mark_absent([row.pk for row in group])
                     return
-            ReviewEntry.objects.filter(pk__in=[row.pk for row in group]).update(
-                sent_state=shown.state,
-                sent_outcome=shown.outcome or "",
-                platform_id=platform_id,
-                updated_at=timezone.now(),
-            )
+                logger.warning(
+                    "Could not set the review check of %s@%s; a later sync retries it",
+                    entry.repo_id,
+                    entry.sha,
+                    exc_info=True,
+                )
+                return
+            if platform_id is None:
+                logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
+                self._mark_absent([row.pk for row in group])
+                return
+        ReviewEntry.objects.filter(pk__in=[row.pk for row in group]).exclude(
+            sent_state__in=ReviewEntryState.terminal()
+        ).update(
+            sent_state=shown.state, sent_outcome=shown.outcome or "", platform_id=platform_id, updated_at=timezone.now()
+        )
 
     def _shown(self, group: list[ReviewEntry], runs: dict) -> Shown:
         """In progress while any row wants it, else queued while any wants that, else finished as the row whose run
@@ -355,7 +427,7 @@ class ReviewEntries:
         if row.started_at is None:
             return ReviewOutcome.NOT_STARTED
         if run.status == RunStatus.SUCCESSFUL:
-            if run.response_text.lstrip().startswith(ALREADY_REVIEWED_PREFIX):
+            if ALREADY_REVIEWED.search(run.response_text):
                 return ReviewOutcome.ALREADY_REVIEWED
             return ReviewOutcome.COMPLETED
         if run.status == RunStatus.WAITING_INPUT:
@@ -402,14 +474,15 @@ class ReviewEntries:
 
     def _head(self, entry: ReviewEntry) -> str | None:
         """The head of ``entry``'s merge request; ``None`` when it can't be read now. A merge request that is gone
-        marks the entry absent."""
+        marks an entry never sent absent; one sent stays for its run's end to finish."""
         try:
             sha = self.client.get_merge_request(entry.repo_id, entry.merge_request_iid).sha
         except PLATFORM_ERRORS as err:
             if not is_not_found(err):
                 raise
-            logger.info("Merge request %s!%s is gone; its review gets no entry", entry.repo_id, entry.merge_request_iid)
-            self._mark_absent([entry.pk])
+            logger.info("Merge request %s!%s is gone", entry.repo_id, entry.merge_request_iid)
+            if entry.sent_state == ReviewEntryState.UNSENT:
+                self._mark_absent([entry.pk])
             return None
         if not sha:
             logger.warning("Merge request %s!%s has no head commit yet", entry.repo_id, entry.merge_request_iid)

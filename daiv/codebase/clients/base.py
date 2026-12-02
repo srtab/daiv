@@ -527,7 +527,7 @@ class RepoClient(abc.ABC):
         """Create DAIV's review check on ``check.sha``, or update the one ``platform_id`` names.
 
         Returns the ``platform_id`` to pass next time, or ``None`` when there is nowhere to put it:
-        on GitLab, the merge request has no pipeline for ``check.sha``.
+        on GitLab, the merge request has no pipeline for ``check.sha``, or it or that pipeline is gone.
         Raises ``ReviewCheckRefused`` when the platform refuses DAIV (no permission), and lets other
         platform errors (``PLATFORM_ERRORS``) propagate for a retry.
         """

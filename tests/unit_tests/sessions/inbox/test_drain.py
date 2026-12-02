@@ -1465,6 +1465,23 @@ class TestAcceptingAReview:
 
         assert await ReviewEntry.objects.filter(run=run).acount() == 1
 
+    async def test_a_run_taking_the_answer_to_a_reviews_question_reviews_again(self, enqueue, admin_user):
+        session = await amake_session(user=admin_user)
+        asked = await Run.objects.acreate(
+            session=session,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id=session.repo_id,
+            status=RunStatus.WAITING_INPUT,
+            finished_at=timezone.now(),
+        )
+        await ReviewEntry.objects.acreate(run=asked, repo_id=session.repo_id, merge_request_iid=9, sha="abc")
+        await amake_event(session, EventKind.MENTION, author=admin_user, merge_request_iid=9)
+
+        run = await Drain(session.thread_id).astart()
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.merge_request_iid, entry.sha) == (9, "")
+
     async def test_other_requests_are_no_review(self, enqueue, admin_user):
         session = await amake_session(user=admin_user)
         await amake_event(session, EventKind.MENTION, author=admin_user, merge_request_iid=9)

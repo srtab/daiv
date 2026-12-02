@@ -1163,7 +1163,8 @@ class GitLabClient(RepoClient):
     ) -> int | None:
         """A commit status named ``REVIEW_CHECK_NAME`` in the pipeline ``platform_id``, else in the pipeline the merge
         request shows for ``check.sha``; ``None`` when it has none. It is posted with that ``pipeline_id`` and no
-        ``ref``, so GitLab answers 404 rather than create a pipeline. A 403 or 404 is :class:`ReviewCheckRefused`."""
+        ``ref``, so GitLab answers 404 rather than create a pipeline. A 403 is :class:`ReviewCheckRefused`; a 404, a
+        merge request or pipeline that is gone, is ``None``."""
         project = self.client.projects.get(repo_id, lazy=True)
         open_job = platform_id is not None
         try:
@@ -1185,8 +1186,10 @@ class GitLabClient(RepoClient):
             else:
                 self._create_review_status(statuses, data | {"state": _REVIEW_STATUS_STATES[check.state]})
         except GitlabError as err:
-            if err.response_code in (403, 404):
+            if err.response_code == 403:
                 raise ReviewCheckRefused(f"GitLab refused the review check on {repo_id}: {err.response_code}") from err
+            if err.response_code == 404:
+                return None
             raise
         return platform_id
 
