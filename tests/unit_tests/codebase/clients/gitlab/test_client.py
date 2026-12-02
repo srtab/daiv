@@ -1738,3 +1738,11 @@ class TestSetReviewReaction:
 
         with pytest.raises(GitlabCreateError):
             self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+    @pytest.mark.parametrize("reviewing", [True, False])
+    def test_a_refusal_is_review_check_refused(self, merge_request, reviewing):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(response_code=403)
+        merge_request.awardemojis.list.side_effect = GitlabListError(response_code=403)
+
+        with pytest.raises(ReviewCheckRefused):
+            self.client.set_review_reaction("group/repo", 7, reviewing=reviewing)

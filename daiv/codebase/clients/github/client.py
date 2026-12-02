@@ -839,9 +839,6 @@ class GitHubClient(RepoClient):
             raise
         return platform_id
 
-    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
-        """Nothing: the pull request lists the check run itself."""
-
     def get_merge_request_note(
         self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False
     ) -> Note:

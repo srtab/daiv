@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
 
 from asgiref.sync import sync_to_async
@@ -182,6 +182,9 @@ class RepoClient(abc.ABC):
 
     client: Github | Gitlab
     git_platform: GitPlatform
+    reacts_while_reviewing: ClassVar[bool] = False
+    """Whether :meth:`set_review_reaction` marks merge requests; a platform whose merge request page lists the review
+    check needs no reaction."""
 
     # Repository
     @abc.abstractmethod
@@ -548,10 +551,11 @@ class RepoClient(abc.ABC):
         platform errors (``PLATFORM_ERRORS``) propagate for a retry.
         """
 
-    @abc.abstractmethod
     def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
-        """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way. A
-        platform whose merge request page lists the review check itself does nothing."""
+        """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way. Called
+        only where :attr:`reacts_while_reviewing`. Raises ``ReviewCheckRefused`` when the platform refuses DAIV, and
+        lets other platform errors (``PLATFORM_ERRORS``) propagate."""
+        raise NotImplementedError
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

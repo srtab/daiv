@@ -181,6 +181,7 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
+    reacts_while_reviewing = True
     _skips_unsupported: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
@@ -1246,18 +1247,23 @@ class GitLabClient(RepoClient):
 
     def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
         merge_request = self.client.projects.get(repo_id, lazy=True).mergerequests.get(merge_request_id, lazy=True)
-        if reviewing:
-            _create_award_emoji(merge_request, Emoji.EYES, **_REVIEW_CHECK_REQUEST)
-            return
-        current_user_id = self.current_user.id
-        for award in merge_request.awardemojis.list(iterator=True, **_REVIEW_CHECK_REQUEST):
-            if award.name != Emoji.EYES or award.user["id"] != current_user_id:
-                continue
-            try:
-                award.delete(**_REVIEW_CHECK_REQUEST)
-            except GitlabDeleteError as err:
-                if err.response_code != 404:
-                    raise
+        try:
+            if reviewing:
+                _create_award_emoji(merge_request, Emoji.EYES, **_REVIEW_CHECK_REQUEST)
+                return
+            current_user_id = self.current_user.id
+            for award in merge_request.awardemojis.list(iterator=True, **_REVIEW_CHECK_REQUEST):
+                if award.name != Emoji.EYES or award.user["id"] != current_user_id:
+                    continue
+                try:
+                    award.delete(**_REVIEW_CHECK_REQUEST)
+                except GitlabDeleteError as err:
+                    if err.response_code != 404:
+                        raise
+        except GitlabError as err:
+            if err.response_code == 403:
+                raise ReviewCheckRefused(f"GitLab refused the review reaction on {repo_id}: 403") from err
+            raise
 
     def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
         """The merge request's newest parent pipeline on ``check.sha``: its head pipeline while the head is there.

@@ -20,8 +20,10 @@ gone, and a platform that refuses or rejects DAIV's check. A review that ends wa
 the run the answer starts reviews again (:meth:`ReviewEntries.resume`).
 
 While any entry of a merge request shows queued or in progress, the merge request carries DAIV's reaction
-(``RepoClient.set_review_reaction``), set again each time one of its entries starts or stops showing so: GitLab's merge
-request page shows an entry only as its pipeline's state.
+(``RepoClient.set_review_reaction``) on a platform that ``reacts_while_reviewing``: GitLab's merge request page shows an
+entry only as its pipeline's state. An entry that starts or stops showing so is marked ``reaction_owed`` in the same
+write, and the reaction is set from the merge request's rows, which clears the mark; one the platform failed to set
+stays owed for the sweep.
 """
 
 from __future__ import annotations
@@ -104,9 +106,11 @@ class ReviewEntries:
     """The review entries of code review runs, and what the git platform shows for them."""
 
     _refused_repos: ClassVar[set[str]] = set()
+    _reaction_refused_repos: ClassVar[set[str]] = set()
 
     def __init__(self) -> None:
         self._configs: dict[str, RepositoryConfig] = {}
+        self._deferred_reactions: set[tuple[str, int]] | None = None
 
     @staticmethod
     def is_review_request(text: str) -> bool:
@@ -190,10 +194,10 @@ class ReviewEntries:
             self._sync_entry(pk)
 
     def sweep(self) -> None:
-        """Finish the unfinished entries whose run ended or was deleted, which a missed ``run_ended`` left behind, and
-        log at ERROR those still unfinished ``STUCK_AFTER`` their run ended: the run's ``finished_at``, or the row's
-        ``updated_at`` once the run is gone. A row whose platform entry another review still running holds open is not
-        stuck. SYNC ONLY."""
+        """Finish the unfinished entries whose run ended or was deleted, which a missed ``run_ended`` left behind, set
+        the reactions still owed, and log at ERROR the entries still unfinished ``STUCK_AFTER`` their run ended: the
+        run's ``finished_at``, or the row's ``updated_at`` once the run is gone. A row whose platform entry another
+        review still running holds open is not stuck. SYNC ONLY."""
         unfinished = ReviewEntry.objects.exclude(sent_state__in=ReviewEntryState.terminal()).filter(
             Q(run__isnull=True) | Q(run__status__in=RunStatus.terminal())
         )
@@ -203,6 +207,9 @@ class ReviewEntries:
             except Exception:
                 # One row's failure must not keep the sweep from the others; the next sweep tries it again.
                 logger.exception("Could not sync review entry pk=%s", pk)
+        owed = ReviewEntry.objects.filter(reaction_owed=True).values_list("repo_id", "merge_request_iid").distinct()
+        for repo_id, merge_request_iid in list(owed):
+            self._sync_reaction(repo_id, merge_request_iid)
         cutoff = timezone.now() - STUCK_AFTER
         held_open = ReviewEntry.objects.filter(
             repo_id=OuterRef("repo_id"),
@@ -310,8 +317,14 @@ class ReviewEntries:
                     "started_at": entry.started_at,
                 },
             )
-        self._sync_entry(entry.pk)
-        self._sync_entry(successor.pk, head=head)
+        self._deferred_reactions = deferred = set()
+        try:
+            self._sync_entry(entry.pk)
+            self._sync_entry(successor.pk, head=head)
+        finally:
+            self._deferred_reactions = None
+        for repo_id, merge_request_iid in deferred:
+            self._sync_reaction(repo_id, merge_request_iid)
         return True
 
     def _send(self, entry: ReviewEntry) -> None:
@@ -325,11 +338,16 @@ class ReviewEntries:
         except LockError:
             logger.warning("Could not hold the lock on review entry pk=%s; a later sync retries it", entry.pk)
             return
-        if toggled:
+        if not toggled:
+            return
+        if self._deferred_reactions is not None:
+            self._deferred_reactions.add((entry.repo_id, entry.merge_request_iid))
+        else:
             self._sync_reaction(entry.repo_id, entry.merge_request_iid)
 
     def _send_locked(self, entry: ReviewEntry) -> bool:
-        """Returns whether the platform entry started or stopped showing queued or in progress."""
+        """Returns whether the merge request owes a reaction: its platform entry started or stopped showing queued or
+        in progress on a platform that ``reacts_while_reviewing``."""
         rows = list(
             ReviewEntry.objects.filter(
                 repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid, sha=entry.sha
@@ -350,13 +368,14 @@ class ReviewEntries:
             shown = Shown(ReviewEntryState.IN_PROGRESS)
         platform_id = sent.platform_id
         was_shown = sent.sent_state in SENT
+        reacts = self.client.reacts_while_reviewing
         if shown.state != sent.sent_state:
             try:
                 platform_id = self.client.set_review_check(
                     entry.repo_id, entry.merge_request_iid, self._check(entry, shown, runs), platform_id=platform_id
                 )
             except ReviewCheckRefused as refused:
-                self._log_refused(entry.repo_id, refused)
+                self._log_refused(entry.repo_id, refused, seen=self._refused_repos, what="review check")
                 platform_id = None
             except PLATFORM_ERRORS as err:
                 if not _rejected(err):
@@ -378,29 +397,44 @@ class ReviewEntries:
                 if platform_id is None:
                     logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
             if platform_id is None:
-                self._mark_absent([row.pk for row in group])
-                return was_shown
+                owed = reacts and was_shown
+                self._mark_absent([row.pk for row in group], reaction_owed=owed)
+                return owed
         sent_fields = (shown.state, shown.outcome or "", platform_id)
         if all((row.sent_state, row.sent_outcome, row.platform_id) == sent_fields for row in group):
             return False
+        owed = reacts and was_shown != (shown.state in SENT)
         ReviewEntry.objects.filter(pk__in=[row.pk for row in group]).exclude(
             sent_state__in=ReviewEntryState.terminal()
         ).update(
-            sent_state=shown.state, sent_outcome=shown.outcome or "", platform_id=platform_id, updated_at=timezone.now()
+            sent_state=shown.state,
+            sent_outcome=shown.outcome or "",
+            platform_id=platform_id,
+            updated_at=timezone.now(),
+            **({"reaction_owed": True} if owed else {}),
         )
-        return was_shown != (shown.state in SENT)
+        return owed
 
     def _sync_reaction(self, repo_id: str, merge_request_iid: int) -> None:
         """Set DAIV's reaction on the merge request from whether any of its entries shows queued or in progress, read
-        under a lock on the merge request so the last sync to hold it sends what its rows show now. A failure is
-        logged; the next entry there to start or stop showing so sets it again."""
+        under a lock on the merge request so the last sync to hold it sends what its rows show now, and clear the
+        marks it read. A refusal or a merge request that is gone clears them too; any other failure leaves them for
+        the sweep."""
+        rows = ReviewEntry.objects.filter(repo_id=repo_id, merge_request_iid=merge_request_iid)
         key = f"review-reaction:{repo_id}:{merge_request_iid}"
         try:
             with cache.lock(key, timeout=SEND_LOCK_SECONDS, blocking_timeout=SEND_LOCK_SECONDS):  # ty: ignore[missing-attribute]
-                reviewing = ReviewEntry.objects.filter(
-                    repo_id=repo_id, merge_request_iid=merge_request_iid, sent_state__in=SENT
-                ).exists()
-                self.client.set_review_reaction(repo_id, merge_request_iid, reviewing=reviewing)
+                owed = list(rows.filter(reaction_owed=True).values_list("pk", flat=True))
+                reviewing = rows.filter(sent_state__in=SENT).exists()
+                try:
+                    self.client.set_review_reaction(repo_id, merge_request_iid, reviewing=reviewing)
+                except ReviewCheckRefused as refused:
+                    self._log_refused(repo_id, refused, seen=self._reaction_refused_repos, what="reaction")
+                except PLATFORM_ERRORS as err:
+                    if not is_not_found(err):
+                        raise
+                    logger.info("Merge request %s!%s is gone; it gets no reaction", repo_id, merge_request_iid)
+                ReviewEntry.objects.filter(pk__in=owed).update(reaction_owed=False)
         except LockError:
             logger.warning("Could not hold the lock on the review reaction of %s!%s", repo_id, merge_request_iid)
         except PLATFORM_ERRORS:
@@ -504,16 +538,18 @@ class ReviewEntries:
         return self._configs[repo_id]
 
     @staticmethod
-    def _mark_absent(pks: Iterable[int]) -> None:
+    def _mark_absent(pks: Iterable[int], *, reaction_owed: bool = False) -> None:
         ReviewEntry.objects.filter(pk__in=list(pks)).exclude(sent_state__in=ReviewEntryState.terminal()).update(
-            sent_state=ReviewEntryState.ABSENT, updated_at=timezone.now()
+            sent_state=ReviewEntryState.ABSENT,
+            updated_at=timezone.now(),
+            **({"reaction_owed": True} if reaction_owed else {}),
         )
 
-    @classmethod
-    def _log_refused(cls, repo_id: str, refused: ReviewCheckRefused) -> None:
-        """At ERROR once per repository and process: an operator can grant the permission."""
-        if repo_id in cls._refused_repos:
-            logger.info("The git platform refused the review check on %s again: %s", repo_id, refused)
+    @staticmethod
+    def _log_refused(repo_id: str, refused: ReviewCheckRefused, *, seen: set[str], what: str) -> None:
+        """At ERROR once per repository and process in ``seen``: an operator can grant the permission."""
+        if repo_id in seen:
+            logger.info("The git platform refused the %s on %s again: %s", what, repo_id, refused)
             return
-        cls._refused_repos.add(repo_id)
-        logger.error("Reviews on %s show no review check: %s", repo_id, refused)
+        seen.add(repo_id)
+        logger.error("Reviews on %s show no %s: %s", repo_id, what, refused)

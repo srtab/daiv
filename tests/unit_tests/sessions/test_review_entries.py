@@ -3,7 +3,7 @@ import uuid
 from datetime import timedelta
 from itertools import count
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 from django.contrib.sites.models import Site
 from django.core.cache import cache
@@ -14,6 +14,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from github import GithubException
 from gitlab.exceptions import GitlabCreateError, GitlabGetError
+from redis.exceptions import LockError
 from sessions.inbox.merge_request_jobs import NOT_STARTED_MERGED
 from sessions.models import ReviewEntry, ReviewEntryState, ReviewOutcome, Run, RunStatus, Session, SessionOrigin
 from sessions.review_entries import ReviewEntries
@@ -28,8 +29,10 @@ REPO = "group/repo"
 def fresh_state():
     cache.clear()
     ReviewEntries._refused_repos.clear()
+    ReviewEntries._reaction_refused_repos.clear()
     yield
     ReviewEntries._refused_repos.clear()
+    ReviewEntries._reaction_refused_repos.clear()
 
 
 @pytest.fixture
@@ -43,6 +46,7 @@ def platform(mock_repo_client):
         return platform_id if platform_id is not None else next(ids)
 
     mock_repo_client.set_review_check.side_effect = set_review_check
+    mock_repo_client.reacts_while_reviewing = True
     platform = SimpleNamespace(client=mock_repo_client, sent=sent)
     platform.set_head = lambda sha: setattr(mock_repo_client.get_merge_request, "return_value", _merge_request(sha))
     platform.set_config = lambda text: setattr(mock_repo_client.get_repository_file, "return_value", text)
@@ -543,8 +547,97 @@ class TestTheMergeRequestReaction:
             _sync(run)
 
         entry.refresh_from_db()
-        assert entry.sent_state == ReviewEntryState.QUEUED
+        assert (entry.sent_state, entry.reaction_owed) == (ReviewEntryState.QUEUED, True)
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+    def test_the_sweep_sets_a_reaction_still_owed(self, platform):
+        platform.client.set_review_reaction.side_effect = [GitlabCreateError(response_code=502), None]
+        run = _ended(RunStatus.SUCCESSFUL)
+        entry = _entry(run, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+        _sync(run)
+
+        ReviewEntries().sweep()
+
+        assert platform.client.set_review_reaction.call_args_list == [call(REPO, 7, reviewing=False)] * 2
+        entry.refresh_from_db()
+        assert entry.reaction_owed is False
+
+    def test_a_reaction_set_owes_nothing(self, platform):
+        run = _run(RunStatus.READY)
+        entry = _entry(run, started=False)
+
+        _sync(run)
+        ReviewEntries().sweep()
+
+        platform.client.set_review_reaction.assert_called_once()
+        entry.refresh_from_db()
+        assert entry.reaction_owed is False
+
+    def test_a_lock_it_cannot_hold_leaves_it_owed(self, platform, caplog):
+        def lock(key, **kwargs):
+            if key.startswith("review-reaction:"):
+                raise LockError("held")
+            return cache.lock(key, **kwargs)
+
+        run = _run(RunStatus.READY)
+        entry = _entry(run, started=False)
+
+        with (
+            patch("sessions.review_entries.cache", SimpleNamespace(lock=lock)),
+            caplog.at_level(logging.WARNING, logger="daiv.sessions"),
+        ):
+            _sync(run)
+
+        platform.client.set_review_reaction.assert_not_called()
+        entry.refresh_from_db()
+        assert (entry.sent_state, entry.reaction_owed) == (ReviewEntryState.QUEUED, True)
+        assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+    def test_a_superseded_review_keeps_it_on_while_its_successor_runs(self, platform):
+        run = _run()
+        _entry(run, sha="old", sent_state=ReviewEntryState.QUEUED, platform_id=42)
+        platform.set_head("new")
+
+        _sync(run)
+
+        assert platform.client.set_review_reaction.call_args_list == [call(REPO, 7, reviewing=True)]
+        assert not ReviewEntry.objects.filter(reaction_owed=True).exists()
+
+    def test_a_refusal_is_logged_once_per_repository_and_owes_nothing(self, platform, caplog):
+        platform.client.set_review_reaction.side_effect = ReviewCheckRefused("no permission to react")
+        first, second = _run(RunStatus.READY), _run(RunStatus.READY)
+        _entry(first, started=False)
+        ReviewEntry.objects.create(run=second, repo_id=REPO, merge_request_iid=8)
+
+        with caplog.at_level(logging.INFO, logger="daiv.sessions"):
+            _sync(first)
+            _sync(second)
+
+        errors = [record for record in caplog.records if record.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert "no permission to react" in errors[0].getMessage()
+        assert not ReviewEntry.objects.filter(reaction_owed=True).exists()
+
+    def test_a_merge_request_that_is_gone_owes_nothing(self, platform):
+        platform.client.set_review_reaction.side_effect = GitlabCreateError(response_code=404)
+        run = _ended(RunStatus.SUCCESSFUL)
+        entry = _entry(run, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+
+        _sync(run)
+
+        entry.refresh_from_db()
+        assert entry.reaction_owed is False
+
+    def test_a_platform_that_lists_the_check_on_the_merge_request_gets_none(self, platform):
+        platform.client.reacts_while_reviewing = False
+        run = _run(RunStatus.READY)
+        entry = _entry(run, started=False)
+
+        _sync(run)
+
+        platform.client.set_review_reaction.assert_not_called()
+        entry.refresh_from_db()
+        assert (entry.sent_state, entry.reaction_owed) == (ReviewEntryState.QUEUED, False)
 
 
 @pytest.mark.django_db(transaction=True)

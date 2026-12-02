@@ -1315,6 +1315,11 @@ class ReviewEntry(models.Model):
     sent_outcome = models.CharField(
         _("sent outcome"), max_length=20, choices=ReviewOutcome.choices, blank=True, default=""
     )
+    reaction_owed = models.BooleanField(
+        _("reaction owed"),
+        default=False,
+        help_text=_("The merge request's reaction may not match its entries yet; the sweep sets it again."),
+    )
     created_at = models.DateTimeField(_("created at"), auto_now_add=True)
     updated_at = models.DateTimeField(_("updated at"), auto_now=True)
 
@@ -1332,6 +1337,11 @@ class ReviewEntry(models.Model):
                 fields=["sent_state"],
                 name="review_entry_unfinished_idx",
                 condition=~models.Q(sent_state__in=["finished", "absent"]),
+            ),
+            models.Index(
+                fields=["repo_id", "merge_request_iid"],
+                name="review_entry_reaction_owed_idx",
+                condition=models.Q(reaction_owed=True),
             ),
         ]
 
