@@ -2166,12 +2166,13 @@ reports, the next review covers the whole pull request again.</p>
 <h3 id="review-status-on-gitlab">Review status on GitLab</h3>
 <p>The status joins the pipeline the merge request shows for the reviewed commit, whether that pipeline still runs or has finished, and DAIV never creates a pipeline for it. A merge request without a pipeline for that commit, such as one in a project without CI, gets no entry, and the review runs as usual.</p>
 <p>A finished pipeline runs again while the review runs, then settles back to its CI result. "Pipelines must succeed" and auto-merge wait for the review to end. <a href="../pipeline-watch/">Pipeline watch</a> does not judge the pipeline again because of the entry.</p>
+<p>The merge request's page shows the entry only as the pipeline's state, so DAIV also reacts with 👀 on the merge request while one of its reviews shows queued or in progress, and takes the reaction off once none does. A review without an entry gets no reaction.</p>
 <p>GitLab skips only a job that has not started, so a review that did not complete first finishes its running job as <code>success</code>, then adds a <code>skipped</code> job that GitLab lists in its place. A GitLab version that does not accept skipped commit statuses keeps the <code>success</code>, with the review's outcome in its description.</p>
 <h3 id="review-status-on-github">Review status on GitHub</h3>
 <p>The check run needs the App's <strong>Checks</strong> permission with <strong>Read &amp; Write</strong> access; see <a href="../../getting-started/platform-setup/#github-app-permissions-and-events">GitHub App permissions and events</a>. An installation whose owner has not accepted that permission shows no check, its reviews run as usual, and DAIV logs an error.</p>
 <p>If you make <code>daiv/code-review</code> a required check, it holds the merge while the review runs. Once the review ends, <code>neutral</code> passes it like <code>success</code>.</p>
 <h3 id="turn-off-the-review-status">Turn off the review status</h3>
-<p>To stop adding the entry in a repository, add this to its <code>.daiv.yml</code>:</p>
+<p>To stop adding the entry, and the 👀 reaction on GitLab, in a repository, add this to its <code>.daiv.yml</code>:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-7-1">1</a></span>
 <span class="normal"><a href="#__codelineno-7-2">2</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1"></a><span class="nt">pull_request_assistant</span><span class="p">:</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2"></a><span class="w">  </span><span class="nt">review_status</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
@@ -2223,7 +2224,7 @@ reports, the next review covers the whole pull request again.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:16:59 UTC">December 2, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 22:45:01 UTC">December 2, 2026</span>
   </span>
 
     
