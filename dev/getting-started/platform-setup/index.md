@@ -242,14 +242,15 @@ To change DAIV's behavior in a repository, add a `.daiv.yml` file to its root; [
 
 GitHub sends the events of every repository that has the App installed to the one webhook set on the App. DAIV does not create webhooks on GitHub, and [`setup_webhooks`](https://docs.daivagent.com/dev/reference/management-commands/#setup_webhooks) does nothing there.
 
-| Repository permission | Access                  | DAIV uses it to                                                                                                        |
-| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Contents              | Read & Write            | Create branches and commits.                                                                                           |
-| Issues                | Read & Write            | Read and comment on issues.                                                                                            |
-| Pull requests         | Read & Write            | Create and update pull requests.                                                                                       |
-| Actions               | Read-only               | Read workflow runs and job logs for [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md). |
-| Workflows             | Read & Write (optional) | Push changes to files under `.github/workflows/`, such as a conflict resolved there.                                   |
-| Metadata              | Read-only               | GitHub selects it for you.                                                                                             |
+| Repository permission | Access                  | DAIV uses it to                                                                                                                                                                                                        |
+| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contents              | Read & Write            | Create branches and commits.                                                                                                                                                                                           |
+| Issues                | Read & Write            | Read and comment on issues.                                                                                                                                                                                            |
+| Pull requests         | Read & Write            | Create and update pull requests.                                                                                                                                                                                       |
+| Checks                | Read & Write            | Show a running code review as a check run; see [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status). An installation shows no check until its owner accepts this permission. |
+| Actions               | Read-only               | Read workflow runs and job logs for [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md).                                                                                                 |
+| Workflows             | Read & Write (optional) | Push changes to files under `.github/workflows/`, such as a conflict resolved there.                                                                                                                                   |
+| Metadata              | Read-only               | GitHub selects it for you.                                                                                                                                                                                             |
 
 Subscribe the App to these events:
 

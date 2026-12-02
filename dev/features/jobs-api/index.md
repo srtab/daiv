@@ -515,7 +515,7 @@ jobs:
             -d "{\"repos\":[{\"repo_id\":\"$GITHUB_REPOSITORY\",\"merge_request\":$PR_NUMBER}],\"prompt\":\"/code-review\"}"
 ```
 
-The CI job ends as soon as DAIV accepts the review; the review itself appears on the merge request when its run finishes.
+The CI job ends as soon as DAIV accepts the review; the review itself appears on the merge request when its run finishes. Meanwhile the commit it reviews shows the review queued or in progress among the merge request's checks; see [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status).
 
 ## Related pages
 

@@ -1219,14 +1219,15 @@ To change DAIV's behavior in a repository, add a `.daiv.yml` file to its root; [
 
 GitHub sends the events of every repository that has the App installed to the one webhook set on the App. DAIV does not create webhooks on GitHub, and [`setup_webhooks`](https://docs.daivagent.com/dev/reference/management-commands/#setup_webhooks) does nothing there.
 
-| Repository permission | Access                  | DAIV uses it to                                                                                                        |
-| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Contents              | Read & Write            | Create branches and commits.                                                                                           |
-| Issues                | Read & Write            | Read and comment on issues.                                                                                            |
-| Pull requests         | Read & Write            | Create and update pull requests.                                                                                       |
-| Actions               | Read-only               | Read workflow runs and job logs for [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md). |
-| Workflows             | Read & Write (optional) | Push changes to files under `.github/workflows/`, such as a conflict resolved there.                                   |
-| Metadata              | Read-only               | GitHub selects it for you.                                                                                             |
+| Repository permission | Access                  | DAIV uses it to                                                                                                                                                                                                        |
+| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contents              | Read & Write            | Create branches and commits.                                                                                                                                                                                           |
+| Issues                | Read & Write            | Read and comment on issues.                                                                                                                                                                                            |
+| Pull requests         | Read & Write            | Create and update pull requests.                                                                                                                                                                                       |
+| Checks                | Read & Write            | Show a running code review as a check run; see [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status). An installation shows no check until its owner accepts this permission. |
+| Actions               | Read-only               | Read workflow runs and job logs for [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md).                                                                                                 |
+| Workflows             | Read & Write (optional) | Push changes to files under `.github/workflows/`, such as a conflict resolved there.                                                                                                                                   |
+| Metadata              | Read-only               | GitHub selects it for you.                                                                                                                                                                                             |
 
 Subscribe the App to these events:
 
@@ -1764,6 +1765,54 @@ Each report carries a hidden marker with its number and the commit it reviewed, 
 To ask about a finding or have DAIV apply a fix, reply on the pull request and mention DAIV.
 
 To review every push without a comment, run `/code-review` from CI through the jobs API's merge request target: see [Review every push to a merge request](https://docs.daivagent.com/dev/features/jobs-api/#review-every-push-to-a-merge-request).
+
+## Review status
+
+While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned [`session_link`](https://docs.daivagent.com/dev/customization/repository-config/#repository-settings) off.
+
+| The review                             | GitLab status | GitHub check | Description                                              |
+| -------------------------------------- | ------------- | ------------ | -------------------------------------------------------- |
+| waits to start                         | `pending`     | queued       | Review queued                                            |
+| runs                                   | `running`     | in progress  | Review in progress                                       |
+| posted its report                      | `success`     | `success`    | Review completed                                         |
+| found no commits since the last review | `success`     | `success`    | Already reviewed: no new commits                         |
+| was stopped                            | `skipped`     | `neutral`    | Review stopped                                           |
+| failed                                 | `skipped`     | `neutral`    | Review failed                                            |
+| asked a question                       | `skipped`     | `neutral`    | Review waiting for an answer                             |
+| never started                          | `skipped`     | `neutral`    | Review did not start, followed by why when DAIV said why |
+| waited while you pushed                | `skipped`     | `neutral`    | Superseded by a review of a newer commit                 |
+
+No outcome is a failure, so the entry never fails a pipeline or a required check.
+
+- A job, or a mention on a pull request no DAIV session owns, shows queued while it waits for its session. A mention on a pull request a session owns shows its entry once its run starts.
+- When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.
+- The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.
+- Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.
+
+### Review status on GitLab
+
+The status joins the pipeline the merge request shows for the reviewed commit, whether that pipeline still runs or has finished, and DAIV never creates a pipeline for it. A merge request without a pipeline for that commit, such as one in a project without CI, gets no entry, and the review runs as usual.
+
+A finished pipeline runs again while the review runs, then settles back to its CI result. "Pipelines must succeed" and auto-merge wait for the review to end. [Pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md) does not judge the pipeline again because of the entry.
+
+GitLab skips only a job that has not started, so a review that did not complete first finishes its running job as `success`, then adds a `skipped` job that GitLab lists in its place. A GitLab version that does not accept skipped commit statuses keeps the `success`, with the review's outcome in its description.
+
+### Review status on GitHub
+
+The check run needs the App's **Checks** permission with **Read & Write** access; see [GitHub App permissions and events](https://docs.daivagent.com/dev/getting-started/platform-setup/#github-app-permissions-and-events). An installation whose owner has not accepted that permission shows no check, its reviews run as usual, and DAIV logs an error.
+
+If you make `daiv/code-review` a required check, it holds the merge while the review runs. Once the review ends, `neutral` passes it like `success`.
+
+### Turn off the review status
+
+To stop adding the entry in a repository, add this to its `.daiv.yml`:
+
+```
+pull_request_assistant:
+  review_status: false
+```
+
+Reviews keep running and posting their reports. An entry already queued or in progress still finishes when its review ends.
 
 ## Custom review rules
 
@@ -3075,7 +3124,7 @@ jobs:
             -d "{\"repos\":[{\"repo_id\":\"$GITHUB_REPOSITORY\",\"merge_request\":$PR_NUMBER}],\"prompt\":\"/code-review\"}"
 ```
 
-The CI job ends as soon as DAIV accepts the review; the review itself appears on the merge request when its run finishes.
+The CI job ends as soon as DAIV accepts the review; the review itself appears on the merge request when its run finishes. Meanwhile the commit it reviews shows the review queued or in progress among the merge request's checks; see [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status).
 
 ## Related pages
 
@@ -4759,6 +4808,7 @@ issue_addressing:
 
 pull_request_assistant:
   enabled: true
+  review_status: true
 
 slash_commands:
   enabled: true
@@ -4851,15 +4901,16 @@ slash_commands:
   enabled: false
 ```
 
-| Section                  | Option         | Default   | Description                                                                                                                                                                                          |
-| ------------------------ | -------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue_addressing`       | `enabled`      | `true`    | [Issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md)                                                                                                                |
-| `pull_request_assistant` | `enabled`      | `true`    | [Pull request assistant](https://docs.daivagent.com/dev/features/pull-request-assistant/index.md)                                                                                                    |
-| `slash_commands`         | `enabled`      | `true`    | [Slash commands and skills](https://docs.daivagent.com/dev/features/slash-commands/index.md)                                                                                                         |
-| `pipeline_watch`         | `enabled`      | `true`    | [Pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md): set it to `false` to stop DAIV watching CI on the merge requests it publishes.                                    |
-| `pipeline_watch`         | `max_attempts` | site-wide | [Pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md): the maximum number of fix attempts before DAIV hands the merge request back. DAIV caps it at the site-wide limit. |
-| `orchestration`          | `enabled`      | `true`    | [Orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md): let the agent delegate sub-jobs to other repositories, or to new sessions on this one.                              |
-| `memory`                 | `enabled`      | `true`    | Repository memory: capture observations from finished runs, consolidate them, and add them to the system prompt of later runs. Set it to `false` to opt this repository out.                         |
+| Section                  | Option          | Default   | Description                                                                                                                                                                                                                                                                                |
+| ------------------------ | --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `issue_addressing`       | `enabled`       | `true`    | [Issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md)                                                                                                                                                                                                      |
+| `pull_request_assistant` | `enabled`       | `true`    | [Pull request assistant](https://docs.daivagent.com/dev/features/pull-request-assistant/index.md)                                                                                                                                                                                          |
+| `pull_request_assistant` | `review_status` | `true`    | [Review status](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-status): show a running `/code-review` as a commit status on GitLab or a check run on GitHub, on the commit it reviews. Set it to `false` to stop adding it; an entry already shown still finishes. |
+| `slash_commands`         | `enabled`       | `true`    | [Slash commands and skills](https://docs.daivagent.com/dev/features/slash-commands/index.md)                                                                                                                                                                                               |
+| `pipeline_watch`         | `enabled`       | `true`    | [Pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md): set it to `false` to stop DAIV watching CI on the merge requests it publishes.                                                                                                                          |
+| `pipeline_watch`         | `max_attempts`  | site-wide | [Pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md): the maximum number of fix attempts before DAIV hands the merge request back. DAIV caps it at the site-wide limit.                                                                                       |
+| `orchestration`          | `enabled`       | `true`    | [Orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md): let the agent delegate sub-jobs to other repositories, or to new sessions on this one.                                                                                                                    |
+| `memory`                 | `enabled`       | `true`    | Repository memory: capture observations from finished runs, consolidate them, and add them to the system prompt of later runs. Set it to `false` to opt this repository out.                                                                                                               |
 
 `pipeline_watch.enabled` and `memory.enabled` apply only while the matching site-wide setting is on too: **Pipeline Watch** and **Memory** in [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/index.md). The other toggles apply to the repository alone.
 

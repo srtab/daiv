@@ -732,6 +732,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#review-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Review status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#review-status-on-gitlab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status on GitLab
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#review-status-on-github" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status on GitHub
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#turn-off-the-review-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turn off the review status
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#custom-review-rules" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1818,6 +1868,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#review-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Review status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#review-status-on-gitlab" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status on GitLab
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#review-status-on-github" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review status on GitHub
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#turn-off-the-review-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turn off the review status
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#custom-review-rules" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1988,6 +2088,95 @@ not from the conversation, so <code>@daiv /clear</code> does not reset it. If yo
 reports, the next review covers the whole pull request again.</p>
 <p>To ask about a finding or have DAIV apply a fix, reply on the pull request and mention DAIV.</p>
 <p>To review every push without a comment, run <code>/code-review</code> from CI through the jobs API's merge request target: see <a href="../jobs-api/#review-every-push-to-a-merge-request">Review every push to a merge request</a>.</p>
+<h2 id="review-status">Review status</h2>
+<p>While DAIV runs <code>/code-review</code> on a pull request, the commit it reviews shows a <code>daiv/code-review</code> entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every <code>/code-review</code> on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned <a href="../../customization/repository-config/#repository-settings"><code>session_link</code></a> off.</p>
+<table>
+<thead>
+<tr>
+<th>The review</th>
+<th>GitLab status</th>
+<th>GitHub check</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>waits to start</td>
+<td><code>pending</code></td>
+<td>queued</td>
+<td>Review queued</td>
+</tr>
+<tr>
+<td>runs</td>
+<td><code>running</code></td>
+<td>in progress</td>
+<td>Review in progress</td>
+</tr>
+<tr>
+<td>posted its report</td>
+<td><code>success</code></td>
+<td><code>success</code></td>
+<td>Review completed</td>
+</tr>
+<tr>
+<td>found no commits since the last review</td>
+<td><code>success</code></td>
+<td><code>success</code></td>
+<td>Already reviewed: no new commits</td>
+</tr>
+<tr>
+<td>was stopped</td>
+<td><code>skipped</code></td>
+<td><code>neutral</code></td>
+<td>Review stopped</td>
+</tr>
+<tr>
+<td>failed</td>
+<td><code>skipped</code></td>
+<td><code>neutral</code></td>
+<td>Review failed</td>
+</tr>
+<tr>
+<td>asked a question</td>
+<td><code>skipped</code></td>
+<td><code>neutral</code></td>
+<td>Review waiting for an answer</td>
+</tr>
+<tr>
+<td>never started</td>
+<td><code>skipped</code></td>
+<td><code>neutral</code></td>
+<td>Review did not start, followed by why when DAIV said why</td>
+</tr>
+<tr>
+<td>waited while you pushed</td>
+<td><code>skipped</code></td>
+<td><code>neutral</code></td>
+<td>Superseded by a review of a newer commit</td>
+</tr>
+</tbody>
+</table>
+<p>No outcome is a failure, so the entry never fails a pipeline or a required check.</p>
+<ul>
+<li>A job, or a mention on a pull request no DAIV session owns, shows queued while it waits for its session. A mention on a pull request a session owns shows its entry once its run starts.</li>
+<li>When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.</li>
+<li>The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.</li>
+<li>Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.</li>
+</ul>
+<h3 id="review-status-on-gitlab">Review status on GitLab</h3>
+<p>The status joins the pipeline the merge request shows for the reviewed commit, whether that pipeline still runs or has finished, and DAIV never creates a pipeline for it. A merge request without a pipeline for that commit, such as one in a project without CI, gets no entry, and the review runs as usual.</p>
+<p>A finished pipeline runs again while the review runs, then settles back to its CI result. "Pipelines must succeed" and auto-merge wait for the review to end. <a href="../pipeline-watch/">Pipeline watch</a> does not judge the pipeline again because of the entry.</p>
+<p>GitLab skips only a job that has not started, so a review that did not complete first finishes its running job as <code>success</code>, then adds a <code>skipped</code> job that GitLab lists in its place. A GitLab version that does not accept skipped commit statuses keeps the <code>success</code>, with the review's outcome in its description.</p>
+<h3 id="review-status-on-github">Review status on GitHub</h3>
+<p>The check run needs the App's <strong>Checks</strong> permission with <strong>Read &amp; Write</strong> access; see <a href="../../getting-started/platform-setup/#github-app-permissions-and-events">GitHub App permissions and events</a>. An installation whose owner has not accepted that permission shows no check, its reviews run as usual, and DAIV logs an error.</p>
+<p>If you make <code>daiv/code-review</code> a required check, it holds the merge while the review runs. Once the review ends, <code>neutral</code> passes it like <code>success</code>.</p>
+<h3 id="turn-off-the-review-status">Turn off the review status</h3>
+<p>To stop adding the entry in a repository, add this to its <code>.daiv.yml</code>:</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-7-1">1</a></span>
+<span class="normal"><a href="#__codelineno-7-2">2</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1"></a><span class="nt">pull_request_assistant</span><span class="p">:</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2"></a><span class="w">  </span><span class="nt">review_status</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</code></pre></div></td></tr></table></div>
+<p>Reviews keep running and posting their reports. An entry already queued or in progress still finishes when its review ends.</p>
 <h2 id="custom-review-rules">Custom review rules</h2>
 <p>Define team-specific review rules in <code>.agents/review-rules.md</code> at the repository root. Write them in plain language, one rule per bullet, with any path scope expressed in prose:</p>
 <ul>
@@ -2000,9 +2189,9 @@ reports, the next review covers the whole pull request again.</p>
 <p>Every custom-rule finding passes the same confidence gate and skeptical aggregation as built-in findings, so a noisy <code>AGENTS.md</code> does not flood the review.</p>
 <h2 id="turn-off-the-assistant">Turn off the assistant</h2>
 <p>The pull request assistant is on by default. To turn it off for a repository, add this to its <code>.daiv.yml</code>:</p>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-7-1">1</a></span>
-<span class="normal"><a href="#__codelineno-7-2">2</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1"></a><span class="nt">pull_request_assistant</span><span class="p">:</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-8-1">1</a></span>
+<span class="normal"><a href="#__codelineno-8-2">2</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1"></a><span class="nt">pull_request_assistant</span><span class="p">:</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
 </code></pre></div></td></tr></table></div>
 <p><a href="../../customization/repository-config/">Repository configuration</a> lists every feature toggle.</p>
 <h2 id="related-pages">Related pages</h2>
@@ -2034,7 +2223,7 @@ reports, the next review covers the whole pull request again.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 15:24:14 UTC">November 25, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 00:16:59 UTC">December 2, 2026</span>
   </span>
 
     
