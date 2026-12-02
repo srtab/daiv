@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 if TYPE_CHECKING:
-    from sentry_sdk.types import Event, Hint
+    from sentry_sdk.types import DataCollectionUserOptions, Event, Hint
 
 
 def before_send(event: Event, hint: Hint) -> Event | None:
@@ -26,3 +26,19 @@ def _is_tool_argument_error(exc: BaseException | None) -> bool:
         frame.f_code.co_name == "_parse_input" and frame.f_globals.get("__name__") == "langchain_core.tools.base"
         for frame, _lineno in traceback.walk_tb(exc.__traceback__)
     )
+
+
+def data_collection(*, send_pii: bool) -> DataCollectionUserOptions:
+    """Keep sentry-sdk 2's ``send_default_pii`` posture, which sentry-sdk 3 replaced with collect-everything defaults.
+
+    Stack-frame locals keep the denylist scrubbing (tokens, keys, passwords) that 2.x's ``EventScrubber`` applied.
+    """
+    return {
+        "user_info": send_pii,
+        "cookies": {"mode": "denylist" if send_pii else "off"},
+        "http_headers": {"request": {"mode": "denylist", "terms": [] if send_pii else ["forwarded", "real-ip"]}},
+        "database_query_data": send_pii,
+        "stack_frame_variables": {"mode": "denylist"},
+        "gen_ai": {"inputs": send_pii, "outputs": send_pii},
+        "mcp": {"inputs": send_pii, "outputs": send_pii},
+    }

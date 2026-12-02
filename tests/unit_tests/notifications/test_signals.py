@@ -151,6 +151,12 @@ class TestClassifyOnRunFinished:
                 classify_on_run_finished(sender=Run, run=run)
             task_mock.enqueue.assert_called_once_with(str(run.pk))
 
+    def test_skips_a_run_its_requeue_made_ineligible(self):
+        run = self._schedule_run(status=RunStatus.FAILED, classify_eligible=False)
+        with patch("notifications.signals.classify_run_task") as task_mock:
+            classify_on_run_finished(sender=Run, run=run)
+        task_mock.enqueue.assert_not_called()
+
     def test_skips_chat_trigger(self):
         run = make_run(session_id=str(uuid.uuid4()), status=RunStatus.SUCCESSFUL, trigger_type=SessionOrigin.CHAT)
         with patch("notifications.signals.classify_run_task") as task_mock:

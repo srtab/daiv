@@ -16,8 +16,17 @@ from automation.agent import validators
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, merge_stored_refs
 from sessions.admission import aassert_repo_access
 from sessions.live.notify import asession_changed
-from sessions.models import EventKind, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
-from sessions.queue import aenqueue_run, amark_failed_and_advance
+from sessions.models import (
+    LINK_FAILED_PREFIX,
+    EventKind,
+    EventState,
+    InboxEvent,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+)
+from sessions.queue import ENQUEUE_FAILED_PREFIX, aenqueue_run, amark_failed_and_advance
 from sessions.repo_state import mr_to_payload
 from sessions.tasks import generate_batch_title_task
 from sessions.validators import MAX_REPOS_PER_BATCH
@@ -628,7 +637,16 @@ async def _asubmit_follow_up(
             repo_id=target.repo_id, ref=target.ref, error=f"FollowUpFailed: {type(err).__name__}: {err}"
         )
     if result.run_id is not None:
-        return await Run.objects.aget(pk=result.run_id)
+        run = await Run.objects.aget(pk=result.run_id)
+        if not run.error_message.startswith((ENQUEUE_FAILED_PREFIX, LINK_FAILED_PREFIX)):
+            return run
+        logger.warning(
+            "submit_batch_runs: follow-up event=%s on thread_id=%s did not start: run=%s was never handed to a worker",
+            result.event.pk,
+            session.thread_id,
+            run.pk,
+        )
+        return BatchSubmitFailure(repo_id=target.repo_id, ref=target.ref, error="FollowUpNotStarted: not_started")
     if (run := await Inbox(session.thread_id).aattach_next_run(result.event)) is not None:
         return run
     # The caller is told the job failed, so a later drain must not start it after all.

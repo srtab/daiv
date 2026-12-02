@@ -13,13 +13,14 @@ from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
 
-from automation.agent.provider_errors import provider_failure_of
 from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, Scope
 from core.constants import BOT_NAME, has_auto_label
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from langgraph.types import StateSnapshot
     from sessions.executor.result import AgentResult
     from sessions.executor.spec import RunOutcome
@@ -107,6 +108,7 @@ class IssueAddressorManager(BaseManager):
         sandbox_env_id: str | None = None,
         run_id: str | None = None,
         acting_user_id: int | None = None,
+        requeue: Callable[[], Awaitable[bool]] | None = None,
     ) -> AgentResult:
         """
         Address the issue.
@@ -122,6 +124,7 @@ class IssueAddressorManager(BaseManager):
             sandbox_env_id: The sandbox environment the callback selected.
             run_id: The ``Run`` row this turn executes, or ``None`` when the callback created none.
             acting_user_id: The DAIV user the triggering author resolved to, whom the run acts as; ``None`` for none.
+            requeue: Enqueues the run again after a worker shutdown stopped it; ``None`` leaves it stopped.
 
         Returns:
             An :class:`AgentResult`. A configuration refusal re-raises after saying so on the issue.
@@ -132,6 +135,7 @@ class IssueAddressorManager(BaseManager):
             mention_comment_id=mention_comment_id,
             mention_note_id=mention_note_id,
             thread_id=thread_id,
+            requeue=requeue,
         )
 
         try:
@@ -211,11 +215,12 @@ class IssueAddressorManager(BaseManager):
             self._add_unable_to_address_issue_note()
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        if self._said_cannot_run_yet(exc, author=self.issue.author.username):
+        """Say on the issue why the run failed; a run a worker shutdown stopped says nothing once :attr:`requeue`
+        enqueued it again, else that DAIV was restarted."""
+        if self._said_cannot_run_yet(exc, author=self.issue.author.username) or await self._arequeue(exc):
             return
-        failure = provider_failure_of(exc)
         self._add_unable_to_address_issue_note(
-            draft_published=draft_published, failure_message=failure.message() if failure else None
+            draft_published=draft_published, failure_message=self._failure_message(exc, "issue")
         )
 
     def _add_unable_to_address_issue_note(self, *, draft_published: bool = False, failure_message: str | None = None):

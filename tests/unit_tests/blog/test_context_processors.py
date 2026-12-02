@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.test import Client
 from django.urls import reverse
 
@@ -46,3 +48,16 @@ def test_unexpected_error_hides_the_link_and_keeps_the_homepage_up(monkeypatch, 
     assert response.status_code == 200
     assert _blog_links(response.content) == [False, False]
     assert any(r.name == "daiv.blog" and r.levelname == "ERROR" for r in caplog.records)
+
+
+def test_homepage_links_the_newest_post(write_post):
+    write_post(slug="older", date=date(2026, 12, 1))
+    write_post(slug="newer", date=date(2026, 12, 14))
+    soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+    assert [a["href"] for a in soup.select("section#blog a")] == ["/blog/newer/", "/blog/"]
+
+
+def test_homepage_has_no_blog_section_without_visible_posts(write_post):
+    write_post(draft=True)
+    soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+    assert soup.select_one("section#blog") is None

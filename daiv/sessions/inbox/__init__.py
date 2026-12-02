@@ -38,6 +38,9 @@ a delegated batch finishing: each becomes an ``InboxEvent`` on that session, pos
   ``HumanMessage`` with people's words, or a DAIV-written prompt when only CI or a delegation woke the run.
 - **The run's end settles its events** (:mod:`sessions.inbox.complete`): handled when it succeeds or asks a question,
   dismissed when its owner stopped it, retried up to three times when it fails, then failed. Then the next drain runs.
+  A chat message, a mention or a delegation result is retried only when its run failed before its agent called a
+  tool, as the agent may have acted on it; a CI failure is retried either way. A job is never retried, as its caller
+  follows the run that took it: a follow-up job fails with it, as a merge request job and a leg follow-up do.
 - **A leg follow-up** (:mod:`sessions.inbox.leg_follow_ups`) has its own run from the moment it is posted, runs alone
   with the branch's remembered events, is never retried, and stops at its start when its leg's merge request was merged
   or closed. It always wakes the leg, but its run counts toward the leg's streak of runs DAIV started itself.

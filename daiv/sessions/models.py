@@ -523,6 +523,12 @@ class Run(models.Model):
 
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
     started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    agent_acted_at = models.DateTimeField(
+        _("agent acted at"),
+        null=True,
+        blank=True,
+        help_text=_("When the agent first called a tool on the run's request; empty if it never did."),
+    )
     finished_at = models.DateTimeField(_("finished at"), null=True, blank=True)
     cancel_requested_at = models.DateTimeField(
         _("cancel requested at"),
@@ -530,8 +536,8 @@ class Run(models.Model):
         blank=True,
         help_text=_("When the run was asked to stop; it ends FAILED unless it finished first."),
     )
-    # False only on pre-feature rows backfilled at deploy, so the classifier never retro-runs the
-    # backlog; every new run is eligible. Chat is excluded by origin (SessionOrigin.classified), not this.
+    # False on pre-feature rows backfilled at deploy, so the classifier never retro-runs the backlog, and on a run a
+    # worker shutdown stopped that was requeued. Chat is excluded by origin (SessionOrigin.classified).
     classify_eligible = models.BooleanField(_("classify eligible"), default=True)
 
     objects = RunManager()

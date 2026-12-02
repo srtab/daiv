@@ -6,7 +6,8 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
+from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
 from sessions.merge_request_runs.addressor import CommentsAddressorManager
 from sessions.models import Run, Session, SessionOrigin
 from sessions.services import acreate_run
@@ -398,6 +399,49 @@ class TestReviewAfterRunMatrix:
         [note] = mention.create_merge_request_comment.call_args_list
         assert _UNABLE in note.args[2]
 
+    async def test_a_mention_a_worker_shutdown_stopped_starts_again_and_posts_nothing(self, mention, worker_shutdown):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue)
+
+        requeue.assert_awaited_once_with()
+        mention.create_merge_request_comment.assert_not_called()
+
+    @pytest.mark.parametrize("requeue", [AsyncMock(return_value=False), AsyncMock(side_effect=RuntimeError("db"))])
+    @pytest.mark.parametrize(
+        ("platform", "noun"), [(GitPlatform.GITLAB, "merge request"), (GitPlatform.GITHUB, "pull request")]
+    )
+    async def test_a_mention_that_cannot_start_again_says_daiv_was_restarted(
+        self, mention, worker_shutdown, requeue, platform, noun
+    ):
+        mention.git_platform = platform
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue)
+
+        [note] = mention.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith(f"DAIV was restarted while working on this {noun}")
+        assert "To have DAIV resume" in note.args[2]
+
+    async def test_a_job_a_worker_shutdown_stopped_stays_stopped_and_says_daiv_was_restarted(
+        self, captured_client, worker_shutdown
+    ):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(
+                mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci", requeue=requeue
+            )
+
+        requeue.assert_not_awaited()
+        [note] = captured_client.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith(INTERRUPTED_NOTE)
+        assert "To have DAIV resume" in note.args[2]
+
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_webhook_run_records_the_model_it_ran_on_its_run_row(mention):
@@ -490,6 +534,17 @@ class TestRenderProtectedBranchFooter:
         assert rendered is not None
         assert "#200" in rendered  # GitHub-style ref
         assert "pull request" in rendered  # GitHub vocabulary
+
+    def test_branch_name_reaches_the_platform_unescaped(self, stub_base_init):
+        manager = _make_manager()
+        snapshot = SimpleNamespace(
+            values={"protected_branch_fallback_source": "fix/tom&jerry's", "merge_request": _new_mr_value()}
+        )
+
+        rendered = manager._render_protected_branch_footer(snapshot)
+
+        assert rendered is not None
+        assert "`fix/tom&jerry's`" in rendered
 
     def test_returns_none_when_snapshot_is_none(self, stub_base_init):
         """A failed checkpoint read upstream surfaces as ``None``; render must short-circuit cleanly."""

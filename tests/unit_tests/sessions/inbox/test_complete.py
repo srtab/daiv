@@ -48,6 +48,12 @@ async def _run_with_event(status: str, *, attempts: int = 0, **run_fields) -> tu
     return run, event
 
 
+async def _stale_slot(run: Run) -> None:
+    await Session.objects.filter(pk=run.session_id).aupdate(
+        active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
+    )
+
+
 async def _state(event: InboxEvent) -> InboxEvent:
     return await InboxEvent.objects.aget(pk=event.pk)
 
@@ -178,9 +184,7 @@ class TestSlot:
 class TestRecoverStaleEvents:
     async def test_events_of_a_run_that_died_with_its_slot_are_retried(self):
         run, event = await _run_with_event(RunStatus.RUNNING)
-        await Session.objects.filter(pk=run.session_id).aupdate(
-            active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
-        )
+        await _stale_slot(run)
 
         assert await _recover() == 1
 
@@ -386,9 +390,7 @@ class TestDelegatedNoPush:
     async def test_a_ci_failure_whose_run_died_with_its_slot_is_remembered_by_the_parent_once_it_fails_for_good(self):
         run = await self._ci_run(status=RunStatus.RUNNING, attempts=MAX_EVENT_ATTEMPTS - 1)
         session = await Session.objects.aget(pk=run.session_id)
-        await Session.objects.filter(pk=run.session_id).aupdate(
-            active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
-        )
+        await _stale_slot(run)
 
         with patch.object(Drain, "start_logged"):
             await _recover()
@@ -477,14 +479,23 @@ class TestMentionReplies:
 
         assert "An unexpected error occurred" in client.create_merge_request_comment.call_args.args[2]
 
-    async def test_a_mention_whose_runs_kept_failing_is_told_once_it_fails_for_good(self, drain, client):
+    @pytest.mark.parametrize(
+        ("attempts", "acted_at", "failure"),
+        [(MAX_EVENT_ATTEMPTS - 1, None, EventFailure.RETRIES_EXHAUSTED), (0, timezone.now(), EventFailure.RUN_FAILED)],
+        ids=["out-of-attempts", "agent-acted"],
+    )
+    async def test_a_mention_that_fails_for_good_is_told_in_its_thread(
+        self, drain, client, attempts, acted_at, failure
+    ):
         run = await self._run(status=RunStatus.FAILED)
+        await Run.objects.filter(pk=run.pk).aupdate(agent_acted_at=acted_at)
         event = await self._mention(run, 5521)
-        await InboxEvent.objects.filter(pk=event.pk).aupdate(attempts=MAX_EVENT_ATTEMPTS - 1)
+        await InboxEvent.objects.filter(pk=event.pk).aupdate(attempts=attempts)
 
         await RunEnd(run).aon_run_ended()
 
-        assert (await _state(event)).failure == EventFailure.RETRIES_EXHAUSTED
+        stored = await _state(event)
+        assert (stored.state, stored.failure, stored.attempts) == (EventState.FAILED, failure, attempts + 1)
         client.create_merge_request_comment.assert_called_once()
         args, kwargs = client.create_merge_request_comment.call_args
         assert (args[:2], kwargs["reply_to"]) == (("group/repo", 9), CommentThread("d5521", on_diff=False))
@@ -678,9 +689,7 @@ class TestLegFollowUp:
 
     async def test_the_stale_slot_sweep_leaves_it_to_its_runs_end(self, drain, admin_user):
         run, event = await self._taken(admin_user, RunStatus.RUNNING)
-        await Session.objects.filter(pk=run.session_id).aupdate(
-            active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
-        )
+        await _stale_slot(run)
 
         assert await _recover() == 0
         assert (await _state(event)).state == EventState.TAKEN
@@ -688,6 +697,147 @@ class TestLegFollowUp:
 
         stored = await _state(event)
         assert (stored.state, stored.failure, stored.attempts) == (EventState.FAILED, EventFailure.RUN_FAILED, 0)
+
+
+class TestFollowUpJob:
+    """A job sent with ``thread_id``: its caller follows the run that took it, so it ends with that run."""
+
+    async def _taken(self, status: str, **run_fields) -> tuple[Run, InboxEvent, InboxEvent]:
+        session = await amake_session()
+        run = await Run.objects.acreate(
+            session=session, trigger_type=SessionOrigin.API_JOB, repo_id=session.repo_id, status=status, **run_fields
+        )
+        job = await amake_event(session, EventKind.FOLLOW_UP_JOB, run=run, state=EventState.TAKEN)
+        pushed = await amake_event(
+            session, EventKind.BRANCH_PUSHED, run=run, state=EventState.TAKEN,
+            payload={"before": "a1", "after": "b2", "commit_count": 1, "pusher_username": "sfr"},
+        )  # fmt: skip
+        return run, job, pushed
+
+    @pytest.mark.parametrize(
+        ("error_message", "interrupted", "pushed_attempts"),
+        [
+            ("GitPushStaleError", False, 1),
+            (INTERRUPTED_MESSAGE, True, 0),
+            (f"{ENQUEUE_FAILED_PREFIX}: RuntimeError: broker down", False, 1),
+        ],
+        ids=["failed", "worker-shutdown", "never-handed-to-a-worker"],
+    )
+    async def test_a_failed_run_fails_it_for_good_and_puts_the_rest_back(
+        self, drain, error_message, interrupted, pushed_attempts
+    ):
+        task_result = await sync_to_async(make_task_result)(status="FAILED") if interrupted else None
+        run, job, pushed = await self._taken(RunStatus.FAILED, task_result=task_result, error_message=error_message)
+
+        await RunEnd(run).aon_run_ended()
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure, stored.run_id) == (EventState.FAILED, EventFailure.RUN_FAILED, run.pk)
+        assert "tried_runs" not in stored.payload
+        remembered = await _state(pushed)
+        assert (remembered.state, remembered.attempts) == (EventState.PENDING, pushed_attempts)
+        assert await sync_to_async(Drain.sessions_to_drain)() == []
+
+    async def test_a_cancelled_run_dismisses_it(self, drain):
+        run, job, _ = await self._taken(RunStatus.FAILED, cancel_requested_at=timezone.now())
+
+        await RunEnd(run).aon_run_ended()
+
+        assert (await _state(job)).state == EventState.DISMISSED
+
+    async def test_the_stale_slot_sweep_leaves_it_to_its_runs_end(self, drain):
+        run, job, pushed = await self._taken(RunStatus.RUNNING)
+        await _stale_slot(run)
+
+        assert await _recover() == 1
+        assert ((await _state(job)).state, (await _state(pushed)).state) == (EventState.TAKEN, EventState.PENDING)
+        await sync_to_async(Run.objects.finish)(run, RunStatus.FAILED, error_message=DEAD_RUN_MESSAGE)
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure) == (EventState.FAILED, EventFailure.RUN_FAILED)
+
+
+class TestOnceTheAgentActed:
+    """A failed run whose agent called a tool was the only attempt at a chat message or a delegation result."""
+
+    async def _run(self, *, acted: bool, status: str = RunStatus.FAILED, **run_fields) -> Run:
+        session = await amake_session()
+        return await Run.objects.acreate(
+            session=session, trigger_type=SessionOrigin.CHAT, repo_id=session.repo_id, status=status,
+            agent_acted_at=timezone.now() if acted else None, **run_fields,
+        )  # fmt: skip
+
+    async def _taken(self, run: Run, kind: str, **fields) -> InboxEvent:
+        session = await Session.objects.aget(pk=run.session_id)
+        return await amake_event(session, kind, run=run, state=EventState.TAKEN, **fields)
+
+    async def _states(self, *events: InboxEvent) -> list[tuple[str, str, int]]:
+        return [(stored.state, stored.failure, stored.attempts) for stored in [await _state(e) for e in events]]
+
+    @pytest.mark.parametrize("kind", [EventKind.CHAT_MESSAGE, EventKind.DELEGATION_FINISHED])
+    async def test_a_failed_run_fails_them_for_good_and_logs(self, drain, caplog, kind):
+        run = await self._run(acted=True)
+        request = await self._taken(run, kind)
+
+        with caplog.at_level("WARNING", logger="daiv.sessions"):
+            await RunEnd(run).aon_run_ended()
+
+        assert await self._states(request) == [(EventState.FAILED, EventFailure.RUN_FAILED, 1)]
+        assert await sync_to_async(Drain.sessions_to_drain)() == []
+        assert f"failed for good, as the agent of their run acted (run={run.pk} failed): {kind}:" in caplog.text
+
+    async def test_its_ci_failures_and_remembered_events_still_get_another_attempt(self, drain):
+        run = await self._run(acted=True)
+        ci = await self._taken(run, EventKind.CI_FAILED)
+        remembered = await self._taken(run, EventKind.DELEGATION_FINISHED, wake=False)
+
+        await RunEnd(run).aon_run_ended()
+
+        assert await self._states(ci, remembered) == [(EventState.PENDING, "", 1)] * 2
+
+    async def test_a_run_that_failed_before_its_agent_acted_gives_them_another_attempt(self, drain):
+        run = await self._run(acted=False)
+        chat = await self._taken(run, EventKind.CHAT_MESSAGE)
+
+        await RunEnd(run).aon_run_ended()
+
+        assert await self._states(chat) == [(EventState.PENDING, "", 1)]
+
+    @pytest.mark.parametrize(
+        ("acted", "chat_state"),
+        [(True, (EventState.FAILED, EventFailure.RUN_FAILED, 0)), (False, (EventState.PENDING, "", 0))],
+        ids=["agent-acted", "before-the-agent-acted"],
+    )
+    async def test_a_run_its_worker_shutdown_interrupted(self, drain, acted, chat_state):
+        task_result = await sync_to_async(make_task_result)(status="FAILED")
+        run = await self._run(acted=acted, task_result=task_result, error_message=INTERRUPTED_MESSAGE)
+        chat = await self._taken(run, EventKind.CHAT_MESSAGE)
+        ci = await self._taken(run, EventKind.CI_FAILED)
+
+        await RunEnd(run).aon_run_ended()
+
+        assert await self._states(chat, ci) == [chat_state, (EventState.PENDING, "", 0)]
+
+    async def _stale_run(self, *, acted: bool) -> tuple[Run, InboxEvent, InboxEvent]:
+        run = await self._run(acted=acted, status=RunStatus.RUNNING)
+        await _stale_slot(run)
+        return run, await self._taken(run, EventKind.CHAT_MESSAGE), await self._taken(run, EventKind.CI_FAILED)
+
+    async def test_the_stale_slot_sweep_leaves_them_to_the_end_of_a_run_whose_agent_acted(self, drain):
+        run, chat, ci = await self._stale_run(acted=True)
+
+        assert await _recover() == 1
+        assert await self._states(chat, ci) == [(EventState.TAKEN, "", 0), (EventState.PENDING, "", 1)]
+
+        await sync_to_async(Run.objects.finish)(run, RunStatus.SUCCESSFUL)
+        assert await self._states(chat) == [(EventState.HANDLED, "", 0)]
+
+    async def test_the_stale_slot_sweep_retries_them_when_the_runs_agent_never_acted(self):
+        _, chat, ci = await self._stale_run(acted=False)
+
+        assert await _recover() == 2
+
+        assert await self._states(chat, ci) == [(EventState.PENDING, "", 1)] * 2
 
 
 class TestMergeRequestJob:
@@ -748,9 +898,7 @@ class TestMergeRequestJob:
 
     async def test_a_run_that_died_with_its_slot_says_so_once_when_it_is_reaped(self, drain, client, caplog):
         run, event = await self._taken(RunStatus.RUNNING)
-        await Session.objects.filter(pk=run.session_id).aupdate(
-            active_run_id=str(run.pk), last_active_at=stale_cutoff() - timedelta(minutes=1)
-        )
+        await _stale_slot(run)
 
         assert await _recover() == 0
         assert (await _state(event)).state == EventState.TAKEN
