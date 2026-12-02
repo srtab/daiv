@@ -222,16 +222,14 @@ class GitChangePublisher:
             else {}
         )
 
-        # An ephemeral-token push (GitLab's project-scoped bot) yields a pipeline that can't read
-        # private cross-project CI includes, so suppress that push's CI. The client capability
-        # answers False for platforms without ephemeral tokens, so no platform check is needed
-        # here; an explicit skip_ci ("no CI at all") leaves nothing to suppress.
+        # An ephemeral-token push's pipeline can't read private cross-project CI includes; the capability is False on
+        # platforms without such tokens, and an explicit skip_ci leaves nothing to suppress.
         bot_pipeline_at_risk = not skip_ci and await sync_to_async(self.client.push_uses_ephemeral_token)(
             self.ctx.repository
         )
         ci_config_file = await self._ci_config_file() if bot_pipeline_at_risk else None
 
-        config_in_commit: bool | None = None
+        ci_config_in_head: bool | None = None
         if dirty:
             commit_message = (
                 self._merge_commit_message(pending_merge)
@@ -240,9 +238,11 @@ class GitChangePublisher:
             )
             if skip_ci:
                 commit_message = f"[skip ci] {commit_message}"
-            config_in_commit = await git_manager.commit_all(
+            ci_config_in_head = await git_manager.commit_all(
                 self._with_trailers(commit_message, links), probe_path=ci_config_file
             )
+        elif ci_config_file is not None:
+            ci_config_in_head = await self._ci_config_in_head(git_manager, ci_config_file)
 
         if merge_request is None:
             branch_name = git_manager.unique_branch_name(
@@ -251,9 +251,8 @@ class GitChangePublisher:
         else:
             branch_name = merge_request.source_branch
 
-        suppress_bot_pipeline = bot_pipeline_at_risk and await self._has_ci_config(
-            git_manager, ci_config_file, config_in_commit
-        )
+        # None is CI from outside the repository or an unanswered lookup: both keep the heal.
+        suppress_bot_pipeline = bot_pipeline_at_risk and ci_config_in_head is not False
         # Only an existing MR's source branch may have advanced under the run (a dependabot
         # force-push, or a concurrent push) — integrate + retry there so the work isn't lost.
         # A fresh, unique branch can't, so leave integration off for new MRs.
@@ -385,8 +384,9 @@ class GitChangePublisher:
 
     async def _ci_config_file(self) -> str | None:
         """The repository path of the project's CI config, or ``None`` when the heal must not hang on one: its CI may
-        come from outside the repository, or the lookup failed (a wrong "no CI" pushes as the bot, whose pipeline
-        fails on a private include)."""
+        come from outside the repository, or the lookup failed. A commit without that file has no include the bot
+        could fail to read, so its push keeps its own CI; a wrong "no CI" would push as the bot, whose pipeline
+        fails on a private include."""
         try:
             return await sync_to_async(self.client.ci_config_file)(self.ctx.repository.slug)
         except Exception:
@@ -397,18 +397,8 @@ class GitChangePublisher:
             )
             return None
 
-    async def _has_ci_config(self, git_manager: GitManager, config_file: str | None, in_commit: bool | None) -> bool:
-        """Whether the commit about to be pushed can run CI from outside the repository (``config_file`` is
-        ``None``), or carries the project's CI config file in the local ``HEAD``, so the commit's own changes to the
-        config count. ``in_commit`` is that answer when the commit already probed for it. A project without one has
-        no include the bot could fail to read, and GitLab would refuse the heal's pipelines.
-
-        A failed lookup answers True: a wrong False pushes as the bot, whose pipeline fails on a private include.
-        """
-        if config_file is None:
-            return True
-        if in_commit is not None:
-            return in_commit
+    async def _ci_config_in_head(self, git_manager: GitManager, config_file: str) -> bool | None:
+        """Whether the local ``HEAD`` carries ``config_file``, or ``None`` when git cannot say."""
         try:
             return await git_manager.has_path(config_file)
         except Exception:
@@ -418,7 +408,7 @@ class GitChangePublisher:
                 config_file,
                 exc_info=True,
             )
-            return True
+            return None
 
     async def _trigger_service_account_pipeline(
         self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False

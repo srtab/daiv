@@ -314,9 +314,9 @@ class GitManager:
         results = await self._runner.run_sequence(commands)
         for args, result in zip(commands[:2], results, strict=False):
             self._require_ok(args, result)
-        if probe_path is None or len(results) < len(commands) or results[-1].exit_code != 0:
+        if probe_path is None or results[-1].exit_code != 0:
             return None
-        return probe_path in self._nonempty_lines(results[-1].output)
+        return self._tree_lists(probe_path, results[-1])
 
     async def head_sha(self) -> str:
         """The full sha of the current ``HEAD``.
@@ -328,12 +328,15 @@ class GitManager:
 
     async def has_path(self, path: str) -> bool:
         """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""
-        result = await self._git(*self._ls_tree_args(path))
-        return path in self._nonempty_lines(result.output)
+        return self._tree_lists(path, await self._git(*self._ls_tree_args(path)))
 
     @staticmethod
     def _ls_tree_args(path: str) -> tuple[str, ...]:
         return ("ls-tree", "--full-tree", "--name-only", "HEAD", "--", path)
+
+    @classmethod
+    def _tree_lists(cls, path: str, ls_tree: GitResult) -> bool:
+        return path in cls._nonempty_lines(ls_tree.output)
 
     @classmethod
     def _sha_from(cls, args: tuple[str, ...], result: GitResult) -> str:

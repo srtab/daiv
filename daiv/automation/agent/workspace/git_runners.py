@@ -170,11 +170,7 @@ class SandboxGitRunner:
     repo_path: str = REPO_PATH
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
-        response = await self.backend.run_commands([self._command(args)], fail_fast=True)
-        if not response.results:
-            raise SandboxGitProtocolError(f"Sandbox returned no result for: git {' '.join(args)}")
-        result = response.results[0]
-        return GitResult(exit_code=result.exit_code, output=result.output)
+        return (await self.run_sequence([args]))[0]
 
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=False)
@@ -187,10 +183,11 @@ class SandboxGitRunner:
     async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=True)
         results = [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
-        stopped_early = len(results) < len(commands)
-        if not results or len(results) > len(commands) or (stopped_early and results[-1].exit_code == 0):
+        count = len(results)
+        if not 0 < count <= len(commands) or (count < len(commands) and results[-1].exit_code == 0):
+            subcommands = ", ".join(args[0] for args in commands)
             raise SandboxGitProtocolError(
-                f"Sandbox returned {len(results)} results for {len(commands)} git commands run until one failed"
+                f"Sandbox returned {count} results for git {subcommands}, run until one failed"
             )
         return results
 

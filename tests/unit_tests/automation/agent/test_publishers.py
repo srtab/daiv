@@ -1624,21 +1624,15 @@ class TestPublishPipelineHeal:
         publisher.client.create_merge_request_comment.assert_not_called()
 
     @pytest.mark.parametrize(
-        ("dirty", "probed", "looked_up", "skip_ci"),
-        [
-            pytest.param(False, None, True, False, id="nothing-to-commit"),
-            pytest.param(True, None, True, False, id="probe-unanswered"),
-            pytest.param(True, True, False, True, id="probe-answered"),
-        ],
+        ("dirty", "looked_up"),
+        [pytest.param(False, True, id="nothing-to-commit"), pytest.param(True, False, id="probe-unanswered")],
     )
-    async def test_the_config_is_looked_up_apart_only_when_the_commit_did_not_answer(
-        self, dirty, probed, looked_up, skip_ci
-    ):
-        """The commit probes for the config file in its own round-trip; a separate lookup covers the rest."""
+    async def test_only_a_clean_tree_looks_the_config_up_apart(self, dirty, looked_up):
+        """The commit probes for the config file in its own round-trip, and a probe git left unanswered keeps the
+        heal rather than asking again; with nothing to commit, a separate lookup reads ``HEAD``."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
         gm = _fake_git_manager(dirty=dirty)
-        gm.commit_all = AsyncMock(return_value=probed)
         gm.has_path = AsyncMock(return_value=False)
         _use_git_manager(publisher, gm)
 
@@ -1649,7 +1643,7 @@ class TestPublishPipelineHeal:
             await publisher.publish(merge_request=make_merge_request())
 
         assert gm.has_path.await_count == int(looked_up)
-        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=skip_ci)
+        gm.push_head_to.assert_awaited_once_with("feature", integrate_on_reject=True, skip_ci=not looked_up)
 
     async def test_ci_from_outside_the_repository_keeps_the_heal_without_a_lookup(self):
         """A config in another project, or a compliance framework's, is the private-include case itself."""
@@ -1673,10 +1667,11 @@ class TestPublishPipelineHeal:
         """Guessing "no CI" would push as the bot, whose pipeline fails on a private include."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
-        gm = _fake_git_manager()
         if failing == "platform":
+            gm = _fake_git_manager()
             publisher.client.ci_config_file.side_effect = GitlabError("502 Bad Gateway", response_code=502)
         else:
+            gm = _fake_git_manager(dirty=False)
             gm.has_path = AsyncMock(side_effect=GitCommandError(["git", "ls-tree"], 128))
         _use_git_manager(publisher, gm)
         mr = make_merge_request()

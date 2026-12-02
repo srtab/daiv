@@ -125,7 +125,7 @@ async def test_sandbox_runner_sequence_raises_when_it_stops_without_a_failure() 
         sandbox_backend_on(_replying(RunCommandResult(command="git", exit_code=0, output="")), "sid")
     )
 
-    with pytest.raises(SandboxGitProtocolError, match="run until one failed"):
+    with pytest.raises(SandboxGitProtocolError, match="1 results for git add, commit, run until one failed"):
         await runner.run_sequence([("add", "-A"), ("commit", "-m", "msg")])
 
 
@@ -152,7 +152,7 @@ async def test_sandbox_runner_runs_git_in_its_repo_path() -> None:
 async def test_sandbox_runner_raises_on_a_missing_result() -> None:
     runner = SandboxGitRunner(sandbox_backend_on(_replying(), "sid"))
 
-    with pytest.raises(SandboxGitProtocolError, match="no result"):
+    with pytest.raises(SandboxGitProtocolError, match="0 results for git status"):
         await runner.run(("status",))
 
 
