@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from git import GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
-from gitlab.exceptions import GitlabError, GitlabGetError
+from gitlab.exceptions import GitlabDeleteError, GitlabError, GitlabGetError
 
 from codebase.base import (
     GitPlatform,
@@ -33,6 +33,7 @@ from codebase.base import (
     User,
 )
 from codebase.clients import RepoClient
+from codebase.clients.base import Emoji
 from codebase.clients.gitlab.clone_tokens import get_ephemeral_clone_token, invalidate_clone_token
 from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE, title_in_draft_state
 from codebase.conf import settings as codebase_settings
@@ -48,8 +49,9 @@ from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
 
+    from gitlab.base import RESTObject
     from gitlab.v4.objects import (
         Project,
         ProjectCommitStatusManager,
@@ -60,9 +62,9 @@ if TYPE_CHECKING:
         ProjectMergeRequestNote,
     )
 
-    from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
+    from codebase.clients.base import CommentThread, WebhookSetupResult
 
-    AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequestNote
+    AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequest | ProjectMergeRequestNote
 
 logger = logging.getLogger("daiv.clients")
 
@@ -164,13 +166,31 @@ def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
     return error.response_code == 404 and "Award Emoji Name has already been taken" in str(error.error_message)
 
 
-def _create_award_emoji(target: AwardEmojiTarget, emoji: Emoji):
+def _create_award_emoji(target: AwardEmojiTarget, emoji: Emoji, **request: Any):
     """Award `emoji` on an issue, MR or note, idempotently — an award already made is a success."""
     try:
-        target.awardemojis.create({"name": emoji})
+        target.awardemojis.create({"name": emoji}, **request)
     except GitlabCreateError as e:
         if not _is_award_emoji_taken_error(e):
             raise
+
+
+def _own_awards(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any) -> Iterator[RESTObject]:
+    """The awards of `emoji` user `user_id` made on `target`: at most one, as GitLab takes one per user and name."""
+    for award in target.awardemojis.list(iterator=True, **request):
+        if award.name == emoji and award.user["id"] == user_id:
+            yield award
+
+
+def _delete_award_emoji(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any):
+    """Take back the `emoji` user `user_id` awarded on `target`, idempotently — an award already gone is a success."""
+    for award in _own_awards(target, emoji, user_id, per_page=100, **request):
+        try:
+            award.delete(**request)
+        except GitlabDeleteError as e:
+            if e.response_code != 404:
+                raise
+        return
 
 
 class GitLabClient(RepoClient):
@@ -180,6 +200,7 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
+    reacts_while_reviewing = True
     _skips_unsupported: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
@@ -757,13 +778,7 @@ class GitLabClient(RepoClient):
         """
         project = self.client.projects.get(repo_id, lazy=True)
         issue = project.issues.get(issue_id, lazy=True)
-        current_user_id = self.current_user.id
-
-        for award_emoji in issue.awardemojis.list(iterator=True):
-            if award_emoji.name == emoji and award_emoji.user["id"] == current_user_id:
-                return True
-
-        return False
+        return any(_own_awards(issue, emoji, self.current_user.id))
 
     # Merge request
     def update_or_create_merge_request(
@@ -1242,6 +1257,18 @@ class GitLabClient(RepoClient):
                 return None
             raise
         return platform_id
+
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        merge_request = self.client.projects.get(repo_id, lazy=True).mergerequests.get(merge_request_id, lazy=True)
+        try:
+            if reviewing:
+                _create_award_emoji(merge_request, Emoji.EYES, **_REVIEW_CHECK_REQUEST)
+            else:
+                _delete_award_emoji(merge_request, Emoji.EYES, self.current_user.id, **_REVIEW_CHECK_REQUEST)
+        except GitlabError as err:
+            if err.response_code == 403:
+                raise ReviewCheckRefused(f"GitLab refused the review reaction on {repo_id}: 403") from err
+            raise
 
     def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
         """The merge request's newest parent pipeline on ``check.sha``: its head pipeline while the head is there.

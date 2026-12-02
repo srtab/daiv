@@ -136,6 +136,8 @@ The status joins the pipeline the merge request shows for the reviewed commit, w
 
 A finished pipeline runs again while the review runs, then settles back to its CI result. "Pipelines must succeed" and auto-merge wait for the review to end. [Pipeline watch](pipeline-watch.md) does not judge the pipeline again because of the entry.
 
+The merge request's page shows the entry only as the pipeline's state, so DAIV also reacts with 👀 on the merge request while one of its reviews shows queued or in progress, and takes the reaction off once none does. A review without an entry gets no reaction.
+
 GitLab skips only a job that has not started, so a review that did not complete first finishes its running job as `success`, then adds a `skipped` job that GitLab lists in its place. A GitLab version that does not accept skipped commit statuses keeps the `success`, with the review's outcome in its description.
 
 ### Review status on GitHub
@@ -146,7 +148,7 @@ If you make `daiv/code-review` a required check, it holds the merge while the re
 
 ### Turn off the review status
 
-To stop adding the entry in a repository, add this to its `.daiv.yml`:
+To stop adding the entry, and the 👀 reaction on GitLab, in a repository, add this to its `.daiv.yml`:
 
 ```yaml
 pull_request_assistant:

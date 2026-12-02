@@ -128,7 +128,7 @@ slash_commands:
 |---------|--------|---------|-------------|
 | `issue_addressing` | `enabled` | `true` | [Issue addressing](../features/issue-addressing.md) |
 | `pull_request_assistant` | `enabled` | `true` | [Pull request assistant](../features/pull-request-assistant.md) |
-| `pull_request_assistant` | `review_status` | `true` | [Review status](../features/pull-request-assistant.md#review-status): show a running `/code-review` as a commit status on GitLab or a check run on GitHub, on the commit it reviews. Set it to `false` to stop adding it; an entry already shown still finishes. |
+| `pull_request_assistant` | `review_status` | `true` | [Review status](../features/pull-request-assistant.md#review-status): show a running `/code-review` as a commit status on GitLab or a check run on GitHub, on the commit it reviews, and on GitLab as a 👀 reaction on the merge request. Set it to `false` to stop adding them; an entry already shown still finishes. |
 | `slash_commands` | `enabled` | `true` | [Slash commands and skills](../features/slash-commands.md) |
 | `pipeline_watch` | `enabled` | `true` | [Pipeline watch](../features/pipeline-watch.md): set it to `false` to stop DAIV watching CI on the merge requests it publishes. |
 | `pipeline_watch` | `max_attempts` | site-wide | [Pipeline watch](../features/pipeline-watch.md): the maximum number of fix attempts before DAIV hands the merge request back. DAIV caps it at the site-wide limit. |

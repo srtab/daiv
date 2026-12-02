@@ -227,6 +227,25 @@ note its guard posted. The link is
 **Rationale**: Every outcome but "already reviewed" is a Run field. Reading the skill's fixed sentence is the one
 place the entry depends on model text, and a miss only says "completed" for an already reviewed commit.
 
+## R15. A reaction beside the entry (added 2026-12-02)
+
+**Decision**: On GitLab, DAIV also reacts with 👀 on the merge request while any of its entries shows queued or in
+progress, and takes the reaction off once none does (FR-015). The reaction is derived from the `ReviewEntry` rows: a
+send that moves an entry into or out of those states marks its rows `reaction_owed` in the same write, and the sync
+and the sweep set each owed merge request's reaction once, from its rows. GitHub gets none.
+
+**Rationale**: Live testing on GitLab 19.5.1 showed the entry is easy to miss: the merge request page shows only the
+pipeline's overall state, and the entry's description shows only on hover in the pipeline view. The status API has
+no way to put text on the merge request page. A reaction shows on the page without notifying anyone. R7 rejected the
+reaction PR's Redis sets and lease; deriving the reaction from the rows R7 already keeps needs neither. GitHub lists
+the check run on the pull request.
+
+**Alternatives considered**: a "Reviewing…" comment replaced by the report, as CodeRabbit does with its walkthrough:
+GitLab emails on a new note but not on an edit, so people would hear about the start and not about the report.
+DAIV as a reviewer with "Reviewer started review": the most native, but it changes the merge request's reviewers,
+which approval rules and code owners read, and GitLab documents that state only for a person starting a review.
+GitLab external status checks: a row on the merge request page, but Ultimate only and configured per project.
+
 ## Spec refinements proposed by this plan
 
 Approved with the plan on 2026-11-30 and applied to the spec.
