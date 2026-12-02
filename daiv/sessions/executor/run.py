@@ -39,6 +39,7 @@ from sessions.inbox.ownership import Ownerships
 from sessions.models import PublishStatus, Run, RunStatus, publish_field_updates
 from sessions.multi_repo import aload_extra_repos, apersist_extra_repo_state
 from sessions.services import aget_session_ref, apersist_session_ref, areset_session_ref
+from sessions.signal_defs import run_started
 from sessions.spend_recording import RunSpendRecorder
 from sessions.tool_media import RunToolMediaStore
 
@@ -458,6 +459,8 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 await _repin_fallback_ref(thread_id, ctx.repo.ref)
             if hooks.on_context_ready is not None:
                 await hooks.on_context_ready(ctx.repo.ref)
+            if spec.run_id:
+                await run_started.asend_robust(sender=Run, run_id=spec.run_id)
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]

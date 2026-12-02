@@ -95,7 +95,6 @@ _REVIEW_STATUS_STATES = {
     ReviewCheckState.QUEUED: "pending",
     ReviewCheckState.IN_PROGRESS: "running",
     ReviewCheckState.SUCCESS: "success",
-    ReviewCheckState.NEUTRAL: "skipped",
 }
 
 # GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
@@ -181,7 +180,7 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
-    _skipped_unsupported_warned: ClassVar[bool] = False
+    _skips_unsupported: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
         self.client = Gitlab(
@@ -1245,10 +1244,9 @@ class GitLabClient(RepoClient):
         return platform_id
 
     def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
-        """The merge request's head pipeline when it is on ``check.sha``, else its newest parent pipeline on it."""
-        merge_request = project.mergerequests.get(merge_request_id, **_REVIEW_CHECK_REQUEST)
-        if (head := getattr(merge_request, "head_pipeline", None)) and head.get("sha") == check.sha:
-            return head["id"]
+        """The merge request's newest parent pipeline on ``check.sha``: its head pipeline while the head is there.
+        GitLab lists them newest first, so the first page usually answers."""
+        merge_request = project.mergerequests.get(merge_request_id, lazy=True)
         pipelines = merge_request.pipelines.list(iterator=True, **_REVIEW_CHECK_REQUEST)
         return next(
             (p.id for p in pipelines if p.sha == check.sha and getattr(p, "source", None) != CHILD_PIPELINE_SOURCE),
@@ -1260,14 +1258,16 @@ class GitLabClient(RepoClient):
     ) -> None:
         """End the review ``skipped``. GitLab skips only a job that has not started, so an open job is first finished
         ``success``; the skipped job then retries it. A GitLab without skipped statuses keeps a success."""
-        if open_job:
+        if open_job or self._skips_unsupported:
             self._create_review_status(statuses, data | {"state": "success"})
+        if self._skips_unsupported:
+            return
         try:
             self._create_review_status(statuses, data | {"state": "skipped"})
         except GitlabCreateError as err:
             if err.response_code != 400:
                 raise
-            self._warn_skipped_unsupported()
+            self._note_skips_unsupported()
             if not open_job:
                 self._create_review_status(statuses, data | {"state": "success"})
 
@@ -1282,9 +1282,9 @@ class GitLabClient(RepoClient):
             statuses.create(data, **_REVIEW_CHECK_REQUEST)
 
     @classmethod
-    def _warn_skipped_unsupported(cls) -> None:
-        if not cls._skipped_unsupported_warned:
-            cls._skipped_unsupported_warned = True
+    def _note_skips_unsupported(cls) -> None:
+        if not cls._skips_unsupported:
+            cls._skips_unsupported = True
             logger.warning(
                 "This GitLab rejects a skipped commit status; review checks that did not complete show success, "
                 "with their outcome in the description"

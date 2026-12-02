@@ -499,19 +499,20 @@ class _Take:
         }
         if requester is not None:
             fields |= requester.run_fields(person.author_username if person is not None else "")
+        created = run is None
         if run is None:
             run = Run.objects.create(session=session, repo_id=session.repo_id, **fields)
         else:
             for name, value in fields.items():
                 setattr(run, name, value)
             run.save(update_fields=list(fields))
-        self._accept_review(run, waking)
+        self._accept_review(run, waking, person=person, created=created)
         return run
 
-    def _accept_review(self, run: Run, waking: list[InboxEvent]) -> None:
+    def _accept_review(self, run: Run, waking: list[InboxEvent], *, person: InboxEvent | None, created: bool) -> None:
         """Mark ``run`` a code review of the merge request a mention it takes asks to review, or, when it takes a
-        person's message, of the review its session's last run asked them about; unless it is one already: a job posted
-        with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
+        ``person``'s message, of the review its session's last run asked them about; unless it is one already: a job
+        posted with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
         mention = next(
             (
                 event
@@ -522,8 +523,7 @@ class _Take:
             ),
             None,
         )
-        answering = mention is None and any(event.kind in PERSON_KINDS for event in waking)
-        if not (mention is not None or answering) or ReviewEntry.objects.filter(run=run).exists():
+        if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
             return
         if mention is not None:
             ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)

@@ -13,7 +13,6 @@ from codebase.exceptions import CloneRefNotFoundError
 from sessions.inbox.drain import Drain
 from sessions.merge_request_runs.guards import JobGuard, JobNotStarted, MentionGuard
 from sessions.merge_request_runs.starter import RunRequeue
-from sessions.review_entries import ReviewEntries
 from sessions.services import aget_task_run
 
 if TYPE_CHECKING:
@@ -105,7 +104,7 @@ async def address_merge_request_task(
             agent_thinking_level=agent_thinking_level,
             references=references,
             mcp_overrides=mcp_overrides,
-            on_context_ready=ReviewEntries.start_hook(task_run.run_id, then=recheck),
+            on_context_ready=recheck,
             requeue=RunRequeue(context.task_result).arequeue,
         )
     except JobNotStarted as stopped:

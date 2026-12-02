@@ -171,13 +171,14 @@ class TestWhatAnEntryShows:
         assert _shown(platform)[0][2] == "callerhead"
         platform.client.get_merge_request.assert_not_called()
 
-    def test_nothing_is_sent_when_the_platform_already_shows_it(self, platform):
+    def test_nothing_is_sent_or_written_when_the_platform_already_shows_it(self, platform):
         run = _run()
-        _entry(run, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
+        entry = _entry(run, sha="head1", sent_state=ReviewEntryState.IN_PROGRESS, platform_id=42)
 
         _sync(run)
 
         assert platform.sent == []
+        assert ReviewEntry.objects.get(pk=entry.pk).updated_at == entry.updated_at
 
     def test_a_change_updates_the_entry_it_sent_before(self, platform):
         run = _run(RunStatus.SUCCESSFUL)

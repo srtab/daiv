@@ -31,8 +31,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Q
-from django.urls import reverse
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from redis.exceptions import LockError
@@ -45,13 +44,12 @@ from codebase.clients.base import PLATFORM_ERRORS, is_not_found, is_transient_pl
 from codebase.exceptions import ReviewCheckRefused
 from codebase.repo_config import RepositoryConfig
 from core.site_settings import site_settings
-from core.utils import build_absolute_url
 from sessions.inbox.splits import RequestSplits
 from sessions.models import ReviewEntry, ReviewEntryState, ReviewOutcome, Run, RunStatus
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import Iterable
 
     from django.db.models import QuerySet
 
@@ -104,7 +102,6 @@ class ReviewEntries:
     _refused_repos: ClassVar[set[str]] = set()
 
     def __init__(self) -> None:
-        self._client: RepoClient | None = None
         self._configs: dict[str, RepositoryConfig] = {}
 
     @staticmethod
@@ -121,8 +118,8 @@ class ReviewEntries:
         if queue:
             cls.sync_on_commit(run.pk)
 
-    @staticmethod
-    def carry_over(stopped: QuerySet[Run], run: Run) -> None:
+    @classmethod
+    def carry_over(cls, stopped: QuerySet[Run], run: Run) -> None:
         """Give ``run``, which repeats the ``stopped`` run a worker shutdown ended, that run's review: its unfinished
         entries move to ``run`` unstarted, so the commit never shows the stop; else ``run`` gets a new one. SYNC
         ONLY."""
@@ -130,35 +127,33 @@ class ReviewEntries:
         if unfinished.update(run=run, started_at=None, updated_at=timezone.now()):
             return
         if (entry := ReviewEntry.objects.filter(run__in=stopped).order_by("pk").first()) is not None:
-            ReviewEntry.objects.create(run=run, repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid)
+            cls.accept(run, entry.repo_id, entry.merge_request_iid)
 
-    @staticmethod
-    def resume(run: Run) -> None:
+    @classmethod
+    def resume(cls, run: Run) -> None:
         """Give ``run``, which a person's message starts, the review its session's last run ended asking them about.
         SYNC ONLY."""
-        asked = (
+        last_ended = (
             Run.objects
             .filter(session_id=run.session_id, finished_at__isnull=False)
             .exclude(pk=run.pk)
             .order_by("-finished_at")
-            .first()
+            .values("pk")[:1]
         )
-        if asked is None or asked.status != RunStatus.WAITING_INPUT:
-            return
         entry = (
             ReviewEntry.objects
-            .filter(run=asked, superseded=False)
+            .filter(run_id=Subquery(last_ended), run__status=RunStatus.WAITING_INPUT, superseded=False)
             .exclude(sent_state=ReviewEntryState.ABSENT)
             .order_by("-pk")
             .first()
         )
         if entry is not None:
-            ReviewEntry.objects.create(run=run, repo_id=entry.repo_id, merge_request_iid=entry.merge_request_iid)
+            cls.accept(run, entry.repo_id, entry.merge_request_iid)
 
     @classmethod
     async def astart(cls, run_id: uuid.UUID | str) -> None:
-        """The review's checkout is ready: mark ``run_id``'s entries started and enqueue their sync. A run with none
-        costs one query. Calls no platform, and never fails the run."""
+        """The review's checkout is ready (``run_started``): mark ``run_id``'s entries started and enqueue their sync.
+        A run with none costs one query. Calls no platform, and never fails the run."""
         try:
             if await ReviewEntry.objects.filter(run_id=run_id, started_at__isnull=True).aupdate(
                 started_at=timezone.now()
@@ -167,20 +162,6 @@ class ReviewEntries:
         except Exception:
             # The run goes on: its entries stay queued until it ends, when ``run_ended`` and the sweep finish them.
             logger.exception("Could not mark the review entries of run_id=%s started", run_id)
-
-    @classmethod
-    def start_hook(
-        cls, run_id: uuid.UUID | str | None, *, then: Callable[[str], Awaitable[None]] | None = None
-    ) -> Callable[[str], Awaitable[None]]:
-        """A ``RunHooks.on_context_ready`` that awaits ``then``, then :meth:`astart` for ``run_id``."""
-
-        async def on_context_ready(ref: str) -> None:
-            if then is not None:
-                await then(ref)
-            if run_id is not None:
-                await cls.astart(run_id)
-
-        return on_context_ready
 
     @classmethod
     def sync_on_commit(cls, run_id: uuid.UUID | str) -> None:
@@ -243,9 +224,7 @@ class ReviewEntries:
 
     @property
     def client(self) -> RepoClient:
-        if self._client is None:
-            self._client = RepoClient.create_instance()
-        return self._client
+        return RepoClient.create_instance()
 
     def _sync_entry(self, pk: int, *, head: str | None = None) -> None:
         entry = ReviewEntry.objects.select_related("run").filter(pk=pk).first()
@@ -353,11 +332,12 @@ class ReviewEntries:
             return
         group = [row for row in rows if row.pk == entry.pk or row.sent_state in SENT]
         runs = Run.objects.select_related("task_result").in_bulk([row.run_id for row in group if row.run_id])
-        if self._desired(entry, runs.get(entry.run_id)).state == ReviewEntryState.ABSENT:
+        desired = {row.pk: self._desired(row, runs.get(row.run_id)) for row in group}
+        if desired[entry.pk].state == ReviewEntryState.ABSENT:
             self._mark_absent([entry.pk])
             return
         sent = next((row for row in group if row.pk != entry.pk), entry)
-        shown = self._shown(group, runs)
+        shown = self._shown(group, runs, desired)
         if shown.state == ReviewEntryState.QUEUED and sent.sent_state == ReviewEntryState.IN_PROGRESS:
             shown = Shown(ReviewEntryState.IN_PROGRESS)
         platform_id = sent.platform_id
@@ -368,39 +348,41 @@ class ReviewEntries:
                 )
             except ReviewCheckRefused as refused:
                 self._log_refused(entry.repo_id, refused)
-                self._mark_absent([row.pk for row in group])
-                return
+                platform_id = None
             except PLATFORM_ERRORS as err:
-                if _rejected(err):
+                if not _rejected(err):
                     logger.warning(
-                        "The git platform rejected the review check of %s@%s; it gets none",
+                        "Could not set the review check of %s@%s; a later sync retries it",
                         entry.repo_id,
                         entry.sha,
                         exc_info=True,
                     )
-                    self._mark_absent([row.pk for row in group])
                     return
                 logger.warning(
-                    "Could not set the review check of %s@%s; a later sync retries it",
+                    "The git platform rejected the review check of %s@%s; it gets none",
                     entry.repo_id,
                     entry.sha,
                     exc_info=True,
                 )
-                return
+                platform_id = None
+            else:
+                if platform_id is None:
+                    logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
             if platform_id is None:
-                logger.info("No pipeline on %s@%s for its review check; it gets none", entry.repo_id, entry.sha)
                 self._mark_absent([row.pk for row in group])
                 return
+        sent_fields = (shown.state, shown.outcome or "", platform_id)
+        if all((row.sent_state, row.sent_outcome, row.platform_id) == sent_fields for row in group):
+            return
         ReviewEntry.objects.filter(pk__in=[row.pk for row in group]).exclude(
             sent_state__in=ReviewEntryState.terminal()
         ).update(
             sent_state=shown.state, sent_outcome=shown.outcome or "", platform_id=platform_id, updated_at=timezone.now()
         )
 
-    def _shown(self, group: list[ReviewEntry], runs: dict) -> Shown:
+    def _shown(self, group: list[ReviewEntry], runs: dict, desired: dict[int, Shown]) -> Shown:
         """In progress while any row wants it, else queued while any wants that, else finished as the row whose run
         ended last."""
-        desired = {row.pk: self._desired(row, runs.get(row.run_id)) for row in group}
         for state in SENT[::-1]:
             if wanting := [row for row in group if desired[row.pk].state == state]:
                 return Shown(state, row=wanting[-1])
@@ -468,9 +450,11 @@ class ReviewEntries:
 
     def _details_url(self, repo_id: str, run: Run | None) -> str | None:
         """The run on its session page, unless the repository turned session links off."""
+        from sessions.merge_request_runs.starter import RunStarter
+
         if run is None or not resolve_features(site=site_settings.snapshot(), repo=self._config(repo_id)).session_link:
             return None
-        return build_absolute_url(reverse("session_detail", kwargs={"thread_id": run.session_id})) + f"#run-{run.pk}"
+        return RunStarter.session_url(run.session_id) + f"#run-{run.pk}"
 
     def _head(self, entry: ReviewEntry) -> str | None:
         """The head of ``entry``'s merge request; ``None`` when it can't be read now. A merge request that is gone

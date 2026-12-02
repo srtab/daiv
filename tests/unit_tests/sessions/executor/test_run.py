@@ -1785,6 +1785,32 @@ async def test_a_failing_on_context_ready_fails_the_run_before_any_agent_is_buil
     on_failure.assert_awaited_once_with(error, draft_published=False, snapshot=None)
 
 
+async def test_a_run_is_announced_started_once_its_on_context_ready_passed():
+    order: list = []
+
+    async def _ready(_ref):
+        order.append("ready")
+
+    started = AsyncMock(side_effect=lambda run_id: order.append(("started", run_id)))
+    with agent_stack(_agent()), patch("sessions.review_entries.ReviewEntries.astart", started):
+        await execute_run(make_spec(run_id="run-1"), RunHooks(on_context_ready=_ready))
+
+    assert order == ["ready", ("started", "run-1")]
+
+
+async def test_a_run_whose_on_context_ready_failed_is_never_announced_started():
+    hooks = RunHooks(on_context_ready=AsyncMock(side_effect=RuntimeError("stopped")))
+
+    with (
+        agent_stack(_agent()),
+        patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as started,
+        pytest.raises(RuntimeError, match="stopped"),
+    ):
+        await execute_run(make_spec(run_id="run-1"), hooks)
+
+    started.assert_not_awaited()
+
+
 async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
     error = LookupError("Sandbox environment 'env-1' not found")
     on_failure = AsyncMock()

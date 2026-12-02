@@ -6,7 +6,7 @@ import pytest
 import requests
 from git import GitCommandError
 from gitlab import Gitlab
-from gitlab.exceptions import GitlabCreateError, GitlabGetError
+from gitlab.exceptions import GitlabCreateError, GitlabGetError, GitlabListError
 
 from codebase.base import (
     GitPlatform,
@@ -1544,12 +1544,12 @@ class TestSetReviewCheck:
 
     @pytest.fixture
     def project(self, monkeypatch):
-        monkeypatch.setattr(GitLabClient, "_skipped_unsupported_warned", False)
+        monkeypatch.setattr(GitLabClient, "_skips_unsupported", False)
         mock_gitlab = Mock()
         with patch("codebase.clients.gitlab.client.Gitlab", return_value=mock_gitlab):
             self.client = GitLabClient(auth_token="test-token", url="https://gitlab.com")  # noqa: S106
         project = mock_gitlab.projects.get.return_value
-        project.mergerequests.get.return_value = Mock(head_pipeline={"id": 9, "sha": "abc"})
+        project.mergerequests.get.return_value.pipelines.list.return_value = [Mock(id=9, sha="abc", source="push")]
         return project
 
     def _set(self, state=ReviewCheckState.IN_PROGRESS, *, platform_id=None, details_url="https://daiv/s#run-1"):
@@ -1560,10 +1560,11 @@ class TestSetReviewCheck:
     def _posted(project) -> list[str]:
         return [c.args[0]["state"] for c in project.commits.get.return_value.statuses.create.call_args_list]
 
-    def test_it_joins_the_merge_requests_head_pipeline_on_the_commit_and_never_names_a_ref(self, project):
+    def test_it_joins_the_merge_requests_pipeline_on_the_commit_and_never_names_a_ref(self, project):
         assert self._set() == 9
 
-        project.mergerequests.get.assert_called_once_with(7, **self.REQUEST)
+        project.mergerequests.get.assert_called_once_with(7, lazy=True)
+        project.mergerequests.get.return_value.pipelines.list.assert_called_once_with(iterator=True, **self.REQUEST)
         project.commits.get.assert_called_once_with("abc", lazy=True)
         project.commits.get.return_value.statuses.create.assert_called_once_with(
             {
@@ -1578,7 +1579,6 @@ class TestSetReviewCheck:
 
     def test_once_the_head_moved_it_joins_the_newest_parent_pipeline_on_the_commit(self, project):
         merge_request = project.mergerequests.get.return_value
-        merge_request.head_pipeline = {"id": 12, "sha": "newer"}
         merge_request.pipelines.list.return_value = [
             Mock(id=11, sha="newer", source="merge_request_event"),
             Mock(id=10, sha="abc", source="parent_pipeline"),
@@ -1590,7 +1590,6 @@ class TestSetReviewCheck:
 
     def test_a_merge_request_without_a_pipeline_on_the_commit_gets_nothing(self, project):
         merge_request = project.mergerequests.get.return_value
-        merge_request.head_pipeline = None
         merge_request.pipelines.list.return_value = [Mock(id=11, sha="newer", source="push")]
 
         assert self._set() is None
@@ -1628,8 +1627,10 @@ class TestSetReviewCheck:
 
         assert self._posted(project) == ["success", "skipped"]
 
-    @pytest.mark.parametrize(("platform_id", "posted"), [(None, ["skipped", "success"]), (9, ["success", "skipped"])])
-    def test_a_gitlab_without_skipped_statuses_keeps_a_success_and_says_so_once(
+    @pytest.mark.parametrize(
+        ("platform_id", "posted"), [(None, ["skipped", "success", "success"]), (9, ["success", "skipped", "success"])]
+    )
+    def test_a_gitlab_without_skipped_statuses_keeps_a_success_and_stops_trying_it(
         self, project, caplog, platform_id, posted
     ):
         statuses = project.commits.get.return_value.statuses
@@ -1644,7 +1645,7 @@ class TestSetReviewCheck:
             self._set(ReviewCheckState.NEUTRAL, platform_id=platform_id)
             self._set(ReviewCheckState.NEUTRAL, platform_id=platform_id)
 
-        assert self._posted(project) == posted * 2
+        assert self._posted(project) == posted
         assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
     def test_a_refusal_is_review_check_refused(self, project):
@@ -1659,7 +1660,7 @@ class TestSetReviewCheck:
         assert self._set(ReviewCheckState.SUCCESS, platform_id=5) is None
 
     def test_a_merge_request_that_is_gone_gets_nothing(self, project):
-        project.mergerequests.get.side_effect = GitlabGetError(response_code=404)
+        project.mergerequests.get.return_value.pipelines.list.side_effect = GitlabListError(response_code=404)
 
         assert self._set() is None
 
