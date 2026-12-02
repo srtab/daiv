@@ -389,7 +389,7 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         """Ask an unfinished ``run`` to stop, and return whether this call did; ``run`` is left with its row's status.
 
         A run that is not RUNNING finishes FAILED here as ``never_started``, with ``message`` (who stopped it), and its
-        task fails too unless a worker claimed it. A ``run_job_task`` running the run stops at its next
+        task fails too unless a worker claimed it. A task running the run stops at its next
         :meth:`acancel_requested` check, before the agent if it has not reached it, and a RUNNING run finishes as that
         task does: with what it recorded, or SUCCESSFUL if it finished first. A RUNNING run whose worker is gone has no
         task left to check, so it finishes FAILED here with its task, on a repeated call too

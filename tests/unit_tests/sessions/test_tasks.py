@@ -26,6 +26,8 @@ from sessions.tasks import (
     generate_title_task,
     keep_inbox_claims_alive_cron_task,
     resume_stalled_batches_cron_task,
+    sync_review_entries_cron_task,
+    sync_review_entries_task,
     sync_stuck_runs_cron_task,
 )
 from sessions.titling import TitlerNotConfiguredError
@@ -61,6 +63,22 @@ def test_the_inbox_claims_are_kept_alive_from_the_interactive_queue():
 
     heartbeat.assert_called_once_with()
     assert keep_inbox_claims_alive_cron_task.queue_name == TASK_QUEUE_INTERACTIVE
+
+
+def test_the_review_entries_of_a_run_sync_from_the_interactive_queue():
+    with patch("sessions.review_entries.ReviewEntries.sync") as sync:
+        sync_review_entries_task.func("run-1")
+
+    sync.assert_called_once_with("run-1")
+    assert sync_review_entries_task.queue_name == TASK_QUEUE_INTERACTIVE
+
+
+def test_the_review_entries_sweep_runs_from_the_interactive_queue():
+    with patch("sessions.review_entries.ReviewEntries.sweep") as sweep:
+        sync_review_entries_cron_task.func()
+
+    sweep.assert_called_once_with()
+    assert sync_review_entries_cron_task.queue_name == TASK_QUEUE_INTERACTIVE
 
 
 @pytest.mark.django_db(transaction=True)

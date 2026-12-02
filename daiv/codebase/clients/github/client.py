@@ -25,12 +25,15 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
+    ReviewCheckState,
     User,
 )
 from codebase.clients import RepoClient
 from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult, is_not_found
-from codebase.exceptions import CloneRefNotFoundError
+from codebase.exceptions import CloneRefNotFoundError, ReviewCheckRefused
 from codebase.utils import is_git_ref_not_found_text
+from core.constants import REVIEW_CHECK_NAME
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -54,6 +57,13 @@ _GITHUB_CONCLUSION_TO_STATUS = {
     "stale": "canceled",
     "skipped": "skipped",
     "action_required": "manual",
+}
+
+_CHECK_RUN_FIELDS: dict[ReviewCheckState, dict[str, str]] = {
+    ReviewCheckState.QUEUED: {"status": "queued"},
+    ReviewCheckState.IN_PROGRESS: {"status": "in_progress"},
+    ReviewCheckState.SUCCESS: {"status": "completed", "conclusion": "success"},
+    ReviewCheckState.NEUTRAL: {"status": "completed", "conclusion": "neutral"},
 }
 
 
@@ -809,6 +819,25 @@ class GitHubClient(RepoClient):
         return self._serialize_pull_request(
             repo_id, mr, merged=mr.merged, closed=mr.state == "closed" and not mr.merged
         )
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """A check run named ``REVIEW_CHECK_NAME``: created on ``check.sha``, or edited by its id. No state is a
+        ``failure``, so a required check never blocks the merge. A 403 is a missing **Checks** permission."""
+        repo = self.client.get_repo(repo_id, lazy=True)
+        fields = _CHECK_RUN_FIELDS[check.state] | {"output": {"title": check.description, "summary": check.description}}
+        if check.details_url:
+            fields["details_url"] = check.details_url
+        try:
+            if platform_id is None:
+                return repo.create_check_run(name=REVIEW_CHECK_NAME, head_sha=check.sha, **fields).id
+            repo.get_check_run(platform_id).edit(**fields)
+        except GithubException as err:
+            if err.status == 403:
+                raise ReviewCheckRefused(f"GitHub refused the review check on {repo_id}") from err
+            raise
+        return platform_id
 
     def get_merge_request_note(
         self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False

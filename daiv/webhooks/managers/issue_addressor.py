@@ -164,7 +164,7 @@ class IssueAddressorManager(BaseManager):
                 scope=Scope.ISSUE,
                 input_messages=(issue_message, prompt_message),
                 trigger="mention" if self.mention_comment_id else "label",
-                lock=self._lock_policy(),
+                lock=self._lock_policy(run_id),
                 ref=ref,
                 issue=self.issue,
                 fallback_ref_on_missing=True,
@@ -215,9 +215,13 @@ class IssueAddressorManager(BaseManager):
             self._add_unable_to_address_issue_note()
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        """Say on the issue why the run failed; a run a worker shutdown stopped says nothing once :attr:`requeue`
-        enqueued it again, else that DAIV was restarted."""
-        if self._said_cannot_run_yet(exc, author=self.issue.author.username) or await self._arequeue(exc):
+        """Say on the issue why the run failed. A run someone stopped says nothing; one a worker shutdown stopped says
+        nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
+        if (
+            self._said_nothing_on_stop(exc)
+            or self._said_cannot_run_yet(exc, author=self.issue.author.username)
+            or await self._arequeue(exc)
+        ):
             return
         self._add_unable_to_address_issue_note(
             draft_published=draft_published, failure_message=self._failure_message(exc, "issue")

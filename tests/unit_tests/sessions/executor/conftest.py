@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import tarfile
 import uuid
@@ -8,11 +9,13 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
-from langchain_core.messages import HumanMessage
+from asgiref.sync import sync_to_async
+from langchain_core.messages import AIMessage, HumanMessage
 from sessions.executor.lock import NoLock
 from sessions.executor.result import parse_agent_result
 from sessions.executor.spec import RunSpec
 from sessions.inbox.ownership import Ownerships
+from sessions.models import Run
 
 from automation.agent.agent_settings import RunOverrides
 from automation.agent.workspace.session import SessionSeed
@@ -48,6 +51,17 @@ def make_spec(**overrides) -> RunSpec:
         "ref": "main",
     }
     return RunSpec(**(fields | overrides))
+
+
+def cancelling_invoke(run: Run):
+    """An agent invoke that asks ``run`` to stop, then answers only if the stop never comes."""
+
+    async def _invoke(*_args, **_kwargs):
+        await sync_to_async(Run.objects.cancel)(run)
+        await asyncio.sleep(2)
+        return {"messages": [AIMessage(content="done")]}
+
+    return _invoke
 
 
 def empty_archive() -> bytes:

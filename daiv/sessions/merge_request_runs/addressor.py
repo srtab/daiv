@@ -195,7 +195,7 @@ class CommentsAddressorManager(BaseManager):
                 scope=Scope.MERGE_REQUEST,
                 input_messages=(request,),
                 trigger=trigger,
-                lock=self._lock_policy(),
+                lock=self._lock_policy(run_id),
                 ref=self.merge_request.source_branch,
                 merge_request=self.merge_request,
                 use_max=use_max,
@@ -236,13 +236,14 @@ class CommentsAddressorManager(BaseManager):
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
     async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        """Say on the merge request why the run failed. A run a worker shutdown stopped says nothing once
-        :attr:`requeue` enqueued it again, else that DAIV was restarted."""
-        if isinstance(exc, CloneRefNotFoundError | JobNotStarted):
-            return
-        if self._said_cannot_run_yet(exc, author=self.merge_request.author.username):
-            return
-        if await self._arequeue(exc):
+        """Say on the merge request why the run failed. A run someone stopped says nothing; one a worker shutdown
+        stopped says nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
+        if (
+            isinstance(exc, CloneRefNotFoundError | JobNotStarted)
+            or self._said_nothing_on_stop(exc)
+            or self._said_cannot_run_yet(exc, author=self.merge_request.author.username)
+            or await self._arequeue(exc)
+        ):
             return
         self._add_unable_to_address_review_note(
             draft_published=draft_published,

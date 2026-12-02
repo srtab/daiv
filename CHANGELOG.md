@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Show a running `/code-review` on the commit it reviews, as a `daiv/code-review` commit status in the merge request's pipeline on GitLab or a check run on GitHub, queued, in progress, then how it ended; turn it off with `pull_request_assistant.review_status`, and grant the GitHub App the **Checks** permission ([#1887](https://github.com/srtab/daiv/pull/1887))
 - Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
 
 ### Fixed

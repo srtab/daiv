@@ -66,11 +66,13 @@ from sessions.models import (
     InboxEvent,
     MergeRequestOwnership,
     QuietReason,
+    ReviewEntry,
     Run,
     RunStatus,
     Session,
 )
 from sessions.queue import aenqueue_run
+from sessions.review_entries import ReviewEntries
 from sessions.services import pinned_agent_override
 
 if TYPE_CHECKING:
@@ -497,12 +499,36 @@ class _Take:
         }
         if requester is not None:
             fields |= requester.run_fields(person.author_username if person is not None else "")
+        created = run is None
         if run is None:
-            return Run.objects.create(session=session, repo_id=session.repo_id, **fields)
-        for name, value in fields.items():
-            setattr(run, name, value)
-        run.save(update_fields=list(fields))
+            run = Run.objects.create(session=session, repo_id=session.repo_id, **fields)
+        else:
+            for name, value in fields.items():
+                setattr(run, name, value)
+            run.save(update_fields=list(fields))
+        self._accept_review(run, waking, person=person, created=created)
         return run
+
+    def _accept_review(self, run: Run, waking: list[InboxEvent], *, person: InboxEvent | None, created: bool) -> None:
+        """Mark ``run`` a code review of the merge request a mention it takes asks to review, or, when it takes a
+        ``person``'s message, of the review its session's last run asked them about; unless it is one already: a job
+        posted with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
+        mention = next(
+            (
+                event
+                for event in waking
+                if event.kind == EventKind.MENTION
+                and event.merge_request_iid
+                and ReviewEntries.is_review_request(event.payload.get("body", ""))
+            ),
+            None,
+        )
+        if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
+            return
+        if mention is not None:
+            ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+        else:
+            ReviewEntries.resume(run)
 
     def _agent_override(self, person: InboxEvent | None) -> tuple[str, str]:
         if person is not None and person.payload.get("agent_model"):

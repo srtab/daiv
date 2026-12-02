@@ -11,7 +11,17 @@ from sessions.inbox.drain import Drain
 from sessions.inbox.merge_request_jobs import NOT_STARTED_MERGED
 from sessions.merge_request_runs.service import MergeRequestRuns
 from sessions.merge_request_runs.starter import Caller, Mention, Request
-from sessions.models import EventKind, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
+from sessions.models import (
+    EventKind,
+    InboxEvent,
+    MergeRequestOwnership,
+    ReviewEntry,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+)
+from sessions.review_entries import ReviewEntries
 from sessions.services import BatchSubmitFailure
 
 from codebase.base import GitPlatform, MergeRequest, Scope
@@ -286,3 +296,56 @@ class TestSubmittingAJob:
 
         assert outcome.error == "Merge request !7 is closed."
         assert not await InboxEvent.objects.aexists()
+
+
+@pytest.mark.usefixtures("database_task_backend", "no_env")
+class TestAcceptingAReview:
+    @pytest.fixture(autouse=True)
+    def sync(self):
+        with patch.object(ReviewEntries, "sync_on_commit") as sync:
+            yield sync
+
+    @staticmethod
+    def _mention(body: str = "@daiv /code-review") -> Mention:
+        return Mention(note_id=5, comment_id="d1", body=body)
+
+    async def test_a_code_review_job_no_session_owns_is_queued_on_the_head_it_was_admitted_on(self, client, sync):
+        client.get_merge_request.return_value = _merge_request(sha="abc")
+
+        run = await MergeRequestRuns(client, "group/repo", 7).asubmit_job(CI_ACTOR, _request())
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.repo_id, entry.merge_request_iid, entry.sha) == ("group/repo", 7, "abc")
+        sync.assert_called_once_with(run.pk)
+
+    async def test_a_code_review_mention_no_session_owns_is_a_queued_review(self, client, sync):
+        outcome = await MergeRequestRuns(client, "group/repo", 7).astart(
+            CI_ACTOR, self._mention(), title="Feature", ref="feat"
+        )
+
+        entry = await ReviewEntry.objects.aget(run=outcome.run)
+        assert (entry.repo_id, entry.merge_request_iid, entry.sha) == ("group/repo", 7, "")
+        sync.assert_called_once_with(outcome.run.pk)
+
+    async def test_a_code_review_job_on_an_owned_merge_request_is_queued_on_the_head_it_was_admitted_on(self, client):
+        owned = await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=7)
+        client.get_merge_request.return_value = _merge_request(sha="abc", source_branch=owned.source_branch)
+
+        run = await MergeRequestRuns(client, "group/repo", 7).asubmit_job(CI_ACTOR, _request())
+
+        assert (await ReviewEntry.objects.aget(run=run)).sha == "abc"
+
+    async def test_a_mention_on_an_owned_merge_request_is_accepted_only_when_its_run_is_made(self, client):
+        await amake_owned_merge_request(repo_id="group/repo", merge_request_iid=7)
+
+        await MergeRequestRuns(client, "group/repo", 7).astart(CI_ACTOR, self._mention(), title="Feature")
+
+        assert not await ReviewEntry.objects.aexists()
+
+    async def test_other_requests_are_no_review(self, client):
+        runs = MergeRequestRuns(client, "group/repo", 7)
+
+        await runs.asubmit_job(CI_ACTOR, _request(prompt="Fix the flaky test"))
+        await runs.astart(CI_ACTOR, self._mention("@daiv why is CI red?"), title="Feature", ref="feat")
+
+        assert not await ReviewEntry.objects.aexists()

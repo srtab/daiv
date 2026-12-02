@@ -8,7 +8,7 @@ from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.kinds import SourceKey
 from sessions.merge_request_runs.starter import MAX_REQUEUES, Caller, Request, RunRequeue, RunStarter
 from sessions.merge_request_runs.tasks import address_merge_request_task
-from sessions.models import Run, RunStatus, SessionOrigin
+from sessions.models import ReviewEntry, Run, RunStatus, SessionOrigin
 from sessions.services import acreate_run
 
 from accounts.models import User
@@ -198,6 +198,19 @@ async def test_a_requeue_enqueues_the_task_again_with_a_copy_of_its_run(caplog):
     assert new_task.status == TaskResultStatus.READY
     assert new_task.args_kwargs["kwargs"] == old_task.args_kwargs["kwargs"] | {"requeues": 1}
     assert f"run_id={requeued.pk}" in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("database_task_backend")
+async def test_a_requeued_review_reviews_again():
+    interrupted = await _interrupted_run()
+    await ReviewEntry.objects.acreate(run=interrupted, repo_id="group/repo", merge_request_iid=7, sha="abc")
+
+    await _requeue(interrupted)
+
+    requeued = await Run.objects.exclude(pk=interrupted.pk).aget()
+    entry = await ReviewEntry.objects.aget()
+    assert (entry.run_id, entry.repo_id, entry.merge_request_iid, entry.sha) == (requeued.pk, "group/repo", 7, "abc")
 
 
 @pytest.mark.django_db(transaction=True)

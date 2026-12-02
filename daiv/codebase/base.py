@@ -115,6 +115,24 @@ class Pipeline(BaseModel):
     workflow_name: str = ""
 
 
+class ReviewCheckState(StrEnum):
+    """What DAIV's review check shows: no state fails a pipeline or a required check."""
+
+    QUEUED = "queued"
+    IN_PROGRESS = "in_progress"
+    SUCCESS = "success"
+    NEUTRAL = "neutral"
+
+
+class ReviewCheck(BaseModel):
+    """DAIV's review check on the commit ``sha``: a commit status on GitLab, a check run on GitHub."""
+
+    sha: str
+    state: ReviewCheckState
+    description: str
+    details_url: str | None = None
+
+
 class TriggeredPipeline(BaseModel):
     """A pipeline the agent asked the platform to create, and whether it was confirmed to run for the
     commit it was asked for (see :meth:`~codebase.clients.base.RepoClient.trigger_merge_request_pipeline`

@@ -430,6 +430,15 @@ class TestNothingPosted:
 
         assert await _event() is None
 
+    async def test_a_pipeline_a_review_check_reopened_is_not_judged_again_once_it_settles(self, watch):
+        """DAIV's review check puts a finished GitLab pipeline back to running until the review ends."""
+        await _owned()
+        for status in ("failed", "running", "failed"):
+            watch.platform.pipeline = make_pipeline(status)
+            await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        assert [event.kind for event in await _events()] == [EventKind.CI_FAILED]
+
     async def test_a_retried_pipeline_that_passes_is_remembered_as_passing(self, watch):
         """A retry keeps the pipeline's id; its new status is judged and posted under a key of its own."""
         ownership = await _owned()

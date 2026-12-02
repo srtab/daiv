@@ -27,6 +27,7 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
     TriggeredPipeline,
     User,
 )
@@ -534,6 +535,18 @@ class RepoClient(abc.ABC):
     ) -> Note:
         """`note_id` names a conversation comment, or with `on_diff` a comment on the diff, as for
         `create_merge_request_note_emoji`."""
+
+    @abc.abstractmethod
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """Create DAIV's review check on ``check.sha``, or update the one ``platform_id`` names.
+
+        Returns the ``platform_id`` to pass next time, or ``None`` when there is nowhere to put it:
+        on GitLab, the merge request has no pipeline for ``check.sha``, or it or that pipeline is gone.
+        Raises ``ReviewCheckRefused`` when the platform refuses DAIV (no permission), and lets other
+        platform errors (``PLATFORM_ERRORS``) propagate for a retry.
+        """
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

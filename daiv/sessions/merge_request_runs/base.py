@@ -9,7 +9,7 @@ from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
-from sessions.executor.lock import WorkerShutdownError, wait_for_slot
+from sessions.executor.lock import RunStoppedError, WorkerShutdownError, wait_for_slot
 from sessions.inbox.merge_request_jobs import RESTARTED_NOTE
 
 if TYPE_CHECKING:
@@ -103,6 +103,14 @@ class BaseManager:
             self._leave_comment(f"@{author} I can't run yet: {exc}", reply_to_id=self.reply_to_id)
         return True
 
+    def _said_nothing_on_stop(self, exc: Exception) -> bool:
+        """Whether someone asked the run to stop (``exc``), in which case it claims the unable note so nothing posts
+        it. A worker shutdown is not that."""
+        if not isinstance(exc, RunStoppedError) or isinstance(exc, WorkerShutdownError):
+            return False
+        self._claim_unable_note()
+        return True
+
     async def _arequeue(self, exc: Exception) -> bool:
         """Whether ``requeue`` enqueued the run again after a worker shutdown stopped it (``exc``), claiming the unable
         note so nothing posts it. A failed requeue is logged, and the caller says the run stopped."""
@@ -126,7 +134,8 @@ class BaseManager:
         failure = provider_failure_of(exc)
         return failure.message() if failure else None
 
-    def _lock_policy(self) -> LockPolicy:
+    def _lock_policy(self, run_id: str | None) -> LockPolicy:
         """Wait for the session's slot, which :class:`~sessions.merge_request_runs.starter.RunStarter` opened before it
-        enqueued this run."""
-        return wait_for_slot(f"webhook-{uuid.uuid4().hex}")
+        enqueued this run, under ``run_id`` so the cancel endpoint can stop it; a run without a ``Run`` row uses an id
+        of its own."""
+        return wait_for_slot(run_id or f"webhook-{uuid.uuid4().hex}")

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from core.model_choice import ModelChoice
 from core.site_settings import site_settings
@@ -56,6 +57,14 @@ def test_memory_section_can_be_disabled():
 
     config = RepositoryConfig(**{"memory": {"enabled": False}})
     assert config.memory.enabled is False
+
+
+def test_review_status_is_on_unless_the_repository_turns_it_off():
+    from codebase.repo_config import RepositoryConfig
+
+    assert RepositoryConfig().pull_request_assistant.review_status is True
+    off = RepositoryConfig(**yaml.safe_load("pull_request_assistant:\n  review_status: false\n"))
+    assert off.pull_request_assistant.review_status is False
 
 
 def test_pipeline_watch_defaults_leave_the_cap_to_the_site():

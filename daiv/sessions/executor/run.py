@@ -39,6 +39,7 @@ from sessions.inbox.ownership import Ownerships
 from sessions.models import PublishStatus, Run, RunStatus, publish_field_updates
 from sessions.multi_repo import aload_extra_repos, apersist_extra_repo_state
 from sessions.services import aget_session_ref, apersist_session_ref, areset_session_ref
+from sessions.signal_defs import run_started
 from sessions.spend_recording import RunSpendRecorder
 from sessions.tool_media import RunToolMediaStore
 
@@ -94,15 +95,28 @@ class AgentRun:
     fast_forward: FastForward | None = None
 
 
+async def _acancel_requested(run_id: str) -> bool:
+    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
+    stops a live run."""
+    try:
+        return await Run.objects.acancel_requested(run_id)
+    except Exception:
+        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
+        return False
+
+
 async def execute_run(
     spec: RunSpec, hooks: RunHooks | None = None, *, should_stop: Callable[[], Awaitable[bool]] | None = None
 ) -> RunOutcome:
     """Run the agent once for ``spec``; the package docstring lists the order of the steps.
 
-    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with
-    ``WorkerShutdownError``, and a ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
+    ``should_stop`` defaults to whether ``RunManager.cancel`` asked the ``Run`` ``spec.run_id`` to stop. The worker's
+    shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with ``WorkerShutdownError``, and a
+    ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
     """
     hooks = hooks or RunHooks()
+    if should_stop is None and spec.run_id:
+        should_stop = partial(_acancel_requested, spec.run_id)
     entered = False
     try:
         async with _hold_slot(spec) as holder_id:
@@ -458,6 +472,8 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 await _repin_fallback_ref(thread_id, ctx.repo.ref)
             if hooks.on_context_ready is not None:
                 await hooks.on_context_ready(ctx.repo.ref)
+            if spec.run_id:
+                await run_started.asend_robust(sender=Run, run_id=spec.run_id)
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]

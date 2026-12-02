@@ -32,6 +32,7 @@ from core.utils import build_absolute_url
 from sessions.ids import compute_thread_id
 from sessions.inbox.kinds import SourceKey
 from sessions.models import Run, Session
+from sessions.review_entries import ReviewEntries
 from sessions.services import create_run
 
 if TYPE_CHECKING:
@@ -198,9 +199,13 @@ class RunStarter:
         ref: str = "",
         request: Request | None = None,
         merge_request_web_url: str = "",
+        reviews: bool = False,
+        head_sha: str = "",
     ) -> StartOutcome:
         """Enqueue ``task`` with ``task_kwargs`` plus what every addressor task takes, and record its ``Run`` for
-        ``caller`` in one transaction; a job's ``request`` gives its run's prompt, options and ``runs_alone``.
+        ``caller`` in one transaction; a job's ``request`` gives its run's prompt, options and ``runs_alone``. A run
+        that ``reviews`` the merge request shows queued on ``head_sha``, its head when the caller read it
+        (:class:`~sessions.review_entries.ReviewEntries`).
         Nothing starts when the enqueue finds an earlier trigger's task, which has its ``Run`` already, or when the
         session is archived, which ``reply`` answers; with no ``reply`` nothing is posted.
 
@@ -256,6 +261,8 @@ class RunStarter:
                 title=title,
                 sandbox_environment_id=sandbox_environment_id,
             )
+            if reviews and self.scope == Scope.MERGE_REQUEST:
+                ReviewEntries.accept(run, self.repo_id, self.iid, sha=head_sha, queue=True)
             return StartOutcome(thread_id=self.thread_id, started=True, run=run)
 
         return await enqueue_with_run()
@@ -346,6 +353,8 @@ class RunRequeue:
                 return
             fields = stopped.values("session_id", *_REQUEUED_RUN_FIELDS).first()
             run = Run.objects.create(task_result_id=result.id, **fields) if fields is not None else None
+            if run is not None:
+                ReviewEntries.carry_over(stopped, run)
             logger.warning(
                 "A worker shutdown stopped task %s; requeued it as task %s, run_id=%s",
                 task_result.id,

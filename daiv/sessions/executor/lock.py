@@ -104,8 +104,8 @@ def session_activity(session: Session, runs: Iterable[Run]) -> SessionActivity:
 
 def _stoppable(run: Run, holder_id: str) -> bool:
     """Whether the cancel endpoint can stop ``run``: an inline chat turn through its relay's cancel flag, or a
-    task-backed run that holds the slot under its own pk (a job, or a run the inbox started) through
-    ``RunManager.cancel``. A webhook run holds the slot under an id of its own and checks for neither."""
+    task-backed run that holds the slot under its own pk (a job, a webhook run, or a run the inbox started)
+    through ``RunManager.cancel``."""
     if run.task_result_id is None:
         return run.trigger_type == SessionOrigin.CHAT
     return str(run.pk) == holder_id

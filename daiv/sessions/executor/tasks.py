@@ -140,7 +140,6 @@ async def run_job_task(
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),
         RunHooks(on_failure=_log_failure),
-        should_stop=partial(_acancel_requested, run_id) if run_id else None,
     )
 
     logger.info("Job completed for repo_id=%s, thread_id=%s", repo_id, thread_id)
@@ -150,13 +149,3 @@ async def run_job_task(
 async def _ainbox_input(run: Run, run_input: RunInput, fast_forward: FastForward | None) -> tuple[BaseMessage, ...]:
     """An inbox run's input, rendered once its checkout is ready, so it can say whether the checkout moved."""
     return run_input.render(run, fast_forward=fast_forward).messages
-
-
-async def _acancel_requested(run_id: str) -> bool:
-    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
-    stops a live run."""
-    try:
-        return await Run.objects.acancel_requested(run_id)
-    except Exception:
-        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
-        return False
