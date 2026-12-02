@@ -73,6 +73,7 @@ For the merge request reaction (FR-015), called only where `reacts_while_reviewi
 ```python
 reacts_while_reviewing: ClassVar[bool] = False
 
+
 def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
     """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way.
     Raises ``ReviewCheckRefused`` when the platform refuses DAIV, and lets other platform errors propagate."""
