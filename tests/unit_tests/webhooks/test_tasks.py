@@ -23,7 +23,9 @@ async def test_setup_webhooks_cron_task_calls_command():
     with patch("webhooks.tasks.call_command") as mock_call_command, patch("webhooks.tasks.django_settings.DEBUG", True):
         await webhooks_tasks.setup_webhooks_cron_task.aenqueue()
 
-    mock_call_command.assert_called_once_with("setup_webhooks", disable_ssl_verification=True)
+    mock_call_command.assert_called_once_with(
+        "setup_webhooks", disable_ssl_verification=True, skip_recently_checked=True
+    )
 
 
 async def test_the_old_merge_request_task_path_forwards_to_the_moved_task():

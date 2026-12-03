@@ -1,5 +1,7 @@
 import logging
+from hashlib import sha256
 
+from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.urls import reverse
 
@@ -12,6 +14,8 @@ from core.utils import build_uri
 from webhooks.conf import settings
 
 logger = logging.getLogger("daiv.webhooks")
+
+RECHECK_INTERVAL = 60 * 60
 
 
 class Command(BaseCommand):
@@ -34,6 +38,12 @@ class Command(BaseCommand):
             "--update", action="store_true", help="Update existing webhooks in addition to creating new ones"
         )
         parser.add_argument("--repo-id", type=str, help="Restrict setup to a specific repository ID", default=None)
+        parser.add_argument(
+            "--skip-recently-checked",
+            action="store_true",
+            help="Skip repositories whose webhook this option saw within the last hour (ignored with --update or "
+            "--repo-id)",
+        )
 
     def handle(self, *args, **options):
         if codebase_settings.CLIENT == GitPlatform.GITHUB:
@@ -57,6 +67,13 @@ class Command(BaseCommand):
         else:
             projects = repo_client.list_repositories()
 
+        remember = options["skip_recently_checked"] and not update and not options["repo_id"]
+        url_digest = sha256(callback_url.encode()).hexdigest()[:16]
+        markers = {project.slug: f"webhooks:checked:{project.slug}:{url_digest}" for project in projects}
+        if remember:
+            checked = cache.get_many(markers.values())
+            projects = [project for project in projects if markers[project.slug] not in checked]
+
         for project in projects:
             result = repo_client.set_repository_webhooks(
                 project.slug,
@@ -71,4 +88,6 @@ class Command(BaseCommand):
                 logger.info("Updated webhook for %s.", project.slug)
             else:
                 logger.debug("Webhook already exists for %s, skipping.", project.slug)
+            if remember:
+                cache.set(markers[project.slug], True, timeout=RECHECK_INTERVAL)
         logger.info("All webhooks set successfully.")

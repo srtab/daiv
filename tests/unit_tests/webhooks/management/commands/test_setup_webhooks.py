@@ -1,6 +1,10 @@
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
+from django.core.cache import cache
 from django.core.management import call_command
+
+import pytest
+from webhooks.management.commands.setup_webhooks import RECHECK_INTERVAL
 
 from codebase.clients.base import WebhookSetupResult
 
@@ -170,3 +174,98 @@ def test_setup_webhooks_with_repo_id_and_update(mock_repo_client):
         secret_token="test_secret",  # noqa: S106
         update=True,
     )
+
+
+@pytest.fixture
+def _empty_cache():
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_skips_repos_checked_within_the_hour(mock_repo_client):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1"), Mock(slug="repo2")]
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1"), Mock(slug="repo2"), Mock(slug="repo3")]
+    mock_repo_client.set_repository_webhooks.reset_mock()
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    assert [c.args[0] for c in mock_repo_client.set_repository_webhooks.call_args_list] == ["repo3"]
+
+
+@pytest.mark.usefixtures("_empty_cache")
+@pytest.mark.parametrize("result", list(WebhookSetupResult))
+def test_skip_recently_checked_remembers_every_successful_result(mock_repo_client, result):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.set_repository_webhooks.return_value = result
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    assert mock_repo_client.set_repository_webhooks.call_count == 1
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_rechecks_once_the_marker_expires(mock_repo_client):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    with patch("webhooks.management.commands.setup_webhooks.cache.set") as set_marker:
+        call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    assert set_marker.call_args.kwargs["timeout"] == RECHECK_INTERVAL
+    assert RECHECK_INTERVAL == 60 * 60
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_rechecks_when_the_callback_url_changes(mock_repo_client):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    call_command("setup_webhooks", base_url="https://other.test.com", skip_recently_checked=True)
+
+    assert mock_repo_client.set_repository_webhooks.call_count == 2
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_does_not_remember_a_failed_repo(mock_repo_client):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1"), Mock(slug="repo2")]
+    mock_repo_client.set_repository_webhooks.side_effect = [WebhookSetupResult.SKIPPED, RuntimeError("boom")]
+
+    with pytest.raises(RuntimeError):
+        call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    mock_repo_client.set_repository_webhooks.reset_mock(side_effect=True)
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    assert [c.args[0] for c in mock_repo_client.set_repository_webhooks.call_args_list] == ["repo2"]
+
+
+@pytest.mark.usefixtures("_empty_cache")
+@pytest.mark.parametrize("options", [{}, {"update": True}, {"repo_id": "repo1"}])
+def test_runs_without_skip_recently_checked_check_every_repo(mock_repo_client, options):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.get_repository.return_value = Mock(slug="repo1")
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    call_command("setup_webhooks", base_url="https://test.com", **options)
+
+    assert mock_repo_client.set_repository_webhooks.call_count == 2
+
+
+@pytest.mark.usefixtures("_empty_cache")
+@pytest.mark.parametrize("options", [{"update": True}, {"repo_id": "repo1"}])
+def test_update_and_repo_id_ignore_skip_recently_checked(mock_repo_client, options):
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.get_repository.return_value = Mock(slug="repo1")
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True, **options)
+
+    assert mock_repo_client.set_repository_webhooks.call_count == 2

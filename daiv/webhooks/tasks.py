@@ -32,9 +32,9 @@ if codebase_settings.CLIENT == GitPlatform.GITLAB:
     @task
     def setup_webhooks_cron_task():
         """
-        Setup webhooks for all repositories periodically.
+        Set up the webhook of every repository whose webhook this task has not seen within the last hour.
         """
-        call_command("setup_webhooks", disable_ssl_verification=django_settings.DEBUG)
+        call_command("setup_webhooks", disable_ssl_verification=django_settings.DEBUG, skip_recently_checked=True)
 
 
 @task(dedup=True, dedup_on=("repo_id", "issue_iid", "mention_note_id"), takes_context=True)
