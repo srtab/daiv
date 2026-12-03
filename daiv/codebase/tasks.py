@@ -34,7 +34,8 @@ def sync_repository_access_cron_task():
     never surface a repo the bot has lost. The catalog is not security-load-bearing, so its writes
     are isolated: a catalog failure marks the run degraded but never aborts the access sync.
 
-    Repo-centric: one member-list call per bot-visible repository covers all users at once.
+    Repo-centric: one member-list call per bot-visible repository covers all users at once. A repo
+    whose members are unchanged since the last sync only has its rows' ``synced_at`` refreshed.
     A per-repo failure keeps that repo's previous rows (serve-stale) and leaves their
     ``synced_at`` untouched, so authorization expires them per-repo once they age past the
     hard TTL — a repo whose sync keeps failing eventually denies access to that repo alone,
@@ -64,11 +65,11 @@ def sync_repository_access_cron_task():
         state.save(update_fields=["status"])
         return
 
-    # Snapshot which repos currently have rows, once, so the empty-member guard below does not
-    # issue a per-repo EXISTS query across the whole universe every run.
-    repos_with_rows = set(
-        RepositoryAccess.objects.filter(provider=provider).values_list("repo_id", flat=True).distinct()
-    )
+    previous_members: dict[str, set[tuple[str, str, str]]] = {}
+    for repo_id, uid, username, access_level in RepositoryAccess.objects.filter(provider=provider).values_list(
+        "repo_id", "uid", "username", "access_level"
+    ):
+        previous_members.setdefault(repo_id, set()).add((uid, username, access_level))
 
     failures = 0
 
@@ -114,7 +115,7 @@ def sync_repository_access_cron_task():
             # genuinely degraded first sync must be visible in logs, not indistinguishable from a
             # legitimately member-less repo silently recorded with zero rows.
             if not members:
-                if repo.slug in repos_with_rows:
+                if repo.slug in previous_members:
                     failures += 1
                     logger.warning(
                         "Repository access sync: %s returned no members but had prior rows; keeping previous rows",
@@ -124,6 +125,12 @@ def sync_repository_access_cron_task():
                     logger.warning("Repository access sync: %s returned no members on first sync", repo.slug)
                 continue
             synced_at = timezone.now()
+            repo_rows = RepositoryAccess.objects.filter(provider=provider, repo_id=repo.slug)
+            previous = previous_members.get(repo.slug, set())
+            fetched = {(member.uid, member.username, member.access_level) for member in members}
+            if len(members) == len(previous) and fetched == previous:
+                repo_rows.update(synced_at=synced_at)
+                continue
             rows = [
                 RepositoryAccess(
                     provider=provider,
@@ -136,7 +143,7 @@ def sync_repository_access_cron_task():
                 for member in members
             ]
             with transaction.atomic():
-                RepositoryAccess.objects.filter(provider=provider, repo_id=repo.slug).delete()
+                repo_rows.delete()
                 RepositoryAccess.objects.bulk_create(rows)
         except Exception:
             failures += 1
@@ -163,7 +170,7 @@ def sync_repository_access_cron_task():
         except Exception:
             failures += 1
             logger.exception("Repository access sync: failed to prune repository catalog")
-    elif repos_with_rows:
+    elif previous_members:
         # Empty listing while rows exist is a degraded response, not a real "no repos" state:
         # skip the destructive prune and mark the run failed so it does not read as clean.
         failures += 1
