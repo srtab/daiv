@@ -12,16 +12,12 @@ rather than report none.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
-
-from django.core.cache import cache
 
 from asgiref.sync import sync_to_async
 
 from codebase.authorization import runnable_repo_ids
-from codebase.clients.base import PLATFORM_ERRORS
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog
 from core.ui_events import aread_session_revision
@@ -31,7 +27,7 @@ from sessions.hydration import ahydrate_thread
 from sessions.inbox.timeline import Timeline
 from sessions.models import Run, RunStatus
 from sessions.multi_repo import aload_extra_repos
-from sessions.repo_state import aget_existing_mr_payload, merge_request_cache_key
+from sessions.repo_state import aget_cached_mr_payload
 from sessions.templatetags.session_tags import session_title
 from sessions.transcript import (
     annotate_transcript,
@@ -48,10 +44,6 @@ if TYPE_CHECKING:
     from sessions.executor.lock import LiveRun, SessionActivity
     from sessions.hydration import HydratedThread
     from sessions.models import Session, SessionRepository
-
-logger = logging.getLogger("daiv.sessions")
-
-MERGE_REQUEST_CACHE_TIMEOUT = 60
 
 _HEADER_KEYS = ("latest_run", "run_count", "delegations", "ci", "watch", "up_next", "repositories", "references")
 _ROW_FIELDS = ["active_run_id", "last_active_at", "title", "ref", "external_refs", "archived_at"]
@@ -96,7 +88,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     look_up = always_look_up_merge_request or not activity.in_flight
     merge_request_known = look_up or merge_request is not None
     if merge_request is None and look_up and session.repo_id and session.ref:
-        merge_request, merge_request_known = await _alook_up_merge_request(session)
+        merge_request, merge_request_known = await aget_cached_mr_payload(session.repo_id, session.ref)
 
     annotated = annotate_transcript(
         build_turns(hydrated.messages, in_flight=activity.in_flight, thread_id=session.thread_id), runs, activity
@@ -223,21 +215,6 @@ def _change_size(diff_stats: dict | None) -> dict | None:
     if diff_stats and any(diff_stats.get(key) for key in ("lines_added", "lines_removed", "files_changed")):
         return diff_stats
     return None
-
-
-async def _alook_up_merge_request(session: Session) -> tuple[dict | None, bool]:
-    """``session``'s open merge request on its branch, and whether the platform answered. Every answer is cached for
-    :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, shared by the sessions on the branch, a failure never."""
-    key = merge_request_cache_key(session.repo_id, session.ref)
-    if (cached := await cache.aget(key)) is not None:
-        return cached["merge_request"], True
-    try:
-        merge_request = await aget_existing_mr_payload(session.repo_id, session.ref)
-    except PLATFORM_ERRORS:
-        logger.exception("Failed to look up the merge request of %s on %s", session.repo_id, session.ref)
-        return None, False
-    await cache.aset(key, {"merge_request": merge_request}, MERGE_REQUEST_CACHE_TIMEOUT)
-    return merge_request, True
 
 
 def turns_payload(state: SessionState, session: Session) -> dict[str, Any]:

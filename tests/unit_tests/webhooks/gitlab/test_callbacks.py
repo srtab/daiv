@@ -2,14 +2,12 @@ from datetime import timedelta
 from typing import Literal
 from unittest.mock import ANY, AsyncMock, MagicMock, Mock, patch
 
-from django.core.cache import cache
 from django.utils import timezone
 
 import pytest
 from sessions.inbox.drain import Drain
 from sessions.inbox.ownership import Ownerships
 from sessions.models import InboxEvent, Session
-from sessions.repo_state import merge_request_cache_key
 from webhooks.dispatch import Author, Mention
 from webhooks.gitlab.callbacks import IssueCallback, MergeRequestCallback, NoteCallback, PushCallback
 from webhooks.gitlab.models import (
@@ -444,10 +442,8 @@ class TestMergeRequestCallback:
         ],
     )
     async def test_every_event_forgets_the_merge_request_cached_for_its_branch(self, action, state):
-        key = merge_request_cache_key("group/repo", "feat/something")
-        other = merge_request_cache_key("group/repo", "feat/other")
-        await cache.aset_many({key: {"merge_request": None}, other: {"merge_request": None}})
         with (
+            patch("webhooks.gitlab.callbacks.aforget_merge_request", autospec=True) as forget,
             patch.object(Ownerships, "aclose", autospec=True),
             patch.object(Ownerships, "areopen", autospec=True),
             patch.object(Ownerships, "aset_draft", autospec=True),
@@ -455,9 +451,7 @@ class TestMergeRequestCallback:
         ):
             await create_merge_request_callback(action=action, state=state).process_callback()
 
-        assert await cache.aget(key) is None
-        assert await cache.aget(other) is not None
-        await cache.adelete(other)
+        forget.assert_awaited_once_with("group/repo", "feat/something")
 
     async def test_an_open_does_nothing_else(self, archive):
         callback = create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened")
