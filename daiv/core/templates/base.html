@@ -49,11 +49,7 @@
     {% if messages %}
     <div id="messages" class="fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end">
         {% for message in messages %}
-        <div class="animate-fade-up rounded-lg border px-4 py-3 text-sm shadow-lg backdrop-blur-sm
-                    {% if message.tags == 'error' %}border-red-800/50 bg-red-950/80 text-red-200
-                    {% elif message.tags == 'success' %}border-emerald-800/50 bg-emerald-950/80 text-emerald-200
-                    {% elif message.tags == 'warning' %}border-amber-800/50 bg-amber-950/80 text-amber-200
-                    {% else %}border-gray-800/50 bg-gray-900/80 text-gray-300{% endif %}"
+        <div class="animate-fade-up toast toast--{{ message.level_tag }}"
              style="animation-delay: {{ forloop.counter0 }}00ms">
             {{ message }}
         </div>

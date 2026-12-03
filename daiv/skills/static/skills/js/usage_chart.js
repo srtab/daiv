@@ -46,12 +46,12 @@
     }
 
     const style = getComputedStyle(canvas);
-    const barColor = style.getPropertyValue("--chart-bar").trim() || "rgba(255,255,255,0.18)";
-    const barHover = style.getPropertyValue("--chart-bar-hover").trim() || "rgba(255,255,255,0.42)";
-    const tickColor = style.getPropertyValue("--chart-tick").trim() || "rgba(255,255,255,0.35)";
-    const gridColor = style.getPropertyValue("--chart-grid").trim() || "rgba(255,255,255,0.04)";
-    const tooltipBg = style.getPropertyValue("--chart-tooltip-bg").trim() || "rgba(15,23,42,0.95)";
-    const tooltipFg = style.getPropertyValue("--chart-tooltip-fg").trim() || "rgba(255,255,255,0.92)";
+    const barColor = style.getPropertyValue("--chart-bar").trim();
+    const barHover = style.getPropertyValue("--chart-bar-hover").trim();
+    const tickColor = style.getPropertyValue("--chart-tick").trim();
+    const gridColor = style.getPropertyValue("--chart-grid").trim();
+    const tooltipBg = style.getPropertyValue("--chart-tooltip-bg").trim();
+    const tooltipFg = style.getPropertyValue("--chart-tooltip-fg").trim();
     const fontFamily = style.fontFamily || "Geist, sans-serif";
 
     Chart.defaults.font.family = fontFamily;

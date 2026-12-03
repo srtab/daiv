@@ -8,8 +8,8 @@
     <button type="button"
             class="picker-popover__option flex items-center justify-between"
             @click="setBranch('{{ branch|escapejs }}')">
-      <span class="text-white">{{ branch }}</span>
-      {% if branch == selected %}<span class="text-emerald-400">✓</span>{% endif %}
+      <span class="text-text">{{ branch }}</span>
+      {% if branch == selected %}<span class="text-accent-bright">✓</span>{% endif %}
     </button>
   </li>
 {% empty %}

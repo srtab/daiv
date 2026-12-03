@@ -1,9 +1,12 @@
 {% load i18n icon_tags %}
 {% if form.non_field_errors %}
-<div class="rounded-2xl border border-red-800/50 bg-red-950/30 p-4">
-    {% for error in form.non_field_errors %}
-    <p class="text-[15px] text-red-200">{{ error }}</p>
-    {% endfor %}
+<div class="notice notice--fail">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+        {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+        {% endfor %}
+    </div>
 </div>
 {% endif %}
 
@@ -11,63 +14,62 @@
     {% csrf_token %}
 
     <div>
-        <label for="{{ form.name.id_for_label }}" class="block text-[15px] font-medium text-gray-400">
-            {% translate "Name" %} <span class="text-red-400">*</span>
+        <label for="{{ form.name.id_for_label }}" class="field-label">
+            {% translate "Name" %} <span class="text-status-fail">*</span>
         </label>
-        {{ form.name }}
-        {% if form.name.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.name.errors.0 }}</p>{% endif %}
+        <div class="mt-2">{{ form.name }}</div>
+        {% if form.name.errors %}<p class="field-error">{{ form.name.errors.0 }}</p>{% endif %}
     </div>
 
     <div>
-        <label for="{{ form.description.id_for_label }}" class="block text-[15px] font-medium text-gray-400">
+        <label for="{{ form.description.id_for_label }}" class="field-label">
             {% translate "Description" %}
         </label>
-        {{ form.description }}
-        {% if form.description.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.description.errors.0 }}</p>{% endif %}
+        <div class="mt-2">{{ form.description }}</div>
+        {% if form.description.errors %}<p class="field-error">{{ form.description.errors.0 }}</p>{% endif %}
     </div>
 
     {% if form.scope.field.disabled %}
         {{ form.scope.as_hidden }}
     {% else %}
     <div>
-        <label class="block text-[15px] font-medium text-gray-400">{% translate "Scope" %}</label>
-        <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1"
+        <label class="field-label">{% translate "Scope" %}</label>
+        <div class="segmented-choice mt-2"
              x-data="{ scope: '{{ form.scope.value|default:'user'|escapejs }}' }">
             {% for value, label in form.scope.field.choices %}
-            <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                   :class="scope === '{{ value }}' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
+            <label class="segmented-choice__item">
                 <input type="radio" name="scope" value="{{ value }}" x-model="scope" class="sr-only">
                 {% if value == 'user' %}{% translate "Personal" %}{% else %}{% translate "Shared with everyone" %}{% endif %}
             </label>
             {% endfor %}
         </div>
-        {% if form.scope.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.scope.errors.0 }}</p>{% endif %}
+        {% if form.scope.errors %}<p class="field-error">{{ form.scope.errors.0 }}</p>{% endif %}
     </div>
     {% endif %}
 
-    <div class="border-t border-white/[0.06]"></div>
+    <div class="border-t border-border"></div>
 
     <div>
-        <label for="{{ form.base_image.id_for_label }}" class="block text-[15px] font-medium text-gray-400">
-            {% translate "Base image" %} <span class="text-red-400">*</span>
+        <label for="{{ form.base_image.id_for_label }}" class="field-label">
+            {% translate "Base image" %} <span class="text-status-fail">*</span>
         </label>
-        {{ form.base_image }}
+        <div class="mt-2">{{ form.base_image }}</div>
         <div class="mt-2 flex flex-wrap items-center gap-2">
-            <span class="text-xs text-gray-500">{% translate "Try:" %}</span>
+            <span class="text-xs text-text-faint">{% translate "Try:" %}</span>
             <button type="button"
                     @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'python:3.14'"
-                    class="rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-xs text-gray-300 hover:border-white/[0.12] hover:text-white">python:3.14</button>
+                    class="suggestion-chip">python:3.14</button>
             <button type="button"
                     @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'node:22'"
-                    class="rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-xs text-gray-300 hover:border-white/[0.12] hover:text-white">node:22</button>
+                    class="suggestion-chip">node:22</button>
             <button type="button"
                     @click="document.getElementById('{{ form.base_image.id_for_label }}').value = 'ubuntu:24.04'"
-                    class="rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-xs text-gray-300 hover:border-white/[0.12] hover:text-white">ubuntu:24.04</button>
+                    class="suggestion-chip">ubuntu:24.04</button>
         </div>
         {% if form.base_image.help_text %}
-        <p class="mt-1.5 text-sm text-gray-400">{{ form.base_image.help_text }}</p>
+        <p class="field-help">{{ form.base_image.help_text }}</p>
         {% endif %}
-        {% if form.base_image.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.base_image.errors.0 }}</p>{% endif %}
+        {% if form.base_image.errors %}<p class="field-error">{{ form.base_image.errors.0 }}</p>{% endif %}
     </div>
 
     <fieldset x-data="envVarsEditor({{ form.env_vars_json.value|default:form.env_vars_json.initial }}, {
@@ -76,8 +78,8 @@
               })"
               @env-paste-apply.window="mergeImport($event.detail.entries, $event.detail.replace)">
         <div class="flex items-center justify-between gap-2">
-            <legend class="text-[15px] font-medium text-gray-300">
-                {% translate "Environment variables" %} <span class="text-gray-500" x-text="rows.length ? '(' + rows.length + ')' : ''"></span>
+            <legend class="text-[15px] font-medium text-text">
+                {% translate "Environment variables" %} <span class="font-mono tabular-nums text-text-faint" x-text="rows.length ? '(' + rows.length + ')' : ''"></span>
             </legend>
             <button type="button"
                     @click="window.dispatchEvent(new CustomEvent('open-env-paste'))"
@@ -91,7 +93,7 @@
                 <div class="flex items-center gap-2">
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
-                           :class="rowError(i) ? '!border-red-500/60 focus:!ring-red-500/30' : ''">
+                           :class="rowError(i) ? '!border-status-fail' : ''">
                     <input x-model="row.value"
                            :type="row.is_secret ? 'password' : 'text'"
                            :placeholder="row.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
@@ -101,11 +103,11 @@
                         <span class="toggle-switch__track"></span>
                     </label>
                     <button type="button" @click="removeRow(i)" aria-label="{% translate 'Remove' %}"
-                            class="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-white/[0.06] hover:text-red-300">
+                            class="row-remove h-8 w-8">
                         {% icon "trash" "h-4 w-4" %}
                     </button>
                 </div>
-                <p x-show="rowError(i)" x-cloak class="mt-1 text-xs text-red-400" x-text="rowError(i)"></p>
+                <p x-show="rowError(i)" x-cloak class="mt-1 text-xs text-status-fail" x-text="rowError(i)"></p>
             </div>
         </template>
 
@@ -115,16 +117,16 @@
 
         <input type="hidden" name="env_vars_json" :value="JSON.stringify(serialised)">
         {% if form.env_vars_json.errors %}
-        <p class="mt-1.5 text-sm text-red-400">{{ form.env_vars_json.errors.0 }}</p>
+        <p class="field-error">{{ form.env_vars_json.errors.0 }}</p>
         {% endif %}
     </fieldset>
 
     <fieldset x-data='repoIdsEditor({{ form.repo_ids_json.value|default:form.repo_ids_json.initial }})'>
-        <legend class="text-[15px] font-medium text-gray-300">
+        <legend class="text-[15px] font-medium text-text">
             {% translate "Repositories" %}
-            <span class="text-gray-500" x-text="ids.length ? '(' + ids.length + ')' : ''"></span>
+            <span class="font-mono tabular-nums text-text-faint" x-text="ids.length ? '(' + ids.length + ')' : ''"></span>
         </legend>
-        <p class="mt-1 text-sm text-gray-400">
+        <p class="mt-1 text-sm text-text-muted">
             {% translate "When a run targets one of these repositories and the user has selected Auto, this environment is used." %}
         </p>
 
@@ -137,24 +139,24 @@
                 + {% translate "Add" %}
             </button>
         </div>
-        <p x-show="error" x-cloak class="mt-1 text-xs text-red-400" x-text="error"></p>
+        <p x-show="error" x-cloak class="mt-1 text-xs text-status-fail" x-text="error"></p>
 
         <div class="mt-2 flex flex-wrap gap-1.5">
             <template x-for="(id, i) in ids" :key="id">
-                <span class="inline-flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-xs text-gray-200">
+                <span class="inline-flex items-center gap-1 rounded-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-text">
                     <span x-text="id"></span>
-                    <button type="button" @click="removeAt(i)" class="text-gray-400 hover:text-red-300" aria-label="{% translate 'Remove' %}">×</button>
+                    <button type="button" @click="removeAt(i)" class="text-text-muted hover:text-status-fail" aria-label="{% translate 'Remove' %}">×</button>
                 </span>
             </template>
         </div>
 
         <input type="hidden" name="repo_ids_json" :value="JSON.stringify(ids)">
         {% if form.repo_ids_json.errors %}
-        <p class="mt-1.5 text-sm text-red-400">{{ form.repo_ids_json.errors.0 }}</p>
+        <p class="field-error">{{ form.repo_ids_json.errors.0 }}</p>
         {% endif %}
     </fieldset>
 
-    <div class="border-t border-white/[0.06]"></div>
+    <div class="border-t border-border"></div>
 
     <div x-data="{
              network: '{{ form.network_choice.value|default:'off'|escapejs }}',
@@ -162,27 +164,25 @@
          }">
         {# Network (promoted to top-level) #}
         <div>
-            <label class="block text-[15px] font-medium text-gray-400">
+            <label class="field-label">
                 {% translate "Network" %}
                 {% if form.network_choice.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
             </label>
-            <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-                <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                       :class="network === 'on' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                       {% if form.network_choice.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+            <div class="segmented-choice mt-2">
+                <label class="segmented-choice__item"
+                       {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="on" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
                     {% translate "On" %}
                 </label>
-                <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                       :class="network === 'off' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                       {% if form.network_choice.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+                <label class="segmented-choice__item"
+                       {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="off" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
                     {% translate "Off" %}
                 </label>
             </div>
-            {% if form.network_choice.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.network_choice.errors.0 }}</p>{% endif %}
+            {% if form.network_choice.errors %}<p class="field-error">{{ form.network_choice.errors.0 }}</p>{% endif %}
         </div>
 
         {# Network access (egress) — only meaningful when network is on #}
@@ -190,41 +190,39 @@
                   x-data="egressEditor({{ form.egress_json.value|default:form.egress_json.initial }}, {
                       duplicateHost: '{% translate 'Duplicate host'|escapejs %}',
                   })">
-            <legend class="text-[15px] font-medium text-gray-300">{% translate "Network access" %}</legend>
-            <p class="mt-1 text-sm text-gray-400">
+            <legend class="text-[15px] font-medium text-text">{% translate "Network access" %}</legend>
+            <p class="mt-1 text-sm text-text-muted">
                 {% translate "Restricts which hosts the sandbox can reach. With Default set to deny, only the listed hosts are reachable — plus this environment's own git platform, which DAIV always allows for git operations. Leave the list empty to apply no egress policy; to block all outbound access, set Network to off." %}
             </p>
 
             <div class="mt-3 flex flex-wrap gap-6">
                 <div>
-                    <span class="block text-sm font-medium text-gray-400">{% translate "Unlisted hosts" %}</span>
-                    <div class="mt-1.5 flex items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-                        <label class="cursor-pointer rounded-lg px-3 py-1 text-sm font-medium"
-                               :class="defaultPolicy === 'deny' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
+                    <span class="block text-sm font-medium text-text-muted">{% translate "Unlisted hosts" %}</span>
+                    <div class="segmented-choice mt-1.5">
+                        <label class="segmented-choice__item">
                             <input type="radio" value="deny" x-model="defaultPolicy" class="sr-only">{% translate "Deny" %}
                         </label>
-                        <label class="cursor-pointer rounded-lg px-3 py-1 text-sm font-medium"
-                               :class="defaultPolicy === 'allow' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
+                        <label class="segmented-choice__item">
                             <input type="radio" value="allow" x-model="defaultPolicy" class="sr-only">{% translate "Allow" %}
                         </label>
                     </div>
-                    <p x-show="defaultPolicy === 'allow'" x-cloak class="mt-1 text-xs text-amber-400/80">
+                    <p x-show="defaultPolicy === 'allow'" x-cloak class="mt-1 text-xs text-status-found">
                         {% translate "All hosts reachable unless a rule restricts them." %}
                     </p>
                 </div>
             </div>
 
             <div class="mt-4">
-                <span class="text-[15px] font-medium text-gray-300">
+                <span class="text-[15px] font-medium text-text">
                     {% translate "Allowed hosts" %}
-                    <span class="text-gray-500" x-text="hosts.length ? '(' + hosts.length + ')' : ''"></span>
+                    <span class="font-mono tabular-nums text-text-faint" x-text="hosts.length ? '(' + hosts.length + ')' : ''"></span>
                 </span>
 
                 <template x-for="(h, i) in hosts" :key="i">
-                    <div class="mt-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+                    <div class="mt-2 rounded-lg border border-border bg-surface-2 p-2">
                         <div class="flex items-center gap-2">
                             <input type="text" x-model="h.host" placeholder="github.com" class="flex-1 font-mono"
-                                   :class="hostError(i) ? '!border-red-500/60 focus:!ring-red-500/30' : ''">
+                                   :class="hostError(i) ? '!border-status-fail' : ''">
                             <select x-model="h.methodsMode" class="!w-32">
                                 <option value="all">{% translate "All methods" %}</option>
                                 <option value="readonly">{% translate "Read-only" %}</option>
@@ -232,18 +230,18 @@
                             <button type="button" @click="toggleCredential(i)" class="btn-secondary text-sm whitespace-nowrap"
                                     x-text="h.showCredential ? '{% translate '– credential'|escapejs %}' : '{% translate '+ credential'|escapejs %}'"></button>
                             <button type="button" @click="removeHost(i)" aria-label="{% translate 'Remove' %}"
-                                    class="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-white/[0.06] hover:text-red-300">
+                                    class="row-remove h-8 w-8">
                                 {% icon "trash" "h-4 w-4" %}
                             </button>
                         </div>
                         <p x-show="h.methodsMode === 'readonly'" x-cloak
-                           class="mt-2 font-mono text-xs text-gray-500">GET, HEAD, OPTIONS</p>
+                           class="mt-2 font-mono text-xs text-text-faint">GET, HEAD, OPTIONS</p>
                         <div x-show="h.showCredential" x-cloak class="mt-2 flex items-center gap-2">
                             <input type="text" x-model="h.header" placeholder="Authorization" class="flex-1 font-mono">
                             <input type="password" x-model="h.value" class="flex-1"
                                    :placeholder="h.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'">
                         </div>
-                        <p x-show="hostError(i)" x-cloak class="mt-1 text-xs text-red-400" x-text="hostError(i)"></p>
+                        <p x-show="hostError(i)" x-cloak class="mt-1 text-xs text-status-fail" x-text="hostError(i)"></p>
                     </div>
                 </template>
 
@@ -254,35 +252,33 @@
 
             <input type="hidden" name="egress_json" :value="JSON.stringify(serialised)">
             {% if form.egress_json.errors %}
-            <p class="mt-1.5 text-sm text-red-400">{{ form.egress_json.errors.0 }}</p>
+            <p class="field-error">{{ form.egress_json.errors.0 }}</p>
             {% endif %}
         </fieldset>
     </div>
 
     <div x-data="{ browser: '{{ form.browser_choice.value|default:'off'|escapejs }}' }">
-        <label class="block text-[15px] font-medium text-gray-400">{% translate "Browser" %}</label>
-        <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-            <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                   :class="browser === 'on' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
+        <label class="field-label">{% translate "Browser" %}</label>
+        <div class="segmented-choice mt-2">
+            <label class="segmented-choice__item">
                 <input type="radio" name="browser_choice" value="on" x-model="browser" class="sr-only">
                 {% translate "On" %}
             </label>
-            <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                   :class="browser === 'off' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
+            <label class="segmented-choice__item">
                 <input type="radio" name="browser_choice" value="off" x-model="browser" class="sr-only">
                 {% translate "Off" %}
             </label>
         </div>
-        <p class="mt-1.5 text-sm text-gray-400">{{ form.browser_choice.help_text }}</p>
-        {% if form.browser_choice.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.browser_choice.errors.0 }}</p>{% endif %}
+        <p class="field-help">{{ form.browser_choice.help_text }}</p>
+        {% if form.browser_choice.errors %}<p class="field-error">{{ form.browser_choice.errors.0 }}</p>{% endif %}
         {% if not form.site_browser_enabled %}
-        <p x-show="browser === 'on'" x-cloak class="mt-1 text-xs text-amber-400/80">
+        <p x-show="browser === 'on'" x-cloak class="mt-1 text-xs text-status-found">
             {% translate "The site's Browser setting is off, so this has no effect yet." %}
         </p>
         {% endif %}
     </div>
 
-    <div class="border-t border-white/[0.06]"></div>
+    <div class="border-t border-border"></div>
 
     <div x-data="resourceControl({
               memValue: '{{ form.memory_value.value|default:''|escapejs }}',
@@ -292,33 +288,31 @@
               hasErrors: {% if form.memory_value.errors or form.memory_unit.errors or form.cpus.errors %}true{% else %}false{% endif %},
           })">
         <button type="button" @click="resourcesOpen = !resourcesOpen"
-                class="inline-flex items-center gap-1 text-[13px] font-medium text-gray-300 hover:text-white">
+                class="inline-flex items-center gap-1 text-[13px] font-medium text-text transition-colors hover:text-text-strong">
             <span x-text="resourcesOpen ? '▾' : '▸'"></span>
             {% translate "Resources" %}
         </button>
-        <p x-show="!resourcesOpen" x-cloak class="mt-1.5 text-sm text-gray-500">
+        <p x-show="!resourcesOpen" x-cloak class="mt-1.5 text-sm text-text-faint">
             {% translate "Inherits memory and CPUs from the global default. Click to override." %}
         </p>
 
-        <div x-show="resourcesOpen" x-cloak class="mt-4 space-y-5 border-l-2 border-white/[0.06] pl-4">
+        <div x-show="resourcesOpen" x-cloak class="mt-4 space-y-5 border-l-2 border-border pl-4">
 
             {# Memory #}
             <div>
-                <label class="block text-[15px] font-medium text-gray-400">
+                <label class="field-label">
                     {% translate "Memory" %}
                     {% if form.memory_value.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
                 </label>
-                <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-                    <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                           :class="memMode === 'default' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                           {% if form.memory_value.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+                <div class="segmented-choice mt-2">
+                    <label class="segmented-choice__item"
+                           {% if form.memory_value.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="memory_mode" value="default" :checked="memMode === 'default'" @change="setMemMode('default')" class="sr-only"
                                {% if form.memory_value.field.disabled %}disabled{% endif %}>
                         {% if is_default_form %}{% translate "Unconstrained" %}{% else %}{% translate "Use default" %}{% if global_default_summary.has_memory %} — {{ global_default_summary.memory }}{% endif %}{% endif %}
                     </label>
-                    <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                           :class="memMode === 'custom' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                           {% if form.memory_value.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+                    <label class="segmented-choice__item"
+                           {% if form.memory_value.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="memory_mode" value="custom" :checked="memMode === 'custom'" @change="setMemMode('custom')" class="sr-only"
                                {% if form.memory_value.field.disabled %}disabled{% endif %}>
                         {% translate "Custom" %}
@@ -333,26 +327,24 @@
                 </div>
                 <input type="hidden" name="memory_value" :value="memHiddenValue">
                 <input type="hidden" name="memory_unit" :value="memHiddenUnit">
-                {% if form.memory_value.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.memory_value.errors.0 }}</p>{% endif %}
+                {% if form.memory_value.errors %}<p class="field-error">{{ form.memory_value.errors.0 }}</p>{% endif %}
             </div>
 
             {# CPUs #}
             <div>
-                <label class="block text-[15px] font-medium text-gray-400">
+                <label class="field-label">
                     {% translate "CPUs" %}
                     {% if form.cpus.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
                 </label>
-                <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-                    <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                           :class="cpuMode === 'default' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                           {% if form.cpus.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+                <div class="segmented-choice mt-2">
+                    <label class="segmented-choice__item"
+                           {% if form.cpus.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="cpu_mode" value="default" :checked="cpuMode === 'default'" @change="setCpuMode('default')" class="sr-only"
                                {% if form.cpus.field.disabled %}disabled{% endif %}>
                         {% if is_default_form %}{% translate "Unconstrained" %}{% else %}{% translate "Use default" %}{% if global_default_summary.has_cpus %} — {{ global_default_summary.cpus }}{% endif %}{% endif %}
                     </label>
-                    <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                           :class="cpuMode === 'custom' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'"
-                           {% if form.cpus.field.disabled %}aria-disabled="true" style="pointer-events:none;opacity:0.6;"{% endif %}>
+                    <label class="segmented-choice__item"
+                           {% if form.cpus.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="cpu_mode" value="custom" :checked="cpuMode === 'custom'" @change="setCpuMode('custom')" class="sr-only"
                                {% if form.cpus.field.disabled %}disabled{% endif %}>
                         {% translate "Custom" %}
@@ -363,14 +355,14 @@
                            {% if form.cpus.field.disabled %}disabled{% endif %}>
                 </div>
                 <input type="hidden" name="cpus" :value="cpuHiddenValue">
-                {% if form.cpus.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.cpus.errors.0 }}</p>{% endif %}
+                {% if form.cpus.errors %}<p class="field-error">{{ form.cpus.errors.0 }}</p>{% endif %}
             </div>
 
         </div>
     </div>
 
-    <div class="flex items-center gap-3 border-t border-white/[0.06] pt-5">
-        <button type="submit" class="btn-primary">{% translate "Save" %}</button>
+    <div class="flex items-center gap-3 border-t border-border pt-5">
+        <button type="submit" class="btn-accent">{% translate "Save" %}</button>
         <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
         {% if show_delete %}
         <button type="button"

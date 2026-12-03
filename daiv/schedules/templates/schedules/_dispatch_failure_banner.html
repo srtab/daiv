@@ -14,7 +14,7 @@
         <p class="alert-error__body mt-1 break-words text-sm">
             {% blocktranslate %}DAIV couldn't confirm that the owner, {{ owner }}, has write access to {{ repos }}. Schedules run with their owner's repository permissions.{% endblocktranslate %}
         </p>
-        <p class="mt-2 text-sm text-gray-400">
+        <p class="mt-2 text-sm text-text-muted">
             {% blocktranslate %}To fix it, ask a maintainer of the repository to give {{ owner }} write access, or pick repositories below that {{ owner }} can write to. If {{ owner }} already has write access, ask a DAIV administrator to check that their account is linked and their repository access is up to date.{% endblocktranslate %}
             {{ schedule.dispatch_failure_outlook }}
         </p>
@@ -22,7 +22,7 @@
         <p class="alert-error__body mt-1 text-sm">
             {% translate "An unexpected error stopped the last run from starting. The error was logged for the DAIV operators." %}
         </p>
-        <p class="mt-2 text-sm text-gray-400">{{ schedule.dispatch_failure_outlook }}</p>
+        <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>
         {% endif %}
     </div>
 </div>

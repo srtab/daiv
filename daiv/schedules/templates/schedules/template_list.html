@@ -12,43 +12,46 @@
 {% block app_content %}
 <div class="animate-fade-up page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">{% translate "Schedule templates" %}</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">{% translate "Reusable blueprints that any user can start a schedule from." %}</p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Schedule templates" %}</h1>
+        <p class="page-lede">{% translate "Reusable blueprints that any user can start a schedule from." %}</p>
     </div>
-    <a href="{% url 'schedule_template_create' %}" class="btn-primary">{% translate "New template" %}</a>
+    <a href="{% url 'schedule_template_create' %}" class="btn-accent">{% translate "New template" %}</a>
 </div>
 
 <div class="animate-fade-up mt-8" style="animation-delay: 100ms">
     {% if templates %}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {% for template in templates %}
-        <div class="relative flex flex-col rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 transition hover:border-white/[0.12]">
+        <div class="card">
             <a href="{% url 'schedule_template_update' template.pk %}"
-               class="absolute inset-0 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
+               class="card__overlay-link"
                aria-label="{% blocktranslate with name=template.name %}Edit {{ name }}{% endblocktranslate %}"></a>
             <div class="flex items-start justify-between gap-3">
-                <span class="min-w-0 break-words text-[15px] font-medium text-white">{{ template.name }}</span>
+                <span class="min-w-0 break-words text-[15px] font-medium text-text-strong">{{ template.name }}</span>
                 <a href="{% url 'schedule_template_delete' template.pk %}?next={% url 'schedule_template_list' %}"
                    aria-label="{% blocktranslate with name=template.name %}Delete {{ name }}{% endblocktranslate %}"
-                   class="relative z-10 -mr-2 -mt-2 shrink-0 rounded-lg p-2 text-gray-500 transition-all duration-200 hover:bg-red-500/10 hover:text-red-400">
+                   class="card__menu-btn relative z-10 -mr-2 -mt-2 shrink-0 hover:text-status-fail">
                     {% icon "trash" "h-4 w-4" %}
                 </a>
             </div>
             <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                <span class="rounded-full bg-blue-900/40 px-2 py-0.5 text-[11px] font-medium text-blue-300">{{ template.get_frequency_display }}</span>
+                <span class="meta-pill">{{ template.get_frequency_display }}</span>
                 {% agent_model_pill template.agent_model template.agent_thinking_level %}
             </div>
             {% if template.description %}
-            <p class="mt-3 line-clamp-3 text-sm text-gray-400">{{ template.description }}</p>
+            <p class="mt-3 line-clamp-3 text-sm text-text-muted">{{ template.description }}</p>
             {% endif %}
-            <p class="mt-auto pt-3 text-xs text-gray-500">{{ template.repos_summary }}</p>
+            <p class="card__footer">{{ template.repos_summary }}</p>
         </div>
         {% endfor %}
     </div>
     {% include "core/_pagination.html" %}
     {% else %}
-    <div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-        <p class="text-[15px] text-gray-400">{% translate "No templates yet. Create one to share with your team." %}</p>
+    <div class="empty-state">
+        <div class="empty-state__icon">
+            {% icon "clock" "h-6 w-6 text-text-muted" %}
+        </div>
+        <p class="empty-state__body">{% translate "No templates yet. Create one to share with your team." %}</p>
     </div>
     {% endif %}
 </div>

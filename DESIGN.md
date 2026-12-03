@@ -132,7 +132,7 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.accent-ink}"
     typography: "{typography.action}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
   button-primary-hover:
     backgroundColor: "{colors.accent-bright}"
     textColor: "{colors.accent-ink}"
@@ -283,9 +283,8 @@ There is no separate `tailwind.config.js` — all theme configuration lives insi
 
 ## Colors
 
-The UI is **dark-mode only** (no light theme). The app shell and every new or
-restyled surface use the **semantic design-token layer** below; older pages still
-use the raw Tailwind utilities in the legacy table that follows. Prefer the tokens.
+The UI is **dark-mode only** (no light theme). Every page paints with the **semantic
+design-token layer** below.
 
 ### Semantic Design Tokens (Tailwind v4 `@theme`)
 
@@ -307,44 +306,23 @@ documents the roles.
 | `primary` | front matter only: names `accent`, the action color, because the design.md spec requires a `primary` |
 | `focus` | focus ring — reads the accent token, so the teal ramp moves as one |
 | `status-clear` / `status-found` / `status-attn` / `status-fail` | green / amber / cyan / red — each AA-legible on `ground` and every surface; a status color never signals "clickable" |
-| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds), hues apart from the status ramp, teal and violet; fills only, never text |
+| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
 
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
 `color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
 neutral `surface-3` chip instead (`status-chip-*`: status badges, change pills, cache tags).
 
-### Legacy raw utilities (pages not yet on the tokens)
+### Outside the tokens
 
-These are what most pages still use. The last column is the token each row becomes, so
-migrating a page is mechanical rather than a judgement call — take the whole page at once,
-never half.
+Templates, `input.css` and the JS that builds markup use only the tokens above. Raw Tailwind
+palette colours (`text-gray-400`, `bg-emerald-950/80`), white or black alpha (`bg-white/[0.02]`,
+`border-white/[0.06]`), arbitrary hex and `rgba()` are not part of the system: each reads
+differently on every surface and none is checked for contrast (`text-gray-500` is 3.9:1 on
+`ground`). The exceptions:
 
-| Role             | Legacy value                       | Usage                                 | Migrates to     |
-|------------------|------------------------------------|---------------------------------------|-----------------|
-| Surface          | `bg-white/[0.02]`                  | Cards, containers                     | `surface-2`     |
-| Surface hover    | `bg-white/[0.04]`                  | Card hover state                      | `surface-3`     |
-| Surface elevated | `bg-white/[0.06]`                  | Inline code, subtle wells             | `surface-3`     |
-| Border default   | `border-white/[0.06]`             | Card borders, dividers, form inputs   | `border`        |
-| Border hover     | `border-white/[0.12]`             | Interactive hover borders             | `border`        |
-| Border focus     | `border-white/[0.15]`             | Focused inputs                        | `focus` (ring)  |
-| Text primary     | `text-white`                       | Headings, strong content              | `text-strong`   |
-| Text secondary   | `text-gray-300`                    | Body text                             | `text`          |
-| Text tertiary    | `text-gray-400`                    | Labels, meta, descriptions            | `text-muted`    |
-| Text muted       | `text-gray-500` / `text-gray-600`  | Placeholders, captions                | `text-faint`    |
-| Select bg        | `bg-[#0d1117]`                     | `<select>` dropdown background        | `surface-2`     |
-
-### Semantic Colors
-
-**Legacy until migrated** — the four rows below are the pre-token spelling of the four
-`status-*` tokens (success→`status-clear`, warning→`status-found`, info→`status-attn`,
-error→`status-fail`). New surfaces use the tokens.
-
-| Semantic   | Border                    | Background              | Text              |
-|------------|---------------------------|-------------------------|--------------------|
-| Success    | `border-emerald-800/50`   | `bg-emerald-950/80`    | `text-emerald-200` |
-| Warning    | `border-amber-800/50`     | `bg-amber-950/80`      | `text-amber-200`   |
-| Error      | `border-red-800/50`       | `bg-red-950/80`        | `text-red-200`     |
-| Info       | `border-gray-800/50`      | `bg-gray-900/80`       | `text-gray-300`    |
+- the token values themselves in `@theme`, and `shadow-overlay`;
+- `.avatar--c0` … `.avatar--c9`, a person's identity gradient;
+- e-mail templates, which inline their styles for mail clients.
 
 ## Typography
 
@@ -379,10 +357,9 @@ The front matter's `typography` scale names these roles (`body`, `data`, `label-
   switch, which tracks `md:` rather than `sm:`) follows both tiers for free.
 - **Focus & keyboard.** A global `:focus-visible` teal ring
   (`outline: 2px solid var(--color-focus); outline-offset: 2px`) applies to every
-  interactive element that doesn't draw its own — the chat composer and the pickers
-  still carry hand-rolled `:focus-visible` rings in `@layer components`, which win.
-  New components should rely on the global one. `Esc` closes the topmost
-  drawer/popover. No command palette.
+  interactive element, form fields included; a component that must draw its own ring (a
+  radio hidden inside a `.segmented-choice` label) draws it in `var(--color-focus)`.
+  `Esc` closes the topmost drawer/popover. No command palette.
 - Grid columns: single on mobile, multi-column at `sm:` and `lg:`
 
 ### Spacing Scale
@@ -443,52 +420,43 @@ All components are Django templates. Reusable partials are **underscore-prefixed
 
 ### Buttons
 
-**Legacy until migrated** — `.btn-primary`'s white fill predates the token layer, where
-teal `accent` owns "clickable" (see the mobile top bar's `bg-accent text-accent-ink` New chat). Keep
-using these classes on pages still on the legacy utilities; a page moved to the tokens
-moves its primary action to `.btn-accent` at the same time.
-
 Defined as Tailwind `@layer components` classes in `input.css`:
 
 ```html
-<!-- Primary on a page moved to the tokens (teal accent, accent-ink text) -->
+<!-- Primary: teal accent, accent-ink text. One per view. -->
 <button class="btn-accent">Save</button>
 
-<!-- Primary (white bg, dark text) -->
-<button class="btn-primary">Save</button>
-
-<!-- Secondary (translucent, gray text) -->
+<!-- Secondary (surface-2, muted text) -->
 <button class="btn-secondary">Cancel</button>
 
-<!-- Danger (red bg) -->
-<button class="btn-danger">Delete</button>
+<!-- Secondary as tall as a filter control (42px), for toolbars -->
+<a class="btn-surface">Export</a>
 
-<!-- Danger outline (red tinted) -->
+<!-- Danger (solid status-fail, ground text) and its outline -->
+<button class="btn-danger">Delete</button>
 <button class="btn-danger-outline">Revoke</button>
+
+<!-- Compact: add btn-sm to any of them -->
+<button class="btn-secondary btn-sm">Test</button>
 ```
 
-All buttons share: `rounded-xl px-5 py-2.5 text-[14px]`, transition animations, `active:scale-[0.98]`.
-
-For smaller inline buttons (e.g. pagination), override with `rounded-lg px-3.5 py-1.5`.
+All buttons share `rounded-xl px-5 py-2.5 text-[15px]`, transitions and `active:scale-[0.98]`;
+`btn-sm` makes them `rounded-lg px-3 py-1.5 text-[13px]`. Smaller pieces: `btn-icon` (an icon
+button), `btn-ghost-dashed` (an add-row action) and `.link` for an inline link.
 
 ### Cards
 
-Standard card pattern — use consistently everywhere:
+A static card is `.panel` (`rounded-2xl border-border bg-surface-2 p-6`); a card that is
+itself a link adds `.panel--link`, which fills it `surface-3` on hover:
 
 ```html
-<div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6">
-  <!-- card content -->
-</div>
+<div class="panel">…</div>
+<a href="…" class="panel panel--link">…</a>
 ```
 
-Interactive (linked) cards add hover:
-
-```html
-<a href="..." class="group rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6
-                      transition-all duration-200 hover:border-white/[0.1] hover:bg-white/[0.04]">
-  <!-- card content -->
-</a>
-```
+Inside a card, rows and inset chips sit on `surface-3`, wells (code, inputs, scroll lists) on
+`ground`, and dividers are `border-border`. The skills grid uses `.card`, which adds the
+overlay link and the ⋯ menu.
 
 ### Workspace card
 
@@ -517,7 +485,7 @@ What is particular to it:
   beside it.
 - **FAQ.** `<details>` rows (`.landing-faq*`), no Alpine. The questions and answers live in
   `dashboard/landing.py`, which the `FAQPage` JSON-LD repeats.
-- **Actions.** `.landing-button--primary` is the teal `accent`; `.btn-primary` stays white on legacy pages.
+- **Actions.** `.landing-button--primary` is the teal `accent`, as `.btn-accent` is in the app.
 - **Logo.** The nav keeps `accounts/img/logo.svg`, as the sign-in pages do: the violet tile with the white D
   (`daiv-mark` icon) that the app shell's `brand-mark` draws, beside the wordmark.
 
@@ -532,14 +500,15 @@ so a folded guide never paints open.
 
 ### Empty State
 
-Centered card for "nothing here yet" and "can't show this" states, classes in `input.css`:
+Centered card for "nothing here yet" and "can't show this" states, on every list; classes in
+`input.css`:
 
 ```html
 <div class="empty-state">
-    <div class="empty-state__icon">{% icon "bolt" "h-6 w-6 text-gray-400" %}</div>
+    <div class="empty-state__icon">{% icon "bolt" "h-6 w-6 text-text-muted" %}</div>
     <h2 class="empty-state__title">...</h2>
     <p class="empty-state__body">...</p>
-    <!-- optional: <a class="btn-primary mt-5 ..."> call to action -->
+    <!-- optional: <a class="btn-accent mt-5 ..."> call to action -->
 </div>
 ```
 
@@ -572,10 +541,10 @@ when there is more than one:
 ```html
 <div class="animate-fade-up page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">Skills</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">Description.</p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Skills</h1>
+        <p class="page-lede">Description.</p>
     </div>
-    <a href="…" class="btn-primary">Upload skill</a>
+    <a href="…" class="btn-accent">Upload skill</a>
 </div>
 ```
 
@@ -591,10 +560,11 @@ controls are conditional.
 ### Segmented Nav
 
 Links to a page's views, each its own URL: a skill page's tabs, the Insights periods, and a list's
-always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, §Filter bar). The
+always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, the Users role,
+§Filter bar). The
 current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
 label goes in `.segmented-nav__count`. Tabs that switch in place without a URL use `.details-tabs`
-(§Session sidebar) instead.
+(§Session sidebar) instead, and a form's choice uses `.segmented-choice` (§Form Fields).
 
 ```html
 <nav aria-label="Skill" class="segmented-nav">
@@ -652,8 +622,6 @@ that Tab reaches.
 
 ### Insights
 
-Insights' Spend page is on the tokens.
-
 - **Stat tile** (`.stat-tile`): a figure in `stat-value`, its label in `text-muted`, and a
   **change pill** (`dashboard/_change_badge.html`, `.change-badge--good|bad|neutral`) whose tone
   says whether the figure moved the better way, not only which way.
@@ -666,36 +634,77 @@ Insights' Spend page is on the tokens.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never
-  reads as good or bad. **Other** is `text-muted` at 40%.
+  reads as good or bad. **Other** is `text-muted` at 40%. Activity's ten session origins share the
+  five series by family, one hue each with shades: chat, jobs, webhooks, schedules, delegation
+  (`ORIGIN_SEGMENT_CSS` in `dashboard/insights.py`).
 - A link is `.link` (accent, accent-bright on hover); a secondary action is `.btn-surface`, as
   tall as a filter control.
 
 ### Badges / Pills
 
+A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as
+text on a `surface-3` chip:
+
 ```html
-<span class="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-0.5 text-[12px] font-medium text-gray-400">
-    Label
-</span>
+<span class="meta-pill">Label</span>
+<span class="status-badge status-badge-success">Active</span>
 ```
 
-Status variants use semantic colors (e.g. `bg-emerald-950/80 text-emerald-200` for active).
+Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`. A bare dot is
+`.status-dot` with the same tones.
 
-### Form Fields
+### Notices
 
-Form inputs are styled globally in `@layer base` inside `input.css` — no per-field classes needed. The standard field template is at `configuration/templates/configuration/fields/default.html`:
+An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
+(`notice--fail|found|clear|attn`). The box stays neutral; the tone colours the icon and tints the
+border, so no text sits on a status colour. `.alert-error` is the fail-toned page banner.
 
 ```html
-<div>
-    <label class="flex items-center gap-1 text-[14px] font-medium text-gray-400">Field Label</label>
-    <div class="mt-2">{{ field }}</div>
-    <p class="mt-1.5 text-[13px] text-red-400">Error message</p>       <!-- if errors -->
-    <p class="mt-1.5 text-[13px] text-gray-400">Help text</p>          <!-- if help_text -->
+<div class="notice notice--fail" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div><p class="notice__title">…</p><p class="notice__body">…</p></div>
 </div>
 ```
 
+### Form Fields
+
+Inputs, selects, textareas and checkboxes are styled globally in `@layer base` inside
+`input.css` — inset `ground` wells with a `border-border` edge and the global focus ring — so they
+take no classes. The standard field template is
+`configuration/templates/configuration/fields/default.html`:
+
+```html
+<div>
+    <label class="field-label">Field Label</label>
+    <div class="mt-2">{{ field }}</div>
+    <p class="field-error">Error message</p>   <!-- if errors -->
+    <p class="field-help">Help text</p>        <!-- if help_text -->
+</div>
+```
+
+A choice of a few options is a `.segmented-choice`: each `.segmented-choice__item` is a `<label>`
+around an `sr-only` radio, and the checked one fills `surface-3` through `:has(:checked)`, so it
+needs no script. An item that is a `<button>` carries `aria-pressed` instead.
+
+```html
+<div class="segmented-choice">
+    <label class="segmented-choice__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
+    <label class="segmented-choice__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
+</div>
+```
+
+### Drawers
+
+A side drawer (an environment's form, the template gallery) slides a `.drawer-panel` in from the
+right over a `ground` backdrop; it is an overlay, so it takes `shadow-overlay`. Set its width with
+a `max-w-*` utility.
+
 ### Toast Messages
 
-Auto-dismissing notifications anchored `fixed top-5 right-5 z-50`. Color-coded by Django message tag (error, success, warning, info). Staggered `animate-fade-up` animation. Auto-dismiss after 5 seconds.
+Auto-dismissing notifications anchored `fixed top-5 right-5 z-50`: a `.toast` on `surface-2`
+with `shadow-overlay`, its tone (`toast--error|success|warning|info`, from the Django message's
+`level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail. Staggered
+`animate-fade-up`; dismissed after 5 seconds.
 
 ### Pagination
 
@@ -860,7 +869,8 @@ Use the `.prose-dark` component class for rendered markdown inside dark containe
 </div>
 ```
 
-Defined in `input.css` under `@layer components`. Handles headings, lists, links, code blocks, blockquotes, tables, and horizontal rules.
+Defined in `input.css` under `@layer components`. Handles headings, lists, links (`accent`, as
+every link), code blocks (`ground` wells), blockquotes, tables, and horizontal rules.
 
 ## Do's and Don'ts
 
@@ -868,8 +878,8 @@ Defined in `input.css` under `@layer components`. Handles headings, lists, links
 
 - Use semantic HTML: `<nav>`, `<main>`, `<header>`, `<footer>`, `<section>`
 - Add `aria-label` on navigation landmarks
-- Focus is global: `input.css` puts a teal `:focus-visible` ring on everything. Only
-  opt out (`focus:outline-none`) when replacing it with an equally visible ring
+- Focus is global: `input.css` puts a teal `:focus-visible` ring on everything, form
+  fields included. Never opt out with `focus:outline-none`
 - Ensure color contrast: every text token is AA-legible on `ground` and on every surface,
   hover (`surface-3`) included; any other pairing goes in the front matter's `components`
 - Use `x-cloak` to prevent flash of unstyled Alpine content
@@ -889,10 +899,10 @@ Icons are SVGs rendered via a CSS-mask technique for easy theming with `currentC
 {% load icon_tags %}
 
 <!-- Standard icon -->
-{% icon "key" "h-5 w-5 text-gray-400" %}
+{% icon "key" "h-5 w-5 text-text-muted" %}
 
 <!-- Icon that changes color on parent hover -->
-{% icon "bolt" "h-5 w-5 text-gray-400 transition-colors group-hover:text-white" %}
+{% icon "bolt" "h-5 w-5 text-text-muted transition-colors group-hover:text-text-strong" %}
 ```
 
 ### Available Icons
@@ -904,8 +914,8 @@ See `daiv/core/static/core/img/icons/` — the filename (without `.svg`) is the 
 Icons inside cards often sit in a bordered container:
 
 ```html
-<div class="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03]">
-    {% icon "key" "h-5 w-5 text-gray-400" %}
+<div class="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3">
+    {% icon "key" "h-5 w-5 text-text-muted" %}
 </div>
 ```
 
@@ -992,16 +1002,26 @@ All pages extend `core/templates/base.html`, which provides:
 
 ### Page Template Pattern
 
+A signed-in page extends `base_app.html`, picks its width tier and fills `app_content`; the
+shell provides `<main>`, the gutters and the sidebar. Only signed-out pages (sign-in, the public
+site) extend `base.html` directly.
+
 ```django
-{% extends "base.html" %}
-{% load static icon_tags %}
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
 
-{% block title %}Page Title — DAIV{% endblock %}
+{% block title %}{% translate "Page Title" %} — DAIV{% endblock %}
 
-{% block content %}
-<main class="mx-auto max-w-5xl px-6 py-8">
-    <!-- page content -->
-</main>
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="animate-fade-up page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Page Title" %}</h1>
+        <p class="page-lede">{% translate "One line on what this page is for." %}</p>
+    </div>
+</div>
+<section class="animate-fade-up panel mt-8" style="animation-delay: 50ms">…</section>
 {% endblock %}
 ```
 

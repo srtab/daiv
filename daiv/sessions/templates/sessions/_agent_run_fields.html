@@ -9,7 +9,7 @@
         conflictMessageTemplate: "{{ conflict_message_template|escapejs }}",
         {% include "codebase/_repo_picker_labels.html" %}
      })'
-     class="relative rounded-2xl border border-white/[0.06] bg-white/[0.02] transition-colors focus-within:border-white/[0.18]">
+     class="run-prompt">
 
     <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
 
@@ -20,9 +20,9 @@
               @keydown.meta.enter.prevent="$el.form?.requestSubmit()"
               @keydown.ctrl.enter.prevent="$el.form?.requestSubmit()"
               placeholder="{% translate 'Describe what the agent should do in each run...' %}"
-              class="block w-full resize-none !border-0 !bg-transparent !px-5 !pt-4 !pb-3 !text-[15px] !text-white placeholder-gray-500 focus:!ring-0">{{ form.prompt.value|default:'' }}</textarea>
+              class="run-prompt__input">{{ form.prompt.value|default:'' }}</textarea>
 
-    <div class="border-t border-white/[0.05]"></div>
+    <div class="border-t border-border"></div>
 
     <div class="flex items-center justify-between gap-3 px-3 py-2">
 
@@ -36,7 +36,7 @@
     </div>
 
     <ul {% if not form.prompt.errors and not form.repos.errors and not form.agent_model.errors and not form.agent_thinking_level.errors %}x-show="conflictMessage" x-cloak{% endif %}
-        class="border-t border-white/[0.05] px-4 py-2.5 text-sm text-red-400">
+        class="border-t border-border px-4 py-2.5 text-sm text-status-fail">
         {% for err in form.prompt.errors %}<li>{{ err }}</li>{% endfor %}
         {% for err in form.repos.errors %}<li>{{ err }}</li>{% endfor %}
         {% for err in form.agent_model.errors %}<li>{{ err }}</li>{% endfor %}

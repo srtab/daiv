@@ -4,18 +4,18 @@
    (`is_builtin` rows can't be deleted), not from which section renders it.{% endcomment %}
 <div class="mt-3">
 {% if servers %}
-<div class="overflow-hidden rounded-2xl border border-white/[0.06]">
+<div class="overflow-hidden rounded-2xl border border-border bg-surface-2">
     {% comment %}Rows wrap like `.page-header` — Edit and Delete are conditional, so each
        row drops its controls below the details at its own width.{% endcomment %}
     {% for s in servers %}
-    <div class="flex flex-wrap items-center gap-4 border-b border-white/[0.06] px-6 py-4 last:border-b-0 {% if not s.is_loadable %}opacity-60{% endif %}">
+    <div class="flex flex-wrap items-center gap-4 border-b border-border px-6 py-4 last:border-b-0 {% if not s.is_loadable %}opacity-60{% endif %}">
         <div class="min-w-0 grow basis-96">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 {% if not s.is_user_scoped or s.user_id == request.user.id %}
                 <a href="{% url 'mcp_connectors:edit' s.pk %}"
-                   class="text-[15px] font-medium text-white hover:text-violet-300">{{ s.name }}</a>
+                   class="text-[15px] font-medium text-text-strong transition-colors hover:text-accent">{{ s.name }}</a>
                 {% else %}
-                <span class="text-[15px] font-medium text-white">{{ s.name }}</span>
+                <span class="text-[15px] font-medium text-text-strong">{{ s.name }}</span>
                 {% endif %}
                 {% if s.is_user_scoped and s.user_id != request.user.id %}
                 <span class="status-badge status-badge-pending" title="{% translate 'Owner' %}">{{ s.user }}</span>
@@ -34,7 +34,7 @@
                 </span>
                 {% endif %}
             </div>
-            <div class="mt-1 truncate text-sm text-gray-400">{{ s.url }}</div>
+            <div class="mt-1 truncate text-sm text-text-muted">{{ s.url }}</div>
             <div class="mt-2">
                 {% if s.tools_synced_at %}
                     {% if s.exposed %}
@@ -44,16 +44,16 @@
                               {% if t.description %}title="{{ t.description }}"{% endif %}>{{ t.name }}</span>
                         {% endfor %}
                     </div>
-                    <p class="mt-1.5 text-xs text-gray-500">
+                    <p class="mt-1.5 text-xs text-text-faint">
                         {% blocktranslate count counter=s.exposed|length %}{{ counter }} tool exposed{% plural %}{{ counter }} tools exposed{% endblocktranslate %}
                         {% if s.filtered_out %} · {% blocktranslate count counter=s.filtered_out %}{{ counter }} filtered out{% plural %}{{ counter }} filtered out{% endblocktranslate %}{% endif %}
                         · {% blocktranslate with when=s.tools_synced_at|timesince %}synced {{ when }} ago{% endblocktranslate %}
                     </p>
                     {% else %}
-                    <p class="text-xs text-gray-500">{% translate "No tools exposed" %}</p>
+                    <p class="text-xs text-text-faint">{% translate "No tools exposed" %}</p>
                     {% endif %}
                 {% else %}
-                <p class="text-xs text-gray-500">{% translate "Tools not synced yet" %}</p>
+                <p class="text-xs text-text-faint">{% translate "Tools not synced yet" %}</p>
                 {% endif %}
             </div>
         </div>
@@ -64,13 +64,14 @@
                     {% icon "arrow-path" "h-4 w-4" %}
                 </button>
             </form>
-            <div class="inline-flex flex-wrap items-center gap-1">
+            <div class="segmented-choice">
                 {% for value, label in s.Status.choices %}
                 <form method="post" action="{% url 'mcp_connectors:set_status' s.pk %}">
                     {% csrf_token %}
                     <input type="hidden" name="status" value="{{ value }}">
                     <button type="submit" {% if s.status == value %}disabled{% endif %}
-                            class="rounded-lg border px-3 py-1.5 text-sm font-medium transition-all duration-200 {% if s.status == value %}border-violet-500/50 bg-violet-500/10 text-violet-300{% else %}border-white/[0.06] bg-white/[0.03] text-gray-400 hover:border-white/[0.12] hover:text-white{% endif %}">
+                            aria-pressed="{% if s.status == value %}true{% else %}false{% endif %}"
+                            class="segmented-choice__item disabled:cursor-default">
                         {{ label }}
                     </button>
                 </form>
@@ -78,13 +79,13 @@
             </div>
             {% if not s.is_user_scoped or s.user_id == request.user.id %}
             <a href="{% url 'mcp_connectors:edit' s.pk %}"
-               class="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-gray-400 transition-all duration-200 hover:border-white/[0.12] hover:text-white">
+               class="btn-secondary btn-sm">
                 {% translate "Edit" %}
             </a>
             {% endif %}
             {% if not s.is_builtin %}
             <a href="{% url 'mcp_connectors:delete' s.pk %}"
-               class="rounded-lg border border-red-800/30 bg-red-950/20 px-3 py-1.5 text-sm font-medium text-red-400 transition-all duration-200 hover:border-red-800/50 hover:text-red-300">
+               class="btn-danger-outline btn-sm">
                 {% translate "Delete" %}
             </a>
             {% endif %}
@@ -93,8 +94,9 @@
     {% endfor %}
 </div>
 {% else %}
-<div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-    <p class="text-[15px] text-gray-400">{{ empty_message }}</p>
+<div class="empty-state py-8">
+    <div class="empty-state__icon">{% icon "plug" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{{ empty_message }}</p>
 </div>
 {% endif %}
 </div>
