@@ -72,9 +72,10 @@ A submodule's row names its path and the repository that records it (``row.submo
     </template>
   </div>
 
+  {% translate "submodule __PATH__ of __PARENT__" as submodule_label_template %}
   <template x-if="row.submodule">
     <p class="repo-card__submodule" data-testid="repository-card-submodule"
-       x-data="{ get label() { return '{{ _("submodule %(path)s of %(parent)s")|escapejs }}'.replace('%(path)s', row.submodule.path).replace('%(parent)s', row.submodule.parent); } }"
+       x-data="{ get label() { return '{{ submodule_label_template|escapejs }}'.replace('__PATH__', row.submodule.path).replace('__PARENT__', row.submodule.parent); } }"
        :title="label" x-text="label"></p>
   </template>
 
