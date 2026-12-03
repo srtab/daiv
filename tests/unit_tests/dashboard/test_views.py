@@ -1002,6 +1002,12 @@ class TestYourWeek:
             {"label": "Here", "count": 1},
         ]
 
+    def test_a_submodule_merge_counts_as_started_from_the_platform(self, member_user, member_client):
+        session = _bare_session(member_user, SessionOrigin.CHAT)
+        _week_run(session, trigger_type=SessionOrigin.SUBMODULE_MERGE)
+
+        assert _week(member_client)["started_from"] == [{"label": "GitLab", "count": 1}]
+
     def test_started_from_covers_every_trigger(self, member_user, member_client):
         session = _bare_session(member_user, SessionOrigin.API_JOB)
         for origin in SessionOrigin.values:
@@ -1010,7 +1016,7 @@ class TestYourWeek:
         week = _week(member_client)
 
         assert sum(source["count"] for source in week["started_from"]) == week["runs"] == len(SessionOrigin.values)
-        assert {"label": "GitLab", "count": 3} in week["started_from"]
+        assert {"label": "GitLab", "count": 4} in week["started_from"]
 
     def test_quiet_week_shows_a_nudge(self, member_user, member_client):
         _week_run(_bare_session(member_user, days_ago=10), days_ago=10)
