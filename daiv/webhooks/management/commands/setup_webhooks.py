@@ -9,6 +9,7 @@ from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.clients.base import WebhookSetupResult
 from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog
 from core.conf import settings as core_settings
 from core.utils import build_uri
 from webhooks.conf import settings
@@ -41,7 +42,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--skip-recently-checked",
             action="store_true",
-            help="Skip repositories whose webhook this option saw within the last hour (ignored with --update or "
+            help="Take the repositories from the catalog the access sync keeps, listing them live only when it is "
+            "empty, and skip those whose webhook this option saw within the last hour (ignored with --update or "
             "--repo-id)",
         )
 
@@ -62,32 +64,44 @@ class Command(BaseCommand):
         update = options["update"]
         callback_url = build_uri(options["base_url"], reverse("api:gitlab_callback"))
 
-        if options["repo_id"]:
-            projects = [repo_client.get_repository(options["repo_id"])]
-        else:
-            projects = repo_client.list_repositories()
-
         remember = options["skip_recently_checked"] and not update and not options["repo_id"]
-        url_digest = sha256(callback_url.encode()).hexdigest()[:16]
-        markers = {project.slug: f"webhooks:checked:{project.slug}:{url_digest}" for project in projects}
-        if remember:
-            checked = cache.get_many(markers.values())
-            projects = [project for project in projects if markers[project.slug] not in checked]
+        if options["repo_id"]:
+            slugs = [repo_client.get_repository(options["repo_id"]).slug]
+        elif remember and (catalogued := self._catalogued_slugs()):
+            slugs = catalogued
+        else:
+            slugs = [project.slug for project in repo_client.list_repositories()]
 
-        for project in projects:
+        markers: dict[str, str] = {}
+        if remember:
+            url_digest = sha256(callback_url.encode()).hexdigest()[:16]
+            markers = {slug: f"webhooks:checked:{slug}:{url_digest}" for slug in slugs}
+            checked = cache.get_many(markers.values())
+            slugs = [slug for slug in slugs if markers[slug] not in checked]
+
+        for slug in slugs:
             result = repo_client.set_repository_webhooks(
-                project.slug,
+                slug,
                 callback_url,
                 enable_ssl_verification=not options["disable_ssl_verification"],
                 secret_token=secret_token,
                 update=update,
             )
             if result == WebhookSetupResult.CREATED:
-                logger.info("Created webhook for %s.", project.slug)
+                logger.info("Created webhook for %s.", slug)
             elif result == WebhookSetupResult.UPDATED:
-                logger.info("Updated webhook for %s.", project.slug)
+                logger.info("Updated webhook for %s.", slug)
             else:
-                logger.debug("Webhook already exists for %s, skipping.", project.slug)
+                logger.debug("Webhook already exists for %s, skipping.", slug)
             if remember:
-                cache.set(markers[project.slug], True, timeout=RECHECK_INTERVAL)
+                cache.set(markers[slug], True, timeout=RECHECK_INTERVAL)
         logger.info("All webhooks set successfully.")
+
+    def _catalogued_slugs(self) -> list[str]:
+        """The slugs of the repositories the access sync last catalogued for the configured platform."""
+        return list(
+            RepositoryCatalog.objects
+            .filter(provider=codebase_settings.CLIENT.value)
+            .order_by("slug")
+            .values_list("slug", flat=True)
+        )

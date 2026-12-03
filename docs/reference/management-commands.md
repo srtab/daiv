@@ -163,7 +163,7 @@ Replace `<project-name>` with your LangSmith project.
 
 Sets the DAIV webhook on every repository DAIV can access, so issue and merge request events reach the instance.
 
-This command is GitLab only. GitHub webhooks are set in the GitHub App's configuration, so on GitHub the command logs a warning and returns; see [Platform setup](../getting-started/platform-setup.md). On GitLab it also runs on its own on the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, so run it by hand only to add webhooks right away, or with `--update` to change the existing ones. The scheduled run passes `--skip-recently-checked`, so it adds a new repository's webhook within one run but restores a deleted one within an hour.
+This command is GitLab only. GitHub webhooks are set in the GitHub App's configuration, so on GitHub the command logs a warning and returns; see [Platform setup](../getting-started/platform-setup.md). On GitLab it also runs on its own on the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, so run it by hand only to add webhooks right away, or with `--update` to change the existing ones. The scheduled run passes `--skip-recently-checked`, so it takes the repositories from the catalog the repository access sync keeps (`CODEBASE_REPO_ACCESS_SYNC_CRON`) instead of listing them from GitLab: it adds a new repository's webhook on its first run after the sync has catalogued the repository, and restores a deleted webhook within an hour.
 
 !!! warning
     `--disable-ssl-verification` makes GitLab post webhook payloads, with the secret token in the `X-Gitlab-Token` header, without checking DAIV's certificate. Use it for local setups with self-signed certificates only. The scheduled run sets it only when `DEBUG` is on.
@@ -178,7 +178,7 @@ This command is GitLab only. GitHub webhooks are set in the GitHub App's configu
 | `--secret-token` | Secret token for webhook validation. Overrides `CODEBASE_GITLAB_WEBHOOK_SECRET`. |
 | `--disable-ssl-verification` | Tell GitLab not to verify DAIV's SSL certificate for the webhook. |
 | `--update` | Update existing webhooks as well as creating missing ones. |
-| `--skip-recently-checked` | Skip repositories whose webhook a run with this option found or set within the last hour. Ignored with `--update` or `--repo-id`. |
+| `--skip-recently-checked` | Take the repositories from the catalog the repository access sync keeps, listing them from GitLab only while it is empty, and skip those whose webhook a run with this option found or set within the last hour. Ignored with `--update` or `--repo-id`. |
 
 ```bash
 docker compose exec app django-admin setup_webhooks --update

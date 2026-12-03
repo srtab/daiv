@@ -177,10 +177,60 @@ def test_setup_webhooks_with_repo_id_and_update(mock_repo_client):
 
 
 @pytest.fixture
-def _empty_cache():
+def _empty_cache(db):
     cache.clear()
     yield
     cache.clear()
+
+
+def _catalog(*slugs: str, provider: str = "gitlab"):
+    from django.utils import timezone
+
+    from codebase.models import RepositoryCatalog
+
+    RepositoryCatalog.objects.bulk_create(
+        RepositoryCatalog(provider=provider, slug=slug, synced_at=timezone.now()) for slug in slugs
+    )
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_takes_the_repositories_from_the_catalog(mock_repo_client):
+    _catalog("group/repo-b", "group/repo-a")
+    _catalog("other/repo-x", provider="github")
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    mock_repo_client.list_repositories.assert_not_called()
+    assert [c.args[0] for c in mock_repo_client.set_repository_webhooks.call_args_list] == [
+        "group/repo-a",
+        "group/repo-b",
+    ]
+
+
+@pytest.mark.usefixtures("_empty_cache")
+def test_skip_recently_checked_lists_live_when_the_catalog_has_no_repository(mock_repo_client):
+    _catalog("other/repo-x", provider="github")
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", skip_recently_checked=True)
+
+    mock_repo_client.list_repositories.assert_called_once_with()
+    assert [c.args[0] for c in mock_repo_client.set_repository_webhooks.call_args_list] == ["repo1"]
+
+
+@pytest.mark.usefixtures("_empty_cache")
+@pytest.mark.parametrize("options", [{}, {"skip_recently_checked": True, "update": True}])
+def test_runs_that_check_every_repository_list_them_live(mock_repo_client, options):
+    _catalog("group/repo-a")
+    mock_repo_client.list_repositories.return_value = [Mock(slug="repo1")]
+    mock_repo_client.set_repository_webhooks.return_value = WebhookSetupResult.SKIPPED
+
+    call_command("setup_webhooks", base_url="https://test.com", **options)
+
+    mock_repo_client.list_repositories.assert_called_once_with()
+    assert [c.args[0] for c in mock_repo_client.set_repository_webhooks.call_args_list] == ["repo1"]
 
 
 @pytest.mark.usefixtures("_empty_cache")
