@@ -185,9 +185,8 @@ class SessionListView(LoginRequiredMixin, FilterView):
     group = GROUP_DATE
 
     def get_queryset(self) -> QuerySet[Session]:
-        # ``latest_run_status`` (annotation) still drives the status FILTER. Row DISPLAY
-        # (latest status and MR) reads the prefetched runs, which also
-        # gives the SSE dot the real ``Run.id`` to key live updates on.
+        # ``latest_run_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
+        # ``Run.id``) and the ``linked_mr_*`` annotations, so a row must not read ``session.runs``.
         return self._listed(archived=self.archived).with_row_runs()
 
     def get_filterset(self, filterset_class):
