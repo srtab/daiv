@@ -31,7 +31,7 @@
             <span class="card__title flex items-center gap-1.5">
                 <span class="min-w-0 break-words">{{ skill.name }}</span>
                 {% if skill.overrides_builtin %}
-                <span class="inline-flex shrink-0 text-amber-400"
+                <span class="inline-flex shrink-0 text-status-found"
                       title="{% translate 'Overrides built-in' %}">
                     {% icon "exclamation-triangle" "h-4 w-4" %}
                 </span>
@@ -48,7 +48,7 @@
                 {% if skill.uploaded_by %}
                 {% include "accounts/_avatar.html" with user=skill.uploaded_by label=_("Uploaded by") %}
                 {% else %}
-                <span class="text-sm text-gray-400">{% translate "Uploaded by (unknown)" %}</span>
+                <span class="text-sm text-text-muted">{% translate "Uploaded by (unknown)" %}</span>
                 {% endif %}
             </div>
 
@@ -63,8 +63,9 @@
         {% endfor %}
     </div>
     {% else %}
-    <div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
-        <p class="text-[15px] text-gray-400">{% translate "No custom skills uploaded yet." %}</p>
+    <div class="empty-state">
+        <div class="empty-state__icon">{% icon "puzzle-piece" "h-6 w-6 text-text-muted" %}</div>
+        <p class="empty-state__body">{% translate "No custom skills uploaded yet." %}</p>
     </div>
     {% endif %}
 </div>

@@ -14,15 +14,15 @@
 <div class="animate-fade-up page-header">
   <div class="page-header__title">
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Memory" %}</h1>
-    <p class="mt-1.5 text-[15px] font-light text-text-muted">
+    <p class="page-lede">
       {% translate "Learned memory captured from finished agent runs, per repository." %}
     </p>
   </div>
 </div>
 
 {% if not memory_enabled %}
-<div class="notice-found mt-4">
-  {% icon "exclamation-triangle" "h-4 w-4 shrink-0 text-status-found" %}
+<div class="notice notice--found mt-4">
+  {% icon "exclamation-triangle" "notice__icon" %}
   <p>{% translate "Memory capture is currently disabled site-wide. Existing data is shown below." %}</p>
 </div>
 {% endif %}

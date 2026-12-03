@@ -12,23 +12,23 @@
 {% block app_content %}
 <div class="animate-fade-up page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">{% translate "Sandbox Environments" %}</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Sandbox Environments" %}</h1>
+        <p class="page-lede">
             {% translate "Reusable sandbox configurations for agent runs." %}
         </p>
     </div>
     <a href="{% url 'sandbox_envs:create' %}"
        @click.prevent="window.dispatchEvent(new CustomEvent('open-env-drawer', {detail: {mode: 'create', url: '{% url 'sandbox_envs:create' %}'}}))"
-       class="btn-primary">{% translate "New environment" %}</a>
+       class="btn-accent">{% translate "New environment" %}</a>
 </div>
 
 <section class="animate-fade-up mt-8" style="animation-delay: 100ms">
-    <h2 class="text-lg font-semibold">{% translate "Global environments" %}</h2>
+    <h2 class="text-lg font-semibold text-text-strong">{% translate "Global environments" %}</h2>
     {% include "sandbox_envs/_global_envs.html" %}
 </section>
 
 <section class="animate-fade-up mt-8" style="animation-delay: 150ms">
-    <h2 class="text-lg font-semibold">{% translate "My environments" %}</h2>
+    <h2 class="text-lg font-semibold text-text-strong">{% translate "My environments" %}</h2>
     {% include "sandbox_envs/_user_envs.html" %}
 </section>
 {% include "sandbox_envs/_env_drawer.html" %}

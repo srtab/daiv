@@ -1,23 +1,26 @@
-{% load i18n %}
+{% load i18n icon_tags %}
 <div class="mt-4">
-  <p class="text-[13px] text-gray-400">
+  <p class="text-[13px] text-text-muted">
     {% translate "Configure model providers. Reach a model from agent config via the form" %}
-    <code class="font-mono text-gray-300">slug:model_name</code>.
+    <code class="font-mono text-text">slug:model_name</code>.
   </p>
 
   {% if providers_formset.total_error_count %}
-  <div class="mt-3 rounded-lg border border-red-800/50 bg-red-950/30 p-3">
-    <p class="text-sm font-medium text-red-200">{% translate "Providers could not be saved — please fix the errors below:" %}</p>
-    <ul class="mt-1.5 list-disc pl-5 text-xs text-red-200/90 space-y-0.5">
+  <div class="notice notice--fail mt-3" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+    <p class="notice__title">{% translate "Providers could not be saved — please fix the errors below:" %}</p>
+    <ul class="notice__body mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
       {% for err in providers_formset.non_form_errors %}<li>{{ err }}</li>{% endfor %}
       {% for row in providers_formset %}
         {% for field_name, errors in row.errors.items %}
           {% for err in errors %}
-          <li><span class="font-medium">{{ row.instance.slug|default:row.slug.value|default:_("new row") }}</span> — {{ field_name }}: {{ err }}</li>
+          <li><span class="font-medium text-text">{{ row.instance.slug|default:row.slug.value|default:_("new row") }}</span> — {{ field_name }}: {{ err }}</li>
           {% endfor %}
         {% endfor %}
       {% endfor %}
     </ul>
+    </div>
   </div>
   {% endif %}
 
@@ -46,7 +49,7 @@
         {% include "configuration/provider_row.html" with row=providers_formset.empty_form %}
       </template>
       <button type="button"
-              class="mt-3 w-full rounded-xl border border-dashed border-white/[0.12] bg-transparent px-4 py-2.5 text-[13px] text-gray-400 hover:border-white/[0.20] hover:text-gray-200"
+              class="btn-ghost-dashed mt-3 w-full justify-center py-2.5 text-[13px]"
               @click="addRow()">
         + {% translate "Add custom provider" %}
       </button>

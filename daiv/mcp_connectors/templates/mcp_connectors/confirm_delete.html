@@ -3,14 +3,14 @@
 
 {% block title %}{% translate "Delete MCP server" %} — DAIV{% endblock %}
 
-{% block container_width %}max-w-2xl{% endblock %}
+{% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="animate-fade-up">
-    <h1 class="text-2xl font-bold tracking-tight">
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">
         {% blocktranslate with name=object.name %}Delete {{ name }}?{% endblocktranslate %}
     </h1>
-    <p class="mt-1.5 text-[15px] font-light text-gray-400">
+    <p class="page-lede">
         {% translate "This permanently removes the server and its stored headers. This cannot be undone." %}
     </p>
     <form method="post" class="mt-8">

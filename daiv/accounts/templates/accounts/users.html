@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n static %}
+{% load i18n icon_tags static %}
 
 {% block title %}Users — DAIV{% endblock %}
 
@@ -8,10 +8,10 @@
 {% block app_content %}
 <div class="animate-fade-up page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">Users</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">Manage who has access to DAIV.</p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Users</h1>
+        <p class="page-lede">Manage who has access to DAIV.</p>
     </div>
-    <a href="{% url 'user_create' %}" class="btn-primary">Create user</a>
+    <a href="{% url 'user_create' %}" class="btn-accent">Create user</a>
 </div>
 
 <!-- Search & filter -->
@@ -21,51 +21,48 @@
         <input type="text" name="q" value="{{ search_query }}"
                placeholder="{% translate 'Search by name or email...' %}" aria-label="{% translate 'Search by name or email...' %}">
     </form>
-    <div class="flex items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
+    <nav aria-label="Role" class="segmented-nav self-start sm:self-auto">
         <a href="?{% if search_query %}q={{ search_query|urlencode }}{% endif %}"
-           class="rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200
-                  {% if not current_role %}bg-white/[0.1] text-white shadow-sm{% else %}text-gray-400 hover:text-gray-300{% endif %}">
+           class="segmented-nav__item"{% if not current_role %} aria-current="page"{% endif %}>
             All
         </a>
         <a href="?role=admin{% if search_query %}&q={{ search_query|urlencode }}{% endif %}"
-           class="rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200
-                  {% if current_role == 'admin' %}bg-white/[0.1] text-white shadow-sm{% else %}text-gray-400 hover:text-gray-300{% endif %}">
+           class="segmented-nav__item"{% if current_role == 'admin' %} aria-current="page"{% endif %}>
             Admin
         </a>
         <a href="?role=member{% if search_query %}&q={{ search_query|urlencode }}{% endif %}"
-           class="rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200
-                  {% if current_role == 'member' %}bg-white/[0.1] text-white shadow-sm{% else %}text-gray-400 hover:text-gray-300{% endif %}">
+           class="segmented-nav__item"{% if current_role == 'member' %} aria-current="page"{% endif %}>
             Member
         </a>
-    </div>
+    </nav>
 </div>
 
 <!-- User list -->
 <div class="animate-fade-up mt-6" style="animation-delay: 100ms">
     {% if users %}
-    <div class="overflow-hidden rounded-2xl border border-white/[0.06]">
+    <div class="divide-y divide-border overflow-hidden panel-list">
         {% for u in users %}
-        <div class="flex items-center justify-between border-b border-white/[0.06] px-6 py-4 last:border-b-0 {% if not u.is_active %}opacity-50{% endif %}">
+        <div class="flex items-center justify-between px-6 py-4 {% if not u.is_active %}opacity-50{% endif %}">
             <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-3">
-                    <span class="text-[15px] font-medium text-white">{{ u.name|default:u.email }}</span>
+                    <span class="text-[15px] font-medium text-text-strong">{{ u.name|default:u.email }}</span>
                     {% if u.role == 'admin' %}
-                    <span class="rounded-full bg-violet-900/40 px-2.5 py-0.5 text-xs font-medium text-violet-300">Admin</span>
+                    <span class="meta-pill">Admin</span>
                     {% else %}
-                    <span class="rounded-full bg-gray-800/60 px-2.5 py-0.5 text-xs font-medium text-gray-400">Member</span>
+                    <span class="meta-pill text-text-muted">Member</span>
                     {% endif %}
                     {% if not u.is_active %}
-                    <span class="rounded-full bg-red-900/40 px-2.5 py-0.5 text-xs font-medium text-red-300">Inactive</span>
+                    <span class="status-badge status-badge-failed">Inactive</span>
                     {% endif %}
                 </div>
-                <div class="mt-1 flex items-center gap-3 text-sm text-gray-400">
+                <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
                     <span>{{ u.email }}</span>
                     <span>&middot;</span>
                     <span>Joined {{ u.date_joined|timesince }} ago</span>
                 </div>
             </div>
             <a href="{% url 'user_update' u.pk %}"
-               class="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-sm font-medium text-gray-400 transition-all duration-200 hover:border-white/[0.12] hover:text-white">
+               class="btn-secondary btn-sm">
                 Edit
             </a>
         </div>
@@ -73,8 +70,9 @@
     </div>
     {% include "core/_pagination.html" %}
     {% else %}
-    <div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-        <p class="text-[15px] text-gray-400">
+    <div class="empty-state">
+        <div class="empty-state__icon">{% icon "users" "h-6 w-6 text-text-muted" %}</div>
+        <p class="empty-state__title">
             {% if search_query or current_role %}No users match your search.{% else %}No users yet.{% endif %}
         </p>
     </div>

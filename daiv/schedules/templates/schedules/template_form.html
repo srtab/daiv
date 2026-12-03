@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n static %}
+{% load i18n icon_tags static %}
 
 {% block title %}{% if object %}Edit Template{% else %}New Template{% endif %} — DAIV{% endblock %}
 
@@ -16,17 +16,20 @@
 
 {% block app_content %}
 <div class="animate-fade-up">
-    <h1 class="text-2xl font-bold tracking-tight">{% if object %}Edit template{% else %}New template{% endif %}</h1>
-    <p class="mt-1.5 text-[15px] font-light text-gray-400">
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}Edit template{% else %}New template{% endif %}</h1>
+    <p class="page-lede">
         {% if object %}Update "{{ object.name }}".{% else %}Create a reusable schedule blueprint.{% endif %}
     </p>
 </div>
 
 {% if form.non_field_errors %}
-<div class="animate-fade-up mt-8 rounded-2xl border border-red-800/50 bg-red-950/30 p-4" style="animation-delay: 50ms">
-    {% for error in form.non_field_errors %}
-    <p class="text-[15px] text-red-200">{{ error }}</p>
-    {% endfor %}
+<div class="notice notice--fail notice--banner animate-fade-up mt-8" style="animation-delay: 50ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+        {% for error in form.non_field_errors %}
+        <p class="notice__title">{{ error }}</p>
+        {% endfor %}
+    </div>
 </div>
 {% endif %}
 
@@ -37,67 +40,58 @@
           get showTime() { return this.frequency !== 'hourly' && this.frequency !== 'custom' },
           get showCron() { return this.frequency === 'custom' }
       }"
-      class="animate-fade-up mt-8 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6" style="animation-delay: 100ms">
+      class="panel animate-fade-up mt-8" style="animation-delay: 100ms">
     {% csrf_token %}
 
     <div>
-        <label for="id_name" class="block text-[15px] font-medium text-gray-400">Name <span class="text-red-400">*</span></label>
+        <label for="id_name" class="field-label">Name <span class="text-status-fail">*</span></label>
         <input type="text" name="name" id="id_name" value="{{ form.name.value|default:'' }}" maxlength="200" required class="mt-2">
-        {% if form.name.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.name.errors.0 }}</p>{% endif %}
+        {% if form.name.errors %}<p class="field-error">{{ form.name.errors.0 }}</p>{% endif %}
     </div>
 
     <div class="mt-5">
-        <label for="id_description" class="block text-[15px] font-medium text-gray-400">Description</label>
+        <label for="id_description" class="field-label">Description</label>
         <textarea name="description" id="id_description" rows="2" class="mt-2" placeholder="Shown in the picker.">{{ form.description.value|default:'' }}</textarea>
-        {% if form.description.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.description.errors.0 }}</p>{% endif %}
+        {% if form.description.errors %}<p class="field-error">{{ form.description.errors.0 }}</p>{% endif %}
     </div>
 
     <div class="mt-5 -mx-6 [&>div]:!rounded-none">
         {% include "sessions/_agent_run_fields.html" with form=form repos_required=False %}
     </div>
-    <p class="mt-2 text-sm text-gray-500">
+    <p class="field-help mt-2">
         {% translate "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose." %}
     </p>
 
     <div class="mt-6 grid grid-cols-3 gap-4">
         <div class="col-span-2">
-            <label class="block text-[15px] font-medium text-gray-400">Frequency</label>
-            <div class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-                {% for value, label in form.frequency.field.choices %}
-                <label class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200"
-                       :class="frequency === '{{ value }}' ? 'bg-white/[0.1] text-white shadow-sm' : 'text-gray-400 hover:text-gray-300'">
-                    <input type="radio" name="frequency" value="{{ value }}" x-model="frequency" class="sr-only">
-                    {{ label }}
-                </label>
-                {% endfor %}
-            </div>
+            {% include "core/_segmented_field.html" with field=form.frequency model="frequency" %}
         </div>
         <div x-show="showCron" x-cloak>
-            <label for="id_cron_expression" class="block text-[15px] font-medium text-gray-400">Cron <span class="text-red-400">*</span></label>
+            <label for="id_cron_expression" class="field-label">Cron <span class="text-status-fail">*</span></label>
             <input type="text" name="cron_expression" id="id_cron_expression" value="{{ form.cron_expression.value|default:'' }}" maxlength="100" class="mt-2 font-mono">
-            {% if form.cron_expression.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.cron_expression.errors.0 }}</p>{% endif %}
+            {% if form.cron_expression.errors %}<p class="field-error">{{ form.cron_expression.errors.0 }}</p>{% endif %}
         </div>
         <div x-show="showTime" x-cloak>
-            <label for="id_time" class="block text-[15px] font-medium text-gray-400">Time <span class="text-red-400">*</span></label>
+            <label for="id_time" class="field-label">Time <span class="text-status-fail">*</span></label>
             <input type="time" name="time" id="id_time" x-model="time" class="mt-2 !w-auto">
-            {% if form.time.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.time.errors.0 }}</p>{% endif %}
+            {% if form.time.errors %}<p class="field-error">{{ form.time.errors.0 }}</p>{% endif %}
         </div>
     </div>
 
-    <div class="mt-6 border-t border-white/[0.06]"></div>
+    <div class="mt-6 border-t border-border"></div>
 
     <div class="mt-6">
         <label class="flex cursor-pointer items-center gap-3">
             <input type="checkbox" name="muted" value="true" {% if form.muted.value %}checked{% endif %}>
-            <span class="text-[15px] font-medium text-gray-400">{% translate "Mute notifications" %}</span>
+            <span class="field-label">{% translate "Mute notifications" %}</span>
         </label>
-        {% if form.muted.errors %}<p class="mt-1.5 text-sm text-red-400">{{ form.muted.errors.0 }}</p>{% endif %}
+        {% if form.muted.errors %}<p class="field-error">{{ form.muted.errors.0 }}</p>{% endif %}
     </div>
 
     {% include "schedules/_intent_radio.html" with form=form %}
 
     <div class="mt-8 flex items-center gap-3">
-        <button type="submit" class="btn-primary">{% if object %}Save changes{% else %}Create template{% endif %}</button>
+        <button type="submit" class="btn-accent">{% if object %}Save changes{% else %}Create template{% endif %}</button>
         <a href="{% url 'schedule_template_list' %}" class="btn-secondary">Cancel</a>
         {% if object %}
         <a href="{% url 'schedule_template_delete' object.pk %}" class="btn-danger-outline ml-auto">Delete template</a>

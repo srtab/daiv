@@ -526,8 +526,8 @@ class TestSessionListView:
         # regresses). The trailing quote in the href pins it to session_new, not the
         # session_new_chat route whose path is a superstring.
         target = f'href="{reverse("session_new")}"'
-        ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-primary" in a]
-        assert ctas, "no btn-primary CTA pointing at session_new"
+        ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-accent" in a]
+        assert ctas, "no btn-accent CTA pointing at session_new"
         assert any("New" in a for a in ctas)
 
     def test_filter_bar_has_search_input(self, logged_in_client, user):
