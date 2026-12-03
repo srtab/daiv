@@ -4,9 +4,9 @@ that keeps an open page current (``session_turns``), so the two cannot drift.
 The session's revision (``core.ui_events``) is read before anything else, so a change that lands while the state is
 built costs the page one extra fetch, never a missed one. The caller's ``Session`` row is re-read after it for the same
 reason: a slot claim or release, a rename, or a follow-up job's references change only that row. A merge request the
-checkpoint does not carry is looked up on the git platform on every render, but on a fetch only once nothing is in
-flight, and then from the answer cached per branch for a minute, which each render refreshes. A fetch while a run goes
-never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out rather than report none.
+checkpoint does not carry is looked up on the git platform on a render, and on a fetch only once nothing is in flight;
+both read the answer cached per branch for a minute. A fetch while a run goes never calls the platform; it, like a
+lookup the platform failed, leaves ``merge_request`` out rather than report none.
 """
 
 from __future__ import annotations
@@ -82,8 +82,8 @@ class SessionState:
 
 
 async def aload_session_state(session: Session, user: User, *, always_look_up_merge_request: bool) -> SessionState:
-    """``session``'s :class:`SessionState` for ``user``; ``always_look_up_merge_request`` asks the platform for a
-    merge request the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs,
+    """``session``'s :class:`SessionState` for ``user``; ``always_look_up_merge_request`` looks up a merge request
+    the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs,
     renames and archiving change, so ``session`` comes back current."""
     revision = await aread_session_revision(session.thread_id)
     await session.arefresh_from_db(fields=_ROW_FIELDS)
@@ -95,7 +95,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     look_up = always_look_up_merge_request or not activity.in_flight
     merge_request_known = look_up or merge_request is not None
     if merge_request is None and look_up and session.repo_id and session.ref:
-        merge_request, merge_request_known = await _alook_up_merge_request(session, fresh=always_look_up_merge_request)
+        merge_request, merge_request_known = await _alook_up_merge_request(session)
 
     annotated = annotate_transcript(
         build_turns(hydrated.messages, in_flight=activity.in_flight, thread_id=session.thread_id), runs, activity
@@ -224,11 +224,11 @@ def _change_size(diff_stats: dict | None) -> dict | None:
     return None
 
 
-async def _alook_up_merge_request(session: Session, *, fresh: bool) -> tuple[dict | None, bool]:
-    """``session``'s open merge request on its branch, and whether the platform answered. A ``fresh`` lookup skips
-    the cached answer; every answer is cached for :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, a failure never."""
+async def _alook_up_merge_request(session: Session) -> tuple[dict | None, bool]:
+    """``session``'s open merge request on its branch, and whether the platform answered. Every answer is cached for
+    :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, a failure never."""
     key = f"sessions:merge-request:{session.thread_id}:{session.ref}"
-    if not fresh and (cached := await cache.aget(key)) is not None:
+    if (cached := await cache.aget(key)) is not None:
         return cached["merge_request"], True
     try:
         merge_request = await aget_existing_mr_payload(session.repo_id, session.ref)

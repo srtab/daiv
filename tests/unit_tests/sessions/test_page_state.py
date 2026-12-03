@@ -122,20 +122,20 @@ async def test_settled_fetches_within_a_minute_ask_the_platform_once(member_user
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_the_render_refreshes_the_merge_request_a_fetch_reuses(member_user):
+async def test_renders_and_fetches_within_a_minute_share_one_lookup(member_user):
     session = await _session(member_user, in_flight=False)
-    lookup = AsyncMock(side_effect=[None, MERGE_REQUEST])
+    lookup = AsyncMock(side_effect=[MERGE_REQUEST, None])
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
         patch("sessions.page_state.aget_existing_mr_payload", lookup),
     ):
-        await aload_session_state(session, member_user, always_look_up_merge_request=False)
-        rendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
         fetched = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+        rendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
+        rerendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
 
-    assert lookup.await_count == 2
-    assert rendered.merge_request == fetched.merge_request == MERGE_REQUEST
+    lookup.assert_awaited_once_with("group/project", "feature")
+    assert fetched.merge_request == rendered.merge_request == rerendered.merge_request == MERGE_REQUEST
 
 
 @pytest.mark.django_db(transaction=True)
