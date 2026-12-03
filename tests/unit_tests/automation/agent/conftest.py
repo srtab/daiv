@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from automation.agent.context import Checkout, RepoHandle
+from automation.agent.context import RepoHandle, WorkerClone
 from codebase.base import MergeRequest, User
 
 
@@ -47,7 +47,7 @@ def make_repo_handle(
         repo_id=slug,
         client=Mock(),
         repository=Mock(slug=slug),
-        checkout=Checkout.taken(Mock(), 0.0),
+        clone=WorkerClone(repo=Mock(), seconds=0.0),
         config=Mock(default_branch=default_branch),
         ref=current_ref,
         current_ref=current_ref,

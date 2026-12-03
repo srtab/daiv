@@ -163,14 +163,24 @@ class TestAcquire:
         with pytest.raises(RuntimeError, match="already acquired"):
             await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
-    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+    @pytest.mark.parametrize("failure", [asyncio.CancelledError(), RuntimeError("clone failed")], ids=["stop", "error"])
+    async def test_a_seed_whose_archives_fail_to_build_starts_no_container(self, failure):
         client = FakeSandboxClient.opened()
         session = _session(client)
 
+        with pytest.raises(type(failure)):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=failure))
+
+        assert client.calls_to("start_session") == []
+        assert not session.is_acquired
+
+    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+        client = FakeSandboxClient.opened()
+        _cancel_after(client, "seed_session")
+        session = _session(client)
+
         with caplog.at_level("ERROR", logger="daiv.tools"), pytest.raises(asyncio.CancelledError):
-            await session.acquire(
-                prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError)
-            )
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
         assert client.calls_to("close_session") == [("sess-1", True)]
         assert client.sessions == {}
@@ -302,9 +312,9 @@ class TestAcquire:
         in_flight = _in_flight(client, "close_session")
         session = _session(client)
 
-        task = asyncio.create_task(
-            session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError))
-        )
+        _cancel_after(client, "seed_session")
+
+        task = asyncio.create_task(session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed()))
         await _stop_in_flight(task, *in_flight, stops=1)
 
         assert client.sessions == {}
