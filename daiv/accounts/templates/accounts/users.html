@@ -40,7 +40,7 @@
 <!-- User list -->
 <div class="animate-fade-up mt-6" style="animation-delay: 100ms">
     {% if users %}
-    <div class="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-2">
+    <div class="divide-y divide-border overflow-hidden panel-list">
         {% for u in users %}
         <div class="flex items-center justify-between px-6 py-4 {% if not u.is_active %}opacity-50{% endif %}">
             <div class="min-w-0 flex-1">

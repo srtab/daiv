@@ -15,13 +15,13 @@
     <p class="page-lede">{% translate "This action cannot be undone. Existing schedules are not affected." %}</p>
 </div>
 
-<div class="alert-error animate-fade-up mt-8 p-6" style="animation-delay: 100ms">
-    {% icon "exclamation-triangle" "alert-error__icon" %}
+<div class="notice notice--fail notice--banner animate-fade-up mt-8 p-6" style="animation-delay: 100ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
-        <p class="alert-error__title text-[15px] font-medium">
+        <p class="notice__title">
             {% blocktranslate with name=object.name %}Delete template <strong>{{ name }}</strong>?{% endblocktranslate %}
         </p>
-        <p class="alert-error__body mt-1 text-sm">{{ object.get_frequency_display }}{% if object.repo_id %} &middot; <span class="font-mono">{{ object.repo_id }}</span>{% endif %}</p>
+        <p class="notice__body mt-1">{{ object.get_frequency_display }}{% if object.repo_id %} &middot; <span class="font-mono">{{ object.repo_id }}</span>{% endif %}</p>
 
         <form method="post" class="mt-6 flex items-center gap-3">
             {% csrf_token %}

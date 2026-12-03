@@ -15,17 +15,17 @@
     <p class="page-lede">{% translate "This action cannot be undone." %}</p>
 </div>
 
-<div class="alert-error animate-fade-up mt-8 p-6" style="animation-delay: 100ms">
-    {% icon "exclamation-triangle" "alert-error__icon" %}
+<div class="notice notice--fail notice--banner animate-fade-up mt-8 p-6" style="animation-delay: 100ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
-        <p class="alert-error__title text-[15px] font-medium">
+        <p class="notice__title">
             {% blocktranslate with name=object.name %}Are you sure you want to delete <strong>{{ name }}</strong>?{% endblocktranslate %}
         </p>
-        <p class="alert-error__body mt-1 text-sm">
+        <p class="notice__body mt-1">
             {% if object.repos|length == 1 %}<span class="font-mono">{{ object.repos.0.repo_id }}</span>{% else %}{% blocktranslate with count=object.repos|length %}{{ count }} repositories{% endblocktranslate %}{% endif %}
             &middot; {{ object.get_frequency_display }}
         </p>
-        <p class="alert-error__body mt-3 text-sm">
+        <p class="notice__body mt-3">
             {% translate "This will permanently remove the schedule. Any currently running job will complete, but no new runs will be dispatched." %}
         </p>
 

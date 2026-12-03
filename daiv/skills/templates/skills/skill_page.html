@@ -22,7 +22,7 @@ Context comes from `skills.pages.SkillPageMixin`.
                 {% blocktranslate count counter=invocations_total %}{{ counter }} invocation{% plural %}{{ counter }} invocations{% endblocktranslate %}
             </span>
         </div>
-        <p class="mt-1.5 text-[15px] font-light text-text-muted">{{ skill.description }}</p>
+        <p class="page-lede">{{ skill.description }}</p>
         {% if skill.global_skill %}
         <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-faint">
             <span>{% translate "Uploaded by" %}</span>
@@ -37,11 +37,11 @@ Context comes from `skills.pages.SkillPageMixin`.
     </div>
     {% if skill.global_skill %}
     <div class="page-header__actions">
-        <a href="{% url 'skills:download' skill.name %}" class="btn-secondary gap-1.5 rounded-lg px-3 py-1.5 text-sm">
+        <a href="{% url 'skills:download' skill.name %}" class="btn-secondary btn-sm">
             {% icon "arrow-down-tray" "h-4 w-4 shrink-0" %}
             {% translate "Download zip" %}
         </a>
-        <a href="{% url 'skills:delete' skill.name %}" class="btn-danger-outline gap-1.5 rounded-lg px-3 py-1.5 text-sm">
+        <a href="{% url 'skills:delete' skill.name %}" class="btn-danger-outline btn-sm">
             {% icon "trash" "h-4 w-4 shrink-0" %}
             {% translate "Delete skill" %}
         </a>

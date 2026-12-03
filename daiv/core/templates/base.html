@@ -47,7 +47,7 @@
 <body class="h-full bg-ground font-sans text-text antialiased"
       hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
     {% if messages %}
-    <div id="messages" class="fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end">
+    <div id="messages" class="toast-stack">
         {% for message in messages %}
         <div class="animate-fade-up toast toast--{{ message.level_tag }}"
              style="animation-delay: {{ forloop.counter0 }}00ms">

@@ -12,7 +12,7 @@
   {% if row.connect_ready %}
     <form method="post" action="{{ row.connect_url }}">
       {% csrf_token %}
-      <button type="submit" class="btn-channel-action">
+      <button type="submit" class="btn-secondary btn-sm">
         {% translate "Connect" %}
       </button>
     </form>
@@ -25,7 +25,7 @@
     <input type="text" name="username" placeholder="{{ row.connect_placeholder }}"
            aria-label="{% blocktranslate with channel=row.display_name %}{{ channel }} username{% endblocktranslate %}"
            class="rounded-md px-2 py-1 text-xs">
-    <button type="submit" class="btn-channel-action">
+    <button type="submit" class="btn-secondary btn-sm">
       {% translate "Connect" %}
     </button>
   </form>

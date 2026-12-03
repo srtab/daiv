@@ -15,14 +15,14 @@
     <p class="page-lede">This action cannot be undone.</p>
 </div>
 
-<div class="animate-fade-up alert-error mt-8 p-6" style="animation-delay: 100ms">
-    {% icon "exclamation-triangle" "alert-error__icon" %}
+<div class="animate-fade-up notice notice--fail notice--banner mt-8 p-6" style="animation-delay: 100ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
-        <p class="alert-error__title text-[15px] font-medium">
+        <p class="notice__title">
             Are you sure you want to delete <strong>{{ object.name|default:object.email }}</strong>?
         </p>
-        <p class="alert-error__body mt-1 text-sm">{{ object.email }}</p>
-        <p class="alert-error__body mt-3 text-sm">
+        <p class="notice__body mt-1">{{ object.email }}</p>
+        <p class="notice__body mt-3">
             This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name.
         </p>
 

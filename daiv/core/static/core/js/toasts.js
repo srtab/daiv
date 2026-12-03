@@ -1,6 +1,5 @@
 (function() {
-    var CONTAINER_CLS = 'fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end';
-    var LEVELS = ['error', 'success', 'warning', 'info'];
+    var CONTAINER_CLS = 'toast-stack';
     var BASE_CLS = 'animate-fade-up toast';
 
     function dismissEl(el) {
@@ -23,7 +22,7 @@
 
     window.showToast = function(message, level) {
         var el = document.createElement('div');
-        el.className = BASE_CLS + (LEVELS.indexOf(level) >= 0 ? ' toast--' + level : '');
+        el.className = BASE_CLS + (level ? ' toast--' + level : '');
         el.textContent = message;
         getContainer().appendChild(el);
         setTimeout(function() { dismissEl(el); }, 5000);

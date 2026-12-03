@@ -1,7 +1,7 @@
 {% extends "skills/skill_page.html" %}
 
 {% block skill_tab %}
-<ul class="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-2">
+<ul class="divide-y divide-border overflow-hidden panel-list">
     {% for entry in skill.files %}
     <li class="flex items-center justify-between gap-4 px-4 py-2.5">
         <span class="min-w-0 truncate font-mono text-[13px] text-text">{{ entry.path }}</span>

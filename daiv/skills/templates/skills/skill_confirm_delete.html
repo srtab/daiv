@@ -17,15 +17,15 @@
     </p>
 </div>
 
-<div class="alert-error animate-fade-up mt-8 block p-6" style="animation-delay: 100ms">
+<div class="notice notice--fail notice--banner animate-fade-up mt-8 block p-6" style="animation-delay: 100ms">
     <div class="flex items-start gap-3">
-        {% icon "exclamation-triangle" "alert-error__icon" %}
+        {% icon "exclamation-triangle" "notice__icon" %}
         <div>
-            <p class="alert-error__title text-[15px] font-medium">
+            <p class="notice__title">
                 {% blocktranslate with name=object.name %}Are you sure you want to delete <strong>{{ name }}</strong>?{% endblocktranslate %}
             </p>
             {% if object.description %}
-            <p class="alert-error__body mt-1 text-sm">{{ object.description }}</p>
+            <p class="notice__body mt-1">{{ object.description }}</p>
             {% endif %}
         </div>
     </div>

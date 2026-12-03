@@ -62,13 +62,15 @@
      reserved for transient overlays (menus / popovers / dialogs). */
   --shadow-overlay: 0 16px 40px -24px rgba(0, 0, 0, 0.85);
 
-  /* Skill usage chart palette, read by usage_chart.js. */
-  --chart-bar: color-mix(in srgb, var(--color-text-muted) 40%, transparent);
-  --chart-bar-hover: var(--color-text-muted);
-  --chart-tick: var(--color-text-faint);
-  --chart-grid: var(--color-border);
-  --chart-tooltip-bg: var(--color-surface-2);
-  --chart-tooltip-fg: var(--color-text);
+}
+
+/* A tone mixed into the hairline: how a box carries a status, or a hover, without tinting its fill. */
+:root {
+  --edge-strong: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+  --edge-accent: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  --edge-clear: color-mix(in srgb, var(--color-status-clear) 40%, var(--color-border));
+  --edge-found: color-mix(in srgb, var(--color-status-found) 40%, var(--color-border));
+  --edge-fail: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
 }
 
 /* Self-hosted Geist Sans + Geist Mono (OFL-1.1) — variable woff2, latin subset covers the
@@ -109,7 +111,8 @@
     font-variant-ligatures: none;
   }
 
-  /* Global teal focus-visible ring on every interactive element; components never opt out. */
+  /* Global teal focus-visible ring. Only a bare textarea whose shell draws focus (the chat composer,
+     the run prompt) opts out. */
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
@@ -767,7 +770,7 @@ html {
   .btn-danger-outline {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-medium
            border bg-surface-2 text-status-fail transition-all duration-200 hover:bg-surface-3 active:scale-[0.98];
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
+    border-color: var(--edge-fail);
   }
 
   /* Size modifier for any `btn-*`: the compact inline action (pagination, table rows, toolbars). */
@@ -778,13 +781,9 @@ html {
   .btn-ghost-dashed {
     @apply inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border
            bg-transparent px-4 py-2 font-medium text-text-muted transition-all duration-200
-           hover:border-text-faint hover:text-text;
+           hover:border-(--edge-strong) hover:text-text;
   }
 
-  /* Compact inline action for channel rows (Connect / Disconnect). */
-  .btn-channel-action {
-    @apply rounded-md border border-border bg-surface-2 px-3 py-1 text-xs text-text transition-colors hover:bg-surface-3;
-  }
 
   .btn-icon {
     @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition-all duration-200
@@ -823,16 +822,17 @@ html {
 
   /* Compact name pills for the exposed-tools list on the servers page. The body stays neutral so a
      row of pills never competes with the status badges above it; read/write is a border tint only. */
-  .mcp-tool-pill {
+  .mcp-tool-pill,
+  .suggestion-chip {
     @apply inline-flex items-center rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text;
   }
 
   .mcp-tool-pill--ro {
-    border-color: color-mix(in srgb, var(--color-status-clear) 35%, var(--color-border));
+    border-color: var(--edge-clear);
   }
 
   .mcp-tool-pill--rw {
-    border-color: color-mix(in srgb, var(--color-status-found) 35%, var(--color-border));
+    border-color: var(--edge-found);
   }
 }
 
@@ -909,28 +909,8 @@ html {
     @apply mt-1.5 text-[13px] text-status-fail;
   }
 
-  /* A form's choice of a few options, as one row of pills: each item is a `<label>` around an
-     `sr-only` radio, or a `<button>` carrying `aria-pressed`. The checked one is on `surface-3`. */
-  .segmented-choice {
-    @apply inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-2 p-1;
-  }
-  .segmented-choice__item {
-    @apply cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:text-text;
-  }
-  .segmented-choice__item:has(:checked),
-  .segmented-choice__item[aria-pressed="true"] {
-    @apply bg-surface-3 text-text-strong hover:text-text-strong;
-  }
-  .segmented-choice__item:has(:focus-visible) {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
-  }
-  .segmented-choice__item:has(:disabled) {
-    @apply cursor-not-allowed opacity-50;
-  }
-
   /* An inline message box: neutral fill, the tone on the icon and a tinted border, so no text
-     ever sits on a status colour. `notice-found` is the amber tone's older spelling. */
+     ever sits on a status colour. */
   .notice {
     @apply flex items-start gap-3 rounded-xl border bg-surface-2 px-4 py-3 text-sm text-text;
     border-color: color-mix(in srgb, var(--notice-color, var(--color-border)) 40%, var(--color-border));
@@ -939,6 +919,9 @@ html {
   .notice--found { --notice-color: var(--color-status-found); }
   .notice--clear { --notice-color: var(--color-status-clear); }
   .notice--attn { --notice-color: var(--color-status-attn); }
+  .notice--banner { @apply rounded-2xl p-4; }
+  .notice--banner .notice__icon { @apply h-5 w-5; }
+  .notice--banner .notice__title { @apply text-[15px]; }
   .notice__icon {
     @apply mt-0.5 h-4 w-4 shrink-0;
     color: var(--notice-color, var(--color-text-muted));
@@ -951,6 +934,9 @@ html {
   }
 
   /* Django messages and `toasts.js`: an overlay, so it takes `shadow-overlay`; the tone is the rail. */
+  .toast-stack {
+    @apply fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end;
+  }
   .toast {
     @apply rounded-lg border border-l-[3px] border-border bg-surface-2 px-4 py-3 text-sm text-text shadow-overlay;
     border-left-color: var(--toast-color, var(--color-text-faint));
@@ -960,16 +946,40 @@ html {
   .toast--warning { --toast-color: var(--color-status-found); }
   .toast--info { --toast-color: var(--color-status-attn); }
 
-  /* The icon-only remove button at the end of an editable row; size it with `h-*`/`w-*`. */
+  /* The icon-only remove button at the end of an editable row; `--lg` matches a 36px input. */
   .row-remove {
-    @apply inline-flex shrink-0 items-center justify-center rounded-md text-text-muted transition-colors
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors
       hover:bg-surface-3 hover:text-status-fail;
   }
+  .row-remove--lg { @apply h-9 w-9; }
 
-  /* A side drawer's sliding panel; set its width with a `max-w-*` utility. */
+  /* A side drawer: backdrop, then the sliding panel; set the panel's width with a `max-w-*` utility. */
+  .drawer-backdrop {
+    @apply absolute inset-0 bg-ground/70 backdrop-blur-[2px];
+  }
   .drawer-panel {
     @apply absolute inset-y-0 right-0 flex w-full flex-col border-l border-border bg-surface-2 shadow-overlay;
   }
+  .drawer-panel__head {
+    @apply flex items-start justify-between gap-4 border-b border-border px-6 py-4;
+  }
+  .drawer-panel__title { @apply text-lg font-semibold text-text-strong; }
+  .drawer-panel__lede { @apply mt-1 text-sm text-text-muted; }
+  .drawer-panel__close {
+    @apply rounded-lg p-2 text-text-muted transition-colors hover:bg-surface-3 hover:text-text-strong;
+  }
+  .drawer-panel__body { @apply flex-1 overflow-y-auto px-6 py-5; }
+
+  /* A card of rows: `.panel`'s shell without its padding; add `divide-y divide-border` for ruled rows. */
+  .panel-list {
+    @apply rounded-2xl border border-border bg-surface-2;
+  }
+
+  /* The bordered square an icon sits in; `--sm` for a section header's 28px tile. */
+  .icon-tile {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-3 text-text-muted;
+  }
+  .icon-tile--sm { @apply h-7 w-7 rounded-lg; }
 }
 
 /* -- Prose dark: markdown rendered inside dark boxes ---------------------- */
@@ -1525,15 +1535,25 @@ html {
     @apply bg-surface-3 font-medium text-text-strong hover:text-text-strong;
   }
 
-  /* A row of links to a page's views, each its own URL; the current one carries `aria-current`. */
+  /* A row of pills: links (`aria-current`), labels around `sr-only` radios (`:checked`) or
+     toggle buttons (`aria-pressed`). The selected one is on `surface-3`. */
   .segmented-nav {
     @apply inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-2 p-1;
   }
   .segmented-nav__item {
-    @apply rounded-lg px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:text-text;
+    @apply cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:text-text;
   }
-  .segmented-nav__item[aria-current] {
-    @apply bg-surface-3 text-text-strong hover:text-text-strong;
+  .segmented-nav__item[aria-current],
+  .segmented-nav__item[aria-pressed="true"],
+  .segmented-nav__item:has(:checked) {
+    @apply bg-surface-3 text-text-strong;
+  }
+  .segmented-nav__item:has(:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .segmented-nav__item:has(:disabled) {
+    @apply cursor-not-allowed opacity-50;
   }
   .segmented-nav__item--icon {
     @apply inline-flex items-center gap-1.5;
@@ -2343,7 +2363,7 @@ html {
   }
   .chat-run-status--failed {
     @apply bg-surface-2 text-text;
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
+    border-color: var(--edge-fail);
   }
   .chat-run-status--failed .chat-run-status__icon {
     @apply text-status-fail;
@@ -2625,6 +2645,61 @@ html {
     @apply mx-auto my-1 w-full max-w-2xl;
   }
 
+  /* edit_file's diff body. */
+  .chat-diff {
+    @apply max-h-[420px] overflow-auto rounded-md border border-border bg-ground py-2;
+    line-height: 1.55;
+  }
+  .chat-diff > div {
+    @apply px-3 whitespace-pre;
+  }
+  .chat-diff .diff-add {
+    color: var(--color-status-clear);
+    background: color-mix(in srgb, var(--color-status-clear) 8%, transparent);
+  }
+  .chat-diff .diff-del {
+    color: var(--color-status-fail);
+    background: color-mix(in srgb, var(--color-status-fail) 8%, transparent);
+  }
+  .chat-diff .diff-ctx { color: var(--color-text); }
+  .chat-diff .diff-gap { color: var(--color-text-faint); }
+
+  /* Row-to-row is this gap plus a line; wrap-to-wrap is a line alone. Shrink the gap or grow
+     `.chat-todo`'s line-height and the two steps converge until a wrapped todo reads as two. */
+  .chat-todos {
+    @apply flex flex-col font-mono;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .chat-todo {
+    @apply flex items-start gap-2;
+    line-height: 1.4;
+    color: var(--color-text);
+  }
+  /* The mark carries the state colour; the row text only dims once done or brightens while active. */
+  .chat-todo__icon {
+    @apply inline-block text-center;
+    flex: 0 0 12px;
+    color: var(--color-text-faint);
+  }
+  .chat-todo--completed { color: var(--color-text-faint); }
+  .chat-todo--completed .chat-todo__icon { color: var(--color-status-clear); }
+  .chat-todo--in_progress { color: var(--color-text-strong); }
+  .chat-todo--in_progress .chat-todo__icon { color: var(--color-status-found); }
+
+  .chat-tool__link {
+    @apply break-all text-accent no-underline hover:underline;
+  }
+  .chat-search {
+    @apply flex flex-col gap-3 text-[13px];
+    line-height: 1.5;
+  }
+  .chat-search__item { @apply flex flex-col gap-0.5; }
+  .chat-search__item .chat-tool__link { @apply font-medium; }
+  .chat-search__title--answer { @apply font-medium text-text-strong; }
+  .chat-search__host { @apply font-mono text-[11px] text-text-faint; }
+  .chat-search__snippet { @apply text-text-muted; }
+
   .chat-tool__body {
     display: flex;
     flex-direction: column;
@@ -2665,6 +2740,7 @@ html {
   }
 
   .body-tag {
+    background: var(--color-surface-3);
     padding: 1px 7px;
     border-radius: 999px;
     font-size: 10.5px;
@@ -2674,12 +2750,10 @@ html {
 
   .body-tag--read-only {
     color: var(--color-status-clear);
-    background: var(--color-surface-3);
   }
 
   .body-tag--can-change {
     color: var(--color-status-found);
-    background: var(--color-surface-3);
   }
 
   .body-pre,
@@ -2719,7 +2793,7 @@ html {
   }
 
   .body-error .body-pre {
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
+    border-color: var(--edge-fail);
   }
 
   .ln {
@@ -2774,7 +2848,7 @@ html {
 
   .body-offload {
     padding: 6px 8px;
-    border: 1px solid color-mix(in srgb, var(--color-status-found) 40%, var(--color-border));
+    border: 1px solid var(--edge-found);
     border-radius: 6px;
     background: var(--color-surface-2);
     font-size: 12.5px;
@@ -3338,15 +3412,16 @@ html {
 
   .step-row__badge {
     flex-shrink: 0;
+    background: var(--color-surface-3);
     padding: 1px 6px;
     border-radius: 4px;
     @apply font-mono;
     font-size: 10.5px;
   }
 
-  .step-row__badge--warn    { background: var(--color-surface-3); color: var(--color-status-found); }
-  .step-row__badge--info    { background: var(--color-surface-3); color: var(--color-status-attn); }
-  .step-row__badge--neutral { background: var(--color-surface-3); color: var(--color-text-muted); }
+  .step-row__badge--warn    { color: var(--color-status-found); }
+  .step-row__badge--info    { color: var(--color-status-attn); }
+  .step-row__badge--neutral { color: var(--color-text-muted); }
 
   .step-row__chev {
     margin-left: auto;
@@ -3443,7 +3518,7 @@ html {
   }
 
   .chat-question--open {
-    border-color: color-mix(in srgb, var(--color-status-found) 40%, var(--color-border));
+    border-color: var(--edge-found);
   }
 
   .chat-question__item {
@@ -3759,8 +3834,9 @@ html {
     }
   }
 
-  .chat-composer:focus-within {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  .chat-composer:focus-within,
+  .run-prompt:focus-within {
+    border-color: var(--edge-accent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
 
@@ -3864,7 +3940,7 @@ html {
 
   .composer-send--stop:hover:not(:disabled) {
     background: var(--color-surface-3);
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+    border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
 
@@ -3963,7 +4039,7 @@ html {
   }
 
   .composer-trigger:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+    border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
 
@@ -4161,7 +4237,7 @@ html {
   }
 
   .chat-jump:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+    border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
 
@@ -4740,7 +4816,7 @@ html {
   }
 
   .provider-row:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+    border-color: var(--edge-strong);
   }
 
   .provider-row--open {
@@ -4811,23 +4887,28 @@ html {
     @apply opacity-50 cursor-not-allowed;
   }
 
-  .env-pill {
+  .env-pill,
+  .agent-pill {
     @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-3 px-2.5 py-1
       text-[13px] font-medium text-text;
     transition: border-color 150ms ease, color 150ms ease;
   }
-  .env-pill:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+  .env-pill:hover,
+  .agent-pill:hover {
+    border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
-  .env-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
-  .env-pill__name { @apply max-w-[18ch] truncate; }
-  .env-pill__scope-tag {
-    @apply text-[10px] uppercase rounded px-1 py-px;
+  .env-pill__icon,
+  .agent-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
+  .env-pill__name,
+  .agent-pill__name { @apply max-w-[18ch] truncate; }
+  .env-pill__scope-tag,
+  .env-popover__scope-tag {
+    @apply rounded bg-ground px-1 py-px text-[10px] uppercase text-text-muted;
     letter-spacing: 0.04em;
   }
-  .env-pill__scope-tag--global { @apply bg-ground text-text-muted; }
-  .env-pill__scope-tag--user { @apply bg-ground text-text; }
+  .env-pill__scope-tag--user,
+  .env-popover__scope-tag--user { @apply text-text; }
   .env-pill__caret { @apply text-[10px] opacity-50 ml-px; }
 
   /* `_env_picker.html` variant="field": the pill's popover behind a select-like trigger. */
@@ -4956,7 +5037,7 @@ html {
     cursor: pointer;
   }
   .env-popover__row:hover,
-  .env-popover__row--highlighted { @apply bg-surface-3; }
+  .env-popover__row--highlighted,
   .env-popover__row--selected { @apply bg-surface-3; }
   .env-popover__row--selected .env-popover__row-name { @apply text-text-strong; }
   .env-popover__check { @apply h-3.5 w-3.5 mt-1 shrink-0 text-text-strong; }
@@ -4966,12 +5047,7 @@ html {
   .env-popover__row-subtitle { @apply mt-0.5 text-[12px] text-text-muted truncate; }
   .env-popover__info { @apply inline-flex shrink-0 text-text-faint cursor-help; }
   .env-popover__info svg { @apply h-3.5 w-3.5; }
-  .env-popover__scope-tag {
-    @apply text-[10px] uppercase rounded px-1 py-px shrink-0;
-    letter-spacing: 0.04em;
-  }
-  .env-popover__scope-tag--global { @apply bg-ground text-text-muted; }
-  .env-popover__scope-tag--user { @apply bg-ground text-text; }
+  .env-popover__scope-tag { @apply shrink-0; }
   .env-popover__empty { @apply px-3 py-4 text-center text-[13px] text-text-faint; }
   .env-popover__footer { @apply mt-1 border-t border-border pt-1; }
   .env-popover__create {
@@ -4985,20 +5061,8 @@ html {
 
   /* Agent picker: the model + thinking-effort pill beside `.env-pill`; its popover reuses
      `.picker-popover` and `.env-popover__*`, and its effort dots double as the effort selector. */
-  /* `shrink-0` diverges from .env-pill on purpose: model names can be long
-     enough to compress this pill inside its flex parent; env names are short. */
-  .agent-pill {
-    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-3 px-2.5 py-1
-           text-[13px] font-medium text-text;
-    transition: border-color 150ms ease, color 150ms ease;
-  }
-  .agent-pill:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
-    color: var(--color-text-strong);
-  }
-
-  .agent-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
-  .agent-pill__name { @apply max-w-[18ch] truncate; }
+  /* Drawn by `.env-pill`'s rules; model names are long enough to be squeezed by their flex parent. */
+  .agent-pill { @apply shrink-0; }
   .agent-pill__name--default { @apply text-text-muted; }
 
   /* A model entry row: what the entry is for, then its picker at the right edge. */
@@ -5026,7 +5090,7 @@ html {
      precedence over --locked in the template. */
   .agent-pill--stale {
     @apply text-status-found;
-    border-color: color-mix(in srgb, var(--color-status-found) 40%, var(--color-border));
+    border-color: var(--edge-found);
   }
   .agent-pill__stale-marker {
     @apply ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full
@@ -5141,6 +5205,11 @@ html {
     @apply mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border
       bg-surface-3;
   }
+  .empty-state--compact { @apply py-8; }
+  .empty-state__icon--fail {
+    @apply text-status-fail;
+    border-color: var(--edge-fail);
+  }
   .empty-state__title { @apply text-[16px] font-semibold text-text-strong; }
   .empty-state__body { @apply mx-auto mt-1.5 max-w-sm text-[14px] font-light text-text-muted; }
 }
@@ -5230,9 +5299,6 @@ html {
   .filter-clear {
     @apply inline-flex h-10.5 items-center px-1.5 text-[13px] text-text-muted transition-colors hover:text-text;
   }
-  .notice-found {
-    @apply flex items-start gap-2.5 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-text;
-  }
   .filter-context {
     @apply flex items-center gap-3 rounded-xl border border-border bg-surface-2 py-2 pl-2.5 pr-2 text-[13.5px]
       text-text-muted;
@@ -5301,12 +5367,14 @@ html {
   .landing-hero {
     @apply relative flex min-h-[85vh] items-center justify-center overflow-hidden px-4;
   }
-  .landing-hero__spotlight {
+  .landing-hero__spotlight,
+  .auth-page::before {
     @apply pointer-events-none absolute inset-0;
     background: radial-gradient(ellipse 60% 50% at 50% 40%,
       color-mix(in srgb, var(--color-text-strong) 2.5%, transparent) 0%, transparent 100%);
   }
-  .landing-hero__grid {
+  .landing-hero__grid,
+  .auth-page::after {
     @apply pointer-events-none absolute inset-0 opacity-30;
     background-image: radial-gradient(circle at 1px 1px,
       color-mix(in srgb, var(--color-text-strong) 7%, transparent) 1px, transparent 0);
@@ -5470,7 +5538,7 @@ html {
     @apply rounded-2xl border border-border bg-surface-2 p-6;
   }
   .landing-card--link {
-    @apply block transition-colors duration-200 hover:border-text-faint hover:bg-surface-3;
+    @apply block transition-colors duration-200 hover:border-(--edge-strong) hover:bg-surface-3;
   }
   .landing-card__icon {
     @apply mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3;
@@ -5590,31 +5658,11 @@ html {
   }
 }
 
-@layer components {
-  .alert-error {
-    @apply flex gap-3 rounded-2xl border bg-surface-2 p-4;
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
-  }
-
-  .alert-error__icon {
-    @apply mt-0.5 h-5 w-5 shrink-0 text-status-fail;
-  }
-
-  .alert-error__title {
-    @apply text-text-strong;
-  }
-
-  .alert-error__body {
-    @apply text-text-muted;
-  }
-}
-
 /* -- Sandbox environments, MCP servers, notification channels ------------ */
 
 @layer components {
   .suggestion-chip {
-    @apply rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text transition-colors
-      hover:border-text-faint hover:text-text-strong;
+    @apply transition-colors hover:border-(--edge-strong) hover:text-text-strong;
   }
 }
 
@@ -5622,16 +5670,12 @@ html {
 
 @layer components {
   .card--failing {
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
+    border-color: var(--edge-fail);
   }
 
   /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
   .run-prompt {
     @apply relative rounded-2xl border border-border bg-surface-2 transition-colors;
-  }
-  .run-prompt:focus-within {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
   .run-prompt__input {
     @apply block w-full resize-none border-0 bg-transparent px-5 pt-4 pb-3 text-[15px] text-text;
@@ -5642,33 +5686,15 @@ html {
 /* -- Accounts and sign-in ------------------------------------------------ */
 
 @layer components {
-  /* The signed-out page: a centred column over the homepage hero's spotlight (::before) and dot grid (::after). */
+  /* The signed-out page: a centred column over the homepage hero's spotlight (::before) and dot grid (::after),
+     whose rules are `.landing-hero__spotlight`'s and `__grid`'s. */
   .auth-page {
     @apply relative isolate flex min-h-dvh items-center justify-center overflow-hidden px-4;
   }
   .auth-page::before,
   .auth-page::after {
-    @apply pointer-events-none absolute inset-0 -z-10;
+    @apply -z-10;
     content: "";
-  }
-  .auth-page::before {
-    background: radial-gradient(ellipse 60% 50% at 50% 40%,
-      color-mix(in srgb, var(--color-text-strong) 2.5%, transparent) 0%, transparent 100%);
-  }
-  .auth-page::after {
-    @apply opacity-30;
-    background-image: radial-gradient(circle at 1px 1px,
-      color-mix(in srgb, var(--color-text-strong) 7%, transparent) 1px, transparent 0);
-    background-size: 32px 32px;
-  }
-  .auth-page__lines {
-    @apply pointer-events-none absolute inset-0 overflow-hidden;
-  }
-  .auth-page__line {
-    @apply absolute h-px rotate-[28deg] bg-gradient-to-r from-transparent via-surface-3 to-transparent;
-  }
-  .auth-page__line--faint {
-    @apply via-surface-2;
   }
 
   .auth-card {
@@ -5685,24 +5711,6 @@ html {
   }
   .auth-link {
     @apply text-text-muted transition-colors hover:text-text-strong;
-  }
-
-  .auth-message {
-    @apply text-center;
-  }
-  .auth-message__icon {
-    @apply mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface-3
-      text-text-muted;
-  }
-  .auth-message__icon--fail {
-    @apply text-status-fail;
-    border-color: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
-  }
-  .auth-message__title {
-    @apply text-[16px] font-semibold text-text-strong;
-  }
-  .auth-message__body {
-    @apply mt-2 text-[14px] font-light text-text-muted;
   }
 
   /* Pinned by `accounts/js/login.js` to the sign-in method used last. */

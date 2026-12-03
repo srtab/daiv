@@ -6,7 +6,7 @@
      hx-target="this"
      hx-swap="outerHTML">
     {% if user_envs %}
-    <div class="divide-y divide-border rounded-2xl border border-border bg-surface-2">
+    <div class="divide-y divide-border panel-list">
         {% for env in user_envs %}
         <div class="flex items-center justify-between gap-4 px-4 py-3">
             <div>
@@ -30,7 +30,7 @@
         {% endfor %}
     </div>
     {% else %}
-    <div class="empty-state py-8">
+    <div class="empty-state empty-state--compact">
         <div class="empty-state__icon">{% icon "sandbox" "h-6 w-6 text-text-muted" %}</div>
         <p class="empty-state__title">{% translate "No personal environments yet." %}</p>
     </div>

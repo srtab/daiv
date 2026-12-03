@@ -30,7 +30,7 @@ Context:
         @click="copy()"
         :aria-label="copied ? 'Copied to clipboard' : (failed ? 'Copy failed' : $el.dataset.label)"
         class="btn-secondary btn-sm"
-        :class="copied ? '!text-status-clear' : (failed ? '!text-status-fail' : '')">
+        :class="copied ? 'text-status-clear' : (failed ? 'text-status-fail' : '')">
     <span class="inline-flex" x-show="!copied && !failed">{% icon "clipboard-document" "h-4 w-4" %}</span>
     <span class="inline-flex" x-show="copied" x-cloak>{% icon "check" "h-4 w-4" %}</span>
     <span class="inline-flex" x-show="failed" x-cloak>{% icon "exclamation-triangle" "h-4 w-4" %}</span>

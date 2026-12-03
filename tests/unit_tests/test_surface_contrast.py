@@ -16,9 +16,6 @@ from __future__ import annotations
 import re
 
 from tests.unit_tests.test_picker_popovers import INPUT_CSS
-from tests.unit_tests.test_template_comments import DAIV_DIR
-
-DIFF_CSS = DAIV_DIR / "chat" / "static" / "chat" / "css" / "diff.css"
 
 CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
@@ -150,7 +147,7 @@ def test_surface_text_clears_aa_on_the_surface_background():
 
     measured = [
         (selector, colour)
-        for selector, body in iter_rules(INPUT_CSS, DIFF_CSS)
+        for selector, body in iter_rules(INPUT_CSS)
         if FAMILIES.search(selector) and selector not in DECORATIVE
         for colour in text_colours(body, tokens)
     ]

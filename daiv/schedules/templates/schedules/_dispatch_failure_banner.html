@@ -1,9 +1,9 @@
 {% load i18n icon_tags %}
 {% with owner=schedule.user.name|default:schedule.user.email repos=schedule.dispatch_error_repo_ids|join:", " %}
-<div class="alert-error animate-fade-up mt-8" role="alert" style="animation-delay: 50ms">
-    {% icon "exclamation-triangle" "alert-error__icon" %}
+<div class="notice notice--fail notice--banner animate-fade-up mt-8" role="alert" style="animation-delay: 50ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
-        <p class="alert-error__title text-[15px] font-medium">
+        <p class="notice__title">
             {% if schedule.last_run_at %}
             {% blocktranslate with since=schedule.last_run_at|date:"M j" %}This schedule can't run. It hasn't started a scheduled run since {{ since }}.{% endblocktranslate %}
             {% else %}
@@ -11,7 +11,7 @@
             {% endif %}
         </p>
         {% if schedule.is_access_denied %}
-        <p class="alert-error__body mt-1 break-words text-sm">
+        <p class="notice__body mt-1 break-words">
             {% blocktranslate %}DAIV couldn't confirm that the owner, {{ owner }}, has write access to {{ repos }}. Schedules run with their owner's repository permissions.{% endblocktranslate %}
         </p>
         <p class="mt-2 text-sm text-text-muted">
@@ -19,7 +19,7 @@
             {{ schedule.dispatch_failure_outlook }}
         </p>
         {% else %}
-        <p class="alert-error__body mt-1 text-sm">
+        <p class="notice__body mt-1">
             {% translate "An unexpected error stopped the last run from starting. The error was logged for the DAIV operators." %}
         </p>
         <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>

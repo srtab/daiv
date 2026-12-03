@@ -1,15 +1,4 @@
 <div class="mt-6"
      x-data="{ intent: '{{ form.intent.value|default:'watch-find' }}' }">
-    <label class="field-label">{{ form.intent.label }}</label>
-    <div class="segmented-choice mt-2">
-        {% for value, label in form.intent.field.choices %}
-        <label class="segmented-choice__item">
-            <input type="radio" name="{{ form.intent.html_name }}" value="{{ value }}" x-model="intent" class="sr-only">
-            {{ label }}
-        </label>
-        {% endfor %}
-    </div>
-    {% if form.intent.errors %}
-    <p class="field-error">{{ form.intent.errors.0 }}</p>
-    {% endif %}
+    {% include "core/_segmented_field.html" with field=form.intent model="intent" %}
 </div>

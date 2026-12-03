@@ -11,12 +11,7 @@
 
 {% block content %}
 <div class="auth-page">
-    <div class="auth-page__lines">
-        <div class="auth-page__line -right-32 top-[20%] w-[500px]"></div>
-        <div class="auth-page__line auth-page__line--faint -right-16 top-[28%] w-[400px]"></div>
-        <div class="auth-page__line -left-32 bottom-[25%] w-[500px]"></div>
-        <div class="auth-page__line auth-page__line--faint -left-16 bottom-[18%] w-[400px]"></div>
-    </div>
+    {% include "core/_backdrop_lines.html" %}
 
     <div class="auth-card max-w-[420px]">
 
@@ -33,7 +28,7 @@
         <div class="animate-fade-up panel" style="animation-delay: 80ms">
             <!-- App identity -->
             <div class="flex items-center gap-4">
-                <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-3">
+                <div class="icon-tile h-12 w-12">
                     {% icon "squares-plus" "h-6 w-6 text-text-muted" %}
                 </div>
                 <div class="min-w-0">
@@ -51,7 +46,7 @@
                 <ul class="space-y-2.5">
                     {% for scope in scopes_descriptions %}
                     <li class="flex items-center gap-3">
-                        <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-3">
+                        <div class="icon-tile icon-tile--sm">
                             {% icon "check" "h-3.5 w-3.5 text-status-clear" %}
                         </div>
                         <span class="text-[15px] text-text">{{ scope }}</span>
@@ -113,12 +108,12 @@
             </a>
         </div>
 
-        <div class="animate-fade-up panel auth-message" style="animation-delay: 80ms">
-            <div class="auth-message__icon auth-message__icon--fail">
+        <div class="animate-fade-up panel text-center" style="animation-delay: 80ms">
+            <div class="empty-state__icon empty-state__icon--fail">
                 {% icon "exclamation-triangle" "h-6 w-6" %}
             </div>
-            <h2 class="auth-message__title">{{ error.error }}</h2>
-            <p class="auth-message__body">{{ error.description }}</p>
+            <h2 class="empty-state__title">{{ error.error }}</h2>
+            <p class="empty-state__body">{{ error.description }}</p>
         </div>
         {% endif %}
     </div>

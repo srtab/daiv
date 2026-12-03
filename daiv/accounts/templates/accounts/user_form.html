@@ -18,11 +18,11 @@
 </div>
 
         {% if form.non_field_errors %}
-        <div class="animate-fade-up alert-error mt-8" role="alert" style="animation-delay: 50ms">
-            {% icon "exclamation-circle" "alert-error__icon" %}
+        <div class="animate-fade-up notice notice--fail notice--banner mt-8" role="alert" style="animation-delay: 50ms">
+            {% icon "exclamation-circle" "notice__icon" %}
             <div class="min-w-0">
                 {% for error in form.non_field_errors %}
-                <p class="alert-error__title text-[15px]">{{ error }}</p>
+                <p class="notice__title">{{ error }}</p>
                 {% endfor %}
             </div>
         </div>
@@ -145,7 +145,7 @@
                   {% endfor %}
               </div>
               {% else %}
-              <div class="empty-state mt-4 py-8">
+              <div class="empty-state empty-state--compact mt-4">
                   <p class="empty-state__title">No passkeys.</p>
                   <p class="empty-state__body">The user can add one under Security &rarr; Passkeys.</p>
               </div>

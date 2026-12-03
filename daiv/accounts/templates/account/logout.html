@@ -11,9 +11,9 @@
 {% block content %}
 <div class="auth-page">
     <div class="auth-card">
-        <div class="animate-fade-up auth-message">
-            <h2 class="auth-message__title">Sign out</h2>
-            <p class="auth-message__body">Are you sure you want to sign out?</p>
+        <div class="animate-fade-up text-center">
+            <h2 class="empty-state__title">Sign out</h2>
+            <p class="empty-state__body">Are you sure you want to sign out?</p>
         </div>
         <form method="post" class="animate-fade-up mt-6 flex gap-3" style="animation-delay: 80ms">
             {% csrf_token %}

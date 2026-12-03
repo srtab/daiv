@@ -77,7 +77,7 @@
             {% for e in form.description.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
         </div>
 
-        {% include "mcp_connectors/_segmented_control.html" with field=form.status model="serverStatus" %}
+        {% include "core/_segmented_field.html" with field=form.status model="serverStatus" %}
     </fieldset>
 
     <div class="border-t border-border"></div>
@@ -87,7 +87,7 @@
         <legend class="text-[15px] font-semibold text-text-strong">{% translate "Connection" %}</legend>
 
         <div class="grid gap-5 sm:grid-cols-[auto_1fr]">
-            {% include "mcp_connectors/_segmented_control.html" with field=form.transport model="transport" %}
+            {% include "core/_segmented_field.html" with field=form.transport model="transport" %}
             <div>
                 <label for="{{ form.url.id_for_label }}" class="field-label">
                     {{ form.url.label }} <span class="text-status-fail">*</span>
@@ -154,7 +154,7 @@
             {% endif %}
         </div>
 
-        {% include "mcp_connectors/_segmented_control.html" with field=form.tool_filter_mode model="filterMode" %}
+        {% include "core/_segmented_field.html" with field=form.tool_filter_mode model="filterMode" %}
 
         <div x-show="filterMode !== 'none'" x-cloak>
             <label class="field-label">{{ form.tool_filter_items.label }}</label>

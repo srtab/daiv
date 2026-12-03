@@ -46,12 +46,13 @@
     }
 
     const style = getComputedStyle(canvas);
-    const barColor = style.getPropertyValue("--chart-bar").trim();
-    const barHover = style.getPropertyValue("--chart-bar-hover").trim();
-    const tickColor = style.getPropertyValue("--chart-tick").trim();
-    const gridColor = style.getPropertyValue("--chart-grid").trim();
-    const tooltipBg = style.getPropertyValue("--chart-tooltip-bg").trim();
-    const tooltipFg = style.getPropertyValue("--chart-tooltip-fg").trim();
+    const token = function (name) { return style.getPropertyValue("--color-" + name).trim(); };
+    const barHover = token("text-muted");
+    const barColor = Chart.helpers.color(barHover).alpha(0.4).rgbString();
+    const tickColor = token("text-faint");
+    const gridColor = token("border");
+    const tooltipBg = token("surface-2");
+    const tooltipFg = token("text");
     const fontFamily = style.fontFamily || "Geist, sans-serif";
 
     Chart.defaults.font.family = fontFamily;

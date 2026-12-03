@@ -16,12 +16,12 @@
             <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-10">
         </div>
 
-        <div class="animate-fade-up auth-message" style="animation-delay: 80ms">
-            <div class="auth-message__icon auth-message__icon--fail">
+        <div class="animate-fade-up text-center" style="animation-delay: 80ms">
+            <div class="empty-state__icon empty-state__icon--fail">
                 {% icon "exclamation-circle" "h-5 w-5" %}
             </div>
-            <h2 class="auth-message__title">Authentication failed</h2>
-            <p class="auth-message__body">
+            <h2 class="empty-state__title">Authentication failed</h2>
+            <p class="empty-state__body">
                 Something went wrong while signing in. Please try again.
             </p>
         </div>

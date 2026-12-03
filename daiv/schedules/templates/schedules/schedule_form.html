@@ -43,11 +43,11 @@
         {% include "schedules/_template_gallery.html" %}
 
         {% if form.non_field_errors %}
-        <div class="alert-error animate-fade-up mt-8" style="animation-delay: 50ms">
-            {% icon "exclamation-triangle" "alert-error__icon" %}
+        <div class="notice notice--fail notice--banner animate-fade-up mt-8" style="animation-delay: 50ms">
+            {% icon "exclamation-triangle" "notice__icon" %}
             <div class="min-w-0">
                 {% for error in form.non_field_errors %}
-                <p class="alert-error__title text-[15px]">{{ error }}</p>
+                <p class="notice__title">{{ error }}</p>
                 {% endfor %}
             </div>
         </div>
@@ -90,18 +90,7 @@
             <!-- Frequency + Time/Cron -->
             <div class="mt-6 grid grid-cols-3 gap-4">
                 <div class="col-span-2">
-                    <label class="field-label">Frequency</label>
-                    <div class="segmented-choice mt-2">
-                        {% for value, label in form.frequency.field.choices %}
-                        <label class="segmented-choice__item">
-                            <input type="radio" name="frequency" value="{{ value }}" x-model="frequency" class="sr-only">
-                            {{ label }}
-                        </label>
-                        {% endfor %}
-                    </div>
-                    {% if form.frequency.errors %}
-                    <p class="field-error">{{ form.frequency.errors.0 }}</p>
-                    {% endif %}
+                    {% include "core/_segmented_field.html" with field=form.frequency model="frequency" %}
                 </div>
 
                 <!-- Cron Expression (shown only for Custom) -->

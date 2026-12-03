@@ -26,7 +26,7 @@
     <section class="panel"
              {% if toggle_bf %}x-data="{ enabled: {{ toggle_bf.value|default:'false'|lower }} }"{% endif %}>
         <div class="flex items-center gap-2.5 {% if not toggle_bf %}pb-5{% endif %}">
-            <div class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface-3">
+            <div class="icon-tile icon-tile--sm">
                 {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
             </div>
             <h2 class="text-base font-semibold text-text-strong">{{ active_group.title }}</h2>

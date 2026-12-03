@@ -46,7 +46,7 @@
           {% if row.disconnect_url %}
             <form method="post" action="{{ row.disconnect_url }}">
               {% csrf_token %}
-              <button type="submit" class="btn-channel-action">
+              <button type="submit" class="btn-secondary btn-sm">
                 {% translate "Disconnect" %}
               </button>
             </form>

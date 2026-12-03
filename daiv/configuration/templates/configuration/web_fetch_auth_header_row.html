@@ -29,7 +29,7 @@
     <div class="col-span-1 flex items-center justify-end pt-1">
         <span class="hidden">{{ row.DELETE }}</span>
         <button type="button"
-                class="row-remove h-9 w-9"
+                class="row-remove row-remove--lg"
                 @click="removeRow($el.closest('[data-row]'))"
                 aria-label="{% translate 'Remove' %}"
                 title="{% translate 'Remove' %}">

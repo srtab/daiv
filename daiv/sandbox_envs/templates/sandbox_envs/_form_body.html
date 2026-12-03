@@ -34,10 +34,10 @@
     {% else %}
     <div>
         <label class="field-label">{% translate "Scope" %}</label>
-        <div class="segmented-choice mt-2"
+        <div class="segmented-nav mt-2"
              x-data="{ scope: '{{ form.scope.value|default:'user'|escapejs }}' }">
             {% for value, label in form.scope.field.choices %}
-            <label class="segmented-choice__item">
+            <label class="segmented-nav__item">
                 <input type="radio" name="scope" value="{{ value }}" x-model="scope" class="sr-only">
                 {% if value == 'user' %}{% translate "Personal" %}{% else %}{% translate "Shared with everyone" %}{% endif %}
             </label>
@@ -93,7 +93,7 @@
                 <div class="flex items-center gap-2">
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
-                           :class="rowError(i) ? '!border-status-fail' : ''">
+                           :class="rowError(i) ? 'border-status-fail' : ''">
                     <input x-model="row.value"
                            :type="row.is_secret ? 'password' : 'text'"
                            :placeholder="row.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
@@ -103,7 +103,7 @@
                         <span class="toggle-switch__track"></span>
                     </label>
                     <button type="button" @click="removeRow(i)" aria-label="{% translate 'Remove' %}"
-                            class="row-remove h-8 w-8">
+                            class="row-remove">
                         {% icon "trash" "h-4 w-4" %}
                     </button>
                 </div>
@@ -168,14 +168,14 @@
                 {% translate "Network" %}
                 {% if form.network_choice.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
             </label>
-            <div class="segmented-choice mt-2">
-                <label class="segmented-choice__item"
+            <div class="segmented-nav mt-2">
+                <label class="segmented-nav__item"
                        {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="on" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
                     {% translate "On" %}
                 </label>
-                <label class="segmented-choice__item"
+                <label class="segmented-nav__item"
                        {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="off" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
@@ -198,11 +198,11 @@
             <div class="mt-3 flex flex-wrap gap-6">
                 <div>
                     <span class="block text-sm font-medium text-text-muted">{% translate "Unlisted hosts" %}</span>
-                    <div class="segmented-choice mt-1.5">
-                        <label class="segmented-choice__item">
+                    <div class="segmented-nav mt-1.5">
+                        <label class="segmented-nav__item">
                             <input type="radio" value="deny" x-model="defaultPolicy" class="sr-only">{% translate "Deny" %}
                         </label>
-                        <label class="segmented-choice__item">
+                        <label class="segmented-nav__item">
                             <input type="radio" value="allow" x-model="defaultPolicy" class="sr-only">{% translate "Allow" %}
                         </label>
                     </div>
@@ -222,7 +222,7 @@
                     <div class="mt-2 rounded-lg border border-border bg-surface-2 p-2">
                         <div class="flex items-center gap-2">
                             <input type="text" x-model="h.host" placeholder="github.com" class="flex-1 font-mono"
-                                   :class="hostError(i) ? '!border-status-fail' : ''">
+                                   :class="hostError(i) ? 'border-status-fail' : ''">
                             <select x-model="h.methodsMode" class="!w-32">
                                 <option value="all">{% translate "All methods" %}</option>
                                 <option value="readonly">{% translate "Read-only" %}</option>
@@ -230,7 +230,7 @@
                             <button type="button" @click="toggleCredential(i)" class="btn-secondary text-sm whitespace-nowrap"
                                     x-text="h.showCredential ? '{% translate '– credential'|escapejs %}' : '{% translate '+ credential'|escapejs %}'"></button>
                             <button type="button" @click="removeHost(i)" aria-label="{% translate 'Remove' %}"
-                                    class="row-remove h-8 w-8">
+                                    class="row-remove">
                                 {% icon "trash" "h-4 w-4" %}
                             </button>
                         </div>
@@ -259,12 +259,12 @@
 
     <div x-data="{ browser: '{{ form.browser_choice.value|default:'off'|escapejs }}' }">
         <label class="field-label">{% translate "Browser" %}</label>
-        <div class="segmented-choice mt-2">
-            <label class="segmented-choice__item">
+        <div class="segmented-nav mt-2">
+            <label class="segmented-nav__item">
                 <input type="radio" name="browser_choice" value="on" x-model="browser" class="sr-only">
                 {% translate "On" %}
             </label>
-            <label class="segmented-choice__item">
+            <label class="segmented-nav__item">
                 <input type="radio" name="browser_choice" value="off" x-model="browser" class="sr-only">
                 {% translate "Off" %}
             </label>
@@ -304,14 +304,14 @@
                     {% translate "Memory" %}
                     {% if form.memory_value.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
                 </label>
-                <div class="segmented-choice mt-2">
-                    <label class="segmented-choice__item"
+                <div class="segmented-nav mt-2">
+                    <label class="segmented-nav__item"
                            {% if form.memory_value.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="memory_mode" value="default" :checked="memMode === 'default'" @change="setMemMode('default')" class="sr-only"
                                {% if form.memory_value.field.disabled %}disabled{% endif %}>
                         {% if is_default_form %}{% translate "Unconstrained" %}{% else %}{% translate "Use default" %}{% if global_default_summary.has_memory %} — {{ global_default_summary.memory }}{% endif %}{% endif %}
                     </label>
-                    <label class="segmented-choice__item"
+                    <label class="segmented-nav__item"
                            {% if form.memory_value.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="memory_mode" value="custom" :checked="memMode === 'custom'" @change="setMemMode('custom')" class="sr-only"
                                {% if form.memory_value.field.disabled %}disabled{% endif %}>
@@ -336,14 +336,14 @@
                     {% translate "CPUs" %}
                     {% if form.cpus.field.disabled %}{% include "core/_env_lock_badge.html" %}{% endif %}
                 </label>
-                <div class="segmented-choice mt-2">
-                    <label class="segmented-choice__item"
+                <div class="segmented-nav mt-2">
+                    <label class="segmented-nav__item"
                            {% if form.cpus.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="cpu_mode" value="default" :checked="cpuMode === 'default'" @change="setCpuMode('default')" class="sr-only"
                                {% if form.cpus.field.disabled %}disabled{% endif %}>
                         {% if is_default_form %}{% translate "Unconstrained" %}{% else %}{% translate "Use default" %}{% if global_default_summary.has_cpus %} — {{ global_default_summary.cpus }}{% endif %}{% endif %}
                     </label>
-                    <label class="segmented-choice__item"
+                    <label class="segmented-nav__item"
                            {% if form.cpus.field.disabled %}aria-disabled="true"{% endif %}>
                         <input type="radio" name="cpu_mode" value="custom" :checked="cpuMode === 'custom'" @change="setCpuMode('custom')" class="sr-only"
                                {% if form.cpus.field.disabled %}disabled{% endif %}>

@@ -1,6 +1,6 @@
 {% load humanize i18n %}
 {% if page_obj.object_list %}
-<ul class="divide-y divide-border rounded-2xl border border-border bg-surface-2">
+<ul class="divide-y divide-border panel-list">
   {% for repo in page_obj %}
   <li class="flex items-center justify-between gap-4 px-4 py-3">
     <div class="min-w-0">
@@ -27,11 +27,11 @@
 </ul>
 {% include "core/_pagination.html" with paginate_swap=True %}
 {% elif has_active_filters %}
-<div class="rounded-2xl border border-border bg-surface-2 px-4 py-12 text-center text-sm text-text-faint">
-  {% translate "No repositories match your search." %}
+<div class="empty-state">
+  <p class="empty-state__body">{% translate "No repositories match your search." %}</p>
 </div>
 {% else %}
-<div class="rounded-2xl border border-border bg-surface-2 px-4 py-12 text-center text-sm text-text-faint">
-  {% translate "No repository memory yet. Memory is captured automatically as agent runs finish." %}
+<div class="empty-state">
+  <p class="empty-state__body">{% translate "No repository memory yet. Memory is captured automatically as agent runs finish." %}</p>
 </div>
 {% endif %}

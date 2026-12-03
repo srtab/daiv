@@ -37,7 +37,7 @@
     {% if not is_built_in %}
     {% if is_saved %}<span class="hidden">{{ row.DELETE }}</span>{% endif %}
     <button type="button"
-            class="row-remove h-8 w-8"
+            class="row-remove"
             @click="removeRow($el.closest('[data-row]'))"
             aria-label="{% translate 'Remove' %}"
             title="{% translate 'Remove' %}">

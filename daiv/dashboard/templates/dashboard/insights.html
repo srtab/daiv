@@ -7,7 +7,7 @@
 
 {% block insights_content %}
 <section aria-labelledby="activity-heading" data-testid="insights-activity"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 50ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 50ms">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="activity-heading" class="text-[15px] font-semibold tracking-tight text-text">{% translate "Agent activity" %}</h2>
         <a href="{% url 'session_list' %}?scope=all" class="text-sm text-text-muted transition-colors hover:text-text">{% translate "All sessions" %} &rarr;</a>
@@ -41,7 +41,7 @@
 
 {% if activity.chart %}
 <section aria-labelledby="runs-time-heading"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 100ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 100ms">
     <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="runs-time-heading" class="text-[15px] font-semibold tracking-tight text-text">{% translate "Runs over time" %}</h2>
         {% if not activity.chart.empty %}<span class="text-[12px] text-text-faint">{% translate "A column opens its sessions" %}</span>{% endif %}
@@ -136,7 +136,7 @@
 
 {% if velocity %}
 <section aria-labelledby="velocity-heading" data-testid="insights-velocity"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 150ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 150ms">
     <h2 id="velocity-heading" class="text-[15px] font-semibold tracking-tight text-text">{% translate "Code velocity" %}</h2>
     <p class="mt-1 text-[13px] text-text-faint">{% translate "Merges into default branches of the repositories you can read." %}</p>
 
@@ -169,7 +169,7 @@
 
 {% if velocity.chart %}
 <section aria-labelledby="merges-time-heading"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 200ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 200ms">
     <h2 id="merges-time-heading" class="mb-4 text-[15px] font-semibold tracking-tight text-text">{% translate "Merges over time" %}</h2>
     {% include "dashboard/_stacked_bars.html" with chart=velocity.chart testid="merges-chart" %}
 </section>

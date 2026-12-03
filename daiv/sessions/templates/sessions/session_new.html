@@ -19,7 +19,7 @@
     <a href="{% url 'session_new_chat' %}"
        data-testid="new-chat-card"
        class="panel panel--link group flex flex-col">
-      <span class="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3 text-text-muted">
+      <span class="icon-tile">
         {% icon "chat-bubble" "h-5 w-5" %}
       </span>
       <h2 class="mt-4 text-[16px] font-semibold text-text-strong">{% translate "Chat" %}</h2>
@@ -36,7 +36,7 @@
     <a href="{% url 'runs:agent_run_new' %}"
        data-testid="new-run-card"
        class="panel panel--link group flex flex-col">
-      <span class="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3 text-text-muted">
+      <span class="icon-tile">
         {% icon "bolt" "h-5 w-5" %}
       </span>
       <h2 class="mt-4 text-[16px] font-semibold text-text-strong">{% translate "Background run" %}</h2>

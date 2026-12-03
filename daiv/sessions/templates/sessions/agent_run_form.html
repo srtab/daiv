@@ -26,11 +26,11 @@
 </div>
 
 {% if form.non_field_errors %}
-<div class="alert-error animate-fade-up mt-8" style="animation-delay: 50ms">
-    {% icon "exclamation-triangle" "alert-error__icon" %}
+<div class="notice notice--fail notice--banner animate-fade-up mt-8" style="animation-delay: 50ms">
+    {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
         {% for error in form.non_field_errors %}
-        <p class="alert-error__title text-[15px]">{{ error }}</p>
+        <p class="notice__title">{{ error }}</p>
         {% endfor %}
     </div>
 </div>

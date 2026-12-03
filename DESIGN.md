@@ -311,6 +311,10 @@ documents the roles.
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
 `color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
 neutral `surface-3` chip instead (`status-chip-*`: status badges, change pills, cache tags).
+A box that carries a tone without a fill takes a tinted edge, the tone mixed into the hairline:
+`--edge-fail`, `--edge-found`, `--edge-clear`, `--edge-accent` (focus) and `--edge-strong` (hover),
+declared once in `input.css`'s `:root` and used as `border-color: var(--edge-*)` or
+`border-(--edge-*)`.
 
 ### Outside the tokens
 
@@ -358,7 +362,7 @@ The front matter's `typography` scale names these roles (`body`, `data`, `label-
 - **Focus & keyboard.** A global `:focus-visible` teal ring
   (`outline: 2px solid var(--color-focus); outline-offset: 2px`) applies to every
   interactive element, form fields included; a component that must draw its own ring (a
-  radio hidden inside a `.segmented-choice` label) draws it in `var(--color-focus)`.
+  radio hidden inside a `.segmented-nav` label) draws it in `var(--color-focus)`.
   `Esc` closes the topmost drawer/popover. No command palette.
 - Grid columns: single on mobile, multi-column at `sm:` and `lg:`
 
@@ -455,8 +459,9 @@ itself a link adds `.panel--link`, which fills it `surface-3` on hover:
 ```
 
 Inside a card, rows and inset chips sit on `surface-3`, wells (code, inputs, scroll lists) on
-`ground`, and dividers are `border-border`. The skills grid uses `.card`, which adds the
-overlay link and the ⋯ menu.
+`ground`, and dividers are `border-border`. A card of rows is a `.panel-list`, the same shell
+without padding (add `divide-y divide-border` for ruled rows). The skills grid uses `.card`, which
+adds the overlay link and the ⋯ menu.
 
 ### Workspace card
 
@@ -512,6 +517,10 @@ Centered card for "nothing here yet" and "can't show this" states, on every list
 </div>
 ```
 
+`empty-state--compact` is the shorter one inside a page section or for "no match"; a failure's
+icon takes `empty-state__icon--fail`. The signed-out pages use the same `__icon`, `__title` and
+`__body` without the card.
+
 ### Confirm Dialog
 
 A small yes/no question before a destructive action, on the native `<dialog>` opened with
@@ -563,8 +572,9 @@ Links to a page's views, each its own URL: a skill page's tabs, the Insights per
 always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, the Users role,
 §Filter bar). The
 current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
-label goes in `.segmented-nav__count`. Tabs that switch in place without a URL use `.details-tabs`
-(§Session sidebar) instead, and a form's choice uses `.segmented-choice` (§Form Fields).
+label goes in `.segmented-nav__count`. The same row serves a form's choice (§Form Fields) and
+toggle buttons (`aria-pressed`). Tabs that switch in place without a URL use `.details-tabs`
+(§Session sidebar) instead.
 
 ```html
 <nav aria-label="Skill" class="segmented-nav">
@@ -657,7 +667,8 @@ Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`
 
 An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
 (`notice--fail|found|clear|attn`). The box stays neutral; the tone colours the icon and tints the
-border, so no text sits on a status colour. `.alert-error` is the fail-toned page banner.
+border, so no text sits on a status colour. A page-level banner (a failed form, a confirm-delete
+page, a provider or schedule failure) adds `notice--banner`: a larger box, icon and title.
 
 ```html
 <div class="notice notice--fail" role="alert">
@@ -682,26 +693,27 @@ take no classes. The standard field template is
 </div>
 ```
 
-A choice of a few options is a `.segmented-choice`: each `.segmented-choice__item` is a `<label>`
-around an `sr-only` radio, and the checked one fills `surface-3` through `:has(:checked)`, so it
-needs no script. An item that is a `<button>` carries `aria-pressed` instead.
+A choice of a few options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
+around `sr-only` radios: the checked one fills `surface-3` through `:has(:checked)`, so it needs
+no script. A bound field renders it through `core/_segmented_field.html`.
 
 ```html
-<div class="segmented-choice">
-    <label class="segmented-choice__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
-    <label class="segmented-choice__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
+<div class="segmented-nav">
+    <label class="segmented-nav__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
+    <label class="segmented-nav__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
 </div>
 ```
 
 ### Drawers
 
 A side drawer (an environment's form, the template gallery) slides a `.drawer-panel` in from the
-right over a `ground` backdrop; it is an overlay, so it takes `shadow-overlay`. Set its width with
-a `max-w-*` utility.
+right over a `.drawer-backdrop`; it is an overlay, so it takes `shadow-overlay`. Set its width with
+a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
+then `__body`, the part that scrolls.
 
 ### Toast Messages
 
-Auto-dismissing notifications anchored `fixed top-5 right-5 z-50`: a `.toast` on `surface-2`
+Auto-dismissing notifications in a `.toast-stack` at the top right: a `.toast` on `surface-2`
 with `shadow-overlay`, its tone (`toast--error|success|warning|info`, from the Django message's
 `level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail. Staggered
 `animate-fade-up`; dismissed after 5 seconds.
@@ -911,12 +923,11 @@ See `daiv/core/static/core/img/icons/` — the filename (without `.svg`) is the 
 
 ### Icon Container Pattern
 
-Icons inside cards often sit in a bordered container:
+Icons inside cards often sit in an `.icon-tile` (40px; `icon-tile--sm` is the 28px one beside a
+section title):
 
 ```html
-<div class="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3">
-    {% icon "key" "h-5 w-5 text-text-muted" %}
-</div>
+<div class="icon-tile">{% icon "key" "h-5 w-5" %}</div>
 ```
 
 ## Animation
