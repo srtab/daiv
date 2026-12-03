@@ -1,7 +1,9 @@
 from unittest.mock import MagicMock, patch
 
+from django.core.cache import cache
+
 import pytest
-from sessions.repo_state import aget_existing_mr_payload, mr_to_payload
+from sessions.repo_state import aforget_merge_request, aget_existing_mr_payload, merge_request_cache_key, mr_to_payload
 
 from codebase.base import MergeRequest
 from codebase.base import User as CBUser
@@ -129,3 +131,19 @@ def test_mr_to_payload_accepts_dict_form():
         "source_branch": "f",
         "target_branch": "m",
     }
+
+
+def test_the_merge_request_cache_key_names_the_repository_and_branch():
+    assert merge_request_cache_key("a/b", "feature-x") != merge_request_cache_key("a/b", "feature-y")
+    assert merge_request_cache_key("a/b", "feature-x") != merge_request_cache_key("a/c", "feature-x")
+
+
+async def test_forgetting_a_merge_request_drops_only_its_branch():
+    await cache.aset(merge_request_cache_key("a/b", "feature-x"), {"merge_request": None})
+    await cache.aset(merge_request_cache_key("a/b", "feature-y"), {"merge_request": None})
+
+    await aforget_merge_request("a/b", "feature-x")
+
+    assert await cache.aget(merge_request_cache_key("a/b", "feature-x")) is None
+    assert await cache.aget(merge_request_cache_key("a/b", "feature-y")) is not None
+    await cache.adelete(merge_request_cache_key("a/b", "feature-y"))

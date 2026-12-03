@@ -7,6 +7,7 @@ from sessions.auto_archive import MergeArchive
 from sessions.inbox.ownership import Ownerships
 from sessions.pipeline_watch.judgment import JUDGEABLE_PIPELINE_STATUSES
 from sessions.pipeline_watch.service import PipelineWatch
+from sessions.repo_state import aforget_merge_request
 
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
@@ -300,8 +301,8 @@ class PullRequestReviewCommentCallback(GitHubCallback):
 
 class PullRequestCallback(GitHubCallback):
     """
-    GitHub Pull Request Webhook: merge metrics for merges into the default branch, and the merge, close, reopen and
-    draft toggle of a pull request a session owns.
+    GitHub Pull Request Webhook: the pull request the session page caches for its branch, merge metrics for merges
+    into the default branch, and the merge, close, reopen and draft toggle of a pull request a session owns.
     """
 
     action: str
@@ -312,23 +313,31 @@ class PullRequestCallback(GitHubCallback):
 
     def accept_callback(self) -> bool:
         """
-        Accept a close (merged or not), a reopen, a draft toggle or a push; ``process_callback`` decides what each one
-        concerns.
+        Accept an open, an edit, a close (merged or not), a reopen, a draft toggle or a push; ``process_callback``
+        decides what each one concerns.
         """
-        return self.action in ("closed", "reopened", "converted_to_draft", "ready_for_review", "synchronize")
+        return self.action in (
+            "opened",
+            "edited",
+            "closed",
+            "reopened",
+            "converted_to_draft",
+            "ready_for_review",
+            "synchronize",
+        )
 
     async def process_callback(self):
         """
-        Record merge metrics for a merge into the default branch, then tell the session owning the pull request, then
-        archive every session that worked on a merged one.
+        Forget the pull request cached for its head branch, which is all an open or an edit concerns. Then record merge
+        metrics for a merge into the default branch, tell the session owning the pull request, and archive every
+        session that worked on a merged one.
         """
-        if (
-            self.action == "closed"
-            and self.pull_request.merged
-            and self.pull_request.base.ref == self.repository.default_branch
-        ):
-            await self._record_merge_metrics()
         repo_id, number = self.repository.full_name, self.pull_request.number
+        await aforget_merge_request(repo_id, self.pull_request.head.ref)
+        if self.action in ("opened", "edited"):
+            return
+        if self._merged_into_default_branch:
+            await self._record_merge_metrics()
         by_username = self.sender.username if self.sender is not None else ""
         if self.action in ("converted_to_draft", "ready_for_review", "synchronize"):
             await Ownerships(repo_id).aset_draft(number, draft=self.pull_request.draft)

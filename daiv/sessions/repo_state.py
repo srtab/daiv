@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.core.cache import cache
+
 from asgiref.sync import sync_to_async
 
 from codebase.base import MergeRequest
@@ -54,3 +56,13 @@ async def aget_existing_mr_payload(repo_id: str, ref: str) -> dict[str, Any] | N
         return None
     client = RepoClient.create_instance()
     return mr_to_payload(await sync_to_async(client.get_merge_request_by_branches)(repo_id, ref))
+
+
+def merge_request_cache_key(repo_id: str, ref: str) -> str:
+    """Where the session page caches :func:`aget_existing_mr_payload`'s answer for ``ref`` of ``repo_id``."""
+    return f"sessions:merge-request:{repo_id}:{ref}"
+
+
+async def aforget_merge_request(repo_id: str, ref: str) -> None:
+    """Drop the cached merge request of ``ref``, so the next page load asks the platform again."""
+    await cache.adelete(merge_request_cache_key(repo_id, ref))

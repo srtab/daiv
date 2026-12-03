@@ -2,12 +2,14 @@ from datetime import timedelta
 from typing import Literal
 from unittest.mock import ANY, AsyncMock, MagicMock, Mock, patch
 
+from django.core.cache import cache
 from django.utils import timezone
 
 import pytest
 from sessions.inbox.drain import Drain
 from sessions.inbox.ownership import Ownerships
 from sessions.models import InboxEvent, Session
+from sessions.repo_state import merge_request_cache_key
 from webhooks.dispatch import Author, Mention
 from webhooks.gitlab.callbacks import IssueCallback, MergeRequestCallback, NoteCallback, PushCallback
 from webhooks.gitlab.models import (
@@ -416,17 +418,60 @@ class TestMergeRequestCallback:
     @pytest.mark.parametrize(
         ("action", "state"),
         [
+            (MergeRequestAction.OPEN, "opened"),
             (MergeRequestAction.MERGE, "merged"),
             (MergeRequestAction.CLOSE, "closed"),
             (MergeRequestAction.REOPEN, "opened"),
             (MergeRequestAction.UPDATE, "opened"),
         ],
     )
-    def test_accept_a_merge_a_close_a_reopen_or_an_update(self, action, state):
+    def test_accept_an_open_a_merge_a_close_a_reopen_or_an_update(self, action, state):
         assert create_merge_request_callback(action=action, state=state).accept_callback() is True
 
     def test_reject_the_rest(self):
-        assert create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened").accept_callback() is False
+        assert (
+            create_merge_request_callback(action=MergeRequestAction.APPROVED, state="opened").accept_callback() is False
+        )
+
+    @pytest.mark.parametrize(
+        ("action", "state"),
+        [
+            (MergeRequestAction.OPEN, "opened"),
+            (MergeRequestAction.MERGE, "merged"),
+            (MergeRequestAction.CLOSE, "closed"),
+            (MergeRequestAction.REOPEN, "opened"),
+            (MergeRequestAction.UPDATE, "opened"),
+        ],
+    )
+    async def test_every_event_forgets_the_merge_request_cached_for_its_branch(self, action, state):
+        key = merge_request_cache_key("group/repo", "feat/something")
+        other = merge_request_cache_key("group/repo", "feat/other")
+        await cache.aset_many({key: {"merge_request": None}, other: {"merge_request": None}})
+        with (
+            patch.object(Ownerships, "aclose", autospec=True),
+            patch.object(Ownerships, "areopen", autospec=True),
+            patch.object(Ownerships, "aset_draft", autospec=True),
+            patch("codebase.tasks.record_merge_metrics_task", aenqueue=AsyncMock()),
+        ):
+            await create_merge_request_callback(action=action, state=state).process_callback()
+
+        assert await cache.aget(key) is None
+        assert await cache.aget(other) is not None
+        await cache.adelete(other)
+
+    async def test_an_open_does_nothing_else(self, archive):
+        callback = create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened")
+        with (
+            patch.object(Ownerships, "aclose", autospec=True) as close,
+            patch.object(Ownerships, "areopen", autospec=True) as reopen,
+            patch.object(Ownerships, "aset_draft", autospec=True) as set_draft,
+            patch.object(MergeRequestCallback, "_record_merge_metrics", autospec=True) as metrics,
+        ):
+            await callback.process_callback()
+
+        for mock in (close, reopen, set_draft, metrics):
+            mock.assert_not_awaited()
+        archive.assert_not_called()
 
     async def test_an_update_never_closes(self, archive):
         callback = create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened", draft=True)

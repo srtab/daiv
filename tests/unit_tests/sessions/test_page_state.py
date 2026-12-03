@@ -11,6 +11,7 @@ from gitlab.exceptions import GitlabError
 from sessions.hydration import HydratedThread
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
 from sessions.page_state import aload_session_state, turns_payload
+from sessions.repo_state import aforget_merge_request
 
 MERGE_REQUEST = {
     "id": 5,
@@ -136,6 +137,39 @@ async def test_renders_and_fetches_within_a_minute_share_one_lookup(member_user)
 
     lookup.assert_awaited_once_with("group/project", "feature")
     assert fetched.merge_request == rendered.merge_request == rerendered.merge_request == MERGE_REQUEST
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_sessions_on_one_branch_share_one_lookup(member_user):
+    first, second = await _session(member_user, in_flight=False), await _session(member_user, in_flight=False)
+    lookup = AsyncMock(side_effect=[MERGE_REQUEST, None])
+
+    with (
+        patch("sessions.page_state.ahydrate_thread", _hydration()),
+        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+    ):
+        await aload_session_state(first, member_user, always_look_up_merge_request=True)
+        state = await aload_session_state(second, member_user, always_look_up_merge_request=True)
+
+    lookup.assert_awaited_once_with("group/project", "feature")
+    assert state.merge_request == MERGE_REQUEST
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_forgotten_merge_request_is_looked_up_again(member_user):
+    session = await _session(member_user, in_flight=False)
+    lookup = AsyncMock(side_effect=[None, MERGE_REQUEST])
+
+    with (
+        patch("sessions.page_state.ahydrate_thread", _hydration()),
+        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+    ):
+        await aload_session_state(session, member_user, always_look_up_merge_request=True)
+        await aforget_merge_request("group/project", "feature")
+        state = await aload_session_state(session, member_user, always_look_up_merge_request=True)
+
+    assert lookup.await_count == 2
+    assert state.merge_request == MERGE_REQUEST
 
 
 @pytest.mark.django_db(transaction=True)

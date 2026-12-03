@@ -5,8 +5,9 @@ The session's revision (``core.ui_events``) is read before anything else, so a c
 built costs the page one extra fetch, never a missed one. The caller's ``Session`` row is re-read after it for the same
 reason: a slot claim or release, a rename, or a follow-up job's references change only that row. A merge request the
 checkpoint does not carry is looked up on the git platform on a render, and on a fetch only once nothing is in flight;
-both read the answer cached per branch for a minute. A fetch while a run goes never calls the platform; it, like a
-lookup the platform failed, leaves ``merge_request`` out rather than report none.
+both read the answer cached per repository branch for a minute, which a merge request event on that branch clears. A
+fetch while a run goes never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out
+rather than report none.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from sessions.hydration import ahydrate_thread
 from sessions.inbox.timeline import Timeline
 from sessions.models import Run, RunStatus
 from sessions.multi_repo import aload_extra_repos
-from sessions.repo_state import aget_existing_mr_payload
+from sessions.repo_state import aget_existing_mr_payload, merge_request_cache_key
 from sessions.templatetags.session_tags import session_title
 from sessions.transcript import (
     annotate_transcript,
@@ -226,8 +227,8 @@ def _change_size(diff_stats: dict | None) -> dict | None:
 
 async def _alook_up_merge_request(session: Session) -> tuple[dict | None, bool]:
     """``session``'s open merge request on its branch, and whether the platform answered. Every answer is cached for
-    :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, a failure never."""
-    key = f"sessions:merge-request:{session.thread_id}:{session.ref}"
+    :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, shared by the sessions on the branch, a failure never."""
+    key = merge_request_cache_key(session.repo_id, session.ref)
     if (cached := await cache.aget(key)) is not None:
         return cached["merge_request"], True
     try:
