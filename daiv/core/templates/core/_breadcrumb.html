@@ -1,14 +1,14 @@
 {% load i18n %}
 
 {% if breadcrumbs %}
-<nav data-testid="app-breadcrumb" aria-label="Breadcrumb" class="mb-3 flex items-center gap-2 text-[13px] text-gray-500">
+<nav data-testid="app-breadcrumb" aria-label="Breadcrumb" class="mb-3 flex items-center gap-2 text-[13px] text-text-muted">
   {% for crumb in breadcrumbs %}
     {% if crumb.url %}
-      <a href="{{ crumb.url }}" class="text-gray-400 transition-colors hover:text-gray-200">{{ crumb.label }}</a>
+      <a href="{{ crumb.url }}" class="transition-colors hover:text-text">{{ crumb.label }}</a>
     {% else %}
-      <span class="text-gray-200">{{ crumb.label }}</span>
+      <span class="text-text">{{ crumb.label }}</span>
     {% endif %}
-    {% if not forloop.last %}<span aria-hidden="true" class="text-gray-600">›</span>{% endif %}
+    {% if not forloop.last %}<span aria-hidden="true" class="text-text-faint">›</span>{% endif %}
   {% endfor %}
 </nav>
 {% endif %}

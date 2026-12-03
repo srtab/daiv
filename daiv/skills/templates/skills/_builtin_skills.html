@@ -16,8 +16,9 @@
         {% endfor %}
     </div>
     {% else %}
-    <div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
-        <p class="text-[15px] text-gray-400">{% translate "No built-in skills shipped." %}</p>
+    <div class="empty-state">
+        <div class="empty-state__icon">{% icon "puzzle-piece" "h-6 w-6 text-text-muted" %}</div>
+        <p class="empty-state__body">{% translate "No built-in skills shipped." %}</p>
     </div>
     {% endif %}
 </div>

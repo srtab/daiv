@@ -1,6 +1,6 @@
 {% load icon_tags %}
 <a href="{% url 'schedule_delete' schedule.pk %}"
-   class="flex w-full items-center gap-2 px-3 py-2 text-sm text-red-400 hover:bg-white/[0.04]">
+   class="card__menu-item card__menu-item--danger">
     {% icon "trash" "h-4 w-4 shrink-0" %}
     Delete
 </a>

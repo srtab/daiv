@@ -1,5 +1,5 @@
 <div>
-    <label{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %} class="flex items-center gap-1 text-[15px] font-medium text-gray-400">
+    <label{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %} class="field-label flex items-center gap-1">
         {{ field.label }}
         {% if field.field.is_env_locked %}
         {% include "core/_env_lock_badge.html" %}
@@ -9,9 +9,9 @@
         {{ field }}
     </div>
     {% if field.errors %}
-    <p class="mt-1.5 text-sm text-red-400">{{ field.errors.0 }}</p>
+    <p class="field-error">{{ field.errors.0 }}</p>
     {% endif %}
     {% if field.help_text %}
-    <p class="mt-1.5 text-sm text-gray-400">{{ field.help_text }}</p>
+    <p class="field-help">{{ field.help_text }}</p>
     {% endif %}
 </div>

@@ -13,7 +13,7 @@
     </div>
 
     {% if inbox.items %}
-    <ul class="overflow-hidden rounded-2xl border border-border bg-surface-2">
+    <ul class="overflow-hidden panel-list">
         {% for item in inbox.items %}
         <li class="border-b border-border last:border-b-0">
             <a href="{{ item.url }}"
@@ -40,7 +40,7 @@
     </div>
     {% endif %}
     {% else %}
-    <div class="empty-state outcome--clear py-8">
+    <div class="empty-state empty-state--compact outcome--clear">
         <div class="empty-state__icon">{% icon "check-circle" "h-6 w-6 text-status-clear" %}</div>
         <h3 class="empty-state__title">{% translate "Nothing needs you" %}</h3>
         <p class="empty-state__body">

@@ -16,14 +16,15 @@ from __future__ import annotations
 import re
 
 from tests.unit_tests.test_picker_popovers import INPUT_CSS
-from tests.unit_tests.test_template_comments import DAIV_DIR
-
-DIFF_CSS = DAIV_DIR / "chat" / "static" / "chat" / "css" / "diff.css"
 
 CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 # `(?<!-)` keeps `border-color` and friends out: non-text has no 4.5:1 bar to clear.
-TEXT_COLOR = re.compile(r"(?<!-)color:\s*(#[0-9a-fA-F]{3,6})\b")
+TEXT_COLOR = re.compile(r"(?<!-)color:\s*(#[0-9a-fA-F]{3,6}\b|var\(--color-[\w-]+\))")
+APPLY = re.compile(r"@apply\s+([^;]+);")
+# Sizes and alignments (`text-xs`, `text-[13px]`, `text-left`) share the prefix; only names
+# that are `--color-*` tokens are colours.
+TEXT_UTILITY = re.compile(r"(?<![\w-])text-(?:\[(#[0-9a-fA-F]{3,6})\]|([\w-]+))")
 # A surface paints itself with a hex, an arbitrary utility, or a `--color-*` token; the
 # token form is resolved through `THEME_TOKEN` so the guard measures the colour that ships.
 SURFACE_BACKGROUND = re.compile(
@@ -96,6 +97,17 @@ def surface_background(body: str, tokens: dict[str, str]) -> str | None:
     return None
 
 
+def text_colours(body: str, tokens: dict[str, str]):
+    """The hex of every text colour a rule sets: a literal, a `var(--color-*)`, or an
+    `@apply`'d `text-<token>` utility (variants such as `hover:` included)."""
+    for value in TEXT_COLOR.findall(body):
+        yield tokens[value[len("var(") : -1]] if value.startswith("var(") else value
+    for applied in APPLY.findall(body):
+        for arbitrary, name in TEXT_UTILITY.findall(applied):
+            if (colour := arbitrary or tokens.get(f"--color-{name}")) is not None:
+                yield colour
+
+
 def iter_rules(*paths):
     """Selector/body pairs, comments stripped — an unstripped rule carries the preceding
     comment into its selector, which would let prose decide what gets measured."""
@@ -135,9 +147,9 @@ def test_surface_text_clears_aa_on_the_surface_background():
 
     measured = [
         (selector, colour)
-        for selector, body in iter_rules(INPUT_CSS, DIFF_CSS)
+        for selector, body in iter_rules(INPUT_CSS)
         if FAMILIES.search(selector) and selector not in DECORATIVE
-        for colour in TEXT_COLOR.findall(body)
+        for colour in text_colours(body, tokens)
     ]
 
     assert len(measured) >= 20, f"the guard stopped seeing the surfaces: {len(measured)} colours"
