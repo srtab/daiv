@@ -334,6 +334,57 @@ REDRIVE_BATCH_LIMIT = 200
 REDRIVE_CURSOR_KEY = "notifications:redrive-cursor"
 
 
+def _delivered(source_type: str, source_id: str, event_type: str) -> set:
+    return set(
+        Notification.objects.filter(source_type=source_type, source_id=source_id, event_type=event_type).values_list(
+            "recipient_id", flat=True
+        )
+    )
+
+
+def _redrive_run(run: Run) -> bool:
+    """Re-emit ``run``'s notification when a recipient it should reach has none; whether a re-emit left none missing."""
+    if not within_relevance_window(run.finished_at) or run.effective_muted:
+        return False
+    if not notifies(run, run.envelope.status):
+        return False
+    # Skip only when EVERY expected recipient already has a row. A partial fan-out — a crash between
+    # the per-recipient commits — must still be re-driven for the recipients that missed out.
+    expected = set(resolve_recipients(run))
+    if not expected:
+        return False
+    # Resolve the notification key exactly as the emit did: a single-repo submit carries a
+    # batch_id but is delivered per-run (the rollup needs >1 sibling). Keying it as a batch here
+    # would look up a rollup that never exists and re-emit it on every tick.
+    if run.batch_id is not None:
+        counts = Run.objects.by_batch(run.batch_id).aggregate(
+            total=Count("id"), classified=Count("id", filter=Q(envelope__isnull=False))
+        )
+        total = counts["total"]
+        # A >1 batch rollup is only deliverable once every sibling is classified; an incomplete
+        # batch is pending (the reclassify backstop will classify the stragglers), not stuck.
+        if total > 1 and counts["classified"] < total:
+            return False
+    else:
+        total = 1
+    source_type, source_id, event_type = notification_source_for_run(run, total)
+    if expected.issubset(_delivered(source_type, source_id, event_type)):
+        return False
+    _notify_classified(run, run.envelope)
+    # The notifier can't tell us whether the row landed, so re-read instead. A recipient still
+    # missing after the re-emit is a genuinely stuck delivery (a persistent create failure), not
+    # this tick's success; only a clean fan-out is counted.
+    still_missing = expected - _delivered(source_type, source_id, event_type)
+    if still_missing:
+        logger.error(
+            "redrive: run=%s still missing notification after re-emit for recipient_pk(s)=%s",
+            run.pk,
+            sorted(str(pk) for pk in still_missing),
+        )
+        return False
+    return True
+
+
 @cron("*/15 * * * *")
 @task
 @locked_task(key="redrive-missing-notifications")
@@ -355,13 +406,6 @@ def redrive_missing_notifications_cron_task():
 
     ``locked_task`` (non-blocking) skips this tick if the prior one still holds the lock.
     """
-
-    def _delivered(source_type: str, source_id: str, event_type: str) -> set:
-        return set(
-            Notification.objects.filter(
-                source_type=source_type, source_id=source_id, event_type=event_type
-            ).values_list("recipient_id", flat=True)
-        )
 
     now = timezone.now()
     candidates = (
@@ -395,50 +439,13 @@ def redrive_missing_notifications_cron_task():
     try:
         for run in batch:
             reached = run
-            if not within_relevance_window(run.finished_at) or run.effective_muted:
-                continue
-            if not notifies(run, run.envelope.status):
-                continue
-            # Skip only when EVERY expected recipient already has a row. A partial fan-out — a crash between
-            # the per-recipient commits — must still be re-driven for the recipients that missed out.
-            expected = set(resolve_recipients(run))
-            if not expected:
-                continue
-            # Resolve the notification key exactly as the emit did: a single-repo submit carries a
-            # batch_id but is delivered per-run (the rollup needs >1 sibling). Keying it as a batch here
-            # would look up a rollup that never exists and re-emit it on every tick.
-            if run.batch_id is not None:
-                counts = Run.objects.by_batch(run.batch_id).aggregate(
-                    total=Count("id"), classified=Count("id", filter=Q(envelope__isnull=False))
-                )
-                total = counts["total"]
-                # A >1 batch rollup is only deliverable once every sibling is classified; an incomplete
-                # batch is pending (the reclassify backstop will classify the stragglers), not stuck.
-                if total > 1 and counts["classified"] < total:
-                    continue
-            else:
-                total = 1
-            source_type, source_id, event_type = notification_source_for_run(run, total)
-            if expected.issubset(_delivered(source_type, source_id, event_type)):
-                continue
-            _notify_classified(run, run.envelope)
-            # The notifier can't tell us whether the row landed, so re-read instead. A recipient still
-            # missing after the re-emit is a genuinely stuck delivery (a persistent create failure), not
-            # this tick's success; only a clean fan-out is counted.
-            still_missing = expected - _delivered(source_type, source_id, event_type)
-            if still_missing:
-                logger.error(
-                    "redrive: run=%s still missing notification after re-emit for recipient_pk(s)=%s",
-                    run.pk,
-                    sorted(str(pk) for pk in still_missing),
-                )
-            else:
-                redriven += 1
+            redriven += _redrive_run(run)
     finally:
-        if reached is not None and (reached is not batch[-1] or len(batch) == REDRIVE_BATCH_LIMIT):
-            cache.set(REDRIVE_CURSOR_KEY, (reached.finished_at, reached.pk), timeout=RECLASSIFY_MAX_AGE.total_seconds())
-        else:
+        finished = reached is None or (reached is batch[-1] and len(batch) < REDRIVE_BATCH_LIMIT)
+        if finished:
             cache.delete(REDRIVE_CURSOR_KEY)
+        else:
+            cache.set(REDRIVE_CURSOR_KEY, (reached.finished_at, reached.pk), timeout=RECLASSIFY_MAX_AGE.total_seconds())
 
     if redriven:
         logger.info("redrive_missing_notifications: re-emitted the notification for %d run(s)", redriven)
