@@ -268,17 +268,21 @@ class TestGitHubClient:
             github_client.get_latest_pipelines_for_ref("owner/repo", "daiv/branch")
 
     @pytest.mark.parametrize(
-        ("outcome", "exists"),
+        ("answered_name", "failure", "exists"),
         [
-            pytest.param(None, True, id="found"),
-            pytest.param(GithubException(404, None, None), False, id="gone"),
-            pytest.param(GithubException(502, None, None), False, id="api-error"),
-            pytest.param(requests.ConnectionError("reset"), False, id="transport-error"),
+            pytest.param("main", None, True, id="found"),
+            # The API answers a renamed branch's old name with the branch under its new one.
+            pytest.param("main-renamed", None, False, id="renamed"),
+            pytest.param(None, GithubException(404, None, None), False, id="gone"),
+            pytest.param(None, GithubException(502, None, None), False, id="api-error"),
+            pytest.param(None, requests.ConnectionError("reset"), False, id="transport-error"),
         ],
     )
-    def test_probe_branch_asks_the_branches_api(self, github_client, outcome, exists):
+    def test_probe_branch_asks_the_branches_api(self, github_client, answered_name, failure, exists):
         repository = Mock(slug="owner/repo")
-        github_client.client.get_repo.return_value.get_branch.side_effect = outcome
+        get_branch = github_client.client.get_repo.return_value.get_branch
+        get_branch.return_value.name = answered_name
+        get_branch.side_effect = failure
 
         with patch("codebase.clients.github.client.Repo.clone_from") as clone_from:
             assert github_client.probe_branch(repository, "main") is exists

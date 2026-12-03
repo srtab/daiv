@@ -545,6 +545,8 @@ class GitLabClient(RepoClient):
         from codebase.clients.base import GitAuthEnv
 
         def clone_with(token: str) -> Repo:
+            # git refuses to clone into a non-empty directory, so a rejected attempt's partial clone goes first.
+            shutil.rmtree(clone_dir, ignore_errors=True)
             clone_dir.mkdir(exist_ok=True)
             return Repo.clone_from(
                 repository.clone_url,
@@ -553,16 +555,14 @@ class GitLabClient(RepoClient):
                 env=GitAuthEnv.for_token(repository.clone_url, token).as_env(),
             )
 
-        # git refuses to clone into a non-empty directory, so a rejected attempt's partial clone goes first.
-        return self._with_clone_token(
-            repository, clone_with, reset=lambda: shutil.rmtree(clone_dir, ignore_errors=True)
-        )
+        return self._with_clone_token(repository, clone_with)
 
     def probe_branch(self, repository: Repository, branch: str) -> bool:
         """
         Ask the remote for ``branch`` with ``git ls-remote``, authenticated like :meth:`_clone` and through the same
         propagation wait and re-mint, so the cached clone token the sandbox's egress then carries is one git accepts.
-        A failed probe reads as ``False``: the caller clones, which reports the real error.
+        A token git still rejects raises, as the clone would after the same wait. Any other failure reads as
+        ``False``: the caller clones, which reports the real error.
         """
         from codebase.clients.base import GitAuthEnv
 
@@ -573,23 +573,20 @@ class GitLabClient(RepoClient):
 
         try:
             listing = self._with_clone_token(repository, heads)
-        except Exception:  # noqa: BLE001 — the clone it falls back to reports the real error
+        except GitCommandError as e:
+            if _is_clone_auth_error(e):
+                raise
             logger.warning("Could not probe %s for branch %r; cloning instead", repository.slug, branch, exc_info=True)
             return False
         return any(line.split("\t", 1)[-1] == f"refs/heads/{branch}" for line in listing.splitlines())
 
-    def _with_clone_token[T](
-        self, repository: Repository, operation: Callable[[str], T], *, reset: Callable[[], object] = lambda: None
-    ) -> T:
-        """Run the git ``operation`` with the clone token, through both auth-failure modes :meth:`_clone` describes.
-
-        ``reset`` undoes what a rejected attempt left behind, before the next one.
-        """
+    def _with_clone_token[T](self, repository: Repository, operation: Callable[[str], T]) -> T:
+        """Run the git ``operation`` with the clone token, through both auth-failure modes :meth:`_clone` describes."""
 
         def attempt(clone_token: str) -> T:
             if clone_token == self.client.private_token:
                 return operation(clone_token)
-            return self._awaiting_token_propagation(operation, clone_token, repository, reset)
+            return self._awaiting_token_propagation(operation, clone_token, repository)
 
         token = self._get_clone_token(repository)
         try:
@@ -603,18 +600,15 @@ class GitLabClient(RepoClient):
                 repository.slug,
             )
             invalidate_clone_token(repository.pk)
-            reset()
             return attempt(self._get_clone_token(repository))
 
-    def _awaiting_token_propagation[T](
-        self, operation: Callable[[str], T], token: str, repository: Repository, reset: Callable[[], object]
-    ) -> T:
+    def _awaiting_token_propagation[T](self, operation: Callable[[str], T], token: str, repository: Repository) -> T:
         """Run ``operation`` with ``token``, retrying past GitLab's clone-credential propagation lag.
 
         A freshly minted project access token is not always immediately accepted for
         git-over-HTTPS (see :const:`CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS`); retry the same
-        token on the backoff schedule until the authorization lands, calling ``reset`` before each retry. A non-auth
-        failure (missing branch, bad URL, network) propagates immediately — waiting won't fix it.
+        token on the backoff schedule until the authorization lands. A non-auth failure (missing branch, bad URL,
+        network) propagates immediately — waiting won't fix it.
         """
         retries = CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS
         for attempt, delay in enumerate(retries, start=1):
@@ -631,7 +625,6 @@ class GitLabClient(RepoClient):
                     len(retries),
                     delay,
                 )
-                reset()
                 time.sleep(delay)
         # Retries exhausted: this final attempt's result — or its error, if the token never became
         # valid — is the caller's to handle.

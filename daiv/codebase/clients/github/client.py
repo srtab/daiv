@@ -365,17 +365,18 @@ class GitHubClient(RepoClient):
         """
         Ask the API for ``branch``. An installation token git accepts as soon as it is minted needs no warming, so
         unlike GitLab's probe this one leaves the credential alone. A failed call reads as ``False``: the caller
-        clones, which reports the real error.
+        clones, which reports the real error. So does a renamed branch, which the API follows to its new name but
+        ``git clone --branch`` does not.
         """
         try:
-            self.client.get_repo(repository.slug, lazy=True).get_branch(branch)
+            found = self.client.get_repo(repository.slug, lazy=True).get_branch(branch)
         except Exception as exc:  # noqa: BLE001 — the clone it falls back to reports the real error
-            if not (isinstance(exc, GithubException) and exc.status == 404):
+            if not is_not_found(exc):
                 logger.warning(
                     "Could not probe %s for branch %r; cloning instead", repository.slug, branch, exc_info=True
                 )
             return False
-        return True
+        return found.name == branch
 
     def _mint_installation_token(self, repository: Repository) -> str:
         """Mint a short-lived installation token scoped to this repository only.
