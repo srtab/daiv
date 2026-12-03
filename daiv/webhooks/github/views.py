@@ -1,6 +1,7 @@
 import logging
 from typing import TYPE_CHECKING
 
+from asgiref.sync import sync_to_async
 from ninja import Router
 from ninja.errors import HttpError
 
@@ -53,7 +54,7 @@ async def callback(
     """
     event = request.headers.get("X-GitHub-Event")
 
-    if payload.accept_callback():
+    if await sync_to_async(payload.accept_callback)():
         logger.info("GitHub Hook: Processing hook '%s' for project '%s'", event, payload.repository.full_name)
         await payload.process_callback()
     else:

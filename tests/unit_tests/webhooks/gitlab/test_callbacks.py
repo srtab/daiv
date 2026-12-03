@@ -253,6 +253,17 @@ class TestIssueCallback:
         callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
         assert callback.accept_callback() is False
 
+    def test_an_update_adding_no_daiv_label_asks_the_platform_nothing(self, monkeypatch):
+        def unexpected(*_a, **_kw):
+            raise AssertionError("platform call for an event the payload rules out")
+
+        monkeypatch.setattr("webhooks.gitlab.callbacks.RepoClient.create_instance", unexpected)
+        monkeypatch.setattr("webhooks.gitlab.callbacks.RepositoryConfig.get_config", unexpected)
+        changes = IssueChanges(labels=LabelChange(previous=[], current=[Label(title="bug")]))
+        callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
+
+        assert callback.accept_callback() is False
+
     def test_reject_callback_update_with_daiv_label_removed(self, monkeypatch_dependencies):
         """Test that callback is rejected when a DAIV label is removed."""
         changes = IssueChanges(
