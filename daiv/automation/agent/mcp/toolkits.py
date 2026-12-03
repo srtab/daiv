@@ -66,9 +66,8 @@ async def list_mcp_tools(servers: Sequence[tuple[str, UserMcpServer]]) -> list[B
     return [tool for server_tools in per_server for tool in server_tools]
 
 
-def bind_mcp_tools(tools: Sequence[BaseTool], backend: BackendProtocol) -> list[BaseTool]:
+def bind_mcp_tools(tools: Sequence[BaseTool], backend: BackendProtocol) -> None:
     """Make each of ``tools``, freshly listed by :func:`list_mcp_tools`, save the files its results embed under
     ``backend``."""
     for tool in tools:
         save_embedded_files(tool, backend)
-    return list(tools)

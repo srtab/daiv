@@ -258,7 +258,7 @@ async def create_daiv_agent(
     # parent's MCP toolset — otherwise a `task` delegation that calls an MCP tool fails with
     # "command not found". Explore and the code-review detectors stay deliberately scoped and don't
     # receive it.
-    mcp_tools = bind_mcp_tools(mcp_tools, backend)
+    bind_mcp_tools(mcp_tools, backend)
 
     subagent_models = ConfiguredModels("subagent", settings.subagent_models, chain=chain)
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)

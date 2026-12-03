@@ -68,7 +68,8 @@ class TestListMcpTools:
         echo_backend = DAIVFilesystemBackend(root_dir=tmp_path, virtual_mode=True)
         async with serve() as gate:
             gates["http://acme/mcp"] = gate
-            tools = bind_mcp_tools(await list_mcp_tools([("acme", _dto("http://acme/mcp"))]), echo_backend)
+            tools = await list_mcp_tools([("acme", _dto("http://acme/mcp"))])
+            bind_mcp_tools(tools, echo_backend)
             echo = next(tool for tool in tools if tool.name == "acme_echo")
             result = await echo.ainvoke({"text": png})
 

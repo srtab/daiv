@@ -149,17 +149,18 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
 
 
 async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
-    workspace_prepared = asyncio.Event()
+    listing_started, workspace_prepared = asyncio.Event(), asyncio.Event()
 
     with agent_stack(_agent()) as stack:
 
         async def _list(servers):
             stack.events.append("listing started")
+            listing_started.set()
             await workspace_prepared.wait()
             return ["listed"]
 
         async def _fast_forward(*args):
-            await asyncio.sleep(0)
+            await listing_started.wait()
             stack.events.append("workspace prepared")
             workspace_prepared.set()
 
@@ -172,9 +173,10 @@ async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
 
 
 async def test_a_run_that_fails_before_its_agent_is_built_cancels_its_mcp_listing():
-    cancelled = []
+    cancelled, listing_started = [], asyncio.Event()
 
     async def _list(servers):
+        listing_started.set()
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -182,7 +184,7 @@ async def test_a_run_that_fails_before_its_agent_is_built_cancels_its_mcp_listin
             raise
 
     async def _fast_forward(*args):
-        await asyncio.sleep(0)
+        await listing_started.wait()
         raise RuntimeError("fast-forward failed")
 
     with agent_stack(_agent()) as stack:
