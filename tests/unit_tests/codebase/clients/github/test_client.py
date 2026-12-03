@@ -502,6 +502,28 @@ class TestGitHubClient:
         assert result[0].lines_added == 0  # failed commit gets zero stats
         assert result[1].lines_added == 5
 
+    def test_get_merge_request_commits_without_stats_requests_only_the_commit_list(self, github_client, lazy_requester):
+        commits_url = "https://api.github.com/repos/owner/repo/pulls/7/commits"
+        payload = [
+            {
+                "sha": "abc",
+                "url": "https://api.github.com/repos/owner/repo/commits/abc",
+                "commit": {"author": {"email": "dev@example.com"}},
+            },
+            {"sha": "def", "url": "https://api.github.com/repos/owner/repo/commits/def", "commit": {"author": None}},
+        ]
+        lazy_requester.requestJsonAndCheck.side_effect = lambda verb, url, *args, **kwargs: (
+            ({}, payload) if url == commits_url else pytest.fail(f"unexpected request: {verb} {url}")
+        )
+
+        result = github_client.get_merge_request_commits("owner/repo", 7, with_stats=False)
+
+        assert result == [
+            MergeRequestCommit(sha="abc", author_email="dev@example.com", lines_added=0, lines_removed=0),
+            MergeRequestCommit(sha="def", author_email="", lines_added=0, lines_removed=0),
+        ]
+        assert [c.args[:2] for c in lazy_requester.requestJsonAndCheck.call_args_list] == [("GET", commits_url)]
+
     def test_get_bot_commit_email(self, github_client, monkeypatch):
         """Test that bot commit email is formatted correctly."""
         github_client.client_installation.app_slug = "daiv-bot"

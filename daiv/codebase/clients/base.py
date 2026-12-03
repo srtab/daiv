@@ -491,19 +491,22 @@ class RepoClient(abc.ABC):
         pass
 
     @abc.abstractmethod
-    def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
+    def get_merge_request_commits(
+        self, repo_id: str, merge_request_id: int, *, with_stats: bool = True
+    ) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
+        Get the pre-squash commit list for a merge request, with per-commit stats when ``with_stats``.
 
         The platform API retains commits even after the source branch is deleted
         or squash-merged, making this reliable for attribution.
 
-        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results
+        Note: GitHub limits the commits endpoint to 250 per PR; with stats, GitLab results
         are capped at 100 to avoid excessive API usage.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID (GitLab) or number (GitHub).
+            with_stats: Fetch each commit's line stats, one API call each; without, every commit counts zero lines.
 
         Returns:
             List of commits with author email and line stats.

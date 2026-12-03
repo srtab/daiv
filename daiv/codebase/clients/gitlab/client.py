@@ -1191,16 +1191,19 @@ class GitLabClient(RepoClient):
             lines_added=lines_added, lines_removed=lines_removed, files_changed=len(file_changes)
         )
 
-    def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
+    def get_merge_request_commits(
+        self, repo_id: str, merge_request_id: int, *, with_stats: bool = True
+    ) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
+        Get the pre-squash commit list for a merge request, with per-commit stats when ``with_stats``.
 
-        Uses N+1 API calls: 1 for the commit list + 1 per commit for stats.
-        Caps at 100 commits to avoid excessive API usage.
+        With stats, uses N+1 API calls: 1 for the commit list + 1 per commit, capped at 100 commits
+        to avoid excessive API usage.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID.
+            with_stats: Fetch each commit's line stats; without, every commit counts zero lines.
 
         Returns:
             List of commits with author email and line stats.
@@ -1208,6 +1211,14 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         mr = project.mergerequests.get(merge_request_id)
         commits = list(mr.commits(get_all=True))
+
+        if not with_stats:
+            return [
+                MergeRequestCommit(
+                    sha=commit.id, author_email=commit.author_email or "", lines_added=0, lines_removed=0
+                )
+                for commit in commits
+            ]
 
         if len(commits) > 100:
             logger.warning("MR %s!%d has %d commits, capping at 100 for stats", repo_id, merge_request_id, len(commits))

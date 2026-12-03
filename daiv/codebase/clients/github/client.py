@@ -772,17 +772,20 @@ class GitHubClient(RepoClient):
             lines_added=pr.additions, lines_removed=pr.deletions, files_changed=pr.changed_files
         )
 
-    def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
+    def get_merge_request_commits(
+        self, repo_id: str, merge_request_id: int, *, with_stats: bool = True
+    ) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a pull request with per-commit stats.
+        Get the pre-squash commit list for a pull request, with per-commit stats when ``with_stats``.
 
-        Accessing ``commit.stats`` triggers a lazy per-commit API call, so this
+        Accessing ``commit.stats`` triggers a lazy per-commit API call, so with stats this
         is effectively N+1 requests (same pattern as GitLab). GitHub limits
         PR commits to 250, so no explicit cap is applied.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The pull request number.
+            with_stats: Fetch each commit's line stats; without, every commit counts zero lines.
 
         Returns:
             List of commits with author email and line stats.
@@ -792,6 +795,16 @@ class GitHubClient(RepoClient):
         result: list[MergeRequestCommit] = []
         for commit in pr.get_commits():
             author = commit.commit.author if commit.commit else None
+            if not with_stats:
+                result.append(
+                    MergeRequestCommit(
+                        sha=commit.sha,
+                        author_email=(author.email if author else "") or "",
+                        lines_added=0,
+                        lines_removed=0,
+                    )
+                )
+                continue
             try:
                 stats = commit.stats
                 lines_added = stats.additions if stats else 0

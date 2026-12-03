@@ -1075,6 +1075,21 @@ class TestGitLabClient:
             MergeRequestCommit(sha="abc123", author_email="dev@example.com", lines_added=10, lines_removed=5)
         ]
 
+    def test_get_merge_request_commits_without_stats_fetches_no_commit(self, gitlab_client):
+        mock_project = Mock()
+        mock_mr = Mock()
+        mock_mr.commits.return_value = [Mock(id=f"sha{i}", author_email="dev@example.com") for i in range(150)]
+        mock_project.mergerequests.get.return_value = mock_mr
+        gitlab_client.client.projects.get.return_value = mock_project
+
+        result = gitlab_client.get_merge_request_commits("group/repo", 1, with_stats=False)
+
+        mock_project.commits.get.assert_not_called()
+        assert len(result) == 150
+        assert result[0] == MergeRequestCommit(
+            sha="sha0", author_email="dev@example.com", lines_added=0, lines_removed=0
+        )
+
     def test_get_merge_request_commits_caps_at_100(self, gitlab_client):
         """Test that commits are capped at 100."""
         mock_project = Mock()

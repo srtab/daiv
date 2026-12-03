@@ -282,7 +282,9 @@ class SWERepoClient(RepoClient):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request diff stats")
 
-    def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
+    def get_merge_request_commits(
+        self, repo_id: str, merge_request_id: int, *, with_stats: bool = True
+    ) -> list[MergeRequestCommit]:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request commits")
 

@@ -12,7 +12,7 @@ from codebase.conf import settings as codebase_settings
 from core.utils import locked_task
 
 if TYPE_CHECKING:
-    from codebase.base import Repository
+    from codebase.base import MergeRequestCommit, Repository
 
 logger = logging.getLogger("daiv.tasks")
 
@@ -249,7 +249,9 @@ async def record_merge_metrics_task(
 
     Fetches MR-level diff stats and the pre-squash commit list from the platform API.
     Each commit's author email is compared against the bot's commit email to determine
-    attribution. If fetching fails, the metric is still recorded with zero counts.
+    attribution. Per-commit line stats, one API call per commit, are fetched only when a commit
+    is DAIV's or the diff stats or bot email are unavailable; otherwise the diff stats are all
+    human lines. If fetching fails, the metric is still recorded with zero counts.
 
     Args:
         repo_id: The repository ID.
@@ -299,18 +301,23 @@ async def record_merge_metrics_task(
     total_commits = 0
     daiv_commits = 0
 
+    def by_bot(commit: MergeRequestCommit) -> bool:
+        return bot_email is not None and commit.author_email.lower() == bot_email.lower()
+
     try:
-        commits = client.get_merge_request_commits(repo_id, merge_request_iid)
+        commits = client.get_merge_request_commits(repo_id, merge_request_iid, with_stats=False)
         total_commits = len(commits)
-        for commit in commits:
-            is_bot = bot_email is not None and commit.author_email.lower() == bot_email.lower()
-            if is_bot:
-                daiv_commits += 1
-                daiv_lines_added += commit.lines_added
-                daiv_lines_removed += commit.lines_removed
-            else:
-                human_lines_added += commit.lines_added
-                human_lines_removed += commit.lines_removed
+        daiv_commits = sum(1 for commit in commits if by_bot(commit))
+        if daiv_commits or bot_email is None or diff_stats_failed:
+            for commit in client.get_merge_request_commits(repo_id, merge_request_iid, with_stats=True):
+                if by_bot(commit):
+                    daiv_lines_added += commit.lines_added
+                    daiv_lines_removed += commit.lines_removed
+                else:
+                    human_lines_added += commit.lines_added
+                    human_lines_removed += commit.lines_removed
+        else:
+            human_lines_added, human_lines_removed = lines_added, lines_removed
 
         # If diff stats API failed but commits succeeded, use commit sums as totals
         if diff_stats_failed:
