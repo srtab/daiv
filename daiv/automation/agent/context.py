@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import sys
-from collections.abc import AsyncGenerator, Awaitable, Generator  # noqa: TC003
+import threading
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator  # noqa: TC003
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -46,6 +47,33 @@ class ExtraRepo:
     ref: str = ""
 
 
+class Checkout:
+    """The worker's clone of one repository: taken up front, or on first read when the run may never need it (a warm
+    sandbox already holds its checkout). A fresh sandbox's seed reads every repository's clone from its own thread."""
+
+    def __init__(self, take: Callable[[], Repo]) -> None:
+        self._take = take
+        self._lock = threading.Lock()
+        self._repo: Repo | None = None
+        self.seconds: float | None = None
+        """How long taking the clone took, ``None`` until it is taken."""
+
+    @classmethod
+    def taken(cls, repo: Repo, seconds: float) -> Checkout:
+        checkout = cls(lambda: repo)
+        checkout._repo, checkout.seconds = repo, seconds
+        return checkout
+
+    @property
+    def repo(self) -> Repo:
+        with self._lock:
+            if self._repo is None:
+                started = monotonic()
+                self._repo = self._take()
+                self.seconds = monotonic() - started
+            return self._repo
+
+
 @dataclass(frozen=True)
 class RepoHandle:
     """Bindings for a single repository within a RuntimeCtx."""
@@ -55,7 +83,7 @@ class RepoHandle:
     """The run's platform client, built or handed in once by :func:`set_runtime_ctx`: the agent's client calls go
     through it rather than through ``RepoClient.create_instance``."""
     repository: Repository
-    gitrepo: Repo
+    checkout: Checkout = field(compare=False, repr=False)
     config: RepositoryConfig
     ref: str
     """The branch/ref actually checked out — may differ from the requested ref when a
@@ -65,8 +93,17 @@ class RepoHandle:
     never a tag name. Read this, not the clone's live HEAD, which a sandbox run's git never moves."""
     head_detached: bool
     """Whether the clone's HEAD named no branch (``ref`` was a tag or a commit)."""
-    clone_seconds: float
-    """How long the worker took to clone the repository; both attempts count when the fallback ran."""
+
+    @property
+    def gitrepo(self) -> Repo:
+        """The worker's clone, taken now if it was deferred: blocking, so async callers read it from a thread."""
+        return self.checkout.repo
+
+    @property
+    def clone_seconds(self) -> float | None:
+        """How long the worker took to clone the repository, ``None`` when the run never needed the clone; both
+        attempts count when the fallback ran."""
+        return self.checkout.seconds
 
 
 def extra_repo_path(handle: RepoHandle) -> str:
@@ -182,8 +219,25 @@ def _clone_handle(
     ref: str,
     *,
     fallback: bool,
+    defer: bool,
 ) -> RepoHandle:
-    """Clone ``repository`` at ``ref`` for as long as ``clones`` stays open, and bind it into a handle."""
+    """Clone ``repository`` at ``ref`` for as long as ``clones`` stays open, and bind it into a handle.
+
+    With ``defer``, a ``ref`` the platform confirms is a branch is cloned only when something reads the clone; a tag
+    or a missing branch is cloned now, which tells them apart and runs the fallback.
+    """
+    if defer and repo_client.probe_branch(repository, ref):
+        checkout = Checkout(lambda: clones.enter_context(repo_client.load_repo(repository, sha=ref)))
+        return RepoHandle(
+            repo_id=repo_id,
+            client=repo_client,
+            repository=repository,
+            checkout=checkout,
+            config=config,
+            ref=ref,
+            current_ref=ref,
+            head_detached=False,
+        )
     started = monotonic()
     repo, effective_ref = clones.enter_context(
         _load_repo_with_optional_fallback(repo_client, repository, ref, cast("str", config.default_branch), fallback)
@@ -192,17 +246,16 @@ def _clone_handle(
         repo_id=repo_id,
         client=repo_client,
         repository=repository,
-        gitrepo=repo,
+        checkout=Checkout.taken(repo, monotonic() - started),
         config=config,
         ref=effective_ref,
         current_ref=get_repo_ref(repo),
         head_detached=repo.head.is_detached,
-        clone_seconds=monotonic() - started,
     )
 
 
 def _clone_extra_handle(
-    clones: ExitStack, repo_client: RepoClient, extra: ExtraRepo, *, offline: bool, fallback: bool
+    clones: ExitStack, repo_client: RepoClient, extra: ExtraRepo, *, offline: bool, fallback: bool, defer: bool
 ) -> RepoHandle:
     """Resolve and clone one of the run's extra repositories, for as long as ``clones`` stays open."""
     repository = repo_client.get_repository(extra.repo_id)
@@ -210,7 +263,7 @@ def _clone_extra_handle(
         repo_id=extra.repo_id, repository=repository, offline=offline, repo_client=repo_client
     )
     ref = extra.ref or cast("str", config.default_branch)
-    return _clone_handle(clones, repo_client, extra.repo_id, repository, config, ref, fallback=fallback)
+    return _clone_handle(clones, repo_client, extra.repo_id, repository, config, ref, fallback=fallback, defer=defer)
 
 
 def _credential_source(repo_client: RepoClient, repositories: Sequence[Repository]) -> CredentialSource:
@@ -265,6 +318,8 @@ async def set_runtime_ctx(
             instead of raising. ``ctx.repo.ref`` then reflects the branch actually used.
         repo_client: The run's platform client (``ctx.repo.client``); the configured platform's when omitted.
         extra_repos: Repositories cloned in parallel beside the main one, in order; a missing ref falls back alike.
+            With a sandbox, a repository whose ref is a branch the platform confirms is cloned only when the run
+            seeds a fresh container from it (see :class:`Checkout`).
 
     Yields:
         RuntimeCtx: The runtime context
@@ -288,20 +343,33 @@ async def set_runtime_ctx(
 
     try:
         with ExitStack() as clones:
-            handles = [
-                _clone_handle(clones, repo_client, repo_id, repository, config, ref, fallback=fallback_ref_on_missing)
-            ]
-            # return_exceptions: every clone must have entered ``clones`` before a failure unwinds it.
+            # A sandbox seeds a fresh container from the clones and reuses a warm one without them.
+            defer = sandbox_client is not None
+            clone_main = partial(
+                _clone_handle,
+                clones,
+                repo_client,
+                repo_id,
+                repository,
+                config,
+                ref,
+                fallback=fallback_ref_on_missing,
+                defer=defer,
+            )
             clone_extra = partial(
-                _clone_extra_handle, clones, repo_client, offline=offline, fallback=fallback_ref_on_missing
+                _clone_extra_handle, clones, repo_client, offline=offline, fallback=fallback_ref_on_missing, defer=defer
             )
-            extras = await asyncio.gather(
-                *(asyncio.to_thread(clone_extra, extra) for extra in extra_repos), return_exceptions=True
+            # return_exceptions: every clone must have entered ``clones`` before a failure unwinds it.
+            results = await asyncio.gather(
+                asyncio.to_thread(clone_main),
+                *(asyncio.to_thread(clone_extra, extra) for extra in extra_repos),
+                return_exceptions=True,
             )
-            for extra_handle in extras:
-                if isinstance(extra_handle, BaseException):
-                    raise extra_handle
-                handles.append(extra_handle)
+            handles: list[RepoHandle] = []
+            for handle in results:
+                if isinstance(handle, BaseException):
+                    raise handle
+                handles.append(handle)
             ctx = RuntimeCtx(
                 bot_username=repo_client.current_user.username,
                 repos=tuple(handles),

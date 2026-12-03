@@ -286,6 +286,14 @@ class RepoClient(abc.ABC):
     def load_repo(self, repository: Repository, sha: str) -> Iterator[Repo]:
         pass
 
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """Whether ``branch`` exists on the remote, asked without cloning, and ready for the sandbox to fetch with
+        the credential :meth:`get_git_egress_credential` gives it, as :meth:`load_repo` would leave it.
+
+        ``False`` also when the client cannot tell: the caller then clones, which settles it. Base default: always
+        ``False``."""
+        return False
+
     def get_git_egress_credential(self, repository: Repository) -> GitEgressCredential | None:
         """Egress allow-rule + credential for this repo's git platform, or ``None`` for platforms
         that need none. Resolved per run because the host is repo-derived and the token is

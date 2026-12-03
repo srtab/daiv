@@ -2,7 +2,7 @@ import asyncio
 import io
 import tarfile
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import httpx
 import pytest
@@ -623,6 +623,18 @@ async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_globa
     assert seeded.repo_files == {"README.md"}
     assert seeded.skills_files == {"skill-one/SKILL.md"}
     assert seeded.repos_files is None
+
+
+async def test_reusing_a_warm_container_never_takes_the_worker_clone():
+    client = FakeSandboxClient.opened()
+    prior_id = await _running(client, None)
+    session = _session(client)
+    ctx = Mock(extra_repos=())
+    type(ctx).gitrepo = PropertyMock(side_effect=AssertionError("a warm container needs no clone"))
+
+    await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
+
+    assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
 
 
 class TestGlobalSkillsArchive:

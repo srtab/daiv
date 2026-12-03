@@ -16,7 +16,7 @@ import tarfile
 from enum import StrEnum
 from itertools import zip_longest
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import httpx
 from skills.services import global_skill_files
@@ -27,6 +27,7 @@ from core.sandbox.schemas import StartSessionRequest
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
+    from git import Repo
     from sandbox_envs.spec import SandboxSpec
 
     from automation.agent.context import CredentialSource, RuntimeCtx
@@ -478,13 +479,26 @@ async def _seed_archives(working_dir: str, extra_dirs: Mapping[str, str] | None 
 
 async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> None:
     """Acquire the run's container, reusing the warm one ``checkpointed`` (the thread's last checkpoint values) names
-    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clone."""
+    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clones, taken then if deferred."""
+
+    async def seed() -> SessionSeed:
+        # return_exceptions: every clone must have entered the context's stack before a failure unwinds it.
+        clones = await asyncio.gather(
+            asyncio.to_thread(lambda: ctx.gitrepo),
+            *(asyncio.to_thread(lambda handle=handle: handle.gitrepo) for handle in ctx.extra_repos),
+            return_exceptions=True,
+        )
+        for clone in clones:
+            if isinstance(clone, BaseException):
+                raise clone
+        main, *extras = cast("list[Repo]", clones)
+        return await _seed_archives(
+            str(main.working_dir),
+            {h.repository.slug: str(r.working_dir) for h, r in zip(ctx.extra_repos, extras, strict=True)},
+        )
+
     await session.acquire(
-        prior_id=checkpointed.get("session_id"),
-        prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
-        seed=lambda: _seed_archives(
-            str(ctx.gitrepo.working_dir), {h.repository.slug: str(h.gitrepo.working_dir) for h in ctx.extra_repos}
-        ),
+        prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed
     )
 
 

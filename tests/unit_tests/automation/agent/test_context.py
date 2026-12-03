@@ -1,10 +1,13 @@
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from git import Repo
 
-from automation.agent.context import ExtraRepo, RepoHandle, RuntimeCtx, extra_repo_path, set_runtime_ctx
+from automation.agent.context import Checkout, ExtraRepo, RepoHandle, RuntimeCtx, extra_repo_path, set_runtime_ctx
 from automation.agent.middlewares.sandbox import SandboxMiddleware
 from automation.agent.references import ExternalRef
 from automation.agent.workspace.sandbox import SandboxWorkspace
@@ -146,9 +149,14 @@ async def test_the_handle_keeps_the_ref_the_clone_was_made_on(tmp_path):
             assert ctx.repo.current_ref == "main"
 
 
-async def test_the_credential_source_mints_after_the_clone():
-    """The session mints through the context's credential source, which exists only once the clone is done: the
-    egress proxy then injects any token the clone's self-heal re-minted, never the stale one it discarded."""
+@pytest.mark.parametrize(
+    ("branch_confirmed", "setup_calls"),
+    [pytest.param(True, ["probe"], id="branch-probed"), pytest.param(False, ["probe", "clone"], id="cloned")],
+)
+async def test_the_credential_source_mints_after_the_probe_or_the_clone(branch_confirmed, setup_calls):
+    """The session mints through the context's credential source, which exists only once the probe (and the clone,
+    when the probe could not confirm the branch) is done: the egress proxy then injects any token their self-heal
+    re-minted, never the stale one it discarded."""
     calls: list[str] = []
     cm = MagicMock()
     cm.__enter__ = MagicMock(side_effect=lambda: calls.append("clone") or MagicMock(working_dir="/tmp/repo"))  # noqa: S108
@@ -156,13 +164,14 @@ async def test_the_credential_source_mints_after_the_clone():
     credential = GitEgressCredential.for_token(host="github.com", token="tok")  # noqa: S106
 
     with _sandbox_run(None) as repo_client:
+        repo_client.probe_branch.side_effect = lambda *_: calls.append("probe") or branch_confirmed
         repo_client.load_repo.return_value = cm
         repo_client.get_git_egress_credential.side_effect = lambda _repo: calls.append("credential") or credential
         async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec()) as ctx:
-            assert calls == ["clone"]
+            assert calls == setup_calls
             assert await ctx.credential_source() == [credential]
 
-    assert calls == ["clone", "credential"]
+    assert calls == [*setup_calls, "credential"]
     repo_client.get_git_egress_credential.assert_called_once_with(repo_client.get_repository.return_value)
 
 
@@ -368,12 +377,11 @@ def _make_handle(slug: str = "acme/api") -> RepoHandle:
         repo_id=slug,
         client=Mock(),
         repository=Mock(slug=slug),
-        gitrepo=Mock(),
+        checkout=Checkout.taken(Mock(), 0.0),
         config=Mock(),
         ref="main",
         current_ref="main",
         head_detached=False,
-        clone_seconds=0.0,
     )
 
 
@@ -432,7 +440,7 @@ def _per_repo_config():
     )
 
 
-async def test_set_runtime_ctx_clones_extra_repos_after_main():
+async def test_set_runtime_ctx_clones_extra_repos_beside_main():
     repo_client, loaded = _multi_repo_client()
 
     with _context_deps(repo_client), _per_repo_config():
@@ -447,7 +455,7 @@ async def test_set_runtime_ctx_clones_extra_repos_after_main():
             assert [h.config.repo_id for h in ctx.repos] == ["g/app", "g/mod", "g/lib"]
             assert all(h.client is repo_client for h in ctx.repos)
 
-    assert loaded == [("g/app", "main"), ("g/mod", "dev"), ("g/lib", "main")]
+    assert sorted(loaded) == [("g/app", "main"), ("g/lib", "main"), ("g/mod", "dev")]
 
 
 async def test_extra_repo_missing_branch_falls_back_to_default():
@@ -566,3 +574,46 @@ async def test_credential_source_mints_every_repo_main_first():
             extra_repos=[ExtraRepo("g/mod"), ExtraRepo("g/none")],
         ) as ctx:
             assert await ctx.credential_source() == [creds["g/app"], creds["g/mod"], None]
+
+
+async def test_a_sandbox_run_clones_a_confirmed_branch_only_once_something_reads_it():
+    with _sandbox_run(None) as repo_client:
+        repo_client.probe_branch.return_value = True
+        async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec()) as ctx:
+            assert (ctx.repo.ref, ctx.repo.current_ref, ctx.repo.head_detached) == ("main", "main", False)
+            assert ctx.repo.clone_seconds is None
+            repo_client.load_repo.assert_not_called()
+
+            assert ctx.gitrepo is ctx.gitrepo
+            assert ctx.repo.clone_seconds is not None
+
+    repo_client.probe_branch.assert_called_once_with(repo_client.get_repository.return_value, "main")
+    repo_client.load_repo.assert_called_once_with(repo_client.get_repository.return_value, sha="main")
+
+
+async def test_a_disk_run_clones_without_probing():
+    with _context_deps(repo_client := _repo_client()):
+        async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None)):
+            repo_client.load_repo.assert_called_once()
+
+    repo_client.probe_branch.assert_not_called()
+
+
+def test_a_deferred_checkout_read_from_two_threads_clones_once():
+    started = threading.Event()
+    clones = []
+
+    def take():
+        clones.append(threading.current_thread().name)
+        started.set()
+        time.sleep(0.05)
+        return Mock()
+
+    checkout = Checkout(take)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(lambda: checkout.repo)
+        started.wait()
+        second = pool.submit(lambda: checkout.repo)
+
+    assert first.result() is second.result()
+    assert len(clones) == 1

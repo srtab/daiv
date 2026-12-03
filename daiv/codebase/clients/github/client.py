@@ -361,6 +361,22 @@ class GitHubClient(RepoClient):
             self._configure_commit_identity(repo)
             yield repo
 
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """
+        Ask the API for ``branch``. An installation token git accepts as soon as it is minted needs no warming, so
+        unlike GitLab's probe this one leaves the credential alone. A failed call reads as ``False``: the caller
+        clones, which reports the real error.
+        """
+        try:
+            self.client.get_repo(repository.slug, lazy=True).get_branch(branch)
+        except Exception as exc:  # noqa: BLE001 — the clone it falls back to reports the real error
+            if not (isinstance(exc, GithubException) and exc.status == 404):
+                logger.warning(
+                    "Could not probe %s for branch %r; cloning instead", repository.slug, branch, exc_info=True
+                )
+            return False
+        return True
+
     def _mint_installation_token(self, repository: Repository) -> str:
         """Mint a short-lived installation token scoped to this repository only.
 
