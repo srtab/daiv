@@ -1,22 +1,14 @@
 import logging
-from hashlib import sha256
 
-from django.core.cache import cache
 from django.core.management.base import BaseCommand
-from django.urls import reverse
 
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
-from codebase.clients.base import WebhookSetupResult
 from codebase.conf import settings as codebase_settings
-from codebase.models import RepositoryCatalog
 from core.conf import settings as core_settings
-from core.utils import build_uri
-from webhooks.conf import settings
+from webhooks.gitlab.hook_setup import callback_url, default_secret_token, set_webhook
 
 logger = logging.getLogger("daiv.webhooks")
-
-RECHECK_INTERVAL = 60 * 60
 
 
 class Command(BaseCommand):
@@ -39,13 +31,6 @@ class Command(BaseCommand):
             "--update", action="store_true", help="Update existing webhooks in addition to creating new ones"
         )
         parser.add_argument("--repo-id", type=str, help="Restrict setup to a specific repository ID", default=None)
-        parser.add_argument(
-            "--skip-recently-checked",
-            action="store_true",
-            help="Take the repositories from the catalog the access sync keeps, listing them live only when it is "
-            "empty, and skip those whose webhook this option saw within the last hour (ignored with --update or "
-            "--repo-id)",
-        )
 
     def handle(self, *args, **options):
         if codebase_settings.CLIENT == GitPlatform.GITHUB:
@@ -56,52 +41,21 @@ class Command(BaseCommand):
             return
 
         repo_client = RepoClient.create_instance()
-        # Use secret token from command line or from settings
-        secret_token = options["secret_token"]
-        if not secret_token and settings.GITLAB_WEBHOOK_SECRET:
-            secret_token = settings.GITLAB_WEBHOOK_SECRET.get_secret_value()
+        secret_token = options["secret_token"] or default_secret_token()
+        url = callback_url(options["base_url"])
 
-        update = options["update"]
-        callback_url = build_uri(options["base_url"], reverse("api:gitlab_callback"))
-
-        remember = options["skip_recently_checked"] and not update and not options["repo_id"]
         if options["repo_id"]:
-            slugs = [repo_client.get_repository(options["repo_id"]).slug]
-        elif remember and (catalogued := self._catalogued_slugs()):
-            slugs = catalogued
+            projects = [repo_client.get_repository(options["repo_id"])]
         else:
-            slugs = [project.slug for project in repo_client.list_repositories()]
+            projects = repo_client.list_repositories()
 
-        markers: dict[str, str] = {}
-        if remember:
-            url_digest = sha256(callback_url.encode()).hexdigest()[:16]
-            markers = {slug: f"webhooks:checked:{slug}:{url_digest}" for slug in slugs}
-            checked = cache.get_many(markers.values())
-            slugs = [slug for slug in slugs if markers[slug] not in checked]
-
-        for slug in slugs:
-            result = repo_client.set_repository_webhooks(
-                slug,
-                callback_url,
+        for project in projects:
+            set_webhook(
+                repo_client,
+                project.slug,
+                url,
                 enable_ssl_verification=not options["disable_ssl_verification"],
                 secret_token=secret_token,
-                update=update,
+                update=options["update"],
             )
-            if result == WebhookSetupResult.CREATED:
-                logger.info("Created webhook for %s.", slug)
-            elif result == WebhookSetupResult.UPDATED:
-                logger.info("Updated webhook for %s.", slug)
-            else:
-                logger.debug("Webhook already exists for %s, skipping.", slug)
-            if remember:
-                cache.set(markers[slug], True, timeout=RECHECK_INTERVAL)
         logger.info("All webhooks set successfully.")
-
-    def _catalogued_slugs(self) -> list[str]:
-        """The slugs of the repositories the access sync last catalogued for the configured platform."""
-        return list(
-            RepositoryCatalog.objects
-            .filter(provider=codebase_settings.CLIENT.value)
-            .order_by("slug")
-            .values_list("slug", flat=True)
-        )
