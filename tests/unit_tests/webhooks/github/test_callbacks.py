@@ -298,6 +298,8 @@ class TestPullRequestCallback:
     @pytest.mark.parametrize(
         ("action", "merged"),
         [
+            ("opened", False),
+            ("edited", False),
             ("closed", True),
             ("closed", False),
             ("reopened", False),
@@ -306,11 +308,49 @@ class TestPullRequestCallback:
             ("synchronize", False),
         ],
     )
-    def test_accept_a_close_a_reopen_a_draft_toggle_or_a_push(self, action, merged):
+    def test_accept_an_open_an_edit_a_close_a_reopen_a_draft_toggle_or_a_push(self, action, merged):
         assert create_pull_request_callback(action=action, merged=merged).accept_callback() is True
 
     def test_reject_the_rest(self):
-        assert create_pull_request_callback(action="opened", merged=False).accept_callback() is False
+        assert create_pull_request_callback(action="labeled", merged=False).accept_callback() is False
+
+    @pytest.mark.parametrize(
+        ("action", "merged"),
+        [
+            ("opened", False),
+            ("edited", False),
+            ("closed", True),
+            ("closed", False),
+            ("reopened", False),
+            ("ready_for_review", False),
+        ],
+    )
+    async def test_every_event_forgets_the_pull_request_cached_for_its_branch(self, action, merged):
+        with (
+            patch("webhooks.github.callbacks.aforget_merge_request", autospec=True) as forget,
+            patch.object(Ownerships, "aclose", autospec=True),
+            patch.object(Ownerships, "areopen", autospec=True),
+            patch.object(Ownerships, "aset_draft", autospec=True),
+            patch("codebase.tasks.record_merge_metrics_task", aenqueue=AsyncMock()),
+        ):
+            await create_pull_request_callback(action=action, merged=merged).process_callback()
+
+        forget.assert_awaited_once_with("owner/repo", "feat/something")
+
+    @pytest.mark.parametrize("action", ["opened", "edited"])
+    async def test_an_open_or_an_edit_does_nothing_else(self, archive, action):
+        callback = create_pull_request_callback(action=action, merged=False)
+        with (
+            patch.object(Ownerships, "aclose", autospec=True) as close,
+            patch.object(Ownerships, "areopen", autospec=True) as reopen,
+            patch.object(Ownerships, "aset_draft", autospec=True) as set_draft,
+            patch.object(PullRequestCallback, "_record_merge_metrics", autospec=True) as metrics,
+        ):
+            await callback.process_callback()
+
+        for mock in (close, reopen, set_draft, metrics):
+            mock.assert_not_awaited()
+        archive.assert_not_called()
 
     async def test_a_merge_into_the_default_branch_records_metrics_and_tells_the_owner(self):
         callback = create_pull_request_callback()

@@ -61,9 +61,11 @@ class MergeMetric(TimeStampedModel):
     based on per-commit author analysis. Used to measure DAIV's impact on codebases
     and track code velocity over time.
 
-    Note: ``daiv_lines_added + human_lines_added`` may not equal ``lines_added`` because
-    MR-level diff stats and per-commit stats come from different API endpoints that can
-    disagree (e.g. after squash merges or rebases). When one API call fails, the split
+    Note: an MR with no DAIV commit takes its human lines from the MR-level diff stats, so the
+    split matches the totals. Otherwise ``daiv_lines_added + human_lines_added`` may not equal
+    ``lines_added`` because MR-level diff stats and per-commit stats come from different API
+    endpoints that can disagree (e.g. after squash merges or rebases). Commit counts and the split
+    cover the first 100 commits on GitLab and 250 on GitHub. When one API call fails, the split
     attribution fields may be zero while totals are populated, or vice versa.
     """
 

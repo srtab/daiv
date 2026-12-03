@@ -101,16 +101,6 @@ def test_session_title_falls_back_to_thread_prefix():
     assert session_title(session) == "abcdef12"
 
 
-class _Runs:
-    """Minimal stand-in for session.runs.all() over a fixed list."""
-
-    def __init__(self, runs):
-        self._runs = runs
-
-    def all(self):
-        return self._runs
-
-
 def test_date_bucket_today_and_yesterday():
     now = timezone.localtime(timezone.now())
     assert date_bucket(now) == "Today"
@@ -193,38 +183,29 @@ def test_origin_icon(origin, expected):
     assert origin_icon(origin) == expected
 
 
-def _mr_run(iid=None, url=""):
-    return types.SimpleNamespace(merge_request_iid=iid, merge_request_web_url=url)
-
-
 @pytest.mark.parametrize(
-    ("scoped_iid", "runs", "expected"),
+    ("iid", "url", "expected"),
     [
-        (
-            None,
-            [_mr_run(), _mr_run(12, "https://git/mr/12"), _mr_run(9, "https://git/mr/9")],
-            (12, "https://git/mr/12"),
-        ),
-        (5, [_mr_run(12, "https://git/mr/12"), _mr_run(5, "https://git/mr/5")], (5, "https://git/mr/5")),
-        (5, [_mr_run(5), _mr_run(5, "https://git/mr/5")], (5, "https://git/mr/5")),
-        (5, [_mr_run(12, "https://git/mr/12")], (5, "")),
-        (5, [_mr_run()], (5, "")),
+        (12, "https://git/mr/12", {"iid": 12, "url": "https://git/mr/12"}),
+        (5, None, {"iid": 5, "url": ""}),
+        (None, None, None),
     ],
-    ids=["newest-run-that-published", "session-scope-wins", "older-run-url", "never-another-mrs-url", "no-url"],
+    ids=["published", "no-url", "none"],
 )
-def test_linked_merge_request(scoped_iid, runs, expected):
-    session = types.SimpleNamespace(merge_request_iid=scoped_iid, runs=_Runs(runs))
-    assert linked_merge_request(session) == {"iid": expected[0], "url": expected[1]}
+def test_linked_merge_request(iid, url, expected):
+    session = types.SimpleNamespace(linked_mr_iid=iid, linked_mr_url=url)
+    assert linked_merge_request(session) == expected
 
 
 def test_session_merge_request_carries_the_attached_state():
-    runs = _Runs([_mr_run(5, "https://git/mr/5")])
-    session = types.SimpleNamespace(merge_request_iid=None, runs=runs, merge_request_state=MergeRequestState.MERGED)
+    session = types.SimpleNamespace(
+        linked_mr_iid=5, linked_mr_url="https://git/mr/5", merge_request_state=MergeRequestState.MERGED
+    )
     assert session_merge_request(session) == {"iid": 5, "url": "https://git/mr/5", "state": MergeRequestState.MERGED}
 
 
 def test_session_merge_request_none_when_nothing_published():
-    session = types.SimpleNamespace(merge_request_iid=None, runs=_Runs([_mr_run()]), merge_request_state=None)
+    session = types.SimpleNamespace(linked_mr_iid=None, linked_mr_url=None, merge_request_state=None)
     assert session_merge_request(session) is None
 
 

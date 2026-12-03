@@ -493,20 +493,34 @@ class RepoClient(abc.ABC):
     @abc.abstractmethod
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
+        Get the pre-squash commit list for a merge request.
 
         The platform API retains commits even after the source branch is deleted
         or squash-merged, making this reliable for attribution.
 
-        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results
-        are capped at 100 to avoid excessive API usage.
+        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results are
+        capped at 100, which also bounds the per-commit calls of :meth:`get_commit_line_stats`.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID (GitLab) or number (GitHub).
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
+        """
+        pass
+
+    @abc.abstractmethod
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when the platform fails to return them.
         """
         pass
 

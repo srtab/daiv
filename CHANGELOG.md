@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sample Sentry profiling per process: `SENTRY_PROFILES_SAMPLE_RATE` is now the share of processes that profile while a sampled trace runs, not the share of transactions ([#1886](https://github.com/srtab/daiv/pull/1886))
 - Give every page the same look: settings, forms, admin, sign-in and the session conversation now use the design system's colours, with teal primary actions and links, statuses on neutral chips, and captions that meet WCAG AA contrast ([#1897](https://github.com/srtab/daiv/pull/1897))
 - Start a run on a warm sandbox without cloning its repository on the worker first: DAIV checks the branch, and clones only to seed a new container ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Start a run that uses MCP servers sooner: their tools are listed while its repository and sandbox are prepared ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Make fewer GitLab and GitHub calls: the webhook cron takes GitLab repositories from the catalog the access sync keeps and checks each one's webhook at most once an hour, so a new repository gets its webhook once the access sync has catalogued it and a webhook deleted by hand comes back within the hour, and a merge with no DAIV commit is recorded without one call per commit ([#1899](https://github.com/srtab/daiv/pull/1899))
 
 ### Added
 
@@ -37,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix open session pages, chat streams and the dashboard's live badges each holding a database connection for as long as they stayed open, which could leave other requests waiting for the connection pool ([#1898](https://github.com/srtab/daiv/pull/1898))
 - Fix task results on the `interactive` queue never being pruned, which let the task-results table grow without bound ([#1898](https://github.com/srtab/daiv/pull/1898))
 - Fix a GitLab or GitHub webhook stalling DAIV's open live views while DAIV decided whether to act on it ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix a lost notification being sent again only near the end of its 24-hour window once more than 200 runs a day had something to notify ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Fix subagents on Anthropic models losing the prompt cache of their system prompt and tools between `task` calls ([#1899](https://github.com/srtab/daiv/pull/1899))
 
 ## [3.0.0] - 2026-11-24
 

@@ -113,7 +113,7 @@ def test_decryption_error_skips_row_keeps_others(caplog):
 def test_malformed_row_skipped_keeps_others(caplog):
     """A row whose persisted transport is outside the DTO's allowed literals (reachable only via a
     raw DB write, since the form and model choices otherwise constrain it) must be skipped without
-    blanking tools from healthy peers — matching the per-server isolation load_mcp_tools relies on."""
+    blanking tools from healthy peers — matching the per-server isolation list_mcp_tools relies on."""
     MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
     bad = MCPServer.objects.create(name="bad", transport=MCPServer.Transport.HTTP, url="http://bad")
     MCPServer.objects.create(name="good", transport=MCPServer.Transport.HTTP, url="http://good")
@@ -854,7 +854,7 @@ def test_composer_rows_list_on_demand_servers_as_non_default():
 
 @pytest.mark.django_db
 def test_composer_rows_flag_a_server_that_cannot_resolve_its_headers(monkeypatch):
-    """``_load_server_tools`` degrades such a server to zero tools, so the composer greys
+    """``_list_server_tools`` degrades such a server to zero tools, so the composer greys
     it out instead of offering a switch that silently does nothing. Only the fact travels:
     the health reason names a global server's missing env vars, and this payload is read by
     every member who opens a session page — the server list that shows it is admin-gated."""

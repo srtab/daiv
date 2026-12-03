@@ -482,6 +482,71 @@ class TestLatestInSession:
 
 
 @pytest.mark.django_db
+class TestWithRowRuns:
+    def test_loads_only_the_newest_run_of_each_session(self, member_user, django_assert_num_queries):
+        now = timezone.now()
+        session = _session(member_user)
+        for hours in (3, 2, 1):
+            _run_at(session, now - timedelta(hours=hours))
+        newest = _run_at(session, now)
+        other_newest = _run_at(_session(member_user), now - timedelta(days=1))
+
+        with django_assert_num_queries(2):
+            rows = {row.pk: row.latest_runs for row in Session.objects.with_row_runs()}
+
+        assert rows == {session.pk: [newest], other_newest.session_id: [other_newest]}
+
+    def test_a_session_without_runs_has_none(self, member_user):
+        session = _session(member_user)
+
+        assert Session.objects.with_row_runs().get(pk=session.pk).latest_runs == []
+
+
+def _mr_run(session, created_at, iid=None, url="") -> Run:
+    return _run_at(session, created_at, merge_request_iid=iid, merge_request_web_url=url)
+
+
+@pytest.mark.django_db
+class TestWithLinkedMergeRequest:
+    @pytest.mark.parametrize(
+        ("scoped_iid", "runs", "expected"),
+        [
+            (None, [(None, ""), (12, "https://git/mr/12"), (9, "https://git/mr/9")], (12, "https://git/mr/12")),
+            (5, [(12, "https://git/mr/12"), (5, "https://git/mr/5")], (5, "https://git/mr/5")),
+            (5, [(5, ""), (5, "https://git/mr/5")], (5, "https://git/mr/5")),
+            (5, [(12, "https://git/mr/12")], (5, None)),
+            (5, [(None, "")], (5, None)),
+            (None, [(None, "")], (None, None)),
+        ],
+        ids=[
+            "newest-run-that-published",
+            "session-scope-wins",
+            "older-run-url",
+            "never-another-mrs-url",
+            "no-url",
+            "none",
+        ],
+    )
+    def test_annotates_the_iid_and_url_a_row_links(self, member_user, scoped_iid, runs, expected):
+        now = timezone.now()
+        session = _session(member_user, merge_request_iid=scoped_iid)
+        for age, (iid, url) in enumerate(runs):
+            _mr_run(session, now - timedelta(minutes=age), iid, url)
+
+        row = Session.objects.with_linked_merge_request().get(pk=session.pk)
+
+        assert (row.linked_mr_iid, row.linked_mr_url) == expected
+
+    def test_adds_no_query(self, member_user, django_assert_num_queries):
+        _mr_run(_session(member_user), timezone.now(), 7, "https://git/mr/7")
+
+        with django_assert_num_queries(1):
+            [row] = Session.objects.with_linked_merge_request()
+
+        assert (row.linked_mr_iid, row.linked_mr_url) == (7, "https://git/mr/7")
+
+
+@pytest.mark.django_db
 class TestWithRetried:
     def _retried(self, run, user) -> bool:
         return Run.objects.with_retried(user).get(pk=run.pk).retried

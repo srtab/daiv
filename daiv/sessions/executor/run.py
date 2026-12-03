@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import BaseTool
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
@@ -248,6 +249,11 @@ async def _run_in_slot(
     return outcome
 
 
+async def _discard(task: asyncio.Future) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
 async def _until_stopped(
     invoke: Callable[[], Coroutine[Any, Any, RunOutcome]],
     thread_id: str | None,
@@ -278,9 +284,7 @@ async def _until_stopped(
                 raise stop(f"run for thread_id={thread_id} was asked to stop")
         return task.result()
     finally:
-        if not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await _discard(task)
 
 
 @asynccontextmanager
@@ -415,11 +419,18 @@ async def _record_publish_result(
         logger.exception("executor: failed to record the publish result on run_id=%s", run_id)
 
 
+async def _list_mcp_tools(spec: RunSpec) -> list[BaseTool]:
+    from mcp_connectors.services import build_runtime_servers
+
+    from automation.agent.mcp.toolkits import list_mcp_tools
+
+    return await list_mcp_tools(await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides))
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
     from langgraph.checkpoint.memory import InMemorySaver
-    from mcp_connectors.services import build_runtime_servers
     from sandbox_envs.services import build_sandbox_spec
 
     from automation.agent.agent_settings import resolve_agent_settings
@@ -449,6 +460,8 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
     async with AsyncExitStack() as run_contexts:
+        mcp_listing = asyncio.create_task(_list_mcp_tools(spec))
+        run_contexts.push_async_callback(_discard, mcp_listing)
         checkpointer = await run_contexts.enter_async_context(checkpoints)
         checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
         ctx = await run_contexts.enter_async_context(
@@ -499,7 +512,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 workspace=workspace,
                 artifact_store=RunArtifactStore(),
                 tool_media_store=RunToolMediaStore(),
-                mcp_servers=await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides),
+                mcp_tools=await mcp_listing,
                 session_links=session_links,
                 delegator=delegator,
                 **spec.agent_options,

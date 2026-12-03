@@ -426,81 +426,47 @@ class TestGitHubClient:
             "repository_ids": [1],
         }
 
-    def test_get_merge_request_commits_returns_commit_list(self, github_client):
-        """Test that commits are returned with author email and stats."""
-        mock_repo = Mock()
-        mock_pr = Mock()
-        mock_commit = Mock()
-        mock_commit.sha = "abc123"
-        mock_commit.commit.author.email = "dev@example.com"
-        mock_commit.stats.additions = 10
-        mock_commit.stats.deletions = 5
-        mock_pr.get_commits.return_value = [mock_commit]
-        mock_repo.get_pull.return_value = mock_pr
-        github_client.client.get_repo.return_value = mock_repo
+    def test_get_merge_request_commits_requests_only_the_commit_list(self, github_client, lazy_requester):
+        commits_url = "https://api.github.com/repos/owner/repo/pulls/7/commits"
+        payload = [
+            {
+                "sha": "abc",
+                "url": "https://api.github.com/repos/owner/repo/commits/abc",
+                "commit": {"author": {"email": "dev@example.com"}},
+            },
+            {"sha": "def", "url": "https://api.github.com/repos/owner/repo/commits/def", "commit": {"author": None}},
+        ]
+        lazy_requester.requestJsonAndCheck.side_effect = lambda verb, url, *args, **kwargs: (
+            ({}, payload) if url == commits_url else pytest.fail(f"unexpected request: {verb} {url}")
+        )
 
-        result = github_client.get_merge_request_commits("owner/repo", 1)
+        result = github_client.get_merge_request_commits("owner/repo", 7)
 
         assert result == [
-            MergeRequestCommit(sha="abc123", author_email="dev@example.com", lines_added=10, lines_removed=5)
+            MergeRequestCommit(sha="abc", author_email="dev@example.com"),
+            MergeRequestCommit(sha="def", author_email=""),
         ]
+        assert [c.args[:2] for c in lazy_requester.requestJsonAndCheck.call_args_list] == [("GET", commits_url)]
 
-    def test_get_merge_request_commits_handles_none_author(self, github_client):
-        """Test that None commit.commit.author defaults to empty email."""
-        mock_repo = Mock()
-        mock_pr = Mock()
-        mock_commit = Mock()
-        mock_commit.sha = "abc123"
-        mock_commit.commit = Mock(author=None)
-        mock_commit.stats.additions = 1
-        mock_commit.stats.deletions = 0
-        mock_pr.get_commits.return_value = [mock_commit]
-        mock_repo.get_pull.return_value = mock_pr
-        github_client.client.get_repo.return_value = mock_repo
+    def test_get_commit_line_stats_requests_the_commit(self, github_client, lazy_requester):
+        commit_url = "https://api.github.com/repos/owner/repo/commits/abc"
+        payload = {"sha": "abc", "url": commit_url, "stats": {"additions": 10, "deletions": 5, "total": 15}}
+        lazy_requester.requestJsonAndCheck.side_effect = lambda verb, url, *args, **kwargs: (
+            ({}, payload) if url == commit_url else pytest.fail(f"unexpected request: {verb} {url}")
+        )
 
-        result = github_client.get_merge_request_commits("owner/repo", 1)
+        assert github_client.get_commit_line_stats("owner/repo", "abc") == (10, 5)
+        assert [c.args[:2] for c in lazy_requester.requestJsonAndCheck.call_args_list] == [("GET", commit_url)]
 
-        assert result[0].author_email == ""
+    def test_get_commit_line_stats_counts_missing_stats_as_zero(self, github_client):
+        github_client.client.get_repo.return_value.get_commit.return_value = Mock(stats=None)
 
-    def test_get_merge_request_commits_handles_none_stats(self, github_client):
-        """Test that None commit.stats defaults to zero line counts."""
-        mock_repo = Mock()
-        mock_pr = Mock()
-        mock_commit = Mock()
-        mock_commit.sha = "abc123"
-        mock_commit.commit.author.email = "dev@example.com"
-        mock_commit.stats = None
-        mock_pr.get_commits.return_value = [mock_commit]
-        mock_repo.get_pull.return_value = mock_pr
-        github_client.client.get_repo.return_value = mock_repo
+        assert github_client.get_commit_line_stats("owner/repo", "abc") == (0, 0)
 
-        result = github_client.get_merge_request_commits("owner/repo", 1)
+    def test_get_commit_line_stats_counts_a_failed_commit_as_zero(self, github_client):
+        github_client.client.get_repo.return_value.get_commit.side_effect = GithubException(500, "error", None)
 
-        assert result[0].lines_added == 0
-        assert result[0].lines_removed == 0
-
-    def test_get_merge_request_commits_per_commit_error_continues(self, github_client):
-        """Test that a per-commit stats failure skips stats but still includes the commit."""
-        mock_repo = Mock()
-        mock_pr = Mock()
-        commit1 = Mock()
-        commit1.sha = "abc"
-        commit1.commit.author.email = "dev@example.com"
-        type(commit1).stats = property(lambda self: (_ for _ in ()).throw(GithubException(500, "error", None)))
-        commit2 = Mock()
-        commit2.sha = "def"
-        commit2.commit.author.email = "dev@example.com"
-        commit2.stats.additions = 5
-        commit2.stats.deletions = 3
-        mock_pr.get_commits.return_value = [commit1, commit2]
-        mock_repo.get_pull.return_value = mock_pr
-        github_client.client.get_repo.return_value = mock_repo
-
-        result = github_client.get_merge_request_commits("owner/repo", 1)
-
-        assert len(result) == 2
-        assert result[0].lines_added == 0  # failed commit gets zero stats
-        assert result[1].lines_added == 5
+        assert github_client.get_commit_line_stats("owner/repo", "abc") == (0, 0)
 
     def test_get_bot_commit_email(self, github_client, monkeypatch):
         """Test that bot commit email is formatted correctly."""

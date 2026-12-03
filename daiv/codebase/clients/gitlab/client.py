@@ -7,6 +7,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from functools import cached_property
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -67,6 +68,8 @@ if TYPE_CHECKING:
     AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequest | ProjectMergeRequestNote
 
 logger = logging.getLogger("daiv.clients")
+
+MERGE_REQUEST_COMMITS_CAP = 100
 
 # A just-pushed branch may not be visible to `POST /merge_requests` immediately (async post-receive lag,
 # observed ~37s on GitLab 19.x); the budget must cover that tail, and exhaustion while the branch is
@@ -1170,8 +1173,7 @@ class GitLabClient(RepoClient):
             The diff statistics (lines added, lines removed, files changed).
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        changes = mr.changes()
+        changes = project.mergerequests.get(merge_request_id, lazy=True).changes()
 
         if changes.get("overflow"):
             logger.warning("Diff changes overflow for %s!%d — stats will be incomplete", repo_id, merge_request_id)
@@ -1193,45 +1195,45 @@ class GitLabClient(RepoClient):
 
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
-
-        Uses N+1 API calls: 1 for the commit list + 1 per commit for stats.
-        Caps at 100 commits to avoid excessive API usage.
+        Get the pre-squash commit list for a merge request, capped at 100 commits so the per-commit
+        stats calls stay bounded.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID.
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        commits = list(mr.commits(get_all=True))
-
-        if len(commits) > 100:
-            logger.warning("MR %s!%d has %d commits, capping at 100 for stats", repo_id, merge_request_id, len(commits))
-            commits = commits[:100]
-
-        result: list[MergeRequestCommit] = []
-        for commit_ref in commits:
-            try:
-                full_commit = project.commits.get(commit_ref.id)
-                stats = full_commit.stats or {}
-            except GitlabError:
-                logger.warning(
-                    "Failed to fetch stats for commit %s in %s!%d, skipping", commit_ref.id, repo_id, merge_request_id
-                )
-                stats = {}
-            result.append(
-                MergeRequestCommit(
-                    sha=commit_ref.id,
-                    author_email=commit_ref.author_email or "",
-                    lines_added=stats.get("additions", 0),
-                    lines_removed=stats.get("deletions", 0),
-                )
+        listing = project.mergerequests.get(merge_request_id, lazy=True).commits(per_page=MERGE_REQUEST_COMMITS_CAP)
+        if (total := listing.total) is not None and total > MERGE_REQUEST_COMMITS_CAP:
+            logger.warning(
+                "MR %s!%d has %d commits, capping at %d", repo_id, merge_request_id, total, MERGE_REQUEST_COMMITS_CAP
             )
-        return result
+        return [
+            MergeRequestCommit(sha=commit.id, author_email=commit.author_email or "")
+            for commit in islice(listing, MERGE_REQUEST_COMMITS_CAP)
+        ]
+
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when GitLab fails to return them.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        try:
+            stats = project.commits.get(sha).stats or {}
+        except GitlabError:
+            logger.warning("Failed to fetch stats for commit %s in %s, counting zero lines", sha, repo_id)
+            return 0, 0
+        return stats.get("additions", 0), stats.get("deletions", 0)
 
     def get_bot_commit_email(self) -> str:
         """

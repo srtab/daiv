@@ -163,7 +163,7 @@ Replace `<project-name>` with your LangSmith project.
 
 Sets the DAIV webhook on every repository DAIV can access, so issue and merge request events reach the instance.
 
-This command is GitLab only. GitHub webhooks are set in the GitHub App's configuration, so on GitHub the command logs a warning and returns; see [Platform setup](../getting-started/platform-setup.md). On GitLab it also runs on its own on the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, so run it by hand only to add webhooks right away, or with `--update` to change the existing ones.
+This command is GitLab only. GitHub webhooks are set in the GitHub App's configuration, so on GitHub the command logs a warning and returns; see [Platform setup](../getting-started/platform-setup.md). On GitLab it also runs on its own on the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, so run it by hand only to add webhooks right away, or with `--update` to change the existing ones. The scheduled run takes the repositories from the catalog the repository access sync keeps (`CODEBASE_REPO_ACCESS_SYNC_CRON`) and checks each one's webhook at most once an hour: it adds a new repository's webhook on its first run after the sync has catalogued the repository, and restores a deleted webhook within an hour.
 
 !!! warning
     `--disable-ssl-verification` makes GitLab post webhook payloads, with the secret token in the `X-Gitlab-Token` header, without checking DAIV's certificate. Use it for local setups with self-signed certificates only. The scheduled run sets it only when `DEBUG` is on.

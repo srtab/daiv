@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import UTC, datetime
 from unittest.mock import Mock, call, patch
@@ -1058,82 +1059,80 @@ class TestGitLabClient:
         assert result.lines_added == 3
         assert result.lines_removed == 0
 
-    def test_get_merge_request_commits_returns_commit_list(self, gitlab_client):
-        """Test that commits are returned with author email and stats."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref]
-        full_commit = Mock(stats={"additions": 10, "deletions": 5})
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = full_commit
-        gitlab_client.client.projects.get.return_value = mock_project
+    @staticmethod
+    def _recording_gitlab(gitlab_client, *, commits=(), total=None):
+        """A real python-gitlab client whose requests are recorded and answered from ``commits``."""
+        gl = Gitlab("https://gitlab.example", private_token="t")  # noqa: S106
+        requests_made = []
+
+        def answer(verb, path, query_data=None, **kwargs):
+            requests_made.append((verb, path.removeprefix("https://gitlab.example/api/v4"), kwargs.get("per_page")))
+            response = requests.Response()
+            response.status_code = 200
+            response.headers["Content-Type"] = "application/json"
+            if path.endswith("/changes"):
+                response._content = b'{"changes": []}'
+            else:
+                response._content = json.dumps(list(commits)).encode()
+                if total is not None:
+                    response.headers["x-total"] = str(total)
+                    response.headers["Link"] = f'<https://gitlab.example/api/v4{path}?page=2>; rel="next"'
+            return response
+
+        gl.http_request = answer
+        gitlab_client.client = gl
+        return requests_made
+
+    def test_get_merge_request_commits_lists_one_page_without_getting_the_merge_request(self, gitlab_client):
+        requests_made = self._recording_gitlab(
+            gitlab_client,
+            commits=[{"id": "abc123", "author_email": "dev@example.com"}, {"id": "def456", "author_email": None}],
+        )
 
         result = gitlab_client.get_merge_request_commits("group/repo", 1)
 
+        assert requests_made == [("get", "/projects/group%2Frepo/merge_requests/1/commits", 100)]
         assert result == [
-            MergeRequestCommit(sha="abc123", author_email="dev@example.com", lines_added=10, lines_removed=5)
+            MergeRequestCommit(sha="abc123", author_email="dev@example.com"),
+            MergeRequestCommit(sha="def456", author_email=""),
         ]
 
-    def test_get_merge_request_commits_caps_at_100(self, gitlab_client):
-        """Test that commits are capped at 100."""
+    def test_get_merge_request_commits_caps_at_100_without_reading_the_next_page(self, gitlab_client, caplog):
+        requests_made = self._recording_gitlab(
+            gitlab_client, commits=[{"id": f"sha{i}", "author_email": "dev@example.com"} for i in range(100)], total=150
+        )
+
+        with caplog.at_level(logging.WARNING, logger="daiv.clients"):
+            result = gitlab_client.get_merge_request_commits("group/repo", 1)
+
+        assert [commit.sha for commit in result] == [f"sha{i}" for i in range(100)]
+        assert len(requests_made) == 1
+        assert "has 150 commits, capping at 100" in caplog.text
+
+    def test_get_merge_request_diff_stats_requests_only_the_changes(self, gitlab_client):
+        requests_made = self._recording_gitlab(gitlab_client)
+
+        gitlab_client.get_merge_request_diff_stats("group/repo", 1)
+
+        assert requests_made == [("get", "/projects/group%2Frepo/merge_requests/1/changes", None)]
+
+    def test_get_commit_line_stats_reads_the_commit(self, gitlab_client):
         mock_project = Mock()
-        mock_mr = Mock()
-        commits = [Mock(id=f"sha{i}", author_email="dev@example.com") for i in range(150)]
-        mock_mr.commits.return_value = commits
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats={"additions": 1, "deletions": 0})
+        mock_project.commits.get.return_value = Mock(stats={"additions": 10, "deletions": 5})
         gitlab_client.client.projects.get.return_value = mock_project
 
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (10, 5)
+        mock_project.commits.get.assert_called_once_with("abc123")
 
-        assert len(result) == 100
+    def test_get_commit_line_stats_counts_missing_stats_as_zero(self, gitlab_client):
+        gitlab_client.client.projects.get.return_value.commits.get.return_value = Mock(stats=None)
 
-    def test_get_merge_request_commits_handles_none_stats(self, gitlab_client):
-        """Test that None stats are treated as zero."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats=None)
-        gitlab_client.client.projects.get.return_value = mock_project
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (0, 0)
 
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
+    def test_get_commit_line_stats_counts_a_failed_commit_as_zero(self, gitlab_client):
+        gitlab_client.client.projects.get.return_value.commits.get.side_effect = GitlabGetError("404")
 
-        assert result[0].lines_added == 0
-        assert result[0].lines_removed == 0
-
-    def test_get_merge_request_commits_handles_none_author_email(self, gitlab_client):
-        """Test that None author_email defaults to empty string."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email=None)
-        mock_mr.commits.return_value = [commit_ref]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats={"additions": 1, "deletions": 0})
-        gitlab_client.client.projects.get.return_value = mock_project
-
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
-
-        assert result[0].author_email == ""
-
-    def test_get_merge_request_commits_per_commit_error_continues(self, gitlab_client):
-        """Test that a per-commit API failure skips stats but still includes the commit."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref1 = Mock(id="abc", author_email="dev@example.com")
-        commit_ref2 = Mock(id="def", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref1, commit_ref2]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.side_effect = [GitlabGetError("404"), Mock(stats={"additions": 5, "deletions": 3})]
-        gitlab_client.client.projects.get.return_value = mock_project
-
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
-
-        assert len(result) == 2
-        assert result[0].lines_added == 0  # failed commit gets zero stats
-        assert result[1].lines_added == 5
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (0, 0)
 
     def test_list_repositories_orders_by_last_activity_desc(self, gitlab_client):
         """`list_repositories` passes ``order_by=last_activity_at, sort=desc`` so recent projects surface first."""

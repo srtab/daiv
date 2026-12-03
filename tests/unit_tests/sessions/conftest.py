@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
@@ -35,6 +36,12 @@ from tests.unit_tests.conftest import site_snapshot
 
 if TYPE_CHECKING:
     from datetime import datetime, timedelta
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_merge_requests():
+    """The session page caches merge request lookups per repository branch, which tests share."""
+    cache.clear()
 
 
 def grant_read_access(user, repo_id: str) -> None:

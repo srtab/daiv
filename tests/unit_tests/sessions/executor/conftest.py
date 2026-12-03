@@ -109,8 +109,9 @@ def agent_stack(
     agent to ``claude-4-7-opus`` at ``medium``), and ``site`` is the snapshot the run takes (the field defaults).
     ``checkpointed`` is the session thread's last checkpoint values (``None``: no checkpoint yet); a fresh container
     is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns, ``ctx``'s own
-    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers``; the servers it
-    returns are the ones handed to the agent. ``build_absolute_url`` stubs the session links' URL builder, resolving
+    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers`` and
+    ``list_tools`` stubs ``list_mcp_tools``: the tools it lists from those servers are the ones handed to the agent.
+    ``build_absolute_url`` stubs the session links' URL builder, resolving
     against ``SITE_URL``.
     ``delegator_for`` stubs ``SessionJobDelegator.afor``; the delegator it returns is the one a run that may delegate
     hands over.
@@ -171,6 +172,7 @@ def agent_stack(
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
         patch("mcp_connectors.services.build_runtime_servers", return_value=[]) as build_servers,
+        patch("automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=[])) as list_tools,
         patch("automation.agent.utils.build_langsmith_config", return_value={"configurable": {}}) as langsmith,
         patch("sessions.executor.result.build_agent_result", side_effect=_build_result) as build_result,
         patch("automation.agent.usage_tracking.build_usage_summary", return_value=MagicMock(to_dict=dict)),
@@ -201,6 +203,7 @@ def agent_stack(
         stack.snapshot = snapshot
         stack.create_agent = create_agent
         stack.build_servers = build_servers
+        stack.list_tools = list_tools
         stack.langsmith = langsmith
         stack.build_result = build_result
         stack.persist = persist

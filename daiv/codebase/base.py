@@ -59,8 +59,6 @@ class MergeRequestCommit(BaseModel):
 
     sha: str = Field(min_length=1)
     author_email: str
-    lines_added: int = Field(default=0, ge=0)
-    lines_removed: int = Field(default=0, ge=0)
 
 
 class Repository(BaseModel):

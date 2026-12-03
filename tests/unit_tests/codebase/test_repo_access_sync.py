@@ -189,6 +189,99 @@ class TestSyncRepositoryAccess:
         assert not RepositoryAccess.objects.filter(repo_id="a/b").exists()  # aged out and pruned
         assert RepositoryAccess.objects.filter(repo_id="c/d", uid="8").exists()
 
+    def test_unchanged_members_keep_their_rows_and_only_refresh_synced_at(self, mock_repo_client):
+        row = _row("a/b", "7", RepoAccessLevel.WRITE)
+        row.synced_at = timezone.now() - timedelta(hours=1)
+        row.save(update_fields=["synced_at"])
+        mock_repo_client.list_repositories.return_value = [_repo("a/b")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE)
+        ]
+
+        with patch.object(RepositoryAccess.objects, "bulk_create") as bulk_create:
+            sync_repository_access_cron_task.func()
+
+        bulk_create.assert_not_called()
+        refreshed = RepositoryAccess.objects.get(repo_id="a/b", uid="7")
+        assert refreshed.pk == row.pk
+        assert refreshed.synced_at > row.synced_at
+        state = RepositoryAccessSyncState.objects.get(pk=RepositoryAccessSyncState.SINGLETON_PK)
+        assert state.status == RepositoryAccessSyncState.Status.OK
+
+    def test_unchanged_repositories_are_refreshed_in_chunks(self, mock_repo_client):
+        for slug in ("a/1", "a/2", "a/3"):
+            _row(slug, "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo(slug) for slug in ("a/1", "a/2", "a/3")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE)
+        ]
+
+        with (
+            patch("codebase.tasks.UNCHANGED_REFRESH_CHUNK", 2),
+            patch.object(RepositoryAccess.objects, "filter", wraps=RepositoryAccess.objects.filter) as access_filter,
+        ):
+            sync_repository_access_cron_task.func()
+
+        refreshed = [c.kwargs["repo_id__in"] for c in access_filter.call_args_list if "repo_id__in" in c.kwargs]
+        assert refreshed == [["a/1", "a/2"], ["a/3"]]
+
+    def test_a_failed_refresh_of_unchanged_repositories_fails_the_run(self, mock_repo_client):
+        _row("a/b", "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo("a/b")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE)
+        ]
+        real_filter = RepositoryAccess.objects.filter
+
+        def failing_refresh(*args, **kwargs):
+            if "repo_id__in" in kwargs:
+                raise RuntimeError("db down")
+            return real_filter(*args, **kwargs)
+
+        with patch.object(RepositoryAccess.objects, "filter", side_effect=failing_refresh):
+            sync_repository_access_cron_task.func()
+
+        state = RepositoryAccessSyncState.objects.get(pk=RepositoryAccessSyncState.SINGLETON_PK)
+        assert state.status == RepositoryAccessSyncState.Status.FAILED
+
+    @pytest.mark.parametrize(
+        "members",
+        [
+            [RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.READ)],
+            [RepoMember(uid="7", username="renamed", access_level=RepoAccessLevel.WRITE)],
+            [
+                RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE),
+                RepoMember(uid="8", username="user8", access_level=RepoAccessLevel.READ),
+            ],
+        ],
+        ids=["level", "username", "new-member"],
+    )
+    def test_changed_members_replace_the_rows(self, mock_repo_client, members):
+        _row("a/b", "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo("a/b")]
+        mock_repo_client.list_repository_members.return_value = members
+
+        sync_repository_access_cron_task.func()
+
+        rows = RepositoryAccess.objects.filter(repo_id="a/b")
+        assert {(r.uid, r.username, r.access_level) for r in rows} == {
+            (m.uid, m.username, m.access_level) for m in members
+        }
+
+    def test_duplicate_of_an_unchanged_member_is_still_a_write_failure(self, mock_repo_client):
+        _row("a/b", "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo("a/b")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE),
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE),
+        ]
+
+        sync_repository_access_cron_task.func()
+
+        assert RepositoryAccess.objects.filter(repo_id="a/b", uid="7").exists()
+        state = RepositoryAccessSyncState.objects.get(pk=RepositoryAccessSyncState.SINGLETON_PK)
+        assert state.status == RepositoryAccessSyncState.Status.FAILED
+
 
 @pytest.mark.django_db
 class TestSyncRepositoryCatalog:

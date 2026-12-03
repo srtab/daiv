@@ -19,6 +19,7 @@ logger = logging.getLogger("daiv.tasks")
 # GitLab refreshes last_activity_at at most hourly and both platforms detect languages in the
 # background after a push, so an empty breakdown is only trusted once the activity is this old.
 LANGUAGES_SETTLE_WINDOW = timedelta(hours=2)
+UNCHANGED_REFRESH_CHUNK = 500
 
 
 @cron(codebase_settings.REPO_ACCESS_SYNC_CRON)
@@ -34,7 +35,8 @@ def sync_repository_access_cron_task():
     never surface a repo the bot has lost. The catalog is not security-load-bearing, so its writes
     are isolated: a catalog failure marks the run degraded but never aborts the access sync.
 
-    Repo-centric: one member-list call per bot-visible repository covers all users at once.
+    Repo-centric: one member-list call per bot-visible repository covers all users at once. A repo
+    whose members are unchanged since the last sync only has its rows' ``synced_at`` refreshed.
     A per-repo failure keeps that repo's previous rows (serve-stale) and leaves their
     ``synced_at`` untouched, so authorization expires them per-repo once they age past the
     hard TTL — a repo whose sync keeps failing eventually denies access to that repo alone,
@@ -64,11 +66,11 @@ def sync_repository_access_cron_task():
         state.save(update_fields=["status"])
         return
 
-    # Snapshot which repos currently have rows, once, so the empty-member guard below does not
-    # issue a per-repo EXISTS query across the whole universe every run.
-    repos_with_rows = set(
-        RepositoryAccess.objects.filter(provider=provider).values_list("repo_id", flat=True).distinct()
-    )
+    previous_members: dict[str, set[tuple[str, str, str]]] = {}
+    for repo_id, uid, username, access_level in RepositoryAccess.objects.filter(provider=provider).values_list(
+        "repo_id", "uid", "username", "access_level"
+    ):
+        previous_members.setdefault(repo_id, set()).add((uid, username, access_level))
 
     failures = 0
 
@@ -103,6 +105,8 @@ def sync_repository_access_cron_task():
         failures += 1
         logger.exception("Repository access sync: failed to upsert repository catalog (%d repos)", len(universe))
 
+    unchanged: list[str] = []
+    unchanged_synced_at = timezone.now()
     for repo in universe:
         try:
             members = client.list_repository_members(repo.slug)
@@ -114,7 +118,7 @@ def sync_repository_access_cron_task():
             # genuinely degraded first sync must be visible in logs, not indistinguishable from a
             # legitimately member-less repo silently recorded with zero rows.
             if not members:
-                if repo.slug in repos_with_rows:
+                if repo.slug in previous_members:
                     failures += 1
                     logger.warning(
                         "Repository access sync: %s returned no members but had prior rows; keeping previous rows",
@@ -122,6 +126,11 @@ def sync_repository_access_cron_task():
                     )
                 else:
                     logger.warning("Repository access sync: %s returned no members on first sync", repo.slug)
+                continue
+            previous = previous_members.get(repo.slug, set())
+            fetched = {(member.uid, member.username, member.access_level) for member in members}
+            if len(members) == len(previous) and fetched == previous:
+                unchanged.append(repo.slug)
                 continue
             synced_at = timezone.now()
             rows = [
@@ -143,6 +152,14 @@ def sync_repository_access_cron_task():
             logger.exception("Repository access sync: failed to sync %s (keeping previous rows)", repo.slug)
             continue
 
+    for start in range(0, len(unchanged), UNCHANGED_REFRESH_CHUNK):
+        chunk = unchanged[start : start + UNCHANGED_REFRESH_CHUNK]
+        try:
+            RepositoryAccess.objects.filter(provider=provider, repo_id__in=chunk).update(synced_at=unchanged_synced_at)
+        except Exception:
+            failures += 1
+            logger.exception("Repository access sync: failed to refresh %d unchanged repositories", len(chunk))
+
     # Prune access rows for repos no longer in the universe, so a repo the bot lost access to
     # (or that was deleted/renamed) is revoked promptly rather than only after the hard TTL.
     # This trusts the listing to be complete: a *fully empty* listing is treated as a degraded
@@ -163,7 +180,7 @@ def sync_repository_access_cron_task():
         except Exception:
             failures += 1
             logger.exception("Repository access sync: failed to prune repository catalog")
-    elif repos_with_rows:
+    elif previous_members:
         # Empty listing while rows exist is a degraded response, not a real "no repos" state:
         # skip the destructive prune and mark the run failed so it does not read as clean.
         failures += 1
@@ -242,7 +259,9 @@ async def record_merge_metrics_task(
 
     Fetches MR-level diff stats and the pre-squash commit list from the platform API.
     Each commit's author email is compared against the bot's commit email to determine
-    attribution. If fetching fails, the metric is still recorded with zero counts.
+    attribution. Line stats of the listed commits, one API call each, are fetched only when a
+    commit is DAIV's or the diff stats are unavailable; otherwise the diff stats are all human
+    lines. If fetching fails, the metric is still recorded with zero counts.
 
     Args:
         repo_id: The repository ID.
@@ -295,15 +314,20 @@ async def record_merge_metrics_task(
     try:
         commits = client.get_merge_request_commits(repo_id, merge_request_iid)
         total_commits = len(commits)
-        for commit in commits:
-            is_bot = bot_email is not None and commit.author_email.lower() == bot_email.lower()
-            if is_bot:
-                daiv_commits += 1
-                daiv_lines_added += commit.lines_added
-                daiv_lines_removed += commit.lines_removed
-            else:
-                human_lines_added += commit.lines_added
-                human_lines_removed += commit.lines_removed
+        bot = bot_email.lower() if bot_email is not None else None
+        by_bot = [commit.author_email.lower() == bot for commit in commits]
+        daiv_commits = sum(by_bot)
+        if daiv_commits or diff_stats_failed:
+            for commit, is_bot in zip(commits, by_bot, strict=True):
+                added, removed = client.get_commit_line_stats(repo_id, commit.sha)
+                if is_bot:
+                    daiv_lines_added += added
+                    daiv_lines_removed += removed
+                else:
+                    human_lines_added += added
+                    human_lines_removed += removed
+        else:
+            human_lines_added, human_lines_removed = lines_added, lines_removed
 
         # If diff stats API failed but commits succeeded, use commit sums as totals
         if diff_stats_failed:
