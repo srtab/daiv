@@ -185,14 +185,10 @@ def artifact_icon(kind) -> str:
 
 
 def linked_merge_request(session) -> dict | None:
-    """The merge request a session row links: the one the session is scoped to, else the newest one recorded on its
-    runs. Expects ``runs`` prefetched newest first, as ``with_row_runs`` and ``with_merge_request_runs`` do."""
-    runs = [r for r in session.runs.all() if r.merge_request_iid]
-    iid = session.merge_request_iid or (runs[0].merge_request_iid if runs else None)
-    if iid is None:
+    """The merge request a session row links, from the annotations of ``Session.objects.with_linked_merge_request``."""
+    if session.linked_mr_iid is None:
         return None
-    url = next((r.merge_request_web_url for r in runs if r.merge_request_iid == iid and r.merge_request_web_url), "")
-    return {"iid": iid, "url": url}
+    return {"iid": session.linked_mr_iid, "url": session.linked_mr_url or ""}
 
 
 def attach_merge_request_states(sessions: Iterable) -> None:
