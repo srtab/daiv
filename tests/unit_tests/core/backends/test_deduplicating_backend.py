@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.tasks import TaskResultStatus, task
 from django.utils.json import normalize_json
 
@@ -170,3 +170,11 @@ def test_a_requeue_finds_another_queued_task_with_its_key(database_task_backend)
     queued = replace(sample_mention_task, dedup=False).enqueue(repo_id="repo-1", note_id=5)
 
     assert _requeue(running.id) == (queued, False)
+
+
+@pytest.mark.django_db
+def test_task_results_are_indexed_by_task_and_status_for_the_dedup_lookup():
+    with connection.cursor() as cursor:
+        constraints = connection.introspection.get_constraints(cursor, DBTaskResult._meta.db_table)
+
+    assert constraints["core_task_result_dedup_idx"]["columns"] == ["task_path", "status"]
