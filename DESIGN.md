@@ -717,9 +717,9 @@ then `__body`, the part that scrolls.
 Notifications in a `.toast-stack` at the top right: a `.toast` (`core/_toast.html`) on `surface-2`
 with `shadow-overlay`, its tone (`toast--error|success|warning|info`, from the Django message's
 `level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail, and a close
-button. An error is an `alert` and stays until closed. Any other level is a `status` that leaves
-after 5 seconds on its own clock, held while hovered or focused, with a bar along its foot showing
-the time left.
+button. An error stays until closed. Any other level leaves after 5 seconds on its own clock, held
+while hovered or focused, with a bar along its foot showing the time left. Screen readers hear each
+toast through base.html's live regions, `#toast-alerts` for an error and `#toast-status` otherwise.
 
 ### Pagination
 
@@ -963,7 +963,8 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
 - **Animate what arrives, not what was there.** A transcript renders still; only a turn added
   after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
   live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
-  `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`).
+  `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
+  the page root out, so the rest of the page stays live, and that the next refresh waits for.
 - **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
   travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
   `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so
@@ -978,7 +979,9 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   response shows nothing.
 - **A submit shows it is running.** `core/js/form-busy.js` marks a POST form `aria-busy` and its
   button `aria-disabled` on the first submit, drops a repeat, and adds the button's spinner
-  (`[data-busy]`) after `--loading-delay`. An HTMX request from a form or button gets the same.
+  (`[data-busy]`; an icon-only `.btn-icon` swaps its icon for it) after `--loading-delay`. A
+  native submit that never leaves the page lets go after 10 seconds. An HTMX request from a form
+  or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
   A form opts out with `data-no-busy`.
 - **Loops mean "still running"** and nothing else: a running step's label shimmers
   (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
@@ -987,9 +990,12 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
 
 `prefers-reduced-motion: reduce` reduces motion; it doesn't remove it. Opacity and colour changes
 stay: WCAG doesn't count them as motion, and a hard cut jars more. One unlayered block in
-`input.css` turns `fade-up` and `surface-rise` into plain fades, limits transitions to colour,
-opacity and shadow (slides, scales and the sidebar's width snap), turns spinners into a pulse
-instead of a frozen ring, stops the shimmer and makes CSS scrolling instant. Scripts check the
+`input.css` turns `fade-up`, `surface-rise` and the toast's timer bar into plain fades, limits
+transitions to colour, opacity and shadow (slides, scales and the sidebar's width snap), turns
+spinners into a pulse instead of a frozen ring, stops the shimmer and makes CSS scrolling instant.
+An element that fades out through `display` (`allow-discrete`) is exempt and keeps its own
+transitions, so any motion in them is neutralised directly, as the dialog's scale is;
+`tests/unit_tests/test_css_animations.py` checks the exemption covers each one. Scripts check the
 query themselves: `chat-stream.js` scrolls instantly and `sidebar-lists.js` skips the View
 Transition. New motion built from these keyframes and properties needs nothing more; a new loop
 or a scripted motion must handle the preference itself.

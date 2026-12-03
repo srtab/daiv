@@ -42,8 +42,9 @@ document.addEventListener("alpine:init", () => {
     return el.checkVisibility?.() ?? el.getClientRects().length > 0;
   }
 
+  // A closing surface is still drawn while it fades (`allow-discrete`), under `x-show`'s inline `display: none`.
   function surfaceOpen() {
-    return [...document.querySelectorAll(SURFACES)].some(shown);
+    return [...document.querySelectorAll(SURFACES)].some((el) => el.style.display !== "none" && shown(el));
   }
 
   function bound(name) {

@@ -40,8 +40,6 @@ class El {
   }
   set textContent(value) { this._text = value; }
   get textContent() { return this._text || this.children.map((c) => c.textContent).join(""); }
-  setAttribute(name, value) { this.attrs[name] = String(value); }
-  getAttribute(name) { return this.attrs[name] ?? null; }
   append(child) { child.parent = this; this.children.push(child); }
   remove() {
     if (!this.parent) return;
@@ -79,7 +77,7 @@ class El {
 const toast = (level, message) => {
   const el = new El("div", {
     cls: ["toast", level && `toast--${level}`],
-    attrs: { role: level === "error" ? "alert" : "status", "data-toast": "" },
+    attrs: { "data-toast": "" },
     children: [
       new El("p", { cls: ["toast__message"], text: message }),
       new El("button", { cls: ["toast__close"], attrs: { "data-toast-close": "" } }),
@@ -91,6 +89,8 @@ const toast = (level, message) => {
 };
 
 const stack = new El("div", { attrs: { id: "messages" } });
+const regions = { "toast-status": new El("div"), "toast-alerts": new El("div") };
+const windowListeners = {};
 const made = [];
 for (const [level, message] of server) {
   const el = toast(level, message);
@@ -120,9 +120,11 @@ const sandbox = {
   clearTimeout: (id) => { const t = timers.find((x) => x.id === id); if (t) t.cancelled = true; },
   // As the minified stylesheet serves `120ms`.
   getComputedStyle: () => ({ getPropertyValue: (name) => (name === "--motion-fast" ? ".12s" : "") }),
+  addEventListener: (name, cb) => (windowListeners[name] ||= []).push(cb),
   document: {
     documentElement: {},
-    getElementById: (id) => (id === "messages" ? stack : id === "toast-template" ? template : null),
+    createElement: (tag) => new El(tag),
+    getElementById: (id) => (id === "messages" ? stack : id === "toast-template" ? template : regions[id] ?? null),
     querySelectorAll: (selector) =>
       selector === "#messages > [data-toast]" ? stack.children.filter((c) => "data-toast" in c.attrs) : [],
   },
@@ -143,15 +145,17 @@ for (const action of actions) {
   else if (action.fire) {
     const [index, name, outside] = action.fire;
     made[index].fire(name, name === "focusout" ? { relatedTarget: outside ? null : made[index].children[1] } : {});
-  } else if (action.snapshot) snapshots.push(shown());
+  } else if (action.load) (windowListeners.load || []).forEach((cb) => cb());
+  else if (action.snapshot) snapshots.push(shown());
 }
 
+const read = (region) => regions[region].children.map((line) => line.textContent);
 process.stdout.write(JSON.stringify({
   snapshots,
   shown: shown(),
+  announced: { polite: read("toast-status"), assertive: read("toast-alerts") },
   toasts: made.map((el) => ({
     message: el.querySelector(".toast__message").textContent,
-    role: el.getAttribute("role"),
     classes: [...el.classes],
     timer: Boolean(el.querySelector(".toast__timer")),
     ttl: el.style["--toast-ttl"] ?? null,
@@ -177,10 +181,7 @@ def test_an_error_stays_and_anything_else_leaves_after_five_seconds():
 
     assert state["snapshots"] == [["Saved", "Failed"]]
     assert state["shown"] == ["Failed"]
-    assert [(t["role"], t["timer"], t["ttl"]) for t in state["toasts"]] == [
-        ("status", True, "5000ms"),
-        ("alert", False, None),
-    ]
+    assert [(t["timer"], t["ttl"]) for t in state["toasts"]] == [(True, "5000ms"), (False, None)]
 
 
 def test_a_later_toast_keeps_its_own_five_seconds():
@@ -200,12 +201,27 @@ def test_a_later_toast_keeps_its_own_five_seconds():
     assert state["shown"] == []
 
 
-def test_a_shown_error_announces_itself_and_stays():
+def test_a_shown_error_is_read_out_at_once_and_stays():
     state = drive([{"show": ["Couldn't reach GitLab", "error"]}, {"advance": 60000}])
 
     assert state["shown"] == ["Couldn't reach GitLab"]
-    assert state["toasts"][0]["role"] == "alert"
+    assert state["announced"] == {"polite": [], "assertive": ["Couldn't reach GitLab"]}
     assert "toast--error" in state["toasts"][0]["classes"]
+
+
+def test_the_servers_toasts_are_read_out_only_once_the_page_has_loaded():
+    """A live region's text at load is not announced, so it is appended after."""
+    server = [("success", "Saved"), ("error", "Failed"), ("info", "Closed early")]
+    state = drive([{"close": 2}, {"load": True}], server=server)
+
+    assert drive(server=server)["announced"] == {"polite": [], "assertive": []}
+    assert state["announced"] == {"polite": ["Saved"], "assertive": ["Failed"]}
+
+
+def test_a_toast_that_leaves_takes_its_line_out_of_the_live_region():
+    state = drive([{"show": ["Link copied", "success"]}, {"advance": 5200}])
+
+    assert state["announced"] == {"polite": [], "assertive": []}
 
 
 def test_hovering_holds_the_clock_and_leaving_resumes_what_was_left():

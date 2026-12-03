@@ -54,6 +54,7 @@ const bounds = { "--app-sidebar-min": `${MIN_WIDTH}px`, "--app-sidebar-max": `${
 const element = (s) => ({
   ...(legacy ? {} : { checkVisibility: () => s.visible }),
   getClientRects: () => (s.visible ? [{}] : []),
+  style: s.closing ? { display: "none" } : {},
 });
 
 const sandbox = {
@@ -291,6 +292,11 @@ def test_an_open_dialog_sheet_or_menu_keeps_the_key():
 @requires_node
 def test_hidden_surfaces_do_not_block_it():
     assert drive([{"key": {}}], surfaces=[{"visible": False}])["rail"] is True
+
+
+@requires_node
+def test_a_surface_fading_out_does_not_block_it():
+    assert drive([{"key": {}}], surfaces=[{"visible": True, "closing": True}])["rail"] is True
 
 
 def test_open_surfaces_are_found_by_the_shared_hook():

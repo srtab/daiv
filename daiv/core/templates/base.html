@@ -53,6 +53,8 @@
         {% include "core/_toast.html" with level=message.level_tag %}
         {% endfor %}
     </div>
+    <div id="toast-status" class="sr-only" aria-live="polite"></div>
+    <div id="toast-alerts" class="sr-only" aria-live="assertive"></div>
     <template id="toast-template">{% include "core/_toast.html" with message="" level="" %}</template>
     {% block content %}{% endblock %}
 </body>

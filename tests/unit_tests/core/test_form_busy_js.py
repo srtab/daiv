@@ -48,9 +48,19 @@ const advance = (ms) => {
   }
   now = until;
 };
-const listeners = {};
-const on = (name, cb) => (listeners[name] ||= []).push(cb);
-const fire = (name, event) => (listeners[name] || []).forEach((cb) => cb(event));
+const emitter = () => {
+  const listeners = {};
+  return {
+    addEventListener: (name, cb) => (listeners[name] ||= []).push(cb),
+    fire: (name, event) => (listeners[name] || []).forEach((cb) => cb(event)),
+  };
+};
+const { addEventListener: on, fire } = emitter();
+// Fires `name` as a cancelable event and returns whether a listener cancelled it.
+const dispatch = (name, fields, blocked = false) => {
+  fire(name, { ...fields, get defaultPrevented() { return blocked; }, preventDefault: () => { blocked = true; } });
+  return blocked;
+};
 
 const sandbox = {
   setTimeout: (cb, ms = 0) => { const id = nextId++; timers.push({ id, at: now + ms, cb }); return id; },
@@ -65,24 +75,31 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(motion, "utf8"), sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
+const parent = node("div");
+const pending = [];
 const prevented = [];
 const snapshots = [];
 const state = () => ({ form: { ...form.attrs }, button: { ...button.attrs } });
 for (const action of actions) {
   if (action === "submit" || action === "handled-submit") {
-    let blocked = action === "handled-submit";
-    fire("submit", {
-      target: form,
-      submitter: button,
-      get defaultPrevented() { return blocked; },
-      preventDefault: () => { blocked = true; },
-    });
-    prevented.push(blocked);
+    prevented.push(dispatch("submit", { target: form, submitter: button }, action === "handled-submit"));
   } else if (action.advance) advance(action.advance);
   else if (action === "restore") fire("pageshow", { persisted: true });
-  else if (action === "htmx-start") fire("htmx:beforeRequest", { detail: { elt: button } });
-  else if (action === "htmx-end") fire("htmx:afterRequest", { detail: { elt: button } });
-  else if (action === "snapshot") snapshots.push(state());
+  else if (action.htmx) {
+    // As htmx issues a request: `htmx:confirm` may drop it before any XHR exists.
+    const dropped = dispatch("htmx:confirm", { detail: { elt: button, verb: action.htmx } });
+    prevented.push(dropped);
+    if (!dropped) {
+      const xhr = emitter();
+      dispatch("htmx:beforeRequest", { detail: { elt: button, xhr, requestConfig: {} } });
+      pending.push(xhr);
+    }
+  } else if (action === "htmx-end") {
+    const xhr = pending.shift();
+    // A swap that replaced the button leaves only its parent's `htmx:afterRequest` reaching the document.
+    fire("htmx:afterRequest", { detail: { elt: parent, xhr } });
+    xhr.fire("loadend");
+  } else if (action === "snapshot") snapshots.push(state());
 }
 process.stdout.write(JSON.stringify({ prevented, snapshots, ...state() }));
 """
@@ -130,8 +147,27 @@ def test_a_page_restored_from_the_back_forward_cache_can_submit_again():
     assert state["button"] == {"aria-disabled": "true"}
 
 
-def test_an_htmx_request_holds_its_button_only_while_it_runs():
-    state = drive(["htmx-start", {"advance": 200}, "snapshot", "htmx-end", {"advance": 200}])
+def test_a_submit_that_never_leaves_the_page_lapses_so_the_form_can_submit_again():
+    """A stopped load, a 204 or a download fires no event, so nothing else would ever release the form."""
+    state = drive(["submit", {"advance": 9900}, "submit", {"advance": 200}, "snapshot", "submit"])
+
+    assert state["prevented"] == [False, True, False]
+    assert state["snapshots"][0] == {"form": {}, "button": {}}
+
+
+def test_an_htmx_request_holds_its_button_until_its_request_ends_even_when_its_swap_replaced_it():
+    state = drive([{"htmx": "post"}, {"advance": 200}, "snapshot", "htmx-end", {"advance": 200}])
 
     assert state["snapshots"][0]["button"] == {"aria-busy": "true", "aria-disabled": "true", "data-busy": ""}
     assert state["button"] == {}
+
+
+def test_a_repeat_htmx_post_is_dropped_while_the_first_runs():
+    state = drive([{"htmx": "post"}, {"htmx": "post"}, "htmx-end", {"htmx": "post"}])
+
+    assert state["prevented"] == [False, True, False]
+
+
+def test_a_repeat_htmx_get_still_runs():
+    """A filter or search form sends its latest input; htmx queues it behind the request in flight."""
+    assert drive([{"htmx": "get"}, {"htmx": "get"}])["prevented"] == [False, False]

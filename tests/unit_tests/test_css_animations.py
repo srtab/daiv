@@ -65,3 +65,23 @@ def test_an_element_animating_transform_does_not_also_position_with_it():
     ]
 
     assert not offenders, "transform both animated and used for layout:\n" + "\n".join(offenders)
+
+
+def test_every_element_fading_out_through_display_keeps_its_transitions_under_reduced_motion():
+    """The reduced-motion whitelist replaces `transition-property`, which re-pairs each element's
+    `allow-discrete` by index, so an element that fades out through `display` must be exempt."""
+    rules = list(iter_rules(INPUT_CSS))
+    exempt = next(
+        re.findall(r"\.[\w-]+|\[[\w-]+\]", selector.split(")")[0])
+        for selector, body in rules
+        if selector.startswith(":not(") and "transition-property" in body
+    )
+    offenders = [
+        part
+        for selector, body in rules
+        if "allow-discrete" in body
+        for part in selector.split(", ")
+        if "::backdrop" not in part and not any(hook in part for hook in exempt)
+    ]
+
+    assert not offenders, "fades out through `display` but isn't exempt from the whitelist:\n" + "\n".join(offenders)

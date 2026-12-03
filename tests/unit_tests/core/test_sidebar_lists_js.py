@@ -78,9 +78,11 @@ function makeContainer(name) {
 const containers = [makeContainer("persistent"), makeContainer("sheet")];
 const outside = { closest: () => null, focus: () => {} };
 
+const documentElement = { dataset: {} };
 const sandbox = {
   console: { warn: () => {} },
   document: {
+    documentElement,
     activeElement: null,
     addEventListener: (name, cb) => { if (name === "alpine:init") cb(); },
     querySelector: () => containers[0],
@@ -116,12 +118,16 @@ const names = () => containers[0].rows
   .filter((r) => r.style.viewTransitionName)
   .map((r) => [r.dataset.rowKey, r.style.viewTransitionName]);
 const glides = [];
+let gliding = 0;
 if (glide) {
   sandbox.document.startViewTransition = (update) => {
-    const entry = { before: names() };
+    const entry = { before: names(), root: !("gliding" in documentElement.dataset), overlapped: gliding > 0 };
     glides.push(entry);
-    const done = Promise.resolve().then(update).then(() => { entry.after = names(); });
-    return { ready: done, updateCallbackDone: done, finished: done };
+    gliding++;
+    const updated = Promise.resolve().then(update).then(() => { entry.after = names(); });
+    // The glide itself runs on until the next frame.
+    const finished = updated.then(() => new Promise((resolve) => frames.push(resolve))).finally(() => gliding--);
+    return { ready: updated, updateCallbackDone: updated, finished };
   };
 }
 sandbox.Alpine = { store: (name, value) => { stores[name] = value; value.init?.(); } };
@@ -130,8 +136,11 @@ vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
 const lists = stores.sidebarLists;
 const flush = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
-  while (frames.length) frames.shift()();
+  for (;;) {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+    if (!frames.length) return;
+    while (frames.length) frames.shift()();
+  }
 };
 const scroller = containers[0].scroller;
 const rowOf = (key) => (key === "outside" ? outside : containers[0].rows.find((r) => r.dataset.rowKey === key));
@@ -164,6 +173,7 @@ process.stdout.write(JSON.stringify({
   results,
   glides,
   names: names(),
+  gliding: "gliding" in documentElement.dataset,
   tinted: containers.map((c) => c.rows.filter((r) => r.classes.has("nav-row--changed")).map((r) => r.dataset.rowKey)),
   limit: lists.limit,
   local,
@@ -332,9 +342,14 @@ class TestLiveChange:
 
         named = lambda keys: [[key, "row-" + key.replace(":", "_")] for key in keys]  # noqa: E731
         assert state["glides"] == [
-            {"before": named(["s:a", "s:b", "more"]), "after": named(["s:c", "s:b", "s:a", "more"])}
+            {
+                "before": named(["s:a", "s:b", "more"]),
+                "after": named(["s:c", "s:b", "s:a", "more"]),
+                "root": False,
+                "overlapped": False,
+            }
         ]
-        assert state["names"] == []
+        assert (state["names"], state["gliding"]) == ([], False)
         assert state["html"] == [LIVE_FRESH, LIVE_FRESH]
         assert state["scrollTops"] == [300, 300]
 
@@ -344,6 +359,16 @@ class TestLiveChange:
         state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True, viewport=60)
 
         assert [key for key, _ in state["glides"][0]["after"]] == ["s:c", "s:b"]
+
+    def test_a_refresh_landing_mid_glide_waits_for_it_to_finish(self):
+        """Starting a second transition would cut the first short, and its end would clear the names the second
+        had just set, so the second would capture no rows to glide."""
+        actions = ["runs-changed", "tick", "flush", "runs-changed", "tick", "flush", "tick", "flush"]
+        state = drive(actions, html=LIVE, responses=[ok(LIVE_FRESH), ok(LIVE)], glide=True)
+
+        assert [glide["overlapped"] for glide in state["glides"]] == [False, False]
+        assert [key for key, _ in state["glides"][1]["before"]] == ["s:c", "s:b", "s:a", "more"]
+        assert (state["html"], state["names"], state["gliding"]) == ([LIVE, LIVE], [], False)
 
     def test_reduced_motion_swaps_in_place_but_still_tints(self):
         state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True, reduce=True)

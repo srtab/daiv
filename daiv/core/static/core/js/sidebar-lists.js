@@ -21,6 +21,8 @@
  * A refresh tints each row that is new or whose `data-row-state` changed (`nav-row--changed`), and,
  * where View Transitions exist and motion isn't reduced, glides the rows to their new places. Only
  * rows inside the scroller's box are named: a named row is drawn above the page while it moves.
+ * `data-gliding` on `<html>` drops the root from the transition, so the rest of the page stays live
+ * under the rows, and the next fetch waits for the glide to finish rather than cutting it short.
  */
 document.addEventListener("alpine:init", () => {
   const CHOICES_KEY = "daiv.sidebar.schedules";
@@ -146,7 +148,7 @@ document.addEventListener("alpine:init", () => {
         const response = await fetch(`${url}?${query}`, { credentials: "same-origin" });
         if (!response.ok || response.redirected) return;
         const html = await response.text();
-        if (html.includes(LISTS_MARKER)) this._swap(html, live);
+        if (html.includes(LISTS_MARKER)) await this._swap(html, live);
       } catch {
         // Offline or aborted: the rows already shown stay until the next refresh.
       } finally {
@@ -184,8 +186,10 @@ document.addEventListener("alpine:init", () => {
         requestAnimationFrame(restore);
         return;
       }
+      const root = document.documentElement;
       nameGliding();
       let named = [];
+      root.dataset.gliding = "";
       const transition = document.startViewTransition(async () => {
         replace();
         // Alpine shows the expanded schedules from microtasks; rendering is held, so no frame comes first.
@@ -193,9 +197,12 @@ document.addEventListener("alpine:init", () => {
         restore();
         named = nameGliding();
       });
-      const unname = () => named.forEach((el) => (el.style.viewTransitionName = ""));
+      const settle = () => {
+        delete root.dataset.gliding;
+        named.forEach((el) => (el.style.viewTransitionName = ""));
+      };
       transition.ready.catch(() => {});
-      transition.finished.then(unname, unname);
+      return transition.finished.then(settle, settle);
     },
   });
 });
