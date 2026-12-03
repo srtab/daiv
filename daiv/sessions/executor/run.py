@@ -4,7 +4,7 @@ import json
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -448,22 +448,25 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     main_ref = spec.ref
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
-    async with (
-        set_runtime_ctx(
-            repo_id=spec.repo_id,
-            scope=spec.scope,
-            ref=main_ref,
-            issue=spec.issue,
-            merge_request=spec.merge_request,
-            fallback_ref_on_missing=spec.fallback_ref_on_missing,
-            extra_repos=[ExtraRepo(row.repo_id, row.ref) for row in extra_rows],
-            sandbox_spec=sandbox_spec,
-            acting_user_id=spec.acting_user_id,
-            references=spec.references,
-            **spec.context_options,
-        ) as ctx,
-        checkpoints as checkpointer,
-    ):
+    async with AsyncExitStack() as run_contexts:
+        checkpointer = await run_contexts.enter_async_context(checkpoints)
+        checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
+        ctx = await run_contexts.enter_async_context(
+            set_runtime_ctx(
+                repo_id=spec.repo_id,
+                scope=spec.scope,
+                ref=main_ref,
+                issue=spec.issue,
+                merge_request=spec.merge_request,
+                fallback_ref_on_missing=spec.fallback_ref_on_missing,
+                extra_repos=[ExtraRepo(row.repo_id, row.ref) for row in extra_rows],
+                sandbox_spec=sandbox_spec,
+                acting_user_id=spec.acting_user_id,
+                references=spec.references,
+                defer_clone=bool(checkpointed.get("session_id")),
+                **spec.context_options,
+            )
+        )
         workspace = _build_workspace(ctx)
         logger.info("executor: %s for thread_id=%s", type(workspace).__name__, thread_id)
         handed_over = False
@@ -480,7 +483,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             await _persist_resolved_agent(spec, model=model, thinking_level=settings.agent.thinking_level or "")
             session_links = _session_links(spec, settings)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
-                await acquire_sandbox(workspace.session, ctx, await _checkpointed_values(checkpointer, thread_id))
+                await acquire_sandbox(workspace.session, ctx, checkpointed)
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
             delegator = (

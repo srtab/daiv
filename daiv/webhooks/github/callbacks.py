@@ -68,12 +68,28 @@ class IssueCallback(GitHubCallback):
     sender: User
 
     def accept_callback(self) -> bool:
-        # Check basic conditions
-        if not (
-            self._repo_config.issue_addressing.enabled
-            and self.issue.state == "open"
-            and self.action in ["opened", "reopened", "labeled"]
-        ):
+        """
+        Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
+        platform calls than the one before, and most issue events stop at the payload.
+        """
+        if not (self.issue.state == "open" and self.action in ["opened", "reopened", "labeled"]):
+            return False
+
+        # For labeled action, verify that a DAIV label was added
+        if self.action == "labeled":
+            if self.label is None:
+                logger.warning("Labeled action received but no label field in payload")
+                return False
+
+            if not has_bot_label([self.label.name]):
+                logger.debug("Label %s is not a DAIV label, ignoring", self.label.name)
+                return False
+
+        # For opened/reopened, check if issue has DAIV label
+        elif not has_bot_label(self.issue.label_names):
+            return False
+
+        if not self._repo_config.issue_addressing.enabled:
             return False
 
         # Check if user is allowed to interact with DAIV
@@ -93,20 +109,6 @@ class IssueCallback(GitHubCallback):
                 self.repository.full_name,
                 self.issue.number,
             )
-            return False
-
-        # For labeled action, verify that a DAIV label was added
-        if self.action == "labeled":
-            if self.label is None:
-                logger.warning("Labeled action received but no label field in payload")
-                return False
-
-            if not has_bot_label([self.label.name]):
-                logger.debug("Label %s is not a DAIV label, ignoring", self.label.name)
-                return False
-
-        # For opened/reopened, check if issue has DAIV label
-        elif not has_bot_label(self.issue.label_names):
             return False
 
         return True

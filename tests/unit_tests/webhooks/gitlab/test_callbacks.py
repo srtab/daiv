@@ -253,6 +253,14 @@ class TestIssueCallback:
         callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
         assert callback.accept_callback() is False
 
+    def test_an_update_adding_no_daiv_label_asks_the_platform_nothing(self, platform_calls):
+        changes = IssueChanges(labels=LabelChange(previous=[], current=[Label(title="bug")]))
+        callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
+
+        assert callback.accept_callback() is False
+        for platform_call in platform_calls:
+            platform_call.assert_not_called()
+
     def test_reject_callback_update_with_daiv_label_removed(self, monkeypatch_dependencies):
         """Test that callback is rejected when a DAIV label is removed."""
         changes = IssueChanges(

@@ -66,14 +66,37 @@ class IssueCallback(GitLabCallback):
     changes: IssueChanges | None = None
 
     def accept_callback(self) -> bool:
-        # Check basic conditions
+        """
+        Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
+        platform calls than the one before, and most issue events stop at the payload.
+        """
         if not (
-            self._repo_config.issue_addressing.enabled
-            and self.object_kind == "issue"
+            self.object_kind == "issue"
             and self.object_attributes.type == "Issue"
             and self.object_attributes.state == "opened"
             and self.object_attributes.action in [IssueAction.OPEN, IssueAction.UPDATE]
         ):
+            return False
+
+        # For UPDATE action, only accept if labels were changed and a DAIV label was added
+        if self.object_attributes.action == IssueAction.UPDATE:
+            if self.changes is None or self.changes.labels is None:
+                logger.debug("Issue update without label changes, ignoring")
+                return False
+
+            previous_labels = {label.title.lower() for label in self.changes.labels.previous}
+            added_labels = [
+                label.title for label in self.changes.labels.current if label.title.lower() not in previous_labels
+            ]
+            if not has_bot_label(added_labels):
+                logger.debug("No DAIV label was added in this update, ignoring")
+                return False
+
+        # For OPEN action, check if issue has DAIV label
+        elif not has_bot_label(self.object_attributes.label_names):
+            return False
+
+        if not self._repo_config.issue_addressing.enabled:
             return False
 
         # Check if user is allowed to interact with DAIV
@@ -93,24 +116,6 @@ class IssueCallback(GitLabCallback):
                 self.project.path_with_namespace,
                 self.object_attributes.iid,
             )
-            return False
-
-        # For UPDATE action, only accept if labels were changed and a DAIV label was added
-        if self.object_attributes.action == IssueAction.UPDATE:
-            if self.changes is None or self.changes.labels is None:
-                logger.debug("Issue update without label changes, ignoring")
-                return False
-
-            previous_labels = {label.title.lower() for label in self.changes.labels.previous}
-            added_labels = [
-                label.title for label in self.changes.labels.current if label.title.lower() not in previous_labels
-            ]
-            if not has_bot_label(added_labels):
-                logger.debug("No DAIV label was added in this update, ignoring")
-                return False
-
-        # For OPEN action, check if issue has DAIV label
-        elif not has_bot_label(self.object_attributes.label_names):
             return False
 
         return True

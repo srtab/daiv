@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from asgiref.sync import sync_to_async
 from langchain_core.messages import AIMessage, HumanMessage
+from sandbox_envs.spec import SandboxSpec
 from sessions.executor.lock import NoLock
 from sessions.executor.result import parse_agent_result
 from sessions.executor.spec import RunSpec
@@ -107,9 +108,10 @@ def agent_stack(
     replaces ``set_runtime_ctx`` itself, ``resolve`` replaces ``resolve_agent_settings`` (by default it resolves the
     agent to ``claude-4-7-opus`` at ``medium``), and ``site`` is the snapshot the run takes (the field defaults).
     ``checkpointed`` is the session thread's last checkpoint values (``None``: no checkpoint yet); a fresh container
-    is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns is the one handed
-    to the clone. ``build_servers`` stubs ``build_runtime_servers``; the servers it returns are the ones handed to the
-    agent. ``build_absolute_url`` stubs the session links' URL builder, resolving against ``SITE_URL``.
+    is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns, ``ctx``'s own
+    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers``; the servers it
+    returns are the ones handed to the agent. ``build_absolute_url`` stubs the session links' URL builder, resolving
+    against ``SITE_URL``.
     ``delegator_for`` stubs ``SessionJobDelegator.afor``; the delegator it returns is the one a run that may delegate
     hands over.
     ``fast_forward`` stubs bringing a warm checkout up to the remote branch; it reports nothing tried.
@@ -161,7 +163,7 @@ def agent_stack(
     session_ref = AsyncMock(return_value="")
 
     with (
-        stub_sandbox_spec() as build_spec,
+        stub_sandbox_spec(stack.ctx.sandbox if isinstance(stack.ctx.sandbox, SandboxSpec) else None) as build_spec,
         _stub_live_relay(stack) as (configured, build_client),
         patch("automation.agent.context.set_runtime_ctx", context or _set_runtime_ctx),
         patch("core.checkpointer.open_checkpointer", _open_checkpointer),

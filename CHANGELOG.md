@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Filter the repository picker by language and topic, select every match at once, unselect a repository from the list, and list only repositories you can run on; the MCP `list_repositories` tool also filters by `language` ([#1878](https://github.com/srtab/daiv/pull/1878))
 - Sample Sentry profiling per process: `SENTRY_PROFILES_SAMPLE_RATE` is now the share of processes that profile while a sampled trace runs, not the share of transactions ([#1886](https://github.com/srtab/daiv/pull/1886))
 - Give every page the same look: settings, forms, admin, sign-in and the session conversation now use the design system's colours, with teal primary actions and links, statuses on neutral chips, and captions that meet WCAG AA contrast ([#1897](https://github.com/srtab/daiv/pull/1897))
+- Start a run on a warm sandbox without cloning its repository on the worker first: DAIV checks the branch, and clones only to seed a new container ([#1898](https://github.com/srtab/daiv/pull/1898))
 
 ### Added
 
@@ -33,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
 - Fix the repository language sync crashing with `TypeError: unsupported operand type(s) for +: 'int' and 'str'` when PyGithub returns language byte counts as numeric strings, by coercing numeric values and dropping stray non-numeric entries before summing ([#1891](https://github.com/srtab/daiv/pull/1891))
 - Fix every DAIV push to a merge request on a GitLab project without CI logging an error and noting on the merge request that its pipeline could not start, and DAIV's pushes running no CI on projects whose jobs run only in branch pipelines ([#1881](https://github.com/srtab/daiv/pull/1881))
+- Fix open session pages, chat streams and the dashboard's live badges each holding a database connection for as long as they stayed open, which could leave other requests waiting for the connection pool ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix task results on the `interactive` queue never being pruned, which let the task-results table grow without bound ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix a GitLab or GitHub webhook stalling DAIV's open live views while DAIV decided whether to act on it ([#1898](https://github.com/srtab/daiv/pull/1898))
 
 ## [3.0.0] - 2026-11-24
 

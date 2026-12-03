@@ -34,6 +34,9 @@ from codebase.exceptions import (
 )
 
 _CLONE_URL = "https://gitlab.com/group/repo.git"
+_PROBE_AUTH_ERROR = GitCommandError(
+    "git ls-remote", 128, "remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://...'"
+)
 
 _REFUSAL_MESSAGES = [
     pytest.param(
@@ -284,8 +287,9 @@ class TestGitLabClient:
         assert clone_from.call_count == n_failures + 1
         assert all(c.kwargs["env"] == _expected_clone_env("glpat-eph") for c in clone_from.call_args_list)
         assert mock_sleep.call_args_list == [call(delay) for delay in backoff[:n_failures]]
-        # The partial clone dir is cleared before each re-attempt (git refuses a non-empty target).
-        assert _clone_dir_removals(mock_rmtree) == n_failures
+        # The clone dir is cleared before each attempt, so a rejected one's partial clone is gone (git refuses a
+        # non-empty target).
+        assert _clone_dir_removals(mock_rmtree) == n_failures + 1
 
     def test_load_repo_remints_after_propagation_window_when_cached_ephemeral_stays_rejected(
         self, gitlab_client, clone_setup
@@ -487,6 +491,78 @@ class TestGitLabClient:
         assert exc_info.value.ref == "gone-branch"
         assert exc_info.value.repo_slug == "group/repo"
         assert clone_from.call_count == 1
+
+    @pytest.mark.parametrize(
+        ("listing", "exists"),
+        [
+            pytest.param("abc123\trefs/heads/main\n", True, id="listed"),
+            pytest.param("", False, id="absent"),
+            pytest.param("abc123\trefs/heads/x/refs/heads/main\n", False, id="tail-match-only"),
+        ],
+    )
+    def test_probe_branch_asks_the_remote_with_the_clone_token(self, gitlab_client, clone_setup, listing, exists):
+        repository, clone_from, _ = clone_setup
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.return_value = listing
+            assert gitlab_client.probe_branch(repository, "main") is exists
+
+        git.return_value.update_environment.assert_called_once_with(**_expected_clone_env("glpat-eph"))
+        git.return_value.ls_remote.assert_called_once_with("--heads", _CLONE_URL, "refs/heads/main")
+        clone_from.assert_not_called()
+
+    def test_probe_branch_heals_a_dead_cached_token_before_the_sandbox_gets_it(self, gitlab_client, clone_setup):
+        repository, _, _ = clone_setup
+        stale_attempts = len(CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS) + 1
+
+        with (
+            patch(
+                "codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=["glpat-stale", "glpat-fresh"]
+            ),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+            patch("codebase.clients.gitlab.client.time.sleep"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.side_effect = [
+                *(_PROBE_AUTH_ERROR for _ in range(stale_attempts)),
+                "abc123\trefs/heads/main\n",
+            ]
+            assert gitlab_client.probe_branch(repository, "main") is True
+
+        invalidate.assert_called_once_with(1)
+        assert git.return_value.update_environment.call_args_list[-1] == call(**_expected_clone_env("glpat-fresh"))
+
+    def test_a_probe_whose_fresh_token_is_also_rejected_raises_without_a_clone(self, gitlab_client, clone_setup):
+        """The clone would sit through the same propagation wait and re-mint before failing alike."""
+        repository, clone_from, _ = clone_setup
+
+        with (
+            patch(
+                "codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=["glpat-stale", "glpat-fresh"]
+            ),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+            patch("codebase.clients.gitlab.client.time.sleep"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+            pytest.raises(GitCommandError),
+        ):
+            git.return_value.ls_remote.side_effect = _PROBE_AUTH_ERROR
+            gitlab_client.probe_branch(repository, "main")
+
+        invalidate.assert_called_once_with(1)
+        clone_from.assert_not_called()
+
+    def test_a_failed_probe_reads_as_no_branch(self, gitlab_client, clone_setup):
+        repository, _, _ = clone_setup
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.side_effect = GitCommandError("git ls-remote", 128, "fatal: unable to access")
+            assert gitlab_client.probe_branch(repository, "main") is False
 
     @pytest.mark.parametrize(
         ("state", "merged", "closed"), [("merged", True, False), ("opened", False, False), ("closed", False, True)]

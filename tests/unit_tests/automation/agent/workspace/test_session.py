@@ -2,7 +2,7 @@ import asyncio
 import io
 import tarfile
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import httpx
 import pytest
@@ -163,14 +163,24 @@ class TestAcquire:
         with pytest.raises(RuntimeError, match="already acquired"):
             await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
-    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+    @pytest.mark.parametrize("failure", [asyncio.CancelledError(), RuntimeError("clone failed")], ids=["stop", "error"])
+    async def test_a_seed_whose_archives_fail_to_build_starts_no_container(self, failure):
         client = FakeSandboxClient.opened()
         session = _session(client)
 
+        with pytest.raises(type(failure)):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=failure))
+
+        assert client.calls_to("start_session") == []
+        assert not session.is_acquired
+
+    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+        client = FakeSandboxClient.opened()
+        _cancel_after(client, "seed_session")
+        session = _session(client)
+
         with caplog.at_level("ERROR", logger="daiv.tools"), pytest.raises(asyncio.CancelledError):
-            await session.acquire(
-                prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError)
-            )
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
         assert client.calls_to("close_session") == [("sess-1", True)]
         assert client.sessions == {}
@@ -302,9 +312,9 @@ class TestAcquire:
         in_flight = _in_flight(client, "close_session")
         session = _session(client)
 
-        task = asyncio.create_task(
-            session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError))
-        )
+        _cancel_after(client, "seed_session")
+
+        task = asyncio.create_task(session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed()))
         await _stop_in_flight(task, *in_flight, stops=1)
 
         assert client.sessions == {}
@@ -623,6 +633,18 @@ async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_globa
     assert seeded.repo_files == {"README.md"}
     assert seeded.skills_files == {"skill-one/SKILL.md"}
     assert seeded.repos_files is None
+
+
+async def test_reusing_a_warm_container_never_takes_the_worker_clone():
+    client = FakeSandboxClient.opened()
+    prior_id = await _running(client, None)
+    session = _session(client)
+    ctx = Mock(extra_repos=())
+    type(ctx).gitrepo = PropertyMock(side_effect=AssertionError("a warm container needs no clone"))
+
+    await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
+
+    assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
 
 
 class TestGlobalSkillsArchive:

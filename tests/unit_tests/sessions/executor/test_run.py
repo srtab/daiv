@@ -112,6 +112,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
         "references": refs,
+        "defer_clone": False,
     }
     stack.build_spec.assert_awaited_once_with("env-1")
     stack.snapshot.assert_called_once_with()
@@ -1834,6 +1835,25 @@ def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: 
         bot_username="daiv",
         scope=Scope.GLOBAL,
     )
+
+
+@pytest.mark.parametrize(
+    ("checkpointed", "defer"),
+    [
+        pytest.param({"session_id": "sess-1"}, True, id="names-a-container"),
+        pytest.param({}, False, id="names-none"),
+        pytest.param(None, False, id="first-turn"),
+    ],
+)
+async def test_a_sandbox_run_defers_its_clone_only_when_its_checkpoint_names_a_container(checkpointed, defer):
+    """Only a container the thread last held can be reused warm; any other run seeds one from the clone."""
+    client = FakeSandboxClient.opened()
+    client.add_running_session("sess-1")
+
+    with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=checkpointed) as stack:
+        await execute_run(make_spec())
+
+    assert stack.context_kwargs["defer_clone"] is defer
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 from git import GitCommandError
 from github import Consts
 from github.GithubException import GithubException
@@ -265,6 +266,30 @@ class TestGitHubClient:
 
         with pytest.raises(GithubException):
             github_client.get_latest_pipelines_for_ref("owner/repo", "daiv/branch")
+
+    @pytest.mark.parametrize(
+        ("answered_name", "failure", "exists"),
+        [
+            pytest.param("main", None, True, id="found"),
+            # The API answers a renamed branch's old name with the branch under its new one.
+            pytest.param("main-renamed", None, False, id="renamed"),
+            pytest.param(None, GithubException(404, None, None), False, id="gone"),
+            pytest.param(None, GithubException(502, None, None), False, id="api-error"),
+            pytest.param(None, requests.ConnectionError("reset"), False, id="transport-error"),
+        ],
+    )
+    def test_probe_branch_asks_the_branches_api(self, github_client, answered_name, failure, exists):
+        repository = Mock(slug="owner/repo")
+        get_branch = github_client.client.get_repo.return_value.get_branch
+        get_branch.return_value.name = answered_name
+        get_branch.side_effect = failure
+
+        with patch("codebase.clients.github.client.Repo.clone_from") as clone_from:
+            assert github_client.probe_branch(repository, "main") is exists
+
+        github_client.client.get_repo.assert_called_once_with("owner/repo", lazy=True)
+        github_client.client.get_repo.return_value.get_branch.assert_called_once_with("main")
+        clone_from.assert_not_called()
 
     def test_get_merge_request_note_reads_the_comment_through_the_issue(self, github_client):
         mock_repo = Mock()

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import httpx
 from skills.services import global_skill_files
 
+from automation.agent.context import in_threads, wait_out
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
 from core.sandbox.schemas import StartSessionRequest
 
@@ -152,11 +153,11 @@ class SandboxSession:
         """Hold a container for this run.
 
         ``prior_id`` and ``prior_fingerprint`` are what the thread's checkpoint recorded. ``seed`` builds the repository
-        and global-skills archives, and runs only for a freshly started container. Raises
-        ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one, and
-        re-raises a failed start, or a failed seed after removing the new container. A reuse that fails or is cancelled
-        stops the warm container, and a start cancelled in flight removes the container the sandbox still creates,
-        before the error propagates.
+        and global-skills archives, and runs only when no warm container is reused, before one is started: a failed
+        build (a clone, say) leaves no container behind. Raises ``SandboxEgressUnavailableError`` when the sandbox has
+        no egress proxy for an environment that needs one, and re-raises a failed build or start, or a failed seed
+        after removing the new container. A reuse that fails or is cancelled stops the warm container, and a start
+        cancelled in flight removes the container the sandbox still creates, before the error propagates.
         """
         if self._session_id is not None:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
@@ -175,8 +176,9 @@ class SandboxSession:
                 self._session_id, self._egress, self._acquisition = prior_id, egress, acquisition
                 self._checkpointed = True
                 return
+        archives = await seed()
         session_id = await self._start(egress)
-        await self._seed(session_id, seed)
+        await self._seed(session_id, archives)
         self._session_id, self._egress, self._acquisition = session_id, egress, acquisition
 
     async def refresh_credential(self) -> bool:
@@ -232,7 +234,7 @@ class SandboxSession:
         if session_id is not None:
             keep = resumable and self._checkpointed
             self._track(self._close(session_id, force=not keep, after="the run"))
-        await _wait_out(self._cleanups)
+        await wait_out(self._cleanups)
 
     def _track(self, cleanup: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.ensure_future(cleanup)
@@ -241,7 +243,7 @@ class SandboxSession:
         return task
 
     async def _finish(self, cleanup: Awaitable[None]) -> None:
-        await _wait_out({self._track(cleanup)})
+        await wait_out({self._track(cleanup)})
 
     async def _close(self, session_id: str, *, force: bool, after: str) -> None:
         """Stop ``session_id``, or remove it with ``force``; a failure is logged as a possible leak, never raised.
@@ -382,17 +384,19 @@ class SandboxSession:
             return
         await self._close(session_id, force=True, after="a cancelled start")
 
-    async def _seed(self, session_id: str, seed: Callable[[], Awaitable[SessionSeed]]) -> None:
+    async def _seed(self, session_id: str, archives: SessionSeed) -> None:
         try:
-            repo_archive, skills_archive, skills_seed_errors, repos_archive = await seed()
             await self._client.seed_session(
-                session_id, repo_archive=repo_archive, skills_archive=skills_archive, repos_archive=repos_archive
+                session_id,
+                repo_archive=archives.repo_archive,
+                skills_archive=archives.skills_archive,
+                repos_archive=archives.repos_archive,
             )
-            self._skills_seed_errors = skills_seed_errors
+            self._skills_seed_errors = archives.skills_seed_errors
         # BaseException: a stopped turn must not leave the new container behind.
         except BaseException as exc:
             if isinstance(exc, Exception):
-                logger.exception("Failed to build or seed sandbox session %s", session_id)
+                logger.exception("Failed to seed sandbox session %s", session_id)
             await self._finish(self._close(session_id, force=True, after="an interrupted seed"))
             raise
 
@@ -478,26 +482,17 @@ async def _seed_archives(working_dir: str, extra_dirs: Mapping[str, str] | None 
 
 async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> None:
     """Acquire the run's container, reusing the warm one ``checkpointed`` (the thread's last checkpoint values) names
-    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clone."""
+    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clones, taken then if deferred."""
+
+    async def seed() -> SessionSeed:
+        main, *extras = await in_threads(
+            lambda: ctx.gitrepo, *((lambda handle=handle: handle.gitrepo) for handle in ctx.extra_repos)
+        )
+        return await _seed_archives(
+            str(main.working_dir),
+            {h.repository.slug: str(r.working_dir) for h, r in zip(ctx.extra_repos, extras, strict=True)},
+        )
+
     await session.acquire(
-        prior_id=checkpointed.get("session_id"),
-        prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
-        seed=lambda: _seed_archives(
-            str(ctx.gitrepo.working_dir), {h.repository.slug: str(h.gitrepo.working_dir) for h in ctx.extra_repos}
-        ),
+        prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed
     )
-
-
-async def _wait_out(tasks: set[asyncio.Task[None]]) -> None:
-    """Wait for ``tasks`` even when the caller is cancelled meanwhile, then re-raise that cancellation."""
-    cancelled: asyncio.CancelledError | None = None
-    while pending := {task for task in tasks if not task.done()}:
-        try:
-            await asyncio.wait(pending)
-        except asyncio.CancelledError as exc:
-            cancelled = exc
-    if cancelled is not None:
-        try:
-            raise cancelled
-        finally:
-            del cancelled

@@ -102,6 +102,15 @@ class TestIssueCallback:
         )
         assert callback.accept_callback() is False
 
+    def test_a_non_daiv_label_asks_the_platform_nothing(self, platform_calls):
+        callback = create_issue_callback(
+            action="labeled", issue_labels=[Label(id=2, name="bug")], label=Label(id=4, name="bug")
+        )
+
+        assert callback.accept_callback() is False
+        for platform_call in platform_calls:
+            platform_call.assert_not_called()
+
     def test_reject_callback_labeled_without_label_field(self, monkeypatch_dependencies):
         """Test that callback is rejected when labeled action has no label field."""
         callback = create_issue_callback(action="labeled", issue_labels=[Label(id=1, name=BOT_LABEL)], label=None)
