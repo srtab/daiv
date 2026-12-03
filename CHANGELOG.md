@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Give every page the same look: settings, forms, admin, sign-in and the session conversation now use the design system's colours, with teal primary actions and links, statuses on neutral chips, and captions that meet WCAG AA contrast ([#1897](https://github.com/srtab/daiv/pull/1897))
 - Start a run on a warm sandbox without cloning its repository on the worker first: DAIV checks the branch, and clones only to seed a new container ([#1898](https://github.com/srtab/daiv/pull/1898))
 - Start a run that uses MCP servers sooner: their tools are listed while its repository and sandbox are prepared ([#1899](https://github.com/srtab/daiv/pull/1899))
-- Make fewer GitLab and GitHub calls: the webhook cron checks each GitLab repository's webhook at most once an hour, so a webhook deleted by hand comes back within the hour, and a merge with no DAIV commit is recorded without one call per commit ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Make fewer GitLab and GitHub calls: the webhook cron takes GitLab repositories from the catalog the access sync keeps and checks each one's webhook at most once an hour, so a new repository gets its webhook once the access sync has catalogued it and a webhook deleted by hand comes back within the hour, and a merge with no DAIV commit is recorded without one call per commit ([#1899](https://github.com/srtab/daiv/pull/1899))
 
 ### Added
 
