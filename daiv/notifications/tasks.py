@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 from uuid import UUID
 
+from django.core.cache import cache
 from django.db import IntegrityError
 from django.db.models import Count, Q
 from django.tasks import task
@@ -330,6 +331,7 @@ def reclassify_missing_envelopes_cron_task():
 
 
 REDRIVE_BATCH_LIMIT = 200
+REDRIVE_CURSOR_KEY = "notifications:redrive-cursor"
 
 
 @cron("*/15 * * * *")
@@ -344,6 +346,10 @@ def redrive_missing_notifications_cron_task():
     (notify-worthy, or woken by a CI failure) and that are still missing at least one recipient's Notification
     row; the per-run/batch unique constraints make the re-emit idempotent, so recipients that already have a row
     are left untouched.
+
+    Each tick checks the next ``REDRIVE_BATCH_LIMIT`` candidates, oldest first, after the ``(finished_at, pk)`` cursor
+    the previous tick left in the cache, and starts over from the oldest once a tick reaches the newest, so every
+    candidate in the window is checked within a few ticks however many there are. A lost cursor restarts the rotation.
 
     ``locked_task`` (non-blocking) skips this tick if the prior one still holds the lock.
     """
@@ -375,11 +381,20 @@ def redrive_missing_notifications_cron_task():
         )
         .select_related("envelope", "session", "session__scheduled_job", "session__scheduled_job__user", "user")
         .prefetch_related("session__scheduled_job__subscribers")
-        .order_by("finished_at")[:REDRIVE_BATCH_LIMIT]
+        .order_by("finished_at", "pk")
     )
+    if (cursor := cache.get(REDRIVE_CURSOR_KEY)) is not None:
+        cursor_at, cursor_pk = cursor
+        candidates = candidates.filter(Q(finished_at__gt=cursor_at) | Q(finished_at=cursor_at, pk__gt=cursor_pk))
+    batch = list(candidates[:REDRIVE_BATCH_LIMIT])
+    if len(batch) == REDRIVE_BATCH_LIMIT:
+        last = batch[-1]
+        cache.set(REDRIVE_CURSOR_KEY, (last.finished_at, last.pk), timeout=RECLASSIFY_MAX_AGE.total_seconds())
+    else:
+        cache.delete(REDRIVE_CURSOR_KEY)
 
     redriven = 0
-    for run in candidates:
+    for run in batch:
         if not within_relevance_window(run.finished_at) or run.effective_muted:
             continue
         if not notifies(run, run.envelope.status):
