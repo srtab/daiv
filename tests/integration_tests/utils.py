@@ -22,12 +22,11 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
 
     from langchain_core.messages import BaseMessage
-    from langchain_core.tools import ToolCall
+    from langchain_core.tools import BaseTool, ToolCall
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RuntimeCtx
     from automation.agent.delegation import JobDelegator
-    from automation.agent.mcp.schemas import UserMcpServer
 
 INTERRUPT_ALL_TOOLS_CONFIG = {
     # SkillMiddleware
@@ -124,12 +123,14 @@ def agent_settings_on(model_name: str, ctx: RuntimeCtx) -> AgentSettings:
     return resolve_agent_settings(site=site, repo=ctx.config, run=run)
 
 
-async def default_mcp_servers() -> list[tuple[str, UserMcpServer]]:
-    """The MCP servers the executor resolves for a run without an acting user: the site's active globals."""
+async def default_mcp_tools() -> list[BaseTool]:
+    """The MCP tools the executor lists for a run without an acting user: the site's active globals'."""
     from asgiref.sync import sync_to_async
     from mcp_connectors.services import build_runtime_servers
 
-    return await sync_to_async(build_runtime_servers)()
+    from automation.agent.mcp.toolkits import list_mcp_tools
+
+    return await list_mcp_tools(await sync_to_async(build_runtime_servers)())
 
 
 def extract_tool_calls(messages: list[BaseMessage]) -> list[ToolCall]:
@@ -257,7 +258,7 @@ async def run_agent_once(
             checkpointer=InMemorySaver(),
             interrupt_on=interrupt_on,
             workspace=DiskWorkspace(ctx),
-            mcp_servers=await default_mcp_servers(),
+            mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
         )

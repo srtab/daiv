@@ -18,7 +18,7 @@ from .prompt_leak import assert_no_prompt_leak
 from .utils import (
     ASK_USER_MODELS,
     agent_settings_on,
-    default_mcp_servers,
+    default_mcp_tools,
     extract_tool_calls,
     final_text,
     measure,
@@ -58,7 +58,7 @@ async def agent_runner(model_name: str):
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
             workspace=DiskWorkspace(ctx),
-            mcp_servers=await default_mcp_servers(),
+            mcp_tools=await default_mcp_tools(),
         )
 
         async def run(content: str) -> dict:

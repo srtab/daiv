@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.tools")
 
 
-async def _load_server_tools(name: str, server: UserMcpServer, backend: BackendProtocol) -> list[BaseTool]:
-    """Load, filter and prefix one server's tools, which save the files their results embed under ``backend``.
+async def _list_server_tools(name: str, server: UserMcpServer) -> list[BaseTool]:
+    """List, filter and prefix one server's tools.
 
     Bounded by ``TOOL_LOAD_TIMEOUT``; no ``Exception`` escapes: a hang or any error degrades to an empty list so one
     endpoint can neither freeze nor blank its peers.
@@ -49,15 +49,26 @@ async def _load_server_tools(name: str, server: UserMcpServer, backend: BackendP
         tool.name = f"{name}_{tool.name}"
         tool.tags = ["mcp_server"]
         tool.metadata = {**(tool.metadata or {}), "mcp_server": name}
-        save_embedded_files(tool, backend)
     return tools
 
 
-async def load_mcp_tools(servers: Sequence[tuple[str, UserMcpServer]], backend: BackendProtocol) -> list[BaseTool]:
-    """Load the tools of every ``(name, server)`` pair concurrently; a server that fails to load contributes none."""
+async def list_mcp_tools(servers: Sequence[tuple[str, UserMcpServer]]) -> list[BaseTool]:
+    """List the tools of every ``(name, server)`` pair concurrently; a server that fails to load contributes none.
+
+    The tools need no workspace yet, so a run lists them while its workspace is still being prepared, then hands them
+    to :func:`bind_mcp_tools`.
+    """
     if not servers:
         return []
 
     logger.debug("Connecting to MCP servers: %s", {name: server.url for name, server in servers})
-    per_server = await asyncio.gather(*(_load_server_tools(name, server, backend) for name, server in servers))
+    per_server = await asyncio.gather(*(_list_server_tools(name, server) for name, server in servers))
     return [tool for server_tools in per_server for tool in server_tools]
+
+
+def bind_mcp_tools(tools: Sequence[BaseTool], backend: BackendProtocol) -> list[BaseTool]:
+    """Make each of ``tools``, freshly listed by :func:`list_mcp_tools`, save the files its results embed under
+    ``backend``."""
+    for tool in tools:
+        save_embedded_files(tool, backend)
+    return list(tools)

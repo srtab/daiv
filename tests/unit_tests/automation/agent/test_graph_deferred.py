@@ -1,10 +1,7 @@
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from automation.agent.mcp.schemas import UserMcpServer
 from core.model_choice import EMPTY_CHOICE
 from tests.unit_tests.conftest import FakeWorkspace, agent_settings, site_snapshot
-
-MCP_SERVERS = [("acme", UserMcpServer(type="http", url="http://acme/mcp"))]
 
 
 def _common_patches():
@@ -14,7 +11,7 @@ def _common_patches():
         patch("automation.agent.graph.create_explore_subagent"),
         patch("automation.agent.graph.load_custom_subagents", AsyncMock(return_value=[])),
         patch("automation.agent.graph.create_deep_agent"),
-        patch("automation.agent.graph.load_mcp_tools"),
+        patch("automation.agent.graph.bind_mcp_tools"),
         # The defer-or-bind decision now reads deferred_settings through the shared helpers in
         # middlewares.deferred_tools (used by both the main agent and subagents), so patch it there.
         patch("automation.agent.middlewares.deferred_tools.deferred_settings"),
@@ -43,7 +40,7 @@ class TestCreateDaivAgentDeferredFlag:
                 mock_create_explore,
                 mock_load_custom,
                 mock_create_deep_agent,
-                mock_load_mcp_tools,
+                mock_bind_mcp_tools,
                 mock_deferred_settings,
                 mock_get_model,
                 *_,
@@ -55,7 +52,8 @@ class TestCreateDaivAgentDeferredFlag:
 
             mcp_tool = StructuredTool.from_function(func=lambda **k: "x", name="t1", description="d")
             # tools=None => default single-tool list; pass tools=[] to exercise the empty-toolset path.
-            mock_load_mcp_tools.return_value = [mcp_tool] if tools is None else tools
+            listed = [mcp_tool] if tools is None else tools
+            mock_bind_mcp_tools.side_effect = lambda listed_tools, backend: list(listed_tools)
 
             mock_get_model.return_value = MagicMock()
 
@@ -74,16 +72,18 @@ class TestCreateDaivAgentDeferredFlag:
             ctx.config.context_file_name = "AGENTS.md"
             ctx.git_platform = MagicMock()
 
+            workspace = FakeWorkspace()
             await create_daiv_agent(
                 settings=agent_settings(site=site),
                 ctx=ctx,
-                workspace=FakeWorkspace(),
-                mcp_servers=MCP_SERVERS,
+                workspace=workspace,
+                mcp_tools=listed,
                 auto_commit_changes=False,
             )
+            mock_bind_mcp_tools.assert_called_once_with(listed, workspace.backend)
             return (
                 mock_create_deep_agent,
-                mock_load_mcp_tools,
+                mock_bind_mcp_tools,
                 mcp_tool,
                 mock_create_gp,
                 mock_load_custom,
@@ -94,18 +94,16 @@ class TestCreateDaivAgentDeferredFlag:
                 p.stop()
 
     async def test_flag_off_passes_eager_tools(self):
-        mock_create_deep_agent, mock_load_mcp_tools, mcp_tool, *_ = await self._run(flag_on=False)
+        mock_create_deep_agent, _, mcp_tool, *_ = await self._run(flag_on=False)
 
-        mock_load_mcp_tools.assert_awaited_once_with(MCP_SERVERS, ANY)
         kwargs = mock_create_deep_agent.call_args.kwargs
         assert kwargs["tools"] == [mcp_tool]
         middleware_types = [type(m).__name__ for m in kwargs["middleware"]]
         assert "DeferredToolsMiddleware" not in middleware_types
 
     async def test_flag_on_passes_empty_tools_and_adds_middleware(self):
-        mock_create_deep_agent, mock_load_mcp_tools, _, *_ = await self._run(flag_on=True)
+        mock_create_deep_agent, *_ = await self._run(flag_on=True)
 
-        mock_load_mcp_tools.assert_awaited_once_with(MCP_SERVERS, ANY)
         kwargs = mock_create_deep_agent.call_args.kwargs
         assert kwargs["tools"] == []
         middleware_types = [type(m).__name__ for m in kwargs["middleware"]]

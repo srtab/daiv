@@ -415,6 +415,11 @@ async def _record_publish_result(
         logger.exception("executor: failed to record the publish result on run_id=%s", run_id)
 
 
+async def _discard(task: asyncio.Task) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
@@ -426,6 +431,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     from automation.agent.context import ExtraRepo, set_runtime_ctx
     from automation.agent.events import record_publish_result
     from automation.agent.graph import create_daiv_agent
+    from automation.agent.mcp.toolkits import list_mcp_tools
     from automation.agent.middlewares.slash_commands import resets_thread, skips_sandbox
     from automation.agent.usage_tracking import track_usage_metadata
     from automation.agent.utils import build_langsmith_config
@@ -449,6 +455,9 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
     async with AsyncExitStack() as run_contexts:
+        servers = await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides)
+        mcp_listing = asyncio.create_task(list_mcp_tools(servers))
+        run_contexts.push_async_callback(_discard, mcp_listing)
         checkpointer = await run_contexts.enter_async_context(checkpoints)
         checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
         ctx = await run_contexts.enter_async_context(
@@ -499,7 +508,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 workspace=workspace,
                 artifact_store=RunArtifactStore(),
                 tool_media_store=RunToolMediaStore(),
-                mcp_servers=await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides),
+                mcp_tools=await mcp_listing,
                 session_links=session_links,
                 delegator=delegator,
                 **spec.agent_options,

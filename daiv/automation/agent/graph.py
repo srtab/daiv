@@ -26,7 +26,7 @@ from automation.agent.constants import (
 )
 from automation.agent.context import RuntimeCtx
 from automation.agent.delegation import DELEGATE_JOBS_TOOL_NAME
-from automation.agent.mcp.toolkits import load_mcp_tools
+from automation.agent.mcp.toolkits import bind_mcp_tools
 from automation.agent.middlewares.artifacts import ArtifactsMiddleware
 from automation.agent.middlewares.ask_user_question import AskUserQuestionMiddleware
 from automation.agent.middlewares.context_usage import ContextUsageMiddleware
@@ -75,13 +75,13 @@ from core.model_choice import EMPTY_CHOICE, ModelChoice
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from langchain_core.tools import BaseTool
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.store.base import BaseStore
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.artifacts import ArtifactStore
     from automation.agent.delegation import JobDelegator
-    from automation.agent.mcp.schemas import UserMcpServer
     from automation.agent.session_links import SessionLinksResolver
     from automation.agent.tool_media import ToolMediaStore
     from automation.agent.workspace.base import Workspace
@@ -191,7 +191,7 @@ async def create_daiv_agent(
     workspace: Workspace,
     artifact_store: ArtifactStore | None = None,
     tool_media_store: ToolMediaStore | None = None,
-    mcp_servers: Sequence[tuple[str, UserMcpServer]] = (),
+    mcp_tools: Sequence[BaseTool] = (),
     auto_commit_changes: bool = True,
     capture_patch: bool = False,
     checkpointer: BaseCheckpointSaver | None = None,
@@ -214,8 +214,8 @@ async def create_daiv_agent(
         artifact_store: Where ``publish_artifact`` keeps files and ``fetch_artifact`` reads them; ``None`` leaves both
             tools out (the run executor always passes one).
         tool_media_store: Where the images and files of tool results are kept for the transcript; ``None`` keeps none.
-        mcp_servers: The ``(name, server)`` pairs whose tools the agent gets, resolved by the run executor for the
-            acting user; empty leaves MCP tools out.
+        mcp_tools: The MCP servers' tools the agent gets, freshly listed by ``list_mcp_tools`` for this agent alone,
+            which binds them to the workspace; empty leaves MCP tools out.
         auto_commit_changes: Whether to commit the changes to the repository when the agent finishes.
         capture_patch: Whether to expose the run's working-tree diff as ``model_patch`` in the
             output state at turn end. For eval harnesses; keep ``False`` for normal runs.
@@ -254,11 +254,11 @@ async def create_daiv_agent(
         backend, agent_root, ctx.config.context_file_name, AGENTS_MEMORY_SYSTEM_PROMPT
     )
 
-    # Fetched before subagents are built so the general-purpose and custom subagents inherit the
+    # Bound before subagents are built so the general-purpose and custom subagents inherit the
     # parent's MCP toolset — otherwise a `task` delegation that calls an MCP tool fails with
     # "command not found". Explore and the code-review detectors stay deliberately scoped and don't
     # receive it.
-    mcp_tools = await load_mcp_tools(mcp_servers, backend)
+    mcp_tools = bind_mcp_tools(mcp_tools, backend)
 
     subagent_models = ConfiguredModels("subagent", settings.subagent_models, chain=chain)
     skill_models = ConfiguredModels("skill", settings.skill_models, chain=chain, builds=subagent_models.builds)
