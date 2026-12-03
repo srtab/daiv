@@ -148,6 +148,11 @@ class SessionOrigin(models.TextChoices):
         return frozenset({cls.SCHEDULE, cls.PIPELINE_WEBHOOK, cls.DELEGATED_JOB, cls.SUBMODULE_MERGE})
 
     @classmethod
+    def run_only(cls) -> frozenset[str]:
+        """Triggers that only add a run to a session that already exists, so no session's origin is one of them."""
+        return frozenset({cls.DELEGATION_RESUME, cls.SUBMODULE_MERGE})
+
+    @classmethod
     def one_active(cls) -> frozenset[str]:
         """Triggers of which a session has at most one READY or RUNNING run (``run_one_active_per_session``)."""
         return frozenset({cls.API_JOB, cls.MCP_JOB, cls.DELEGATED_JOB, cls.DELEGATION_RESUME})

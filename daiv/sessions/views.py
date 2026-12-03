@@ -265,7 +265,11 @@ class SessionListView(LoginRequiredMixin, FilterView):
         if context["has_active_filters"] and self.archived is False:
             archived = SessionFilter(self.request.GET, queryset=self._listed(archived=True))
             context["archived_matches"] = archived.qs.count()
-        context["origins"] = SessionOrigin.choices
+        context["origins"] = [
+            (value, label)
+            for value, label in SessionOrigin.choices
+            if value not in SessionOrigin.run_only() or value == context["current_trigger"]
+        ]
         context["statuses"] = STATUS_CHOICES
         context["scopes"] = SCOPE_CHOICES
         context["ranges"] = RANGE_CHOICES
