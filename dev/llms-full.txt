@@ -5763,7 +5763,7 @@ The project access token pushes at the Developer level. If a branch protection r
 
 Warning
 
-Revoking a `daiv-clone` token early makes the next clone of that project fail authentication until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
+Revoking a `daiv-clone` token early makes the next run on that project fail authentication, when it checks the branch or clones, until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
 
 ### GitHub
 
