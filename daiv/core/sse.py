@@ -10,12 +10,18 @@ live here rather than being restated per endpoint.
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from functools import wraps
 from typing import TYPE_CHECKING, Any
 
+from django.db import close_old_connections
 from django.http import StreamingHttpResponse
 
+from asgiref.sync import sync_to_async
+
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Iterable
+    from collections.abc import AsyncIterable, Callable, Coroutine, Iterable
 
 # Bounds how long one connection occupies a worker. What the cap means to the client is
 # each endpoint's own business: chat and nav close silently so EventSource reconnects
@@ -54,7 +60,37 @@ def sse_response(frames: Iterable[str] | AsyncIterable[str]) -> StreamingHttpRes
     ``X-Accel-Buffering: no`` + ``Cache-Control: no-cache`` are the load-bearing
     headers that stop nginx from buffering the stream — keep them in one place so
     the callers can't drift.
+
+    An async stream first hands back the DB connection its request thread opened (authentication, the view's own
+    reads): Django returns it to the pool only when the response closes, minutes later for a stream. Reads the stream
+    makes afterwards go through :func:`stream_query`.
     """
+    if isinstance(frames, AsyncGenerator):
+        frames = _request_connection_released(frames)
     return StreamingHttpResponse(
         frames, content_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
+
+
+async def _request_connection_released(frames: AsyncGenerator[str]) -> AsyncGenerator[str]:
+    await sync_to_async(close_old_connections)()
+    async with aclosing(frames):
+        async for frame in frames:
+            yield frame
+
+
+def stream_query[**P, R](func: Callable[P, R]) -> Callable[P, Coroutine[Any, Any, R]]:
+    """Make ``func`` a DB read a stream can repeat for its whole life without holding a pooled connection.
+
+    It runs off the request's thread, which would otherwise keep the connection until the response closes, and hands
+    the connection back to the pool when it returns.
+    """
+
+    @wraps(func)
+    def read(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return func(*args, **kwargs)
+        finally:
+            close_old_connections()
+
+    return sync_to_async(read, thread_sensitive=False)
