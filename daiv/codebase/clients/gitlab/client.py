@@ -7,6 +7,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from functools import cached_property
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -67,6 +68,8 @@ if TYPE_CHECKING:
     AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequest | ProjectMergeRequestNote
 
 logger = logging.getLogger("daiv.clients")
+
+MERGE_REQUEST_COMMITS_CAP = 100
 
 # A just-pushed branch may not be visible to `POST /merge_requests` immediately (async post-receive lag,
 # observed ~37s on GitLab 19.x); the budget must cover that tail, and exhaustion while the branch is
@@ -1170,8 +1173,7 @@ class GitLabClient(RepoClient):
             The diff statistics (lines added, lines removed, files changed).
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        changes = mr.changes()
+        changes = project.mergerequests.get(merge_request_id, lazy=True).changes()
 
         if changes.get("overflow"):
             logger.warning("Diff changes overflow for %s!%d — stats will be incomplete", repo_id, merge_request_id)
@@ -1204,13 +1206,15 @@ class GitLabClient(RepoClient):
             List of commits with their sha and author email.
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        commits = list(mr.commits(get_all=True))
-
-        if len(commits) > 100:
-            logger.warning("MR %s!%d has %d commits, capping at 100", repo_id, merge_request_id, len(commits))
-            commits = commits[:100]
-        return [MergeRequestCommit(sha=commit.id, author_email=commit.author_email or "") for commit in commits]
+        listing = project.mergerequests.get(merge_request_id, lazy=True).commits(per_page=MERGE_REQUEST_COMMITS_CAP)
+        if (total := listing.total) is not None and total > MERGE_REQUEST_COMMITS_CAP:
+            logger.warning(
+                "MR %s!%d has %d commits, capping at %d", repo_id, merge_request_id, total, MERGE_REQUEST_COMMITS_CAP
+            )
+        return [
+            MergeRequestCommit(sha=commit.id, author_email=commit.author_email or "")
+            for commit in islice(listing, MERGE_REQUEST_COMMITS_CAP)
+        ]
 
     def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
         """

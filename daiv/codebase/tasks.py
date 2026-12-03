@@ -12,13 +12,14 @@ from codebase.conf import settings as codebase_settings
 from core.utils import locked_task
 
 if TYPE_CHECKING:
-    from codebase.base import MergeRequestCommit, Repository
+    from codebase.base import Repository
 
 logger = logging.getLogger("daiv.tasks")
 
 # GitLab refreshes last_activity_at at most hourly and both platforms detect languages in the
 # background after a push, so an empty breakdown is only trusted once the activity is this old.
 LANGUAGES_SETTLE_WINDOW = timedelta(hours=2)
+UNCHANGED_REFRESH_CHUNK = 500
 
 
 @cron(codebase_settings.REPO_ACCESS_SYNC_CRON)
@@ -104,6 +105,8 @@ def sync_repository_access_cron_task():
         failures += 1
         logger.exception("Repository access sync: failed to upsert repository catalog (%d repos)", len(universe))
 
+    unchanged: list[str] = []
+    unchanged_synced_at = timezone.now()
     for repo in universe:
         try:
             members = client.list_repository_members(repo.slug)
@@ -124,13 +127,12 @@ def sync_repository_access_cron_task():
                 else:
                     logger.warning("Repository access sync: %s returned no members on first sync", repo.slug)
                 continue
-            synced_at = timezone.now()
-            repo_rows = RepositoryAccess.objects.filter(provider=provider, repo_id=repo.slug)
             previous = previous_members.get(repo.slug, set())
             fetched = {(member.uid, member.username, member.access_level) for member in members}
             if len(members) == len(previous) and fetched == previous:
-                repo_rows.update(synced_at=synced_at)
+                unchanged.append(repo.slug)
                 continue
+            synced_at = timezone.now()
             rows = [
                 RepositoryAccess(
                     provider=provider,
@@ -143,12 +145,20 @@ def sync_repository_access_cron_task():
                 for member in members
             ]
             with transaction.atomic():
-                repo_rows.delete()
+                RepositoryAccess.objects.filter(provider=provider, repo_id=repo.slug).delete()
                 RepositoryAccess.objects.bulk_create(rows)
         except Exception:
             failures += 1
             logger.exception("Repository access sync: failed to sync %s (keeping previous rows)", repo.slug)
             continue
+
+    for start in range(0, len(unchanged), UNCHANGED_REFRESH_CHUNK):
+        chunk = unchanged[start : start + UNCHANGED_REFRESH_CHUNK]
+        try:
+            RepositoryAccess.objects.filter(provider=provider, repo_id__in=chunk).update(synced_at=unchanged_synced_at)
+        except Exception:
+            failures += 1
+            logger.exception("Repository access sync: failed to refresh %d unchanged repositories", len(chunk))
 
     # Prune access rows for repos no longer in the universe, so a repo the bot lost access to
     # (or that was deleted/renamed) is revoked promptly rather than only after the hard TTL.
@@ -301,17 +311,16 @@ async def record_merge_metrics_task(
     total_commits = 0
     daiv_commits = 0
 
-    def by_bot(commit: MergeRequestCommit) -> bool:
-        return bot_email is not None and commit.author_email.lower() == bot_email.lower()
-
     try:
         commits = client.get_merge_request_commits(repo_id, merge_request_iid)
         total_commits = len(commits)
-        daiv_commits = sum(1 for commit in commits if by_bot(commit))
+        bot = bot_email.lower() if bot_email is not None else None
+        by_bot = [commit.author_email.lower() == bot for commit in commits]
+        daiv_commits = sum(by_bot)
         if daiv_commits or diff_stats_failed:
-            for commit in commits:
+            for commit, is_bot in zip(commits, by_bot, strict=True):
                 added, removed = client.get_commit_line_stats(repo_id, commit.sha)
-                if by_bot(commit):
+                if is_bot:
                     daiv_lines_added += added
                     daiv_lines_removed += removed
                 else:

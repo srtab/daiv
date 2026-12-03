@@ -208,6 +208,42 @@ class TestSyncRepositoryAccess:
         state = RepositoryAccessSyncState.objects.get(pk=RepositoryAccessSyncState.SINGLETON_PK)
         assert state.status == RepositoryAccessSyncState.Status.OK
 
+    def test_unchanged_repositories_are_refreshed_in_chunks(self, mock_repo_client):
+        for slug in ("a/1", "a/2", "a/3"):
+            _row(slug, "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo(slug) for slug in ("a/1", "a/2", "a/3")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE)
+        ]
+
+        with (
+            patch("codebase.tasks.UNCHANGED_REFRESH_CHUNK", 2),
+            patch.object(RepositoryAccess.objects, "filter", wraps=RepositoryAccess.objects.filter) as access_filter,
+        ):
+            sync_repository_access_cron_task.func()
+
+        refreshed = [c.kwargs["repo_id__in"] for c in access_filter.call_args_list if "repo_id__in" in c.kwargs]
+        assert refreshed == [["a/1", "a/2"], ["a/3"]]
+
+    def test_a_failed_refresh_of_unchanged_repositories_fails_the_run(self, mock_repo_client):
+        _row("a/b", "7", RepoAccessLevel.WRITE)
+        mock_repo_client.list_repositories.return_value = [_repo("a/b")]
+        mock_repo_client.list_repository_members.return_value = [
+            RepoMember(uid="7", username="user7", access_level=RepoAccessLevel.WRITE)
+        ]
+        real_filter = RepositoryAccess.objects.filter
+
+        def failing_refresh(*args, **kwargs):
+            if "repo_id__in" in kwargs:
+                raise RuntimeError("db down")
+            return real_filter(*args, **kwargs)
+
+        with patch.object(RepositoryAccess.objects, "filter", side_effect=failing_refresh):
+            sync_repository_access_cron_task.func()
+
+        state = RepositoryAccessSyncState.objects.get(pk=RepositoryAccessSyncState.SINGLETON_PK)
+        assert state.status == RepositoryAccessSyncState.Status.FAILED
+
     @pytest.mark.parametrize(
         "members",
         [
