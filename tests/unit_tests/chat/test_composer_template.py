@@ -276,7 +276,6 @@ def test_autocomplete_announces_via_its_own_surface_group_slot():
     assert "surfaceGroup.join(() => { this.slashDismissed = true; })" in js
 
 
-DIFF_CSS = DAIV_DIR / "chat" / "static" / "chat" / "css" / "diff.css"
 TODOS_WRAPPER = re.compile(r"\.chat-todos \{([^}]*)\}")
 
 
@@ -290,7 +289,7 @@ def test_progress_drawer_mounts_its_todo_rows_in_the_sizing_wrapper(member_clien
 
     assert drawer.index('class="chat-todos"') < drawer.index('class="chat-todo"')
 
-    wrapper = TODOS_WRAPPER.search(DIFF_CSS.read_text(encoding="utf-8"))
+    wrapper = TODOS_WRAPPER.search(INPUT_CSS.read_text(encoding="utf-8"))
     assert wrapper, ".chat-todos is gone — the rows it sizes are mounted in nothing"
     assert "font-size:" in wrapper.group(1), ".chat-todos no longer sizes the rows it wraps"
     assert "gap:" in wrapper.group(1), ".chat-todos no longer separates the rows it wraps"

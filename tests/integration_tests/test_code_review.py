@@ -44,7 +44,7 @@ from .prompt_leak import assert_no_prompt_leak
 from .utils import (
     CODE_REVIEW_MODELS,
     agent_settings_on,
-    default_mcp_servers,
+    default_mcp_tools,
     final_text,
     measure,
     require_provider_for_model,
@@ -160,7 +160,7 @@ async def test_code_review_recall(model_name, case, eval_request):
             settings=agent_settings_on(model_name, ctx),
             ctx=ctx,
             workspace=workspace,
-            mcp_servers=await default_mcp_servers(),
+            mcp_tools=await default_mcp_tools(),
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
             ask_user_enabled=False,

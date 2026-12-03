@@ -163,7 +163,7 @@ class Sidebar:
             .listed_for(self.user, mine=True)
             .filter(scheduled_job__isnull=True)
             .only(*_SESSION_FIELDS)
-            .with_merge_request_runs()
+            .with_linked_merge_request()
             .order_by("-last_active_at")
         )
 

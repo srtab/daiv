@@ -72,7 +72,7 @@
       </template>
       <div class="chat-question__actions" x-show="isQuestionOpen(item.turnIndex)">
         <button type="button" class="btn-secondary" @click="skipQuestion()">{% translate "Skip" %}</button>
-        <button type="button" class="btn-primary chat-question__answer"
+        <button type="button" class="btn-accent chat-question__answer"
                 :disabled="!canAnswerQuestion(item.seg)"
                 @click="answerQuestion(item.seg)">{% translate "Answer" %}</button>
       </div>
@@ -82,7 +82,7 @@
   <template x-if="item.kind === 'delegated'">
     <div class="artifact-card" data-testid="delegated-card">
       <div class="artifact-card__header">
-        {% icon "share" "h-4 w-4 shrink-0 text-gray-400" %}
+        {% icon "share" "h-4 w-4 shrink-0 text-text-muted" %}
         <span x-text="TranscriptLabels.t('delegated_jobs')"></span>
         <span class="artifact-card__meta font-normal tracking-normal normal-case" x-show="item.legs.length"
               x-text="item.legs.length"></span>
@@ -120,7 +120,7 @@
   <template x-if="item.kind === 'artifacts'">
     <div class="artifact-card">
       <div class="artifact-card__header">
-        {% icon "paper-clip" "h-4 w-4 shrink-0 text-gray-400" %}
+        {% icon "paper-clip" "h-4 w-4 shrink-0 text-text-muted" %}
         <span>{% translate "Artifacts" %}</span>
         <span class="artifact-card__meta font-normal tracking-normal normal-case"
               x-text="item.items.filter((it) => it.state === 'published').length"></span>
@@ -138,7 +138,7 @@
             </template>
             <template x-if="art.state === 'error'">
               <div class="contents">
-                <span class="shrink-0 text-red-400" aria-hidden="true">×</span>
+                <span class="shrink-0 text-status-fail" aria-hidden="true">×</span>
                 <span class="artifact-card__title" x-text="art.title"></span>
                 <span class="artifact-card__meta artifact-card__meta--error" x-text="art.message"></span>
               </div>

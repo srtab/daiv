@@ -17,6 +17,7 @@ One row per review run and commit. The rows of overlapping reviews of one commit
 | `superseded` | `BooleanField`, default false | Set on a queued row when its run started on a newer commit (R11). |
 | `sent_state` | `CharField`, choices `ReviewEntryState` | What DAIV last sent for this row's platform entry. |
 | `sent_outcome` | `CharField`, choices `ReviewOutcome`, blank | The outcome last sent, when `sent_state` is `finished`. |
+| `reaction_owed` | `BooleanField`, default false | Set in the write that moves the row's platform entry into or out of queued or in progress, on a platform that reacts (FR-015, R15); cleared once the reaction is set. Migration 0049. |
 | `created_at`, `updated_at` | `DateTimeField` | `auto_now_add` / `auto_now`. |
 
 Constraints and indexes:
@@ -24,6 +25,7 @@ Constraints and indexes:
 - Unique `(run, sha)` where `run` is not null: one row per run and commit.
 - Index `(repo_id, sha)`: the same-commit lookup.
 - Partial index on `sent_state` for rows not `finished` and not `absent`: the sweep's scan.
+- Partial index `(repo_id, merge_request_iid)` where `reaction_owed`: the owed reactions the sync and the sweep set.
 
 ### ReviewEntryState (`TextChoices`)
 
@@ -81,9 +83,19 @@ No transition leaves `finished` or `absent`. A queued entry superseded at start 
 new row starts on the new one. Where a rule counts time from a run's end, the end is `Run.finished_at`, or the row's
 `updated_at` once the run is gone.
 
+## Reaction (GitLab, FR-015)
+
+A merge request shows DAIV's 👀 while any of its rows has `sent_state` queued or in progress. A send that moves a
+group into or out of those states marks the group's rows `reaction_owed` in the same write. The sync of a run and the
+sweep both end by setting the reaction of each merge request their rows owe, once per merge request, under a lock on
+that merge request: it reads whether any row is queued or in progress, sets or takes off the reaction, and clears the
+marks it read. A refusal (logged once per repository) or a merge request that is gone clears them too; any other
+failure leaves them for the next sweep.
+
 ## Related changes
 
 - `PullRequestAssistant.review_status: bool = True` in `daiv/codebase/repo_config.py` (R6). Read on a row's first
   send, in the sync task; off makes the row `absent`.
 - `REVIEW_CHECK_NAME = "daiv/code-review"` in `daiv/core/constants.py`: the entry's name on both platforms.
+- `RepoClient.set_review_reaction` and `RepoClient.reacts_while_reviewing` (true on GitLab only), FR-015.
 - No change to `Run`, `Session` or `InboxEvent`.

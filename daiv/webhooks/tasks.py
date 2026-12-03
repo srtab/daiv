@@ -3,7 +3,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from django.conf import settings as django_settings
-from django.core.management import call_command
 from django.tasks import task
 
 from crontask import cron
@@ -16,6 +15,7 @@ from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from webhooks.conf import settings
+from webhooks.gitlab.hook_setup import set_unchecked_webhooks
 
 if TYPE_CHECKING:
     from django.tasks import TaskContext
@@ -32,9 +32,10 @@ if codebase_settings.CLIENT == GitPlatform.GITLAB:
     @task
     def setup_webhooks_cron_task():
         """
-        Setup webhooks for all repositories periodically.
+        Set the webhook of every catalogued repository whose webhook this task has not found or set within the last
+        hour, without SSL verification when ``DEBUG`` is on. See ``set_unchecked_webhooks``.
         """
-        call_command("setup_webhooks", disable_ssl_verification=django_settings.DEBUG)
+        set_unchecked_webhooks(enable_ssl_verification=not django_settings.DEBUG)
 
 
 @task(dedup=True, dedup_on=("repo_id", "issue_iid", "mention_note_id"), takes_context=True)

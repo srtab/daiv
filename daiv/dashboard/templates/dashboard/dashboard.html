@@ -9,7 +9,7 @@
 <div class="animate-fade-up page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Home" %}</h1>
-        <p class="mt-1.5 text-[15px] font-light text-text-muted">
+        <p class="page-lede">
             {% blocktranslate with name=user.name|default:user.email %}Welcome back, {{ name }}{% endblocktranslate %}
         </p>
     </div>

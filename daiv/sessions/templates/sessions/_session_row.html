@@ -1,9 +1,9 @@
 {% load agent_tags i18n icon_tags l10n session_tags %}
 {% comment %}
 Context:
-- session: the row's session, with its runs prefetched newest first.
+- session: the row's session, from ``Session.objects.with_row_runs``.
 {% endcomment %}
-{% with latest=session.runs.all|first %}
+{% with latest=session.latest_runs|first %}
 {% with variant=latest.status|status_variant %}
 <div class="session-row group{% if latest.status == 'FAILED' %} session-row--failed{% endif %}"
      {% if latest %}data-run-id="{{ latest.id }}" data-run-status="{{ latest.status }}"

@@ -229,7 +229,7 @@ Creating these tokens needs the token's user to hold at least the Maintainer rol
 The project access token pushes at the Developer level. If a branch protection rule matches the branches DAIV pushes to, for example a wildcard pattern that limits pushes to Maintainers, allow Developers to push on that pattern, or pushes fail.
 
 !!! warning
-    Revoking a `daiv-clone` token early makes the next clone of that project fail authentication until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
+    Revoking a `daiv-clone` token early makes the next run on that project fail authentication, when it checks the branch or clones, until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
 
 ### GitHub
 

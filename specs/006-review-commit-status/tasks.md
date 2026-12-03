@@ -169,6 +169,19 @@ Principle V does not apply: no prompt, skill, tool description or middleware cha
 
 ---
 
+## Phase 8: Merge request reaction (FR-015, added 2026-12-02)
+
+**Purpose**: show a running review on GitLab's merge request page, where the entry shows only as the pipeline's state (research R15). Delivered in srtab/daiv#1896.
+
+- [X] T044 [P] Tests for `GitLabClient.set_review_reaction` in tests/unit_tests/codebase/clients/gitlab/test_client.py: awards `eyes` on the merge request; an award already made and one already gone are no error; takes off only DAIV's own `eyes`; a 403 is `ReviewCheckRefused`; other failures propagate.
+- [X] T045 [P] Tests for the reaction in tests/unit_tests/sessions/test_review_entries.py: set on queued, taken off on finish, kept while a review of another commit is shown, untouched from queued to in progress, none without an entry or with the setting off, owed after a failure or a held lock and set by the sweep, set once after a supersede, a refusal logged once per repository, a merge request that is gone owing nothing, and no call on a platform that does not react.
+- [X] T046 Add `RepoClient.reacts_while_reviewing` and `set_review_reaction` in daiv/codebase/clients/base.py, implemented in daiv/codebase/clients/gitlab/client.py.
+- [X] T047 Add `ReviewEntry.reaction_owed` and its partial index, migration 0049; mark it in `ReviewEntries._send_locked`, and set owed reactions at the end of `sync` and `sweep` in daiv/sessions/review_entries.py.
+- [X] T048 [P] Describe the reaction in docs/features/pull-request-assistant.md and docs/customization/repository-config.md, and in the `review_status` field description in daiv/codebase/repo_config.py.
+- [X] T049 Run `make lint`, `make lint-typing`, `make test` and `mkdocs build --strict`, and quickstart Q12 on the local GitLab (19.5.6): 👀 on when the entry was queued, off once it finished.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

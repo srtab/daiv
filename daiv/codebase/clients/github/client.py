@@ -361,6 +361,23 @@ class GitHubClient(RepoClient):
             self._configure_commit_identity(repo)
             yield repo
 
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """
+        Ask the API for ``branch``. An installation token git accepts as soon as it is minted needs no warming, so
+        unlike GitLab's probe this one leaves the credential alone. A failed call reads as ``False``: the caller
+        clones, which reports the real error. So does a renamed branch, which the API follows to its new name but
+        ``git clone --branch`` does not.
+        """
+        try:
+            found = self.client.get_repo(repository.slug, lazy=True).get_branch(branch)
+        except Exception as exc:  # noqa: BLE001 — the clone it falls back to reports the real error
+            if not is_not_found(exc):
+                logger.warning(
+                    "Could not probe %s for branch %r; cloning instead", repository.slug, branch, exc_info=True
+                )
+            return False
+        return found.name == branch
+
     def _mint_installation_token(self, repository: Repository) -> str:
         """Mint a short-lived installation token scoped to this repository only.
 
@@ -764,10 +781,7 @@ class GitHubClient(RepoClient):
 
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a pull request with per-commit stats.
-
-        Accessing ``commit.stats`` triggers a lazy per-commit API call, so this
-        is effectively N+1 requests (same pattern as GitLab). GitHub limits
+        Get the pre-squash commit list for a pull request, one paginated listing; GitHub limits
         PR commits to 250, so no explicit cap is applied.
 
         Args:
@@ -775,32 +789,32 @@ class GitHubClient(RepoClient):
             merge_request_id: The pull request number.
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
         """
-        repo = self.client.get_repo(repo_id, lazy=True)
-        pr = repo.get_pull(merge_request_id)
+        pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
         result: list[MergeRequestCommit] = []
         for commit in pr.get_commits():
             author = commit.commit.author if commit.commit else None
-            try:
-                stats = commit.stats
-                lines_added = stats.additions if stats else 0
-                lines_removed = stats.deletions if stats else 0
-            except GithubException:
-                logger.warning(
-                    "Failed to fetch stats for commit %s in %s#%d, skipping", commit.sha, repo_id, merge_request_id
-                )
-                lines_added = 0
-                lines_removed = 0
-            result.append(
-                MergeRequestCommit(
-                    sha=commit.sha,
-                    author_email=(author.email if author else "") or "",
-                    lines_added=lines_added,
-                    lines_removed=lines_removed,
-                )
-            )
+            result.append(MergeRequestCommit(sha=commit.sha, author_email=(author.email if author else "") or ""))
         return result
+
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when GitHub fails to return them.
+        """
+        try:
+            stats = self.client.get_repo(repo_id, lazy=True).get_commit(sha).stats
+        except GithubException:
+            logger.warning("Failed to fetch stats for commit %s in %s, counting zero lines", sha, repo_id)
+            return 0, 0
+        return (stats.additions, stats.deletions) if stats else (0, 0)
 
     def get_bot_commit_email(self) -> str:
         """

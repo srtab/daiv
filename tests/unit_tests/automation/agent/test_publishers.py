@@ -2431,7 +2431,7 @@ def _metadata(branch: str) -> dict:
 
 async def _submodule_ctx(world, *, access=None, options=None, clone_branch="main"):
     """The run's context over a clone of ``group/app`` completed as the run would complete it."""
-    from automation.agent.context import RepoHandle, _submodule_handles, _submodule_roles
+    from automation.agent.context import RepoHandle, WorkerClone, _submodule_handles, _submodule_roles
     from codebase.clients.checkout import CheckoutOptions, RepoCheckout
     from tests.unit_tests.submodule_repos import Access
 
@@ -2445,12 +2445,11 @@ async def _submodule_ctx(world, *, access=None, options=None, clone_branch="main
         repo_id="group/app",
         client=client,
         repository=world.repository("group/app"),
-        gitrepo=repo,
+        clone=WorkerClone(repo=repo, seconds=0.0),
         config=config,
         ref=clone_branch,
         current_ref=clone_branch,
         head_detached=False,
-        clone_seconds=0.0,
         checkout=report,
     )
     roles = _submodule_roles([main])

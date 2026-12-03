@@ -210,12 +210,12 @@ def test_cancel_link_is_scope_aware(admin_client):
     glob = admin_client.get(reverse("mcp_connectors:global_create")).content.decode()
     # Extract the Cancel link's href from the Actions section (look for button after "Save")
     personal_cancel_match = re.search(
-        r'<button[^>]*class="btn-primary"[^>]*>.*?</button>\s*<a href="([^"]*)"[^>]*class="btn-secondary"',
+        r'<button[^>]*class="btn-accent"[^>]*>.*?</button>\s*<a href="([^"]*)"[^>]*class="btn-secondary"',
         personal,
         re.DOTALL,
     )
     glob_cancel_match = re.search(
-        r'<button[^>]*class="btn-primary"[^>]*>.*?</button>\s*<a href="([^"]*)"[^>]*class="btn-secondary"',
+        r'<button[^>]*class="btn-accent"[^>]*>.*?</button>\s*<a href="([^"]*)"[^>]*class="btn-secondary"',
         glob,
         re.DOTALL,
     )

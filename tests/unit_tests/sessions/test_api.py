@@ -571,7 +571,7 @@ async def test_session_turns_leaves_out_a_merge_request_it_did_not_look_up(clien
 
     with (
         patch("sessions.page_state.ahydrate_thread", hydrated),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         in_flight = (await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))).json()
         await Run.objects.filter(pk=run.pk).aupdate(status=RunStatus.SUCCESSFUL)
@@ -911,7 +911,7 @@ async def test_session_turns_report_ci_on_the_merge_requests_the_session_owns(cl
     hydrated = HydratedThread([], False, None, None, None)
     with (
         patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=hydrated)),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         resp = await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))
 

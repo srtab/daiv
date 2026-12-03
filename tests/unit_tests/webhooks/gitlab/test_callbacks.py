@@ -253,6 +253,14 @@ class TestIssueCallback:
         callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
         assert callback.accept_callback() is False
 
+    def test_an_update_adding_no_daiv_label_asks_the_platform_nothing(self, platform_calls):
+        changes = IssueChanges(labels=LabelChange(previous=[], current=[Label(title="bug")]))
+        callback = create_issue_callback(action=IssueAction.UPDATE, issue_labels=[Label(title="bug")], changes=changes)
+
+        assert callback.accept_callback() is False
+        for platform_call in platform_calls:
+            platform_call.assert_not_called()
+
     def test_reject_callback_update_with_daiv_label_removed(self, monkeypatch_dependencies):
         """Test that callback is rejected when a DAIV label is removed."""
         changes = IssueChanges(
@@ -437,17 +445,56 @@ class TestMergeRequestCallback:
     @pytest.mark.parametrize(
         ("action", "state"),
         [
+            (MergeRequestAction.OPEN, "opened"),
             (MergeRequestAction.MERGE, "merged"),
             (MergeRequestAction.CLOSE, "closed"),
             (MergeRequestAction.REOPEN, "opened"),
             (MergeRequestAction.UPDATE, "opened"),
         ],
     )
-    def test_accept_a_merge_a_close_a_reopen_or_an_update(self, action, state):
+    def test_accept_an_open_a_merge_a_close_a_reopen_or_an_update(self, action, state):
         assert create_merge_request_callback(action=action, state=state).accept_callback() is True
 
     def test_reject_the_rest(self):
-        assert create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened").accept_callback() is False
+        assert (
+            create_merge_request_callback(action=MergeRequestAction.APPROVED, state="opened").accept_callback() is False
+        )
+
+    @pytest.mark.parametrize(
+        ("action", "state"),
+        [
+            (MergeRequestAction.OPEN, "opened"),
+            (MergeRequestAction.MERGE, "merged"),
+            (MergeRequestAction.CLOSE, "closed"),
+            (MergeRequestAction.REOPEN, "opened"),
+            (MergeRequestAction.UPDATE, "opened"),
+        ],
+    )
+    async def test_every_event_forgets_the_merge_request_cached_for_its_branch(self, action, state):
+        with (
+            patch("webhooks.gitlab.callbacks.aforget_merge_request", autospec=True) as forget,
+            patch.object(Ownerships, "aclose", autospec=True),
+            patch.object(Ownerships, "areopen", autospec=True),
+            patch.object(Ownerships, "aset_draft", autospec=True),
+            patch("codebase.tasks.record_merge_metrics_task", aenqueue=AsyncMock()),
+        ):
+            await create_merge_request_callback(action=action, state=state).process_callback()
+
+        forget.assert_awaited_once_with("group/repo", "feat/something")
+
+    async def test_an_open_does_nothing_else(self, archive):
+        callback = create_merge_request_callback(action=MergeRequestAction.OPEN, state="opened")
+        with (
+            patch.object(Ownerships, "aclose", autospec=True) as close,
+            patch.object(Ownerships, "areopen", autospec=True) as reopen,
+            patch.object(Ownerships, "aset_draft", autospec=True) as set_draft,
+            patch.object(MergeRequestCallback, "_record_merge_metrics", autospec=True) as metrics,
+        ):
+            await callback.process_callback()
+
+        for mock in (close, reopen, set_draft, metrics):
+            mock.assert_not_awaited()
+        archive.assert_not_called()
 
     async def test_an_update_never_closes(self, archive):
         callback = create_merge_request_callback(action=MergeRequestAction.UPDATE, state="opened", draft=True)

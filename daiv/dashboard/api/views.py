@@ -29,19 +29,24 @@ from __future__ import annotations
 
 import logging
 import time
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from django.db import Error as DatabaseError
-from django.db import close_old_connections
 
-from asgiref.sync import sync_to_async
 from ninja import Router
 from ninja.security import django_auth
 from notifications.context_processors import query_unread_count
 from sessions.models import Run, Session
 
-from core.sse import KEEP_ALIVE_FRAME, STREAM_MAX_DURATION_S, data_frame, end_frame, retry_frame, sse_response
+from core.sse import (
+    KEEP_ALIVE_FRAME,
+    STREAM_MAX_DURATION_S,
+    data_frame,
+    end_frame,
+    retry_frame,
+    sse_response,
+    stream_query,
+)
 from core.ui_events import UIEventKind, UIEventStream, aread_session_revision, is_transient_bus_error, redis_connections
 from dashboard.context_processors import running_snapshot
 
@@ -64,34 +69,22 @@ RETRY_MS = 3_000
 FAILURE_RETRY_MS = 30_000
 
 
-# ``thread_sensitive=False``: the default mints one executor thread per request context
-# and holds it until the response ends, which here is the duration cap — an idle thread
-# per open tab. These hops touch no shared sync state and span no transaction, so the
-# loop's bounded default executor is enough.
-_in_db_thread = partial(sync_to_async, thread_sensitive=False)
-
-
-@_in_db_thread
+@stream_query
 def _open_visible_runs(user: User):
     """Resolve run visibility once per connection.
 
     ``visible_to`` costs a platform-identity read plus a cache round-trip to build, and
     none of that changes for the life of a stream; only the RUNNING count does.
     """
-    try:
-        return Run.objects.visible_to(user)
-    finally:
-        close_old_connections()
+    return Run.objects.visible_to(user)
 
 
-@_in_db_thread
+@stream_query
 def _snapshot(user: User, visible) -> dict[str, Any] | None:
     """The whole nav state in one trip to the DB thread, or ``None`` when the DB failed.
 
     Sync because the querysets are (Django's async ORM is ``sync_to_async`` underneath
-    anyway) — one hop beats two. The connection goes back to the pool on the way out: a
-    stream idles for up to the duration cap, and one it holds without using is one
-    ``DB_POOL_MAX_SIZE`` cannot give a request that would use it.
+    anyway) — one hop beats two.
 
     ``None`` rather than zeros: the caller cannot tell a fabricated zero from a real one,
     and pushing one would blank a badge that is still correct in the browser.
@@ -101,11 +94,9 @@ def _snapshot(user: User, visible) -> dict[str, Any] | None:
     except DatabaseError as err:
         logger.warning("nav: recount failed for user pk=%s: %s", user.pk, err)
         return None
-    finally:
-        close_old_connections()
 
 
-@_in_db_thread
+@stream_query
 def _session_is_visible(user: User, thread_id: str) -> bool:
     """Whether ``user`` may view the session, so one tab cannot subscribe to another's.
 
@@ -117,8 +108,6 @@ def _session_is_visible(user: User, thread_id: str) -> bool:
     except DatabaseError as err:
         logger.warning("nav: session visibility check failed for user pk=%s: %s", user.pk, err)
         return False
-    finally:
-        close_old_connections()
 
 
 def _session_frame(revision: int) -> str:

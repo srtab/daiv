@@ -61,7 +61,8 @@ step sits where it does:
    stream raised, was stopped or lost its reader. A stream that lost its slot leaves the container running while the
    checkpoint still names it, since the holder that took over reuses it.
    A run with a ``Run`` row (``spec.run_id``) then records on it how long its
-   clone took and how its container was acquired (``clone_seconds``, ``sandbox_acquisition``), even when a repeated stop
+   clone took (empty when a warm container left it untaken) and how its container was acquired (``clone_seconds``,
+   ``sandbox_acquisition``), even when a repeated stop
    cancelled the release; a failed write, or a missing row, is logged. Then the context and the checkpointer close.
 7. ``hooks.on_success(outcome)``; or, for any ``Exception`` since the lock step,
    ``hooks.on_failure(exc, draft_published=..., snapshot=...)`` and then the error is re-raised.

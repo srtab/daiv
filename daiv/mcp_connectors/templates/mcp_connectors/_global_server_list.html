@@ -1,21 +1,21 @@
-{% load i18n %}
+{% load i18n icon_tags %}
 {% comment %}Read-only global-server cards for non-admin members: name, transport,
    description, exposed tools, and a boolean health badge WITHOUT the reason string
    (reasons can name server env vars). No management controls.{% endcomment %}
 <div class="mt-3">
 {% if servers %}
-<div class="overflow-hidden rounded-2xl border border-white/[0.06]">
+<div class="overflow-hidden panel-list">
     {% for s in servers %}
-    <div class="border-b border-white/[0.06] px-6 py-4 last:border-b-0 {% if not s.is_loadable %}opacity-60{% endif %}">
+    <div class="border-b border-border px-6 py-4 last:border-b-0 {% if not s.is_loadable %}opacity-60{% endif %}">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span class="text-[15px] font-medium text-white">{{ s.name }}</span>
+            <span class="text-[15px] font-medium text-text-strong">{{ s.name }}</span>
             <span class="status-badge status-badge-pending">{{ s.get_transport_display }}</span>
             {% include "mcp_connectors/_status_badge.html" with s=s %}
             {% if s.is_loadable and not s.health.ok %}
             <span class="status-badge status-badge-warning">{% translate "Degraded" %}</span>
             {% endif %}
         </div>
-        {% if s.description %}<div class="mt-1 truncate text-sm text-gray-400">{{ s.description }}</div>{% endif %}
+        {% if s.description %}<div class="mt-1 truncate text-sm text-text-muted">{{ s.description }}</div>{% endif %}
         <div class="mt-2">
             {% if s.tools_synced_at and s.exposed %}
             <div class="flex flex-wrap gap-1.5">
@@ -25,15 +25,16 @@
                 {% endfor %}
             </div>
             {% else %}
-            <p class="text-xs text-gray-500">{% translate "No tools exposed" %}</p>
+            <p class="text-xs text-text-faint">{% translate "No tools exposed" %}</p>
             {% endif %}
         </div>
     </div>
     {% endfor %}
 </div>
 {% else %}
-<div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-    <p class="text-[15px] text-gray-400">{{ empty_message }}</p>
+<div class="empty-state empty-state--compact">
+    <div class="empty-state__icon">{% icon "plug" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{{ empty_message }}</p>
 </div>
 {% endif %}
 </div>

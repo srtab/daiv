@@ -59,17 +59,17 @@ PERIOD_DAYS = {key: days for key, _label, days in PERIOD_CHOICES}
 DEFAULT_PERIOD = "7d"
 
 ORIGIN_SEGMENT_CSS = {
-    SessionOrigin.ISSUE_WEBHOOK: "bg-amber-500/50",
-    SessionOrigin.MR_WEBHOOK: "bg-cyan-500/50",
-    SessionOrigin.PIPELINE_WEBHOOK: "bg-orange-500/40",
-    SessionOrigin.MCP_JOB: "bg-blue-500/50",
-    SessionOrigin.SCHEDULE: "bg-violet-500/40",
-    SessionOrigin.API_JOB: "bg-indigo-500/50",
-    SessionOrigin.UI_JOB: "bg-emerald-500/50",
-    SessionOrigin.CHAT: "bg-teal-500/40",
-    SessionOrigin.DELEGATED_JOB: "bg-fuchsia-500/40",
-    SessionOrigin.DELEGATION_RESUME: "bg-pink-500/40",
-    SessionOrigin.SUBMODULE_MERGE: "bg-lime-500/40",
+    SessionOrigin.ISSUE_WEBHOOK: "bg-series-3",
+    SessionOrigin.MR_WEBHOOK: "bg-series-3/70",
+    SessionOrigin.PIPELINE_WEBHOOK: "bg-series-3/45",
+    SessionOrigin.MCP_JOB: "bg-series-2/45",
+    SessionOrigin.SCHEDULE: "bg-series-4",
+    SessionOrigin.API_JOB: "bg-series-2/70",
+    SessionOrigin.UI_JOB: "bg-series-2",
+    SessionOrigin.CHAT: "bg-series-1",
+    SessionOrigin.DELEGATED_JOB: "bg-series-5",
+    SessionOrigin.DELEGATION_RESUME: "bg-series-5/60",
+    SessionOrigin.SUBMODULE_MERGE: "bg-series-4/60",
 }
 
 RUN_OUTCOMES = [

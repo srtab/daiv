@@ -124,6 +124,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
         "references": refs,
+        "defer_clone": False,
     }
     assert isinstance(access, PersonRepoAccess)
     stack.build_spec.assert_awaited_once_with("env-1")
@@ -134,6 +135,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"})
+    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
     stack.create_agent.assert_awaited_once_with(
         settings=stack.resolve.return_value,
         ctx=stack.ctx,
@@ -142,7 +144,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_servers=stack.build_servers.return_value,
+        mcp_tools=stack.list_tools.return_value,
         session_links=ANY,
         delegator=ANY,
     )
@@ -157,6 +159,55 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
     )
     assert agent.ainvoke.call_args.args == ({"messages": list(spec.input_messages)},)
     assert agent.ainvoke.call_args.kwargs == {"config": stack.langsmith.return_value, "context": stack.ctx}
+
+
+async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
+    listing_started, workspace_prepared = asyncio.Event(), asyncio.Event()
+
+    with agent_stack(_agent()) as stack:
+
+        async def _list(servers):
+            stack.events.append("listing started")
+            listing_started.set()
+            await workspace_prepared.wait()
+            return ["listed"]
+
+        async def _fast_forward(*args):
+            await listing_started.wait()
+            stack.events.append("workspace prepared")
+            workspace_prepared.set()
+
+        stack.list_tools.side_effect = _list
+        stack.fast_forward.side_effect = _fast_forward
+        await asyncio.wait_for(execute_run(make_spec()), timeout=5)
+
+    assert stack.events.index("listing started") < stack.events.index("workspace prepared")
+    assert stack.create_agent.await_args.kwargs["mcp_tools"] == ["listed"]
+
+
+async def test_a_run_that_fails_before_its_agent_is_built_cancels_its_mcp_listing():
+    cancelled, listing_started = [], asyncio.Event()
+
+    async def _list(servers):
+        listing_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    async def _fast_forward(*args):
+        await listing_started.wait()
+        raise RuntimeError("fast-forward failed")
+
+    with agent_stack(_agent()) as stack:
+        stack.list_tools.side_effect = _list
+        stack.fast_forward.side_effect = _fast_forward
+        with pytest.raises(RuntimeError, match="fast-forward failed"):
+            await asyncio.wait_for(execute_run(make_spec()), timeout=5)
+
+    assert cancelled == [True]
+    stack.create_agent.assert_not_awaited()
 
 
 async def test_session_run_clones_its_extra_repos():
@@ -1282,7 +1333,7 @@ async def test_it_hands_the_extra_options_to_the_clone_and_the_agent():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_servers=[],
+        mcp_tools=[],
         session_links=ANY,
         delegator=ANY,
         capture_patch=True,
@@ -1875,6 +1926,25 @@ async def test_a_run_that_fetched_the_warm_containers_submodules_reuses_it():
         await execute_run(make_spec())
 
     assert client.calls_to("close_session") == [(session_id, False)]
+
+
+@pytest.mark.parametrize(
+    ("checkpointed", "defer"),
+    [
+        pytest.param({"session_id": "sess-1"}, True, id="names-a-container"),
+        pytest.param({}, False, id="names-none"),
+        pytest.param(None, False, id="first-turn"),
+    ],
+)
+async def test_a_sandbox_run_defers_its_clone_only_when_its_checkpoint_names_a_container(checkpointed, defer):
+    """Only a container the thread last held can be reused warm; any other run seeds one from the clone."""
+    client = FakeSandboxClient.opened()
+    client.add_running_session("sess-1")
+
+    with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=checkpointed) as stack:
+        await execute_run(make_spec())
+
+    assert stack.context_kwargs["defer_clone"] is defer
 
 
 @pytest.mark.parametrize(

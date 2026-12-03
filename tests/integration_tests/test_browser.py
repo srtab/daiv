@@ -26,7 +26,7 @@ from core.site_settings import site_settings
 from .utils import (
     BROWSER_MODELS,
     agent_settings_on,
-    default_mcp_servers,
+    default_mcp_tools,
     extract_tool_calls,
     final_text,
     measure,
@@ -148,7 +148,7 @@ async def _ask(model_name: str, ctx, workspace: SandboxWorkspace, prompt: str, e
         settings=agent_settings_on(model_name, ctx),
         ctx=ctx,
         workspace=workspace,
-        mcp_servers=await default_mcp_servers(),
+        mcp_tools=await default_mcp_tools(),
         auto_commit_changes=False,
         checkpointer=InMemorySaver(),
         ask_user_enabled=False,

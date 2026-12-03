@@ -7,6 +7,7 @@ from sessions.auto_archive import MergeArchive
 from sessions.inbox.ownership import Ownerships
 from sessions.pipeline_watch.judgment import JUDGEABLE_PIPELINE_STATUSES
 from sessions.pipeline_watch.service import PipelineWatch
+from sessions.repo_state import aforget_merge_request
 from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform
@@ -69,12 +70,28 @@ class IssueCallback(GitHubCallback):
     sender: User
 
     def accept_callback(self) -> bool:
-        # Check basic conditions
-        if not (
-            self._repo_config.issue_addressing.enabled
-            and self.issue.state == "open"
-            and self.action in ["opened", "reopened", "labeled"]
-        ):
+        """
+        Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
+        platform calls than the one before, and most issue events stop at the payload.
+        """
+        if not (self.issue.state == "open" and self.action in ["opened", "reopened", "labeled"]):
+            return False
+
+        # For labeled action, verify that a DAIV label was added
+        if self.action == "labeled":
+            if self.label is None:
+                logger.warning("Labeled action received but no label field in payload")
+                return False
+
+            if not has_bot_label([self.label.name]):
+                logger.debug("Label %s is not a DAIV label, ignoring", self.label.name)
+                return False
+
+        # For opened/reopened, check if issue has DAIV label
+        elif not has_bot_label(self.issue.label_names):
+            return False
+
+        if not self._repo_config.issue_addressing.enabled:
             return False
 
         # Check if user is allowed to interact with DAIV
@@ -94,20 +111,6 @@ class IssueCallback(GitHubCallback):
                 self.repository.full_name,
                 self.issue.number,
             )
-            return False
-
-        # For labeled action, verify that a DAIV label was added
-        if self.action == "labeled":
-            if self.label is None:
-                logger.warning("Labeled action received but no label field in payload")
-                return False
-
-            if not has_bot_label([self.label.name]):
-                logger.debug("Label %s is not a DAIV label, ignoring", self.label.name)
-                return False
-
-        # For opened/reopened, check if issue has DAIV label
-        elif not has_bot_label(self.issue.label_names):
             return False
 
         return True
@@ -299,8 +302,8 @@ class PullRequestReviewCommentCallback(GitHubCallback):
 
 class PullRequestCallback(GitHubCallback):
     """
-    GitHub Pull Request Webhook: merge metrics for merges into the default branch, and the merge, close, reopen and
-    draft toggle of a pull request a session owns.
+    GitHub Pull Request Webhook: the pull request the session page caches for its branch, merge metrics for merges
+    into the default branch, and the merge, close, reopen and draft toggle of a pull request a session owns.
     """
 
     action: str
@@ -311,23 +314,31 @@ class PullRequestCallback(GitHubCallback):
 
     def accept_callback(self) -> bool:
         """
-        Accept a close (merged or not), a reopen, a draft toggle or a push; ``process_callback`` decides what each one
-        concerns.
+        Accept an open, an edit, a close (merged or not), a reopen, a draft toggle or a push; ``process_callback``
+        decides what each one concerns.
         """
-        return self.action in ("closed", "reopened", "converted_to_draft", "ready_for_review", "synchronize")
+        return self.action in (
+            "opened",
+            "edited",
+            "closed",
+            "reopened",
+            "converted_to_draft",
+            "ready_for_review",
+            "synchronize",
+        )
 
     async def process_callback(self):
         """
-        Record merge metrics for a merge into the default branch, settle the submodules DAIV published on it, then tell
-        the session owning the pull request, then archive every session that worked on a merged one.
+        Forget the pull request cached for its head branch, which is all an open or an edit concerns. Then record merge
+        metrics for a merge into the default branch, settle the submodules DAIV published on the pull request, tell the
+        session owning it, and archive every session that worked on a merged one.
         """
-        if (
-            self.action == "closed"
-            and self.pull_request.merged
-            and self.pull_request.base.ref == self.repository.default_branch
-        ):
-            await self._record_merge_metrics()
         repo_id, number = self.repository.full_name, self.pull_request.number
+        await aforget_merge_request(repo_id, self.pull_request.head.ref)
+        if self.action in ("opened", "edited"):
+            return
+        if self._merged_into_default_branch:
+            await self._record_merge_metrics()
         by_username = self.sender.username if self.sender is not None else ""
         if self.action in ("converted_to_draft", "ready_for_review", "synchronize"):
             await Ownerships(repo_id).aset_draft(number, draft=self.pull_request.draft)

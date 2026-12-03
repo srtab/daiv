@@ -9,13 +9,16 @@ which middlewares to compose.
 """
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 
 import pytest
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemMiddleware, _check_fs_permission
-from langchain.agents.middleware import ModelFallbackMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, ModelRequest, ModelResponse
+from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from automation.agent.agent_settings import ModelChain
 from automation.agent.chat_models import ChatOpenRouter
@@ -1675,3 +1678,101 @@ class TestConfiguredCustomSubagentModels:
         served = await self._load(tmp_path, FakeModels(), configured={}, file_model="broken:file")
 
         assert served == {}
+
+
+async def _system_message_reaching_model(middleware: list, model) -> SystemMessage:
+    """The system message the model receives once every model-call hook of ``middleware`` ran, as ``create_agent``
+    nests them (first listed outermost)."""
+    seen: list[ModelRequest] = []
+
+    async def call_model(request: ModelRequest) -> ModelResponse:
+        seen.append(request)
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    handler = call_model
+    for hook in reversed([
+        m
+        for m in middleware
+        if type(m).awrap_model_call is not AgentMiddleware.awrap_model_call
+        or type(m).wrap_model_call is not AgentMiddleware.wrap_model_call
+    ]):
+        handler = partial(hook.awrap_model_call, handler=handler)
+    await handler(
+        ModelRequest(
+            model=model,
+            messages=[HumanMessage(content="hi")],
+            system_message=SystemMessage(content="You are a subagent."),
+            tools=[],
+            state={"messages": [HumanMessage(content="hi")]},
+            runtime=Mock(),
+        )
+    )
+    return seen[-1].system_message
+
+
+def _anthropic() -> ChatAnthropic:
+    return ChatAnthropic(model="claude-haiku-4-5", api_key="x")
+
+
+def _last_block_cache_control(system_message: SystemMessage) -> dict | None:
+    content = system_message.content
+    return content[-1].get("cache_control") if isinstance(content, list) and isinstance(content[-1], dict) else None
+
+
+class TestSubagentSystemPromptCacheBreakpoint:
+    """Every subagent stack must leave the prompt-cache breakpoint on the system message the model receives."""
+
+    @pytest.fixture
+    def runtime_ctx(self, tmp_path):
+        ctx = Mock()
+        ctx.gitrepo.working_dir = str(tmp_path)
+        return ctx
+
+    async def test_general_purpose_with_sandbox_and_web_tools(self, runtime_ctx):
+        model = _anthropic()
+        middleware = _build_general_purpose_middleware(
+            model,
+            _workspace(Mock(spec=BackendProtocol), sandbox=True),
+            runtime_ctx,
+            web_search_enabled=True,
+            web_fetch_enabled=True,
+        )
+
+        assert _last_block_cache_control(await _system_message_reaching_model(middleware, model))
+
+    async def test_custom_subagent(self, tmp_path, runtime_ctx):
+        from automation.agent.workspace.backends import DAIVFilesystemBackend
+
+        subagents_dir = tmp_path / "repo" / ".agents" / "subagents"
+        subagents_dir.mkdir(parents=True)
+        (subagents_dir / "my-agent.md").write_text(_make_subagent_md(name="my-agent", description="Does things"))
+        model = _anthropic()
+
+        with patch("automation.agent.subagents.create_agent") as create_agent:
+            await load_custom_subagents(
+                model=model,
+                workspace=_workspace(DAIVFilesystemBackend(root_dir=tmp_path, virtual_mode=True), sandbox=True),
+                runtime=runtime_ctx,
+                sources=["/repo/.agents/subagents"],
+                working_directory="/workspace/repo/",
+            )
+
+        middleware = create_agent.call_args.kwargs["middleware"]
+        assert _last_block_cache_control(await _system_message_reaching_model(middleware, model))
+
+    async def test_explore(self):
+        model = _anthropic()
+
+        with patch("automation.agent.subagents.create_agent") as create_agent:
+            create_explore_subagent(
+                _workspace(Mock(spec=BackendProtocol), sandbox=True), "/workspace/repo/", model=model
+            )
+
+        middleware = create_agent.call_args.kwargs["middleware"]
+        assert _last_block_cache_control(await _system_message_reaching_model(middleware, model))
+
+    async def test_detector(self):
+        model = _anthropic()
+        middleware = _build_detector_middleware(model, Mock(spec=BackendProtocol))
+
+        assert _last_block_cache_control(await _system_message_reaching_model(middleware, model))

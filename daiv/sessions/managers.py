@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from django.core.files.base import ContentFile
 from django.db import close_old_connections, models, transaction
+from django.db.models.functions import Coalesce
 from django.tasks import TaskResultStatus
 from django.utils import timezone
 
@@ -231,28 +232,30 @@ class SessionQuerySet(models.QuerySet["Session"]):
         )
 
     def with_row_runs(self) -> models.QuerySet[Session]:
-        """Prefetch each session's runs, newest first, with only the columns a session row reads.
+        """What a session row reads: ``latest_runs``, a list holding the newest run with only the columns the row
+        reads, and :meth:`with_linked_merge_request`.
 
         Add a field here if ``sessions/_session_row.html`` starts reading it, or it becomes a deferred-field N+1.
         """
         from sessions.models import Run
 
-        runs = Run.objects.only(
-            "id", "session_id", "status", "merge_request_iid", "merge_request_web_url", "agent_model", "created_at"
-        ).order_by(*_NEWEST_FIRST)
-        return self.select_related("user", "scheduled_job").prefetch_related(models.Prefetch("runs", queryset=runs))
-
-    def with_merge_request_runs(self) -> models.QuerySet[Session]:
-        """Prefetch, newest first, only the runs that reached a merge request, for ``linked_merge_request`` alone."""
-        from sessions.models import Run
-
-        runs = (
-            Run.objects
-            .filter(merge_request_iid__isnull=False)
-            .only("id", "session_id", "merge_request_iid", "merge_request_web_url", "created_at")
-            .order_by(*_NEWEST_FIRST)
+        newest = Run.objects.only("id", "session_id", "status", "agent_model", "created_at").order_by(*_NEWEST_FIRST)
+        return (
+            self
+            .select_related("user", "scheduled_job")
+            .prefetch_related(models.Prefetch("runs", queryset=newest[:1], to_attr="latest_runs"))
+            .with_linked_merge_request()
         )
-        return self.prefetch_related(models.Prefetch("runs", queryset=runs))
+
+    def with_linked_merge_request(self) -> models.QuerySet[Session]:
+        """Annotate the merge request a session row links: ``linked_mr_iid``, the one the session is scoped to, else
+        the newest one its runs recorded; ``linked_mr_url``, from the newest run of that iid that published one."""
+        runs = _session_runs_newest_first(models.OuterRef("pk"))
+        newest_iid = runs.filter(merge_request_iid__isnull=False).values("merge_request_iid")[:1]
+        url = runs.filter(merge_request_iid=models.OuterRef("linked_mr_iid")).exclude(merge_request_web_url="")
+        return self.annotate(linked_mr_iid=Coalesce("merge_request_iid", models.Subquery(newest_iid))).annotate(
+            linked_mr_url=models.Subquery(url.values("merge_request_web_url")[:1])
+        )
 
 
 # ``by_owner``/``visible_to``/``with_latest_status`` live on the QuerySet so they chain

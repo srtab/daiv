@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from urllib.parse import urlparse
 
 from asgiref.sync import sync_to_async
@@ -208,6 +208,9 @@ class RepoClient(abc.ABC):
 
     client: Github | Gitlab
     git_platform: GitPlatform
+    reacts_while_reviewing: ClassVar[bool] = False
+    """Whether :meth:`set_review_reaction` marks merge requests; a platform whose merge request page lists the review
+    check needs no reaction."""
 
     # Repository
     @abc.abstractmethod
@@ -345,6 +348,14 @@ class RepoClient(abc.ABC):
         ``scoped_only`` refuses any credential that reaches beyond ``repository``: a failed mint raises instead. GitLab
         overrides this to wait out its token propagation lag and heal a dead cached token."""
         return operation(self.get_git_auth_env(repository, scoped_only=scoped_only))
+
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """Whether ``branch`` exists on the remote, asked without cloning, and ready for the sandbox to fetch with
+        the credential :meth:`get_git_egress_credential` gives it, as :meth:`load_repo` would leave it.
+
+        ``False`` also when the client cannot tell: the caller then clones, which settles it. Base default: always
+        ``False``."""
+        return False
 
     def get_git_egress_credential(
         self, repository: Repository, *, scoped_only: bool = False
@@ -548,20 +559,34 @@ class RepoClient(abc.ABC):
     @abc.abstractmethod
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
+        Get the pre-squash commit list for a merge request.
 
         The platform API retains commits even after the source branch is deleted
         or squash-merged, making this reliable for attribution.
 
-        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results
-        are capped at 100 to avoid excessive API usage.
+        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results are
+        capped at 100, which also bounds the per-commit calls of :meth:`get_commit_line_stats`.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID (GitLab) or number (GitHub).
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
+        """
+        pass
+
+    @abc.abstractmethod
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when the platform fails to return them.
         """
         pass
 
@@ -622,6 +647,12 @@ class RepoClient(abc.ABC):
         Raises ``ReviewCheckRefused`` when the platform refuses DAIV (no permission), and lets other
         platform errors (``PLATFORM_ERRORS``) propagate for a retry.
         """
+
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way. Called
+        only where :attr:`reacts_while_reviewing`. Raises ``ReviewCheckRefused`` when the platform refuses DAIV, and
+        lets other platform errors (``PLATFORM_ERRORS``) propagate."""
+        raise NotImplementedError
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

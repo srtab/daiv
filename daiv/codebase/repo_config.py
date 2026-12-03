@@ -43,7 +43,8 @@ class PullRequestAssistant(BaseModel):
     review_status: bool = Field(
         default=True,
         description=(
-            "Show running code reviews as a commit status (GitLab) or check run (GitHub) on the reviewed commit."
+            "Show running code reviews as a commit status (GitLab) or check run (GitHub) on the reviewed commit, "
+            "and on GitLab as a reaction on the merge request."
         ),
     )
 

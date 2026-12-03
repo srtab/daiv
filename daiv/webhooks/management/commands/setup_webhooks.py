@@ -1,15 +1,12 @@
 import logging
 
 from django.core.management.base import BaseCommand
-from django.urls import reverse
 
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
-from codebase.clients.base import WebhookSetupResult
 from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
-from core.utils import build_uri
-from webhooks.conf import settings
+from webhooks.gitlab.hook_setup import callback_url, default_secret_token, set_webhook
 
 logger = logging.getLogger("daiv.webhooks")
 
@@ -44,13 +41,8 @@ class Command(BaseCommand):
             return
 
         repo_client = RepoClient.create_instance()
-        # Use secret token from command line or from settings
-        secret_token = options["secret_token"]
-        if not secret_token and settings.GITLAB_WEBHOOK_SECRET:
-            secret_token = settings.GITLAB_WEBHOOK_SECRET.get_secret_value()
-
-        update = options["update"]
-        callback_url = build_uri(options["base_url"], reverse("api:gitlab_callback"))
+        secret_token = options["secret_token"] or default_secret_token()
+        url = callback_url(options["base_url"])
 
         if options["repo_id"]:
             projects = [repo_client.get_repository(options["repo_id"])]
@@ -58,17 +50,12 @@ class Command(BaseCommand):
             projects = repo_client.list_repositories()
 
         for project in projects:
-            result = repo_client.set_repository_webhooks(
+            set_webhook(
+                repo_client,
                 project.slug,
-                callback_url,
+                url,
                 enable_ssl_verification=not options["disable_ssl_verification"],
                 secret_token=secret_token,
-                update=update,
+                update=options["update"],
             )
-            if result == WebhookSetupResult.CREATED:
-                logger.info("Created webhook for %s.", project.slug)
-            elif result == WebhookSetupResult.UPDATED:
-                logger.info("Updated webhook for %s.", project.slug)
-            else:
-                logger.debug("Webhook already exists for %s, skipping.", project.slug)
         logger.info("All webhooks set successfully.")

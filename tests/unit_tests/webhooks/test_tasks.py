@@ -16,14 +16,17 @@ def run_lookup():
         yield lookup
 
 
-async def test_setup_webhooks_cron_task_calls_command():
+async def test_setup_webhooks_cron_task_sets_the_unchecked_webhooks():
     if not hasattr(webhooks_tasks, "setup_webhooks_cron_task"):
         pytest.skip("setup_webhooks_cron_task is only defined for the GitLab client")
 
-    with patch("webhooks.tasks.call_command") as mock_call_command, patch("webhooks.tasks.django_settings.DEBUG", True):
+    with (
+        patch("webhooks.tasks.set_unchecked_webhooks") as set_unchecked_webhooks,
+        patch("webhooks.tasks.django_settings.DEBUG", True),
+    ):
         await webhooks_tasks.setup_webhooks_cron_task.aenqueue()
 
-    mock_call_command.assert_called_once_with("setup_webhooks", disable_ssl_verification=True)
+    set_unchecked_webhooks.assert_called_once_with(enable_ssl_verification=False)
 
 
 async def test_the_old_merge_request_task_path_forwards_to_the_moved_task():

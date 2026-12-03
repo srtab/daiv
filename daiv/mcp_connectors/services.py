@@ -250,7 +250,7 @@ def exposed_tools(server: MCPServer) -> list[dict[str, Any]]:
     discovered catalog passed through the configured allow/block filter. Pure
     and network-free — reads only persisted fields (``discovered_tools`` plus
     the tool filter); never probes the network. Mirrors the runtime
-    filter (``automation.agent.mcp.toolkits._load_server_tools``) via the
+    filter (``automation.agent.mcp.toolkits._list_server_tools``) via the
     shared ``ToolFilter.allows`` predicate so the two cannot drift."""
     discovered = server.discovered_tools or []
     if server.tool_filter_mode == MCPServer.FilterMode.NONE:
@@ -269,7 +269,7 @@ def composer_server_rows(rows: list[MCPServer]) -> list[dict[str, Any]]:
 
     ``available`` is :func:`server_health`, the network-free check for headers that cannot
     be decrypted or reference a missing env var. Those servers degrade to zero tools at
-    runtime (``_load_server_tools`` swallows the failure), so the composer greys them out
+    runtime (``_list_server_tools`` swallows the failure), so the composer greys them out
     rather than offering a switch that silently does nothing. Only the *fact* travels: the
     health reason names the missing environment variables of global servers, which the
     admin-gated server list exists to hold, and this payload is read by every member who

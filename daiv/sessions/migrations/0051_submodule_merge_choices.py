@@ -45,7 +45,7 @@ EVENT_KINDS = [
 
 
 class Migration(migrations.Migration):
-    dependencies = [("agent_sessions", "0049_sessionsubmodule")]
+    dependencies = [("agent_sessions", "0050_sessionsubmodule")]
 
     operations = [
         migrations.RemoveConstraint(model_name="inboxevent", name="inbox_event_kind_valid"),

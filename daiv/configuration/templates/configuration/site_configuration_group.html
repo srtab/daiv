@@ -3,15 +3,19 @@
 
 {% block group_content %}
 {% for warning in group_warnings %}
-<div class="rounded-2xl border border-amber-800/50 bg-amber-950/30 p-4">
-    <p class="text-[15px] text-amber-200">{{ warning }}</p>
+<div class="notice notice--found">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <p>{{ warning }}</p>
 </div>
 {% endfor %}
 {% if form.non_field_errors %}
-<div class="rounded-2xl border border-red-800/50 bg-red-950/30 p-4">
-    {% for error in form.non_field_errors %}
-    <p class="text-[15px] text-red-200">{{ error }}</p>
-    {% endfor %}
+<div class="notice notice--fail" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+        {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+        {% endfor %}
+    </div>
 </div>
 {% endif %}
 
@@ -19,13 +23,13 @@
     {% csrf_token %}
 
     {% with toggle_bf=form|get_field:active_group.toggle_field %}
-    <section class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6"
+    <section class="panel"
              {% if toggle_bf %}x-data="{ enabled: {{ toggle_bf.value|default:'false'|lower }} }"{% endif %}>
         <div class="flex items-center gap-2.5 {% if not toggle_bf %}pb-5{% endif %}">
-            <div class="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04]">
-                {% icon active_group.icon "h-3.5 w-3.5 text-gray-400" %}
+            <div class="icon-tile icon-tile--sm">
+                {% icon active_group.icon "h-3.5 w-3.5 text-text-muted" %}
             </div>
-            <h2 class="text-base font-semibold text-white">{{ active_group.title }}</h2>
+            <h2 class="text-base font-semibold text-text-strong">{{ active_group.title }}</h2>
             {% if toggle_bf %}
             <div class="ml-auto flex items-center gap-2.5">
                 {% if toggle_bf.field.is_env_locked %}
@@ -80,7 +84,7 @@
     {% endwith %}
 
     <div class="mt-6 flex items-center gap-3">
-        <button type="submit" class="btn-primary">Save configuration</button>
+        <button type="submit" class="btn-accent">Save configuration</button>
         <a href="{% url 'dashboard' %}" class="btn-secondary">Cancel</a>
     </div>
 </form>

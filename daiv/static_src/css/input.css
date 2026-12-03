@@ -62,13 +62,15 @@
      reserved for transient overlays (menus / popovers / dialogs). */
   --shadow-overlay: 0 16px 40px -24px rgba(0, 0, 0, 0.85);
 
-  /* Skill usage chart palette — translucent white overlays, dark-bg tuned. */
-  --chart-bar: rgba(255, 255, 255, 0.18);
-  --chart-bar-hover: rgba(255, 255, 255, 0.42);
-  --chart-tick: rgba(255, 255, 255, 0.35);
-  --chart-grid: rgba(255, 255, 255, 0.04);
-  --chart-tooltip-bg: rgba(15, 23, 42, 0.95);
-  --chart-tooltip-fg: rgba(255, 255, 255, 0.92);
+}
+
+/* A tone mixed into the hairline: how a box carries a status, or a hover, without tinting its fill. */
+:root {
+  --edge-strong: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+  --edge-accent: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  --edge-clear: color-mix(in srgb, var(--color-status-clear) 40%, var(--color-border));
+  --edge-found: color-mix(in srgb, var(--color-status-found) 40%, var(--color-border));
+  --edge-fail: color-mix(in srgb, var(--color-status-fail) 40%, var(--color-border));
 }
 
 /* Self-hosted Geist Sans + Geist Mono (OFL-1.1) — variable woff2, latin subset covers the
@@ -109,8 +111,8 @@
     font-variant-ligatures: none;
   }
 
-  /* Global teal focus-visible ring on every interactive element that does not opt out with
-     `focus:outline-none` plus its own ring utility. */
+  /* Global teal focus-visible ring. Only a bare textarea whose shell draws focus (the chat composer,
+     the run prompt) opts out. */
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
@@ -738,18 +740,13 @@ html {
 /* -- Button component styles -------------------------------------------- */
 
 @layer components {
-  .btn-primary {
-    @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-white text-[#030712] transition-all duration-200 hover:bg-gray-200 active:scale-[0.98];
-  }
-
-  /* The primary action on a page moved to the tokens: teal owns "clickable". */
+  /* The primary action: teal owns "clickable". */
   .btn-accent {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
            bg-accent text-accent-ink transition-all duration-200 hover:bg-accent-bright active:scale-[0.98];
   }
 
-  /* The secondary action on a page moved to the tokens, as tall as the filter bar's controls. */
+  /* A secondary action as tall as the filter bar's controls. */
   .btn-surface {
     @apply inline-flex h-10.5 items-center justify-center gap-2 rounded-xl border border-border bg-surface-2 px-4
            text-[13px] font-medium text-text-muted transition-colors hover:bg-surface-3 hover:text-text-strong;
@@ -761,86 +758,87 @@ html {
 
   .btn-secondary {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-medium
-           border border-white/[0.06] bg-white/[0.03] text-gray-400 transition-all duration-200
-           hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-white;
+           border border-border bg-surface-2 text-text-muted transition-all duration-200
+           hover:bg-surface-3 hover:text-text-strong active:scale-[0.98];
   }
 
   .btn-danger {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-red-600 text-white transition-all duration-200 hover:bg-red-700 active:scale-[0.98];
+           bg-status-fail text-ground transition-all duration-200 hover:brightness-110 active:scale-[0.98];
   }
 
   .btn-danger-outline {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-medium
-           border border-red-800/30 bg-red-950/20 text-red-400 transition-all duration-200
-           hover:border-red-800/50 hover:bg-red-950/40 hover:text-red-300;
+           border bg-surface-2 text-status-fail transition-all duration-200 hover:bg-surface-3 active:scale-[0.98];
+    border-color: var(--edge-fail);
+  }
+
+  /* Size modifier for any `btn-*`: the compact inline action (pagination, table rows, toolbars). */
+  .btn-sm {
+    @apply gap-1.5 rounded-lg px-3 py-1.5 text-[13px];
   }
 
   .btn-ghost-dashed {
-    @apply inline-flex items-center gap-1.5 rounded-xl border border-dashed border-white/[0.12]
-           bg-transparent px-4 py-2 font-medium text-gray-500 transition-all duration-200
-           hover:border-white/[0.25] hover:text-gray-300;
+    @apply inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border
+           bg-transparent px-4 py-2 font-medium text-text-muted transition-all duration-200
+           hover:border-(--edge-strong) hover:text-text;
   }
 
-  /* Compact inline action for channel rows (Connect / Disconnect). */
-  .btn-channel-action {
-    @apply rounded-md border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs text-gray-300 hover:bg-white/[0.08];
-  }
 
   .btn-icon {
-    @apply rounded-lg border border-white/[0.06] bg-white/[0.03] p-1.5 text-gray-400 transition-all duration-200
-           hover:border-white/[0.12] hover:text-white;
+    @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition-all duration-200
+           hover:bg-surface-3 hover:text-text-strong;
   }
 
   .mcp-tool-list__scroll {
-    @apply max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-white/[0.06] bg-white/[0.02] p-1;
+    @apply max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-ground p-1;
   }
 
   .mcp-tool-row {
-    @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-white/[0.03];
+    @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-surface-3;
   }
 
   .mcp-tool-row__name {
-    @apply block font-mono text-sm text-gray-200;
+    @apply block font-mono text-sm text-text;
   }
 
   .mcp-tool-row__desc {
-    @apply mt-0.5 text-xs leading-snug text-gray-500 line-clamp-2;
+    @apply mt-0.5 text-xs leading-snug text-text-faint line-clamp-2;
   }
 
   /* Advisory read/write pills driven by MCP's optional readOnlyHint. Only shown
      when the server annotated the tool; unannotated tools get no pill. */
   .mcp-tool-row__pill {
-    @apply inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium;
+    @apply inline-flex shrink-0 items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-[10px] font-medium;
   }
 
   .mcp-tool-row__pill--ro {
-    @apply bg-emerald-900/40 text-emerald-300;
+    @apply text-status-clear;
   }
 
   .mcp-tool-row__pill--rw {
-    @apply bg-amber-900/40 text-amber-300;
+    @apply text-status-found;
   }
 
-  /* Compact name pills for the exposed-tools list on the servers page. The body
-     stays neutral gray so a row of pills never competes with the emerald "Enabled"
-     / amber "Broken" status badges above it; read/write is a faint border tint only
-     (the edit form carries the explicit "read-only"/"writable" labels). */
-  .mcp-tool-pill {
-    @apply inline-flex items-center rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-xs text-gray-300;
+  /* Compact name pills for the exposed-tools list on the servers page. The body stays neutral so a
+     row of pills never competes with the status badges above it; read/write is a border tint only. */
+  .mcp-tool-pill,
+  .suggestion-chip {
+    @apply inline-flex items-center rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text;
   }
 
   .mcp-tool-pill--ro {
-    @apply border-emerald-500/25 bg-emerald-500/[0.04];
+    border-color: var(--edge-clear);
   }
 
   .mcp-tool-pill--rw {
-    @apply border-amber-500/25 bg-amber-500/[0.04];
+    border-color: var(--edge-found);
   }
 }
 
 /* -- Form element base styles ------------------------------------------- */
 
+/* Fields are inset wells (`ground`) on the cards that hold them; focus is the global teal ring. */
 @layer base {
   input[type="text"],
   input[type="email"],
@@ -850,19 +848,21 @@ html {
   input[type="datetime-local"],
   input[type="url"],
   textarea {
-    @apply block w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-2
-           text-[15px] text-white placeholder-gray-500 outline-none transition-all duration-200
-           focus:border-white/[0.15] focus:bg-white/[0.05] focus:ring-1 focus:ring-white/[0.08];
+    @apply block w-full rounded-xl border border-border bg-ground px-4 py-2
+           text-[15px] text-text placeholder-text-faint transition-colors duration-200;
   }
 
   select {
-    @apply block w-full rounded-xl border border-white/[0.06] bg-[#0d1117] px-4 py-2
-           text-[15px] text-white outline-none transition-all duration-200
-           focus:border-white/[0.15] focus:ring-1 focus:ring-white/[0.08];
+    @apply block w-full rounded-xl border border-border bg-ground px-4 py-2
+           text-[15px] text-text transition-colors duration-200;
   }
 
   input[type="checkbox"] {
-    @apply h-4 w-4 rounded border-white/[0.15] bg-white/[0.03] text-white accent-white;
+    @apply h-4 w-4 rounded border-border bg-ground accent-accent;
+  }
+
+  input[type="radio"] {
+    @apply accent-accent;
   }
 
   input[type="date"],
@@ -883,23 +883,122 @@ html {
   }
 }
 
+/* -- Shared page and form parts ------------------------------------------ */
+
+@layer components {
+  /* The standard static card; a linked card adds hover with `panel--link`. */
+  .panel {
+    @apply rounded-2xl border border-border bg-surface-2 p-6;
+  }
+  .panel--link {
+    @apply transition-colors duration-200 hover:bg-surface-3;
+  }
+
+  /* The one-line description under a page's `<h1>`. */
+  .page-lede {
+    @apply mt-1.5 text-[15px] font-light text-text-muted;
+  }
+
+  .field-label {
+    @apply block text-[14px] font-medium text-text-muted;
+  }
+  .field-help {
+    @apply mt-1.5 text-[13px] text-text-muted;
+  }
+  .field-error {
+    @apply mt-1.5 text-[13px] text-status-fail;
+  }
+
+  /* An inline message box: neutral fill, the tone on the icon and a tinted border, so no text
+     ever sits on a status colour. */
+  .notice {
+    @apply flex items-start gap-3 rounded-xl border bg-surface-2 px-4 py-3 text-sm text-text;
+    border-color: color-mix(in srgb, var(--notice-color, var(--color-border)) 40%, var(--color-border));
+  }
+  .notice--fail { --notice-color: var(--color-status-fail); }
+  .notice--found { --notice-color: var(--color-status-found); }
+  .notice--clear { --notice-color: var(--color-status-clear); }
+  .notice--attn { --notice-color: var(--color-status-attn); }
+  .notice--banner { @apply rounded-2xl p-4; }
+  .notice--banner .notice__icon { @apply h-5 w-5; }
+  .notice--banner .notice__title { @apply text-[15px]; }
+  .notice__icon {
+    @apply mt-0.5 h-4 w-4 shrink-0;
+    color: var(--notice-color, var(--color-text-muted));
+  }
+  .notice__title {
+    @apply font-medium text-text-strong;
+  }
+  .notice__body {
+    @apply text-text-muted;
+  }
+
+  /* Django messages and `toasts.js`: an overlay, so it takes `shadow-overlay`; the tone is the rail. */
+  .toast-stack {
+    @apply fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end;
+  }
+  .toast {
+    @apply rounded-lg border border-l-[3px] border-border bg-surface-2 px-4 py-3 text-sm text-text shadow-overlay;
+    border-left-color: var(--toast-color, var(--color-text-faint));
+  }
+  .toast--error { --toast-color: var(--color-status-fail); }
+  .toast--success { --toast-color: var(--color-status-clear); }
+  .toast--warning { --toast-color: var(--color-status-found); }
+  .toast--info { --toast-color: var(--color-status-attn); }
+
+  /* The icon-only remove button at the end of an editable row; `--lg` matches a 36px input. */
+  .row-remove {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors
+      hover:bg-surface-3 hover:text-status-fail;
+  }
+  .row-remove--lg { @apply h-9 w-9; }
+
+  /* A side drawer: backdrop, then the sliding panel; set the panel's width with a `max-w-*` utility. */
+  .drawer-backdrop {
+    @apply absolute inset-0 bg-ground/70 backdrop-blur-[2px];
+  }
+  .drawer-panel {
+    @apply absolute inset-y-0 right-0 flex w-full flex-col border-l border-border bg-surface-2 shadow-overlay;
+  }
+  .drawer-panel__head {
+    @apply flex items-start justify-between gap-4 border-b border-border px-6 py-4;
+  }
+  .drawer-panel__title { @apply text-lg font-semibold text-text-strong; }
+  .drawer-panel__lede { @apply mt-1 text-sm text-text-muted; }
+  .drawer-panel__close {
+    @apply rounded-lg p-2 text-text-muted transition-colors hover:bg-surface-3 hover:text-text-strong;
+  }
+  .drawer-panel__body { @apply flex-1 overflow-y-auto px-6 py-5; }
+
+  /* A card of rows: `.panel`'s shell without its padding; add `divide-y divide-border` for ruled rows. */
+  .panel-list {
+    @apply rounded-2xl border border-border bg-surface-2;
+  }
+
+  /* The bordered square an icon sits in; `--sm` for a section header's 28px tile. */
+  .icon-tile {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-3 text-text-muted;
+  }
+  .icon-tile--sm { @apply h-7 w-7 rounded-lg; }
+}
+
 /* -- Prose dark: markdown rendered inside dark boxes ---------------------- */
 
 @layer components {
   .prose-dark {
-    @apply text-sm leading-relaxed text-gray-300;
+    @apply text-sm leading-relaxed text-text;
   }
 
   .prose-dark h1 {
-    @apply mt-6 mb-3 text-lg font-semibold text-gray-100 first:mt-0;
+    @apply mt-6 mb-3 text-lg font-semibold text-text-strong first:mt-0;
   }
 
   .prose-dark h2 {
-    @apply mt-5 mb-2.5 text-base font-semibold text-gray-100 first:mt-0;
+    @apply mt-5 mb-2.5 text-base font-semibold text-text-strong first:mt-0;
   }
 
   .prose-dark h3 {
-    @apply mt-4 mb-2 text-[15px] font-semibold text-gray-200 first:mt-0;
+    @apply mt-4 mb-2 text-[15px] font-semibold text-text-strong first:mt-0;
   }
 
   .prose-dark p {
@@ -919,15 +1018,15 @@ html {
   }
 
   .prose-dark a {
-    @apply text-blue-400 underline decoration-blue-400/30 hover:text-blue-300 hover:decoration-blue-300/50;
+    @apply text-accent underline decoration-accent/30 hover:text-accent-bright hover:decoration-accent-bright/50;
   }
 
   .prose-dark code {
-    @apply rounded bg-white/[0.06] px-1.5 py-0.5 text-[13px] text-gray-200;
+    @apply rounded bg-surface-3 px-1.5 py-0.5 text-[13px] text-text;
   }
 
   .prose-dark pre {
-    @apply my-3 overflow-x-auto rounded-lg bg-black/40 p-3;
+    @apply my-3 overflow-x-auto rounded-lg border border-border bg-ground p-3;
   }
 
   .prose-dark pre code {
@@ -935,7 +1034,7 @@ html {
   }
 
   .prose-dark blockquote {
-    @apply my-3 border-l-2 border-gray-600 pl-4 text-gray-400;
+    @apply my-3 border-l-2 border-border pl-4 text-text-muted;
   }
 
   .prose-dark table {
@@ -943,19 +1042,19 @@ html {
   }
 
   .prose-dark th {
-    @apply border-b border-white/[0.08] pb-2 text-[13px] font-semibold text-gray-200;
+    @apply border-b border-border pb-2 text-[13px] font-semibold text-text-strong;
   }
 
   .prose-dark td {
-    @apply border-b border-white/[0.04] py-2 text-[13px] text-gray-300;
+    @apply border-b border-border py-2 text-[13px] text-text;
   }
 
   .prose-dark hr {
-    @apply my-4 border-white/[0.06];
+    @apply my-4 border-border;
   }
 
   .prose-dark strong {
-    @apply font-semibold text-gray-200;
+    @apply font-semibold text-text-strong;
   }
 }
 
@@ -969,7 +1068,7 @@ html {
 
 @layer components {
   .avatar {
-    @apply inline-flex items-center justify-center rounded-full font-semibold uppercase text-white select-none;
+    @apply inline-flex items-center justify-center rounded-full font-semibold uppercase text-text-strong select-none;
     /* Tighten two-letter pairs without offsetting single letters. */
     letter-spacing: -0.02em;
   }
@@ -979,14 +1078,12 @@ html {
 
   /* Stacked group of avatars (owner + N members), each subsequent circle slides
      under the previous and gets a ring matching the page background. */
-  .avatar--stacked { @apply -ml-2 ring-2 ring-[#0a0e1a]; }
+  .avatar--stacked { @apply -ml-2 ring-2 ring-ground; }
 
   /* "+N" overflow chip rendered after a stacked group — neutral colors, wider
      padding to fit two digits. */
   .avatar--more {
-    @apply -ml-2 min-w-6 px-1.5 ring-2 ring-[#0a0e1a];
-    background: rgb(31 41 55);
-    color: rgb(209 213 219);
+    @apply -ml-2 min-w-6 bg-surface-3 px-1.5 text-text ring-2 ring-ground;
   }
 
   .avatar--c0 { background-image: linear-gradient(to bottom right, #8b5cf6, #22d3ee); }
@@ -1363,7 +1460,7 @@ html {
       shadow-overlay;
   }
   .confirm-dialog::backdrop {
-    @apply bg-black/60;
+    @apply bg-ground/70;
   }
   .confirm-dialog__title {
     @apply text-[15px] font-semibold text-text-strong;
@@ -1438,15 +1535,25 @@ html {
     @apply bg-surface-3 font-medium text-text-strong hover:text-text-strong;
   }
 
-  /* A row of links to a page's views, each its own URL; the current one carries `aria-current`. */
+  /* A row of pills: links (`aria-current`), labels around `sr-only` radios (`:checked`) or
+     toggle buttons (`aria-pressed`). The selected one is on `surface-3`. */
   .segmented-nav {
     @apply inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-2 p-1;
   }
   .segmented-nav__item {
-    @apply rounded-lg px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:text-text;
+    @apply cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:text-text;
   }
-  .segmented-nav__item[aria-current] {
-    @apply bg-surface-3 text-text-strong hover:text-text-strong;
+  .segmented-nav__item[aria-current],
+  .segmented-nav__item[aria-pressed="true"],
+  .segmented-nav__item:has(:checked) {
+    @apply bg-surface-3 text-text-strong;
+  }
+  .segmented-nav__item:has(:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .segmented-nav__item:has(:disabled) {
+    @apply cursor-not-allowed opacity-50;
   }
   .segmented-nav__item--icon {
     @apply inline-flex items-center gap-1.5;
@@ -1622,14 +1729,14 @@ html {
     font-size: 11px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #94a3b8;
+    color: var(--color-text-muted);
   }
 
   .chat-hero__eyebrow::before {
     content: "";
     width: 20px;
     height: 1px;
-    background: linear-gradient(90deg, transparent, #94a3b8);
+    background: linear-gradient(90deg, transparent, var(--color-text-muted));
   }
 
   .chat-hero__title {
@@ -1638,7 +1745,7 @@ html {
     font-weight: 500;
     line-height: 1.1;
     letter-spacing: -0.02em;
-    background: linear-gradient(180deg, #fff, #cbd5e1);
+    background: linear-gradient(180deg, var(--color-text-strong), var(--color-text));
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -1950,7 +2057,7 @@ html {
     gap: 0.5rem;
     min-width: 0;
     font-size: 14.5px;
-    color: #e2e8f0;
+    color: var(--color-text);
     line-height: 1.65;
   }
 
@@ -1976,20 +2083,19 @@ html {
   .chat-turn--user .chat-segment--text {
     max-width: min(100%, 70ch);
     padding: 8px 14px;
-    background: rgba(96, 165, 250, 0.1);
-    border: 1px solid rgba(96, 165, 250, 0.22);
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border);
     border-radius: 14px;
     border-top-right-radius: 6px;
-    color: #dbeafe;
+    color: var(--color-text);
     text-align: left;
     transition: background-color 0.45s ease, border-color 0.45s ease, color 0.45s ease;
   }
 
   .chat-turn--pending .chat-segment--text {
-    background: rgba(96, 165, 250, 0.03);
+    background: transparent;
     border-style: dashed;
-    border-color: rgba(96, 165, 250, 0.34);
-    color: #9fb0c8;
+    color: var(--color-text-muted);
   }
 
   .chat-turn__pending {
@@ -2009,7 +2115,7 @@ html {
      read back by chat-stream.js) and --chat-text-line-height (set on
      .chat-segment--text, the source of truth for the rendered line height). The
      fade uses a mask (not a colour overlay) so it is independent of the
-     semi-transparent bubble background. */
+     bubble background. */
   .chat-user-msg {
     --chat-user-clamp-lines: 7;
     display: flex;
@@ -2031,17 +2137,16 @@ html {
     border: 0;
     background: none;
     font-size: 12px;
-    color: #93c5fd;
+    color: var(--color-accent);
     cursor: pointer;
   }
 
   .chat-user-msg__toggle:hover {
+    color: var(--color-accent-bright);
     text-decoration: underline;
   }
 
   .chat-user-msg__toggle:focus-visible {
-    outline: 2px solid rgba(147, 197, 253, 0.5);
-    outline-offset: 2px;
     border-radius: 3px;
   }
 
@@ -2053,7 +2158,7 @@ html {
     gap: 0.75rem;
     margin-top: 0.25rem;
     font-size: 12px;
-    color: #64748b;
+    color: var(--color-text-faint);
     opacity: 0.6;
     transition: opacity 0.15s ease;
   }
@@ -2068,8 +2173,8 @@ html {
     flex-direction: row-reverse;
   }
 
-  /* A run opens with the requests it took: a person's in the blue bubble above, or a message DAIV received (a CI
-     failure, finished delegated jobs) right-aligned the same way but neutral. */
+  /* A run opens with the requests it took: a person's in the bubble above, or a message DAIV received (a CI
+     failure, finished delegated jobs) right-aligned the same way on a darker surface. */
   .chat-turn__opening {
     display: flex;
     flex-direction: column;
@@ -2085,7 +2190,7 @@ html {
     border: 1px solid var(--color-border);
     border-radius: 14px;
     border-top-right-radius: 6px;
-    color: #cbd5e1;
+    color: var(--color-text);
     text-align: left;
   }
 
@@ -2155,8 +2260,6 @@ html {
   }
 
   .received-msg__toggle:focus-visible {
-    outline: 2px solid rgba(147, 197, 253, 0.5);
-    outline-offset: 2px;
     border-radius: 3px;
   }
 
@@ -2237,12 +2340,8 @@ html {
     cursor: pointer;
   }
   .chat-turn__action-btn:hover {
-    background: rgba(148, 163, 184, 0.12);
-    color: #e2e8f0;
-  }
-  .chat-turn__action-btn:focus-visible {
-    outline: 2px solid rgba(147, 197, 253, 0.5);
-    outline-offset: 2px;
+    background: var(--color-surface-3);
+    color: var(--color-text);
   }
   /* Load-bearing despite wrapping a single icon: the flex context blockifies it and
      drops the inline strut, without which the button grows 24px -> 29px tall. */
@@ -2262,14 +2361,18 @@ html {
   }
   .chat-run-status__icon { @apply shrink-0; }
   .chat-run-status__retry {
-    @apply ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-red-500/30 px-2 py-0.5
-      text-[12px] font-medium transition-colors hover:bg-red-500/[0.12];
+    @apply ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2 py-0.5
+      text-[12px] font-medium text-text transition-colors hover:bg-surface-3 hover:text-text-strong;
   }
   .chat-run-status--failed {
-    @apply border-red-500/25 bg-red-500/[0.08] text-red-200;
+    @apply bg-surface-2 text-text;
+    border-color: var(--edge-fail);
+  }
+  .chat-run-status--failed .chat-run-status__icon {
+    @apply text-status-fail;
   }
   .chat-run-status--aborted {
-    @apply border-white/10 bg-white/[0.03] text-gray-400;
+    @apply border-border bg-surface-2 text-text-muted;
   }
 
   /* `anywhere`, never `break-word`: only `anywhere` shrinks the box's min-content width,
@@ -2295,7 +2398,7 @@ html {
      scan-line without reading as decoration. */
   .chat-text :where(h1, h2, h3, h4, h5, h6) {
     margin: 1.5em 0 0.45em;
-    color: #f1f5f9;
+    color: var(--color-text-strong);
     font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.005em;
@@ -2308,14 +2411,14 @@ html {
   .chat-text h1 {
     font-size: 1.4em;
     padding-bottom: 0.3em;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-bottom: 1px solid var(--color-border);
     letter-spacing: -0.01em;
   }
 
   .chat-text h2 {
     font-size: 1.22em;
     padding-bottom: 0.25em;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--color-border);
   }
 
   .chat-text h3 {
@@ -2324,12 +2427,12 @@ html {
 
   .chat-text h4 {
     font-size: 1em;
-    color: #e2e8f0;
+    color: var(--color-text);
   }
 
   .chat-text :where(h5, h6) {
     font-size: 0.85em;
-    color: #cbd5e1;
+    color: var(--color-text);
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
@@ -2353,7 +2456,7 @@ html {
   }
 
   .chat-text li::marker {
-    color: rgba(148, 163, 184, 0.7);
+    color: var(--color-text-faint);
   }
 
   .chat-text li > :where(ul, ol) {
@@ -2372,14 +2475,14 @@ html {
 
   .chat-text li > input[type="checkbox"] {
     margin-right: 0.5em;
-    accent-color: #60a5fa;
+    accent-color: var(--color-accent);
     transform: translateY(1px);
   }
 
   .chat-text blockquote {
-    border-left: 3px solid rgba(96, 165, 250, 0.4);
+    border-left: 3px solid var(--color-border);
     padding: 0.1em 0 0.1em 1em;
-    color: #94a3b8;
+    color: var(--color-text-muted);
     font-style: italic;
   }
 
@@ -2390,22 +2493,22 @@ html {
   .chat-text hr {
     border: 0;
     height: 1px;
-    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.14), transparent);
+    background: linear-gradient(to right, transparent, var(--color-border), transparent);
     margin: 1.5em 0;
   }
 
   .chat-text strong {
-    color: #f1f5f9;
+    color: var(--color-text-strong);
     font-weight: 600;
   }
 
   .chat-text em {
-    color: #e2e8f0;
+    color: var(--color-text);
   }
 
   .chat-text mark {
-    background: rgba(251, 191, 36, 0.18);
-    color: #fde68a;
+    background: var(--color-surface-3);
+    color: var(--color-status-found);
     padding: 0 3px;
     border-radius: 3px;
   }
@@ -2414,39 +2517,33 @@ html {
     max-width: 100%;
     height: auto;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--color-border);
   }
 
   .chat-text pre {
     @apply font-mono;
     font-size: 12.5px;
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: var(--color-ground);
+    border: 1px solid var(--color-border);
     border-radius: 8px;
     padding: 12px 14px;
     overflow-x: auto;
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+    scrollbar-color: var(--color-border) transparent;
   }
 
-  /* Inline code: tinted chip in the amber accent so it reads as a single token
-     rather than a colour burst against body text. */
   .chat-text code:not(pre code) {
     @apply font-mono;
     font-size: 0.88em;
     padding: 1px 6px;
     border-radius: 5px;
-    background: rgba(251, 191, 36, 0.08);
-    border: 1px solid rgba(251, 191, 36, 0.16);
-    color: #fcd34d;
+    background: var(--color-surface-3);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
   }
 
-  /* Code chips inside headings should track the heading colour so they don't
-     scream over their neighbours. */
   .chat-text :where(h1, h2, h3, h4, h5, h6) code:not(pre code) {
-    color: #f1f5f9;
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.08);
+    color: var(--color-text-strong);
     font-size: 0.92em;
   }
 
@@ -2454,25 +2551,25 @@ html {
     @apply font-mono;
     font-size: 11.5px;
     padding: 1px 6px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid var(--color-border);
     border-bottom-width: 2px;
     border-radius: 5px;
-    background: rgba(255, 255, 255, 0.04);
-    color: #e2e8f0;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+    background: var(--color-surface-3);
+    color: var(--color-text);
   }
 
   .chat-text a {
-    color: #93c5fd;
+    color: var(--color-accent);
     text-decoration: underline;
-    text-decoration-color: rgba(147, 197, 253, 0.3);
+    text-decoration-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
     text-underline-offset: 2px;
     text-decoration-thickness: 1px;
-    transition: text-decoration-color 0.15s ease;
+    transition: color 0.15s ease, text-decoration-color 0.15s ease;
   }
 
   .chat-text a:hover {
-    text-decoration-color: #93c5fd;
+    color: var(--color-accent-bright);
+    text-decoration-color: var(--color-accent-bright);
   }
 
   .chat-text table {
@@ -2480,13 +2577,13 @@ html {
     overflow-x: auto;
     border-collapse: collapse;
     font-size: 13px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--color-border);
     border-radius: 8px;
     margin-bottom: 0.65rem;
   }
 
   .chat-text thead {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--color-surface-2);
   }
 
   .chat-text th,
@@ -2494,12 +2591,12 @@ html {
     padding: 7px 12px;
     text-align: left;
     vertical-align: top;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    border-right: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid var(--color-border);
+    border-right: 1px solid var(--color-border);
   }
 
   .chat-text th {
-    color: #e2e8f0;
+    color: var(--color-text);
     font-weight: 600;
     letter-spacing: 0.01em;
     /* Short enough that keeping a header whole can't widen the table; `anywhere` would
@@ -2508,7 +2605,7 @@ html {
   }
 
   .chat-text td {
-    color: #cbd5e1;
+    color: var(--color-text);
   }
 
   .chat-text th:last-child,
@@ -2521,11 +2618,11 @@ html {
   }
 
   .chat-text tbody tr:nth-child(even) {
-    background: rgba(255, 255, 255, 0.015);
+    background: var(--color-surface-1);
   }
 
   .chat-text tbody tr:hover {
-    background: rgba(255, 255, 255, 0.035);
+    background: var(--color-surface-2);
   }
 
   .chat-text td code,
@@ -2550,6 +2647,61 @@ html {
   .publish-rows {
     @apply mx-auto my-1 w-full max-w-2xl;
   }
+
+  /* edit_file's diff body. */
+  .chat-diff {
+    @apply max-h-[420px] overflow-auto rounded-md border border-border bg-ground py-2;
+    line-height: 1.55;
+  }
+  .chat-diff > div {
+    @apply px-3 whitespace-pre;
+  }
+  .chat-diff .diff-add {
+    color: var(--color-status-clear);
+    background: color-mix(in srgb, var(--color-status-clear) 8%, transparent);
+  }
+  .chat-diff .diff-del {
+    color: var(--color-status-fail);
+    background: color-mix(in srgb, var(--color-status-fail) 8%, transparent);
+  }
+  .chat-diff .diff-ctx { color: var(--color-text); }
+  .chat-diff .diff-gap { color: var(--color-text-faint); }
+
+  /* Row-to-row is this gap plus a line; wrap-to-wrap is a line alone. Shrink the gap or grow
+     `.chat-todo`'s line-height and the two steps converge until a wrapped todo reads as two. */
+  .chat-todos {
+    @apply flex flex-col font-mono;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .chat-todo {
+    @apply flex items-start gap-2;
+    line-height: 1.4;
+    color: var(--color-text);
+  }
+  /* The mark carries the state colour; the row text only dims once done or brightens while active. */
+  .chat-todo__icon {
+    @apply inline-block text-center;
+    flex: 0 0 12px;
+    color: var(--color-text-faint);
+  }
+  .chat-todo--completed { color: var(--color-text-faint); }
+  .chat-todo--completed .chat-todo__icon { color: var(--color-status-clear); }
+  .chat-todo--in_progress { color: var(--color-text-strong); }
+  .chat-todo--in_progress .chat-todo__icon { color: var(--color-status-found); }
+
+  .chat-tool__link {
+    @apply break-all text-accent no-underline hover:underline;
+  }
+  .chat-search {
+    @apply flex flex-col gap-3 text-[13px];
+    line-height: 1.5;
+  }
+  .chat-search__item { @apply flex flex-col gap-0.5; }
+  .chat-search__item .chat-tool__link { @apply font-medium; }
+  .chat-search__title--answer { @apply font-medium text-text-strong; }
+  .chat-search__host { @apply font-mono text-[11px] text-text-faint; }
+  .chat-search__snippet { @apply text-text-muted; }
 
   .chat-tool__body {
     display: flex;
@@ -2591,6 +2743,7 @@ html {
   }
 
   .body-tag {
+    background: var(--color-surface-3);
     padding: 1px 7px;
     border-radius: 999px;
     font-size: 10.5px;
@@ -2600,12 +2753,10 @@ html {
 
   .body-tag--read-only {
     color: var(--color-status-clear);
-    background: color-mix(in srgb, var(--color-status-clear) 12%, transparent);
   }
 
   .body-tag--can-change {
     color: var(--color-status-found);
-    background: color-mix(in srgb, var(--color-status-found) 14%, transparent);
   }
 
   .body-pre,
@@ -2613,13 +2764,13 @@ html {
   .body-log {
     margin: 0;
     padding: 6px 8px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--color-border);
     border-radius: 6px;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--color-ground);
     @apply font-mono;
     font-size: 12px;
     line-height: 1.55;
-    color: #cbd5e1;
+    color: var(--color-text);
   }
 
   .body-pre {
@@ -2635,11 +2786,6 @@ html {
     overflow-wrap: normal;
   }
 
-  .body-term,
-  .body-log {
-    background: rgba(0, 0, 0, 0.5);
-  }
-
   .chat-diff {
     @apply font-mono;
     font-size: 12px;
@@ -2650,9 +2796,7 @@ html {
   }
 
   .body-error .body-pre {
-    border-color: rgba(248, 113, 113, 0.22);
-    background: rgba(248, 113, 113, 0.06);
-    color: #fecaca;
+    border-color: var(--edge-fail);
   }
 
   .ln {
@@ -2660,7 +2804,7 @@ html {
     min-width: 4ch;
     margin-right: 1.5ch;
     text-align: right;
-    color: #64748b;
+    color: var(--color-text-faint);
     user-select: none;
   }
 
@@ -2707,17 +2851,17 @@ html {
 
   .body-offload {
     padding: 6px 8px;
-    border: 1px solid rgba(251, 191, 36, 0.2);
+    border: 1px solid var(--edge-found);
     border-radius: 6px;
-    background: rgba(251, 191, 36, 0.07);
+    background: var(--color-surface-2);
     font-size: 12.5px;
     line-height: 1.5;
-    color: #fde68a;
+    color: var(--color-text);
     overflow-wrap: anywhere;
   }
 
   .body-offload > .body-size {
-    color: inherit;
+    color: var(--color-status-found);
   }
 
   .body-more > summary,
@@ -2749,10 +2893,11 @@ html {
 
   .body-more > summary {
     font-size: 12px;
-    color: #93c5fd;
+    color: var(--color-accent);
   }
 
   .body-more > summary:hover {
+    color: var(--color-accent-bright);
     text-decoration: underline;
   }
 
@@ -2762,7 +2907,7 @@ html {
 
   .body-raw {
     padding-top: 8px;
-    border-top: 1px dashed rgba(255, 255, 255, 0.06);
+    border-top: 1px dashed var(--color-border);
   }
 
   .body-raw > summary {
@@ -2826,7 +2971,7 @@ html {
 
   .body-table th {
     padding: 4px 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid var(--color-border);
     text-align: left;
     font-size: 11px;
     font-weight: 500;
@@ -2836,7 +2981,7 @@ html {
 
   .body-table td {
     padding: 5px 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--color-border);
     vertical-align: top;
     overflow-wrap: break-word;
   }
@@ -2850,7 +2995,7 @@ html {
   }
 
   .body-row-failed td {
-    color: #fca5a5;
+    color: var(--color-status-fail);
   }
 
   .body-grep {
@@ -2875,8 +3020,8 @@ html {
 
   .body-grep mark {
     border-radius: 2px;
-    background: rgba(251, 191, 36, 0.18);
-    color: #fde68a;
+    background: var(--color-surface-3);
+    color: var(--color-status-found);
   }
 
   .body-files,
@@ -2941,10 +3086,10 @@ html {
     align-self: flex-start;
     padding: 1px 6px;
     border-radius: 4px;
-    background: rgba(248, 113, 113, 0.08);
+    background: var(--color-surface-3);
     @apply font-mono;
     font-size: 11px;
-    color: #f87171;
+    color: var(--color-status-fail);
   }
 
   /* `column-reverse` makes the log open scrolled to its end, where the failure is. */
@@ -2966,7 +3111,7 @@ html {
   }
 
   .lgl.err {
-    color: #fca5a5;
+    color: var(--color-status-fail);
   }
 
   .body-jump,
@@ -2985,17 +3130,18 @@ html {
     display: inline-flex;
     max-width: 100%;
     padding: 2px 8px;
-    border: 1px solid rgba(147, 197, 253, 0.25);
+    border: 1px solid var(--color-border);
     border-radius: 6px;
     @apply font-mono;
     font-size: 11.5px;
-    color: #bfdbfe;
+    color: var(--color-accent);
     overflow-wrap: anywhere;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease;
   }
 
   .body-button:hover {
-    background: rgba(147, 197, 253, 0.08);
+    background: var(--color-surface-3);
+    color: var(--color-accent-bright);
   }
 
   .body-tools {
@@ -3032,11 +3178,11 @@ html {
   .body-chip {
     padding: 0 6px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--color-surface-3);
     @apply font-mono;
     font-size: 11px;
     line-height: 18px;
-    color: #cbd5e1;
+    color: var(--color-text);
   }
 
   .body-chip--more {
@@ -3065,7 +3211,7 @@ html {
   .body-line {
     @apply font-mono;
     font-size: 12px;
-    color: #cbd5e1;
+    color: var(--color-text);
     overflow-wrap: anywhere;
   }
 
@@ -3083,10 +3229,10 @@ html {
 
   @keyframes tool-highlight {
     from {
-      box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.6);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 60%, transparent);
     }
     to {
-      box-shadow: 0 0 0 0 rgba(167, 139, 250, 0);
+      box-shadow: 0 0 0 0 transparent;
     }
   }
 
@@ -3128,7 +3274,7 @@ html {
 
   .chat-chev {
     flex-shrink: 0;
-    color: #64748b;
+    color: var(--color-text-faint);
     transition: transform 0.15s ease;
   }
 
@@ -3143,7 +3289,7 @@ html {
   .run-fold__summary {
     align-items: center;
     padding: 6px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid var(--color-border);
     font-size: 13.5px;
     color: var(--color-text-muted);
     transition: color 0.15s ease;
@@ -3163,7 +3309,7 @@ html {
   .run-fold__body {
     margin: 6px 0 0 4px;
     padding: 2px 0 6px 12px;
-    border-left: 1px solid rgba(255, 255, 255, 0.06);
+    border-left: 1px solid var(--color-border);
   }
 
   .run-failed {
@@ -3181,7 +3327,7 @@ html {
     margin-block: 1px;
     padding: 0 6px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--color-surface-3);
     @apply font-mono;
     font-size: 11px;
     line-height: 18px;
@@ -3237,7 +3383,7 @@ html {
   .step-group__rows {
     margin: 2px 0 6px 7px;
     padding-left: 14px;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid var(--color-border);
   }
 
   .step-row__summary {
@@ -3269,15 +3415,16 @@ html {
 
   .step-row__badge {
     flex-shrink: 0;
+    background: var(--color-surface-3);
     padding: 1px 6px;
     border-radius: 4px;
     @apply font-mono;
     font-size: 10.5px;
   }
 
-  .step-row__badge--warn    { background: rgba(251, 191, 36, 0.12); color: #fbbf24; }
-  .step-row__badge--info    { background: rgba(96, 165, 250, 0.1); color: #60a5fa; }
-  .step-row__badge--neutral { background: rgba(255, 255, 255, 0.04); color: #94a3b8; }
+  .step-row__badge--warn    { color: var(--color-status-found); }
+  .step-row__badge--info    { color: var(--color-status-attn); }
+  .step-row__badge--neutral { color: var(--color-text-muted); }
 
   .step-row__chev {
     margin-left: auto;
@@ -3307,7 +3454,7 @@ html {
   }
 
   .step-row--failed .step-row__phrase {
-    color: #fca5a5;
+    color: var(--color-status-fail);
   }
 
   .step-row--failed .step-row__icon {
@@ -3326,9 +3473,9 @@ html {
     min-width: 0;
     margin: 4px 0 8px 24px;
     padding: 8px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--color-border);
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--color-surface-2);
     font-size: 12.5px;
   }
 
@@ -3364,17 +3511,17 @@ html {
     gap: 1rem;
     margin: 4px 0 6px 7px;
     padding: 4px 0 4px 14px;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid var(--color-border);
   }
 
   /* Chat question card */
 
   .chat-question {
-    @apply flex flex-col gap-4 rounded-[10px] border border-white/[0.06] bg-white/[0.02] p-4;
+    @apply flex flex-col gap-4 rounded-[10px] border border-border bg-surface-2 p-4;
   }
 
   .chat-question--open {
-    @apply border-amber-400/25 bg-amber-400/[0.03];
+    border-color: var(--edge-found);
   }
 
   .chat-question__item {
@@ -3382,12 +3529,12 @@ html {
   }
 
   .chat-question__item + .chat-question__item {
-    @apply mt-1 border-t border-white/[0.06] pt-4;
+    @apply mt-1 border-t border-border pt-4;
   }
 
   .chat-question__header {
-    @apply w-fit rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5
-      font-mono text-[10px] font-semibold tracking-[0.14em] text-amber-200 uppercase;
+    @apply w-fit rounded-full border border-border bg-surface-3 px-2.5 py-0.5
+      font-mono text-[10px] font-semibold tracking-[0.14em] text-status-found uppercase;
   }
 
   .chat-question__text {
@@ -3403,7 +3550,7 @@ html {
   }
 
   .chat-question__option {
-    @apply flex cursor-pointer items-start gap-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02]
+    @apply flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-ground
       px-3 py-2 text-left transition-colors duration-150;
   }
 
@@ -3412,12 +3559,11 @@ html {
   }
 
   .chat-question__option:not(:has(:disabled)):hover {
-    @apply border-white/[0.16] bg-white/[0.05];
+    @apply bg-surface-3;
   }
 
   .chat-question__control {
     @apply mt-1 shrink-0;
-    accent-color: var(--color-status-found);
   }
 
   .chat-question__option-text {
@@ -3425,7 +3571,11 @@ html {
   }
 
   .chat-question__option--selected {
-    @apply border-amber-400/40 bg-amber-400/15;
+    @apply bg-surface-3;
+  }
+
+  .chat-question__option--selected .chat-question__option-label {
+    @apply text-text-strong;
   }
 
   .chat-question__option-label {
@@ -3447,16 +3597,16 @@ html {
   /* Artifact card: grouped publish_artifact calls in the transcript, and the artifact viewer frame */
 
   .artifact-card {
-    @apply overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02];
+    @apply overflow-hidden rounded-2xl border border-border bg-surface-2;
   }
 
   .artifact-card__header {
-    @apply flex items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 font-mono text-[12px]
-      font-semibold tracking-[0.14em] text-gray-400 uppercase;
+    @apply flex items-center gap-2 border-b border-border px-4 py-2.5 font-mono text-[12px]
+      font-semibold tracking-[0.14em] text-text-muted uppercase;
   }
 
   .artifact-card__list {
-    @apply divide-y divide-white/[0.06];
+    @apply divide-y divide-border;
   }
 
   .artifact-card__row {
@@ -3464,24 +3614,23 @@ html {
   }
 
   .artifact-card__title {
-    @apply min-w-0 flex-1 truncate text-[14px] font-medium text-white;
+    @apply min-w-0 flex-1 truncate text-[14px] font-medium text-text-strong;
   }
 
   a.artifact-card__title {
-    @apply hover:text-violet-200;
+    @apply transition-colors hover:text-accent-bright;
   }
 
   .artifact-card__meta {
-    @apply font-mono text-[12px] text-gray-500 tabular-nums;
+    @apply font-mono text-[12px] text-text-faint tabular-nums;
   }
 
   .artifact-card__meta--error {
-    @apply text-red-300;
+    @apply text-status-fail;
   }
 
   .shot-card {
-    @apply flex flex-col divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.06]
-      bg-white/[0.02];
+    @apply flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-2;
   }
 
   .shot-card__item {
@@ -3489,7 +3638,7 @@ html {
   }
 
   .shot-card__frame {
-    @apply block overflow-hidden rounded-lg border border-white/[0.06] transition-colors hover:border-accent;
+    @apply block overflow-hidden rounded-lg border border-border transition-colors hover:border-accent;
   }
 
   .shot-card__img {
@@ -3500,7 +3649,7 @@ html {
   }
 
   .shot-card__meta {
-    @apply flex items-center gap-3 px-1 text-[12px] text-gray-500;
+    @apply flex items-center gap-3 px-1 text-[12px] text-text-faint;
   }
 
   .shot-card__label {
@@ -3512,7 +3661,7 @@ html {
   }
 
   .delegated-card__goal {
-    @apply border-b border-white/[0.06] px-4 py-2.5 text-[13px] text-text;
+    @apply border-b border-border px-4 py-2.5 text-[13px] text-text;
   }
 
   .delegated-card__repo {
@@ -3553,29 +3702,29 @@ html {
   }
 
   .artifact-tile--html {
-    @apply border-sky-400/20 bg-sky-400/10 text-sky-300;
+    @apply text-series-1;
   }
 
   .artifact-tile--markdown {
-    @apply border-indigo-400/20 bg-indigo-400/10 text-indigo-300;
+    @apply text-series-4;
   }
 
   .artifact-tile--image {
-    @apply border-pink-400/20 bg-pink-400/10 text-pink-300;
+    @apply text-series-2;
   }
 
   .artifact-tile--text {
-    @apply border-amber-400/20 bg-amber-400/10 text-amber-300;
+    @apply text-series-3;
   }
 
   .artifact-card__bar {
-    @apply flex min-h-12 items-center gap-3 border-b border-white/[0.06] px-4 py-2;
+    @apply flex min-h-12 items-center gap-3 border-b border-border px-4 py-2;
   }
 
   .artifact-card__checkerboard {
     background-color: var(--color-ground);
     background-image: conic-gradient(
-      rgb(255 255 255 / 0.04) 25%, transparent 0 50%, rgb(255 255 255 / 0.04) 0 75%, transparent 0
+      var(--color-surface-2) 25%, transparent 0 50%, var(--color-surface-2) 0 75%, transparent 0
     );
     background-size: 20px 20px;
   }
@@ -3587,7 +3736,7 @@ html {
     align-items: center;
     gap: 8px;
     padding: 6px 0;
-    color: #94a3b8;
+    color: var(--color-text-muted);
     @apply font-mono;
     font-size: 13px;
   }
@@ -3595,23 +3744,23 @@ html {
   .chat-thinking__dot {
     width: 6px;
     height: 6px;
-    border: 1.5px solid #fbbf24;
+    border: 1.5px solid var(--color-status-found);
     border-radius: 999px;
-    background: #fbbf24;
-    box-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+    background: var(--color-status-found);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--color-status-found) 50%, transparent);
     animation: pulse-dot 1.4s ease-in-out infinite;
     transition: background-color 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease;
   }
 
   .chat-thinking--waiting .chat-thinking__dot {
-    border-color: #64748b;
+    border-color: var(--color-text-faint);
     background: transparent;
     box-shadow: none;
     animation-duration: 2.6s;
   }
 
   .chat-thinking__timer {
-    color: #64748b;
+    color: var(--color-text-faint);
     font-variant-numeric: tabular-nums;
   }
 
@@ -3659,8 +3808,8 @@ html {
   }
 
   .chat-archived {
-    @apply mx-auto flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg border border-white/10
-           bg-white/[0.04] px-3 py-1.5 text-[13px] text-gray-300;
+    @apply mx-auto flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg border border-border
+           bg-surface-2 px-3 py-1.5 text-[13px] text-text;
   }
 
   /* `+`, the text and the buttons share one row; they sit on its last line as the text grows. */
@@ -3688,8 +3837,9 @@ html {
     }
   }
 
-  .chat-composer:focus-within {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  .chat-composer:focus-within,
+  .run-prompt:focus-within {
+    border-color: var(--edge-accent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
 
@@ -3717,7 +3867,7 @@ html {
     padding: 0 2px !important;
     font-family: var(--font-sans);
     font-size: var(--composer-font);
-    color: #fff;
+    color: var(--color-text);
     line-height: var(--composer-leading);
     /* Sizes the box to what's in it, and the empty box to its *placeholder* — two lines
        where that wraps on a phone, one everywhere it fits, never a dead row. */
@@ -3734,7 +3884,7 @@ html {
   }
 
   .chat-composer__textarea::placeholder {
-    color: #64748b;
+    color: var(--color-text-faint);
     font-weight: 300;
   }
 
@@ -3786,13 +3936,15 @@ html {
   }
 
   .composer-send--stop {
-    background: rgba(248, 113, 113, 0.12);
-    border: 1px solid rgba(248, 113, 113, 0.3);
-    color: #fca5a5;
+    background: var(--color-surface-3);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
   }
 
-  .composer-send--stop:hover {
-    background: rgba(248, 113, 113, 0.2);
+  .composer-send--stop:hover:not(:disabled) {
+    background: var(--color-surface-3);
+    border-color: var(--edge-strong);
+    color: var(--color-text-strong);
   }
 
   /* A bare span here is a flex item with a line box, and the label inside then rides that
@@ -3834,7 +3986,7 @@ html {
   .model-label__effort::before {
     content: "·" / "";
     margin-right: 5px;
-    color: #4b5563;
+    color: var(--color-text-faint);
   }
 
   .model-label__lock {
@@ -3854,13 +4006,11 @@ html {
   }
 
   .model-label--button:focus-visible {
-    outline: 2px solid rgba(180, 195, 230, 0.5);
-    outline-offset: 2px;
     border-radius: 6px;
   }
 
   .model-label--stale {
-    color: #fcd34d;
+    color: var(--color-status-found);
   }
 
   /* On a phone the text needs the width more than the effort level does. */
@@ -3892,7 +4042,7 @@ html {
   }
 
   .composer-trigger:hover {
-    border-color: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
+    border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
 
@@ -3905,8 +4055,8 @@ html {
     width: 7px;
     height: 7px;
     border-radius: 999px;
-    background: #a78bfa;
-    border: 1.5px solid #0c0e1e;
+    background: var(--color-accent);
+    border: 1.5px solid var(--color-surface-2);
   }
 
   /* Context meter: 16px conic-gradient ring in a ≥24px hit target (WCAG 2.5.8). Not an
@@ -3922,22 +4072,17 @@ html {
     height: 26px;
     padding: 0 4px;
     border-radius: 999px;
-    color: #94a3b8;
+    color: var(--color-text-muted);
     /* Same type size as `.model-label` beside it — two adjacent readings at different sizes
        read as a mistake. */
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
     transition: color 0.15s ease;
-    --meter-color: #94a3b8;
+    --meter-color: var(--color-text-muted);
   }
 
   .context-meter:hover {
-    color: #e2e8f0;
-  }
-
-  .context-meter:focus-visible {
-    outline: 2px solid rgba(180, 195, 230, 0.5);
-    outline-offset: 2px;
+    color: var(--color-text);
   }
 
   .context-meter__ring {
@@ -3945,19 +4090,22 @@ html {
     width: 16px;
     height: 16px;
     border-radius: 999px;
-    background: conic-gradient(var(--meter-color) calc(var(--meter-fill, 0) * 1%), rgba(255, 255, 255, 0.14) 0);
+    background: conic-gradient(
+      var(--meter-color) calc(var(--meter-fill, 0) * 1%),
+      color-mix(in srgb, var(--color-text-muted) 25%, transparent) 0
+    );
     mask: radial-gradient(circle at center, transparent 4.5px, #000 5px);
     -webkit-mask: radial-gradient(circle at center, transparent 4.5px, #000 5px);
   }
 
   .context-meter--warn {
-    color: #fcd34d;
-    --meter-color: #fbbf24;
+    color: var(--color-status-found);
+    --meter-color: var(--color-status-found);
   }
 
   .context-meter--danger {
-    color: #fca5a5;
-    --meter-color: #f87171;
+    color: var(--color-status-fail);
+    --meter-color: var(--color-status-fail);
   }
 
   .context-meter__glyph {
@@ -3990,7 +4138,7 @@ html {
 
   .context-panel__figure {
     font-size: 13px;
-    color: #e2e8f0;
+    color: var(--color-text);
     font-variant-numeric: tabular-nums;
   }
 
@@ -3998,27 +4146,27 @@ html {
     height: 4px;
     margin: 6px 0;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--color-text-muted) 25%, transparent);
     overflow: hidden;
   }
 
   .context-panel__fill {
     height: 100%;
     border-radius: 999px;
-    background: #94a3b8;
+    background: var(--color-text-muted);
   }
 
   .context-panel__fill--warn {
-    background: #fbbf24;
+    background: var(--color-status-found);
   }
 
   .context-panel__fill--danger {
-    background: #f87171;
+    background: var(--color-status-fail);
   }
 
   .context-panel__subline {
     font-size: 11.5px;
-    color: #64748b;
+    color: var(--color-text-faint);
     font-variant-numeric: tabular-nums;
   }
 
@@ -4027,7 +4175,7 @@ html {
     justify-content: space-between;
     gap: 8px;
     font-size: 12px;
-    color: #cbd5e1;
+    color: var(--color-text);
     font-variant-numeric: tabular-nums;
   }
 
@@ -4040,7 +4188,7 @@ html {
 
   .context-panel__model-cost {
     flex: 0 0 auto;
-    color: #94a3b8;
+    color: var(--color-text-muted);
   }
 
   /* Aligned to the first line, not the block: the sentence wraps at sheet width in several
@@ -4051,7 +4199,7 @@ html {
     gap: 6px;
     padding-top: 4px;
     font-size: 12px;
-    color: #94a3b8;
+    color: var(--color-text-muted);
   }
 
   /* Icon centred in one line box of the inherited line-height, so it tracks the sentence's
@@ -4064,11 +4212,11 @@ html {
   }
 
   .context-panel__headroom--warn {
-    color: #fcd34d;
+    color: var(--color-status-found);
   }
 
   .context-panel__headroom--danger {
-    color: #fca5a5;
+    color: var(--color-status-fail);
   }
 
   /* Jump-to-latest pill */
@@ -4079,15 +4227,21 @@ html {
     bottom: calc(100% + 12px);
     transform: translateX(-50%);
     padding: 4px 12px;
-    background: rgba(20, 22, 40, 0.85);
-    border: 1px solid rgba(167, 139, 250, 0.25);
+    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
+    border: 1px solid var(--color-border);
     border-radius: 999px;
-    color: #c4b5fd;
+    color: var(--color-text);
     font-size: 12px;
     @apply font-mono;
     cursor: pointer;
     backdrop-filter: blur(8px);
+    transition: border-color 0.15s ease, color 0.15s ease;
     animation: fade-up 0.3s ease-out backwards;
+  }
+
+  .chat-jump:hover {
+    border-color: var(--edge-strong);
+    color: var(--color-text-strong);
   }
 
   /* Only above 1100px, where these are still anchored popovers rather than bottom sheets
@@ -4120,10 +4274,10 @@ html {
     left: 0;
     right: 0;
     z-index: 40;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--color-border);
     border-radius: 14px;
     background: var(--color-surface-2);
-    box-shadow: 0 18px 48px -20px rgba(0, 0, 0, 0.9);
+    box-shadow: var(--shadow-overlay);
     padding: 8px;
     --surface-rise-from: 6px;
   }
@@ -4265,11 +4419,11 @@ html {
     z-index: 60;
     display: flex;
     flex-direction: column;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    border-inline: var(--sheet-side-border, 0px) solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid var(--color-border);
+    border-inline: var(--sheet-side-border, 0px) solid var(--color-border);
     border-radius: 18px 18px 0 0;
     background: var(--color-surface-2);
-    box-shadow: 0 -20px 48px -24px rgba(0, 0, 0, 0.9);
+    box-shadow: var(--shadow-overlay);
     /* Further than a menu: a sheet enters from off the bottom edge, not from its trigger. */
     --surface-rise-from: 12px;
   }
@@ -4280,7 +4434,7 @@ html {
     position: fixed;
     inset: 0;
     z-index: 55;
-    background: rgba(3, 7, 18, 0.6);
+    background: color-mix(in srgb, var(--color-ground) 70%, transparent);
   }
 
   @media (width >= 1100px) {
@@ -4297,9 +4451,8 @@ html {
       bottom: calc(100% + 8px);
       width: 380px;
       max-width: min(380px, 92vw);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--color-border);
       border-radius: 14px;
-      box-shadow: 0 18px 48px -20px rgba(0, 0, 0, 0.9);
     }
 
     /* The context trigger sits at the right edge, beside the model label — anchor its
@@ -4327,7 +4480,7 @@ html {
     font-weight: 600;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #8592a8;
+    color: var(--color-text-faint);
   }
 
   .composer-sheet__close,
@@ -4339,13 +4492,13 @@ html {
     height: 24px;
     width: 24px;
     border-radius: 8px;
-    color: #94a3b8;
+    color: var(--color-text-muted);
   }
 
   .composer-sheet__close:hover,
   .picker-popover__close:hover {
-    background: rgba(255, 255, 255, 0.06);
-    color: #fff;
+    background: var(--color-surface-3);
+    color: var(--color-text-strong);
   }
 
   /* The `overflow` is safe now that no sheet hosts a floating popover: every list inside
@@ -4360,7 +4513,7 @@ html {
 
   .composer-sheet__group + .composer-sheet__group {
     margin-top: 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid var(--color-border);
     padding-top: 12px;
   }
 
@@ -4369,13 +4522,13 @@ html {
     font-size: 10px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #8592a8;
+    color: var(--color-text-faint);
     margin-bottom: 8px;
   }
 
   .composer-sheet__empty {
     font-size: 12.5px;
-    color: #8592a8;
+    color: var(--color-text-faint);
   }
 
   .progress-drawer__file {
@@ -4385,7 +4538,7 @@ html {
     width: 100%;
     text-align: left;
     padding: 3px 4px;
-    color: #cbd5e1;
+    color: var(--color-text);
     @apply font-mono;
     font-size: 11.5px;
     border-radius: 4px;
@@ -4393,14 +4546,14 @@ html {
   }
 
   .progress-drawer__file:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--color-surface-3);
   }
 
   .progress-drawer__file-op {
     flex: 0 0 12px;
     text-align: center;
     font-weight: 600;
-    color: #8592a8;
+    color: var(--color-text-faint);
   }
 
   /* Added / removed line counts, tinted the same everywhere they appear. */
@@ -4411,8 +4564,8 @@ html {
     font-variant-numeric: tabular-nums;
   }
 
-  .diff-stat__plus { color: #34d399; }
-  .diff-stat__minus { color: #fca5a5; }
+  .diff-stat__plus { color: var(--color-status-clear); }
+  .diff-stat__minus { color: var(--color-status-fail); }
 
   .progress-drawer__file-path {
     flex: 1 1 auto;
@@ -4422,23 +4575,23 @@ html {
     text-overflow: ellipsis;
   }
 
-  .progress-drawer__file--added .progress-drawer__file-op { color: #34d399; }
-  .progress-drawer__file--deleted .progress-drawer__file-op { color: #f87171; }
+  .progress-drawer__file--added .progress-drawer__file-op { color: var(--color-status-clear); }
+  .progress-drawer__file--deleted .progress-drawer__file-op { color: var(--color-status-fail); }
   .progress-drawer__file--deleted .progress-drawer__file-path {
-    color: #94a3b8;
+    color: var(--color-text-muted);
     text-decoration: line-through;
   }
-  .progress-drawer__file--renamed .progress-drawer__file-op { color: #60a5fa; }
+  .progress-drawer__file--renamed .progress-drawer__file-op { color: var(--color-status-attn); }
 
   .progress-drawer__more {
     padding: 6px 4px 0;
     font-size: 11.5px;
-    color: #8592a8;
+    color: var(--color-text-faint);
     cursor: pointer;
   }
 
   .progress-drawer__more:hover {
-    color: #cbd5e1;
+    color: var(--color-text);
   }
 
   /* Sheet groups that hold a list: a disclosure row carrying the current selection,
@@ -4453,10 +4606,10 @@ html {
     gap: 8px;
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--color-border);
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.03);
-    color: #cbd5e1;
+    background: var(--color-ground);
+    color: var(--color-text);
     font-size: 13px;
     text-align: left;
     cursor: pointer;
@@ -4464,12 +4617,7 @@ html {
   }
 
   .sheet-disclosure:hover {
-    background: rgba(255, 255, 255, 0.06);
-  }
-
-  .sheet-disclosure:focus-visible {
-    outline: 2px solid rgba(180, 195, 230, 0.5);
-    outline-offset: 2px;
+    background: var(--color-surface-3);
   }
 
   /* Locked (the env, once a thread pins it): same row, stated as a fact rather than a
@@ -4480,14 +4628,13 @@ html {
   }
 
   .sheet-disclosure--locked:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--color-ground);
   }
 
-  /* Open: accent tint, and square off the bottom so trigger + list read as one control. */
+  /* Open: square off the bottom so trigger + list read as one control. */
   .sheet-disclosure--open {
-    border-color: rgba(167, 139, 250, 0.3);
-    background: rgba(167, 139, 250, 0.1);
-    color: #ddd6fe;
+    background: var(--color-surface-3);
+    color: var(--color-text-strong);
     border-bottom-color: transparent;
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
@@ -4505,12 +4652,12 @@ html {
     margin-left: auto;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    color: #94a3b8;
+    color: var(--color-text-muted);
     white-space: nowrap;
   }
 
   .sheet-disclosure__sep {
-    color: #475569;
+    color: var(--color-text-faint);
   }
 
   .sheet-disclosure__chev {
@@ -4522,10 +4669,10 @@ html {
   }
 
   .sheet-panel {
-    border: 1px solid rgba(167, 139, 250, 0.3);
+    border: 1px solid var(--color-border);
     border-top: none;
     border-radius: 0 0 10px 10px;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--color-surface-2);
     padding: 8px;
   }
 
@@ -4547,15 +4694,15 @@ html {
     flex: 0 0 auto;
     padding: 4px 8px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--color-border);
     font-size: 11.5px;
-    color: #94a3b8;
+    color: var(--color-text-muted);
     cursor: pointer;
   }
 
   .sheet-panel__bulk:hover {
-    background: rgba(255, 255, 255, 0.06);
-    color: #e2e8f0;
+    background: var(--color-surface-3);
+    color: var(--color-text);
   }
 
   /* Contained scroll: the groups above the Tools list stay reachable no matter how many
@@ -4578,7 +4725,7 @@ html {
   }
 
   .sheet-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--color-surface-3);
   }
 
   .sheet-row__switch {
@@ -4607,17 +4754,21 @@ html {
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 13px;
-    color: #e2e8f0;
+    color: var(--color-text);
   }
 
   .sheet-row__meta {
     font-size: 11.5px;
-    color: #8592a8;
+    color: var(--color-text-faint);
   }
 
   /* Single-select rows (Environment) mark the current value instead of switching it. */
   .sheet-row--selected {
-    background: rgba(167, 139, 250, 0.12);
+    background: var(--color-surface-3);
+  }
+
+  .sheet-row--selected .sheet-row__name {
+    color: var(--color-text-strong);
   }
 
   .sheet-row__check {
@@ -4625,7 +4776,7 @@ html {
     margin-top: 3px;
     height: 14px;
     width: 14px;
-    color: #c4b5fd;
+    color: var(--color-text-strong);
   }
 
   .sheet-row__check--off {
@@ -4634,7 +4785,7 @@ html {
 
   .sheet-panel__footer {
     margin-top: 6px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid var(--color-border);
     padding-top: 4px;
   }
 
@@ -4648,7 +4799,7 @@ html {
   }
 
   .sheet-row--unavailable .sheet-row__meta {
-    color: #fcd34d;
+    color: var(--color-status-found);
   }
 }
 
@@ -4660,19 +4811,19 @@ html {
   }
 
   .provider-section__heading {
-    @apply mt-4 mb-1.5 text-[11px] font-medium uppercase tracking-wider text-gray-500;
+    @apply mt-4 mb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-faint;
   }
 
   .provider-row {
-    @apply rounded-xl border border-white/[0.06] bg-white/[0.02] transition-colors;
+    @apply rounded-xl border border-border bg-surface-2 transition-colors;
   }
 
   .provider-row:hover {
-    @apply border-white/[0.10];
+    border-color: var(--edge-strong);
   }
 
   .provider-row--open {
-    @apply border-indigo-400/30 bg-indigo-500/[0.04];
+    @apply bg-surface-3;
   }
 
   .provider-row--disabled {
@@ -4684,27 +4835,27 @@ html {
   }
 
   .provider-row__name {
-    @apply text-[15px] font-medium text-white;
+    @apply text-[15px] font-medium text-text-strong;
   }
 
   .provider-row__slug {
-    @apply font-mono text-[12px] text-gray-500;
+    @apply font-mono text-[12px] text-text-faint;
   }
 
   .provider-row__panel {
-    @apply space-y-4 border-t border-white/[0.06] bg-black/20 px-3 py-3 rounded-b-xl;
+    @apply space-y-4 border-t border-border bg-ground px-3 py-3 rounded-b-xl;
   }
 
   .provider-row__advanced-toggle {
-    @apply inline-flex items-center gap-1 text-[12px] text-gray-400 hover:text-gray-200;
+    @apply inline-flex items-center gap-1 text-[12px] text-text-muted hover:text-text;
   }
 
   .provider-row__advanced {
-    @apply mt-2 space-y-3 border-l-2 border-white/[0.06] pl-3;
+    @apply mt-2 space-y-3 border-l-2 border-border pl-3;
   }
 
   .drag-handle {
-    @apply cursor-grab text-gray-500 hover:text-gray-300 select-none;
+    @apply cursor-grab text-text-faint hover:text-text select-none;
   }
 
   .drag-handle:active {
@@ -4722,47 +4873,45 @@ html {
   }
 
   .toggle-switch__track {
-    @apply h-5 w-9 rounded-full border border-white/[0.08] bg-white/[0.04] transition-colors duration-200
+    @apply h-5 w-9 rounded-full border border-border bg-surface-3 transition-colors duration-200
            after:absolute after:left-[3px] after:top-[3px] after:h-3.5 after:w-3.5 after:rounded-full
-           after:bg-gray-400 after:transition-all after:duration-200;
+           after:bg-text-muted after:transition-all after:duration-200;
   }
 
   .toggle-switch__input:checked + .toggle-switch__track {
-    @apply border-white/[0.15] bg-white/[0.15];
+    @apply border-accent bg-accent;
   }
 
   .toggle-switch__input:checked + .toggle-switch__track::after {
-    @apply translate-x-[14px] bg-white;
+    @apply translate-x-[14px] bg-accent-ink;
   }
 
   .toggle-switch__input:disabled + .toggle-switch__track {
     @apply opacity-50 cursor-not-allowed;
   }
 
-  .env-pill {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium text-[#e7e8ff];
-    background-color: rgba(120, 120, 200, 0.18);
-    border: 1px solid rgba(120, 120, 200, 0.35);
-    transition: background-color 150ms ease, border-color 150ms ease;
+  .env-pill,
+  .agent-pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-3 px-2.5 py-1
+      text-[13px] font-medium text-text;
+    transition: border-color 150ms ease, color 150ms ease;
   }
-  .env-pill:hover {
-    background-color: rgba(120, 120, 200, 0.28);
+  .env-pill:hover,
+  .agent-pill:hover {
+    border-color: var(--edge-strong);
+    color: var(--color-text-strong);
   }
-  .env-pill:focus-visible {
-    outline: 2px solid rgba(180, 180, 255, 0.5);
-    outline-offset: 2px;
-  }
-  .env-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
-  .env-pill__name { @apply max-w-[18ch] truncate; }
-  .env-pill__scope-tag {
-    @apply text-[10px] uppercase rounded px-1 py-px;
+  .env-pill__icon,
+  .agent-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
+  .env-pill__name,
+  .agent-pill__name { @apply max-w-[18ch] truncate; }
+  .env-pill__scope-tag,
+  .env-popover__scope-tag {
+    @apply rounded bg-ground px-1 py-px text-[10px] uppercase text-text-muted;
     letter-spacing: 0.04em;
   }
-  .env-pill__scope-tag--global { @apply bg-white/[0.1] text-gray-300; }
-  .env-pill__scope-tag--user {
-    background-color: rgba(200, 160, 255, 0.18);
-    color: #d4b7ff;
-  }
+  .env-pill__scope-tag--user,
+  .env-popover__scope-tag--user { @apply text-text; }
   .env-pill__caret { @apply text-[10px] opacity-50 ml-px; }
 
   /* `_env_picker.html` variant="field": the pill's popover behind a select-like trigger. */
@@ -4795,9 +4944,9 @@ html {
      component rule whatever the selector, so a utility anchor survives into widths where
      it doesn't fit. Below 1100px these stop floating altogether. */
   .picker-popover {
-    @apply absolute top-full z-50 mt-2 rounded-xl border p-2 shadow-lg;
+    @apply absolute top-full z-50 mt-2 rounded-xl border p-2 shadow-overlay;
     background: var(--color-surface-2);
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: var(--color-border);
     left: 0;
     width: 320px;
   }
@@ -4830,7 +4979,6 @@ html {
       z-index: 60;
       border-width: 1px var(--sheet-side-border, 0px) 0;
       border-radius: 18px 18px 0 0;
-      box-shadow: 0 -20px 48px -24px rgba(0, 0, 0, 0.9);
       --surface-rise-from: 12px;
     }
 
@@ -4840,16 +4988,16 @@ html {
   }
 
   .picker-popover__search {
-    @apply w-full rounded-md border border-white/[0.1] bg-white/[0.02] px-3 py-2 text-[14px] text-white placeholder-gray-500 focus:border-white/[0.18] focus:outline-none;
+    @apply w-full rounded-md border border-border bg-ground px-3 py-2 text-[14px] text-text placeholder-text-faint;
   }
   .picker-popover__list { @apply mt-1 max-h-60 overflow-auto; }
-  .picker-popover__error { @apply px-3 py-2 text-[15px] text-red-400; }
+  .picker-popover__error { @apply px-3 py-2 text-[15px] text-status-fail; }
   /* The user picker renders its rows one step down; keep its injected error row in step. */
   .picker-popover__list--sm .picker-popover__error { @apply text-[14px]; }
-  .picker-popover__empty { @apply px-3 py-2 text-[15px] text-gray-400; }
+  .picker-popover__empty { @apply px-3 py-2 text-[15px] text-text-muted; }
   /* Layout (`block` vs `flex`) stays inline — it is the one thing the pickers disagree on. */
   .picker-popover__option {
-    @apply w-full rounded-lg px-3 py-2 text-left text-[15px] text-gray-300 hover:bg-white/[0.06];
+    @apply w-full rounded-lg px-3 py-2 text-left text-[15px] text-text hover:bg-surface-3;
   }
 
   .repo-picker__option { @apply flex items-start justify-between gap-3; }
@@ -4884,69 +5032,40 @@ html {
 
   /* Skeleton bar widths stay inline so each placeholder row can vary. */
   .picker-popover__skeleton-row { @apply px-3 py-2 space-y-1.5; }
-  .picker-popover__skeleton-line { @apply h-3.5 rounded bg-white/[0.07]; }
-  .picker-popover__skeleton-line--sub { @apply h-3 rounded bg-white/[0.04]; }
+  .picker-popover__skeleton-line { @apply h-3.5 rounded bg-surface-3; }
+  .picker-popover__skeleton-line--sub { @apply h-3 rounded bg-surface-3; }
 
   .env-popover__row {
     @apply flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left;
     cursor: pointer;
   }
   .env-popover__row:hover,
-  .env-popover__row--highlighted { background-color: rgba(255, 255, 255, 0.04); }
-  .env-popover__row--selected { background-color: rgba(120, 120, 200, 0.14); }
-  .env-popover__check { @apply h-3.5 w-3.5 mt-1 shrink-0 text-[#b9c2ff]; }
+  .env-popover__row--highlighted,
+  .env-popover__row--selected { @apply bg-surface-3; }
+  .env-popover__row--selected .env-popover__row-name { @apply text-text-strong; }
+  .env-popover__check { @apply h-3.5 w-3.5 mt-1 shrink-0 text-text-strong; }
   .env-popover__row-body { @apply min-w-0 flex-1; }
   .env-popover__row-head { @apply flex items-center gap-2 min-w-0; }
-  .env-popover__row-name { @apply text-[14px] text-[#e7e8ff] truncate min-w-0 flex-1; }
-  .env-popover__row-subtitle { @apply mt-0.5 text-[12px] text-gray-400 truncate; }
-  .env-popover__info { @apply inline-flex shrink-0 text-gray-500 cursor-help; }
+  .env-popover__row-name { @apply text-[14px] text-text truncate min-w-0 flex-1; }
+  .env-popover__row-subtitle { @apply mt-0.5 text-[12px] text-text-muted truncate; }
+  .env-popover__info { @apply inline-flex shrink-0 text-text-faint cursor-help; }
   .env-popover__info svg { @apply h-3.5 w-3.5; }
-  .env-popover__scope-tag {
-    @apply text-[10px] uppercase rounded px-1 py-px shrink-0;
-    letter-spacing: 0.04em;
-  }
-  .env-popover__scope-tag--global { @apply bg-white/[0.08] text-gray-300; }
-  .env-popover__scope-tag--user {
-    background-color: rgba(200, 160, 255, 0.12);
-    color: #d4b7ff;
-  }
-  .env-popover__empty { @apply px-3 py-4 text-center text-[13px] text-gray-500; }
-  .env-popover__footer { @apply mt-1 border-t border-white/[0.06] pt-1; }
+  .env-popover__scope-tag { @apply shrink-0; }
+  .env-popover__empty { @apply px-3 py-4 text-center text-[13px] text-text-faint; }
+  .env-popover__footer { @apply mt-1 border-t border-border pt-1; }
   .env-popover__create {
-    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-[#b9c2ff];
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-accent hover:bg-surface-3
+      hover:text-accent-bright;
   }
-  .env-popover__create:hover { background-color: rgba(255, 255, 255, 0.04); }
 
   .env-popover__row--auto {
-    @apply border-b border-white/[0.06];
+    @apply border-b border-border;
   }
 
-  /* Agent picker — model + thinking-effort pill rendered next to the env pill on
-     the run composer and chat composer. Visually a sibling of ``.env-pill`` (same
-     metrics, same icon/caret/lock idiom) but tinted cooler grey-blue so the two
-     pills are distinguishable side by side. The popover reuses ``.picker-popover``
-     and ``.env-popover__*`` from the env picker; the rules below add the pill
-     itself plus the effort-dot meter that doubles as the popover's effort
-     selector. */
-  /* `shrink-0` diverges from .env-pill on purpose: model names can be long
-     enough to compress this pill inside its flex parent; env names are short. */
-  .agent-pill {
-    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1
-           text-[13px] font-medium text-[#d8dcec];
-    background-color: rgba(120, 140, 180, 0.14);
-    border: 1px solid rgba(120, 140, 180, 0.30);
-    transition: background-color 150ms ease, border-color 150ms ease;
-  }
-  .agent-pill:hover {
-    background-color: rgba(120, 140, 180, 0.22);
-  }
-  .agent-pill:focus-visible {
-    outline: 2px solid rgba(180, 195, 230, 0.5);
-    outline-offset: 2px;
-  }
-
-  .agent-pill__icon { @apply h-3.5 w-3.5 opacity-85; }
-  .agent-pill__name { @apply max-w-[18ch] truncate; }
+  /* Agent picker: the model + thinking-effort pill beside `.env-pill`; its popover reuses
+     `.picker-popover` and `.env-popover__*`, and its effort dots double as the effort selector. */
+  /* Drawn by `.env-pill`'s rules; model names are long enough to be squeezed by their flex parent. */
+  .agent-pill { @apply shrink-0; }
   .agent-pill__name--default { @apply text-text-muted; }
 
   /* A model entry row: what the entry is for, then its picker at the right edge. */
@@ -4957,33 +5076,33 @@ html {
   .agent-pill__effort { @apply inline-flex items-center gap-1; }
   .agent-pill__effort-icon { @apply h-3 w-3 opacity-70; }
   .agent-pill__effort-dot {
-    @apply h-1.5 w-1.5 rounded-full bg-white/[0.25];
+    @apply h-1.5 w-1.5 rounded-full bg-text-faint/50;
   }
-  .agent-pill__effort-dot--on { @apply bg-white; }
+  .agent-pill__effort-dot--on { @apply bg-text-strong; }
 
   .agent-pill__caret { @apply h-2.5 w-2.5 opacity-50 ml-px; }
 
   .agent-pill--locked {
-    @apply opacity-75 pointer-events-none;
-    background-color: rgba(120, 140, 180, 0.08);
+    @apply bg-surface-2 opacity-75 pointer-events-none;
   }
   .agent-pill__lock { @apply h-3 w-3 opacity-60 ml-px; }
 
   /* Persisted model spec references a provider that is no longer enabled. The
      pill still shows the stored value so users see what was selected, but the
-     amber tint + marker invites them to pick a fresh model. Stale takes
+     amber border + marker invites them to pick a fresh model. Stale takes
      precedence over --locked in the template. */
   .agent-pill--stale {
-    @apply border-amber-500/40 bg-amber-500/5 text-amber-300;
+    @apply text-status-found;
+    border-color: var(--edge-found);
   }
   .agent-pill__stale-marker {
     @apply ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full
-           bg-amber-500/20 text-[10px] font-semibold text-amber-300;
+           bg-ground text-[10px] font-semibold text-status-found;
   }
 
 
   .agent-popover__section {
-    @apply border-t border-white/[0.05] px-3 py-2 text-[12px];
+    @apply border-t border-border px-3 py-2 text-[12px];
   }
   .agent-popover__effort {
     @apply flex items-center justify-between gap-3;
@@ -4995,14 +5114,14 @@ html {
     @apply inline-flex items-center gap-1.5;
   }
   .agent-popover__effort-off {
-    @apply ml-2 text-xs text-gray-400 hover:text-gray-200;
+    @apply ml-2 text-xs text-text-muted hover:text-text;
   }
   .agent-popover__effort-off--on {
-    @apply text-gray-100 underline;
+    @apply text-text-strong underline;
   }
 
   .repo-id-chip {
-    @apply inline-flex items-center rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-gray-300;
+    @apply inline-flex items-center rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] text-text;
   }
 
   /* Thin, dimly-tinted scrollbar. Firefox uses `scrollbar-*`; WebKit and Chromium the pseudo-elements,
@@ -5010,17 +5129,17 @@ html {
   @supports not selector(::-webkit-scrollbar) {
     .scrollbar-thin {
       scrollbar-width: thin;
-      scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+      scrollbar-color: var(--color-border) transparent;
     }
   }
   .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.12);
+    background-color: var(--color-border);
     border-radius: 999px;
   }
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.22);
+    background-color: color-mix(in srgb, var(--color-text-faint) 40%, var(--color-border));
   }
 }
 
@@ -5039,37 +5158,36 @@ html {
 
 @layer components {
   .card {
-    @apply relative flex flex-col rounded-2xl border border-white/[0.06]
-           bg-white/[0.02] p-5 transition hover:border-white/[0.12];
+    @apply relative flex flex-col rounded-2xl border border-border
+           bg-surface-2 p-5 transition-colors hover:bg-surface-3;
   }
 
   .card__overlay-link {
-    @apply absolute inset-0 rounded-2xl focus:outline-none
-           focus-visible:ring-2 focus-visible:ring-white/20;
+    @apply absolute inset-0 rounded-2xl;
   }
 
   .card__menu       { @apply absolute right-3 top-3 z-10; }
-  .card__menu-btn   { @apply rounded-lg p-2 text-gray-400 transition-all
-                             duration-200 hover:bg-white/[0.04] hover:text-white; }
+  .card__menu-btn   { @apply rounded-lg p-2 text-text-muted transition-all
+                             duration-200 hover:bg-surface-3 hover:text-text-strong; }
   .card__menu-panel { @apply absolute right-0 z-10 mt-1 w-40 overflow-hidden
-                             rounded-xl border border-white/[0.06] bg-[#0a0e1a]
-                             py-1 shadow-xl; }
-  .card__menu-item  { @apply relative z-10 flex w-full items-center gap-2 px-3
-                             py-2 text-left text-sm text-gray-300
-                             hover:bg-white/[0.04] hover:text-white; }
+                             rounded-xl border border-border bg-surface-2
+                             p-1 shadow-overlay; }
+  .card__menu-item  { @apply relative z-10 flex w-full items-center gap-2 rounded-lg px-3
+                             py-2 text-left text-[13px] text-text-muted
+                             hover:bg-surface-3 hover:text-text; }
   .card__menu-item--danger {
-    @apply text-red-300 hover:bg-red-500/[0.08] hover:text-red-200;
+    @apply text-status-fail hover:text-status-fail;
   }
 
-  .card__title       { @apply block min-w-0 break-words pr-10 text-[15px] font-medium text-white; }
-  .card__count-badge { @apply inline-flex items-center gap-1 self-start text-xs text-gray-500; }
-  .card__description { @apply mt-2 text-sm text-gray-400 line-clamp-2; }
+  .card__title       { @apply block min-w-0 break-words pr-10 text-[15px] font-medium text-text-strong; }
+  .card__count-badge { @apply inline-flex items-center gap-1 self-start font-mono text-xs tabular-nums text-text-faint; }
+  .card__description { @apply mt-2 text-sm text-text-muted line-clamp-2; }
   .card__description--lg { @apply line-clamp-4; }
-  .card__footer      { @apply mt-auto pt-3 text-xs text-gray-500; }
+  .card__footer      { @apply mt-auto pt-3 text-xs text-text-faint; }
 
   .card__corner-badge {
     @apply absolute right-3 top-5 inline-flex items-center rounded-md
-           bg-gray-800/50 px-2 py-0.5 text-xs text-gray-400;
+           bg-surface-3 px-2 py-0.5 text-xs text-text-muted;
   }
 
   .skill-usage-chart {
@@ -5080,7 +5198,7 @@ html {
     @apply block w-full;
   }
   .skill-usage-chart-fallback {
-    @apply mt-3 text-sm text-gray-400;
+    @apply mt-3 text-sm text-text-muted;
   }
 
   .empty-state {
@@ -5089,6 +5207,11 @@ html {
   .empty-state__icon {
     @apply mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border
       bg-surface-3;
+  }
+  .empty-state--compact { @apply py-8; }
+  .empty-state__icon--fail {
+    @apply text-status-fail;
+    border-color: var(--edge-fail);
   }
   .empty-state__title { @apply text-[16px] font-semibold text-text-strong; }
   .empty-state__body { @apply mx-auto mt-1.5 max-w-sm text-[14px] font-light text-text-muted; }
@@ -5179,9 +5302,6 @@ html {
   .filter-clear {
     @apply inline-flex h-10.5 items-center px-1.5 text-[13px] text-text-muted transition-colors hover:text-text;
   }
-  .notice-found {
-    @apply flex items-start gap-2.5 rounded-xl border border-border bg-surface-2 px-4 py-3 text-sm text-text;
-  }
   .filter-context {
     @apply flex items-center gap-3 rounded-xl border border-border bg-surface-2 py-2 pl-2.5 pr-2 text-[13.5px]
       text-text-muted;
@@ -5250,12 +5370,14 @@ html {
   .landing-hero {
     @apply relative flex min-h-[85vh] items-center justify-center overflow-hidden px-4;
   }
-  .landing-hero__spotlight {
+  .landing-hero__spotlight,
+  .auth-page::before {
     @apply pointer-events-none absolute inset-0;
     background: radial-gradient(ellipse 60% 50% at 50% 40%,
       color-mix(in srgb, var(--color-text-strong) 2.5%, transparent) 0%, transparent 100%);
   }
-  .landing-hero__grid {
+  .landing-hero__grid,
+  .auth-page::after {
     @apply pointer-events-none absolute inset-0 opacity-30;
     background-image: radial-gradient(circle at 1px 1px,
       color-mix(in srgb, var(--color-text-strong) 7%, transparent) 1px, transparent 0);
@@ -5419,7 +5541,7 @@ html {
     @apply rounded-2xl border border-border bg-surface-2 p-6;
   }
   .landing-card--link {
-    @apply block transition-colors duration-200 hover:border-text-faint hover:bg-surface-3;
+    @apply block transition-colors duration-200 hover:border-(--edge-strong) hover:bg-surface-3;
   }
   .landing-card__icon {
     @apply mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-3;
@@ -5539,20 +5661,74 @@ html {
   }
 }
 
+/* -- Sandbox environments, MCP servers, notification channels ------------ */
+
 @layer components {
-  .alert-error {
-    @apply flex gap-3 rounded-2xl border border-red-800/50 bg-red-950/30 p-4;
+  .suggestion-chip {
+    @apply transition-colors hover:border-(--edge-strong) hover:text-text-strong;
+  }
+}
+
+/* -- Schedules and the background-run form ------------------------------- */
+
+@layer components {
+  .card--failing {
+    border-color: var(--edge-fail);
   }
 
-  .alert-error__icon {
-    @apply mt-0.5 h-5 w-5 shrink-0 text-red-300;
+  /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
+  .run-prompt {
+    @apply relative rounded-2xl border border-border bg-surface-2 transition-colors;
+  }
+  .run-prompt__input {
+    @apply block w-full resize-none border-0 bg-transparent px-5 pt-4 pb-3 text-[15px] text-text;
+    outline: none;
+  }
+}
+
+/* -- Accounts and sign-in ------------------------------------------------ */
+
+@layer components {
+  /* The signed-out page: a centred column over the homepage hero's spotlight (::before) and dot grid (::after),
+     whose rules are `.landing-hero__spotlight`'s and `__grid`'s. */
+  .auth-page {
+    @apply relative isolate flex min-h-dvh items-center justify-center overflow-hidden px-4;
+  }
+  .auth-page::before,
+  .auth-page::after {
+    @apply -z-10;
+    content: "";
   }
 
-  .alert-error__title {
-    @apply text-red-200;
+  .auth-card {
+    @apply relative w-full max-w-[380px];
+  }
+  .auth-logo {
+    @apply mb-10 flex flex-col items-center;
+  }
+  .auth-lede {
+    @apply mt-4 text-[14px] font-light tracking-wide text-text-muted;
+  }
+  .auth-hint {
+    @apply mt-3 text-center text-[12px] font-light tracking-wide text-text-muted;
+  }
+  .auth-link {
+    @apply text-text-muted transition-colors hover:text-text-strong;
   }
 
-  .alert-error__body {
-    @apply text-red-200/80;
+  /* Pinned by `accounts/js/login.js` to the sign-in method used last. */
+  .auth-last-used {
+    @apply pointer-events-none absolute -top-2 right-3 rounded-full border border-border bg-surface-3 px-2 py-0.5
+      font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-text;
+  }
+}
+
+/* -- Configuration, skills, memory --------------------------------------- */
+
+@layer components {
+  /* HTML artifacts are authored for a white page, so the sandboxed frame paints one under them. */
+  .artifact-frame {
+    @apply block h-[calc(100vh-16rem)] min-h-[32rem] w-full;
+    background-color: white;
   }
 }

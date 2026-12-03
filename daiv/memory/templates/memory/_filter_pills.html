@@ -1,10 +1,12 @@
 {% load i18n query_tags %}
-<div class="flex flex-wrap items-center gap-1.5">
-  <span class="text-gray-500">{{ label }}:</span>
-  <a href="{% querystring request.GET param|query_param page=None %}"
-     class="rounded-full px-2 py-0.5 {% if not current %}bg-white/[0.1] text-white{% else %}text-gray-400 hover:text-gray-200{% endif %}">{% translate "All" %}</a>
-  {% for value, choice_label in choices %}
-  <a href="{% querystring request.GET param|query_param:value page=None %}"
-     class="rounded-full px-2 py-0.5 {% if current == value %}bg-white/[0.1] text-white{% else %}text-gray-400 hover:text-gray-200{% endif %}">{{ choice_label }}</a>
-  {% endfor %}
+<div class="flex flex-wrap items-center gap-2">
+  <span class="text-text-faint">{{ label }}:</span>
+  <nav class="segmented-nav" aria-label="{{ label }}">
+    <a href="{% querystring request.GET param|query_param page=None %}"
+       class="segmented-nav__item"{% if not current %} aria-current="page"{% endif %}>{% translate "All" %}</a>
+    {% for value, choice_label in choices %}
+    <a href="{% querystring request.GET param|query_param:value page=None %}"
+       class="segmented-nav__item"{% if current == value %} aria-current="page"{% endif %}>{{ choice_label }}</a>
+    {% endfor %}
+  </nav>
 </div>

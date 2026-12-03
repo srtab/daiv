@@ -30,7 +30,7 @@
 </div>
 {% else %}
 <section aria-labelledby="spend-heading" data-testid="spend-summary"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 50ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 50ms">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="spend-heading" class="text-[15px] font-semibold tracking-tight text-text">{% translate "Spend" %}</h2>
         <a href="{% url 'session_list' %}?scope=all" class="text-sm text-text-muted transition-colors hover:text-text">{% translate "All sessions" %} &rarr;</a>
@@ -90,7 +90,7 @@
 
 {% if chart and not chart.empty %}
 <section aria-labelledby="spend-time-heading" data-testid="spend-chart-section"
-         class="animate-fade-up mt-6 rounded-2xl border border-border bg-surface-2 p-6" style="animation-delay: 100ms">
+         class="animate-fade-up mt-6 panel" style="animation-delay: 100ms">
     <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="spend-time-heading" class="text-[15px] font-semibold tracking-tight text-text">{% translate "Spend over time" %}</h2>
         <span class="text-[12px] text-text-faint">{% translate "A column opens its sessions" %}</span>

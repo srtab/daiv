@@ -3,6 +3,7 @@ import uuid
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.core.cache import cache
 from django.db import IntegrityError
 from django.utils import timezone
 
@@ -15,6 +16,7 @@ from notifications.policy import RECLASSIFY_MAX_AGE
 from notifications.tasks import (
     MAX_RETRY_AFTER_SECONDS,
     RECLASSIFY_GRACE,
+    REDRIVE_CURSOR_KEY,
     _deliver_notification,
     classify_run_task,
     reclassify_missing_envelopes_cron_task,
@@ -214,6 +216,78 @@ def test_redrive_skips_muted_run(member_user, email_binding):
     Run.objects.filter(pk=run.pk).update(muted=True)  # run-level mute wins in effective_muted
     redrive_missing_notifications_cron_task.func()
     assert Notification.objects.filter(source_id=str(run.pk)).count() == 0
+
+
+@pytest.fixture
+def redrive_batches_of_two():
+    cache.delete(REDRIVE_CURSOR_KEY)
+    with patch("notifications.tasks.REDRIVE_BATCH_LIMIT", 2):
+        yield
+    cache.delete(REDRIVE_CURSOR_KEY)
+
+
+def _runs_finished_minutes_apart(user, count):
+    runs = [_classified_finished_run(user) for _ in range(count)]
+    for minutes_ago, run in zip(range(count, 0, -1), runs, strict=True):
+        Run.objects.filter(pk=run.pk).update(finished_at=timezone.now() - timedelta(minutes=minutes_ago))
+    return runs
+
+
+def _notified(run):
+    return Notification.objects.filter(source_type="sessions.Run", source_id=str(run.pk)).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("redrive_batches_of_two")
+def test_redrive_reaches_a_run_beyond_the_first_batch_on_the_next_tick(member_user, email_binding):
+    oldest, older, newest = _runs_finished_minutes_apart(member_user, 3)
+
+    redrive_missing_notifications_cron_task.func()
+    assert (_notified(oldest), _notified(older), _notified(newest)) == (True, True, False)
+
+    redrive_missing_notifications_cron_task.func()
+    assert _notified(newest)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("redrive_batches_of_two")
+def test_redrive_starts_over_from_the_oldest_after_reaching_the_newest(member_user, email_binding):
+    _oldest, older, _newest = _runs_finished_minutes_apart(member_user, 3)
+
+    redrive_missing_notifications_cron_task.func()
+    redrive_missing_notifications_cron_task.func()
+    assert cache.get(REDRIVE_CURSOR_KEY) is None
+
+    redrive_missing_notifications_cron_task.func()
+    assert cache.get(REDRIVE_CURSOR_KEY)[1] == older.pk
+    assert Notification.objects.filter(source_type="sessions.Run").count() == 3
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("redrive_batches_of_two")
+def test_redrive_that_fails_on_a_run_resumes_after_it_on_the_next_tick(member_user, email_binding):
+    oldest, older, newest = _runs_finished_minutes_apart(member_user, 3)
+
+    with patch("notifications.tasks._notify_classified", side_effect=RuntimeError("boom")), pytest.raises(RuntimeError):
+        redrive_missing_notifications_cron_task.func()
+    assert cache.get(REDRIVE_CURSOR_KEY)[1] == oldest.pk
+
+    redrive_missing_notifications_cron_task.func()
+
+    assert (_notified(oldest), _notified(older), _notified(newest)) == (False, True, True)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("redrive_batches_of_two")
+def test_redrive_with_a_lost_cursor_starts_from_the_oldest(member_user, email_binding):
+    oldest, _older, _newest = _runs_finished_minutes_apart(member_user, 3)
+    redrive_missing_notifications_cron_task.func()
+    Notification.objects.filter(source_id=str(oldest.pk)).delete()
+    cache.delete(REDRIVE_CURSOR_KEY)
+
+    redrive_missing_notifications_cron_task.func()
+
+    assert _notified(oldest)
 
 
 @pytest.mark.django_db
