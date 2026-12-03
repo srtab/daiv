@@ -21,11 +21,11 @@ pytestmark = requires_node
 LISTS = '<section data-testid="nav-sessions-group"><a data-row-key="s:a"></a><a data-row-key="s:b"></a></section>'
 FRESH = '<section data-testid="nav-sessions-group"><a data-row-key="s:c"></a><a data-row-key="s:b"></a></section>'
 
-HARNESS = """
+HARNESS = r"""
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { src, stored, scroll, responses, actions, html } = JSON.parse(readFileSync(0, "utf8"));
+const { src, stored, scroll, responses, actions, html, glide, reduce, viewport } = JSON.parse(readFileSync(0, "utf8"));
 const stores = {};
 const local = { ...stored };
 const session = scroll === null || scroll === "blocked" ? {} : { "daiv.sidebar.scroll": String(scroll) };
@@ -46,8 +46,17 @@ function makeContainer(name) {
     set(value) {
       this._html = value;
       scroller.scrollTop = 0;
-      this.rows = [...value.matchAll(/data-row-key="([^"]+)"/g)].map(([, key]) => {
-        const row = { dataset: { rowKey: key }, focus: () => { focused = `${name}:${key}`; } };
+      this.rows = [...value.matchAll(/<\w+([^>]*data-row-key="[^"]+"[^>]*)>/g)].map(([, attrs], index) => {
+        const key = attrs.match(/data-row-key="([^"]+)"/)[1];
+        const state = attrs.match(/data-row-state="([^"]*)"/)?.[1];
+        const dataset = state === undefined ? { rowKey: key } : { rowKey: key, rowState: state };
+        const classes = new Set();
+        const row = {
+          dataset, classes, style: {},
+          classList: { add: (c) => classes.add(c) },
+          getBoundingClientRect: () => ({ top: index * 30, bottom: index * 30 + 30 }),
+          focus: () => { focused = `${name}:${key}`; },
+        };
         row.closest = (selector) => {
           if (selector === "[data-row-key]") return row;
           return selector.includes("sidebar-lists") ? container : null;
@@ -57,6 +66,8 @@ function makeContainer(name) {
     },
   });
   container.querySelectorAll = () => container.rows;
+  container.checkVisibility = () => name === "persistent";
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: viewport ?? 1000 });
   container.closest = (selector) => (selector === "[data-sidebar-scroll]" ? scroller : null);
   container.scroller = scroller;
   container.innerHTML = html;
@@ -100,6 +111,19 @@ const sandbox = {
   URLSearchParams,
 };
 sandbox.window = sandbox;
+sandbox.matchMedia = (query) => ({ matches: Boolean(reduce) && query === "(prefers-reduced-motion: reduce)" });
+const names = () => containers[0].rows
+  .filter((r) => r.style.viewTransitionName)
+  .map((r) => [r.dataset.rowKey, r.style.viewTransitionName]);
+const glides = [];
+if (glide) {
+  sandbox.document.startViewTransition = (update) => {
+    const entry = { before: names() };
+    glides.push(entry);
+    const done = Promise.resolve().then(update).then(() => { entry.after = names(); });
+    return { ready: done, updateCallbackDone: done, finished: done };
+  };
+}
 sandbox.Alpine = { store: (name, value) => { stores[name] = value; value.init?.(); } };
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
@@ -138,6 +162,9 @@ process.stdout.write(JSON.stringify({
   scrollTops: containers.map((c) => c.scroller.scrollTop),
   focused,
   results,
+  glides,
+  names: names(),
+  tinted: containers.map((c) => c.rows.filter((r) => r.classes.has("nav-row--changed")).map((r) => r.dataset.rowKey)),
   limit: lists.limit,
   local,
   session,
@@ -145,8 +172,13 @@ process.stdout.write(JSON.stringify({
 """
 
 
-def drive(actions, *, responses=(), stored=None, scroll=None, html=LISTS) -> dict:
+def drive(
+    actions, *, responses=(), stored=None, scroll=None, html=LISTS, glide=False, reduce=False, viewport=None
+) -> dict:
     payload = {
+        "glide": glide,
+        "reduce": reduce,
+        "viewport": viewport,
         "src": str(SIDEBAR_LISTS_JS),
         "actions": list(actions),
         "responses": list(responses),
@@ -269,3 +301,51 @@ class TestScroll:
 
         assert state["results"] == [300]
         assert state["session"] == {}
+
+
+LIVE = (
+    '<section data-testid="nav-sessions-group">'
+    '<a data-row-key="s:a" data-row-state="RUNNING|"></a><a data-row-key="s:b" data-row-state="RUNNING|"></a>'
+    '<a data-row-key="more"></a></section>'
+)
+LIVE_FRESH = (
+    '<section data-testid="nav-sessions-group">'
+    '<a data-row-key="s:c" data-row-state="RUNNING|"></a><a data-row-key="s:b" data-row-state="FINISHED|"></a>'
+    '<a data-row-key="s:a" data-row-state="RUNNING|"></a><a data-row-key="more"></a></section>'
+)
+REFRESHED = ["runs-changed", "tick", "flush", "tick", "flush"]
+
+
+class TestLiveChange:
+    def test_a_refresh_tints_the_rows_that_are_new_or_changed_state(self):
+        state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)])
+
+        assert state["tinted"] == [["s:c", "s:b"], ["s:c", "s:b"]]
+
+    def test_rows_the_user_asked_for_with_show_more_are_not_tinted(self):
+        state = drive([{"more": 16}, "flush"], html=LIVE, responses=[ok(LIVE_FRESH)])
+
+        assert state["tinted"] == [[], []]
+
+    def test_the_swap_glides_the_rows_shown_and_drops_their_names_after(self):
+        state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True)
+
+        named = lambda keys: [[key, "row-" + key.replace(":", "_")] for key in keys]  # noqa: E731
+        assert state["glides"] == [
+            {"before": named(["s:a", "s:b", "more"]), "after": named(["s:c", "s:b", "s:a", "more"])}
+        ]
+        assert state["names"] == []
+        assert state["html"] == [LIVE_FRESH, LIVE_FRESH]
+        assert state["scrollTops"] == [300, 300]
+
+    def test_a_row_scrolled_out_of_the_lists_is_not_named(self):
+        """A named row is drawn above the page while it glides, so one clipped by the scroller would show over the
+        rest of the sidebar."""
+        state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True, viewport=60)
+
+        assert [key for key, _ in state["glides"][0]["after"]] == ["s:c", "s:b"]
+
+    def test_reduced_motion_swaps_in_place_but_still_tints(self):
+        state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True, reduce=True)
+
+        assert (state["glides"], state["tinted"][0]) == ([], ["s:c", "s:b"])

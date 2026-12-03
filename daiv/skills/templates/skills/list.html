@@ -6,7 +6,7 @@
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Skills" %}</h1>
         <p class="page-lede">
@@ -16,12 +16,12 @@
     <a href="{% url 'skills:upload' %}" class="btn-accent">{% translate "Upload skill" %}</a>
 </div>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 100ms">
+<section class="mt-8">
     <h2 class="text-lg font-semibold text-text-strong">{% translate "Custom skills" %}</h2>
     {% include "skills/_custom_skills.html" %}
 </section>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 150ms">
+<section class="mt-8">
     <h2 class="text-lg font-semibold text-text-strong">{% translate "Built-in skills" %}</h2>
     {% include "skills/_builtin_skills.html" %}
 </section>

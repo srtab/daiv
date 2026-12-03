@@ -12,6 +12,7 @@ from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
 SIDEBAR_JS = DAIV_DIR / "core" / "static" / "core" / "js" / "sidebar.js"
+MOTION_JS = DAIV_DIR / "core" / "static" / "core" / "js" / "motion.js"
 
 
 HARNESS = """
@@ -19,7 +20,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const {
-  src, initial, wide, legacy, storage, surfaces, actions, search, field, remembered, maxWidth, startsOnSettings,
+  src, motion, initial, wide, legacy, storage, surfaces, actions, search, field, remembered, maxWidth, startsOnSettings,
 } = JSON.parse(readFileSync(0, "utf8"));
 const MIN_WIDTH = 272;
 const stores = {};
@@ -46,7 +47,8 @@ const handle = {
   removeEventListener: (name, cb) => { listeners[name]?.delete(cb); },
 };
 const fire = (name, event) => [...(listeners[name] || [])].forEach((cb) => cb(event));
-const bounds = { "--app-sidebar-min": `${MIN_WIDTH}px`, "--app-sidebar-max": `${maxWidth}px` };
+// `--motion-slow` as the minified stylesheet serves `240ms`.
+const bounds = { "--app-sidebar-min": `${MIN_WIDTH}px`, "--app-sidebar-max": `${maxWidth}px`, "--motion-slow": ".24s" };
 
 // `legacy` drops `checkVisibility`, as Safari before 17.4 does.
 const element = (s) => ({
@@ -80,6 +82,11 @@ const sandbox = {
   },
 };
 sandbox.getComputedStyle = () => ({ getPropertyValue: (name) => bounds[name] ?? "" });
+const timers = [];
+const foldingAfterClick = [];
+const delays = [];
+sandbox.setTimeout = (cb, ms) => { delays.push(ms); return timers.push(cb); };
+sandbox.clearTimeout = (id) => { if (id) timers[id - 1] = null; };
 sandbox.location = { assign: (url) => { assigned = url; } };
 sandbox.window = sandbox;
 const windowListeners = {};
@@ -91,6 +98,7 @@ sandbox.Alpine = {
   data: (name, fn) => (components[name] = fn),
 };
 vm.createContext(sandbox);
+vm.runInContext(readFileSync(motion, "utf8"), sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
 const sidebar = stores.sidebar;
@@ -106,7 +114,10 @@ const seen = [];
 for (const action of actions) {
   let prevented = false;
   const preventDefault = () => { prevented = true; };
-  if (action.click) sidebar.toggle();
+  if (action.click) {
+    sidebar.toggle();
+    foldingAfterClick.push("sidebarFolding" in dataset);
+  }
   else if ("settings" in action) {
     menus.showSettings(action.settings);
     focusedBeforeTick.push(focused.length);
@@ -139,8 +150,10 @@ for (const action of actions) {
     seen.push(prevented);
   }
 }
+timers.splice(0).forEach((cb) => cb?.());
 process.stdout.write(JSON.stringify({
   rail: sidebar.rail, attr: dataset.sidebar ?? null, stored, prevented: seen, assigned, fieldFocused,
+  foldingAfterClick, folding: "sidebarFolding" in dataset, delays,
   settings: menus.settings, focused, focusedBeforeTick,
   width: sidebar.width, minWidth: sidebar.minWidth, maxWidth: sidebar.maxWidth,
   chosen: vars["--app-sidebar-chosen"] ?? null, resizing: "sidebarResizing" in dataset, resizingMidDrag, captured,
@@ -166,7 +179,13 @@ def drive(
     """``wide`` is whether the toggle button is on screen, which is what the shortcut follows. ``search`` is
     whether the sidebar has its Search row, and ``field`` whether the page has the sessions search box.
     The sidebar shows 272px (17rem) clamped up to ``max_width``, or the width ``remembered`` holds."""
-    payload = {**locals(), "src": str(SIDEBAR_JS), "surfaces": list(surfaces), "remembered": remembered or {}}
+    payload = {
+        **locals(),
+        "src": str(SIDEBAR_JS),
+        "motion": str(MOTION_JS),
+        "surfaces": list(surfaces),
+        "remembered": remembered or {},
+    }
     return run_node(HARNESS, {**payload, "maxWidth": max_width, "startsOnSettings": starts_on_settings})
 
 
@@ -387,6 +406,17 @@ def test_reports_its_bounds_for_assistive_tech():
 def test_expanding_measures_the_width_for_assistive_tech():
     state = drive([{"click": True}], initial="rail")
     assert (state["width"], state["minWidth"], state["maxWidth"]) == (272, 272, 512)
+
+
+@requires_node
+def test_only_the_fold_glides_and_the_glide_ends():
+    """`data-sidebar-folding` is what lets the width transition (input.css): set by the toggle, gone once it
+    has run, and never set by a resize, whose new width is measured in the same frame."""
+    folded = drive([{"click": True}, {"click": True}])
+    resized = drive([{"resize": "ArrowRight"}, {"drag": [32]}])
+
+    assert (folded["foldingAfterClick"], folded["folding"], folded["delays"]) == ([True, True], False, [240, 240])
+    assert (resized["foldingAfterClick"], resized["folding"]) == ([], False)
 
 
 @requires_node

@@ -6,7 +6,7 @@
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">Rename passkey</h1>
         <p class="page-lede">Use a descriptive name to tell your keys apart.</p>
@@ -14,7 +14,7 @@
 </div>
 
 <form method="post" action="{% url 'mfa_edit_webauthn' authenticator.pk %}"
-      class="animate-fade-up panel mt-8" style="animation-delay: 50ms">
+      class="panel mt-8">
     {% csrf_token %}
     <div>
         <label for="{{ form.name.auto_id }}" class="field-label mb-1.5">Name</label>

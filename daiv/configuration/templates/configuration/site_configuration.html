@@ -19,7 +19,7 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
-<div class="animate-fade-up">
+<div>
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">Configuration</h1>
     <p class="page-lede">
         Manage global settings. Per-repository overrides via
@@ -27,7 +27,7 @@
     </p>
 </div>
 
-<div class="animate-fade-up mt-8 grid gap-8 popover:grid-cols-[200px_minmax(0,1fr)] popover:items-start" style="animation-delay: 100ms">
+<div class="mt-8 grid gap-8 popover:grid-cols-[200px_minmax(0,1fr)] popover:items-start">
     {% include "configuration/_config_section_picker.html" %}
 
     <aside class="hidden popover:flex flex-col" aria-label="Configuration sections">

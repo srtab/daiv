@@ -14,7 +14,8 @@ helpers name the bubbles and lines.
     <div class="up-next__group">
       <p class="up-next__heading" x-text="upNextHeading(group, gi)"></p>
       <template x-for="b in group.bubbles" :key="b.id">
-        <article class="chat-turn chat-turn--user chat-turn--pending" data-testid="up-next-request">
+        <article class="chat-turn chat-turn--user chat-turn--pending" data-testid="up-next-request"
+                 x-init="transcriptSettled && $el.classList.add('chat-turn--enter')">
           <div class="chat-turn__body">
             {% include "sessions/_opening_bubble.html" with bubble="b" clamp_id="`up-next-text-${b.id}`" %}
           </div>

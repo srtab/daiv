@@ -34,6 +34,7 @@ response of the `sidebar_lists` endpoint, which the sidebar swaps in when runs s
       <a href="{{ session_url }}"
          data-testid="nav-session-row"
          data-row-key="s:{{ row.thread_id }}"
+         data-row-state="{{ row.status }}|{{ row.merge_request.state|default:'' }}"
          title="{% if row.title %}{{ row.title }}{% else %}{% translate 'generating title…' %}{% endif %} · {{ row.last_active_at|date:'DATETIME_FORMAT' }}"
          {% if row.active %}aria-current="page"{% endif %}
          class="nav-row{% if row.active %} nav-row--active{% endif %}{% if row.status == 'FAILED' %} nav-row--failed{% endif %}">
@@ -127,6 +128,7 @@ response of the `sidebar_lists` endpoint, which the sidebar swaps in when runs s
         data-starts-open="{{ starts_open }}">
       <button type="button"
               data-row-key="j:{{ schedule.pk }}"
+              data-row-state="{{ schedule.status|default:'' }}"
               aria-expanded="{{ starts_open }}"
               :aria-expanded="$store.sidebarLists.isOpen({{ schedule.pk }}, {{ starts_open }}).toString()"
               @click="$store.sidebarLists.toggle({{ schedule.pk }}, {{ starts_open }})"
@@ -149,6 +151,7 @@ response of the `sidebar_lists` endpoint, which the sidebar swaps in when runs s
           <a href="{{ firing.url }}"
              data-testid="nav-firing-row"
              data-row-key="f:{{ firing.batch_id }}"
+             data-row-state="{{ firing.status }}"
              {% if firing.active %}aria-current="page"{% endif %}
              class="nav-row nav-row--nested{% if firing.active %} nav-row--active{% endif %}">
             <span class="status-dot status-dot-{{ firing.status|status_variant }}" aria-hidden="true"></span>

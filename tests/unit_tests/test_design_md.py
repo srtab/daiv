@@ -38,3 +38,16 @@ def test_front_matter_colours_outside_the_theme_are_aliases():
     assert [
         name for name, value in design_colours().items() if name not in theme and not COLOUR_REFERENCE.fullmatch(value)
     ] == []
+
+
+MOTION_TOKEN = re.compile(r"(--(?:motion|ease|loading)-[\w-]+):\s*([^;]+);")
+MOTION_ROW = re.compile(r"^\| `(--(?:motion|ease|loading)-[\w-]+)` \| `([^`]+)` \|", re.MULTILINE)
+
+
+def test_motion_table_mirrors_the_motion_tokens():
+    """DESIGN.md's Motion table is where a template author looks a duration up, so it states input.css's values."""
+    css = (REPO_ROOT / "daiv" / "static_src" / "css" / "input.css").read_text(encoding="utf-8")
+    defined = dict(MOTION_TOKEN.findall(css))
+
+    assert defined, "expected input.css to still define the motion tokens"
+    assert dict(MOTION_ROW.findall(DESIGN_MD.read_text(encoding="utf-8"))) == defined

@@ -11,7 +11,7 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
-<div class="animate-fade-up">
+<div>
     <div>
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">
             {% if mode == "create" %}{% translate "New MCP server" %}{% else %}{% translate "Edit MCP server" %}{% endif %}
@@ -27,14 +27,14 @@
 </div>
 
 {% if form.non_field_errors %}
-<div class="notice notice--fail animate-fade-up mt-6">
+<div class="notice notice--fail mt-6">
     {% icon "exclamation-triangle" "notice__icon" %}
     <div>{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>
 </div>
 {% endif %}
 
 {% if headers_locked %}
-<div class="notice notice--found animate-fade-up mt-6">
+<div class="notice notice--found mt-6">
     {% icon "lock-closed" "notice__icon" %}
     <p>
         {% translate "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset." %}
@@ -43,8 +43,7 @@
 {% endif %}
 
 <form id="mcp-server-form" method="post"
-      class="panel animate-fade-up mt-8 space-y-8"
-      style="animation-delay: 50ms"
+      class="panel mt-8 space-y-8"
       x-data="mcpTestConnection({
           testUrl: '{% url 'mcp_connectors:test' %}',
           transport: '{{ form.transport.value|default:'http'|escapejs }}',

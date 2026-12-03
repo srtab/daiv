@@ -10,14 +10,14 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
+<div>
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Delete skill" %}</h1>
     <p class="page-lede">
         {% translate "The skill is moved to a recycle bin for 24 hours before being permanently removed." %}
     </p>
 </div>
 
-<div class="notice notice--fail notice--banner animate-fade-up mt-8 block p-6" style="animation-delay: 100ms">
+<div class="notice notice--fail notice--banner mt-8 block p-6">
     <div class="flex items-start gap-3">
         {% icon "exclamation-triangle" "notice__icon" %}
         <div>

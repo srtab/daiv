@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 
+from tests.unit_tests.test_surface_contrast import iter_rules
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
 INPUT_CSS = DAIV_DIR / "static_src" / "css" / "input.css"
@@ -47,3 +48,20 @@ def test_transform_animations_never_fill_forwards():
         "A forward fill leaves a transform behind, which makes the element a containing "
         "block for `position: fixed` children. Use `backwards`:\n" + "\n".join(offenders)
     )
+
+
+def test_an_element_animating_transform_does_not_also_position_with_it():
+    """A keyframe without a `to` step animates towards the element's own `transform`, so a rule that
+    centres with `transform: translateX(-50%)` and runs `fade-up` starts off-centre and slides in
+    diagonally. Position with the individual `translate` property instead."""
+    source = INPUT_CSS.read_text(encoding="utf-8")
+    moves_transform = {name for name, steps in KEYFRAMES.findall(source) if TRANSFORM.search(steps)}
+    offenders = [
+        selector
+        for selector, body in iter_rules(INPUT_CSS)
+        if (shorthand := ANIMATION.search(body))
+        and set(shorthand.group(1).replace(",", " ").split()) & moves_transform
+        and re.search(r"(?<![\w-])transform\s*:", body)
+    ]
+
+    assert not offenders, "transform both animated and used for layout:\n" + "\n".join(offenders)

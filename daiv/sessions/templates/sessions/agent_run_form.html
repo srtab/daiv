@@ -16,7 +16,7 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
+<div>
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">
         Start a run
     </h1>
@@ -26,7 +26,7 @@
 </div>
 
 {% if form.non_field_errors %}
-<div class="notice notice--fail notice--banner animate-fade-up mt-8" style="animation-delay: 50ms">
+<div class="notice notice--fail notice--banner mt-8">
     {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
         {% for error in form.non_field_errors %}
@@ -37,7 +37,7 @@
 {% endif %}
 
 <form method="post"
-      class="panel animate-fade-up mt-8" style="animation-delay: 100ms">
+      class="panel mt-8">
     {% csrf_token %}
 
     <div class="-mx-6 -mt-6 [&>div]:!rounded-b-none">

@@ -1,0 +1,12 @@
+{% load i18n icon_tags %}
+{% comment %}
+One toast in base.html's `#messages` stack; `core/js/toasts.js` arms it. Context: `message`, and `level`,
+a Django message `level_tag`. An error announces itself (`alert`) and stays until closed.
+{% endcomment %}
+<div class="toast{% if level %} toast--{{ level }}{% endif %}" role="{% if level == 'error' %}alert{% else %}status{% endif %}"
+     data-toast data-level="{{ level }}">
+    <p class="toast__message">{{ message }}</p>
+    <button type="button" class="toast__close" data-toast-close
+            aria-label="{% translate 'Dismiss' %}" title="{% translate 'Dismiss' %}">{% icon "x-mark" "h-3.5 w-3.5" %}</button>
+    <span class="toast__timer" aria-hidden="true"></span>
+</div>

@@ -138,12 +138,17 @@ document.addEventListener("alpine:init", () => {
     },
 
     toggle() {
+      const root = document.documentElement;
       this.rail = !this.rail;
-      if (this.rail) document.documentElement.dataset.sidebar = "rail";
-      else {
-        delete document.documentElement.dataset.sidebar;
-        this.measure();
-      }
+      root.dataset.sidebarFolding = "";
+      if (this.rail) root.dataset.sidebar = "rail";
+      else delete root.dataset.sidebar;
+      clearTimeout(this._folding);
+      // Mid-glide the sidebar still has its old width, so the expanded one is measured after it.
+      this._folding = setTimeout(() => {
+        delete root.dataset.sidebarFolding;
+        if (!this.rail) this.measure();
+      }, window.cssTime("--motion-slow"));
       try {
         if (this.rail) localStorage.setItem(STORAGE_KEY, "rail");
         else localStorage.removeItem(STORAGE_KEY);

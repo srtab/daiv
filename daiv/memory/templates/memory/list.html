@@ -11,7 +11,7 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
   <div class="page-header__title">
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Memory" %}</h1>
     <p class="page-lede">
@@ -27,7 +27,7 @@
 </div>
 {% endif %}
 
-<section class="animate-fade-up relative z-10 mt-8" style="animation-delay: 100ms" x-data="memoryFilters()">
+<section class="relative z-10 mt-8" x-data="memoryFilters()">
   <div class="flex flex-wrap items-center gap-2">
     <div class="relative min-w-[240px] flex-1">
       <span class="filter-search__icon">

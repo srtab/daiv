@@ -64,6 +64,17 @@
 
 }
 
+/* Motion tokens (DESIGN.md "Motion"). Outside `@theme`: Tailwind has no duration namespace, and
+   templates reach them as `duration-(--motion-base)` / `ease-(--ease-enter)`. */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --loading-delay: 150ms;
+}
+
 /* A tone mixed into the hairline: how a box carries a status, or a hover, without tinting its fill. */
 :root {
   --edge-strong: color-mix(in srgb, var(--color-text-muted) 40%, var(--color-border));
@@ -116,18 +127,6 @@
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
-  }
-}
-
-/* A blanket reduced-motion kill switch. Written outside `@layer`, and `!important`, so it
-   wins over every animation utility and keyframe roster in this file. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }
 
@@ -212,6 +211,12 @@
       display: none;
     }
   }
+}
+
+/* Only the fold glides: `core/js/sidebar.js` measures the width after a nudge or a drag, so those
+   must land in the same frame. */
+:root[data-sidebar-folding] .sidebar {
+  transition: width var(--motion-slow) var(--ease-enter);
 }
 
 :root[data-sidebar-resizing],
@@ -344,6 +349,17 @@
     @apply min-w-0 flex-1 truncate;
   }
 
+  /* New, or its run changed state, in a live refresh (`core/js/sidebar-lists.js`). */
+  .nav-row--changed {
+    animation: row-changed 1.6s var(--ease-enter);
+  }
+
+  @keyframes row-changed {
+    from {
+      background-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
+    }
+  }
+
   .nav-row__meta {
     @apply flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-text-faint;
   }
@@ -446,9 +462,14 @@
   }
 }
 
-/* Every surface that opens over the page — pickers, sheets, menus — rises into place.
-   Travel is `--surface-rise-from`: bottom sheets come from further out than a small menu
-   anchored to its trigger. Enter only; `x-show` drops the element on close. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Travel is `--surface-rise-from`: bottom sheets come from further out than a small menu
+   anchored to its trigger. */
 @keyframes surface-rise {
   from {
     opacity: 0;
@@ -456,13 +477,62 @@
   }
 }
 
-/* Every floating surface carries `data-surface` on its container — the one hook, so enrolling
-   a surface is one attribute, and `core/js/sidebar.js` finds open ones by it too. A surface
-   that appears without motion reads as a repaint glitch next to these. Alpine's `x-transition`
-   must not be used alongside: it drives `opacity` and `transform` from inline styles and the
-   two fight over the same frames. */
+/* The one hook every floating surface carries; `core/js/sidebar.js` finds open ones by it too.
+   No `x-transition` alongside: its inline opacity and transform fight these frames. */
 [data-surface] {
-  animation: surface-rise 180ms ease-out backwards;
+  animation: surface-rise var(--motion-base) var(--ease-enter) backwards;
+  transition: opacity var(--motion-fast) var(--ease-exit),
+    display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete;
+}
+
+/* `x-show` hides with an inline `display: none`; `allow-discrete` keeps the box drawn while it fades. */
+[data-surface][style*="display: none"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Reduce, don't remove: opacity and colour stay (WCAG doesn't count them as motion); travel,
+   scale, rotation and size changes go. Unlayered and `!important` to beat every utility. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes surface-rise {
+    from {
+      opacity: 0;
+    }
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke,
+      opacity, box-shadow, display, overlay !important;
+    scroll-behavior: auto !important;
+  }
+
+  .chat-spinner,
+  button[data-busy]::before {
+    border-top-color: currentColor !important;
+    animation: pulse-dot 1.4s ease-in-out infinite !important;
+  }
+
+  .shimmer-text {
+    animation: none !important;
+  }
+}
+
+/* The sidebar's live refresh glides its rows (`core/js/sidebar-lists.js`); clicks reach the page meanwhile. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--motion-slow);
+  animation-timing-function: var(--ease-enter);
 }
 
 /* Registered so `getComputedStyle` hands `core/js/sidebar.js` pixels, not the expression. */
@@ -526,8 +596,13 @@ html {
   display: none !important;
 }
 
+/* Public pages only (DESIGN.md "Motion"): signed-in pages get `.page-enter`. */
 .animate-fade-up {
-  animation: fade-up 0.5s ease-out backwards;
+  animation: fade-up 0.5s var(--ease-enter) backwards;
+}
+
+.page-enter {
+  animation: fade-in var(--motion-fast) var(--ease-enter) backwards;
 }
 
 @keyframes pulse-dot {
@@ -743,10 +818,27 @@ html {
   /* The primary action: teal owns "clickable". */
   .btn-accent {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-accent text-accent-ink transition-all duration-200 hover:bg-accent-bright active:scale-[0.98];
+           bg-accent text-accent-ink transition duration-(--motion-fast) hover:bg-accent-bright active:scale-[0.98];
   }
 
   /* A secondary action as tall as the filter bar's controls. */
+  /* A submit the server is still answering (`core/js/form-busy.js`). */
+  [aria-busy="true"] [aria-disabled="true"],
+  button[aria-busy="true"] {
+    cursor: progress;
+  }
+  button[data-busy]::before {
+    content: "";
+    flex: none;
+    width: 0.9em;
+    height: 0.9em;
+    margin-inline-end: 0.5em;
+    border: 1.5px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 999px;
+    animation: spin 0.9s linear infinite;
+  }
+
   .btn-surface {
     @apply inline-flex h-10.5 items-center justify-center gap-2 rounded-xl border border-border bg-surface-2 px-4
            text-[13px] font-medium text-text-muted transition-colors hover:bg-surface-3 hover:text-text-strong;
@@ -758,18 +850,18 @@ html {
 
   .btn-secondary {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-medium
-           border border-border bg-surface-2 text-text-muted transition-all duration-200
+           border border-border bg-surface-2 text-text-muted transition duration-(--motion-fast)
            hover:bg-surface-3 hover:text-text-strong active:scale-[0.98];
   }
 
   .btn-danger {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-semibold
-           bg-status-fail text-ground transition-all duration-200 hover:brightness-110 active:scale-[0.98];
+           bg-status-fail text-ground transition duration-(--motion-fast) hover:brightness-110 active:scale-[0.98];
   }
 
   .btn-danger-outline {
     @apply inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-[15px] font-medium
-           border bg-surface-2 text-status-fail transition-all duration-200 hover:bg-surface-3 active:scale-[0.98];
+           border bg-surface-2 text-status-fail transition duration-(--motion-fast) hover:bg-surface-3 active:scale-[0.98];
     border-color: var(--edge-fail);
   }
 
@@ -780,13 +872,13 @@ html {
 
   .btn-ghost-dashed {
     @apply inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border
-           bg-transparent px-4 py-2 font-medium text-text-muted transition-all duration-200
+           bg-transparent px-4 py-2 font-medium text-text-muted transition duration-(--motion-fast)
            hover:border-(--edge-strong) hover:text-text;
   }
 
 
   .btn-icon {
-    @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition-all duration-200
+    @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition duration-(--motion-fast)
            hover:bg-surface-3 hover:text-text-strong;
   }
 
@@ -935,11 +1027,31 @@ html {
 
   /* Django messages and `toasts.js`: an overlay, so it takes `shadow-overlay`; the tone is the rail. */
   .toast-stack {
-    @apply fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5 sm:right-5 sm:items-end;
+    @apply pointer-events-none fixed inset-x-4 top-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:top-5
+      sm:right-5 sm:items-end;
   }
   .toast {
-    @apply rounded-lg border border-l-[3px] border-border bg-surface-2 px-4 py-3 text-sm text-text shadow-overlay;
+    @apply pointer-events-auto relative flex items-start gap-2 overflow-hidden rounded-lg border border-l-[3px]
+      border-border bg-surface-2 py-3 pr-2.5 pl-4 text-sm text-text shadow-overlay sm:max-w-md;
     border-left-color: var(--toast-color, var(--color-text-faint));
+    animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
+    transition: opacity var(--motion-fast) var(--ease-exit);
+  }
+  .toast--leaving { @apply opacity-0; }
+  .toast__message { @apply min-w-0 flex-1; }
+  .toast__close {
+    @apply -my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-text-faint transition-colors
+      hover:bg-surface-3 hover:text-text-strong;
+  }
+  /* What is left of the toast's time; `toasts.js` sets `--toast-ttl`, and hover or focus holds both. */
+  .toast__timer {
+    @apply absolute bottom-0 left-0 h-0.5 w-full opacity-60;
+    background: var(--toast-color, var(--color-text-faint));
+    animation: toast-timer var(--toast-ttl, 5s) linear forwards;
+  }
+  .toast:is(:hover, :focus-within) .toast__timer { animation-play-state: paused; }
+  @keyframes toast-timer {
+    to { width: 0; }
   }
   .toast--error { --toast-color: var(--color-status-fail); }
   .toast--success { --toast-color: var(--color-status-clear); }
@@ -1166,6 +1278,7 @@ html {
 @layer components {
   .status-dot {
     @apply inline-block h-2 w-2 shrink-0 rounded-full;
+    transition: background-color var(--motion-slow) var(--ease-enter), box-shadow var(--motion-slow) var(--ease-enter);
   }
 
   .status-dot-success {
@@ -1455,12 +1568,40 @@ html {
   }
 
   /* A small modal question, on the native <dialog> for its focus trap, Escape and inert page. */
+  /* Each state names its own timing: opening runs `--motion-base` in, closing `--motion-fast` out.
+     `allow-discrete` keeps the closing dialog in the top layer until its fade ends. */
   .confirm-dialog {
     @apply m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-border bg-surface-2 p-5 text-text
       shadow-overlay;
+    opacity: 0;
+    scale: 0.97;
+    transition: opacity var(--motion-fast) var(--ease-exit), scale var(--motion-fast) var(--ease-exit),
+      overlay var(--motion-fast) allow-discrete, display var(--motion-fast) allow-discrete;
+  }
+  .confirm-dialog[open] {
+    opacity: 1;
+    scale: 1;
+    transition: opacity var(--motion-base) var(--ease-enter), scale var(--motion-base) var(--ease-enter),
+      overlay var(--motion-base) allow-discrete, display var(--motion-base) allow-discrete;
   }
   .confirm-dialog::backdrop {
+    background-color: transparent;
+    transition: background-color var(--motion-fast) var(--ease-exit), overlay var(--motion-fast) allow-discrete,
+      display var(--motion-fast) allow-discrete;
+  }
+  .confirm-dialog[open]::backdrop {
     @apply bg-ground/70;
+    transition: background-color var(--motion-base) var(--ease-enter), overlay var(--motion-base) allow-discrete,
+      display var(--motion-base) allow-discrete;
+  }
+  @starting-style {
+    .confirm-dialog[open] {
+      opacity: 0;
+      scale: 0.97;
+    }
+    .confirm-dialog[open]::backdrop {
+      background-color: transparent;
+    }
   }
   .confirm-dialog__title {
     @apply text-[15px] font-semibold text-text-strong;
@@ -1715,7 +1856,7 @@ html {
     max-width: 34rem;
     margin: auto;
     padding: 2rem 1rem;
-    animation: fade-up 0.6s ease-out backwards;
+    animation: fade-in var(--motion-fast) var(--ease-enter) backwards;
   }
 
   .chat-hero__eyebrow {
@@ -2042,9 +2183,13 @@ html {
 
   .chat-turn {
     padding: 0.5rem 0;
-    animation: fade-up 0.45s ease-out backwards;
     /* Room above a `#run-<id>` prompt the page scrolls to, so it reads as the top of a block. */
     scroll-margin-top: 1rem;
+  }
+
+  /* Only a turn added after the transcript's first render (`transcriptSettled` in chat-stream.js). */
+  .chat-turn--enter {
+    animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
   }
 
   .chat-turn__body,
@@ -2704,7 +2849,7 @@ html {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    animation: fade-up 0.2s ease-out backwards;
+    animation: fade-up var(--motion-base) var(--ease-enter) backwards;
   }
 
   .body-section,
@@ -3456,6 +3601,31 @@ html {
 
   .step-row--failed .step-row__icon {
     color: var(--color-status-fail);
+  }
+
+  /* The label of a step still running; a short label, so the per-frame repaint stays cheap. */
+  .shimmer-text {
+    background: linear-gradient(90deg, var(--color-text-muted) 40%, var(--color-text-strong) 50%, var(--color-text-muted) 60%)
+      0 0 / 250% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 2s linear infinite;
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .shimmer-text {
+      background: none;
+      color: CanvasText;
+    }
   }
 
   .step-row__thinking {
@@ -4218,11 +4388,13 @@ html {
 
   /* Jump-to-latest pill */
 
+  /* Centred with `translate`, not `transform`, which `fade-up` animates: sharing it made the pill
+     start half its width off-centre and slide in diagonally. */
   .chat-jump {
     position: absolute;
     left: 50%;
     bottom: calc(100% + 12px);
-    transform: translateX(-50%);
+    translate: -50% 0;
     padding: 4px 12px;
     background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
     border: 1px solid var(--color-border);
@@ -4232,8 +4404,14 @@ html {
     @apply font-mono;
     cursor: pointer;
     backdrop-filter: blur(8px);
-    transition: border-color 0.15s ease, color 0.15s ease;
-    animation: fade-up 0.3s ease-out backwards;
+    transition: border-color 0.15s ease, color 0.15s ease, opacity var(--motion-fast) var(--ease-exit),
+      display var(--motion-fast) allow-discrete;
+    animation: fade-up var(--motion-base) var(--ease-enter) backwards;
+  }
+
+  .chat-jump[style*="display: none"] {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .chat-jump:hover {
@@ -4872,7 +5050,7 @@ html {
   .toggle-switch__track {
     @apply h-5 w-9 rounded-full border border-border bg-surface-3 transition-colors duration-200
            after:absolute after:left-[3px] after:top-[3px] after:h-3.5 after:w-3.5 after:rounded-full
-           after:bg-text-muted after:transition-all after:duration-200;
+           after:bg-text-muted after:transition after:duration-(--motion-fast);
   }
 
   .toggle-switch__input:checked + .toggle-switch__track {
@@ -5029,6 +5207,14 @@ html {
 
   /* Skeleton bar widths stay inline so each placeholder row can vary. */
   .picker-popover__skeleton-row { @apply px-3 py-2 space-y-1.5; }
+  /* Hidden for `--loading-delay`, so a fast response never flashes it, then fades in and pulses. */
+  .skeleton-pulse {
+    animation: fade-in var(--motion-fast) var(--ease-enter) var(--loading-delay) backwards,
+      skeleton-pulse 2s ease-in-out calc(var(--loading-delay) + var(--motion-fast)) infinite;
+  }
+  @keyframes skeleton-pulse {
+    50% { opacity: 0.5; }
+  }
   .picker-popover__skeleton-line { @apply h-3.5 rounded bg-surface-3; }
   .picker-popover__skeleton-line--sub { @apply h-3 rounded bg-surface-3; }
 
@@ -5164,8 +5350,8 @@ html {
   }
 
   .card__menu       { @apply absolute right-3 top-3 z-10; }
-  .card__menu-btn   { @apply rounded-lg p-2 text-text-muted transition-all
-                             duration-200 hover:bg-surface-3 hover:text-text-strong; }
+  .card__menu-btn   { @apply rounded-lg p-2 text-text-muted transition
+                             duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong; }
   .card__menu-panel { @apply absolute right-0 z-10 mt-1 w-40 overflow-hidden
                              rounded-xl border border-border bg-surface-2
                              p-1 shadow-overlay; }
@@ -5341,8 +5527,10 @@ html {
   .mr-pill--closed, .nav-row__mr--closed { --mr-state: var(--color-status-fail); }
   .session-num { @apply font-mono text-[12px] tabular-nums text-text-muted; }
   .session-age { @apply text-text-faint; }
+  /* The dim waits `--loading-delay`, so a fast response swaps without a flash; it lifts at once. */
   .results--loading {
-    @apply pointer-events-none opacity-50 transition-opacity duration-150;
+    @apply pointer-events-none opacity-50;
+    transition: opacity var(--motion-fast) var(--ease-enter) var(--loading-delay);
   }
 }
 
@@ -5399,7 +5587,7 @@ html {
 
   .landing-button {
     @apply inline-flex w-full items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-[15px]
-      transition-all duration-200 active:scale-[0.98] sm:w-auto;
+      transition duration-(--motion-fast) active:scale-[0.98] sm:w-auto;
   }
   .landing-button--primary {
     @apply bg-accent font-semibold tracking-tight text-accent-ink hover:bg-accent-bright;

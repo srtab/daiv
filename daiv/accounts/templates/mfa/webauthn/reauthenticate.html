@@ -6,7 +6,7 @@
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">Confirm access</h1>
         <p class="page-lede">
@@ -16,7 +16,7 @@
 </div>
 
 <form method="post" action="{% url 'mfa_reauthenticate_webauthn' %}"
-      class="animate-fade-up panel mt-8" style="animation-delay: 50ms">
+      class="panel mt-8">
     {% csrf_token %}
     {% if form.non_field_errors or form.credential.errors %}
     <div class="notice notice--fail mb-4">
@@ -36,7 +36,7 @@
 </form>
 
 {% if reauthentication_alternatives %}
-<div class="animate-fade-up mt-6" style="animation-delay: 100ms">
+<div class="mt-6">
     <p class="mb-3 text-[13px] font-medium text-text">Other ways to confirm</p>
     <div class="flex flex-wrap items-center gap-3">
         {% for alt in reauthentication_alternatives %}

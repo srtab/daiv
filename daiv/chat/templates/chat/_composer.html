@@ -32,8 +32,7 @@ box (``_command_menu.html``).
   <button type="button"
           class="chat-jump"
           x-show="showJumpToLatest"
-          @click="scrollToBottom({force: true})"
-          x-transition.opacity>↓ {% translate "Jump to latest" %}</button>
+          @click="scrollToBottom({force: true})">↓ {% translate "Jump to latest" %}</button>
 
   <div x-show="!archived">
     {% include "chat/_progress_drawer.html" %}

@@ -1,6 +1,6 @@
 {% load i18n icon_tags %}
 {% with owner=schedule.user.name|default:schedule.user.email repos=schedule.dispatch_error_repo_ids|join:", " %}
-<div class="notice notice--fail notice--banner animate-fade-up mt-8" role="alert" style="animation-delay: 50ms">
+<div class="notice notice--fail notice--banner mt-8" role="alert">
     {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
         <p class="notice__title">
