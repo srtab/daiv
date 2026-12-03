@@ -772,58 +772,42 @@ class GitHubClient(RepoClient):
             lines_added=pr.additions, lines_removed=pr.deletions, files_changed=pr.changed_files
         )
 
-    def get_merge_request_commits(
-        self, repo_id: str, merge_request_id: int, *, with_stats: bool = True
-    ) -> list[MergeRequestCommit]:
+    def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a pull request, with per-commit stats when ``with_stats``.
-
-        Accessing ``commit.stats`` triggers a lazy per-commit API call, so with stats this
-        is effectively N+1 requests (same pattern as GitLab). GitHub limits
+        Get the pre-squash commit list for a pull request, one paginated listing; GitHub limits
         PR commits to 250, so no explicit cap is applied.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The pull request number.
-            with_stats: Fetch each commit's line stats; without, every commit counts zero lines.
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
         """
-        repo = self.client.get_repo(repo_id, lazy=True)
-        pr = repo.get_pull(merge_request_id)
+        pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
         result: list[MergeRequestCommit] = []
         for commit in pr.get_commits():
             author = commit.commit.author if commit.commit else None
-            if not with_stats:
-                result.append(
-                    MergeRequestCommit(
-                        sha=commit.sha,
-                        author_email=(author.email if author else "") or "",
-                        lines_added=0,
-                        lines_removed=0,
-                    )
-                )
-                continue
-            try:
-                stats = commit.stats
-                lines_added = stats.additions if stats else 0
-                lines_removed = stats.deletions if stats else 0
-            except GithubException:
-                logger.warning(
-                    "Failed to fetch stats for commit %s in %s#%d, skipping", commit.sha, repo_id, merge_request_id
-                )
-                lines_added = 0
-                lines_removed = 0
-            result.append(
-                MergeRequestCommit(
-                    sha=commit.sha,
-                    author_email=(author.email if author else "") or "",
-                    lines_added=lines_added,
-                    lines_removed=lines_removed,
-                )
-            )
+            result.append(MergeRequestCommit(sha=commit.sha, author_email=(author.email if author else "") or ""))
         return result
+
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when GitHub fails to return them.
+        """
+        try:
+            stats = self.client.get_repo(repo_id, lazy=True).get_commit(sha).stats
+        except GithubException:
+            logger.warning("Failed to fetch stats for commit %s in %s, counting zero lines", sha, repo_id)
+            return 0, 0
+        return (stats.additions, stats.deletions) if stats else (0, 0)
 
     def get_bot_commit_email(self) -> str:
         """

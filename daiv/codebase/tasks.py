@@ -249,9 +249,9 @@ async def record_merge_metrics_task(
 
     Fetches MR-level diff stats and the pre-squash commit list from the platform API.
     Each commit's author email is compared against the bot's commit email to determine
-    attribution. Per-commit line stats, one API call per commit, are fetched only when a commit
-    is DAIV's or the diff stats or bot email are unavailable; otherwise the diff stats are all
-    human lines. If fetching fails, the metric is still recorded with zero counts.
+    attribution. Line stats of the listed commits, one API call each, are fetched only when a
+    commit is DAIV's or the diff stats are unavailable; otherwise the diff stats are all human
+    lines. If fetching fails, the metric is still recorded with zero counts.
 
     Args:
         repo_id: The repository ID.
@@ -305,17 +305,18 @@ async def record_merge_metrics_task(
         return bot_email is not None and commit.author_email.lower() == bot_email.lower()
 
     try:
-        commits = client.get_merge_request_commits(repo_id, merge_request_iid, with_stats=False)
+        commits = client.get_merge_request_commits(repo_id, merge_request_iid)
         total_commits = len(commits)
         daiv_commits = sum(1 for commit in commits if by_bot(commit))
-        if daiv_commits or bot_email is None or diff_stats_failed:
-            for commit in client.get_merge_request_commits(repo_id, merge_request_iid, with_stats=True):
+        if daiv_commits or diff_stats_failed:
+            for commit in commits:
+                added, removed = client.get_commit_line_stats(repo_id, commit.sha)
                 if by_bot(commit):
-                    daiv_lines_added += commit.lines_added
-                    daiv_lines_removed += commit.lines_removed
+                    daiv_lines_added += added
+                    daiv_lines_removed += removed
                 else:
-                    human_lines_added += commit.lines_added
-                    human_lines_removed += commit.lines_removed
+                    human_lines_added += added
+                    human_lines_removed += removed
         else:
             human_lines_added, human_lines_removed = lines_added, lines_removed
 

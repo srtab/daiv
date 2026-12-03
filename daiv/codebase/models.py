@@ -64,9 +64,9 @@ class MergeMetric(TimeStampedModel):
     Note: an MR with no DAIV commit takes its human lines from the MR-level diff stats, so the
     split matches the totals. Otherwise ``daiv_lines_added + human_lines_added`` may not equal
     ``lines_added`` because MR-level diff stats and per-commit stats come from different API
-    endpoints that can disagree (e.g. after squash merges or rebases), and per-commit stats cover
-    at most 100 commits on GitLab. When one API call fails, the split attribution fields may be
-    zero while totals are populated, or vice versa.
+    endpoints that can disagree (e.g. after squash merges or rebases). Commit counts and the split
+    cover the first 100 commits on GitLab and 250 on GitHub. When one API call fails, the split
+    attribution fields may be zero while totals are populated, or vice versa.
     """
 
     repo_id = models.CharField(_("repository ID"), max_length=255, db_index=True)

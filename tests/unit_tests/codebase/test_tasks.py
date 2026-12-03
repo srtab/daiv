@@ -36,6 +36,14 @@ class TestRecordMergeMetricsTask:
         mock_repo_client.get_bot_commit_email.return_value = _BOT_EMAIL
         self.mock_client = mock_repo_client
 
+    def _commits(self, *commits: tuple[str, str, int, int]):
+        """List ``(sha, author_email, lines_added, lines_removed)`` commits; their stats calls serve the lines."""
+        self.mock_client.get_merge_request_commits.return_value = [
+            MergeRequestCommit(sha=sha, author_email=email) for sha, email, _, _ in commits
+        ]
+        stats = {sha: (added, removed) for sha, _, added, removed in commits}
+        self.mock_client.get_commit_line_stats.side_effect = lambda repo_id, sha: stats[sha]
+
     async def test_records_metric_with_diff_stats(self):
         """Test that task records merge metric with diff stats from client."""
         result = await _run_task(**_TASK_DEFAULTS)
@@ -58,10 +66,7 @@ class TestRecordMergeMetricsTask:
         """Test that all commits authored by bot email are attributed to DAIV."""
         from codebase.models import MergeMetric
 
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL, lines_added=60, lines_removed=30),
-            MergeRequestCommit(sha="def", author_email=_BOT_EMAIL, lines_added=40, lines_removed=20),
-        ]
+        self._commits(("abc", _BOT_EMAIL, 60, 30), ("def", _BOT_EMAIL, 40, 20))
 
         await _run_task(**_TASK_DEFAULTS)
 
@@ -74,12 +79,10 @@ class TestRecordMergeMetricsTask:
         assert metric.daiv_commits == 2
 
     async def test_all_human_commits(self):
-        """Test that commits not authored by bot email are attributed to humans."""
+        """Test that commits not authored by bot email are attributed to humans, from the diff stats."""
         from codebase.models import MergeMetric
 
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email="human@example.com", lines_added=100, lines_removed=50)
-        ]
+        self._commits(("abc", "human@example.com", 80, 20))
 
         await _run_task(**_TASK_DEFAULTS)
 
@@ -95,10 +98,7 @@ class TestRecordMergeMetricsTask:
         """Test that mixed DAIV and human commits are split correctly."""
         from codebase.models import MergeMetric
 
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL, lines_added=70, lines_removed=10),
-            MergeRequestCommit(sha="def", author_email="human@example.com", lines_added=30, lines_removed=40),
-        ]
+        self._commits(("abc", _BOT_EMAIL, 70, 10), ("def", "human@example.com", 30, 40))
 
         await _run_task(**_TASK_DEFAULTS)
 
@@ -114,9 +114,7 @@ class TestRecordMergeMetricsTask:
         """Test that bot email matching is case-insensitive."""
         from codebase.models import MergeMetric
 
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL.upper(), lines_added=50, lines_removed=25)
-        ]
+        self._commits(("abc", _BOT_EMAIL.upper(), 50, 25))
 
         await _run_task(**_TASK_DEFAULTS)
 
@@ -142,15 +140,14 @@ class TestRecordMergeMetricsTask:
         from codebase.models import MergeMetric
 
         self.mock_client.get_merge_request_diff_stats.side_effect = GitlabError("API error")
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email="human@example.com", lines_added=80, lines_removed=20)
-        ]
+        self._commits(("abc", "human@example.com", 80, 20))
 
         await _run_task(**_TASK_DEFAULTS)
 
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert metric.lines_added == 80
         assert metric.lines_removed == 20
+        assert (metric.human_lines_added, metric.human_lines_removed) == (80, 20)
 
     async def test_falls_back_to_zero_on_diff_stats_error(self):
         """Test that diff stats error records zero stats."""
@@ -183,20 +180,19 @@ class TestRecordMergeMetricsTask:
         assert metric.daiv_commits == 0
 
     async def test_bot_email_failure_still_records_commits(self):
-        """Test that bot email failure still records commits (all attributed to human)."""
+        """Test that bot email failure still records commits, all human, with the diff stats as their lines."""
         from codebase.models import MergeMetric
 
         self.mock_client.get_bot_commit_email.side_effect = GitlabError("Auth error")
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL, lines_added=50, lines_removed=25)
-        ]
+        self._commits(("abc", _BOT_EMAIL, 50, 25))
 
         await _run_task(**_TASK_DEFAULTS)
 
+        self.mock_client.get_commit_line_stats.assert_not_called()
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert metric.total_commits == 1
         assert metric.daiv_commits == 0  # can't identify bot, so all human
-        assert metric.human_lines_added == 50
+        assert (metric.human_lines_added, metric.human_lines_removed) == (100, 50)
 
     async def test_zero_line_mr_not_overwritten_by_commit_sums(self):
         """Test that a legitimate zero-line MR keeps zeros when diff stats succeed."""
@@ -205,9 +201,7 @@ class TestRecordMergeMetricsTask:
         self.mock_client.get_merge_request_diff_stats.return_value = MergeRequestDiffStats(
             lines_added=0, lines_removed=0, files_changed=3
         )
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email="human@example.com", lines_added=5, lines_removed=2)
-        ]
+        self._commits(("abc", "human@example.com", 5, 2))
 
         await _run_task(**_TASK_DEFAULTS)
 
@@ -219,57 +213,43 @@ class TestRecordMergeMetricsTask:
     async def test_human_only_mr_takes_human_lines_from_diff_stats_without_commit_stats(self):
         from codebase.models import MergeMetric
 
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email="human@example.com", lines_added=0, lines_removed=0),
-            MergeRequestCommit(sha="def", author_email="other@example.com", lines_added=0, lines_removed=0),
-        ]
+        self._commits(("abc", "human@example.com", 7, 1), ("def", "other@example.com", 3, 2))
 
         await _run_task(**_TASK_DEFAULTS)
 
-        self.mock_client.get_merge_request_commits.assert_called_once_with("owner/repo", 42, with_stats=False)
+        self.mock_client.get_merge_request_commits.assert_called_once_with("owner/repo", 42)
+        self.mock_client.get_commit_line_stats.assert_not_called()
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert (metric.human_lines_added, metric.human_lines_removed) == (100, 50)
         assert (metric.daiv_lines_added, metric.daiv_lines_removed) == (0, 0)
         assert (metric.total_commits, metric.daiv_commits) == (2, 0)
 
-    async def test_mr_with_a_bot_commit_fetches_commit_stats(self):
+    async def test_mr_with_a_bot_commit_fetches_the_listed_commits_stats(self):
         from codebase.models import MergeMetric
 
-        listed = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL, lines_added=0, lines_removed=0),
-            MergeRequestCommit(sha="def", author_email="human@example.com", lines_added=0, lines_removed=0),
-        ]
-        stats = [
-            MergeRequestCommit(sha="abc", author_email=_BOT_EMAIL, lines_added=70, lines_removed=10),
-            MergeRequestCommit(sha="def", author_email="human@example.com", lines_added=30, lines_removed=40),
-        ]
-        self.mock_client.get_merge_request_commits.side_effect = lambda *args, with_stats: (
-            stats if with_stats else listed
-        )
+        self._commits(("abc", _BOT_EMAIL, 70, 10), ("def", "human@example.com", 30, 40))
 
         await _run_task(**_TASK_DEFAULTS)
 
-        assert [c.kwargs for c in self.mock_client.get_merge_request_commits.call_args_list] == [
-            {"with_stats": False},
-            {"with_stats": True},
+        self.mock_client.get_merge_request_commits.assert_called_once_with("owner/repo", 42)
+        assert [c.args for c in self.mock_client.get_commit_line_stats.call_args_list] == [
+            ("owner/repo", "abc"),
+            ("owner/repo", "def"),
         ]
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert (metric.daiv_lines_added, metric.daiv_lines_removed) == (70, 10)
         assert (metric.human_lines_added, metric.human_lines_removed) == (30, 40)
         assert (metric.total_commits, metric.daiv_commits) == (2, 1)
 
-    @pytest.mark.parametrize("failing", ["get_merge_request_diff_stats", "get_bot_commit_email"])
-    async def test_human_only_mr_falls_back_to_commit_stats_when_attribution_inputs_fail(self, failing):
+    async def test_human_only_mr_falls_back_to_commit_stats_when_the_diff_stats_fail(self):
         from codebase.models import MergeMetric
 
-        getattr(self.mock_client, failing).side_effect = GitlabError("API error")
-        self.mock_client.get_merge_request_commits.return_value = [
-            MergeRequestCommit(sha="abc", author_email="human@example.com", lines_added=80, lines_removed=20)
-        ]
+        self.mock_client.get_merge_request_diff_stats.side_effect = GitlabError("API error")
+        self._commits(("abc", "human@example.com", 80, 20))
 
         await _run_task(**_TASK_DEFAULTS)
 
-        assert self.mock_client.get_merge_request_commits.call_args.kwargs == {"with_stats": True}
+        self.mock_client.get_commit_line_stats.assert_called_once_with("owner/repo", "abc")
         metric = await MergeMetric.objects.aget(repo_id="owner/repo", merge_request_iid=42)
         assert (metric.human_lines_added, metric.human_lines_removed) == (80, 20)
 
