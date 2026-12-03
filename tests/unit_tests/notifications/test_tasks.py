@@ -265,6 +265,20 @@ def test_redrive_starts_over_from_the_oldest_after_reaching_the_newest(member_us
 
 @pytest.mark.django_db
 @pytest.mark.usefixtures("redrive_batches_of_two")
+def test_redrive_that_fails_on_a_run_resumes_after_it_on_the_next_tick(member_user, email_binding):
+    oldest, older, newest = _runs_finished_minutes_apart(member_user, 3)
+
+    with patch("notifications.tasks._notify_classified", side_effect=RuntimeError("boom")), pytest.raises(RuntimeError):
+        redrive_missing_notifications_cron_task.func()
+    assert cache.get(REDRIVE_CURSOR_KEY)[1] == oldest.pk
+
+    redrive_missing_notifications_cron_task.func()
+
+    assert (_notified(oldest), _notified(older), _notified(newest)) == (False, True, True)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("redrive_batches_of_two")
 def test_redrive_with_a_lost_cursor_starts_from_the_oldest(member_user, email_binding):
     oldest, _older, _newest = _runs_finished_minutes_apart(member_user, 3)
     redrive_missing_notifications_cron_task.func()
