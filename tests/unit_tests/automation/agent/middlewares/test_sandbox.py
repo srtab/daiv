@@ -39,6 +39,7 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     runtime.context.gitrepo = Mock(working_dir=str(repo_working_dir))
     runtime.context.extra_repos = ()
     runtime.context.sandbox = spec or sandbox_spec()
+    runtime.context.adownload_deferred_lfs = AsyncMock(return_value=runtime.context)
     return runtime
 
 

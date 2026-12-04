@@ -69,6 +69,7 @@ ORIGIN_SEGMENT_CSS = {
     SessionOrigin.CHAT: "bg-series-1",
     SessionOrigin.DELEGATED_JOB: "bg-series-5",
     SessionOrigin.DELEGATION_RESUME: "bg-series-5/60",
+    SessionOrigin.SUBMODULE_MERGE: "bg-series-4/60",
 }
 
 RUN_OUTCOMES = [

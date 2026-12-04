@@ -294,6 +294,18 @@ class TestSessionListView:
         assert len(response.context["origins"]) > 0
         assert len(response.context["statuses"]) > 0
 
+    def test_the_type_menu_offers_only_the_types_a_session_starts_from(self, logged_in_client, user):
+        response = logged_in_client.get(reverse("session_list"))
+
+        offered = {value for value, _label in response.context["origins"]}
+        assert offered == set(SessionOrigin) - {SessionOrigin.DELEGATION_RESUME, SessionOrigin.SUBMODULE_MERGE}
+
+    def test_a_link_to_a_run_only_type_keeps_it_offered_and_labelled(self, logged_in_client, user):
+        response = logged_in_client.get(reverse("session_list"), {"trigger": SessionOrigin.SUBMODULE_MERGE})
+
+        assert SessionOrigin.SUBMODULE_MERGE in {value for value, _label in response.context["origins"]}
+        assert _chip_value(BeautifulSoup(response.content, "html.parser"), "trigger") == "Submodule Merge"
+
     def test_status_filter_renders_needs_input_and_failed_first(self, logged_in_client, user):
         response = logged_in_client.get(reverse("session_list"))
         html = response.content.decode()

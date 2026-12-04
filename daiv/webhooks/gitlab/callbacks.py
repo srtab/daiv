@@ -7,6 +7,7 @@ from sessions.inbox.ownership import Ownerships
 from sessions.pipeline_watch.judgment import JUDGEABLE_PIPELINE_STATUSES
 from sessions.pipeline_watch.service import PipelineWatch
 from sessions.repo_state import aforget_merge_request
+from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform, NoteType
 from codebase.clients import RepoClient
@@ -283,8 +284,8 @@ class MergeRequestCallback(GitLabCallback):
     async def process_callback(self):
         """
         Forget the merge request cached for its source branch, which is all an open concerns. Then record merge metrics
-        for a merge into the default branch, tell the session owning the merge request, and archive every session that
-        worked on a merged one.
+        for a merge into the default branch, settle the submodules DAIV published on the merge request, tell the session
+        owning it, and archive every session that worked on a merged one.
         """
         repo_id, iid = self.project.path_with_namespace, self.object_attributes.iid
         await aforget_merge_request(repo_id, self.object_attributes.source_branch)
@@ -302,6 +303,10 @@ class MergeRequestCallback(GitLabCallback):
             )
             return
         merged = self.object_attributes.action == MergeRequestAction.MERGE
+        if merged:
+            await SubmoduleMerges(repo_id, iid).amark_merged()
+        else:
+            await SubmoduleMerges(repo_id, iid).aclose()
         await Ownerships(repo_id).aclose(
             iid, merged=merged, by_username=self.user.username, target_branch=self.object_attributes.target_branch
         )

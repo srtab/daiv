@@ -179,7 +179,10 @@ def _platform_terms() -> tuple[str, str]:
 def _started_from() -> list[tuple[str, frozenset[str]]]:
     """Every trigger in exactly one group, so the counts add up to the week's runs."""
     groups = [
-        (_platform_terms()[0], SessionOrigin.webhooks() | {SessionOrigin.PIPELINE_WEBHOOK}),
+        (
+            _platform_terms()[0],
+            SessionOrigin.webhooks() | {SessionOrigin.PIPELINE_WEBHOOK, SessionOrigin.SUBMODULE_MERGE},
+        ),
         (str(_("Your editor")), frozenset({SessionOrigin.MCP_JOB})),
         (str(_("Here")), frozenset({SessionOrigin.CHAT, SessionOrigin.UI_JOB})),
         (str(_("Schedules")), frozenset({SessionOrigin.SCHEDULE})),

@@ -8,6 +8,7 @@ from sessions.inbox.ownership import Ownerships
 from sessions.pipeline_watch.judgment import JUDGEABLE_PIPELINE_STATUSES
 from sessions.pipeline_watch.service import PipelineWatch
 from sessions.repo_state import aforget_merge_request
+from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
@@ -329,8 +330,8 @@ class PullRequestCallback(GitHubCallback):
     async def process_callback(self):
         """
         Forget the pull request cached for its head branch, which is all an open or an edit concerns. Then record merge
-        metrics for a merge into the default branch, tell the session owning the pull request, and archive every
-        session that worked on a merged one.
+        metrics for a merge into the default branch, settle the submodules DAIV published on the pull request, tell the
+        session owning it, and archive every session that worked on a merged one.
         """
         repo_id, number = self.repository.full_name, self.pull_request.number
         await aforget_merge_request(repo_id, self.pull_request.head.ref)
@@ -345,6 +346,10 @@ class PullRequestCallback(GitHubCallback):
         if self.action == "reopened":
             await Ownerships(repo_id).areopen(number, by_username=by_username, draft=self.pull_request.draft)
             return
+        if self.pull_request.merged:
+            await SubmoduleMerges(repo_id, number).amark_merged()
+        else:
+            await SubmoduleMerges(repo_id, number).aclose()
         await Ownerships(repo_id).aclose(
             number, merged=self.pull_request.merged, by_username=by_username, target_branch=self.pull_request.base.ref
         )

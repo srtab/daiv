@@ -25,18 +25,31 @@ if TYPE_CHECKING:
     from sessions.models import MergeRequestOwnership, Run, RunArtifact, Session, ToolResultMedia
 
 
-def _readable_repos_q(user: User, session_ref: str) -> models.Q:
-    """Rows on a repository ``user`` can read whose session (``session_ref``) has no extra repository they can't."""
+def _viewable_repo_ids(user: User) -> models.QuerySet:
+    """The repositories ``user`` can read, as a subquery; resolving their platform identity reads the DB once."""
     # Local import: keep this module from pulling codebase.authorization
     # (and its codebase.* / allauth graph) in at app-load time.
     from codebase.authorization import viewable_repo_ids_subquery
+
+    return viewable_repo_ids_subquery(user)
+
+
+def _readable_repos_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
+    """Rows on a repository in ``viewable`` whose session (``session_ref``) has no extra repository outside it."""
     from sessions.models import SessionRepository
 
-    viewable = viewable_repo_ids_subquery(user)
     unreadable_extra = models.Exists(
         SessionRepository.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
     )
     return models.Q(repo_id__in=viewable) & ~unreadable_extra
+
+
+def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
+    """Rows whose session (``session_ref``) fetched no submodule outside ``viewable``, whoever owns it (SC-008)."""
+    from sessions.models import SessionSubmodule
+
+    unreadable = SessionSubmodule.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
+    return ~models.Exists(unreadable)
 
 
 _NEWEST_FIRST = ("-created_at", "-id")
@@ -108,7 +121,8 @@ class SessionQuerySet(models.QuerySet["Session"]):
         return self.owned_by(user)
 
     def visible_to(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user may view: ownership OR a repository they can currently read.
+        """Sessions the user may view: ownership OR a repository they can currently read, and never one that fetched a
+        submodule they can't read.
 
         Adds sessions that ran on a repo with a fresh ``RepositoryAccess`` row to the
         ownership set. SYNC ONLY — resolving the caller's platform identity does a DB read
@@ -116,22 +130,26 @@ class SessionQuerySet(models.QuerySet["Session"]):
         """
         if user.is_admin:
             return self.all()
-        return self.filter(self._owner_q(user) | _readable_repos_q(user, "pk"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            (self._owner_q(user) | _readable_repos_q(viewable, "pk")) & _reads_fetched_submodules_q(viewable, "pk")
+        )
 
     def on_merge_request(self, iid: int, *, repo_id: str | None = None) -> models.QuerySet[Session]:
         """Sessions that worked on merge request ``iid`` of ``repo_id``, or of any repository when ``None``: carry its
-        IID (on their main repository or another of theirs), ran on it, or own it.
+        IID (on their main repository, another of theirs or a submodule they published), ran on it, or own it.
 
         MR-scope sessions carry the IID from the webhook; an issue-scope session only learns it when its run backfills
         at completion. Subqueries rather than joins keep this one row per session, so ``with_latest_status``'s per-row
         subquery is not multiplied.
         """
-        from sessions.models import MergeRequestOwnership, Run, SessionRepository
+        from sessions.models import MergeRequestOwnership, Run, SessionRepository, SessionSubmodule
 
         on_it = {"merge_request_iid": iid} if repo_id is None else {"repo_id": repo_id, "merge_request_iid": iid}
         return self.filter(
             models.Q(**on_it)
             | models.Q(pk__in=SessionRepository.objects.filter(**on_it).values("session_id"))
+            | models.Q(pk__in=SessionSubmodule.objects.filter(**on_it).values("session_id"))
             | models.Q(pk__in=Run.objects.filter(**on_it).values("session_id"))
             | models.Q(pk__in=MergeRequestOwnership.objects.filter(**on_it).values("session_id"))
         )
@@ -143,17 +161,20 @@ class SessionQuerySet(models.QuerySet["Session"]):
         return self.exclude(models.Exists(MergeRequestOwnership.objects.open().filter(session=models.OuterRef("pk"))))
 
     def without_live_work(self) -> models.QuerySet[Session]:
-        """Exclude sessions that own an open merge request, have an unfinished run or a waking inbox event, or
-        delegated a leg that owns an open merge request or has an unfinished run."""
-        from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus
+        """Exclude sessions that own an open merge request, have an unfinished run, a waking inbox event or a
+        submodule whose merge DAIV hasn't settled yet, or delegated a leg that owns an open merge request or has an
+        unfinished run."""
+        from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, SessionSubmodule
 
         unfinished = Run.objects.exclude(status__in=RunStatus.terminal())
         waking = InboxEvent.objects.filter(session=models.OuterRef("pk"), state=EventState.PENDING, wake=True)
+        merge_pending = SessionSubmodule.objects.filter(session=models.OuterRef("pk"), merge_pending=True)
         return self.without_open_merge_request().exclude(
             models.Exists(MergeRequestOwnership.objects.open().filter(session__parent=models.OuterRef("pk")))
             | models.Exists(unfinished.filter(session=models.OuterRef("pk")))
             | models.Exists(unfinished.filter(session__parent=models.OuterRef("pk")))
             | models.Exists(waking)
+            | models.Exists(merge_pending)
         )
 
     def without_watch_placeholders(self) -> models.QuerySet[Session]:
@@ -327,14 +348,19 @@ class RunQuerySet(models.QuerySet["Run"]):
 
 class RunManager(models.Manager.from_queryset(RunQuerySet)):
     def visible_to(self, user: User) -> models.QuerySet[Run]:
-        """Runs the user may view: ownership OR a repository they can currently read.
+        """Runs the user may view: ownership OR a repository they can currently read, and never one of a session that
+        fetched a submodule they can't read.
 
         SYNC ONLY (resolves platform identity via a DB read at build time); wrap in
         ``sync_to_async`` when used from an async view.
         """
         if user.is_admin:
             return self.all()
-        return self.filter(_run_owner_q(user) | _readable_repos_q(user, "session_id"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            (_run_owner_q(user) | _readable_repos_q(viewable, "session_id"))
+            & _reads_fetched_submodules_q(viewable, "session_id")
+        )
 
     def by_batch(self, batch_id) -> models.QuerySet[Run]:
         return self.filter(batch_id=batch_id)
@@ -547,7 +573,11 @@ class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
         """
         if user.is_admin:
             return self.all()
-        return self.filter(_run_owner_q(user) | _readable_repos_q(user, "session_id"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            _run_owner_q(user)
+            | (_readable_repos_q(viewable, "session_id") & _reads_fetched_submodules_q(viewable, "session_id"))
+        )
 
     def started_by(self, user: User) -> Self:
         return self.filter(_started_by_q(user))
