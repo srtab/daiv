@@ -22,6 +22,7 @@ from notifications.channels.telegram import TelegramChannel
 from notifications.choices import ChannelType
 from notifications.forms import RocketChatBindingForm
 from notifications.models import Notification, UserChannelBinding
+from notifications.needs_you import needs_you_items
 from notifications.outcomes import attach_outcomes
 from notifications.telegram.tokens import mint_token
 from notifications.telegram_bindings import binding_state_for_pk
@@ -75,23 +76,44 @@ class UserChannelsView(LoginRequiredMixin, TemplateView):
         return ctx
 
 
+TAB_NEEDS_YOU = "needs-you"
+TAB_UPDATES = "updates"
+_LEGACY_STATUSES = ("unread", "read", "all")
+
+
 class NotificationListView(LoginRequiredMixin, ListView):
+    """Two tabs: Needs you (what waits on the user now) and Updates (their notification history).
+
+    ``?status=`` links from before the tabs land on Updates, ``unread`` with only the unread rows.
+    """
+
     template_name = "notifications/notification_list.html"
     context_object_name = "notifications"
     paginate_by = 20
 
+    def get(self, request, *args, **kwargs):
+        params = request.GET
+        if (status := params.get("status")) in _LEGACY_STATUSES:
+            self.tab, self.unread_only = TAB_UPDATES, status == "unread"
+        else:
+            self.tab = TAB_UPDATES if params.get("tab") == TAB_UPDATES else TAB_NEEDS_YOU
+            self.unread_only = self.tab == TAB_UPDATES and params.get("unread") == "1"
+        return super().get(request, *args, **kwargs)
+
     def get_queryset(self):
+        if self.tab == TAB_NEEDS_YOU:
+            return Notification.objects.none()
         qs = Notification.objects.filter(recipient=self.request.user).prefetch_related("deliveries")
-        status = self.request.GET.get("status")
-        if status == "unread":
+        if self.unread_only:
             qs = qs.filter(read_at__isnull=True)
-        elif status == "read":
-            qs = qs.filter(read_at__isnull=False)
         return qs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["current_filter"] = self.request.GET.get("status", "all")
+        ctx["tab"] = self.tab
+        ctx["unread_only"] = self.unread_only
+        if self.tab == TAB_NEEDS_YOU:
+            ctx["needs_you"] = needs_you_items(self.request.user)
         attach_outcomes(ctx["notifications"])
         return ctx
 
@@ -108,7 +130,7 @@ class MarkNotificationReadView(LoginRequiredMixin, View):
 class MarkAllReadView(LoginRequiredMixin, View):
     def post(self, request):
         Notification.mark_all_read_for(request.user)
-        return HttpResponseRedirect(reverse("notifications:list"))
+        return HttpResponseRedirect(f"{reverse('notifications:list')}?tab={TAB_UPDATES}")
 
 
 @method_decorator(require_POST, name="dispatch")

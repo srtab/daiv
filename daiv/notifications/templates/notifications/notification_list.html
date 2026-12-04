@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n icon_tags %}
 
 {% block title %}{% translate "Notifications" %} — DAIV{% endblock %}
 
@@ -19,25 +19,51 @@
   </div>
 </div>
 
-<div class="mt-6 flex gap-2 text-sm">
-  <a href="?" class="rounded-full px-3 py-1 {% if current_filter == 'all' %}bg-surface-3 text-text-strong{% else %}text-text-muted{% endif %}">{% translate "All" %}</a>
-  <a href="?status=unread" class="rounded-full px-3 py-1 {% if current_filter == 'unread' %}bg-surface-3 text-text-strong{% else %}text-text-muted{% endif %}">{% translate "Unread" %}</a>
-  <a href="?status=read" class="rounded-full px-3 py-1 {% if current_filter == 'read' %}bg-surface-3 text-text-strong{% else %}text-text-muted{% endif %}">{% translate "Read" %}</a>
-</div>
+<nav aria-label="{% translate 'Notifications' %}" data-testid="notification-tabs" class="segmented-nav mt-6">
+  <a href="?tab=needs-you" class="segmented-nav__item" {% if tab == "needs-you" %}aria-current="page"{% endif %}>
+    {% translate "Needs you" %}{% if needs_you_count %}<span class="segmented-nav__count">{{ needs_you_count }}</span>{% endif %}
+  </a>
+  <a href="?tab=updates" class="segmented-nav__item" {% if tab == "updates" %}aria-current="page"{% endif %}>
+    {% translate "Updates" %}{% if unread_count %}<span class="status-dot ml-2 bg-text-muted" role="img" aria-label="{% translate 'Unread updates' %}"></span>{% endif %}
+  </a>
+</nav>
 
-<div class="mt-6 rounded-2xl border border-border bg-surface-2">
-  {% for notification in notifications %}
-    {% include "notifications/_notification_row.html" %}
-  {% empty %}
-    <p class="px-4 py-12 text-center text-sm text-text-faint">{% translate "No notifications yet." %}</p>
-  {% endfor %}
-</div>
-
-{% if is_paginated %}
-  <div class="mt-6 flex items-center justify-center gap-2 text-sm text-text-muted">
-    {% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">←</a>{% endif %}
-    <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
-    {% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">→</a>{% endif %}
+{% if tab == "needs-you" %}
+  <div class="mt-6">
+    {% if needs_you %}
+      {% include "notifications/_needs_you_items.html" with items=needs_you %}
+    {% else %}
+      <div class="empty-state empty-state--compact outcome--clear">
+        <div class="empty-state__icon">{% icon "check-circle" "h-6 w-6 text-status-clear" %}</div>
+        <h2 class="empty-state__title">{% translate "Nothing needs you right now" %}</h2>
+        {% if unread_count %}
+          <p class="empty-state__body"><a href="?tab=updates&unread=1" class="text-text-muted hover:text-text-strong">{% translate "See unread updates" %} &rarr;</a></p>
+        {% endif %}
+      </div>
+    {% endif %}
   </div>
+{% else %}
+  <nav aria-label="{% translate 'Updates' %}" class="segmented-nav mt-4">
+    <a href="?tab=updates" class="segmented-nav__item" {% if not unread_only %}aria-current="page"{% endif %}>{% translate "All" %}</a>
+    <a href="?tab=updates&unread=1" class="segmented-nav__item" {% if unread_only %}aria-current="page"{% endif %}>{% translate "Unread" %}</a>
+  </nav>
+
+  <div class="mt-4 rounded-2xl border border-border bg-surface-2">
+    {% for notification in notifications %}
+      {% include "notifications/_notification_row.html" %}
+    {% empty %}
+      <p class="px-4 py-12 text-center text-sm text-text-faint">
+        {% if unread_only %}{% translate "No unread updates." %}{% else %}{% translate "No notifications yet." %}{% endif %}
+      </p>
+    {% endfor %}
+  </div>
+
+  {% if is_paginated %}
+    <div class="mt-6 flex items-center justify-center gap-2 text-sm text-text-muted">
+      {% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">←</a>{% endif %}
+      <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">→</a>{% endif %}
+    </div>
+  {% endif %}
 {% endif %}
 {% endblock app_content %}
