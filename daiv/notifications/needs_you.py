@@ -153,8 +153,8 @@ def needs_you_items(user: User) -> list[InboxItem]:
         for run in run_rows
     ]
     items += [
-        _session_item(PAUSED, session.pk, session.title, session.repo_id, session.paused_at)
-        for session in _paused_sessions(user, runs).only("thread_id", "title", "repo_id")
+        _session_item(PAUSED, row["thread_id"], row["title"], row["repo_id"], row["paused_at"])
+        for row in _paused_sessions(user, runs).values("thread_id", "title", "repo_id", "paused_at")
     ]
     items += [
         InboxItem(
