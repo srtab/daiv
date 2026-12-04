@@ -2381,6 +2381,7 @@
 <p>A run's record, with its token usage and cost, stays after DAIV deletes its full result: <a href="../jobs-api/#poll-job-status">Poll job status</a> describes what a finished run's <code>result</code> holds by then.</p>
 <p>A chat is a session whose origin is <strong>Chat</strong>, and each message you send is a run. A webhook event on an issue or merge request creates a session tied to it, and the single agent invocation is its first run.</p>
 <p>A session can also span several repositories. A <a href="../jobs-api/#multi-repository-sessions">jobs API</a> or MCP request with <code>shared_session</code> opens one session over up to 5 repositories, the first being the main one. The agent edits them together, each changed repository gets its own merge request, and the session page lists every repository and merge request. Only admins and users who can read all of its repositories can see such a session.</p>
+<p>The same holds for the submodules DAIV checked out in a session, when a repository's <code>.daiv.yml</code> turns on <a href="../../customization/repository-config/#submodules-and-lfs">submodules</a>: only admins and users who can read every such submodule's repository can see the session, and the session adds no observations to <a href="../memory/">repository memory</a>. A submodule DAIV published shows as a repository card of its own, labelled with its path and the repository that records it.</p>
 <h3 id="session-origins">Session origins</h3>
 <p>Each session carries the origin that created it:</p>
 <table>
@@ -2441,6 +2442,11 @@
 <td><strong>Delegation Resume</strong></td>
 <td>The run that resumes a coordinator once its delegated batch has finished (<a href="../orchestration/">orchestration</a>)</td>
 <td>The coordinator checks every leg's outcome and reports</td>
+</tr>
+<tr>
+<td><strong>Submodule Merge</strong></td>
+<td>The run DAIV starts when a submodule merge request it opened was squashed or rebased as it merged (<a href="../../customization/repository-config/#after-a-submodules-merge-request-merges">submodules</a>)</td>
+<td>DAIV points the parent's merge request at the commit the merge produced</td>
 </tr>
 </tbody>
 </table>

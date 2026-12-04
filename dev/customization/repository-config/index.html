@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Configure DAIV per repository with a .daiv.yml file: who can trigger it, which diff content it omits, feature toggles and model overrides.">
+        <meta name="description" content="Configure DAIV per repository with a .daiv.yml file: who can trigger it, which diff content it omits, feature toggles, submodules and Git LFS, and model overrides.">
       
       
         <meta name="author" content="Sandro Rodrigues">
@@ -1260,6 +1260,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#submodules-and-lfs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submodules and LFS
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Submodules and LFS">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-daiv-fetches-and-with-whose-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What DAIV fetches, and with whose access
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-submodule-changes-daiv-publishes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which submodule changes DAIV publishes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#after-a-submodules-merge-request-merges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a submodule's merge request merges
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-daiv-doesnt-publish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What DAIV doesn't publish
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#model-overrides" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1723,6 +1784,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#submodules-and-lfs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Submodules and LFS
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Submodules and LFS">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-daiv-fetches-and-with-whose-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What DAIV fetches, and with whose access
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#which-submodule-changes-daiv-publishes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which submodule changes DAIV publishes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#after-a-submodules-merge-request-merges" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After a submodule's merge request merges
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-daiv-doesnt-publish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What DAIV doesn't publish
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#model-overrides" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1898,7 +2020,12 @@
 <span class="normal"><a href="#__codelineno-0-48">48</a></span>
 <span class="normal"><a href="#__codelineno-0-49">49</a></span>
 <span class="normal"><a href="#__codelineno-0-50">50</a></span>
-<span class="normal"><a href="#__codelineno-0-51">51</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1"></a><span class="c1"># Repository settings</span>
+<span class="normal"><a href="#__codelineno-0-51">51</a></span>
+<span class="normal"><a href="#__codelineno-0-52">52</a></span>
+<span class="normal"><a href="#__codelineno-0-53">53</a></span>
+<span class="normal"><a href="#__codelineno-0-54">54</a></span>
+<span class="normal"><a href="#__codelineno-0-55">55</a></span>
+<span class="normal"><a href="#__codelineno-0-56">56</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1"></a><span class="c1"># Repository settings</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2"></a><span class="nt">default_branch</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">main</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3"></a><span class="nt">context_file_name</span><span class="p">:</span><span class="w"> </span><span class="s">"AGENTS.md"</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4"></a><span class="nt">suggest_context_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
@@ -1936,19 +2063,24 @@
 <a id="__codelineno-0-36" name="__codelineno-0-36"></a><span class="nt">memory</span><span class="p">:</span>
 <a id="__codelineno-0-37" name="__codelineno-0-37"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <a id="__codelineno-0-38" name="__codelineno-0-38"></a>
-<a id="__codelineno-0-39" name="__codelineno-0-39"></a><span class="c1"># Model overrides</span>
-<a id="__codelineno-0-40" name="__codelineno-0-40"></a><span class="nt">models</span><span class="p">:</span>
-<a id="__codelineno-0-41" name="__codelineno-0-41"></a><span class="w">  </span><span class="nt">agent</span><span class="p">:</span>
-<a id="__codelineno-0-42" name="__codelineno-0-42"></a><span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
-<a id="__codelineno-0-43" name="__codelineno-0-43"></a><span class="w">    </span><span class="nt">fallback_model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:openai/gpt-6.1-sol"</span>
-<a id="__codelineno-0-44" name="__codelineno-0-44"></a><span class="w">    </span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="s">"medium"</span>
-<a id="__codelineno-0-45" name="__codelineno-0-45"></a><span class="w">  </span><span class="nt">diff_to_metadata</span><span class="p">:</span>
-<a id="__codelineno-0-46" name="__codelineno-0-46"></a><span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
-<a id="__codelineno-0-47" name="__codelineno-0-47"></a><span class="w">    </span><span class="nt">fallback_model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:openai/gpt-6.1-sol"</span>
-<a id="__codelineno-0-48" name="__codelineno-0-48"></a><span class="w">  </span><span class="nt">skills</span><span class="p">:</span>
-<a id="__codelineno-0-49" name="__codelineno-0-49"></a><span class="w">    </span><span class="nt">code-review</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
-<a id="__codelineno-0-50" name="__codelineno-0-50"></a><span class="w">  </span><span class="nt">subagents</span><span class="p">:</span>
-<a id="__codelineno-0-51" name="__codelineno-0-51"></a><span class="w">    </span><span class="nt">cr-security</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-opus-5.5"</span>
+<a id="__codelineno-0-39" name="__codelineno-0-39"></a><span class="c1"># Submodules and Git LFS content</span>
+<a id="__codelineno-0-40" name="__codelineno-0-40"></a><span class="nt">checkout</span><span class="p">:</span>
+<a id="__codelineno-0-41" name="__codelineno-0-41"></a><span class="w">  </span><span class="nt">submodules</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-0-42" name="__codelineno-0-42"></a><span class="w">  </span><span class="nt">lfs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-0-43" name="__codelineno-0-43"></a>
+<a id="__codelineno-0-44" name="__codelineno-0-44"></a><span class="c1"># Model overrides</span>
+<a id="__codelineno-0-45" name="__codelineno-0-45"></a><span class="nt">models</span><span class="p">:</span>
+<a id="__codelineno-0-46" name="__codelineno-0-46"></a><span class="w">  </span><span class="nt">agent</span><span class="p">:</span>
+<a id="__codelineno-0-47" name="__codelineno-0-47"></a><span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
+<a id="__codelineno-0-48" name="__codelineno-0-48"></a><span class="w">    </span><span class="nt">fallback_model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:openai/gpt-6.1-sol"</span>
+<a id="__codelineno-0-49" name="__codelineno-0-49"></a><span class="w">    </span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="s">"medium"</span>
+<a id="__codelineno-0-50" name="__codelineno-0-50"></a><span class="w">  </span><span class="nt">diff_to_metadata</span><span class="p">:</span>
+<a id="__codelineno-0-51" name="__codelineno-0-51"></a><span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
+<a id="__codelineno-0-52" name="__codelineno-0-52"></a><span class="w">    </span><span class="nt">fallback_model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:openai/gpt-6.1-sol"</span>
+<a id="__codelineno-0-53" name="__codelineno-0-53"></a><span class="w">  </span><span class="nt">skills</span><span class="p">:</span>
+<a id="__codelineno-0-54" name="__codelineno-0-54"></a><span class="w">    </span><span class="nt">code-review</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-sonnet-5.5"</span>
+<a id="__codelineno-0-55" name="__codelineno-0-55"></a><span class="w">  </span><span class="nt">subagents</span><span class="p">:</span>
+<a id="__codelineno-0-56" name="__codelineno-0-56"></a><span class="w">    </span><span class="nt">cr-security</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-opus-5.5"</span>
 </code></pre></div></td></tr></table></div>
 <h2 id="how-daiv-reads-the-file">How DAIV reads the file</h2>
 <p>DAIV always reads <code>.daiv.yml</code> from the platform's default branch, whatever the <code>default_branch</code> option says. It caches the file for 1 hour per repository, and a push to the default branch clears the cache, so a change you merge takes effect after that push. If the file is missing, DAIV uses the defaults. If DAIV cannot parse the file or one of its values, it logs an error and uses the defaults for the whole file. Model entries under <code>models.skills</code> and <code>models.subagents</code> are the exception: DAIV checks them when a run uses them, so a typo there never drops the rest of the file.</p>
@@ -2124,6 +2256,66 @@
 </tbody>
 </table>
 <p><code>pipeline_watch.enabled</code> and <code>memory.enabled</code> apply only while the matching site-wide setting is on too: <strong>Pipeline Watch</strong> and <strong>Memory</strong> in <a href="../../reference/site-configuration/">Site configuration</a>. The other toggles apply to the repository alone.</p>
+<h2 id="submodules-and-lfs">Submodules and LFS</h2>
+<p>By default DAIV clones the repository alone: submodule directories are empty and files Git LFS tracks hold their pointer text. The <code>checkout</code> section turns on each one for this repository.</p>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-3-1">1</a></span>
+<span class="normal"><a href="#__codelineno-3-2">2</a></span>
+<span class="normal"><a href="#__codelineno-3-3">3</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1"></a><span class="nt">checkout</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2"></a><span class="w">  </span><span class="nt">submodules</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3"></a><span class="w">  </span><span class="nt">lfs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</code></pre></div></td></tr></table></div>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Option</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>checkout</code></td>
+<td><code>submodules</code></td>
+<td><code>false</code></td>
+<td>Check out the repository's submodules, nested ones included, at the commits the branch records, and publish the changes inside those the run's person can write as merge requests in their own repositories.</td>
+</tr>
+<tr>
+<td><code>checkout</code></td>
+<td><code>lfs</code></td>
+<td><code>false</code></td>
+<td>Download the content of LFS-tracked files, in the repository and in the submodules DAIV checked out, up to the operator's limit, <code>CODEBASE_LFS_MAX_CLONE_BYTES</code> (see <a href="../../reference/env-variables/">Environment variables</a>). Files past the limit keep their pointer text.</td>
+</tr>
+</tbody>
+</table>
+<p>Each repository of a session, the main one and each extra one, follows its own <code>.daiv.yml</code>. Nested submodules follow the repository that started the clone: DAIV reads a submodule's own <code>.daiv.yml</code> only for its default branch, omitted diff content and context file name, never for its <code>checkout</code> section. At the start of every run the agent is told which submodules and LFS files DAIV fetched, which it left out and why, and which submodules it may change.</p>
+<h3 id="what-daiv-fetches-and-with-whose-access">What DAIV fetches, and with whose access</h3>
+<p>DAIV checks out a submodule only when all of these hold:</p>
+<ul>
+<li>One <code>.gitmodules</code> entry alone declares its path.</li>
+<li>Its URL is on the run's git platform: an HTTPS or SSH URL on the same host, or a relative URL. DAIV fetches it over HTTPS whatever the URL's scheme, and never contacts another host or uses another protocol.</li>
+<li>Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's account is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.</li>
+<li>The person the run belongs to can read the repository, as DAIV's repository access records it. DAIV records members only, so a public or internal repository counts only for its members. For a run a DAIV user started, the rules that decide which repositories that user sees apply; for a label, mention or pipeline from a platform account, that account's access applies; for a run DAIV starts on its own, the session owner's.</li>
+</ul>
+<p>Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an <code>lfs.url</code> in the repository's <code>.lfsconfig</code> is ignored. In a sandbox, DAIV downloads it when it starts the session's sandbox, and a later turn that reuses that sandbox keeps what was downloaded then. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.</p>
+<h3 id="which-submodule-changes-daiv-publishes">Which submodule changes DAIV publishes</h3>
+<p>DAIV publishes the changes inside a checked-out submodule when the run's person can write its repository, and every submodule between it and the repository that contains it is published too. Changes inside any other submodule are read-only and stay out of the publish. A session publishes each repository from one checkout only: the session's own repository when a submodule is also the main or an extra repository, else the first checkout of it.</p>
+<p>When the agent changed files inside a published submodule, DAIV:</p>
+<ol>
+<li>Publishes the innermost submodules first, each to a merge request in its own repository. The merge request targets the branch <code>.gitmodules</code> names for that submodule when its repository has that branch, and the repository's default branch otherwise.</li>
+<li>Records each submodule, in the repository that contains it, at exactly the commit it pushed, in that repository's own merge request.</li>
+<li>Links the merge requests to each other. The merge request of the repository that records a submodule lists the submodule's under <strong>Merge first</strong>.</li>
+</ol>
+<p>A submodule whose publish fails leaves the commit its parent records as it was, and the run's reply names it. Later turns of the session continue on each submodule's branch and update the same merge request. On GitLab, each submodule's project needs DAIV's webhook, as every project DAIV works on does, so DAIV learns when a submodule's merge request merges.</p>
+<h3 id="after-a-submodules-merge-request-merges">After a submodule's merge request merges</h3>
+<p>Merge a submodule's merge request before the merge request that records it. When the submodule's merge request is squashed or rebased as it merges, the commit DAIV recorded is no longer on any of that repository's branches. DAIV then wakes the session and records the commit the merge produced: in the parent's open merge request, or in a new one from the default branch when the parent's merge request already merged. When the parent's branch no longer records the commit DAIV pushed, DAIV changes nothing. Either way the session says what DAIV did. A merge commit that keeps DAIV's commit needs no change, and DAIV starts no run for it.</p>
+<h3 id="what-daiv-doesnt-publish">What DAIV doesn't publish</h3>
+<ul>
+<li>Changes to LFS-tracked files, new ones included, in the repository or in a submodule DAIV publishes.</li>
+<li>Changes inside read-only submodules.</li>
+<li>Adding, removing or moving a submodule. Edits to <code>.gitmodules</code> are published like any other file.</li>
+</ul>
+<p>DAIV publishes the rest of the run's changes, and the run's reply names what it left out and why. A turn whose only changes are left out publishes nothing.</p>
 <h2 id="model-overrides">Model overrides</h2>
 <p>A repository can use different models from the site's, for example smaller models on simple projects and larger ones on complex projects. A model is written as a model spec such as <code>openrouter:anthropic/claude-sonnet-5.5</code>; see <a href="../../getting-started/llm-providers/">LLM providers</a>.</p>
 <p>The model for a run comes from the first source in this list that sets one, highest priority first:</p>
@@ -2220,23 +2412,23 @@
 </tbody>
 </table>
 <p>An entry is a string, which sets the model only, or a mapping with either or both of <code>model</code> and <code>thinking_level</code>. <code>thinking_level</code> is one of <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code> or <code>off</code>, in any letter case. <code>off</code> turns thinking off and stops the level from being inherited from a later step; an unset level inherits.</p>
-<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-3-1">1</a></span>
-<span class="normal"><a href="#__codelineno-3-2">2</a></span>
-<span class="normal"><a href="#__codelineno-3-3">3</a></span>
-<span class="normal"><a href="#__codelineno-3-4">4</a></span>
-<span class="normal"><a href="#__codelineno-3-5">5</a></span>
-<span class="normal"><a href="#__codelineno-3-6">6</a></span>
-<span class="normal"><a href="#__codelineno-3-7">7</a></span>
-<span class="normal"><a href="#__codelineno-3-8">8</a></span>
-<span class="normal"><a href="#__codelineno-3-9">9</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1"></a><span class="nt">models</span><span class="p">:</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2"></a><span class="w">  </span><span class="nt">skills</span><span class="p">:</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3"></a><span class="w">    </span><span class="nt">code-review</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">medium</span><span class="p p-Indicator">}</span>
-<a id="__codelineno-3-4" name="__codelineno-3-4"></a><span class="w">    </span><span class="nt">plan</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span><span class="w">   </span><span class="c1"># unset: the site entry, if any, applies</span>
-<a id="__codelineno-3-5" name="__codelineno-3-5"></a><span class="w">  </span><span class="nt">subagents</span><span class="p">:</span>
-<a id="__codelineno-3-6" name="__codelineno-3-6"></a><span class="w">    </span><span class="nt">cr-security</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">xhigh</span><span class="p p-Indicator">}</span>
-<a id="__codelineno-3-7" name="__codelineno-3-7"></a><span class="w">    </span><span class="nt">cr-correctness</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-opus-5.5"</span><span class="p p-Indicator">,</span><span class="nt"> thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">high</span><span class="p p-Indicator">}</span>
-<a id="__codelineno-3-8" name="__codelineno-3-8"></a><span class="w">    </span><span class="nt">cr-tests</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">off</span><span class="p p-Indicator">}</span>
-<a id="__codelineno-3-9" name="__codelineno-3-9"></a><span class="w">    </span><span class="nt">my-repo-subagent</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:z-ai/glm-5.2"</span><span class="w">   </span><span class="c1"># a string sets the model only</span>
+<div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-4-1">1</a></span>
+<span class="normal"><a href="#__codelineno-4-2">2</a></span>
+<span class="normal"><a href="#__codelineno-4-3">3</a></span>
+<span class="normal"><a href="#__codelineno-4-4">4</a></span>
+<span class="normal"><a href="#__codelineno-4-5">5</a></span>
+<span class="normal"><a href="#__codelineno-4-6">6</a></span>
+<span class="normal"><a href="#__codelineno-4-7">7</a></span>
+<span class="normal"><a href="#__codelineno-4-8">8</a></span>
+<span class="normal"><a href="#__codelineno-4-9">9</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1"></a><span class="nt">models</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2"></a><span class="w">  </span><span class="nt">skills</span><span class="p">:</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3"></a><span class="w">    </span><span class="nt">code-review</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">medium</span><span class="p p-Indicator">}</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4"></a><span class="w">    </span><span class="nt">plan</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span><span class="w">   </span><span class="c1"># unset: the site entry, if any, applies</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5"></a><span class="w">  </span><span class="nt">subagents</span><span class="p">:</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6"></a><span class="w">    </span><span class="nt">cr-security</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">xhigh</span><span class="p p-Indicator">}</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7"></a><span class="w">    </span><span class="nt">cr-correctness</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:anthropic/claude-opus-5.5"</span><span class="p p-Indicator">,</span><span class="nt"> thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">high</span><span class="p p-Indicator">}</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8"></a><span class="w">    </span><span class="nt">cr-tests</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">thinking_level</span><span class="p">:</span><span class="w"> </span><span class="nv">off</span><span class="p p-Indicator">}</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9"></a><span class="w">    </span><span class="nt">my-repo-subagent</span><span class="p">:</span><span class="w"> </span><span class="s">"openrouter:z-ai/glm-5.2"</span><span class="w">   </span><span class="c1"># a string sets the model only</span>
 </code></pre></div></td></tr></table></div>
 <p>Replace <code>&lt;name&gt;</code> with the name of a skill or subagent. For a given name, the model and the thinking level each resolve in this order, first step that sets the field wins, and a model from one step combines with a level from another:</p>
 <ul>

@@ -1904,6 +1904,7 @@
 </tbody>
 </table>
 <p>You also need a domain name that points to your server, with an SSL certificate for it, and a way for your Git platform to reach <code>DAIV_EXTERNAL_URL</code>. Your Git platform sends webhooks to that URL.</p>
+<p>DAIV's image includes <code>git-lfs</code>, which the worker needs to download Git LFS content for repositories that turn on <a href="../../customization/repository-config/#submodules-and-lfs"><code>checkout.lfs</code></a>. If you build your own image, install the <code>git-lfs</code> package in it. Without it, DAIV reports every LFS file of those repositories as a failed download, and the worker log names the missing program. Sandbox images need no <code>git-lfs</code>.</p>
 <h2 id="services-daiv-runs">Services DAIV runs</h2>
 <p>DAIV needs these services. The samples below run all of them:</p>
 <ul>

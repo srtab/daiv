@@ -303,6 +303,8 @@ To try DAIV on one machine first, follow the [Quickstart](https://docs.daivagent
 
 You also need a domain name that points to your server, with an SSL certificate for it, and a way for your Git platform to reach `DAIV_EXTERNAL_URL`. Your Git platform sends webhooks to that URL.
 
+DAIV's image includes `git-lfs`, which the worker needs to download Git LFS content for repositories that turn on [`checkout.lfs`](https://docs.daivagent.com/dev/customization/repository-config/#submodules-and-lfs). If you build your own image, install the `git-lfs` package in it. Without it, DAIV reports every LFS file of those repositories as a failed download, and the worker log names the missing program. Sandbox images need no `git-lfs`.
+
 ## Services DAIV runs
 
 DAIV needs these services. The samples below run all of them:
@@ -2154,22 +2156,25 @@ A chat is a session whose origin is **Chat**, and each message you send is a run
 
 A session can also span several repositories. A [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions) or MCP request with `shared_session` opens one session over up to 5 repositories, the first being the main one. The agent edits them together, each changed repository gets its own merge request, and the session page lists every repository and merge request. Only admins and users who can read all of its repositories can see such a session.
 
+The same holds for the submodules DAIV checked out in a session, when a repository's `.daiv.yml` turns on [submodules](https://docs.daivagent.com/dev/customization/repository-config/#submodules-and-lfs): only admins and users who can read every such submodule's repository can see the session, and the session adds no observations to [repository memory](https://docs.daivagent.com/dev/features/memory/index.md). A submodule DAIV published shows as a repository card of its own, labelled with its path and the repository that records it.
+
 ### Session origins
 
 Each session carries the origin that created it:
 
-| Origin                | Source                                                                                                                                                                       | Example                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Chat**              | The dashboard chat                                                                                                                                                           | You type a prompt and read the reply as it streams                         |
-| **API Run**           | [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) `POST /api/jobs`                                                                                       | A CI pipeline or script submits a prompt                                   |
-| **MCP Run**           | [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md) `submit_job` tool                                                                              | Claude Code or Cursor delegates a task                                     |
-| **Scheduled Run**     | [Scheduled jobs](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) dispatch                                                                                   | A weekly dependency audit fires on Monday                                  |
-| **Background Run**    | The dashboard's [background run](#start-a-background-run) form                                                                                                               | You start a run from the dashboard                                         |
-| **Issue Webhook**     | A GitLab or GitHub issue event                                                                                                                                               | An issue is labelled `daiv`                                                |
-| **MR/PR Webhook**     | A GitLab or GitHub merge request event                                                                                                                                       | A reviewer mentions `@daiv` on a merge request                             |
-| **Pipeline Webhook**  | A CI result that DAIV's [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md) acts on                                                            | DAIV starts a run to fix a failed pipeline on a merge request it published |
-| **Delegated Run**     | A coordinator's `delegate_jobs` call ([orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md)), including a leg follow-up that continues the session | One repository's part of a multi-repository change                         |
-| **Delegation Resume** | The run that resumes a coordinator once its delegated batch has finished ([orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md))                   | The coordinator checks every leg's outcome and reports                     |
+| Origin                | Source                                                                                                                                                                                                                    | Example                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| **Chat**              | The dashboard chat                                                                                                                                                                                                        | You type a prompt and read the reply as it streams                         |
+| **API Run**           | [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) `POST /api/jobs`                                                                                                                                    | A CI pipeline or script submits a prompt                                   |
+| **MCP Run**           | [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md) `submit_job` tool                                                                                                                           | Claude Code or Cursor delegates a task                                     |
+| **Scheduled Run**     | [Scheduled jobs](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) dispatch                                                                                                                                | A weekly dependency audit fires on Monday                                  |
+| **Background Run**    | The dashboard's [background run](#start-a-background-run) form                                                                                                                                                            | You start a run from the dashboard                                         |
+| **Issue Webhook**     | A GitLab or GitHub issue event                                                                                                                                                                                            | An issue is labelled `daiv`                                                |
+| **MR/PR Webhook**     | A GitLab or GitHub merge request event                                                                                                                                                                                    | A reviewer mentions `@daiv` on a merge request                             |
+| **Pipeline Webhook**  | A CI result that DAIV's [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md) acts on                                                                                                         | DAIV starts a run to fix a failed pipeline on a merge request it published |
+| **Delegated Run**     | A coordinator's `delegate_jobs` call ([orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md)), including a leg follow-up that continues the session                                              | One repository's part of a multi-repository change                         |
+| **Delegation Resume** | The run that resumes a coordinator once its delegated batch has finished ([orchestration](https://docs.daivagent.com/dev/features/orchestration/index.md))                                                                | The coordinator checks every leg's outcome and reports                     |
+| **Submodule Merge**   | The run DAIV starts when a submodule merge request it opened was squashed or rebased as it merged ([submodules](https://docs.daivagent.com/dev/customization/repository-config/#after-a-submodules-merge-request-merges)) | DAIV points the parent's merge request at the commit the merge produced    |
 
 ## The app sidebar
 
@@ -2957,10 +2962,10 @@ At the end of each turn, every repository that changed gets its own commit, bran
 
 The job status adds two lists:
 
-| Field            | Meaning                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `merge_requests` | `[{"repo_id": "...", "url": "..."}]`, one per opened or updated merge request.          |
-| `publish_errors` | `[{"repo_id": "...", "error": "..."}]`, one per repository that could not be published. |
+| Field            | Meaning                                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `merge_requests` | `[{"repo_id": "...", "url": "..."}]`, one per opened or updated merge request, the merge requests of [submodules](https://docs.daivagent.com/dev/customization/repository-config/#submodules-and-lfs) DAIV published included. |
+| `publish_errors` | `[{"repo_id": "...", "error": "..."}]`, one per repository that could not be published, submodules included.                                                                                                                   |
 
 `merge_request_url` stays: the main repository's merge request, else the first one opened.
 
@@ -4825,6 +4830,11 @@ orchestration:
 memory:
   enabled: true
 
+# Submodules and Git LFS content
+checkout:
+  submodules: true
+  lfs: true
+
 # Model overrides
 models:
   agent:
@@ -4915,6 +4925,58 @@ slash_commands:
 | `memory`                 | `enabled`       | `true`    | Repository memory: capture observations from finished runs, consolidate them, and add them to the system prompt of later runs. Set it to `false` to opt this repository out.                                                                                                                                                                      |
 
 `pipeline_watch.enabled` and `memory.enabled` apply only while the matching site-wide setting is on too: **Pipeline Watch** and **Memory** in [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/index.md). The other toggles apply to the repository alone.
+
+## Submodules and LFS
+
+By default DAIV clones the repository alone: submodule directories are empty and files Git LFS tracks hold their pointer text. The `checkout` section turns on each one for this repository.
+
+```
+checkout:
+  submodules: true
+  lfs: true
+```
+
+| Section    | Option       | Default | Description                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout` | `submodules` | `false` | Check out the repository's submodules, nested ones included, at the commits the branch records, and publish the changes inside those the run's person can write as merge requests in their own repositories.                                                                                                  |
+| `checkout` | `lfs`        | `false` | Download the content of LFS-tracked files, in the repository and in the submodules DAIV checked out, up to the operator's limit, `CODEBASE_LFS_MAX_CLONE_BYTES` (see [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/index.md)). Files past the limit keep their pointer text. |
+
+Each repository of a session, the main one and each extra one, follows its own `.daiv.yml`. Nested submodules follow the repository that started the clone: DAIV reads a submodule's own `.daiv.yml` only for its default branch, omitted diff content and context file name, never for its `checkout` section. At the start of every run the agent is told which submodules and LFS files DAIV fetched, which it left out and why, and which submodules it may change.
+
+### What DAIV fetches, and with whose access
+
+DAIV checks out a submodule only when all of these hold:
+
+- One `.gitmodules` entry alone declares its path.
+- Its URL is on the run's git platform: an HTTPS or SSH URL on the same host, or a relative URL. DAIV fetches it over HTTPS whatever the URL's scheme, and never contacts another host or uses another protocol.
+- Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's account is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.
+- The person the run belongs to can read the repository, as DAIV's repository access records it. DAIV records members only, so a public or internal repository counts only for its members. For a run a DAIV user started, the rules that decide which repositories that user sees apply; for a label, mention or pipeline from a platform account, that account's access applies; for a run DAIV starts on its own, the session owner's.
+
+Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an `lfs.url` in the repository's `.lfsconfig` is ignored. In a sandbox, DAIV downloads it when it starts the session's sandbox, and a later turn that reuses that sandbox keeps what was downloaded then. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.
+
+### Which submodule changes DAIV publishes
+
+DAIV publishes the changes inside a checked-out submodule when the run's person can write its repository, and every submodule between it and the repository that contains it is published too. Changes inside any other submodule are read-only and stay out of the publish. A session publishes each repository from one checkout only: the session's own repository when a submodule is also the main or an extra repository, else the first checkout of it.
+
+When the agent changed files inside a published submodule, DAIV:
+
+1. Publishes the innermost submodules first, each to a merge request in its own repository. The merge request targets the branch `.gitmodules` names for that submodule when its repository has that branch, and the repository's default branch otherwise.
+1. Records each submodule, in the repository that contains it, at exactly the commit it pushed, in that repository's own merge request.
+1. Links the merge requests to each other. The merge request of the repository that records a submodule lists the submodule's under **Merge first**.
+
+A submodule whose publish fails leaves the commit its parent records as it was, and the run's reply names it. Later turns of the session continue on each submodule's branch and update the same merge request. On GitLab, each submodule's project needs DAIV's webhook, as every project DAIV works on does, so DAIV learns when a submodule's merge request merges.
+
+### After a submodule's merge request merges
+
+Merge a submodule's merge request before the merge request that records it. When the submodule's merge request is squashed or rebased as it merges, the commit DAIV recorded is no longer on any of that repository's branches. DAIV then wakes the session and records the commit the merge produced: in the parent's open merge request, or in a new one from the default branch when the parent's merge request already merged. When the parent's branch no longer records the commit DAIV pushed, DAIV changes nothing. Either way the session says what DAIV did. A merge commit that keeps DAIV's commit needs no change, and DAIV starts no run for it.
+
+### What DAIV doesn't publish
+
+- Changes to LFS-tracked files, new ones included, in the repository or in a submodule DAIV publishes.
+- Changes inside read-only submodules.
+- Adding, removing or moving a submodule. Edits to `.gitmodules` are published like any other file.
+
+DAIV publishes the rest of the run's changes, and the run's reply names what it left out and why. A turn whose only changes are left out publishes nothing.
 
 ## Model overrides
 
@@ -5732,14 +5794,17 @@ ______________________________________________________________________
 
 ### Git platform
 
-| Variable                              | Description                                                                                                      | Default        | Example              |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- | -------------------- |
-| `CODEBASE_CLIENT`                     | Client to use for codebase operations                                                                            | `gitlab`       | `gitlab` or `github` |
-| `CODEBASE_WEBHOOK_SETUP_CRON`         | Cron expression for periodic webhook setup (GitLab only)                                                         | `*/5 * * * *`  | `*/10 * * * *`       |
-| `CODEBASE_REPO_ACCESS_SYNC_CRON`      | Cron expression for the periodic repository access sync                                                          | `*/15 * * * *` | `*/10 * * * *`       |
-| `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` | Hours a repository's synced access data stays trusted before it is denied (fails closed); tracked per repository | `24`           | `12`                 |
+| Variable                              | Description                                                                                                                                                                                                                                                 | Default               | Example              |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------- |
+| `CODEBASE_CLIENT`                     | Client to use for codebase operations                                                                                                                                                                                                                       | `gitlab`              | `gitlab` or `github` |
+| `CODEBASE_WEBHOOK_SETUP_CRON`         | Cron expression for periodic webhook setup (GitLab only)                                                                                                                                                                                                    | `*/5 * * * *`         | `*/10 * * * *`       |
+| `CODEBASE_REPO_ACCESS_SYNC_CRON`      | Cron expression for the periodic repository access sync                                                                                                                                                                                                     | `*/15 * * * *`        | `*/10 * * * *`       |
+| `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` | Hours a repository's synced access data stays trusted before it is denied (fails closed); tracked per repository                                                                                                                                            | `24`                  | `12`                 |
+| `CODEBASE_LFS_MAX_CLONE_BYTES`        | The most Git LFS content, in bytes, one clone downloads, summed over the repository and its submodules, for repositories whose `.daiv.yml` turns on `checkout.lfs`. Files past it keep their pointer text and are reported to the agent. `0` downloads none | `268435456` (256 MiB) | `1073741824`         |
 
 Set `CODEBASE_CLIENT` to `gitlab` or `github`. Only one platform is active at a time.
+
+DAIV builds the seed of a sandbox session in the worker's memory, so `CODEBASE_LFS_MAX_CLONE_BYTES` also bounds the memory LFS content adds to it. See [Submodules and LFS](https://docs.daivagent.com/dev/customization/repository-config/#submodules-and-lfs).
 
 `CODEBASE_REPO_ACCESS_SYNC_CRON` sets how often DAIV copies each user's repository membership from the Git platform into its database, with one member-list call per repository. Admins are exempt from repository authorization and always have full access. DAIV tracks freshness per repository: if a repository's sync stops succeeding, for example because the platform token loses access to it, DAIV keeps using the last known access data until `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` elapse. After that the repository denies access, while the others keep syncing. See [Accounts and roles](https://docs.daivagent.com/dev/getting-started/accounts/#repository-access) for the access model.
 

@@ -39,7 +39,7 @@ DAIV runs on your own servers with Docker Compose or Docker Swarm. You choose th
 
 ## Customization
 
-- [Repository configuration](https://docs.daivagent.com/dev/customization/repository-config/index.md): Configure DAIV per repository with a .daiv.yml file: who can trigger it, which diff content it omits, feature toggles and model overrides.
+- [Repository configuration](https://docs.daivagent.com/dev/customization/repository-config/index.md): Configure DAIV per repository with a .daiv.yml file: who can trigger it, which diff content it omits, feature toggles, submodules and Git LFS, and model overrides.
 - [Agent skills](https://docs.daivagent.com/dev/customization/agent-skills/index.md): Create custom agent skills for DAIV: SKILL.md directories with specialized instructions and workflows that the agent follows when they are triggered.
 - [MCP tools](https://docs.daivagent.com/dev/customization/mcp-tools/index.md): Extend DAIV's agent with external services over the Model Context Protocol (MCP): built-in servers such as Sentry, custom servers and personal servers.
 
