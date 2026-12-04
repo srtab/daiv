@@ -6,7 +6,7 @@ from urllib.parse import quote
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse, HttpResponseRedirect
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -124,6 +124,17 @@ class MarkNotificationReadView(LoginRequiredMixin, View):
         notification = get_object_or_404(Notification, id=notification_id, recipient=request.user)
         notification.mark_as_read()
         return HttpResponse(status=204)
+
+
+@method_decorator(require_POST, name="dispatch")
+class MarkNotificationUnreadView(LoginRequiredMixin, View):
+    def post(self, request, notification_id):
+        notification = get_object_or_404(
+            Notification.objects.prefetch_related("deliveries"), id=notification_id, recipient=request.user
+        )
+        notification.mark_as_unread()
+        attach_outcomes([notification])
+        return render(request, "notifications/_notification_row.html", {"notification": notification})
 
 
 @method_decorator(require_POST, name="dispatch")

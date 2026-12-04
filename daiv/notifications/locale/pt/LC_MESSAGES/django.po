@@ -435,3 +435,6 @@ msgstr "Não há atualizações por ler."
 #, python-format
 msgid "%(since)s ago"
 msgstr "há %(since)s"
+
+msgid "Mark unread"
+msgstr "Marcar como não lida"

@@ -88,6 +88,13 @@ class Notification(TimeStampedModel):
             self.save(update_fields=["read_at", "modified"])
             publish_unread_changed(self.recipient_id)
 
+    def mark_as_unread(self) -> None:
+        """Mark this notification unread again, idempotently."""
+        if self.read_at is not None:
+            self.read_at = None
+            self.save(update_fields=["read_at", "modified"])
+            publish_unread_changed(self.recipient_id)
+
     @classmethod
     def mark_all_read_for(cls, user) -> int:
         return cls.mark_read_matching(user, models.Q())

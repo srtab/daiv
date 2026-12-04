@@ -195,3 +195,53 @@ class TestMarkAsRead:
         assert response.status_code == 302
         assert response["Location"] == reverse("notifications:list") + "?tab=updates"
         assert Notification.objects.filter(recipient=member_user, read_at__isnull=True).count() == 0
+
+
+@pytest.mark.django_db
+class TestMarkAsUnread:
+    def test_marks_own_read_notification_unread(self, member_client, notification):
+        notification.mark_as_read()
+
+        response = member_client.post(reverse("notifications:mark_unread", args=[notification.id]))
+
+        assert response.status_code == 200
+        assert 'aria-label="Unread"' in response.content.decode()
+        notification.refresh_from_db()
+        assert notification.read_at is None
+
+    def test_404_on_other_user_notification(self, member_client, admin_user):
+        theirs = _notification(admin_user, "x", read=True)
+
+        response = member_client.post(reverse("notifications:mark_unread", args=[theirs.id]))
+
+        assert response.status_code == 404
+        theirs.refresh_from_db()
+        assert theirs.read_at is not None
+
+    def test_get_is_not_allowed(self, member_client, notification):
+        response = member_client.get(reverse("notifications:mark_unread", args=[notification.id]))
+
+        assert response.status_code == 405
+
+
+@pytest.mark.django_db
+class TestNotificationRow:
+    def _row(self, client, notification):
+        soup = BeautifulSoup(client.get(UPDATES).content, "html.parser")
+        return soup.select_one(f'[data-notification-row="{notification.id}"]')
+
+    def test_a_read_row_offers_mark_unread_beside_its_link(self, member_client, notification):
+        notification.mark_as_read()
+
+        row = self._row(member_client, notification)
+
+        button = row.select_one("button")
+        assert button["hx-post"] == reverse("notifications:mark_unread", args=[notification.id])
+        assert "Mark unread" in button.get_text()
+        assert button.find_parent("a") is None
+        assert row.select_one("a")["href"] == notification.link_url
+
+    def test_an_unread_row_has_no_mark_unread(self, member_client, notification):
+        row = self._row(member_client, notification)
+
+        assert row.select_one("button") is None
