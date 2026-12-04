@@ -43,7 +43,7 @@ dependencies = [
   "langchain[anthropic,community,google-genai,openai]==1.5.2",
   "langchain-anthropic==1.7.13",
   "langchain-stagehand==0.0.1",
-  "langgraph==1.2.24",
+  "langgraph==1.2.25",
   "langgraph-checkpoint-redis==0.6.0",
   "langsmith[pytest]==0.16.3",
   "langsmith-fetch==0.3.1",
