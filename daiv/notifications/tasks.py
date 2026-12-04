@@ -15,6 +15,7 @@ from django.utils.translation import gettext
 from asgiref.sync import sync_to_async
 from crontask import cron
 from sessions.legs import Leg
+from sessions.live.notify import aneeds_you_changed
 from sessions.models import Run, RunStatus, SessionOrigin
 
 from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_QUEUE_INTERACTIVE
@@ -192,6 +193,7 @@ async def classify_run_task(run_id: str) -> None:
                 logger.debug("classify_run_task: envelope for run %s already exists (raced), skipping", run_id)
                 return
             raise
+        await aneeds_you_changed(run.user_id)
         # Notify on the success path only. The notifier and its recipient/subscriber queries are
         # synchronous ORM, so they run in the shared sync executor rather than on the event loop.
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)

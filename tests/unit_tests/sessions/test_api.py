@@ -754,6 +754,22 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_archiving_a_session_recounts_the_nav(client, authed):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user)
+    url = f"/sessions/{session.thread_id}/archive"
+
+    with patch("core.ui_events.publisher.runs_changed") as recount, patch.object(Drain, "start_logged", autospec=True):
+        await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        archived = recount.call_count
+        await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        again = recount.call_count
+        await client.post(url, json={"archived": False}, headers=_auth_headers(raw))
+
+    assert (archived, again, recount.call_count) == (1, 1, 2)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_session_ci_watch_off_stops_waking_the_session_for_that_merge_request(
     client, authed, watch_world, no_hydration
 ):

@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from asgiref.sync import sync_to_async
 
+from core import ui_events
 from sessions.live.notify import session_changed
 from sessions.models import ArchivedMerge, Session
 
@@ -87,4 +88,6 @@ class MergeArchive:
             archived = list(Session.objects.filter(pk__in=thread_ids, archived_at=now).values_list("pk", flat=True))
         for thread_id in archived:
             session_changed(thread_id)
+        if archived:
+            transaction.on_commit(ui_events.publisher.runs_changed)
         return archived

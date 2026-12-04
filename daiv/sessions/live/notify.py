@@ -51,6 +51,13 @@ async def asession_changed(thread_id: str | None) -> None:
     await asyncio.to_thread(_publish_in_thread, thread_id)
 
 
+async def aneeds_you_changed(user_id: int | None) -> None:
+    """Poke ``user_id``'s nav to recount Needs you now; for async callers."""
+    if user_id is None:
+        return
+    await asyncio.to_thread(ui_events.publisher.needs_you_changed, user_id)
+
+
 async def asidebar_changed(user_id: int | None) -> None:
     """Poke ``user_id``'s sidebar now; for async callers."""
     if user_id is None:

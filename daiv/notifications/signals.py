@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 
 from django.conf import settings
 from django.db import Error as DatabaseError
-from django.db.models.signals import post_save
+from django.db import transaction
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
 from sessions.models import RunStatus, SessionOrigin
 from sessions.signal_defs import inbox_paused, run_ended, run_finished, watch_exhausted
 
+from core import ui_events
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
 from notifications.models import UserChannelBinding
@@ -18,6 +21,7 @@ from notifications.policy import woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 from notifications.tasks import classify_run_task
 from notifications.watch_notifiers import emit_watch_exhausted
+from schedules.models import ScheduledJob
 from schedules.signals import schedule_dispatch_failed
 
 logger = logging.getLogger("daiv.notifications")
@@ -85,6 +89,13 @@ def on_schedule_dispatch_failed(sender, schedule_pk, **kwargs) -> None:
         emit_schedule_dispatch_failed(schedule_pk)
     except Exception:
         logger.exception("on_schedule_dispatch_failed: unexpected error for schedule=%s", schedule_pk)
+
+
+@receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")
+@receiver(post_delete, sender=ScheduledJob, dispatch_uid="notifications.schedule_deleted_needs_you")
+def recount_needs_you_on_schedule_change(sender, instance, **kwargs) -> None:
+    """A schedule that recovers, is disabled or is deleted can leave its owner's Needs you."""
+    transaction.on_commit(partial(ui_events.publisher.needs_you_changed, instance.user_id))
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL, dispatch_uid="notifications.sync_email_binding")

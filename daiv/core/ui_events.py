@@ -140,6 +140,12 @@ class UIEventPublisher:
             return
         self._publish(Channel.for_user(user_id), UIEventKind.NOTIFICATIONS)
 
+    def needs_you_changed(self, user_id: int | str | None) -> None:
+        """Poke one user's readers to recount Needs you, after a change no run or notification poke covers."""
+        if user_id is None:
+            return
+        self._publish(Channel.for_user(user_id), UIEventKind.NOTIFICATIONS)
+
     def sidebar_changed(self, user_id: int | str | None) -> None:
         """Poke one user's readers to refetch their sidebar's lists, after one of their merge requests changed state."""
         if user_id is None:

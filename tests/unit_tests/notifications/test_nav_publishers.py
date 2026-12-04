@@ -17,6 +17,8 @@ from notifications.choices import ChannelType
 from notifications.models import Notification
 from notifications.services import create_notification
 
+from schedules.models import Frequency, ScheduledJob
+
 
 @pytest.mark.django_db
 class TestUnreadPokes:
@@ -72,3 +74,31 @@ class TestUnreadPokes:
         ):
             Notification.mark_all_read_for(member_user)
         publish.assert_not_called()
+
+
+def _schedule(user) -> ScheduledJob:
+    return ScheduledJob.objects.create(
+        user=user, name="Nightly", prompt="p", repos=[{"repo_id": "x/y", "ref": ""}], frequency=Frequency.DAILY
+    )
+
+
+@pytest.mark.django_db
+class TestNeedsYouPokes:
+    """A schedule that recovers, is disabled or goes away leaves its owner's Needs you."""
+
+    def test_saving_a_schedule_pokes_its_owner(self, member_user):
+        with (
+            patch("core.ui_events.publisher.needs_you_changed") as publish,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            _schedule(member_user)
+        publish.assert_called_once_with(member_user.pk)
+
+    def test_deleting_a_schedule_pokes_its_owner(self, member_user):
+        schedule = _schedule(member_user)
+        with (
+            patch("core.ui_events.publisher.needs_you_changed") as publish,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            schedule.delete()
+        publish.assert_called_once_with(member_user.pk)

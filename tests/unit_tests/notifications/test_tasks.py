@@ -687,6 +687,18 @@ async def test_ac5_failed_run_is_failed_status_no_llm_call():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_classifying_a_run_pokes_its_starter():
+    run = await _make_scheduled_run(status=RunStatus.FAILED, error_message="boom")
+    starter = await User.objects.acreate(username=f"starter-{uuid.uuid4()}", email=f"{uuid.uuid4()}@t.com")
+    await Run.objects.filter(pk=run.pk).aupdate(user=starter)
+
+    with patch("core.ui_events.publisher.needs_you_changed") as publish:
+        await classify_run_task.func(str(run.pk))
+
+    publish.assert_called_once_with(starter.pk)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_ac5_failed_run_without_error_message_uses_generic_gloss():
     run = await _make_scheduled_run(status=RunStatus.FAILED, response_text="", error_message="")
 
