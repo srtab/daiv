@@ -90,8 +90,14 @@ class Notification(TimeStampedModel):
 
     @classmethod
     def mark_all_read_for(cls, user) -> int:
+        return cls.mark_read_matching(user, models.Q())
+
+    @classmethod
+    def mark_read_matching(cls, user, condition: models.Q) -> int:
+        """Mark ``user``'s unread notifications matching ``condition`` read in one ``UPDATE``; returns how many."""
         now = timezone.now()
-        marked = cls.objects.filter(recipient=user, read_at__isnull=True).update(read_at=now, modified=now)
+        unread = cls.objects.filter(condition, recipient=user, read_at__isnull=True)
+        marked = unread.update(read_at=now, modified=now)
         if marked:
             publish_unread_changed(user.pk)
         return marked

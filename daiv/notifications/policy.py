@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from notifications.choices import EnvelopeStatus, EventType
+
+if TYPE_CHECKING:
+    import uuid
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -127,6 +131,26 @@ def notification_source_for_inbox_pause(session, first_blocked_event_id: str) ->
 def notification_source_for_schedule_failure(schedule) -> tuple[str, str, EventType]:
     """The key a schedule's dispatch failure is deduped on: one notice per failing streak."""
     return SOURCE_SCHEDULE, f"{schedule.pk}:{schedule.failing_since.isoformat()}", EventType.SCHEDULE_DISPATCH_FAILED
+
+
+def about_session(thread_id: str) -> Q:
+    """The notifications about the session ``thread_id``: its runs' and its own (a CI give-up, a pause)."""
+    from sessions.models import Run
+
+    run_ids = [str(pk) for pk in Run.objects.filter(session_id=thread_id).values_list("pk", flat=True)]
+    return Q(source_type=SOURCE_RUN, source_id__in=run_ids) | Q(
+        source_type=SOURCE_SESSION, source_id__startswith=f"{thread_id}:"
+    )
+
+
+def about_batch(batch_id: uuid.UUID) -> Q:
+    """The rollup notification about the batch ``batch_id``."""
+    return Q(source_type=SOURCE_BATCH, source_id=str(batch_id))
+
+
+def about_schedule(schedule_pk: int) -> Q:
+    """The notifications about the schedule ``schedule_pk``: its dispatch failures."""
+    return Q(source_type=SOURCE_SCHEDULE, source_id__startswith=f"{schedule_pk}:")
 
 
 def batch_status_tone(notable: int, total: int) -> str:

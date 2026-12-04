@@ -25,3 +25,10 @@ watch_exhausted = Signal()
 # Emitted when the consecutive-run limit turns a CI or delegation wake into a remembered event. Arguments: session
 # (Session), first_blocked_event_id (str, the first event the current streak blocked), runs_in_a_row (int).
 inbox_paused = Signal()
+
+# Sent (``send_robust``) when a person opens a session's page. Arguments: session (Session), user (User).
+session_viewed = Signal()
+
+# Sent (``send_robust``) when a person opens the sessions list filtered to one batch. Arguments: batch_id
+# (uuid.UUID), user (User).
+batch_viewed = Signal()

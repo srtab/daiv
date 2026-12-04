@@ -71,6 +71,7 @@ from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin,
 from sessions.multi_repo import MAX_REPOS_PER_SESSION
 from sessions.page_state import aload_session_state
 from sessions.services import RepoTarget, submit_batch_runs
+from sessions.signal_defs import batch_viewed, session_viewed
 from sessions.spend import build_session_spend
 from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
 from sessions.templatetags.session_tags import attach_merge_request_states
@@ -183,6 +184,15 @@ class SessionListView(LoginRequiredMixin, FilterView):
 
     sort = SORT_RECENT
     group = GROUP_DATE
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        try:
+            batch_id = uuid.UUID(request.GET.get("batch", ""))
+        except ValueError:
+            return response
+        batch_viewed.send_robust(sender=Session, batch_id=batch_id, user=request.user)
+        return response
 
     def get_queryset(self) -> QuerySet[Session]:
         # ``latest_run_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
@@ -569,6 +579,12 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         if "thread_id" not in self.kwargs:
             return None  # empty state (session_new_chat route)
         return super().get_object(queryset)
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        if self.object is not None:
+            session_viewed.send_robust(sender=Session, session=self.object, user=request.user)
+        return response
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
