@@ -404,3 +404,12 @@ msgstr "Não voltará a receber esta mensagem, a menos que o agendamento recuper
 
 msgid "Can't run"
 msgstr "Não pode ser executado"
+
+msgid "All your failed sessions"
+msgstr "Todas as suas sessões falhadas"
+
+msgid "All needing your input"
+msgstr "Todas as que aguardam a sua resposta"
+
+msgid "Your schedules"
+msgstr "Os seus agendamentos"

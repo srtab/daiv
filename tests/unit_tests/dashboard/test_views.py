@@ -19,11 +19,11 @@ from dashboard import landing
 from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
-from dashboard.home import INBOX_LIMIT
 from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
+from notifications.needs_you import INBOX_LIMIT
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
