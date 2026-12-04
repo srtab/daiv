@@ -6,18 +6,18 @@ Home's panel, the sidebar badge and the notifications page all read it, so they 
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from django.db.models import Case, IntegerField, OuterRef, Q, QuerySet, Value, When
+from django.db.models import Case, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
 from sessions.filters import SCOPE_MINE
-from sessions.models import Run, RunStatus
+from sessions.models import InboxEvent, QuietReason, Run, RunStatus, Session, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
 
 from notifications.choices import EnvelopeStatus
-from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, Outcome
+from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, PAUSED, Outcome
 from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
@@ -30,16 +30,20 @@ INBOX_LIMIT = 8
 INBOX_FINDINGS_WINDOW = timedelta(days=7)
 INBOX_FAILED_WINDOW = timedelta(days=14)
 INBOX_MAX_AGE = timedelta(days=90)
+# Findings of anything else (schedules, webhooks, delegation) are updates, not something waiting on you.
+STARTED_BY_YOU: frozenset[str] = frozenset({SessionOrigin.UI_JOB, SessionOrigin.API_JOB, SessionOrigin.MCP_JOB})
 
 # Not EnvelopeStatus.worst_first(): a question blocks a run and takes seconds to answer, so it leads the inbox.
 _INBOX_RANKS: tuple[tuple[str, ...], ...] = (
     (EnvelopeStatus.NEEDS_INPUT,),
-    (EnvelopeStatus.FAILED, CI_STILL_FAILING.key, CANT_RUN.key),
+    (EnvelopeStatus.FAILED, CI_STILL_FAILING.key, CANT_RUN.key, PAUSED.key),
     (EnvelopeStatus.FOUND_ISSUES,),
     (EnvelopeStatus.NEEDS_ATTENTION,),
 )
 _SEVERITY: dict[str, int] = {key: rank for rank, keys in enumerate(_INBOX_RANKS) for key in keys}
-_OUTCOMES_BY_KEY = {outcome.key: outcome for outcome in (*ENVELOPE_OUTCOMES.values(), CI_STILL_FAILING, CANT_RUN)}
+_OUTCOMES_BY_KEY = {
+    outcome.key: outcome for outcome in (*ENVELOPE_OUTCOMES.values(), CI_STILL_FAILING, CANT_RUN, PAUSED)
+}
 
 
 class InboxItem(NamedTuple):
@@ -67,7 +71,10 @@ def _inbox_rules(now: datetime) -> list[tuple[Q, Outcome]]:
         ),
         (Q(gave_up(OuterRef("session"), since=since)), CI_STILL_FAILING),
         *(
-            (Q(envelope__status=status, finished_at__gte=since), ENVELOPE_OUTCOMES[status])
+            (
+                Q(envelope__status=status, finished_at__gte=since, trigger_type__in=STARTED_BY_YOU),
+                ENVELOPE_OUTCOMES[status],
+            )
             for status in (EnvelopeStatus.FOUND_ISSUES, EnvelopeStatus.NEEDS_ATTENTION)
         ),
     ]
@@ -79,11 +86,41 @@ def _runs_needing(user: User, rules: list[tuple[Q, Outcome]]) -> QuerySet[Run]:
     return (
         Run.objects
         .started_by(user)
-        .filter(session__archived_at__isnull=True, session__last_active_at__gte=timezone.now() - INBOX_MAX_AGE)
+        .filter(
+            session__archived_at__isnull=True,
+            session__parent__isnull=True,
+            session__last_active_at__gte=timezone.now() - INBOX_MAX_AGE,
+        )
         .latest_in_session()
         .with_retried(user)
         .annotate(inbox_outcome=Case(*(When(q, then=Value(outcome.key)) for q, outcome in rules), default=None))
         .filter(inbox_outcome__isnull=False)
+    )
+
+
+def _paused_sessions(user: User, runs: QuerySet[Run]) -> QuerySet[Session]:
+    """The user's sessions the run limit blocked since a person last ran them, but for those ``runs`` already list."""
+    person_runs = (
+        Run.objects
+        .filter(session=OuterRef("pk"))
+        .exclude(status=RunStatus.QUEUED)
+        .with_daiv_started()
+        .filter(daiv_started=False)
+        .order_by("-created_at")
+    )
+    blocked = InboxEvent.objects.filter(session=OuterRef("pk"), reason=QuietReason.RUN_LIMIT).order_by("-created_at")
+    return (
+        Session.objects
+        .filter(
+            user=user, archived_at__isnull=True, parent__isnull=True, last_active_at__gte=timezone.now() - INBOX_MAX_AGE
+        )
+        .exclude(pk__in=runs.values("session_id"))
+        .annotate(
+            last_person_run_at=Subquery(person_runs.values("created_at")[:1]),
+            paused_at=Subquery(blocked.values("created_at")[:1]),
+        )
+        .filter(paused_at__isnull=False)
+        .filter(Q(last_person_run_at__isnull=True) | Q(paused_at__gt=F("last_person_run_at")))
     )
 
 
@@ -94,8 +131,9 @@ def _failing_schedules(user: User) -> QuerySet[ScheduledJob]:
 def needs_you_items(user: User) -> list[InboxItem]:
     """Everything waiting on ``user``, questions first, newest first within a rank."""
     rules = _inbox_rules(timezone.now())
-    runs = (
-        _runs_needing(user, rules)
+    runs = _runs_needing(user, rules)
+    run_rows = (
+        runs
         .annotate(
             inbox_rank=Case(
                 *(When(q, then=Value(_SEVERITY[outcome.key])) for q, outcome in rules), output_field=IntegerField()
@@ -105,15 +143,20 @@ def needs_you_items(user: User) -> list[InboxItem]:
         .values("inbox_outcome", "session_id", "session__title", "session__repo_id", "session__last_active_at")
     )
     items = [
-        InboxItem(
-            outcome=_OUTCOMES_BY_KEY[run["inbox_outcome"]],
-            title=run["session__title"] or run["session__repo_id"],
-            detail=run["session__repo_id"] if run["session__title"] else "",
-            url=reverse("session_detail", kwargs={"thread_id": run["session_id"]}),
-            at=run["session__last_active_at"],
+        _session_item(
+            _OUTCOMES_BY_KEY[run["inbox_outcome"]],
+            run["session_id"],
+            run["session__title"],
+            run["session__repo_id"],
+            run["session__last_active_at"],
         )
-        for run in runs
-    ] + [
+        for run in run_rows
+    ]
+    items += [
+        _session_item(PAUSED, session.pk, session.title, session.repo_id, session.paused_at)
+        for session in _paused_sessions(user, runs).only("thread_id", "title", "repo_id")
+    ]
+    items += [
         InboxItem(
             outcome=CANT_RUN,
             title=schedule.name,
@@ -121,15 +164,26 @@ def needs_you_items(user: User) -> list[InboxItem]:
             url=reverse("schedule_update", kwargs={"pk": schedule.pk}),
             at=schedule.failing_since,
         )
-        for schedule in _failing_schedules(user).order_by("-failing_since")
+        for schedule in _failing_schedules(user)
     ]
     items.sort(key=lambda item: (item.severity, -(item.at.timestamp() if item.at else 0)))
     return items
 
 
+def _session_item(outcome: Outcome, thread_id: str, title: str, repo_id: str, at: datetime | None) -> InboxItem:
+    return InboxItem(
+        outcome=outcome,
+        title=title or repo_id,
+        detail=repo_id if title else "",
+        url=reverse("session_detail", kwargs={"thread_id": thread_id}),
+        at=at,
+    )
+
+
 def needs_you_count(user: User) -> int:
     """How many items :func:`needs_you_items` would list, without building them."""
-    return _runs_needing(user, _inbox_rules(timezone.now())).count() + _failing_schedules(user).count()
+    runs = _runs_needing(user, _inbox_rules(timezone.now()))
+    return runs.count() + _paused_sessions(user, runs).count() + _failing_schedules(user).count()
 
 
 def home_inbox(user: User) -> dict:

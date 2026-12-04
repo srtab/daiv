@@ -326,7 +326,7 @@ def _add_latest_run(session, status, *, days_ago=0, trigger_type=None, prompt=""
 
 def _classified_session(user, envelope_status, *, days_ago=0):
     session = Session.objects.create(
-        thread_id=str(uuid.uuid4()), origin=SessionOrigin.SCHEDULE, repo_id="daiv/test", user=user, title="Scan"
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.UI_JOB, repo_id="daiv/test", user=user, title="Scan"
     )
     run = _add_latest_run(session, RunStatus.SUCCESSFUL, days_ago=days_ago)
     RunEnvelope.objects.create(run=run, status=envelope_status)

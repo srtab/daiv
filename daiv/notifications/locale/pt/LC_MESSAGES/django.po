@@ -405,6 +405,9 @@ msgstr "Não voltará a receber esta mensagem, a menos que o agendamento recuper
 msgid "Can't run"
 msgstr "Não pode ser executado"
 
+msgid "Paused"
+msgstr "Em pausa"
+
 msgid "All your failed sessions"
 msgstr "Todas as suas sessões falhadas"
 
