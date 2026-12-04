@@ -100,6 +100,8 @@
   // floor in input.css covers the empty box, whose wrapped placeholder JS can't measure.
   const NATIVE_FIELD_SIZING = CSS.supports("field-sizing", "content");
 
+  const scrollBehavior = () => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
   const uuid = () => crypto.randomUUID();
 
   const HTTP_ERROR_MESSAGES = {
@@ -382,6 +384,8 @@
     autoEnvLabel: "",
     _autoEnvLabels: new Map(),
     turns: loadInitialTurns(),
+    // False through the first render, so the history a session opens with doesn't animate in.
+    transcriptSettled: false,
     // Server-measured diff for the work published so far, refreshed by every
     // STATE_SNAPSHOT that carries it. Drives the progress drawer's ``+x −y``.
     diffStats: loadInitialDiffStats(),
@@ -895,6 +899,7 @@
       if (this.turns.length) {
         this.$nextTick(() => this.parkViewport());
       }
+      this.$nextTick(() => (this.transcriptSettled = true));
     },
 
     destroy() {
@@ -1860,7 +1865,7 @@
       this.$nextTick(() => {
         const el = document.getElementById(segmentId);
         if (!el) return;
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
         el.classList.remove("chat-tool__highlight");
         void el.offsetWidth; // restart animation
         el.classList.add("chat-tool__highlight");
@@ -2168,7 +2173,7 @@
         if (!el) return;
         el.scrollTo({
           top: el.scrollHeight,
-          behavior: force ? "smooth" : "auto",
+          behavior: force ? scrollBehavior() : "auto",
         });
         if (force) this._autoFollow = true;
       });

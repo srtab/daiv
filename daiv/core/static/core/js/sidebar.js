@@ -42,8 +42,9 @@ document.addEventListener("alpine:init", () => {
     return el.checkVisibility?.() ?? el.getClientRects().length > 0;
   }
 
+  // A closing surface is still drawn while it fades (`allow-discrete`), under `x-show`'s inline `display: none`.
   function surfaceOpen() {
-    return [...document.querySelectorAll(SURFACES)].some(shown);
+    return [...document.querySelectorAll(SURFACES)].some((el) => el.style.display !== "none" && shown(el));
   }
 
   function bound(name) {
@@ -138,12 +139,17 @@ document.addEventListener("alpine:init", () => {
     },
 
     toggle() {
+      const root = document.documentElement;
       this.rail = !this.rail;
-      if (this.rail) document.documentElement.dataset.sidebar = "rail";
-      else {
-        delete document.documentElement.dataset.sidebar;
-        this.measure();
-      }
+      root.dataset.sidebarFolding = "";
+      if (this.rail) root.dataset.sidebar = "rail";
+      else delete root.dataset.sidebar;
+      clearTimeout(this._folding);
+      // Mid-glide the sidebar still has its old width, so the expanded one is measured after it.
+      this._folding = setTimeout(() => {
+        delete root.dataset.sidebarFolding;
+        if (!this.rail) this.measure();
+      }, window.cssTime("--motion-slow"));
       try {
         if (this.rail) localStorage.setItem(STORAGE_KEY, "rail");
         else localStorage.removeItem(STORAGE_KEY);

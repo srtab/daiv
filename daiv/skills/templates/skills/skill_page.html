@@ -12,7 +12,7 @@ Context comes from `skills.pages.SkillPageMixin`.
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 class="text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
@@ -49,7 +49,7 @@ Context comes from `skills.pages.SkillPageMixin`.
     {% endif %}
 </div>
 
-<nav aria-label="{% translate 'Skill' %}" class="animate-fade-up segmented-nav mt-6" style="animation-delay: 50ms">
+<nav aria-label="{% translate 'Skill' %}" class="segmented-nav mt-6">
     {% for tab in skill_tabs %}
     <a href="{{ tab.url }}" class="segmented-nav__item"{% if tab.current %} aria-current="page"{% endif %}>
         {{ tab.label }}{% if tab.count %}<span class="segmented-nav__count">{{ tab.count }}</span>{% endif %}
@@ -57,7 +57,7 @@ Context comes from `skills.pages.SkillPageMixin`.
     {% endfor %}
 </nav>
 
-<div class="animate-fade-up mt-6" style="animation-delay: 100ms">
+<div class="mt-6">
     {% block skill_tab %}{% endblock %}
 </div>
 {% endblock app_content %}

@@ -10,7 +10,7 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Schedule templates" %}</h1>
         <p class="page-lede">{% translate "Reusable blueprints that any user can start a schedule from." %}</p>
@@ -18,7 +18,7 @@
     <a href="{% url 'schedule_template_create' %}" class="btn-accent">{% translate "New template" %}</a>
 </div>
 
-<div class="animate-fade-up mt-8" style="animation-delay: 100ms">
+<div class="mt-8">
     {% if templates %}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {% for template in templates %}

@@ -10,7 +10,7 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
   <div class="page-header__title">
     <h1 class="truncate font-mono text-2xl font-bold tracking-tight text-text-strong">{{ repo_id }}</h1>
     <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums text-text-faint">
@@ -34,7 +34,7 @@
   {% endif %}
 </div>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 100ms">
+<section class="mt-8">
   <h2 class="text-lg font-semibold text-text-strong">{% translate "Consolidated document" %}</h2>
   {% if memory and memory.content.strip %}
   <div class="prose-dark panel mt-3">
@@ -50,7 +50,7 @@
   {% endif %}
 </section>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 150ms">
+<section class="mt-8">
   <h2 class="text-lg font-semibold text-text-strong">{% translate "Observations" %}</h2>
 
   {% translate "Status" as status_label %}

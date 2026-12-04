@@ -11,7 +11,7 @@
 
 {% block app_content %}
 {% with session=artifact.run.session %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <div class="flex min-w-0 items-center gap-3">
             <span class="artifact-tile artifact-tile--lg artifact-tile--{{ artifact.kind }}" title="{{ artifact.kind.label }}">
@@ -58,7 +58,7 @@
 </div>
 {% endwith %}
 
-<section class="animate-fade-up mt-6" style="animation-delay: 100ms">
+<section class="mt-6">
     {% if unavailable %}
     <div class="empty-state">
         <div class="empty-state__icon">

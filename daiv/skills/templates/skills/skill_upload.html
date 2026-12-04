@@ -10,7 +10,7 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
+<div>
     <h1 class="text-2xl font-bold tracking-tight text-text-strong">
         {% if conflict %}{% translate "Replace existing skill" %}{% else %}{% translate "Upload skill" %}{% endif %}
     </h1>
@@ -20,7 +20,7 @@
 </div>
 
 {% if conflict %}
-<div class="notice notice--found animate-fade-up mt-6" style="animation-delay: 50ms">
+<div class="notice notice--found mt-6">
     {% icon "exclamation-triangle" "notice__icon" %}
     <div>
     <p>
@@ -40,7 +40,7 @@
 <form method="post"
       enctype="multipart/form-data"
       action="{% url 'skills:upload' %}"
-      class="panel animate-fade-up mt-8" style="animation-delay: 100ms">
+      class="panel mt-8">
     {% csrf_token %}
 
     <div>

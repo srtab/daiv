@@ -15,7 +15,7 @@
 {% block app_content %}
 <div x-data="sessionStream('{% url "session_stream" %}', '{{ in_flight_ids }}')"
      @htmx:after-swap.window="if ($event.detail.target && $event.detail.target.id === 'session-results') reconnect()">
-    <div class="animate-fade-up page-header">
+    <div class="page-header">
         <div class="page-header__title">
             <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Agent sessions" %}</h1>
             <p class="page-lede">
@@ -29,7 +29,7 @@
 
     {% include "sessions/_filter_bar.html" %}
 
-    <div id="session-results" class="animate-fade-up mt-6" style="animation-delay: 100ms">
+    <div id="session-results" class="mt-6">
         {% include "sessions/_session_results.html" %}
     </div>
 </div>

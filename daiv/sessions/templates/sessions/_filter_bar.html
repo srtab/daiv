@@ -1,5 +1,5 @@
 {% load i18n icon_tags query_tags session_tags %}
-<div class="animate-fade-up relative z-10 mt-8 flex flex-col gap-2.5" style="animation-delay: 50ms"
+<div class="relative z-10 mt-8 flex flex-col gap-2.5"
      x-data="filterBar()" data-scope="{{ current_scope }}" data-default-sort="{{ default_sort }}" data-clears="{{ cleared_with }}"
      @keydown.window="onKey($event)">
     <div class="filter-toolbar">

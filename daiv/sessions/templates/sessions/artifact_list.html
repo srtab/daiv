@@ -12,7 +12,7 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Artifacts" %}</h1>
         <p class="page-lede">
@@ -21,7 +21,7 @@
     </div>
 </div>
 
-<div class="animate-fade-up relative z-10 mt-8 flex flex-wrap items-center gap-2" style="animation-delay: 50ms"
+<div class="relative z-10 mt-8 flex flex-wrap items-center gap-2"
      x-data="artifactFilters()">
     <div class="relative min-w-[240px] flex-1">
         <span class="filter-search__icon">
@@ -39,7 +39,7 @@
        {% if not has_active_filters %}style="display:none"{% endif %}>{% translate "Clear all" %}</a>
 </div>
 
-<div id="artifact-results" class="animate-fade-up isolate mt-6" style="animation-delay: 100ms">
+<div id="artifact-results" class="isolate mt-6">
     {% include "sessions/_artifact_results.html" %}
 </div>
 {% endblock app_content %}

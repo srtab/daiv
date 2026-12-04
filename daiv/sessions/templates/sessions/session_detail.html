@@ -202,6 +202,7 @@
             <template x-if="block.anchor">
               <article class="chat-turn chat-turn--user" :id="runAnchorId(block.anchor)"
                        :class="{ 'chat-turn--pending': block.anchor.pending }"
+                       x-init="transcriptSettled && $el.classList.add('chat-turn--enter')"
                        x-data="{ request: false }">
                 <template x-if="anchorBubbles(block.anchor)">
                   <div class="chat-turn__body">

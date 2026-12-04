@@ -13,10 +13,10 @@
          class="drawer-backdrop"></div>
 
     <aside x-show="open"
-           x-transition:enter="transition duration-200 ease-out"
+           x-transition:enter="transition duration-(--motion-slow) ease-(--ease-enter)"
            x-transition:enter-start="translate-x-full"
            x-transition:enter-end="translate-x-0"
-           x-transition:leave="transition duration-150 ease-in"
+           x-transition:leave="transition duration-(--motion-fast) ease-(--ease-exit)"
            x-transition:leave-start="translate-x-0"
            x-transition:leave-end="translate-x-full"
            role="dialog" aria-modal="true"

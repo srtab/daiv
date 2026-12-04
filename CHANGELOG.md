@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Start a run on a warm sandbox without cloning its repository on the worker first: DAIV checks the branch, and clones only to seed a new container ([#1898](https://github.com/srtab/daiv/pull/1898))
 - Start a run that uses MCP servers sooner: their tools are listed while its repository and sandbox are prepared ([#1899](https://github.com/srtab/daiv/pull/1899))
 - Make fewer GitLab and GitHub calls: the webhook cron takes GitLab repositories from the catalog the access sync keeps and checks each one's webhook at most once an hour, so a new repository gets its webhook once the access sync has catalogued it and a webhook deleted by hand comes back within the hour, and a merge with no DAIV commit is recorded without one call per commit ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Calm the interface's motion: signed-in pages no longer replay a staggered entrance, a session opens with its history still and animates only new turns, menus and dialogs fade out as well as in, the sidebar glides when folded and its rows glide and tint when runs start or finish, a running step's label shimmers, and a list or picker shows its loading state only after 150 ms ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Keep fades and colour changes when reduced motion is on, and show spinners as a pulse instead of freezing them ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Show a form as submitting: its button is marked busy at once and shows a spinner after 150 ms, and a second click while the server answers no longer sends the form twice ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
 
 ### Added
 
@@ -26,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
 - Fix GPT-6.2 Sol calls counting as unpriced, which left their runs without a cost ([#1877](https://github.com/srtab/daiv/pull/1877))

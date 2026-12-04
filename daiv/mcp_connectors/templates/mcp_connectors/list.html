@@ -6,7 +6,7 @@
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "MCP Servers" %}</h1>
         <p class="page-lede">
@@ -16,7 +16,7 @@
     <a href="{% url 'mcp_connectors:create' %}" class="btn-accent">{% translate "New server" %}</a>
 </div>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 100ms">
+<section class="mt-8">
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <h2 class="text-lg font-semibold text-text-strong">
@@ -37,7 +37,7 @@
     {% include "core/_pagination.html" %}
 </section>
 
-<section class="animate-fade-up mt-8" style="animation-delay: 150ms">
+<section class="mt-8">
     <h2 class="text-lg font-semibold text-text-strong">{% translate "Global servers" %}</h2>
     <p class="mt-1 text-sm text-text-faint">{% translate "Admin-managed servers that load in every run." %}</p>
     {% translate "No global servers configured." as g_empty %}

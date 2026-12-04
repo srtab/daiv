@@ -444,7 +444,7 @@ Defined as Tailwind `@layer components` classes in `input.css`:
 <button class="btn-secondary btn-sm">Test</button>
 ```
 
-All buttons share `rounded-xl px-5 py-2.5 text-[15px]`, transitions and `active:scale-[0.98]`;
+All buttons share `rounded-xl px-5 py-2.5 text-[15px]`, a `--motion-fast` transition and `active:scale-[0.98]`;
 `btn-sm` makes them `rounded-lg px-3 py-1.5 text-[13px]`. Smaller pieces: `btn-icon` (an icon
 button), `btn-ghost-dashed` (an add-row action) and `.link` for an inline link.
 
@@ -538,7 +538,8 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 </dialog>
 ```
 
-Cancel takes the initial focus, so `Enter` never confirms by accident.
+Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
+fade in (see [Motion](#motion)).
 
 ### Page Header
 
@@ -548,7 +549,7 @@ holds it open), and the action — a single control, or a `.page-header__actions
 when there is more than one:
 
 ```html
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">Skills</h1>
         <p class="page-lede">Description.</p>
@@ -707,16 +708,18 @@ no script. A bound field renders it through `core/_segmented_field.html`.
 ### Drawers
 
 A side drawer (an environment's form, the template gallery) slides a `.drawer-panel` in from the
-right over a `.drawer-backdrop`; it is an overlay, so it takes `shadow-overlay`. Set its width with
+right over a `.drawer-backdrop`, `--motion-slow` in and `--motion-fast` out; it is an overlay, so it takes `shadow-overlay`. Set its width with
 a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
 then `__body`, the part that scrolls.
 
 ### Toast Messages
 
-Auto-dismissing notifications in a `.toast-stack` at the top right: a `.toast` on `surface-2`
+Notifications in a `.toast-stack` at the top right: a `.toast` (`core/_toast.html`) on `surface-2`
 with `shadow-overlay`, its tone (`toast--error|success|warning|info`, from the Django message's
-`level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail. Staggered
-`animate-fade-up`; dismissed after 5 seconds.
+`level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail, and a close
+button. An error stays until closed. Any other level leaves after 5 seconds on its own clock, held
+while hovered or focused, with a bar along its foot showing the time left. Screen readers hear each
+toast through base.html's live regions, `#toast-alerts` for an error and `#toast-status` otherwise.
 
 ### Pagination
 
@@ -895,6 +898,7 @@ every link), code blocks (`ground` wells), blockquotes, tables, and horizontal r
 - Ensure color contrast: every text token is AA-legible on `ground` and on every surface,
   hover (`surface-3`) included; any other pairing goes in the front matter's `components`
 - Use `x-cloak` to prevent flash of unstyled Alpine content
+- Motion follows the reduced-motion preference: see [Reduced motion](#reduced-motion)
 
 ## Icon System
 
@@ -930,26 +934,71 @@ section title):
 <div class="icon-tile">{% icon "key" "h-5 w-5" %}</div>
 ```
 
-## Animation
+## Motion
 
-### Fade Up
+Motion says what changed and where it went; it never decorates. The tokens sit in `input.css`'s
+`:root`, and `tests/unit_tests/test_design_md.py` fails when this table drifts from them:
 
-Used for staggered entry animations on page sections and toast messages:
+| Token | Value | Use |
+|---|---|---|
+| `--motion-fast` | `120ms` | Hover and press feedback, every exit, a signed-in page's fade |
+| `--motion-base` | `180ms` | A surface or dialog opening |
+| `--motion-slow` | `240ms` | Something arriving or moving: a live turn, a toast, the sidebar folding, rows gliding |
+| `--ease-enter` | `cubic-bezier(0.2, 0, 0, 1)` | Entering and moving |
+| `--ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
+| `--loading-delay` | `150ms` | How long a loading state waits before it shows |
 
-```html
-<div class="animate-fade-up" style="animation-delay: 80ms">...</div>
-<div class="animate-fade-up" style="animation-delay: 160ms">...</div>
-```
+CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
+`duration-(--motion-slow) ease-(--ease-enter)`. Hover colour changes may keep Tailwind's
+`transition-colors` default.
 
-Keyframe: opacity 0 + translateY(10px) to full opacity. Duration: 0.5s ease-out.
+### Rules
 
-### Transitions
+- **Exits are shorter than entrances:** `--motion-fast` out, `--motion-base` or `--motion-slow` in.
+- **Name what transitions.** `transition-colors`, Tailwind's `transition` (its list leaves layout
+  out) or an explicit list. Never `transition-all`, which animates width, padding and margin too.
+- **Signed-in pages make no entrance.** `base_app.html` fades its content in once with
+  `.page-enter` (opacity, `--motion-fast`); sections carry no `animate-fade-up` and no stagger.
+  The staggered `animate-fade-up` belongs to the public pages: the homepage and sign-in.
+- **Animate what arrives, not what was there.** A transcript renders still; only a turn added
+  after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
+  live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
+  `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
+  the page root out, so the rest of the page stays live, and that the next refresh waits for.
+- **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
+  travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
+  `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so
+  never add `x-transition` to one. Drawers and the mobile sheet slide with class-based
+  `x-transition` on the tokens; the `<dialog>` fades and scales from 0.97 with `@starting-style`.
+- **Centre with `translate`, not `transform`.** A keyframe with no `to` step animates towards the
+  element's own `transform`, so `transform: translateX(-50%)` plus `fade-up` slides in diagonally.
+  `tests/unit_tests/test_css_animations.py` enforces it, and that entrances fill `backwards`, never
+  `both`: a filled transform makes the element a containing block for `position: fixed` children.
+- **Loading waits `--loading-delay`.** `.results--loading` dims late and lifts at once; picker
+  skeletons use `.skeleton-pulse`, hidden for the delay, then fading in to pulse. A faster
+  response shows nothing.
+- **A submit shows it is running.** `core/js/form-busy.js` marks a POST form `aria-busy` and its
+  button `aria-disabled` on the first submit, drops a repeat, and adds the button's spinner
+  (`[data-busy]`; an icon-only `.btn-icon` swaps its icon for it) after `--loading-delay`. A
+  native submit that never leaves the page lets go after 10 seconds. An HTMX request from a form
+  or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
+  A form opts out with `data-no-busy`.
+- **Loops mean "still running"** and nothing else: a running step's label shimmers
+  (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
 
-All interactive elements use smooth transitions:
+### Reduced motion
 
-- **Default**: `transition-all duration-200`
-- **Color only**: `transition-colors duration-200`
-- **Button press**: `active:scale-[0.98]`
+`prefers-reduced-motion: reduce` reduces motion; it doesn't remove it. Opacity and colour changes
+stay: WCAG doesn't count them as motion, and a hard cut jars more. One unlayered block in
+`input.css` turns `fade-up`, `surface-rise` and the toast's timer bar into plain fades, limits
+transitions to colour, opacity and shadow (slides, scales and the sidebar's width snap), turns
+spinners into a pulse instead of a frozen ring, stops the shimmer and makes CSS scrolling instant.
+An element that fades out through `display` (`allow-discrete`) is exempt and keeps its own
+transitions, so any motion in them is neutralised directly, as the dialog's scale is;
+`tests/unit_tests/test_css_animations.py` checks the exemption covers each one. Scripts check the
+query themselves: `chat-stream.js` scrolls instantly and `sidebar-lists.js` skips the View
+Transition. New motion built from these keyframes and properties needs nothing more; a new loop
+or a scripted motion must handle the preference itself.
 
 ## Alpine.js Patterns
 
@@ -1026,13 +1075,13 @@ site) extend `base.html` directly.
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Page Title" %}</h1>
         <p class="page-lede">{% translate "One line on what this page is for." %}</p>
     </div>
 </div>
-<section class="animate-fade-up panel mt-8" style="animation-delay: 50ms">…</section>
+<section class="panel mt-8">…</section>
 {% endblock %}
 ```
 
@@ -1053,10 +1102,12 @@ site) extend `base.html` directly.
 | Sidebar partial         | `daiv/dashboard/templates/dashboard/_sidebar.html` |
 | Self-hosted fonts       | `daiv/static/fonts/geist/`                    |
 | Pagination partial      | `daiv/core/templates/core/_pagination.html`   |
+| Toast partial           | `daiv/core/templates/core/_toast.html`        |
 | Default field template  | `daiv/configuration/templates/configuration/fields/default.html` |
 | Icon template           | `daiv/core/templates/core/icons/_icon.html`   |
 | Icon SVGs               | `daiv/core/static/core/img/icons/`            |
 | Icon template tag       | `daiv/core/templatetags/icon_tags.py`         |
 | Repo + branch picker    | `daiv/codebase/templates/codebase/_repo_picker.html` |
-| Front matter ↔ `@theme` check | `tests/unit_tests/test_design_md.py`    |
+| Front matter ↔ `@theme` check, motion tokens | `tests/unit_tests/test_design_md.py` |
+| Animation guards        | `tests/unit_tests/test_css_animations.py`     |
 | Token contrast check    | `tests/unit_tests/test_surface_contrast.py`   |

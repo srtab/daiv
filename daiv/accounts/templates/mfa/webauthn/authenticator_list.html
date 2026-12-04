@@ -6,7 +6,7 @@
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">Passkeys</h1>
         <p class="page-lede">
@@ -20,7 +20,7 @@
 </div>
 
 <!-- Passkey list -->
-<div class="animate-fade-up mt-8" style="animation-delay: 50ms">
+<div class="mt-8">
     {% if authenticators %}
     <div class="divide-y divide-border overflow-hidden panel-list">
         {% for authenticator in authenticators %}
