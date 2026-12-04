@@ -62,12 +62,14 @@ class TestSidebarDocsLink:
 
 @pytest.mark.django_db
 class TestMobileTopBar:
-    def test_opens_the_sidebar_sheet_and_shows_unread(self, member_client):
+    def test_opens_the_sidebar_sheet_and_shows_what_needs_you(self, member_client):
         content = member_client.get(reverse("dashboard")).content.decode()
         bar = content.split('data-testid="mobile-top-bar"', 1)[1].split("</header>", 1)[0]
         assert "md:hidden" in bar.split(">", 1)[0]
         assert '@click="mobileNavOpen = !mobileNavOpen"' in bar
-        assert 'x-show="$store.nav.unread > 0"' in bar
+        dots = {dot["x-show"]: dot["class"] for dot in BeautifulSoup(bar, "html.parser").select(".status-dot")}
+        assert "bg-accent" in dots["$store.nav.needsYou > 0"]
+        assert "bg-text-muted" in dots["$store.nav.needsYou === 0 && $store.nav.unread > 0"]
 
 
 def _account_menu(content: str) -> str:
@@ -106,9 +108,35 @@ class TestNotificationsNavItem:
         )
         content = member_client.get(reverse("dashboard")).content.decode()
         assert 'data-testid="nav-unread-badge"' in content
-        assert 'x-text="$store.nav.unread"' in content
         # Seeded server-side so the badge does not flash in before the stream connects.
         assert "unread_count: 1" in content
+
+    def test_badge_counts_what_needs_you(self, member_user, member_client):
+        session = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.UI_JOB, repo_id="daiv/api", user=member_user
+        )
+        Run.objects.create(
+            session=session, status=RunStatus.FAILED, trigger_type=SessionOrigin.UI_JOB, repo_id="daiv/api",
+            user=member_user,
+        )  # fmt: skip
+        content = member_client.get(reverse("dashboard")).content.decode()
+        item = BeautifulSoup(content, "html.parser").select_one('[data-testid="nav-notifications"]')
+
+        badge = item.select_one('[data-testid="nav-unread-badge"]')
+        assert (badge["x-show"], badge["x-text"]) == ("$store.nav.needsYou > 0", "$store.nav.needsYou")
+        assert "needs_you_count: 1" in content
+
+    def test_a_muted_dot_marks_unread_updates_when_nothing_needs_you(self, member_client):
+        item = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser").select_one(
+            '[data-testid="nav-notifications"]'
+        )
+
+        dot = item.select_one('[data-testid="nav-updates-dot"]')
+        assert dot["x-show"] == "$store.nav.needsYou === 0 && $store.nav.unread > 0"
+        assert "bg-text-muted" in dot["class"]
+        rail = item.select_one(".sidebar__rail-only.status-dot")
+        assert rail["x-show"] == "$store.nav.needsYou > 0 || $store.nav.unread > 0"
+        assert rail[":class"] == "$store.nav.needsYou > 0 ? 'bg-accent' : 'bg-text-muted'"
 
 
 @pytest.mark.django_db

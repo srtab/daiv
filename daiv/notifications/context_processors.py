@@ -7,6 +7,7 @@ from django.db import Error as DatabaseError
 from django.utils.functional import SimpleLazyObject
 
 from notifications.models import Notification
+from notifications.needs_you import needs_you_count
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -25,21 +26,28 @@ def query_unread_count(user) -> int:
 
 
 def unread_notification_count(request) -> dict[str, Any]:
-    """Expose the authenticated user's unread notification count to all templates.
+    """Expose the authenticated user's unread notification and Needs-you counts to all templates.
 
-    Provides ``unread_count`` to seed the ``nav`` store in ``base_app.html`` (so the unread
-    badge is right on first paint) and to gate the list page's Mark all as read. Wrapped in
-    ``SimpleLazyObject`` so the COUNT runs only if the template actually references it —
-    non-HTML responses (redirects, HTMX fragments, SSE) skip the query entirely.
+    Provides ``unread_count`` and ``needs_you_count`` to seed the ``nav`` store in ``base_app.html``
+    (so the badge is right on first paint), and to the notifications page's tabs and Mark all as
+    read. Each is wrapped in ``SimpleLazyObject`` so its queries run only if the template
+    references it — non-HTML responses (redirects, HTMX fragments, SSE) skip them entirely.
     """
     if not getattr(request, "user", None) or not request.user.is_authenticated:
         return {}
+    user = request.user
 
-    def _count() -> int:
-        try:
-            return query_unread_count(request.user)
-        except DatabaseError:
-            logger.exception("Failed to fetch unread notification count for user %s", request.user.pk)
-            return 0
+    def _lazy(count, what: str) -> SimpleLazyObject:
+        def _count() -> int:
+            try:
+                return count(user)
+            except DatabaseError:
+                logger.exception("Failed to fetch the %s count for user %s", what, user.pk)
+                return 0
 
-    return {"unread_count": SimpleLazyObject(_count)}
+        return SimpleLazyObject(_count)
+
+    return {
+        "unread_count": _lazy(query_unread_count, "unread notification"),
+        "needs_you_count": _lazy(needs_you_count, "Needs-you"),
+    }

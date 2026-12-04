@@ -20,8 +20,8 @@ that same reconnect is also the recovery path.
 
 The snapshot is computed by the same helpers that render the first page load
 (``dashboard.context_processors.running_snapshot``,
-``notifications.context_processors.query_unread_count``), so the seeded values and
-the streamed ones can't drift apart. The page render reaches the first through
+``notifications.context_processors.query_unread_count``, ``notifications.needs_you.needs_you_count``),
+so the seeded values and the streamed ones can't drift apart. The page render reaches the first through
 ``query_running_snapshot``; the stream hoists that helper's queryset out of the loop.
 """
 
@@ -36,6 +36,7 @@ from django.db import Error as DatabaseError
 from ninja import Router
 from ninja.security import django_auth
 from notifications.context_processors import query_unread_count
+from notifications.needs_you import needs_you_count
 from sessions.models import Run, Session
 
 from core.sse import (
@@ -90,7 +91,11 @@ def _snapshot(user: User, visible) -> dict[str, Any] | None:
     and pushing one would blank a badge that is still correct in the browser.
     """
     try:
-        return {"unread_count": query_unread_count(user), **running_snapshot(visible, user)}
+        return {
+            "unread_count": query_unread_count(user),
+            "needs_you_count": needs_you_count(user),
+            **running_snapshot(visible, user),
+        }
     except DatabaseError as err:
         logger.warning("nav: recount failed for user pk=%s: %s", user.pk, err)
         return None

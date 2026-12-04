@@ -68,6 +68,7 @@ for (const state of visibility) {
 
 process.stdout.write(JSON.stringify({
   unread: nav.unread,
+  needsYou: nav.needsYou,
   running: nav.running,
   url: opened && opened.url,
   closed: opened ? opened.closed : null,
@@ -95,7 +96,13 @@ def drive(
         "src": str(NAV_EVENTS_JS),
         "props": {
             "url": "/api/nav/events",
-            "state": {"unread_count": 0, "running_runs": 0, "own_running_runs": 0, **(seed or {})},
+            "state": {
+                "unread_count": 0,
+                "needs_you_count": 0,
+                "running_runs": 0,
+                "own_running_runs": 0,
+                **(seed or {}),
+            },
         },
         "starts": starts,
         "frames": frames or [],
@@ -110,6 +117,12 @@ def test_seeds_from_the_page_render_and_connects():
     state = drive({"unread_count": 3, "running_runs": 2})
     assert (state["unread"], state["running"]) == (3, 2)
     assert state["url"] == "/api/nav/events"
+
+
+def test_seeds_and_applies_the_needs_you_count():
+    assert drive({"needs_you_count": 2})["needsYou"] == 2
+    state = drive({"needs_you_count": 2}, frames=[{"needs_you_count": 0, "unread_count": 4}])
+    assert (state["needsYou"], state["unread"]) == (0, 4)
 
 
 def test_a_snapshot_replaces_both_counts():

@@ -153,10 +153,12 @@ class TestNavFrames:
             recipient=member_user, event_type="schedule.finished", subject="n", body="b", link_url="/"
         )
         run = await start_run(member_user)
+        await start_run(member_user, status=RunStatus.FAILED)
         frames = await read_frames(member_user, FakeStream(), count=2)
         assert snapshots(frames) == [
             {
                 "unread_count": 1,
+                "needs_you_count": 1,
                 "running_runs": 1,
                 "latest_running_start": run.started_at.isoformat(),
                 "own_running_runs": 1,
@@ -377,6 +379,12 @@ class TestNavFrames:
             frames = await read_frames(member_user, FakeStream([True]), count=3)
         assert snapshots(frames) == []
         assert frames[1:] == [": keep-alive\n\n", ": keep-alive\n\n"]
+        assert "recount failed" in caplog.text
+
+    async def test_a_needs_you_recount_that_failed_leaves_the_badges_alone(self, member_user, caplog):
+        with patch("dashboard.api.views.needs_you_count", side_effect=DatabaseError("connection lost")):
+            frames = await read_frames(member_user, FakeStream([True]), count=3)
+        assert snapshots(frames) == []
         assert "recount failed" in caplog.text
 
 
