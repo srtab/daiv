@@ -26,13 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep fades and colour changes when reduced motion is on, and show spinners as a pulse instead of freezing them ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Show a form as submitting: its button is marked busy at once and shows a spinner after 150 ms, and a second click while the server answers no longer sends the form twice ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
-- Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, so it goes down on its own as you answer, retry or archive anywhere; the notifications page opens on a **Needs you** tab, with the history under **Updates**, and Home's **Needs you** adds paused sessions and lists findings only of jobs you started
+- Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, so it goes down on its own as you answer, retry or archive anywhere; the notifications page opens on a **Needs you** tab, with the history under **Updates**, and Home's **Needs you** adds paused sessions and lists findings only of jobs you started ([#1903](https://github.com/srtab/daiv/pull/1903))
 
 ### Added
 
 - Show a running `/code-review` on the commit it reviews, as a `daiv/code-review` commit status in the merge request's pipeline on GitLab or a check run on GitHub, queued, in progress, then how it ended, and on GitLab as a 👀 reaction on the merge request while the review is queued or running; turn both off with `pull_request_assistant.review_status`, and grant the GitHub App the **Checks** permission ([#1887](https://github.com/srtab/daiv/pull/1887), [#1896](https://github.com/srtab/daiv/pull/1896))
 - Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
-- Mark a notification read when you open the session, batch or schedule it is about, and mark a read notification unread again from **Updates**
+- Mark a notification read when you open the session, batch or schedule it is about, and mark a read notification unread again from **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 
 ### Fixed
 
