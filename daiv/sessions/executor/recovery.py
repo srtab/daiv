@@ -49,6 +49,9 @@ async def recover_draft(
     if not workspace.is_ready:
         logger.info("executor: no draft to recover for thread_id=%s: the run acquired no sandbox session", thread_id)
         return None
+    if ctx.merge_request is not None and ctx.merge_request.from_fork:
+        logger.info("executor: no draft to recover for thread_id=%s: its merge request comes from a fork", thread_id)
+        return None
     main_submodules, record = await _recover_submodule_drafts(
         ctx, thread_id=thread_id, workspace=workspace, settings=settings, session_links=session_links
     )
@@ -105,7 +108,7 @@ async def _recover_main_draft(
 ) -> PublishOutcome | None:
     """The main repository's outcome when its publish went through: its ``recorded`` says which submodule commits
     count as recorded."""
-    from automation.agent.publishers import GitChangePublisher, UnresolvedMergeConflictsError
+    from automation.agent.publishers import ForkMergeRequestError, GitChangePublisher, UnresolvedMergeConflictsError
     from automation.agent.workspace.git_manager import PublishScope
 
     try:
@@ -129,7 +132,7 @@ async def _recover_main_draft(
                 update_values["protected_branch_fallback_source"] = outcome.protected_branch_fallback_source
             await agent.aupdate_state(config=config, values=update_values)
         return outcome
-    except UnresolvedMergeConflictsError as exc:
+    except (ForkMergeRequestError, UnresolvedMergeConflictsError) as exc:
         logger.info("executor: no draft recovered for thread_id=%s: %s", thread_id, exc)
     except Exception:
         logger.exception("executor: draft recovery failed after an agent error for thread_id=%s", thread_id)

@@ -22,6 +22,7 @@ from automation.agent.events import (
 from automation.agent.git_state import RepoPublish, checkpointed_merge_request, effective_merge_request
 from automation.agent.publish_errors import publish_error_kind
 from automation.agent.publishers import (
+    ForkMergeRequestError,
     GitChangePublisher,
     PublishOutcome,
     UnresolvedMergeConflictsError,
@@ -62,6 +63,7 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
 - Default branch: {{default_branch}}
 - Git status: nothing to commit, working tree clean (This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.)
 
+{{^merge_request_from_fork}}
 **Committing and pushing is automatic.** The harness commits and pushes any file changes you make when your turn ends.
 
 - If a task tells you to "commit and push," interpret it as "make the edits" — the harness ships them.
@@ -71,6 +73,13 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
     3. Edit each conflicted file to the result that keeps both sides' intent, or take one side whole with `git restore --ours <path>` or `git restore --theirs <path>`. Delete a file the merge should not keep. Do not try to stage the result.
     4. Before you finish, make sure no conflicted file still has a `<<<<<<<` or `>>>>>>>` line, then run the tests that cover the merged code. The harness does not publish a merge that still has conflict markers.
 - If a task asks you to "rebase," tell the user this harness cannot rebase and offer to merge the target branch in instead.
+{{/merge_request_from_fork}}
+{{#merge_request_from_fork}}
+**Nothing you change is committed or pushed.** This merge request comes from a fork, and the harness never pushes to a merge request from a fork.
+
+- Answer questions and review, but don't edit files to make changes. If a task asks for code changes, say that changes to a merge request from a fork aren't pushed, and describe the change in your reply instead.
+- The checked-out branch is the merge request's target, not its changes. Fetch them with `git fetch origin {{merge_request_head_ref}}`, then read them with `git diff HEAD...FETCH_HEAD`.
+{{/merge_request_from_fork}}
 - Read-only git commands (`git log`, `git diff`, `git status`, `git show`, `git branch`, `git ls-files`, …) are allowed and useful for understanding branch state.
 {{#issue_iid}}
 
@@ -384,6 +393,23 @@ def _pin_lines(subs: dict[str, RepoHandle], publishes: Sequence[RepoPublish]) ->
     return lines
 
 
+def _fork_notice(git_platform: GitPlatform) -> str:
+    """The reply to a turn whose changes went unpushed because its merge request comes from a fork."""
+    noun = "merge request" if git_platform == GitPlatform.GITLAB else "pull request"
+    return (
+        f"I didn't push these changes: this {noun} comes from a fork, and I never push to a {noun} from a fork, "
+        f"so nothing was committed or pushed. Apply the changes yourself, or ask me on a {noun} from a branch of "
+        "this repository."
+    )
+
+
+def _merge_request_head_ref(git_platform: GitPlatform, merge_request: MergeRequest) -> str:
+    """The ref the target repository keeps the merge request's changes under, a fork's included."""
+    if git_platform == GitPlatform.GITLAB:
+        return f"refs/merge-requests/{merge_request.merge_request_id}/head"
+    return f"refs/pull/{merge_request.merge_request_id}/head"
+
+
 def _conflicts_notice(paths: Sequence[str], *, where: str) -> str:
     """The reply naming the files still holding conflict markers; ``where`` is a trailing place phrase or ``""``."""
     there = " there" if where else ""
@@ -569,6 +595,16 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         return publish_mr
 
     @staticmethod
+    def _on_fork(state: GitState, ctx: RuntimeCtx) -> bool:
+        """Whether the run is on a merge request from a fork. Reads the checkpoint leniently: a strict read's failure
+        belongs to the publish, which reports it."""
+        state_mr = checkpointed_merge_request(state, strict=False)
+        merge_request = effective_merge_request(
+            context_mr=ctx.merge_request, state_mr=state_mr, current_ref=ctx.repo.current_ref
+        )
+        return merge_request is not None and merge_request.from_fork
+
+    @staticmethod
     def _state_merge_request(state: GitState) -> MergeRequest | None:
         """The checkpointed MR, raising when it didn't revive — see :func:`checkpointed_merge_request`."""
         return checkpointed_merge_request(state, strict=True)
@@ -609,6 +645,10 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             "default_branch": request.runtime.context.config.default_branch,
             "issue_iid": request.runtime.context.issue.iid if request.runtime.context.issue else None,
             "merge_request_iid": effective_mr.merge_request_id if effective_mr is not None else None,
+            "merge_request_from_fork": effective_mr is not None and effective_mr.from_fork,
+            "merge_request_head_ref": (
+                _merge_request_head_ref(runtime_ctx.git_platform, effective_mr) if effective_mr is not None else ""
+            ),
             "has_other_repositories": bool(other_repositories),
             "other_repositories": other_repositories,
         }
@@ -746,13 +786,19 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
 
         ctx = runtime.context
         multi_repo = bool(ctx.extra_repos)
-        main_submodules, main_record = await apublish_submodules(
-            ctx,
-            self._workspace,
-            ctx.repo,
-            settings=self._settings,
-            session_links=self._session_links,
-            skip_ci=self.skip_ci,
+        # The publisher refuses each repository's publish on a fork's run; skipping the others keeps one reply.
+        on_fork = self._on_fork(state, ctx)
+        main_submodules, main_record = (
+            ([], {})
+            if on_fork
+            else await apublish_submodules(
+                ctx,
+                self._workspace,
+                ctx.repo,
+                settings=self._settings,
+                session_links=self._session_links,
+                skip_ci=self.skip_ci,
+            )
         )
         tolerant = multi_repo or any(publish.published for publish in main_submodules)
         if tolerant:
@@ -769,6 +815,10 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 agent_summary=None if multi_repo else agent_summary,
                 scope=PublishScope.from_config(ctx.config.checkout, record=main_record),
             )
+        except ForkMergeRequestError as exc:
+            logger.info("Not publishing: %s", exc)
+            notice = _fork_notice(ctx.git_platform)
+            main_payload = publish_result_payload(status="not_published", repository=ctx.repo.repo_id)
         except UnresolvedMergeConflictsError as exc:
             logger.warning("Not publishing: %s", exc)
             if tolerant:
@@ -798,7 +848,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         main_submodules = mark_recorded(main_submodules, outcome.recorded if outcome is not None else {})
 
         extra_publishes: list[RepoPublish] = []
-        if multi_repo:
+        if multi_repo and not on_fork:
             extra_publishes = await apublish_extra_repos(
                 ctx, self._workspace, settings=self._settings, session_links=self._session_links, skip_ci=self.skip_ci
             )

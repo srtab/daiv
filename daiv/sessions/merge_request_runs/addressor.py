@@ -37,7 +37,8 @@ class CommentsAddressorManager(BaseManager):
     Runs the agent on a merge request comment that mentions DAIV and answers on the merge request.
 
     Deliberately does **not** arm the CI watch (``arm_watch=False``): this pushes to a merge request someone
-    else may own. Pinned by ``test_a_successful_run_neither_moves_the_ref_nor_arms_the_watch``.
+    else may own. Pinned by ``test_a_successful_run_neither_moves_the_ref_nor_arms_the_watch``. A merge request from a
+    fork is answered and reviewed, never pushed to (``automation.agent.publishers.ForkMergeRequestError``).
     """
 
     def __init__(
@@ -196,7 +197,7 @@ class CommentsAddressorManager(BaseManager):
                 input_messages=(request,),
                 trigger=trigger,
                 lock=self._lock_policy(run_id),
-                ref=self.merge_request.source_branch,
+                ref=self._checkout_ref,
                 merge_request=self.merge_request,
                 use_max=use_max,
                 agent_model=agent_model,
@@ -250,6 +251,14 @@ class CommentsAddressorManager(BaseManager):
             fallback_footer=self._render_protected_branch_footer(snapshot),
             failure_message=self._failure_message(exc, self._noun),
         )
+
+    @property
+    def _checkout_ref(self) -> str:
+        """The source branch, except on a merge request from a fork: this repository's branch of that name is not the
+        merge request's, so the run works on the target branch, which the publisher never pushes from (SEC-02)."""
+        if self.merge_request.from_fork:
+            return self.merge_request.target_branch
+        return self.merge_request.source_branch
 
     @property
     def _noun(self) -> str:

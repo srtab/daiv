@@ -35,7 +35,9 @@ _AUTHOR = User(id=1, username="alice")
 _UNABLE = "An unexpected error occurred while working on this merge request."
 
 
-def _merge_request(merge_request_id: int = 99, *, source_branch: str = "feature") -> MergeRequest:
+def _merge_request(
+    merge_request_id: int = 99, *, source_branch: str = "feature", from_fork: bool = False
+) -> MergeRequest:
     return MergeRequest(
         repo_id="owner/repo",
         merge_request_id=merge_request_id,
@@ -45,6 +47,7 @@ def _merge_request(merge_request_id: int = 99, *, source_branch: str = "feature"
         description="d",
         web_url=f"https://git.test/owner/repo/-/merge_requests/{merge_request_id}",
         author=_AUTHOR,
+        from_fork=from_fork,
     )
 
 
@@ -133,6 +136,19 @@ class TestReviewAfterRunMatrix:
 
         run.build_spec.assert_awaited_once_with("env-1")
         assert run.context_kwargs["ref"] == "feature"
+
+    @pytest.mark.django_db(transaction=True)
+    async def test_a_merge_request_from_a_fork_runs_on_its_target_branch(self, mention):
+        """This repository's branch named like the fork's is not the merge request's code, and may not exist."""
+        session = await _review_session(str(uuid.uuid4()))
+        agent = addressor_agent(return_value={"messages": [AIMessage(content="done")]})
+        merge_request = _merge_request(source_branch="feature", from_fork=True)
+
+        with addressor_run(agent, ctx=addressor_ctx()) as run:
+            await _address(merge_request=merge_request, thread_id=session.thread_id)
+
+        assert run.context_kwargs["ref"] == "main"
+        assert run.context_kwargs["merge_request"] is merge_request
         assert run.context_kwargs["merge_request"] is merge_request
         assert run.context_kwargs["fallback_ref_on_missing"] is False
         assert (await Session.objects.aget(thread_id=session.thread_id)).ref == "feature"

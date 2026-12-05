@@ -371,17 +371,17 @@ class GitLabClient(RepoClient):
     def is_branch_protected(self, repo_id: str, branch: str) -> bool:
         """
         Resolve protection via ``GET /projects/:id/repository/branches/:branch``; the
-        ``protected`` flag covers both exact-name and wildcard rules. Fails open on any
+        ``protected`` flag covers both exact-name and wildcard rules. Fails closed on any
         error from the GitLab call — SDK exceptions and transport-layer failures (TLS,
-        DNS, connection reset) alike: the caller treats this as a best-effort pre-check,
-        and the subsequent ``git push`` remains the source of truth.
+        DNS, connection reset) alike, and a missing branch: a push DAIV can't confirm is
+        allowed doesn't happen.
         """
         project = self.client.projects.get(repo_id, lazy=True)
         try:
             return bool(project.branches.get(branch).protected)
-        except Exception:  # noqa: BLE001 — fail open on SDK + transport errors per docstring
-            logger.warning("Failed to check protection for %s@%s; assuming unprotected", repo_id, branch, exc_info=True)
-            return False
+        except Exception:  # noqa: BLE001 — fail closed on SDK + transport errors per docstring
+            logger.warning("Failed to check protection for %s@%s; assuming protected", repo_id, branch, exc_info=True)
+            return True
 
     def list_branches(self, repo_id: str, search: str | None = None, limit: int = 20) -> list[str]:
         """
@@ -924,12 +924,11 @@ class GitLabClient(RepoClient):
         Distinguishes GitLab's post-push branch-visibility lag (branch exists; MR-create just can't see
         it yet) from a branch that never made it. Any lookup failure — SDK error or unwrapped transport
         error (TLS/DNS/reset) — is treated as "not confirmed", so the caller re-raises the original
-        create error instead of this incidental one; the probe failure is logged for diagnosis. Mirrors
-        :meth:`is_branch_protected`'s fail-safe on the same call.
+        create error instead of this incidental one; the probe failure is logged for diagnosis.
         """
         try:
             project.branches.get(source_branch)
-        except Exception:  # noqa: BLE001 — SDK + transport failures both mean "not confirmed"; see is_branch_protected
+        except Exception:  # noqa: BLE001 — SDK + transport failures both mean "not confirmed"
             logger.warning("Could not confirm branch '%s' exists after MR-create retries", source_branch, exc_info=True)
             return False
         return True
@@ -949,9 +948,10 @@ class GitLabClient(RepoClient):
             The oldest open MR with this source branch, otherwise ``None``.
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        merge_requests = project.mergerequests.list(
+        listed = project.mergerequests.list(
             source_branch=source_branch, state="opened", order_by="created_at", sort="asc", iterator=True
         )
+        merge_requests = (mr for mr in listed if not self._is_from_fork(mr))
         merge_request = next(merge_requests, None)
         if merge_request is None:
             return None
@@ -1460,4 +1460,9 @@ class GitLabClient(RepoClient):
             draft=merge_request.work_in_progress,
             merged=merged,
             closed=closed,
+            from_fork=self._is_from_fork(merge_request),
         )
+
+    @staticmethod
+    def _is_from_fork(merge_request: ProjectMergeRequest) -> bool:
+        return merge_request.source_project_id != merge_request.target_project_id

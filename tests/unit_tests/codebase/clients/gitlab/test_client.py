@@ -7,7 +7,13 @@ import pytest
 import requests
 from git import GitCommandError
 from gitlab import Gitlab
-from gitlab.exceptions import GitlabCreateError, GitlabDeleteError, GitlabGetError, GitlabListError
+from gitlab.exceptions import (
+    GitlabAuthenticationError,
+    GitlabCreateError,
+    GitlabDeleteError,
+    GitlabGetError,
+    GitlabListError,
+)
 
 from codebase.base import (
     GitPlatform,
@@ -657,9 +663,9 @@ class TestGitLabClient:
         assert result == "unique-id-xyz"
 
     @staticmethod
-    def _merge_request_mock(source_branch="feat/x"):
+    def _merge_request_mock(source_branch="feat/x", *, source_project_id=10, target_project_id=10):
         """A GitLab merge request object shaped for `_serialize_merge_request`."""
-        mock_mr = Mock()
+        mock_mr = Mock(source_project_id=source_project_id, target_project_id=target_project_id)
         mock_mr.get_id.return_value = 42
         mock_mr.source_branch = source_branch
         mock_mr.target_branch = "main"
@@ -885,6 +891,8 @@ class TestGitLabClient:
             "sha": "deadbeef",
             "author": {"id": 1, "username": "alice", "name": "Alice"},
             "work_in_progress": draft,
+            "source_project_id": 10,
+            "target_project_id": 10,
         }
         gl = Gitlab("https://gitlab.com", private_token="test-token")  # noqa: S106
         gl.http_get = Mock(return_value=attributes)
@@ -1247,7 +1255,7 @@ class TestGitLabClient:
     def test_get_merge_request_by_branches_returns_first_open_match(self, gitlab_client):
         """When an open MR exists for the source branch, return the serialized MR."""
         mock_project = Mock()
-        mock_mr = Mock()
+        mock_mr = self._merge_request_mock()
         mock_project.mergerequests.list.return_value = iter([mock_mr])
         gitlab_client.client.projects.get.return_value = mock_project
         sentinel = Mock(name="serialized")
@@ -1264,8 +1272,11 @@ class TestGitLabClient:
     def test_get_merge_request_by_branches_warns_and_picks_oldest_on_multiple(self, gitlab_client, caplog):
         """Several open MRs share the source branch: return the oldest (sort=asc) and warn."""
         mock_project = Mock()
-        oldest = Mock(iid=1)
-        mock_project.mergerequests.list.return_value = iter([oldest, Mock(iid=2)])
+        oldest = Mock(iid=1, source_project_id=10, target_project_id=10)
+        mock_project.mergerequests.list.return_value = iter([
+            oldest,
+            Mock(iid=2, source_project_id=10, target_project_id=10),
+        ])
         gitlab_client.client.projects.get.return_value = mock_project
         sentinel = Mock(name="serialized")
         with (
@@ -1294,16 +1305,52 @@ class TestGitLabClient:
 
         assert gitlab_client.is_branch_protected("group/repo", "feature") is False
 
-    def test_is_branch_protected_returns_false_on_api_error(self, gitlab_client):
-        """Fails open: treats any GitLab error (404, auth, rate limit, transport) as unprotected."""
-        from gitlab.exceptions import GitlabAuthenticationError
-
+    @pytest.mark.parametrize(
+        "error",
+        [GitlabGetError("404", response_code=404), GitlabAuthenticationError("401"), ConnectionError("reset")],
+        ids=["not-found", "auth", "transport"],
+    )
+    def test_is_branch_protected_fails_closed_on_an_error(self, gitlab_client, error):
         mock_project = Mock()
+        mock_project.branches.get.side_effect = error
         gitlab_client.client.projects.get.return_value = mock_project
 
-        for error in (GitlabGetError("404", response_code=404), GitlabAuthenticationError("401")):
-            mock_project.branches.get.side_effect = error
-            assert gitlab_client.is_branch_protected("group/repo", "missing") is False
+        assert gitlab_client.is_branch_protected("group/repo", "dev") is True
+
+    @pytest.mark.parametrize(
+        ("source_project_id", "from_fork"), [(10, False), (20, True)], ids=["same-project", "fork"]
+    )
+    def test_get_merge_request_says_whether_it_comes_from_a_fork(self, gitlab_client, source_project_id, from_fork):
+        mock_project = Mock()
+        mock_project.mergerequests.get.return_value = self._merge_request_mock(
+            source_project_id=source_project_id, target_project_id=10
+        )
+        gitlab_client.client.projects.get.return_value = mock_project
+
+        assert gitlab_client.get_merge_request("group/repo", 42).from_fork is from_fork
+
+    def test_get_merge_request_by_branches_skips_a_merge_request_from_a_fork(self, gitlab_client):
+        """A fork's branch of the same name is not this repository's branch, so its merge request is not the one the
+        branch feeds."""
+        mock_project = Mock()
+        own = self._merge_request_mock(source_branch="feat/x")
+        mock_project.mergerequests.list.return_value = iter([
+            self._merge_request_mock(source_branch="feat/x", source_project_id=20),
+            own,
+        ])
+        gitlab_client.client.projects.get.return_value = mock_project
+
+        result = gitlab_client.get_merge_request_by_branches("group/repo", "feat/x")
+
+        assert result is not None
+        assert result.from_fork is False
+
+    def test_get_merge_request_by_branches_returns_none_when_only_a_fork_matches(self, gitlab_client):
+        mock_project = Mock()
+        mock_project.mergerequests.list.return_value = iter([self._merge_request_mock(source_project_id=20)])
+        gitlab_client.client.projects.get.return_value = mock_project
+
+        assert gitlab_client.get_merge_request_by_branches("group/repo", "feat/x") is None
 
     def test_get_merge_request_by_branches_returns_none_when_empty(self, gitlab_client):
         """Empty list → ``None`` (not an exception)."""

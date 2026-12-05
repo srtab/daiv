@@ -12,6 +12,7 @@ from sessions.executor.recovery import recover_draft
 
 from automation.agent.events import repo_publish_payload
 from automation.agent.git_state import RepoPublish
+from automation.agent.publishers import ForkMergeRequestError
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import MergeRequest, User
@@ -136,6 +137,48 @@ class TestPublishTarget:
         pub_cls = await _publish(checkpointed_mr=None, current_ref="master")
 
         assert pub_cls.call_args.kwargs["settings"] is SETTINGS
+
+
+class TestMergeRequestFromAFork:
+    async def test_a_run_on_a_fork_recovers_nothing(self):
+        ctx = _ctx(current_ref="main")
+        ctx.merge_request = _mr(source_branch="main").model_copy(update={"from_fork": True})
+
+        with patch("automation.agent.publishers.GitChangePublisher") as pub_cls:
+            published = await recover_draft(
+                ctx,
+                _agent({"merge_request": None, "session_id": None}),
+                {},
+                thread_id="t-1",
+                workspace=FakeWorkspace(),
+                settings=SETTINGS,
+                session_links=None,
+            )
+
+        assert published is None
+        pub_cls.assert_not_called()
+
+    async def test_a_checkpointed_merge_request_from_a_fork_is_a_refusal_not_a_failure(self, caplog):
+        fork_mr = _mr(source_branch="main").model_copy(update={"from_fork": True})
+
+        with (
+            patch("automation.agent.publishers.GitChangePublisher") as pub_cls,
+            caplog.at_level("INFO", logger="daiv.sessions"),
+        ):
+            pub_cls.return_value.publish = AsyncMock(side_effect=ForkMergeRequestError(fork_mr))
+            published = await recover_draft(
+                _ctx(current_ref="main"),
+                _agent({"merge_request": fork_mr, "session_id": None}),
+                {},
+                thread_id="t-1",
+                workspace=FakeWorkspace(),
+                settings=SETTINGS,
+                session_links=None,
+            )
+
+        assert published is None
+        assert "no draft recovered for thread_id=t-1" in caplog.text
+        assert "draft recovery failed" not in caplog.text
 
 
 class TestSandboxMode:
