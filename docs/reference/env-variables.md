@@ -310,7 +310,9 @@ To use SearXNG, see [Set up SearXNG](site-configuration.md#set-up-searxng).
 
 ### Web fetch
 
-The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors.
+The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
+
+`web_fetch` runs on the worker, outside the sandbox, so it refuses any host that is or resolves to a private, loopback, link-local or otherwise non-public address. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop, and it ignores the `HTTP(S)_PROXY` environment variables. With `AUTOMATION_WEB_FETCH_PROXY_URL` the proxy resolves the host: DAIV refuses a host that resolves to a non-public address beforehand, but only the proxy's own rules can stop a DNS answer that changes between that check and the request.
 
 | Variable                        | Description                                                    | Default        | Example |
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|

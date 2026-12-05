@@ -1603,3 +1603,55 @@ def test_set_status_view_rejects_unknown_status(client, admin_user):
     assert resp.status_code == 400
     s.refresh_from_db()
     assert s.status == MCPServer.Status.ACTIVE
+
+
+def _url_probe_data(url: str) -> dict:
+    return {
+        "transport": "http",
+        "url": url,
+        "headers-TOTAL_FORMS": "0",
+        "headers-INITIAL_FORMS": "0",
+        "headers-MIN_NUM_FORMS": "0",
+        "headers-MAX_NUM_FORMS": "50",
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("client_fixture", "public_only"), [("member_client", True), ("admin_client", False)])
+def test_test_endpoint_pins_only_a_members_probe_to_public_addresses(request, monkeypatch, client_fixture, public_only):
+    captured = {}
+
+    async def fake_test_connection(payload):
+        captured["payload"] = payload
+        return {"ok": True, "tools": []}
+
+    monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
+    resp = request.getfixturevalue(client_fixture).post(
+        reverse("mcp_connectors:test"), data=_url_probe_data("http://x.test")
+    )
+
+    assert resp.status_code == 200
+    assert captured["payload"]["public_only"] is public_only
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["http://169.254.169.254/latest/meta-data/", "http://127.1:6379/"])
+def test_test_endpoint_refuses_a_members_probe_of_an_internal_address(member_client, fake_network, url):
+    resp = member_client.post(reverse("mcp_connectors:test"), data=_url_probe_data(url))
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert "non-public address" in body["error"]
+    assert fake_network.connections == []
+
+
+@pytest.mark.django_db
+def test_test_endpoint_does_not_tell_a_member_what_an_internal_name_resolves_to(member_client, fake_dns, fake_network):
+    fake_dns.add("db.corp.internal", "10.20.30.40")
+
+    resp = member_client.post(reverse("mcp_connectors:test"), data=_url_probe_data("http://db.corp.internal/mcp"))
+
+    body = resp.json()
+    assert body["ok"] is False
+    assert "10.20.30.40" not in body["error"]

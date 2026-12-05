@@ -347,7 +347,8 @@ class MCPServerTestView(LoginRequiredMixin, View):
     ``scope=user`` rows; an admin from a GLOBAL row or their OWN personal row —
     never from another member's personal server (see ``_resolve_borrowable``). A
     ``mode=env_ref`` header in the probe payload is rejected for non-admins so an
-    unsaved probe cannot read host env vars either."""
+    unsaved probe cannot read host env vars either. A member's probe connects only to public
+    addresses, so the endpoint cannot be used to scan the server's internal network."""
 
     http_method_names = ["post"]
 
@@ -388,7 +389,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
         headers = build_headers_from_formset(formset, existing=existing_headers)
         if not request.user.is_admin and any(h.get("mode") == MCPServer.HeaderMode.ENV_REF for h in headers):
             return JsonResponse({"ok": False, "error": "env_ref headers are not allowed"}, status=400)
-        payload = {"transport": transport, "url": url, "headers": headers}
+        payload = {"transport": transport, "url": url, "headers": headers, "public_only": not request.user.is_admin}
         result = async_to_sync(services.test_connection)(payload)
         # Always 200: the probe ran and produced a structured answer. A failed probe
         # is a negative *result*, not a server error — returning 5xx would log as a
