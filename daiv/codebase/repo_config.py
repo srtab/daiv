@@ -281,6 +281,16 @@ class RepositoryConfig(BaseModel):
         return username.lower() in {u.lower() for u in self.allowed_usernames}
 
     @classmethod
+    def _read(cls, repo_id: str, repository: Repository, repo_client: RepoClient) -> RepositoryConfig:
+        """The configuration in the repository's file on its default branch, the defaults when there is none."""
+        try:
+            content = repo_client.get_repository_file(repo_id, CONFIGURATION_FILE_NAME, ref=repository.default_branch)
+        except UnicodeDecodeError:
+            logger.exception("%s for repository %s is not UTF-8; allowing no one", CONFIGURATION_FILE_NAME, repo_id)
+            return cls._unreadable()
+        return cls._from_file(repo_id, content) if content else cls()
+
+    @classmethod
     def _from_file(cls, repo_id: str, content: str) -> RepositoryConfig:
         """Parse ``content``, the repository's configuration file. A value that doesn't validate drops the rest of the
         file to the defaults but keeps ``allowed_usernames``; a file or allowlist that can't be parsed allows no one."""
@@ -364,14 +374,7 @@ class RepositoryConfig(BaseModel):
         if repository is None:
             repository = repo_client.get_repository(repo_id)
 
-        if not offline and (
-            config_file := repo_client.get_repository_file(
-                repo_id, CONFIGURATION_FILE_NAME, ref=repository.default_branch
-            )
-        ):
-            config = RepositoryConfig._from_file(repo_id, config_file)
-        else:
-            config = RepositoryConfig()
+        config = RepositoryConfig() if offline else RepositoryConfig._read(repo_id, repository, repo_client)
 
         if not config.default_branch:
             config.default_branch = repository.default_branch

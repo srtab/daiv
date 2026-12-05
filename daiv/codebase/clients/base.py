@@ -293,7 +293,7 @@ class RepoClient(abc.ABC):
 
     @abc.abstractmethod
     def get_repository_file(self, repo_id: str, file_path: str, ref: str) -> str | None:
-        pass
+        """The file's text, or None when it doesn't exist; raises UnicodeDecodeError when it isn't UTF-8 text."""
 
     @abc.abstractmethod
     def set_repository_webhooks(

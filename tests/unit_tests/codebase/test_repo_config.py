@@ -251,6 +251,14 @@ def test_a_file_that_does_not_parse_allows_no_one(mock_repo_client, content):
     assert config.is_user_allowed("alice") is False
 
 
+def test_a_file_that_is_not_utf8_allows_no_one(mock_repo_client):
+    mock_repo_client.get_repository_file.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    config = _load(mock_repo_client, "")
+
+    assert config.is_user_allowed("alice") is False
+
+
 def test_a_file_holding_only_comments_is_the_defaults(mock_repo_client):
     config = _load(mock_repo_client, "# allowed_usernames: [alice]\n")
 

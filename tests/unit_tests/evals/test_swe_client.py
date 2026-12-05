@@ -136,10 +136,8 @@ class TestSWERepoClient:
         mock_read_text.side_effect = UnicodeDecodeError("utf-8", b"", 0, 1, "invalid")
 
         repository = swe_client.get_repository("psf/requests")
-        with swe_client.load_repo(repository, "main"):
-            result = swe_client.get_repository_file("psf/requests", "test.bin", "main")
-
-        assert result is None
+        with swe_client.load_repo(repository, "main"), pytest.raises(UnicodeDecodeError):
+            swe_client.get_repository_file("psf/requests", "test.bin", "main")
 
     def test_load_repo_sanitizes_future_history(self, swe_client, tmp_path):
         """The clone must not expose commits made after the base commit: in real eval runs

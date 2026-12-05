@@ -409,7 +409,10 @@ class GitLabClient(RepoClient):
             ref: The branch or tag name.
 
         Returns:
-            The content of the file. If the file is binary or not a text file, it returns None.
+            The content of the file, or None when it doesn't exist.
+
+        Raises:
+            UnicodeDecodeError: The file isn't UTF-8 text.
         """
         project = self.client.projects.get(repo_id, lazy=True)
         try:
@@ -418,10 +421,7 @@ class GitLabClient(RepoClient):
             if e.response_code == 404:
                 return None
             raise e
-        try:
-            return project_file.decode().decode()
-        except UnicodeDecodeError:
-            return None
+        return project_file.decode().decode()
 
     def set_repository_webhooks(
         self,

@@ -69,7 +69,7 @@ models:
 
 ## How DAIV reads the file
 
-DAIV always reads `.daiv.yml` from the platform's default branch, whatever the `default_branch` option says. It caches the file for 1 hour per repository, and a push to the default branch clears the cache, so a change you merge takes effect after that push. If the file is missing, DAIV uses the defaults. If DAIV cannot parse one of its values, it logs an error and uses the defaults for the whole file except `allowed_usernames`. If it cannot parse the file itself or `allowed_usernames`, it logs an error and [lets no one trigger DAIV](#access-control) until the file is fixed, and it reads such a file again after 5 minutes instead of an hour. Model entries under `models.skills` and `models.subagents` are the exception: DAIV checks them when a run uses them, so a typo there never drops the rest of the file.
+DAIV always reads `.daiv.yml` from the platform's default branch, whatever the `default_branch` option says. It caches the file for 1 hour per repository, and a push to the default branch clears the cache, so a change you merge takes effect after that push. If the file is missing, DAIV uses the defaults. If DAIV cannot parse one of its values, it logs an error and uses the defaults for the whole file except `allowed_usernames`. If the file isn't UTF-8 text, or DAIV cannot parse the file itself or `allowed_usernames`, it logs an error and [lets no one trigger DAIV](#access-control) until the file is fixed, and it reads such a file again after 5 minutes instead of an hour. Model entries under `models.skills` and `models.subagents` are the exception: DAIV checks them when a run uses them, so a typo there never drops the rest of the file.
 
 ## Repository settings
 
@@ -99,7 +99,7 @@ allowed_usernames:
   - charlie
 ```
 
-When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments, merge request reviews and [CI identity tokens](../features/jobs-api.md#ci-identity-tokens). Username matching is case-insensitive. When `.daiv.yml` or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.
+When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments, merge request reviews and [CI identity tokens](../features/jobs-api.md#ci-identity-tokens). Username matching is case-insensitive. When `.daiv.yml` isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.
 
 !!! warning
     The allowlist decides who can **trigger** DAIV, not who it reads. On a merge request a DAIV session owns, a comment that doesn't mention DAIV is remembered from anyone and shown to that session's next run as context (see [Pull request assistant](../features/pull-request-assistant.md#a-merge-request-daiv-published)). On a public repository, treat those comments as untrusted input.
