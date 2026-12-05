@@ -16,6 +16,7 @@ updates:
     directories:
       - "/docker/local/app"
       - "/docker/production/app"
+      - "/docker/local/smee"
     schedule:
       interval: "daily"
 

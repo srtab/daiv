@@ -45,7 +45,7 @@ services:
       start_period: 30s
       retries: 5
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   redis:
     image: redis:8.6-alpine
@@ -61,15 +61,15 @@ services:
     volumes:
       - ./data/redis:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   mailpit:
     image: axllent/mailpit:latest
     container_name: daiv-mailpit
     restart: unless-stopped
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
   app:
     <<: *x_app_default
@@ -201,8 +201,10 @@ services:
       - github
     container_name: daiv-smee
     restart: unless-stopped
-    command: smee --url https://smee.io/GiX7tLSvzqK35HSy --target https://app:8000/api/codebase/callbacks/github/
+    # SMEE_URL is your own channel from https://smee.io/new: anyone who knows a channel can read its deliveries.
+    command: sh -c 'exec smee --url "$${SMEE_URL:?set SMEE_URL in .env to your own channel from https://smee.io/new}" --target https://app:8000/api/codebase/callbacks/github/'
     environment:
+      SMEE_URL: ${SMEE_URL:-}
       NODE_TLS_REJECT_UNAUTHORIZED: 0
     depends_on:
       app:
