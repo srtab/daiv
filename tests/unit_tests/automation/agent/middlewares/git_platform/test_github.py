@@ -10,7 +10,7 @@ import pytest
 from automation.agent.middlewares.git_platform.cli import _is_allowed_cli_command, check_subcommand
 from automation.agent.middlewares.git_platform.github import (
     GITHUB_CLI,
-    GITHUB_CLI_ALLOW_COMMANDS,
+    GITHUB_CLI_COMMANDS,
     GITHUB_CLI_TOKEN_PERMISSIONS,
     run_github_subcommand,
 )
@@ -73,6 +73,17 @@ class TestTheCliTokenIsScopedToTheRunsRepository:
 
         assert "run the command again" in result
         assert runtime.context.repo.client.mint_repository_token.call_count == 2
+
+    async def test_a_401_in_the_output_of_a_failed_command_keeps_the_token(self):
+        runtime = github_runtime()
+
+        with cli_process(stdout=b"tests\tfail\tHTTP 401 from the API under test\n", returncode=1):
+            result = await _run_gh("pr checks 1", runtime)
+        with cli_process(stdout=b"ok\n"):
+            await _run_gh("issue view 1", runtime)
+
+        assert "run the command again" not in result
+        assert runtime.context.repo.client.mint_repository_token.call_count == 1
 
     async def test_a_failed_command_keeps_the_token(self):
         runtime = github_runtime()
@@ -165,11 +176,11 @@ class TestGitHubToolOutputToFile:
 class TestGitHubPolicy:
     @pytest.mark.parametrize(("action", "expected"), [("create", True), ("delete", False)])
     def test_release_actions_follow_policy(self, action, expected):
-        allowed, _ = _is_allowed_cli_command("release", action, GITHUB_CLI_ALLOW_COMMANDS)
+        allowed, _ = _is_allowed_cli_command("release", action, GITHUB_CLI_COMMANDS)
         assert allowed is expected
 
     def test_api_is_not_allowed_because_it_escapes_repo_scoping(self):
-        allowed, _ = _is_allowed_cli_command("api", "repos/other/repo", GITHUB_CLI_ALLOW_COMMANDS)
+        allowed, _ = _is_allowed_cli_command("api", "repos/other/repo", GITHUB_CLI_COMMANDS)
         assert allowed is False
 
     async def test_release_create_reaches_the_cli(self):
@@ -324,7 +335,7 @@ class TestTheCliStaysInTheRunsRepository:
     ],
 )
 def test_the_commands_the_agent_is_taught_still_pass(subcommand):
-    assert isinstance(check_subcommand(GITHUB_CLI, subcommand), list)
+    assert not isinstance(check_subcommand(GITHUB_CLI, subcommand), str)
 
 
 class TestPublishedTextIsRepoRelative:

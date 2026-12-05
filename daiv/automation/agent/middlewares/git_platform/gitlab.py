@@ -14,6 +14,7 @@ from automation.agent.middlewares.git_platform.cli import (
     CliInvocation,
     Flag,
     FlagTable,
+    ParsedArgs,
     PlatformCli,
     check_subcommand,
     parse_flags,
@@ -142,22 +143,23 @@ def gitlab_flag_tables() -> dict[tuple[str, str], FlagTable]:
     for resource, actions in GITLAB_CLI_ALLOW_COMMANDS.items():
         parsers = _subcommands(resources[resource]) if resource in resources else {}
         excluded = (_EXCLUDED_FLAGS | {"--id"}) if resource == "project" else _EXCLUDED_FLAGS
-        for action in actions & parsers.keys():
+        for action in parsers.keys() & actions:
             table: dict[str, Flag] = {}
             for argument in parsers[action]._actions:
                 if excluded.intersection(argument.option_strings):
                     continue
                 takes_value = argument.nargs != 0
-                check = _not_a_file_reference if takes_value else None
-                longest = max(argument.option_strings, key=len, default="")
-                for spelling in argument.option_strings:
-                    name = spelling if spelling.startswith("--") else longest
-                    table[spelling] = Flag(name=name, takes_value=takes_value, check=check)
+                flag = Flag(
+                    name=max(argument.option_strings, key=len),
+                    takes_value=takes_value,
+                    check=_not_a_file_reference if takes_value else None,
+                )
+                table.update(dict.fromkeys(argument.option_strings, flag))
             tables[(resource, action)] = table
     return tables
 
 
-def _check_gitlab_arguments(resource: str, action: str, args: list[str]) -> list[str] | str:
+def _check_gitlab_arguments(resource: str, action: str, args: list[str]) -> ParsedArgs | str:
     command = f"{resource} {action}"
     table = gitlab_flag_tables().get((resource, action))
     if table is None:
@@ -170,7 +172,7 @@ def _check_gitlab_arguments(resource: str, action: str, args: list[str]) -> list
             f"error: '{command}' takes no positional arguments, got '{parsed.positionals[0]}'. "
             "Pass every value through its flag."
         )
-    return parsed.canonical_flags()
+    return parsed
 
 
 GITLAB_CLI = PlatformCli(
@@ -184,21 +186,7 @@ GITLAB_CLI = PlatformCli(
 )
 
 
-def _parse_gitlab_flag(args: list[str], flag: str) -> str | None:
-    """
-    Extract a single flag value from a shlex-split args list.
-
-    Supports both `--flag value` and `--flag=value` forms.
-    """
-    for i, arg in enumerate(args):
-        if arg == flag and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith(f"{flag}="):
-            return arg[len(flag) + 1 :]
-    return None
-
-
-async def _create_gitlab_inline_discussion(args: list[str], runtime: ToolRuntime[RuntimeCtx]) -> str:
+async def _create_gitlab_inline_discussion(args: ParsedArgs, runtime: ToolRuntime[RuntimeCtx]) -> str:
     """
     Create an inline MR diff discussion via the python-gitlab Python API.
 
@@ -207,15 +195,15 @@ async def _create_gitlab_inline_discussion(args: list[str], runtime: ToolRuntime
     parameters (position[base_sha], position[position_type], etc.) correctly.
 
     Args:
-        args: Parsed subcommand arguments after `project-merge-request-discussion create`.
+        args: The checked arguments of `project-merge-request-discussion create`.
         runtime: The tool runtime carrying the repository context.
 
     Returns:
         A string suitable for returning from the gitlab tool.
     """
-    mr_iid_str = _parse_gitlab_flag(args, "--mr-iid")
-    body = _parse_gitlab_flag(args, "--body")
-    position_str = _parse_gitlab_flag(args, "--position")
+    mr_iid_str = args.value("--mr-iid")
+    body = args.value("--body")
+    position_str = args.value("--position")
 
     if not mr_iid_str:
         return "error: --mr-iid is required for inline discussion creation"
@@ -261,14 +249,18 @@ async def run_gitlab_subcommand(
     backend: BackendProtocol,
 ) -> str:
     """Run a `python-gitlab` CLI subcommand on behalf of the ``gitlab`` tool, scoped to the run's project."""
-    args = check_subcommand(GITLAB_CLI, subcommand)
-    if isinstance(args, str):
-        return args
+    await asyncio.to_thread(gitlab_flag_tables)
+    command = check_subcommand(GITLAB_CLI, subcommand)
+    if isinstance(command, str):
+        return command
 
-    resource, action, rest = args[0], args[1], args[2:]
-    has_position = any(arg == "--position" or arg.startswith("--position=") for arg in rest)
-    if resource == "project-merge-request-discussion" and action == "create" and has_position:
-        return await _create_gitlab_inline_discussion(rest, runtime)
+    resource, action = command.resource, command.action
+    if (
+        resource == "project-merge-request-discussion"
+        and action == "create"
+        and command.args.value("--position") is not None
+    ):
+        return await _create_gitlab_inline_discussion(command.args, runtime)
 
     is_job_trace = resource == "project-job" and action == "trace"
     # output_mode only shapes inline text; a file dump is for jq, so JSON, except a trace, which is raw log text.
@@ -284,7 +276,7 @@ async def run_gitlab_subcommand(
     if resource == "project-issue-link" and action == "create":
         project_flags += ["--target-project-id", project]
     invocation = CliInvocation(
-        args=[*output_flags, *args, *project_flags],
+        args=[*output_flags, resource, action, *command.args.argv(), *project_flags],
         env={
             "GITLAB_TIMEOUT": str(GITLAB_REQUESTS_TIMEOUT),
             "GITLAB_PRIVATE_TOKEN": settings.GITLAB_AUTH_TOKEN.get_secret_value(),

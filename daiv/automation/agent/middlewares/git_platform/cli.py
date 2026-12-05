@@ -5,13 +5,13 @@ import logging
 import os
 import shlex
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from automation.agent.middlewares.file_system import write_tool_result_to_file
 from automation.agent.utils import repo_relative_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Awaitable, Callable, Collection, Mapping
 
     from deepagents.backends.protocol import BackendProtocol
     from langchain.tools import ToolRuntime
@@ -24,7 +24,7 @@ logger = logging.getLogger("daiv.tools")
 
 DEFAULT_CLI_TIMEOUT = 30
 
-type AllowCommands = dict[str, set[str] | Literal["*"]]
+type AllowCommands = Mapping[str, Collection[str]]
 
 
 @dataclass(frozen=True)
@@ -32,8 +32,8 @@ class PlatformCli:
     """One platform's CLI as :func:`check_subcommand` and :func:`run_cli` see it: how its errors read and what its
     policy allows.
 
-    ``check_arguments`` gets an allowed command's resource, action and remaining arguments, and returns those
-    arguments as the CLI is to be given them, or an ``error: ...``.
+    ``check_arguments`` gets an allowed command's resource, action and remaining arguments, and returns them
+    parsed, or an ``error: ...``.
     """
 
     display_name: str
@@ -42,7 +42,7 @@ class PlatformCli:
     usage: str
     example: str
     allow_commands: AllowCommands
-    check_arguments: Callable[[str, str, list[str]], list[str] | str]
+    check_arguments: Callable[[str, str, list[str]], ParsedArgs | str]
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,28 @@ class ParsedArgs:
     flags: list[tuple[Flag, str | None]]
     positionals: list[str]
 
-    def canonical_flags(self) -> list[str]:
-        """The flags as ``--name=value``, a form no CLI parser can read as another flag."""
-        return [flag.name if value is None else f"{flag.name}={value}" for flag, value in self.flags]
+    def argv(self) -> list[str]:
+        """The flags as ``--name=value``, a form no CLI parser can read as another flag, then the positionals, after
+        ``--`` when one of them starts with ``-``."""
+        flags = [flag.name if value is None else f"{flag.name}={value}" for flag, value in self.flags]
+        separator = ["--"] if any(value.startswith("-") for value in self.positionals) else []
+        return [*flags, *separator, *self.positionals]
+
+    def value(self, name: str) -> str | None:
+        """The value of the flag ``name`` was last given, as the CLI reads it, or ``None`` if it wasn't given."""
+        return next((value for flag, value in reversed(self.flags) if flag.name == name), None)
+
+    def is_on(self, name: str) -> bool:
+        """Whether the switch ``name`` is on: given last without a value or as ``true``."""
+        last = next((value for flag, value in reversed(self.flags) if flag.name == name), "false")
+        return last in (None, "true")
+
+
+@dataclass(frozen=True)
+class CheckedCommand:
+    resource: str
+    action: str
+    args: ParsedArgs
 
 
 @dataclass(frozen=True)
@@ -77,42 +96,11 @@ class CliInvocation:
     args: list[str]
     env: dict[str, str]
     postprocess: Callable[[str], str] | None = None
+    on_failure: Callable[[str], Awaitable[str | None]] | None = None
+    """Called with a failed command's stderr; what it returns is added to the error the model reads."""
 
 
-_PUBLISHED_TEXT_FLAGS = frozenset({
-    "--body",
-    "--title",
-    "--description",
-    "--notes",
-    "--note",
-    "--message",
-    "--content",
-    "-b",
-    "-t",
-    "-n",
-})
-
-
-def _repo_relative_flag_values(args: list[str]) -> list[str]:
-    """``args`` with the values of the flags that carry published text made repo-relative.
-
-    Handles ``--flag value`` and ``--flag=value``. Every other argument, file and position flags included,
-    is passed through unchanged.
-    """
-    rewritten: list[str] = []
-    value_follows = False
-    for arg in args:
-        if value_follows:
-            rewritten.append(repo_relative_text(arg))
-            value_follows = False
-            continue
-        flag, sep, value = arg.partition("=")
-        if sep and flag in _PUBLISHED_TEXT_FLAGS:
-            rewritten.append(f"{flag}={repo_relative_text(value)}")
-        else:
-            rewritten.append(arg)
-            value_follows = arg in _PUBLISHED_TEXT_FLAGS
-    return rewritten
+_PUBLISHED_TEXT_FLAGS = frozenset({"--body", "--title", "--description", "--notes", "--note", "--message", "--content"})
 
 
 def _is_allowed_cli_command(resource: str, action: str, allow_commands: AllowCommands) -> tuple[bool, str]:
@@ -120,9 +108,6 @@ def _is_allowed_cli_command(resource: str, action: str, allow_commands: AllowCom
     if allowed_actions is None:
         logger.warning("[git-platform] The subcommand '%s' is not allowed by policy.", resource)
         return False, f"error: The subcommand '{resource}' is not allowed by policy."
-
-    if allowed_actions == "*":
-        return True, ""
 
     if action in allowed_actions:
         return True, ""
@@ -140,13 +125,13 @@ def _cli_failure_message(platform: str, returncode: int, stdout: bytes, stderr: 
     return message
 
 
-def check_subcommand(cli: PlatformCli, subcommand: str) -> list[str] | str:
-    """Parse ``subcommand`` and check it against ``cli``'s policy: the arguments, or an ``error: ...`` to return."""
+def check_subcommand(cli: PlatformCli, subcommand: str) -> CheckedCommand | str:
+    """Parse ``subcommand`` and check it against ``cli``'s policy: the command, or an ``error: ...`` to return."""
     if not subcommand or not subcommand.strip():
         return f"error: Subcommand cannot be empty. Format: '{cli.usage}'"
 
     try:
-        args = _repo_relative_flag_values(shlex.split(subcommand.strip()))
+        args = shlex.split(subcommand.strip())
     except ValueError as e:
         return f"error: Failed to parse subcommand: {e}. Check for unmatched quotes."
 
@@ -173,7 +158,7 @@ def check_subcommand(cli: PlatformCli, subcommand: str) -> list[str] | str:
     if isinstance(checked, str):
         return checked
 
-    return [resource, action, *checked]
+    return CheckedCommand(resource=resource, action=action, args=checked)
 
 
 def parse_flags(
@@ -185,6 +170,7 @@ def parse_flags(
     A flag that takes a value takes the next argument whatever it looks like, unless the value is attached
     (``--body=x``, ``-bx``, ``-b=x``). Short switches combine (``-ab``), and everything after ``--`` is positional.
     A switch takes an attached value only from ``switch_values``: pass none for a CLI whose switches take no value.
+    The values of the flags that carry published text are made repo-relative before they are checked.
     """
     flags: list[tuple[Flag, str | None]] = []
     positionals: list[str] = []
@@ -196,7 +182,7 @@ def parse_flags(
             name, sep, attached = arg.partition("=")
             if (flag := table.get(name)) is None:
                 return _flag_not_allowed(name, table, command)
-            value = attached if sep else (next(rest, None) if flag.takes_value else None)
+            value = _repo_relative(flag, attached if sep else (next(rest, None) if flag.takes_value else None))
             if error := _check_flag_value(flag, name, value, switch_values):
                 return error
             flags.append((flag, value))
@@ -211,12 +197,19 @@ def parse_flags(
                     value, shorthands = shorthands.removeprefix("="), ""
                 elif flag.takes_value:
                     value = next(rest, None)
+                value = _repo_relative(flag, value)
                 if error := _check_flag_value(flag, name, value, switch_values):
                     return error
                 flags.append((flag, value))
         else:
             positionals.append(arg)
     return ParsedArgs(flags=flags, positionals=positionals)
+
+
+def _repo_relative(flag: Flag, value: str | None) -> str | None:
+    if value is not None and flag.takes_value and flag.name in _PUBLISHED_TEXT_FLAGS:
+        return repo_relative_text(value)
+    return value
 
 
 def _check_flag_value(flag: Flag, name: str, value: str | None, switch_values: Collection[str]) -> str | None:
@@ -276,7 +269,10 @@ async def run_cli(
         return f"error: Failed to execute {cli.display_name} command. Details: {e}"
 
     if process.returncode != 0:
-        return _cli_failure_message(cli.display_name, process.returncode, stdout, stderr)
+        message = _cli_failure_message(cli.display_name, process.returncode, stdout, stderr)
+        if invocation.on_failure and (note := await invocation.on_failure(stderr.decode("utf-8"))):
+            message += f"\n{note}"
+        return message
 
     output = stdout.decode("utf-8").strip()
     if not output:

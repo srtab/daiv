@@ -73,6 +73,20 @@ class TestGitLabToolInlineDiscussionFallback:
 
         assert json.loads(result)["id"] == "disc-eq"
 
+    async def test_a_repeated_flag_reads_its_last_value_as_the_cli_does(self):
+        runtime = gitlab_runtime()
+        runtime.context.repo.client.create_merge_request_inline_discussion.return_value = "disc-1"
+
+        await _run_gl(
+            f"project-merge-request-discussion create --mr-iid 10 --body first --body second "
+            f"--position {json.dumps(json.dumps(VALID_POSITION))}",
+            runtime,
+        )
+
+        runtime.context.repo.client.create_merge_request_inline_discussion.assert_called_once_with(
+            "group/repo", 10, "second", VALID_POSITION
+        )
+
     async def test_falls_through_to_cli_when_no_position_flag(self):
         """Without --position the CLI subprocess must still be invoked."""
         runtime = gitlab_runtime()
@@ -380,4 +394,4 @@ def test_every_allowed_command_exists_in_python_gitlab():
     ],
 )
 def test_the_commands_the_agent_is_taught_still_pass(subcommand):
-    assert isinstance(check_subcommand(GITLAB_CLI, subcommand), list)
+    assert not isinstance(check_subcommand(GITLAB_CLI, subcommand), str)
