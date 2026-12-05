@@ -1,14 +1,38 @@
 {% extends "base.html" %}
 {% load icon_tags static %}
 
-{% block title %}DAIV — Open-source, self-hosted SWE agents for GitLab &amp; GitHub{% endblock %}
+{% block title %}DAIV: Open-source self-hosted SWE agents for GitLab &amp; GitHub{% endblock %}
 
 {% block head_extra %}
 {% include "dashboard/_landing_analytics.html" %}
+<link rel="describedby" href="{% url 'llms_txt' %}">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "@id": "{{ canonical_url|escapejs }}#website",
+  "url": "{{ canonical_url|escapejs }}",
+  "name": "DAIV",
+  "inLanguage": "en",
+  "publisher": {"@id": "{{ canonical_url|escapejs }}#organization"}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "{{ canonical_url|escapejs }}#organization",
+  "name": "DAIV",
+  "url": "{{ canonical_url|escapejs }}",
+  "logo": "{{ canonical_url|escapejs }}web-app-manifest-512x512.png",
+  "sameAs": [{% for link in social_links %}"{{ link.url|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]
+}
+</script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
+  "@id": "{{ canonical_url|escapejs }}#software",
   "name": "DAIV",
   "description": "{{ definition|escapejs }}",
   "applicationCategory": "DeveloperApplication",
@@ -17,8 +41,8 @@
   "license": "https://github.com/srtab/daiv/blob/main/LICENSE",
   "url": "{{ canonical_url|escapejs }}",
   "image": "{{ og_image_url|escapejs }}",
-  "author": {"@type": "Person", "name": "Sandro Rodrigues", "url": "https://github.com/srtab"},
-  "sameAs": ["https://github.com/srtab/daiv"{% for link in social_links %}, "{{ link.url|escapejs }}"{% endfor %}],
+  "publisher": {"@id": "{{ canonical_url|escapejs }}#organization"},
+  "sameAs": ["https://github.com/srtab/daiv"],
   "offers": {
     "@type": "Offer",
     "price": "0",
@@ -44,7 +68,7 @@
 {% block content %}
 {% include "dashboard/_landing_nav.html" %}
 
-<main>
+<main id="main-content">
 <!-- Hero -->
 <section class="landing-hero">
     <div class="landing-hero__spotlight"></div>
@@ -103,11 +127,20 @@
         <figure class="animate-fade-up">
             <div class="landing-demo__frame">
                 <video class="landing-demo__media" controls muted playsinline preload="none" width="1280" height="720"
-                       poster="{% static 'dashboard/img/demo-poster.webp' %}">
+                       poster="{% static 'dashboard/img/demo-poster.webp' %}" aria-describedby="demo-description">
                     <source src="{% static 'dashboard/video/demo.mp4' %}" type="video/mp4">
                     <a href="{% static 'dashboard/video/demo.mp4' %}">Download the demo video</a>
                 </video>
             </div>
+            <ol id="demo-description" class="sr-only">
+                <li>On a GitLab issue asking for rate limiting on the API endpoints, the user adds the <code>daiv</code> label.</li>
+                <li>DAIV reads the code and posts a plan on the issue.</li>
+                <li>The user approves it by commenting <code>@daiv proceed</code>.</li>
+                <li>Two minutes later DAIV has opened a merge request with the change and its tests, and the pipeline passes.</li>
+                <li>On a line of the diff, the user asks <code>@daiv</code> to make the limit configurable with an environment variable, keeping 60 as the default.</li>
+                <li>DAIV pushes the change and replies on the thread with what it changed.</li>
+                <li>The pipeline passes again and the user merges the merge request.</li>
+            </ol>
             <figcaption class="landing-demo__caption">
                 70 seconds on GitLab: label an issue, approve the plan, get a merge request with a passing pipeline, then ask for a change on a line.
             </figcaption>

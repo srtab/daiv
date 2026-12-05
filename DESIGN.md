@@ -491,6 +491,14 @@ What is particular to it:
 - **FAQ.** `<details>` rows (`.landing-faq*`), no Alpine. The questions and answers live in
   `dashboard/landing.py`, which the `FAQPage` JSON-LD repeats.
 - **Actions.** `.landing-button--primary` is the teal `accent`, as `.btn-accent` is in the app.
+- **Inline links.** `.landing-inline-link` and the links in FAQ answers stay underlined at rest, a 40%
+  `accent` line that turns solid on hover: teal on `text-muted` is under 3:1, so colour alone can't mark a
+  link inside a sentence.
+- **Landmarks.** `dashboard/_landing_nav.html` opens with a `.skip-link` to `#main-content`, shown only on
+  focus, and wraps the nav in the sticky `<header class="landing-header">`. Every page that includes it
+  gives its `<main>` that id.
+- **Demo video.** It is silent, so it has no captions track: an `sr-only` list of what happens, linked
+  with `aria-describedby`, stands in for them, as the flow diagram's list does.
 - **Logo.** The nav keeps `accounts/img/logo.svg`, as the sign-in pages do: the violet tile with the white D
   (`daiv-mark` icon) that the app shell's `brand-mark` draws, beside the wordmark.
 

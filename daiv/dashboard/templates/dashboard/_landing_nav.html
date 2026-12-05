@@ -1,8 +1,9 @@
 {% load static %}
-<nav aria-label="Main navigation" class="landing-nav">
-    <div class="landing-container flex items-center justify-between py-4">
+<a href="#main-content" class="skip-link">Skip to content</a>
+<header class="landing-header">
+    <nav aria-label="Main navigation" class="landing-nav landing-container">
         <a href="{% url 'homepage' %}" class="flex items-center">
-            <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-7">
+            <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV home" width="94" height="28" fetchpriority="high" class="h-7">
         </a>
         <div class="flex items-center gap-5">
             {% if not user.is_authenticated %}
@@ -18,5 +19,5 @@
             <a href="{% url 'account_login' %}" class="landing-signin">Sign in</a>
             {% endif %}
         </div>
-    </div>
-</nav>
+    </nav>
+</header>

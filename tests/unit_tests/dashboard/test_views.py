@@ -54,6 +54,11 @@ def _forget_bot_username():
     cache.delete_many([BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY])
 
 
+def _json_ld(content: str) -> dict[str, dict]:
+    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+    return {data["@type"]: data for data in map(json.loads, blocks)}
+
+
 def _local_noon(days_ago: int) -> datetime:
     return timezone.make_aware(datetime.combine(timezone.localdate() - timedelta(days=days_ago), time(12)))
 
@@ -80,8 +85,7 @@ class TestHomepage:
     def test_faq_json_ld_repeats_the_visible_faq(self):
         content = Client().get(reverse("homepage")).content.decode()
 
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        faq_page = next(data for data in map(json.loads, blocks) if data["@type"] == "FAQPage")
+        faq_page = _json_ld(content)["FAQPage"]
         assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq_page["mainEntity"]] == [
             (faq.question, faq.answer) for faq in landing.FAQS
         ]
@@ -94,15 +98,32 @@ class TestHomepage:
         footer = BeautifulSoup(content, "html.parser").select_one("footer.landing-footer")
         for link in landing.SOCIAL_LINKS:
             assert "me" in footer.find("a", href=link.url)["rel"]
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
-        assert app["sameAs"] == ["https://github.com/srtab/daiv", *(link.url for link in landing.SOCIAL_LINKS)]
+        assert _json_ld(content)["Organization"]["sameAs"] == [link.url for link in landing.SOCIAL_LINKS]
+
+    def test_json_ld_entities_reference_each_other_by_id(self):
+        entities = _json_ld(Client().get(reverse("homepage")).content.decode())
+
+        organization = {"@id": "https://daivagent.com/#organization"}
+        assert entities["Organization"]["@id"] == organization["@id"]
+        assert entities["WebSite"]["publisher"] == entities["SoftwareApplication"]["publisher"] == organization
+
+    def test_title_and_description_fit_a_search_result(self):
+        soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+
+        assert len(soup.title.string) <= 60
+        assert len(soup.find("meta", attrs={"name": "description"})["content"]) <= 150
+
+    def test_skip_link_and_demo_description_point_into_the_page(self):
+        soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+
+        skip_link = soup.find("a", class_="skip-link")
+        assert soup.find(id=skip_link["href"].removeprefix("#")).name == "main"
+        assert soup.find(id=soup.video["aria-describedby"]).get_text(strip=True)
 
     def test_json_ld_and_hero_state_the_definition_on_daivagent_com(self):
         content = Client(HTTP_HOST="daiv.internal.example").get(reverse("homepage")).content.decode()
 
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
+        app = _json_ld(content)["SoftwareApplication"]
         assert (app["url"], app["description"], app["softwareVersion"]) == (
             "https://daivagent.com/",
             landing.DEFINITION,
