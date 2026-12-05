@@ -1889,7 +1889,7 @@
 <tbody>
 <tr>
 <td>In-app</td>
-<td><strong>Notifications</strong> in the sidebar shows your unread count and opens your full history at <code>/dashboard/notifications/</code>.</td>
+<td><strong>Notifications</strong> in the sidebar shows how many things need you and opens <code>/dashboard/notifications/</code>.</td>
 <td>Nothing.</td>
 </tr>
 <tr>
@@ -1912,10 +1912,19 @@
 <p>A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.</p>
 <h3 id="the-in-app-list">The in-app list</h3>
 <p>DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.</p>
+<p><code>/dashboard/notifications/</code> has two tabs. The <strong>Settings</strong> link opens your <a href="#connect-a-channel">notification channels</a>.</p>
 <ul>
-<li><code>/dashboard/notifications/</code> lists your full history. Filter it with <strong>All</strong>, <strong>Unread</strong> and <strong>Read</strong>, or select <strong>Mark all as read</strong>. Opening a notification marks it read. The <strong>Settings</strong> link opens your <a href="#connect-a-channel">notification channels</a>.</li>
-<li>The unread badge next to <strong>Notifications</strong> and the session lists in the sidebar update live over a server-sent events stream (<code>GET /api/nav/events</code>), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.</li>
+<li><strong>Needs you</strong>, the default, lists what is waiting on you now: the same list as <a href="../sessions/#home">Home's Needs you</a>, without its limit of 8. An item leaves on its own once the session or schedule behind it moves on, wherever you act: answering on the merge request, a follow-up job from your editor and a retry all clear it.</li>
+<li><strong>Updates</strong> is your notification history, newest first, with unread notifications highlighted. <strong>Unread</strong> shows only those. <strong>Mark all as read</strong> clears them, and <strong>Mark unread</strong> on a read notification brings it back.</li>
 </ul>
+<p>Opening a notification marks it read, and so does opening the page it is about:</p>
+<ul>
+<li>A session marks your notifications about its runs, its CI watch and its pauses read.</li>
+<li>The sessions list of a batch marks its <strong>Job batch finished</strong> rollup read.</li>
+<li>A schedule's page marks its <strong>Schedule can't run</strong> notices read.</li>
+</ul>
+<p>Only your own notifications are marked read, never those of a teammate who opens the same page.</p>
+<p>The number next to <strong>Notifications</strong> in the sidebar is how many items <strong>Needs you</strong> lists. When nothing needs you but you have unread updates, a grey dot shows in its place. The badge and the session lists in the sidebar update live over a server-sent events stream (<code>GET /api/nav/events</code>), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.</p>
 <h2 id="connect-a-channel">Connect a channel</h2>
 <p>Email and in-app need no setup. Rocket.Chat and Telegram need an administrator to enable them first, and you then connect your own account on the channels page.</p>
 <p>You need:</p>
@@ -1998,7 +2007,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 23:52:14 UTC">November 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 21:36:56 UTC">December 4, 2026</span>
   </span>
 
     

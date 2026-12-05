@@ -2190,15 +2190,16 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 ## Home
 
-**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**), then **Found issues**, then **Needs attention**; newest first within each.
+**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**), then **Found issues**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](https://docs.daivagent.com/dev/features/notifications/#the-in-app-list) lists every item, and the number next to **Notifications** in the sidebar counts them.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
 - **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it.
-- **Found issues** and **Needs attention**: your session's latest run was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see.
+- **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
+- **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
 
-A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session with no activity for 90 days leaves the list.
+A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
@@ -3688,12 +3689,12 @@ Other notifications, such as the one DAIV sends when [pipeline watch](https://do
 
 DAIV reaches you through channels. In-app notifications are always on. Email, Rocket.Chat and Telegram are external channels, and your administrator decides which of the last two appear.
 
-| Channel         | What you get                                                                                                         | What it needs                                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| In-app          | **Notifications** in the sidebar shows your unread count and opens your full history at `/dashboard/notifications/`. | Nothing.                                                                                                        |
-| Email           | A message to your account email address.                                                                             | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
-| **Rocket Chat** | A direct message from the DAIV bot.                                                                                  | An administrator has enabled Rocket.Chat, and you have connected your `@username`.                              |
-| **Telegram**    | A direct message from the DAIV bot.                                                                                  | An administrator has enabled Telegram, and you have connected your chat.                                        |
+| Channel         | What you get                                                                                           | What it needs                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| In-app          | **Notifications** in the sidebar shows how many things need you and opens `/dashboard/notifications/`. | Nothing.                                                                                                        |
+| Email           | A message to your account email address.                                                               | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
+| **Rocket Chat** | A direct message from the DAIV bot.                                                                    | An administrator has enabled Rocket.Chat, and you have connected your `@username`.                              |
+| **Telegram**    | A direct message from the DAIV bot.                                                                    | An administrator has enabled Telegram, and you have connected your chat.                                        |
 
 A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.
 
@@ -3701,8 +3702,20 @@ A message about a run includes the run's summary. For a run waiting for an answe
 
 DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.
 
-- `/dashboard/notifications/` lists your full history. Filter it with **All**, **Unread** and **Read**, or select **Mark all as read**. Opening a notification marks it read. The **Settings** link opens your [notification channels](#connect-a-channel).
-- The unread badge next to **Notifications** and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
+`/dashboard/notifications/` has two tabs. The **Settings** link opens your [notification channels](#connect-a-channel).
+
+- **Needs you**, the default, lists what is waiting on you now: the same list as [Home's Needs you](https://docs.daivagent.com/dev/features/sessions/#home), without its limit of 8. An item leaves on its own once the session or schedule behind it moves on, wherever you act: answering on the merge request, a follow-up job from your editor and a retry all clear it.
+- **Updates** is your notification history, newest first, with unread notifications highlighted. **Unread** shows only those. **Mark all as read** clears them, and **Mark unread** on a read notification brings it back.
+
+Opening a notification marks it read, and so does opening the page it is about:
+
+- A session marks your notifications about its runs, its CI watch and its pauses read.
+- The sessions list of a batch marks its **Job batch finished** rollup read.
+- A schedule's page marks its **Schedule can't run** notices read.
+
+Only your own notifications are marked read, never those of a teammate who opens the same page.
+
+The number next to **Notifications** in the sidebar is how many items **Needs you** lists. When nothing needs you but you have unread updates, a grey dot shows in its place. The badge and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
 
 ## Connect a channel
 
