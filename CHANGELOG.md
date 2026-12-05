@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Open a session page and start a run sooner: a conversation is rebuilt from its Redis checkpoint in a few round trips instead of about seven per step since its last snapshot, and a branch's merge request is cached for an hour instead of a minute, still cleared by its webhooks ([#1906](https://github.com/srtab/daiv/pull/1906))
 - Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, so it goes down on its own as you answer, retry or archive anywhere; the notifications page opens on a **Needs you** tab, with the history under **Updates**, and Home's **Needs you** adds paused sessions and lists findings only of jobs you started ([#1903](https://github.com/srtab/daiv/pull/1903))
+- Show only images served by DAIV itself in agent messages, Markdown artifacts and repository memory, and only embedded images, audio and video in HTML artifacts, so a message or report can no longer make your browser send data to another site; an image from elsewhere is left out
 
 ### Added
 
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the deployment guide publishing port 8000 on every interface, which let clients skip Nginx and set `X-Forwarded-Proto`: Compose now binds it to `127.0.0.1` and Swarm asks for a firewall rule. Deployments that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))
 - Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
@@ -54,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a GitLab or GitHub webhook stalling DAIV's open live views while DAIV decided whether to act on it ([#1898](https://github.com/srtab/daiv/pull/1898))
 - Fix a lost notification being sent again only near the end of its 24-hour window once more than 200 runs a day had something to notify ([#1899](https://github.com/srtab/daiv/pull/1899))
 - Fix subagents on Anthropic models losing the prompt cache of their system prompt and tools between `task` calls ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Fix a `.daiv.yml` that DAIV can't parse letting everyone trigger DAIV on a repository with `allowed_usernames`: a bad value elsewhere in the file no longer drops the allowlist, and a file that isn't UTF-8 text or doesn't parse, or an allowlist that doesn't parse, now lets no one mention DAIV, label an issue for it or submit a CI identity token job until it is fixed; DAIV reads a broken file again after 5 minutes instead of an hour, and an unquoted numeric username such as `1234` counts as a username ([#1912](https://github.com/srtab/daiv/pull/1912))
+- Fix a CI identity token submitting a job on any repository its platform hosts while DAIV's repository list is empty: until the first repository sync fills it, such jobs get `404` ([#1912](https://github.com/srtab/daiv/pull/1912))
+- Fix a chat follow-up switching a single-repository session to another repository with `X-Repo-ID`, which ran the other repository with the session's history and sandbox: it now gets `400`, as on a multi-repository session ([#1912](https://github.com/srtab/daiv/pull/1912))
 
 ## [3.0.0] - 2026-11-24
 

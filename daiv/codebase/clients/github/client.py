@@ -269,7 +269,10 @@ class GitHubClient(RepoClient):
             ref: The branch or tag name.
 
         Returns:
-            The content of the file. If the file is binary or not a text file, it returns None.
+            The content of the file, or None when no file is at the path (nothing, a directory or a submodule).
+
+        Raises:
+            UnicodeDecodeError: The file isn't UTF-8 text.
         """
         repo = self.client.get_repo(repo_id, lazy=True)
         try:
@@ -279,10 +282,9 @@ class GitHubClient(RepoClient):
             if e.status == 404 and ("repository is empty" in error_message or "not found" in error_message):
                 return None
             raise
-        try:
-            return content.decoded_content.decode()
-        except UnicodeDecodeError:
+        if isinstance(content, list) or content.type != "file":
             return None
+        return content.decoded_content.decode()
 
     def set_repository_webhooks(
         self,

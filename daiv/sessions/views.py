@@ -719,12 +719,12 @@ class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):
 
 
 ARTIFACT_SANDBOX = "allow-scripts allow-popups"
-# connect-src 'none' stops fetch/XHR/WebSocket, but https: subresources (scripts, styles, images, fonts,
-# media) still load, so a report can reach third-party hosts.
+# connect-src 'none' stops fetch/XHR/WebSocket, but https: scripts, styles and fonts still load, so a report can
+# reach third-party hosts.
 ARTIFACT_CONTENT_SECURITY_POLICY = (
     f"sandbox {ARTIFACT_SANDBOX}; default-src 'none'; script-src 'unsafe-inline' https:; "
-    "style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; "
-    "media-src data: blob: https:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+    "style-src 'unsafe-inline' https:; img-src data: blob:; font-src data: https:; "
+    "media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 )
 ARTIFACT_RAW_HEADERS = {
     "Content-Security-Policy": ARTIFACT_CONTENT_SECURITY_POLICY,

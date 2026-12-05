@@ -1253,11 +1253,13 @@ def ci_token(mock_repo_client):
     from accounts.api.ci_identity import CIIdentityVerifier
     from codebase.base import GitPlatform
     from codebase.conf import settings as codebase_settings
+    from codebase.models import RepositoryCatalog
     from core.conf import settings as core_settings
     from tests.unit_tests.accounts.api.test_ci_identity import SIGNING_KEY, gitlab_claims, token
 
     async_to_sync(cache.aclear)()
     CIIdentityVerifier._key_clients.clear()
+    RepositoryCatalog.objects.create(provider="gitlab", slug="group/project", synced_at=timezone.now())
     jwk = jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key(), as_dict=True) | {"kid": "k1", "alg": "RS256"}
     mock_repo_client.get_repository.return_value = mock_repo_client.get_repository.return_value.model_copy(
         update={"pk": 1, "slug": "group/project"}
@@ -1342,6 +1344,17 @@ class TestCIIdentitySubmissions:
 
         assert response.status_code == 401
         assert "(allowed usernames)" in caplog.text
+
+    async def test_a_repository_outside_an_empty_catalog_is_not_found(self, ci_token):
+        from codebase.models import RepositoryCatalog
+
+        await RepositoryCatalog.objects.all().adelete()
+
+        with _enqueued_run_job() as task:
+            response = await _ci_client(ci_token()).post("/jobs", json=_ci_body())
+
+        assert response.status_code == 404
+        task.aenqueue.assert_not_called()
 
     async def test_a_personal_mcp_server_is_refused(self, ci_token):
         from tests.unit_tests.mcp_connectors.helpers import make_server

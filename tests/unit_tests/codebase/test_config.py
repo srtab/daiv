@@ -1,6 +1,12 @@
 from unittest.mock import patch
 
-from codebase.repo_config import CONFIGURATION_CACHE_KEY_PREFIX, CONFIGURATION_CACHE_TIMEOUT, RepositoryConfig
+from codebase.repo_config import (
+    _ALLOWLIST_UNREADABLE_CACHE_KEY,
+    CONFIGURATION_CACHE_KEY_PREFIX,
+    CONFIGURATION_CACHE_TIMEOUT,
+    UNREADABLE_CONFIGURATION_CACHE_TIMEOUT,
+    RepositoryConfig,
+)
 
 
 class RepositoryConfigTest:
@@ -88,10 +94,11 @@ class RepositoryConfigTest:
         assert config.pull_request_assistant.enabled is True
         assert config.issue_addressing.enabled is True
         assert config.slash_commands.enabled is True
+        assert config.is_user_allowed("anyone") is False
         mock_cache.set.assert_called_once_with(
             f"{CONFIGURATION_CACHE_KEY_PREFIX}{repo_id}",
-            config.model_dump(exclude_unset=True),
-            CONFIGURATION_CACHE_TIMEOUT,
+            config.model_dump(exclude_unset=True) | {_ALLOWLIST_UNREADABLE_CACHE_KEY: True},
+            UNREADABLE_CONFIGURATION_CACHE_TIMEOUT,
         )
 
     @patch("codebase.repo_config.cache")

@@ -7,8 +7,16 @@ from typing import TYPE_CHECKING, Annotated, Any
 from django.core.cache import cache
 
 import yaml
-from pydantic import AliasChoices, BaseModel, BeforeValidator, Field, SkipValidation, ValidationError, field_validator
-from yaml.parser import ParserError
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    PrivateAttr,
+    SkipValidation,
+    ValidationError,
+    field_validator,
+)
 
 from core.constants import BEFORE_PUBLISH_MAX_COMMANDS, ModelName  # noqa: TC001
 from core.model_choice import ModelChoice, parse_model_choices  # noqa: TC001
@@ -19,8 +27,10 @@ if TYPE_CHECKING:
     from codebase.clients import RepoClient
 
 CONFIGURATION_FILE_NAME = ".daiv.yml"
-CONFIGURATION_CACHE_KEY_PREFIX = "repo_config:"
+CONFIGURATION_CACHE_KEY_PREFIX = "repo_config:v2:"
 CONFIGURATION_CACHE_TIMEOUT = 60 * 60 * 1  # 1 hour
+UNREADABLE_CONFIGURATION_CACHE_TIMEOUT = 60 * 5
+_ALLOWLIST_UNREADABLE_CACHE_KEY = "_allowlist_unreadable"
 
 
 logger = logging.getLogger("daiv.core")
@@ -222,7 +232,7 @@ class RepositoryConfig(BaseModel):
     Configuration for a repository.
     """
 
-    allowed_usernames: tuple[str, ...] = Field(
+    allowed_usernames: tuple[Annotated[str, Field(coerce_numbers_to_str=True)], ...] = Field(
         default_factory=tuple,
         description=(
             "List of usernames allowed to interact with DAIV on this repository. "
@@ -292,14 +302,74 @@ class RepositoryConfig(BaseModel):
     )
     models: Models = Field(default_factory=Models, description="Configure model settings for agents.")
 
+    _allowlist_unreadable: bool = PrivateAttr(default=False)
+
     def is_user_allowed(self, username: str) -> bool:
         """
         Check if a user is allowed to interact with DAIV on this repository.
-        When the allowlist is empty, all users are allowed.
+        When the allowlist is empty, all users are allowed; when the file or its allowlist could not be parsed, none.
         """
+        if self._allowlist_unreadable:
+            return False
         if not self.allowed_usernames:
             return True
         return username.lower() in {u.lower() for u in self.allowed_usernames}
+
+    @classmethod
+    def _read(cls, repo_id: str, repository: Repository, repo_client: RepoClient) -> RepositoryConfig:
+        """The configuration in the repository's file on its default branch, the defaults when there is none."""
+        try:
+            content = repo_client.get_repository_file(repo_id, CONFIGURATION_FILE_NAME, ref=repository.default_branch)
+        except UnicodeDecodeError:
+            logger.exception("%s for repository %s is not UTF-8; allowing no one", CONFIGURATION_FILE_NAME, repo_id)
+            return cls._unreadable()
+        return cls._from_file(repo_id, content) if content else cls()
+
+    @classmethod
+    def _from_file(cls, repo_id: str, content: str) -> RepositoryConfig:
+        """Parse ``content``, the repository's configuration file. A value that doesn't validate drops the rest of the
+        file to the defaults but keeps ``allowed_usernames``; a file or allowlist that can't be parsed allows no one."""
+        try:
+            data = yaml.safe_load(StringIO(content))
+        except yaml.YAMLError:
+            logger.exception("Failed to parse %s for repository %s; allowing no one", CONFIGURATION_FILE_NAME, repo_id)
+            return cls._unreadable()
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            logger.error("%s for repository %s is not a mapping; allowing no one", CONFIGURATION_FILE_NAME, repo_id)
+            return cls._unreadable()
+        try:
+            return cls.model_validate(data)
+        except ValidationError:
+            logger.exception(
+                "Failed to parse %s for repository %s; using the defaults for all but allowed_usernames",
+                CONFIGURATION_FILE_NAME,
+                repo_id,
+            )
+        if "allowed_usernames" not in data:
+            return cls()
+        try:
+            return cls.model_validate({"allowed_usernames": data["allowed_usernames"]})
+        except ValidationError:
+            logger.error(
+                "Failed to parse allowed_usernames in %s for repository %s; allowing no one",
+                CONFIGURATION_FILE_NAME,
+                repo_id,
+            )
+            return cls._unreadable()
+
+    @classmethod
+    def _unreadable(cls) -> RepositoryConfig:
+        config = cls()
+        config._allowlist_unreadable = True
+        return config
+
+    @classmethod
+    def _from_cache(cls, cached: dict[str, Any]) -> RepositoryConfig:
+        config = cls(**cached)
+        config._allowlist_unreadable = cached.get(_ALLOWLIST_UNREADABLE_CACHE_KEY, False)
+        return config
 
     @staticmethod
     def get_config(
@@ -317,7 +387,7 @@ class RepositoryConfig(BaseModel):
         Args:
             repo_id (str): The repository ID.
             repository (Repository | None): The repository object.
-            offline (bool): Whether to use the cached configuration or to fetch it from the repository.
+            offline (bool): The cached configuration, else the defaults uncached; never reads the file.
             repo_client (RepoClient | None): The client to read the repository with; the configured platform's when
                 omitted.
 
@@ -329,7 +399,7 @@ class RepositoryConfig(BaseModel):
         cache_key = f"{CONFIGURATION_CACHE_KEY_PREFIX}{repo_id}"
 
         if (cached_config := cache.get(cache_key)) is not None:
-            return RepositoryConfig(**cached_config)
+            return RepositoryConfig._from_cache(cached_config)
 
         if repo_client is None:
             repo_client = RepoClient.create_instance()
@@ -337,27 +407,19 @@ class RepositoryConfig(BaseModel):
         if repository is None:
             repository = repo_client.get_repository(repo_id)
 
-        if not offline and (
-            config_file := repo_client.get_repository_file(
-                repo_id, CONFIGURATION_FILE_NAME, ref=repository.default_branch
-            )
-        ):
-            try:
-                config = RepositoryConfig(**yaml.safe_load(StringIO(config_file)))
-            except ValidationError, ParserError:
-                logger.exception(
-                    "Failed to parse %s for repository %s; falling back to default configuration",
-                    CONFIGURATION_FILE_NAME,
-                    repo_id,
-                )
-                config = RepositoryConfig()
-        else:
-            config = RepositoryConfig()
+        if offline:
+            return RepositoryConfig(default_branch=repository.default_branch)
 
+        config = RepositoryConfig._read(repo_id, repository, repo_client)
         if not config.default_branch:
             config.default_branch = repository.default_branch
 
-        cache.set(cache_key, config.model_dump(exclude_unset=True), CONFIGURATION_CACHE_TIMEOUT)
+        cached = config.model_dump(exclude_unset=True)
+        timeout = CONFIGURATION_CACHE_TIMEOUT
+        if config._allowlist_unreadable:
+            cached[_ALLOWLIST_UNREADABLE_CACHE_KEY] = True
+            timeout = UNREADABLE_CONFIGURATION_CACHE_TIMEOUT
+        cache.set(cache_key, cached, timeout)
         logger.info("Cached configuration for repository %s", repo_id)
         return config
 

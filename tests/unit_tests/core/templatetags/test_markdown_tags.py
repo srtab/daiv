@@ -1,3 +1,7 @@
+from django.contrib.sites.models import Site
+
+import pytest
+
 from core.templatetags.markdown_tags import render_markdown
 
 
@@ -50,3 +54,37 @@ def test_consecutive_calls_do_not_leak_state():
     out2 = render_markdown("Just text")
     assert "<h1>" not in out2
     assert "Just text" in out2
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "https://evil.example/pixel.png?d=secret",
+        "HTTP://EVIL.EXAMPLE/pixel.png",
+        "//evil.example/pixel.png",
+        "\\\\evil.example/pixel.png",
+        "/\\evil.example/pixel.png",
+        "/&#9;/evil.example/pixel.png",
+        "//[evil.example/pixel.png",
+    ],
+)
+def test_image_on_another_origin_loses_its_src(db, src):
+    out = render_markdown(f'<img src="{src}" alt="leak">')
+    assert "evil.example" not in out
+    assert "leak" in out
+
+
+@pytest.mark.parametrize("src", ["/media/artifacts/chart.png", "chart.png", "/dashboard/artifacts/1/raw/"])
+def test_relative_image_is_kept(db, src):
+    assert f'src="{src}"' in render_markdown(f"![chart]({src})")
+
+
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_image_on_daiv_own_host_is_kept(db, scheme):
+    src = f"{scheme}://{Site.objects.get_current().domain}/dashboard/artifacts/1/raw/"
+    assert f'src="{src}"' in render_markdown(f"![chart]({src})")
+
+
+def test_links_to_other_origins_are_kept(db):
+    out = render_markdown("[docs](https://docs.example.com/page)")
+    assert 'href="https://docs.example.com/page"' in out

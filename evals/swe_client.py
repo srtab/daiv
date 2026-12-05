@@ -125,10 +125,11 @@ class SWERepoClient(RepoClient):
             ref: The branch, tag, or commit SHA.
 
         Returns:
-            The content of the file, or None if the file doesn't exist or is binary.
+            The content of the file, or None if the file doesn't exist.
 
         Raises:
             RuntimeError: If load_repo has not been called.
+            UnicodeDecodeError: If the file isn't UTF-8 text.
         """
         if self._loaded_repo is None:
             raise RuntimeError(
@@ -140,11 +141,7 @@ class SWERepoClient(RepoClient):
         if not file_path_obj.exists():
             return None
 
-        try:
-            return file_path_obj.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            # File is binary or not UTF-8
-            return None
+        return file_path_obj.read_text(encoding="utf-8")
 
     def set_repository_webhooks(
         self,

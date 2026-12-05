@@ -1,9 +1,9 @@
-ARG TAILWIND_VERSION="v4.2.2"
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 #########################################################################################################
 # Python compile image
 #########################################################################################################
-FROM python:3.14.7-slim-bookworm AS app-compiler
+FROM python:3.14.7-slim-bookworm@sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56 AS app-compiler
 
 ENV PYTHONUNBUFFERED=1
 
@@ -18,7 +18,7 @@ RUN apt-get update \
 
 # Install uv
 # Ref: https://docs.astral.sh/uv/guides/integration/docker/#installing-uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+COPY --from=uv /uv /bin/uv
 
 ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1
@@ -35,9 +35,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 #########################################################################################################
 # Python build image
 #########################################################################################################
-FROM python:3.14.7-slim-bookworm AS python-builder
-
-ARG TAILWIND_VERSION
+FROM python:3.14.7-slim-bookworm@sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56 AS python-builder
 
 LABEL maintainer="srtabs@gmail.com"
 
@@ -93,16 +91,15 @@ COPY --chown=daiv:daiv ./docker/production/app/start-crontask /home/daiv/start-c
 USER daiv
 WORKDIR /home/daiv
 
-RUN chmod +x entrypoint start-app start-worker start-crontask \
+RUN --mount=type=bind,source=docker/install-tailwind,target=/tmp/install-tailwind \
+  chmod +x entrypoint start-app start-worker start-crontask \
   && python -m compileall app \
   && django-admin compilemessages --ignore=.venv/**/locale \
   && mkdir -p data/media data/static \
   # Build Tailwind CSS
-  && ARCH=$(dpkg --print-architecture | sed 's/amd64/x64/' | sed 's/arm64/arm64/') \
-  && curl -sfLO "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${ARCH}" \
-  && chmod +x "tailwindcss-linux-${ARCH}" \
-  && ./"tailwindcss-linux-${ARCH}" -i app/static_src/css/input.css -o app/static/css/styles.css --minify \
-  && rm "tailwindcss-linux-${ARCH}"
+  && sh /tmp/install-tailwind tailwindcss \
+  && ./tailwindcss -i app/static_src/css/input.css -o app/static/css/styles.css --minify \
+  && rm tailwindcss
 
 # Declared last so the per-commit values only invalidate this final layer.
 ARG GIT_SHA

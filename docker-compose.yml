@@ -45,7 +45,7 @@ services:
       start_period: 30s
       retries: 5
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   redis:
     image: redis:8.6-alpine
@@ -61,15 +61,15 @@ services:
     volumes:
       - ./data/redis:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   mailpit:
     image: axllent/mailpit:latest
     container_name: daiv-mailpit
     restart: unless-stopped
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
   app:
     <<: *x_app_default
@@ -142,8 +142,8 @@ services:
         registry['enable'] = false
         gitlab_pages['enable'] = false
     ports:
-      - "8929:8929"
-      - "2224:22"
+      - "127.0.0.1:8929:8929"
+      - "127.0.0.1:2224:22"
     volumes:
       - "./data/gitlab/config:/etc/gitlab"
       - "./data/gitlab/logs:/var/log/gitlab"
@@ -181,7 +181,7 @@ services:
     env_file:
       - ./docker/local/sandbox/config.env
     ports:
-      - "8888:8000"
+      - "127.0.0.1:8888:8000"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./../daiv-sandbox/daiv_sandbox:/home/app/daiv_sandbox
@@ -200,9 +200,10 @@ services:
     profiles:
       - github
     container_name: daiv-smee
-    restart: unless-stopped
-    command: smee --url https://smee.io/GiX7tLSvzqK35HSy --target https://app:8000/api/codebase/callbacks/github/
+    restart: on-failure:3
+    command: sh -c 'exec smee --url "$${SMEE_URL:?set SMEE_URL in .env to your own channel from https://smee.io/new}" --target https://app:8000/api/codebase/callbacks/github/'
     environment:
+      SMEE_URL:
       NODE_TLS_REJECT_UNAUTHORIZED: 0
     depends_on:
       app:
