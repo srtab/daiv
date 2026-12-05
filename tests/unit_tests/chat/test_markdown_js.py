@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
+from tests.unit_tests.chat.chat_stream_driver import JS_DIR
 from tests.unit_tests.jsdriver import requires_node, run_node
-from tests.unit_tests.test_template_comments import DAIV_DIR
 
 pytestmark = requires_node
 
-MARKDOWN_JS = DAIV_DIR / "chat" / "static" / "chat" / "js" / "markdown.js"
+MARKDOWN_JS = JS_DIR / "markdown.js"
 
 _HARNESS = """
 import { readFileSync } from "node:fs";
@@ -43,7 +43,6 @@ sandbox.renderMarkdown("first");
 sandbox.renderMarkdown("second");
 
 const fake = ({ tag, attrs }) => ({
-  nodeType: 1,
   tagName: tag.toUpperCase(),
   attrs: { ...attrs },
   removed: false,

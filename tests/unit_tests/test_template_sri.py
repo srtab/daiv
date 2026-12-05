@@ -6,30 +6,25 @@ the project ships, not a daiv module.
 
 from __future__ import annotations
 
-import re
+from django.template.base import Lexer, TokenType
+
+from bs4 import BeautifulSoup
 
 from tests.unit_tests.test_template_comments import DAIV_DIR, iter_template_files
 
-TEMPLATE_SYNTAX_RE = re.compile(r"\{%.*?%\}|\{\{.*?\}\}|\{#.*?#\}", re.DOTALL)
-TAG_RE = re.compile(r"<(script|link)\b([^>]*)>", re.IGNORECASE)
-ATTR_RE = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
 LOADING_LINK_RELS = {"stylesheet", "modulepreload", "preload"}
 
 
 def external_subresources_missing_sri(source: str) -> list[str]:
+    markup = "".join(token.contents for token in Lexer(source).tokenize() if token.token_type is TokenType.TEXT)
     missing = []
-    for match in TAG_RE.finditer(TEMPLATE_SYNTAX_RE.sub(" ", source)):
-        tag = match.group(1).lower()
-        attrs = {
-            m.group(1).lower(): next(value for value in m.group(2, 3, 4) if value is not None)
-            for m in ATTR_RE.finditer(match.group(2))
-        }
-        url = attrs.get("src") if tag == "script" else attrs.get("href")
+    for element in BeautifulSoup(markup, "html.parser").find_all(["script", "link"]):
+        url = element.get("src" if element.name == "script" else "href")
         if not url or not url.startswith(("http://", "https://", "//")):
             continue
-        if tag == "link" and not LOADING_LINK_RELS & set(attrs.get("rel", "").lower().split()):
+        if element.name == "link" and not LOADING_LINK_RELS & {rel.lower() for rel in element.get("rel", [])}:
             continue
-        if not attrs.get("integrity", "").startswith("sha384-") or attrs.get("crossorigin") != "anonymous":
+        if not element.get("integrity", "").startswith("sha384-") or element.get("crossorigin") != "anonymous":
             missing.append(url)
     return missing
 

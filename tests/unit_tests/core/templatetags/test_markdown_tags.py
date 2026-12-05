@@ -75,7 +75,7 @@ def test_image_on_another_origin_loses_its_src(db, src):
 
 
 @pytest.mark.parametrize("src", ["/media/artifacts/chart.png", "chart.png", "/dashboard/artifacts/1/raw/"])
-def test_relative_image_is_kept(src):
+def test_relative_image_is_kept(db, src):
     assert f'src="{src}"' in render_markdown(f"![chart]({src})")
 
 

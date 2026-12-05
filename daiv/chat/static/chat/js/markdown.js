@@ -36,13 +36,13 @@
 
   // Agent output is untrusted: a resource it points at another origin is fetched by every viewer's browser.
   const confineResources = (node) => {
-    if (node.nodeType !== 1) return;
+    const offOrigin = (attr) => node.hasAttribute(attr) && !isLocalResource(node.getAttribute(attr));
 
-    if (["src", "poster"].some((attr) => node.hasAttribute(attr) && !isLocalResource(node.getAttribute(attr)))) {
+    if (offOrigin("src") || offOrigin("poster")) {
       node.remove();
       return;
     }
-    if (node.hasAttribute("background") && !isLocalResource(node.getAttribute("background"))) {
+    if (offOrigin("background")) {
       node.removeAttribute("background");
     }
     if ((node.tagName === "A" || node.tagName === "AREA") && node.hasAttribute("target")) {
