@@ -4,12 +4,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from automation.agent.middlewares.git_platform.cli import (
-    CliInvocation,
-    _repo_relative_flag_values,
-    check_subcommand,
-    run_cli,
-)
+from automation.agent.middlewares.git_platform.cli import CliInvocation, check_subcommand, run_cli
 from automation.agent.middlewares.git_platform.github import GITHUB_CLI
 from automation.agent.middlewares.git_platform.gitlab import GITLAB_CLI
 from tests.unit_tests.automation.agent.middlewares.git_platform.conftest import cli_process, gitlab_runtime
@@ -54,39 +49,46 @@ async def test_postprocess_shapes_the_output_before_it_is_written():
 
 
 class TestPublishedTextIsRepoRelative:
-    def test_flag_values_are_rewritten_in_every_form(self):
-        args = [
-            "pr",
-            "create",
-            "--title",
-            "Fix /workspace/repo/a.py",
-            "--description=See /workspace/repo/b.py",
-            "-b",
-            "Touches /workspace/repo/c.py",
-            "--notes",
-            "Released /workspace/repo/f.py",
-            "--position",
-            '{"new_path": "/workspace/repo/d.py"}',
-            "--body-file",
-            "/workspace/repo/e.md",
+    def test_text_flag_values_are_rewritten_in_every_form(self):
+        command = check_subcommand(
+            GITHUB_CLI,
+            'pr create --title "Fix /workspace/repo/a.py" --body="See /workspace/repo/b.py" '
+            "-db/workspace/repo/c.py --head /workspace/repo/d",
+        )
+
+        assert not isinstance(command, str)
+        assert command.args.argv() == [
+            "--title=Fix a.py",
+            "--body=See b.py",
+            "--draft",
+            "--body=c.py",
+            "--head=/workspace/repo/d",
         ]
 
-        assert _repo_relative_flag_values(args) == [
-            "pr",
-            "create",
-            "--title",
-            "Fix a.py",
-            "--description=See b.py",
-            "-b",
-            "Touches c.py",
-            "--notes",
-            "Released f.py",
-            "--position",
-            '{"new_path": "/workspace/repo/d.py"}',
-            "--body-file",
-            "/workspace/repo/e.md",
-        ]
+    def test_a_short_flag_is_rewritten_only_where_it_carries_text(self):
+        command = check_subcommand(GITHUB_CLI, "issue develop 1 -b /workspace/repo/base")
 
-    @pytest.mark.parametrize("flag", ["-n", "--note", "--message", "--content"])
-    def test_other_text_flags_are_rewritten(self, flag):
-        assert _repo_relative_flag_values(["x", flag, "See /workspace/repo/a.py"]) == ["x", flag, "See a.py"]
+        assert not isinstance(command, str)
+        assert command.args.value("--base") == "/workspace/repo/base"
+
+    @pytest.mark.parametrize(
+        "subcommand",
+        [
+            'project-issue update --iid 1 --description "See /workspace/repo/a.py"',
+            'project-merge-request-draft-note create --mr-iid 1 --note "See /workspace/repo/a.py"',
+        ],
+    )
+    def test_gitlab_text_flags_are_rewritten(self, subcommand):
+        command = check_subcommand(GITLAB_CLI, subcommand)
+
+        assert not isinstance(command, str)
+        assert command.args.argv()[-1].endswith("=See a.py")
+
+    def test_a_position_keeps_its_paths(self):
+        position = '{"new_path": "/workspace/repo/d.py"}'
+        command = check_subcommand(
+            GITLAB_CLI, f"project-merge-request-discussion create --mr-iid 1 --body x --position '{position}'"
+        )
+
+        assert not isinstance(command, str)
+        assert command.args.value("--position") == position

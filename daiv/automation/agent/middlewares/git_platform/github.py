@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, cast
 from django.core.cache import cache
 
 from automation.agent.middlewares.git_platform.cli import (
-    AllowCommands,
     CliInvocation,
     Flag,
     FlagTable,
+    ParsedArgs,
     PlatformCli,
     check_subcommand,
     parse_flags,
@@ -58,7 +58,6 @@ _URL = re.compile(r"\s*https?:", re.IGNORECASE)
 _OTHER_REPOSITORY_QUALIFIER = re.compile(r"(?:^|[\s(])-?(?:repo|org|user):", re.IGNORECASE)
 _JQ_ENVIRONMENT = re.compile(r"\$ENV\b|(?<![\w.$])env\b")
 _REJECTED_TOKEN = re.compile(r"\bHTTP 401\b")
-_RUN_LOG_FLAGS = frozenset({"--log", "--log=true", "--log-failed", "--log-failed=true"})
 
 
 def _issue_numbers(value: str) -> str | None:
@@ -134,6 +133,7 @@ def _jq_filter(value: str) -> str | None:
 
 
 _VALUE_CHECKS: dict[str, Callable[[str], str | None]] = {
+    "any": _not_a_url,
     "issue": _issue_numbers,
     "query": _search_query,
     "jq": _jq_filter,
@@ -150,15 +150,16 @@ class _GhCommand:
 def _gh(spec: str = "", *, args: str | None = None, max_args: int | None = None) -> _GhCommand:
     """One ``gh`` command's allowlist. ``spec`` lists its flags: ``--body/-b`` is a switch with a short spelling,
     ``--body/-b=`` takes a value, and ``--parent=issue`` takes a value that ``_VALUE_CHECKS["issue"]`` checks.
-    ``args`` names the check on its positionals: ``issue``, ``query``, or ``any`` for no check but :func:`_not_a_url`;
-    without it the command takes none.
+    ``args`` names the check on its positionals, ``any`` being :func:`_not_a_url`; without it the command takes none.
     """
     table: dict[str, Flag] = {}
     for token in [*spec.split(), "--help/-h"]:
         spellings, takes_value, check = token.partition("=")
-        flag = Flag(name=spellings.split("/")[0], takes_value=bool(takes_value), check=_VALUE_CHECKS.get(check))
+        flag = Flag(
+            name=spellings.split("/")[0], takes_value=bool(takes_value), check=_VALUE_CHECKS[check] if check else None
+        )
         table.update(dict.fromkeys(spellings.split("/"), flag))
-    positional_check = None if args is None else _VALUE_CHECKS.get(args, _not_a_url)
+    positional_check = None if args is None else _VALUE_CHECKS[args]
     return _GhCommand(flags=table, positional_check=positional_check, max_positionals=max_args)
 
 
@@ -287,10 +288,8 @@ GITHUB_CLI_COMMANDS: dict[str, dict[str, _GhCommand]] = {
     },
 }
 
-GITHUB_CLI_ALLOW_COMMANDS: AllowCommands = {resource: set(actions) for resource, actions in GITHUB_CLI_COMMANDS.items()}
 
-
-def _check_github_arguments(resource: str, action: str, args: list[str]) -> list[str] | str:
+def _check_github_arguments(resource: str, action: str, args: list[str]) -> ParsedArgs | str:
     gh = GITHUB_CLI_COMMANDS[resource][action]
     command = f"{resource} {action}"
     parsed = parse_flags(args, gh.flags, command)
@@ -304,8 +303,7 @@ def _check_github_arguments(resource: str, action: str, args: list[str]) -> list
     for value in positionals:
         if gh.positional_check and (error := gh.positional_check(value)):
             return error
-    separator = ["--"] if any(value.startswith("-") for value in positionals) else []
-    return [*parsed.canonical_flags(), *separator, *positionals]
+    return parsed
 
 
 GITHUB_CLI = PlatformCli(
@@ -314,7 +312,7 @@ GITHUB_CLI = PlatformCli(
     executable="gh",
     usage="<object> <action> [arguments...]",
     example="issue view 123",
-    allow_commands=GITHUB_CLI_ALLOW_COMMANDS,
+    allow_commands=GITHUB_CLI_COMMANDS,
     check_arguments=_check_github_arguments,
 )
 
@@ -343,20 +341,23 @@ async def run_github_subcommand(
     subcommand: str, runtime: ToolRuntime[RuntimeCtx], to_file: bool, *, backend: BackendProtocol
 ) -> str:
     """Run a `gh` CLI subcommand on behalf of the ``gh`` tool, scoped to the run's repository."""
-    args = check_subcommand(GITHUB_CLI, subcommand)
-    if isinstance(args, str):
-        return args
+    command = check_subcommand(GITHUB_CLI, subcommand)
+    if isinstance(command, str):
+        return command
+
+    async def drop_a_rejected_token(stderr: str) -> str | None:
+        if not _REJECTED_TOKEN.search(stderr):
+            return None
+        await cache.adelete(_github_cli_token_key(runtime))
+        return "(GitHub rejected the tool's token, which is now renewed: run the command again.)"
 
     token = await asyncio.to_thread(_github_cli_token, runtime)
-    resource, action, rest = args[0], args[1], args[2:]
-    is_run_log = resource == "run" and action == "view" and not _RUN_LOG_FLAGS.isdisjoint(rest)
+    resource, action, args = command.resource, command.action, command.args
+    is_run_log = resource == "run" and action == "view" and (args.is_on("--log") or args.is_on("--log-failed"))
     invocation = CliInvocation(
-        args=[resource, action, "--repo", runtime.context.repository.slug, *rest],
+        args=[resource, action, "--repo", runtime.context.repository.slug, *args.argv()],
         env={"GIT_TERMINAL_PROMPT": "0", "NO_COLOR": "1", "GH_TOKEN": token, "GH_PAGER": "cat"},
         postprocess=partial(clean_job_logs, git_platform=GitPlatform.GITHUB) if is_run_log else None,
+        on_failure=drop_a_rejected_token,
     )
-    result = await run_cli(GITHUB_CLI, invocation, runtime, to_file=to_file, backend=backend)
-    if result.startswith("error: GitHub command failed") and _REJECTED_TOKEN.search(result):
-        await cache.adelete(_github_cli_token_key(runtime))
-        result += "\n(GitHub rejected the tool's token, which is now renewed: run the command again.)"
-    return result
+    return await run_cli(GITHUB_CLI, invocation, runtime, to_file=to_file, backend=backend)

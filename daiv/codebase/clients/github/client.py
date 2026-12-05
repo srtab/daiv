@@ -405,7 +405,7 @@ class GitHubClient(RepoClient):
         installation = self._integration.get_app_installation(self.client_installation.id)
         if installation.permissions.get("workflows") == "write":
             permissions["workflows"] = "write"
-        return self._request_installation_token({"permissions": permissions, "repository_ids": [repository.pk]})
+        return self._request_installation_token(repository, permissions)
 
     def mint_repository_token(self, repository: Repository, permissions: Mapping[str, str]) -> str:
         """Mint a short-lived installation token for this repository alone, with ``permissions`` each capped at the
@@ -416,14 +416,14 @@ class GitHubClient(RepoClient):
             for name, level in permissions.items()
             if granted.get(name) in _PERMISSION_LEVELS
         }
-        return self._request_installation_token({"permissions": capped, "repository_ids": [repository.pk]})
+        return self._request_installation_token(repository, capped)
 
-    def _request_installation_token(self, body: dict[str, object]) -> str:
+    def _request_installation_token(self, repository: Repository, permissions: Mapping[str, str]) -> str:
         _headers, response = self._integration.requester.requestJsonAndCheck(
             "POST",
             f"/app/installations/{self.client_installation.id}/access_tokens",
             headers={"Accept": Consts.mediaTypeIntegrationPreview},
-            input=body,
+            input={"permissions": permissions, "repository_ids": [repository.pk]},
         )
         # requestJsonAndCheck raises GithubException on non-2xx, but a 2xx whose body lacks "token"
         # (API contract drift) would otherwise surface as a bare, contextless KeyError far downstream.
