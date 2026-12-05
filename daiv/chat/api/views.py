@@ -269,14 +269,15 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
         raise HttpError(404, "Thread not found")
     if not created and session.archived_at is not None:
         raise HttpError(400, "This session is archived. Unarchive it to send follow-ups.")
-    repo_ids = [session.repo_id] if created else await session.arepo_ids()
-    if len(repo_ids) > 1:
-        try:
-            await aassert_repo_access(user, repo_ids)
-        except RepoAccessError as err:
-            raise Http404(str(err)) from err
+    if not created:
         if repo_id != session.repo_id:
-            raise HttpError(400, "This session works on several repositories; its main repository can't be changed.")
+            raise HttpError(400, "This session's repository can't be changed. Start a new session to work on another.")
+        repo_ids = await session.arepo_ids()
+        if len(repo_ids) > 1:
+            try:
+                await aassert_repo_access(user, repo_ids)
+            except RepoAccessError as err:
+                raise Http404(str(err)) from err
 
     # Re-validate the pinned override before any other gate: a Provider row may
     # have been disabled or renamed since the session was created, OR a thinking

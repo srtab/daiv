@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix subagents on Anthropic models losing the prompt cache of their system prompt and tools between `task` calls ([#1899](https://github.com/srtab/daiv/pull/1899))
 - Fix a `.daiv.yml` that DAIV can't parse letting everyone trigger DAIV on a repository with `allowed_usernames`: a bad value elsewhere in the file no longer drops the allowlist, and a file or allowlist that doesn't parse now lets no one mention DAIV, label an issue for it or submit a CI identity token job until it is fixed; DAIV reads a broken file again after 5 minutes instead of an hour
 - Fix a CI identity token submitting a job on any repository its platform hosts while DAIV's repository list is empty: until the first repository sync fills it, such jobs get `404`
+- Fix a chat follow-up switching a single-repository session to another repository with `X-Repo-ID`, which ran the other repository with the session's history and sandbox: it now gets `400`, as on a multi-repository session
 
 ## [3.0.0] - 2026-11-24
 
