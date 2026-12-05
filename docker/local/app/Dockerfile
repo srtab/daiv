@@ -1,15 +1,6 @@
-# Bump with the checksums in the release's sha256sums.txt, in both app Dockerfiles.
-ARG TAILWIND_VERSION="v4.2.2"
-ARG TAILWIND_SHA256_X64="4ab84f2b496c402d3ec4fd25e0e5559fe1184d886dadae8fb4438344ec044c22"
-ARG TAILWIND_SHA256_ARM64="ad627e77b496cccada4a6e26eafff698ef0829081e575a4baf3af8524bb00747"
-
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
-
-ARG TAILWIND_VERSION
-ARG TAILWIND_SHA256_X64
-ARG TAILWIND_SHA256_ARM64
 
 LABEL maintainer="srtabs@gmail.com"
 
@@ -74,14 +65,7 @@ RUN uv sync \
     && mkdir -p /home/app/data
 
 # Install Tailwind CSS standalone CLI (v4)
-RUN case "$(dpkg --print-architecture)" in \
-        amd64) ARCH=x64 TAILWIND_SHA256="$TAILWIND_SHA256_X64" ;; \
-        arm64) ARCH=arm64 TAILWIND_SHA256="$TAILWIND_SHA256_ARM64" ;; \
-        *) echo "No Tailwind binary for $(dpkg --print-architecture)" >&2; exit 1 ;; \
-    esac \
-    && mkdir -p /home/app/.local/bin \
-    && curl -sfLo /home/app/.local/bin/tailwindcss "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${ARCH}" \
-    && echo "${TAILWIND_SHA256}  /home/app/.local/bin/tailwindcss" | sha256sum -c - \
-    && chmod +x /home/app/.local/bin/tailwindcss
+RUN --mount=type=bind,source=docker/install-tailwind,target=/tmp/install-tailwind \
+    sh /tmp/install-tailwind /home/app/.local/bin/tailwindcss
 
 COPY --chown=app:app docker/local/app/start-* /home/app/docker/

@@ -384,7 +384,7 @@ secrets:
 13.  The SMTP user. DAIV sends the `email_host_password` secret only when this is set; delete the line if your relay needs no authentication. Without an SMTP server, replace the `EMAIL_*` lines with `EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend` and read the sign-in code from `docker service logs daiv_app`.
 14.  **Optional**: uncomment the two `allauth_*` lines under `app`'s `secrets:` and the two under the top-level `secrets:` only after you create both secrets. DAIV then takes the OAuth client ID and secret from them and locks the fields under **Configuration** → **Authentication**. Leave them commented to set up OAuth login in the dashboard.
 15.  Gives an agent run time to stop cleanly when the worker restarts, for example on a deploy. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.
-16.  **Required**: block port 8000 from outside the server, for example in your cloud provider's firewall, so clients reach DAIV only through Nginx. DAIV trusts the `X-Forwarded-Proto` header to tell HTTPS requests apart, and a client that reaches the port directly can set it. Swarm ignores a host IP such as `127.0.0.1:` here and publishes the port on every interface, and Docker's published ports bypass host firewalls such as `ufw`.
+16.  **Required**: block port 8000 from outside the server, for example in your cloud provider's firewall, so clients can't skip Nginx and set the `X-Forwarded-Proto` header DAIV trusts. Swarm ignores a host IP such as `127.0.0.1:` here, and Docker's published ports bypass host firewalls such as `ufw`.
 
 ## Deploy with Docker Compose
 
@@ -613,7 +613,7 @@ volumes:
 18. Use the same API key as in annotation 12.
 19. The egress CA from step 1 of [Deploy with Docker Compose](#deploy-with-docker-compose).
 20. Gives an agent run time to stop cleanly when the worker restarts, for example on `docker compose up -d` with a new image. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.
-21. Publishes the port on the loopback interface only, so clients reach DAIV only through Nginx: DAIV trusts the `X-Forwarded-Proto` header to tell HTTPS requests apart, and a client that reaches the port directly can set it. If Nginx runs on another server, replace `127.0.0.1` with the internal IP it connects to.
+21. Loopback only, so clients can't skip Nginx and set the `X-Forwarded-Proto` header DAIV trusts. If Nginx runs on another server, replace `127.0.0.1` with the internal IP it connects to.
 
 ## Put DAIV behind Nginx
 

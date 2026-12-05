@@ -201,10 +201,9 @@ services:
       - github
     container_name: daiv-smee
     restart: on-failure:3
-    # SMEE_URL is your own channel from https://smee.io/new: anyone who knows a channel can read its deliveries.
     command: sh -c 'exec smee --url "$${SMEE_URL:?set SMEE_URL in .env to your own channel from https://smee.io/new}" --target https://app:8000/api/codebase/callbacks/github/'
     environment:
-      SMEE_URL: ${SMEE_URL:-}
+      SMEE_URL:
       NODE_TLS_REJECT_UNAUTHORIZED: 0
     depends_on:
       app:

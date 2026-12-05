@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'docker/production/app/**'
+      - 'docker/install-tailwind'
       - 'uv.lock'
       - '.github/workflows/docker.yml'
 

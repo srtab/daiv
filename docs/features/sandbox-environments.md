@@ -91,7 +91,7 @@ Each variable has a name and a value. A name is a shell identifier: letters, dig
 - Set a row's toggle to **Secret** to hide its value. DAIV never shows a stored secret again: the dashboard shows the placeholder `🔒 keep existing`, and API and MCP responses show `******`. When you save, a secret keeps its stored value unless you type a new one.
 
 !!! warning "The agent can read secret variables"
-    **Secret** hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, so the agent and every command it runs can read it, for example with `printenv`, and can copy it into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an [allowed host](#allowed-hosts) instead: the egress proxy adds it to the requests, and it never enters the sandbox.
+    **Secret** hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, which the agent and its commands can read (`printenv`) and leak into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an [allowed host](#allowed-hosts): the egress proxy adds it, and it never enters the sandbox.
 
 DAIV encrypts the values with Fernet before it stores them and decrypts them when a run needs them, using `DAIV_ENCRYPTION_KEY` (see [Environment variables](../reference/env-variables.md#external-url-and-encryption-key)). If the key changes and DAIV can no longer decrypt the stored values, the form refuses to save until you re-enter every secret value. Agent runs continue without the unreadable variables.
 

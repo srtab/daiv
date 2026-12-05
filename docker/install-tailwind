@@ -1,0 +1,17 @@
+#!/bin/sh
+#
+# Downloads the Tailwind CSS standalone CLI to $1 and checks its sha256.
+# Bump the version with the checksums from the release's sha256sums.txt.
+
+set -eu
+
+version=v4.2.2
+case "$(dpkg --print-architecture)" in
+    amd64) arch=x64 sha256=4ab84f2b496c402d3ec4fd25e0e5559fe1184d886dadae8fb4438344ec044c22 ;;
+    arm64) arch=arm64 sha256=ad627e77b496cccada4a6e26eafff698ef0829081e575a4baf3af8524bb00747 ;;
+    *) echo "No Tailwind binary for $(dpkg --print-architecture)" >&2; exit 1 ;;
+esac
+
+curl -sfL --create-dirs -o "$1" "https://github.com/tailwindlabs/tailwindcss/releases/download/$version/tailwindcss-linux-$arch"
+echo "$sha256  $1" | sha256sum -c -
+chmod +x "$1"
