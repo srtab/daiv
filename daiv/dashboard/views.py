@@ -4,13 +4,12 @@ from urllib.parse import urljoin
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
-from django.db import DatabaseError
+from django.db import Error as DatabaseError
 from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.http import urlencode
-from django.views.decorators.csrf import requires_csrf_token
 from django.views.generic import TemplateView, View
 
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
@@ -83,16 +82,15 @@ class ComparisonView(LandingPageView):
         )
 
 
-@requires_csrf_token
 def page_not_found(request, exception):
     """Django's default 404 handler, plus the footer's social links; signed out when the user can't be read."""
-    context = {"social_links": landing.SOCIAL_LINKS}
     try:
-        return render(request, "404.html", context, status=404)
+        _ = request.user.is_authenticated
     except DatabaseError:
         logger.warning("The 404 page could not read the signed-in user, so it renders signed out", exc_info=True)
         request.user = AnonymousUser()
-        return render(request, "404.html", context, status=404)
+    # The page has no form or HTMX call, and reading the CSRF token saves a session for every cookieless 404.
+    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS, "csrf_token": ""}, status=404)
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):

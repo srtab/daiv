@@ -1270,10 +1270,6 @@ class TestSpendExport:
 
 @pytest.mark.django_db
 class TestErrorPages:
-    @pytest.fixture(autouse=True)
-    def _debug_off(self, settings):
-        settings.DEBUG = False
-
     def test_an_unknown_address_gets_the_landing_404_page(self):
         response = Client().get("/this-does-not-exist")
 
@@ -1282,8 +1278,13 @@ class TestErrorPages:
         page = BeautifulSoup(response.content, "html.parser")
         assert page.select_one('meta[name="robots"]')["content"] == "noindex"
         assert {reverse("homepage"), DOCS_URL, reverse("blog:index")} <= {a["href"] for a in page.select("main a")}
-        footer = page.select_one("footer.landing-footer")
-        assert all(footer.find("a", href=link.url) for link in landing.SOCIAL_LINKS)
+        assert {link.url for link in landing.SOCIAL_LINKS} <= {a["href"] for a in page.select("footer a")}
+
+    def test_an_anonymous_404_saves_no_session(self, settings):
+        response = Client().get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert settings.SESSION_COOKIE_NAME not in response.cookies
 
     def test_a_signed_in_user_is_sent_back_to_the_dashboard(self, member_client):
         response = member_client.get("/this-does-not-exist")
