@@ -7,18 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add pre-publish verification: DAIV runs the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before it publishes, sends failures back to the agent for up to 2 fix rounds, and adds a **Verification** report to the merge request; turn it off with `DAIV_VERIFICATION_ENABLED` or `before_publish: []` ([#1699](https://github.com/srtab/daiv/pull/1699))
+- Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
+
 ### Changed
 
+- Bump direct, dev and transitive dependencies to their latest versions; `ag-ui-protocol` stays below 1.0 ([#1884](https://github.com/srtab/daiv/pull/1884))
 - Answer a mention on a diff line or file of any merge request, telling the agent which file and line it is on ([#1869](https://github.com/srtab/daiv/pull/1869))
 - Keep a draft merge or pull request that someone else opened as a draft when DAIV pushes to it; DAIV marks ready only the drafts it opened ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Filter the repository picker by language and topic, select every match at once, unselect a repository from the list, and list only repositories you can run on; the MCP `list_repositories` tool also filters by `language` ([#1878](https://github.com/srtab/daiv/pull/1878))
+- Sample Sentry profiling per process: `SENTRY_PROFILES_SAMPLE_RATE` is now the share of processes that profile while a sampled trace runs, not the share of transactions ([#1886](https://github.com/srtab/daiv/pull/1886))
+- Give every page the same look: settings, forms, admin, sign-in and the session conversation now use the design system's colours, with teal primary actions and links, statuses on neutral chips, and captions that meet WCAG AA contrast ([#1897](https://github.com/srtab/daiv/pull/1897))
+- Start a run on a warm sandbox without cloning its repository on the worker first: DAIV checks the branch, and clones only to seed a new container ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Start a run that uses MCP servers sooner: their tools are listed while its repository and sandbox are prepared ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Make fewer GitLab and GitHub calls: the webhook cron takes GitLab repositories from the catalog the access sync keeps and checks each one's webhook at most once an hour, so a new repository gets its webhook once the access sync has catalogued it and a webhook deleted by hand comes back within the hour, and a merge with no DAIV commit is recorded without one call per commit ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Calm the interface's motion: signed-in pages no longer replay a staggered entrance, a session opens with its history still and animates only new turns, menus and dialogs fade out as well as in, the sidebar glides when folded and its rows glide and tint when runs start or finish, a running step's label shimmers, and a list or picker shows its loading state only after 150 ms ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Keep fades and colour changes when reduced motion is on, and show spinners as a pulse instead of freezing them ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Show a form as submitting: its button is marked busy at once and shows a spinner after 150 ms, and a second click while the server answers no longer sends the form twice ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Open a session page and start a run sooner: a conversation is rebuilt from its Redis checkpoint in a few round trips instead of about seven per step since its last snapshot, and a branch's merge request is cached for an hour instead of a minute, still cleared by its webhooks ([#1906](https://github.com/srtab/daiv/pull/1906))
+- Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, so it goes down on its own as you answer, retry or archive anywhere; the notifications page opens on a **Needs you** tab, with the history under **Updates**, and Home's **Needs you** adds paused sessions and lists findings only of jobs you started ([#1903](https://github.com/srtab/daiv/pull/1903))
+
+### Added
+
+- Show a running `/code-review` on the commit it reviews, as a `daiv/code-review` commit status in the merge request's pipeline on GitLab or a check run on GitHub, queued, in progress, then how it ended, and on GitLab as a 👀 reaction on the merge request while the review is queued or running; turn both off with `pull_request_assistant.review_status`, and grant the GitHub App the **Checks** permission ([#1887](https://github.com/srtab/daiv/pull/1887), [#1896](https://github.com/srtab/daiv/pull/1896))
+- Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
+- Mark a notification read when you open the session, batch or schedule it is about, and mark a read notification unread again from **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 
 ### Fixed
 
+- Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
 - Fix GPT-6.2 Sol calls counting as unpriced, which left their runs without a cost ([#1877](https://github.com/srtab/daiv/pull/1877))
+- Fix a failed run re-sending a follow-up job, chat message, mention or delegation result its agent had already acted on, which applied the same change again in the session's workspace ([#1883](https://github.com/srtab/daiv/pull/1883))
 - Fix merge request descriptions, comments and slash-command replies showing HTML entities such as `&quot;` and `&amp;` in place of quotes and ampersands ([#1880](https://github.com/srtab/daiv/pull/1880))
+- Fix the worker logging a deserialization warning on every read of a session whose run failed to publish ([#1882](https://github.com/srtab/daiv/pull/1882))
+- Fix the new-schedule form offering "Browse templates" only when there were no templates, so the button opened nothing and existing templates could not be picked from the form ([#1897](https://github.com/srtab/daiv/pull/1897))
+- Fix a run for a mention or an issue label that a DAIV restart interrupted posting "An unexpected error occurred" and never finishing: it now runs again once the worker is back, and an interrupted merge request job says DAIV was restarted ([#1885](https://github.com/srtab/daiv/pull/1885))
+- Fix the repository language sync crashing with `TypeError: unsupported operand type(s) for +: 'int' and 'str'` when PyGithub returns language byte counts as numeric strings, by coercing numeric values and dropping stray non-numeric entries before summing ([#1891](https://github.com/srtab/daiv/pull/1891))
+- Fix every DAIV push to a merge request on a GitLab project without CI logging an error and noting on the merge request that its pipeline could not start, and DAIV's pushes running no CI on projects whose jobs run only in branch pipelines ([#1881](https://github.com/srtab/daiv/pull/1881))
+- Fix open session pages, chat streams and the dashboard's live badges each holding a database connection for as long as they stayed open, which could leave other requests waiting for the connection pool ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix task results on the `interactive` queue never being pruned, which let the task-results table grow without bound ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix a GitLab or GitHub webhook stalling DAIV's open live views while DAIV decided whether to act on it ([#1898](https://github.com/srtab/daiv/pull/1898))
+- Fix a lost notification being sent again only near the end of its 24-hour window once more than 200 runs a day had something to notify ([#1899](https://github.com/srtab/daiv/pull/1899))
+- Fix subagents on Anthropic models losing the prompt cache of their system prompt and tools between `task` calls ([#1899](https://github.com/srtab/daiv/pull/1899))
 
 ## [3.0.0] - 2026-11-24
 
@@ -91,7 +126,6 @@ _If you are upgrading from 2.0.0: please see [`UPGRADING.md`](UPGRADING.md)._
 - Add run artifacts: the agent publishes and revises files it generates, such as reports and charts, shown in its session and on an **Artifacts** page ([#1573](https://github.com/srtab/daiv/pull/1573), [#1628](https://github.com/srtab/daiv/pull/1628))
 - Let the agent stop and ask you a question, in chat, as an issue or merge request comment, or as a job in `WAITING_INPUT` ([#1582](https://github.com/srtab/daiv/pull/1582))
 - Add pipeline watch: after DAIV publishes a merge request it watches CI and tries to fix a failing pipeline, up to `DAIV_PIPELINE_WATCH_MAX_ATTEMPTS` runs; it is on by default, and turned off with `DAIV_PIPELINE_WATCH_ENABLED` or `pipeline_watch.enabled` in `.daiv.yml` ([#1529](https://github.com/srtab/daiv/pull/1529))
-- Add pre-publish verification: DAIV runs the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before it publishes, sends failures back to the agent for up to 2 fix rounds, and adds a **Verification** report to the merge request; turn it off with `DAIV_VERIFICATION_ENABLED` or `before_publish: []` ([#1699](https://github.com/srtab/daiv/pull/1699))
 - Add orchestration: the agent delegates tailored jobs to other repositories or new sessions with `delegate_jobs`, and resumes with their results; turn it off with `orchestration.enabled` in `.daiv.yml` ([#1677](https://github.com/srtab/daiv/pull/1677), [#1781](https://github.com/srtab/daiv/pull/1781))
 - Add multi-repository sessions that work across up to 5 repositories and open one linked merge request per changed repository ([#1700](https://github.com/srtab/daiv/pull/1700))
 - Add runs without a repository ([#1192](https://github.com/srtab/daiv/pull/1192))

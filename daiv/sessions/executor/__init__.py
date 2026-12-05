@@ -23,26 +23,31 @@ step sits where it does:
    so a run that fails mid-way still shows what it ran with, on the ``Run`` alone: chat and CI fix runs read the
    session's model as a pinned override.
 4. A sandbox run acquires its container (``automation.agent.workspace.session.acquire_sandbox``), reusing the warm one
-   the thread's last checkpoint names when it can, so building the agent can read the repository's subagents from it;
+   the thread's last checkpoint names when it can, so building the agent can read the repository's subagents from it.
+   Only a fresh one downloads the LFS content the checkout deferred (``RuntimeCtx.adownload_deferred_lfs``) before its
+   seed, and the agent is built with that download's reports;
    a builtin slash command that does not read the repository acquires none, as it never reaches the agent loop
    (``automation.agent.middlewares.slash_commands.skips_sandbox``). The agent is then built over the run's workspace
    (that sandbox session, or else the worker's clone) with a ``sessions.artifacts.RunArtifactStore``, so
    ``publish_artifact`` files land on the bound run. A session thread whose checkpoint expired is first seeded from its
    archive (``sessions.archive.arestore_thread``), unless the run resets it (``/clear``: ``resets_thread``, beside
-   ``skips_sandbox``); a context that fails to restore fails the run there, as a setup error. The agent is then
-   invoked (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page
-   streams it; a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as
-   they come. Between its events, at
+   ``skips_sandbox``); a context that fails to restore fails the run there, as a setup error. The agent is then invoked
+   (a session run through ``sessions.live.publisher.ainvoke_live`` under its slot's holder id, so its page streams it;
+   a one-shot run plainly), or handed to ``stream_run``'s stream factory, whose events are yielded as they come; its
+   first tool call stamps the ``Run``'s ``agent_acted_at`` first (``acted.stamp_first_tool_call``), which tells the
+   inbox the agent may have acted on the run's request (``sessions.inbox.complete``). Between its events, at
    most every ``run.STREAM_HEARTBEAT_INTERVAL_S``, a stream heartbeats its slot and asks ``should_stop``: a slot a stale
    takeover reassigned raises ``lock.SessionLockLostError``, a stop request ``run.RunStoppedError``, and either one
-   closes the stream (the trigger's generator), abandoning the graph run inside it. An invoke asks ``should_stop``, if
-   given, and whether its worker is shutting down (``core.worker_shutdown``, which also ends a ``Wait`` for the slot)
-   once the slot is held, before step 2, and then every ``run.STOP_POLL_INTERVAL_S``: a stop request skips steps
+   closes the stream (the trigger's generator), abandoning the graph run inside it. An invoke asks ``should_stop``, by
+   default whether its ``Run`` was asked to stop, and whether its worker is shutting down (``core.worker_shutdown``,
+   which also ends a ``Wait`` for the slot) once the slot is held, before step 2, and then every
+   ``run.STOP_POLL_INTERVAL_S``: a stop request skips steps
    2-6, or cancels them in flight, which close as they do for a cancelled stream, and raises ``run.RunStoppedError``
-   for step 7, with no draft recovery; an invoke that ends while it asks keeps its outcome. If the agent or its stream
-   raises (a lost slot or a stop request included) and the spec asks for it (``recover_draft``), a draft merge request
-   is published from its checkpoint through that workspace, with the settings the run resolved, while the clone and
-   sandbox are still open, and the checkpoint is read again for the failure hook. Setup errors skip this.
+   (``lock.WorkerShutdownError`` for the shutdown) for step 7, with no draft recovery; an invoke that ends while it
+   asks keeps its outcome. If the agent or its stream raises (a lost slot or a stop request included) and the spec
+   asks for it (``recover_draft``), a draft merge request is published from its checkpoint through that workspace,
+   with the settings the run resolved, while the clone and sandbox are still open, and the checkpoint is read again
+   for the failure hook. Setup errors skip this.
 5. On success, still inside the context: the checkpoint is read once, the session's working branch is synced
    against the ref the clone landed on (``persist_ref``), a run that published claims its merge request for the
    session and has the branch's CI judged (``arm_watch``, ``sessions.inbox.ownership.Ownerships``), and the
@@ -56,7 +61,8 @@ step sits where it does:
    stream raised, was stopped or lost its reader. A stream that lost its slot leaves the container running while the
    checkpoint still names it, since the holder that took over reuses it.
    A run with a ``Run`` row (``spec.run_id``) then records on it how long its
-   clone took and how its container was acquired (``clone_seconds``, ``sandbox_acquisition``), even when a repeated stop
+   clone took (empty when a warm container left it untaken) and how its container was acquired (``clone_seconds``,
+   ``sandbox_acquisition``), even when a repeated stop
    cancelled the release; a failed write, or a missing row, is logged. Then the context and the checkpointer close.
 7. ``hooks.on_success(outcome)``; or, for any ``Exception`` since the lock step,
    ``hooks.on_failure(exc, draft_published=..., snapshot=...)`` and then the error is re-raised.

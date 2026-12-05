@@ -19,11 +19,12 @@ from dashboard import landing
 from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
-from dashboard.home import INBOX_LIMIT
+from dashboard.home import NEEDS_YOU_LIMIT
 from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
+from notifications.needs_you import NeedsYou
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
@@ -326,7 +327,7 @@ def _add_latest_run(session, status, *, days_ago=0, trigger_type=None, prompt=""
 
 def _classified_session(user, envelope_status, *, days_ago=0):
     session = Session.objects.create(
-        thread_id=str(uuid.uuid4()), origin=SessionOrigin.SCHEDULE, repo_id="daiv/test", user=user, title="Scan"
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.UI_JOB, repo_id="daiv/test", user=user, title="Scan"
     )
     run = _add_latest_run(session, RunStatus.SUCCESSFUL, days_ago=days_ago)
     RunEnvelope.objects.create(run=run, status=envelope_status)
@@ -347,16 +348,16 @@ def _failing_schedule(user, **fields):
     return ScheduledJob.objects.create(user=user, **(defaults | fields))
 
 
-def _inbox(client):
-    return client.get(reverse("dashboard")).context["inbox"]
+def _needs_you(client):
+    return client.get(reverse("dashboard")).context["needs_you"]
 
 
-def _keys(inbox):
-    return [item.outcome.key for item in inbox["items"]]
+def _keys(panel):
+    return [item.outcome.key for item in panel["items"]]
 
 
 @pytest.mark.django_db
-class TestNeedsYouInbox:
+class TestNeedsYouPanel:
     def test_lists_every_source_questions_first(self, member_user, member_client):
         _classified_session(member_user, EnvelopeStatus.NEEDS_ATTENTION)
         _classified_session(member_user, EnvelopeStatus.FOUND_ISSUES)
@@ -366,9 +367,9 @@ class TestNeedsYouInbox:
         _make_session(member_user, SessionOrigin.UI_JOB, status=RunStatus.FAILED)
         _make_session(member_user, SessionOrigin.CHAT)
 
-        inbox = _inbox(member_client)
+        panel = _needs_you(member_client)
 
-        assert _keys(inbox) == [
+        assert _keys(panel) == [
             "needs-input",
             "failed",
             "cant-run",
@@ -376,12 +377,12 @@ class TestNeedsYouInbox:
             "found-issues",
             "needs-attention",
         ]
-        assert inbox["total"] == 6
+        assert panel["total"] == 6
 
     def test_schedule_links_to_its_page_and_says_why(self, member_user, member_client):
         schedule = _failing_schedule(member_user)
 
-        (item,) = _inbox(member_client)["items"]
+        (item,) = _needs_you(member_client)["items"]
 
         assert item.url == reverse("schedule_update", kwargs={"pk": schedule.pk})
         assert item.title == "Nightly audit"
@@ -395,7 +396,7 @@ class TestNeedsYouInbox:
         reclassified = _classified_session(member_user, EnvelopeStatus.FOUND_ISSUES, days_ago=1)
         _add_latest_run(reclassified, RunStatus.SUCCESSFUL)
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_a_retry_resolves_the_failed_session(self, member_user, member_client):
         failed = Session.objects.create(
@@ -407,7 +408,7 @@ class TestNeedsYouInbox:
         )
         _add_latest_run(retry, RunStatus.RUNNING, prompt="Fix the flaky test")
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_a_later_run_of_the_schedule_resolves_its_failed_run(self, member_user, member_client):
         schedule = _failing_schedule(member_user, failing_since=None, dispatch_error="")
@@ -424,7 +425,7 @@ class TestNeedsYouInbox:
         _add_latest_run(sessions[0], RunStatus.FAILED, days_ago=1, prompt="Audit")
         _add_latest_run(sessions[1], RunStatus.SUCCESSFUL, prompt="Audit")
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_a_teammates_run_of_the_same_prompt_is_not_your_retry(self, admin_user, member_user, member_client):
         failed = Session.objects.create(
@@ -436,7 +437,7 @@ class TestNeedsYouInbox:
         )
         _add_latest_run(theirs, RunStatus.SUCCESSFUL, prompt="Fix the failing tests")
 
-        assert _keys(_inbox(member_client)) == ["failed"]
+        assert _keys(_needs_you(member_client)) == ["failed"]
 
     def test_a_teammates_question_in_a_thread_you_joined_is_not_yours(self, admin_user, member_user, member_client):
         shared = _make_session(member_user, SessionOrigin.MR_WEBHOOK, days_ago=1)
@@ -448,7 +449,7 @@ class TestNeedsYouInbox:
             external_username=admin_user.username,
         )
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_a_different_prompt_is_not_a_retry(self, member_user, member_client):
         failed = Session.objects.create(
@@ -460,7 +461,7 @@ class TestNeedsYouInbox:
         )
         _add_latest_run(other, RunStatus.SUCCESSFUL, prompt="Bump the dependencies")
 
-        assert _keys(_inbox(member_client)) == ["failed"]
+        assert _keys(_needs_you(member_client)) == ["failed"]
 
     def test_a_run_you_cancelled_does_not_need_you(self, member_user, member_client):
         session = Session.objects.create(
@@ -468,93 +469,102 @@ class TestNeedsYouInbox:
         )
         _add_latest_run(session, RunStatus.FAILED, cancel_requested_at=timezone.now())
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_findings_and_a_given_up_watch_age_out_after_a_week(self, member_user, member_client):
         _classified_session(member_user, EnvelopeStatus.FOUND_ISSUES, days_ago=6)
         _classified_session(member_user, EnvelopeStatus.NEEDS_ATTENTION, days_ago=8)
         _gave_up(_make_session(member_user, SessionOrigin.MR_WEBHOOK, days_ago=8), days_ago=8)
 
-        assert _keys(_inbox(member_client)) == ["found-issues"]
+        assert _keys(_needs_you(member_client)) == ["found-issues"]
 
     def test_a_failure_leaves_fourteen_days_after_it_finished(self, member_user, member_client):
         for days_ago in (13, 15):
             session = _bare_session(member_user, SessionOrigin.UI_JOB)
             _add_latest_run(session, RunStatus.FAILED, days_ago=days_ago, prompt=f"Task {days_ago}")
 
-        assert [item.at for item in _inbox(member_client)["items"]] == [_local_noon(13)]
+        assert [item.at for item in _needs_you(member_client)["items"]] == [_local_noon(13)]
 
     def test_an_old_question_stays(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT, days_ago=60)
 
-        assert _keys(_inbox(member_client)) == ["needs-input"]
+        assert _keys(_needs_you(member_client)) == ["needs-input"]
 
     def test_a_question_outranks_older_and_newer_failures(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=0)
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT, days_ago=1)
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=2)
 
-        assert _keys(_inbox(member_client)) == ["needs-input", "failed", "failed"]
+        assert _keys(_needs_you(member_client)) == ["needs-input", "failed", "failed"]
 
     def test_a_question_in_a_session_whose_ci_watch_gave_up_shows_as_the_question(self, member_user, member_client):
         _gave_up(_make_session(member_user, SessionOrigin.MR_WEBHOOK, status=RunStatus.WAITING_INPUT))
 
-        assert _keys(_inbox(member_client)) == ["needs-input"]
+        assert _keys(_needs_you(member_client)) == ["needs-input"]
 
     def test_ci_that_passed_after_giving_up_is_cleared(self, member_user, member_client):
         session = _make_session(member_user, SessionOrigin.MR_WEBHOOK, days_ago=2)
         _gave_up(session, days_ago=2)
         make_event(session, EventKind.CI_PASSED, merge_request_iid=9, created_at=timezone.now() - timedelta(days=1))
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_all_clear_and_schedules_that_will_not_run_stay_out(self, member_user, member_client):
         _classified_session(member_user, EnvelopeStatus.ALL_CLEAR)
         _failing_schedule(member_user, is_enabled=False)
         _failing_schedule(member_user, failing_since=None, dispatch_error="")
 
-        assert _inbox(member_client)["items"] == []
+        assert _needs_you(member_client)["items"] == []
 
     def test_a_teammates_items_do_not_appear(self, admin_user, admin_client, member_user):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
         _classified_session(member_user, EnvelopeStatus.FOUND_ISSUES)
         _failing_schedule(member_user)
 
-        inbox = _inbox(admin_client)
+        panel = _needs_you(admin_client)
 
-        assert inbox["items"] == []
-        assert inbox["total"] == 0
+        assert panel["items"] == []
+        assert panel["total"] == 0
 
     def test_leaves_out_archived_sessions(self, member_user, member_client):
         asking = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT)
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
         Session.objects.filter(pk=asking.pk).update(archived_at=timezone.now())
 
-        assert _keys(_inbox(member_client)) == ["failed"]
+        assert _keys(_needs_you(member_client)) == ["failed"]
 
     def test_caps_the_list_and_links_to_the_lists_it_came_from(self, member_user, member_client):
-        for days_ago in range(INBOX_LIMIT + 2):
+        for days_ago in range(NEEDS_YOU_LIMIT + 2):
             _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=days_ago)
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT)
 
-        inbox = _inbox(member_client)
+        panel = _needs_you(member_client)
 
-        assert len(inbox["items"]) == INBOX_LIMIT
-        assert inbox["total"] == INBOX_LIMIT + 3
-        assert _keys(inbox) == ["needs-input"] + ["failed"] * (INBOX_LIMIT - 1)
-        failures = [item.at for item in inbox["items"][1:]]
+        assert len(panel["items"]) == NEEDS_YOU_LIMIT
+        assert panel["total"] == NEEDS_YOU_LIMIT + 3
+        assert _keys(panel) == ["needs-input"] + ["failed"] * (NEEDS_YOU_LIMIT - 1)
+        failures = [item.at for item in panel["items"][1:]]
         assert failures == sorted(failures, reverse=True)
-        urls = [link["url"] for link in inbox["see_all"]]
+        urls = [link["url"] for link in panel["see_all"]]
         assert urls == [
             f"{reverse('session_list')}?scope=mine&status=FAILED",
             f"{reverse('session_list')}?scope=mine&status=WAITING_INPUT",
         ]
-        assert _list_count(member_client, urls[0]) == INBOX_LIMIT + 2
+        assert _list_count(member_client, urls[0]) == NEEDS_YOU_LIMIT + 2
 
     def test_empty_state(self, member_client):
         content = member_client.get(reverse("dashboard")).content.decode()
 
         assert "Nothing needs you" in content
+
+    def test_seeds_the_nav_with_the_total_it_lists(self, member_user, member_client):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+
+        with patch.object(NeedsYou, "count") as recount:
+            content = member_client.get(reverse("dashboard")).content.decode()
+
+        recount.assert_not_called()
+        assert "needs_you_count: 1" in content
 
 
 @pytest.mark.django_db
@@ -1002,6 +1012,12 @@ class TestYourWeek:
             {"label": "Here", "count": 1},
         ]
 
+    def test_a_submodule_merge_counts_as_started_from_the_platform(self, member_user, member_client):
+        session = _bare_session(member_user, SessionOrigin.CHAT)
+        _week_run(session, trigger_type=SessionOrigin.SUBMODULE_MERGE)
+
+        assert _week(member_client)["started_from"] == [{"label": "GitLab", "count": 1}]
+
     def test_started_from_covers_every_trigger(self, member_user, member_client):
         session = _bare_session(member_user, SessionOrigin.API_JOB)
         for origin in SessionOrigin.values:
@@ -1010,7 +1026,7 @@ class TestYourWeek:
         week = _week(member_client)
 
         assert sum(source["count"] for source in week["started_from"]) == week["runs"] == len(SessionOrigin.values)
-        assert {"label": "GitLab", "count": 3} in week["started_from"]
+        assert {"label": "GitLab", "count": 4} in week["started_from"]
 
     def test_quiet_week_shows_a_nudge(self, member_user, member_client):
         _week_run(_bare_session(member_user, days_ago=10), days_ago=10)

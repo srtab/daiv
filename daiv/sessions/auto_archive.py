@@ -18,10 +18,11 @@ class MergeArchive:
     it still has live work (:meth:`SessionQuerySet.without_live_work`).
 
     One that owns another open merge request is archived when that one merges. One held back only by its own unfinished
-    run or waking inbox event, or by a leg's unfinished run or open merge request, is marked ``archive_pending``, and
-    archived by :meth:`settle` once that work ends: when a run of its own or of one of its legs ends, or when a leg's
-    merge request merges or closes. Each merge is handled once (``ArchivedMerge``), so a redelivered merge archives
-    nothing, not even a session someone has unarchived since.
+    run, waking inbox event or unsettled submodule merge (``sessions.submodule_merges``), or by a leg's unfinished run
+    or open merge request, is marked ``archive_pending``, and archived by :meth:`settle` once that work ends: when a run
+    of its own or of one of its legs ends, when its submodule merge is settled, or when a leg's merge request merges or
+    closes. Each merge is handled once (``ArchivedMerge``), so a redelivered merge archives nothing, not even a session
+    someone has unarchived since.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -65,8 +66,8 @@ class MergeArchive:
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
-        """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page; returns the thread
-        ids it archived.
+        """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page and Needs you;
+        returns the thread ids it archived.
 
         The live-work check is part of the ``UPDATE``, so work that starts after the caller read ``thread_ids`` keeps
         its session.
@@ -85,5 +86,5 @@ class MergeArchive:
         else:
             archived = list(Session.objects.filter(pk__in=thread_ids, archived_at=now).values_list("pk", flat=True))
         for thread_id in archived:
-            session_changed(thread_id)
+            session_changed(thread_id, needs_you=True)
         return archived

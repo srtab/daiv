@@ -1,6 +1,7 @@
 import logging
 from typing import TYPE_CHECKING
 
+from asgiref.sync import sync_to_async
 from ninja import Router
 from ninja.errors import HttpError
 
@@ -38,7 +39,7 @@ async def callback(
     """
     GitLab callback endpoint for processing callbacks; the router's ``_authenticate`` has already passed.
     """
-    if payload.accept_callback():
+    if await sync_to_async(payload.accept_callback)():
         logger.info("GitLab Hook: Processing hook '%s' for project %d", payload.object_kind, payload.project.id)
         await payload.process_callback()
     else:

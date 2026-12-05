@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from core.model_choice import ModelChoice
@@ -57,6 +58,34 @@ def test_memory_section_can_be_disabled():
 
     config = RepositoryConfig(**{"memory": {"enabled": False}})
     assert config.memory.enabled is False
+
+
+def test_checkout_section_is_off_by_default():
+    from codebase.repo_config import RepositoryConfig
+
+    checkout = RepositoryConfig().checkout
+    assert (checkout.submodules, checkout.lfs) == (False, False)
+
+
+def test_checkout_section_turns_submodules_and_lfs_on_from_yaml():
+    from io import StringIO
+
+    import yaml
+
+    from codebase.repo_config import RepositoryConfig
+
+    loaded = yaml.safe_load(StringIO("checkout:\n  submodules: true\n  lfs: true\n"))
+
+    checkout = RepositoryConfig(**loaded).checkout
+    assert (checkout.submodules, checkout.lfs) == (True, True)
+
+
+def test_review_status_is_on_unless_the_repository_turns_it_off():
+    from codebase.repo_config import RepositoryConfig
+
+    assert RepositoryConfig().pull_request_assistant.review_status is True
+    off = RepositoryConfig(**yaml.safe_load("pull_request_assistant:\n  review_status: false\n"))
+    assert off.pull_request_assistant.review_status is False
 
 
 def test_pipeline_watch_defaults_leave_the_cap_to_the_site():

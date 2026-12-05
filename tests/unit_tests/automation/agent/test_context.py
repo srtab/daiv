@@ -1,10 +1,14 @@
+import asyncio
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from git import Repo
 
-from automation.agent.context import ExtraRepo, RepoHandle, RuntimeCtx, extra_repo_path, set_runtime_ctx
+from automation.agent.context import ExtraRepo, RuntimeCtx, WorkerClone, in_threads, set_runtime_ctx
 from automation.agent.middlewares.sandbox import SandboxMiddleware
 from automation.agent.references import ExternalRef
 from automation.agent.workspace.sandbox import SandboxWorkspace
@@ -13,7 +17,9 @@ from codebase.base import GitPlatform
 from codebase.base import Scope as RepoScope
 from codebase.clients.base import GitEgressCredential
 from codebase.exceptions import CloneRefNotFoundError
+from codebase.repo_config import Checkout
 from core.sandbox.schemas import EgressConfigRequest, EgressSecret
+from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeSandboxClient, sandbox_spec
 
 
@@ -39,7 +45,9 @@ def _context_deps(repo_client=None):
     return patch.multiple(
         "automation.agent.context",
         RepoClient=MagicMock(create_instance=MagicMock(return_value=repo_client or _repo_client())),
-        RepositoryConfig=MagicMock(get_config=MagicMock(return_value=MagicMock(default_branch="main"))),
+        RepositoryConfig=MagicMock(
+            get_config=MagicMock(return_value=MagicMock(default_branch="main", checkout=Checkout()))
+        ),
     )
 
 
@@ -146,9 +154,14 @@ async def test_the_handle_keeps_the_ref_the_clone_was_made_on(tmp_path):
             assert ctx.repo.current_ref == "main"
 
 
-async def test_the_credential_source_mints_after_the_clone():
-    """The session mints through the context's credential source, which exists only once the clone is done: the
-    egress proxy then injects any token the clone's self-heal re-minted, never the stale one it discarded."""
+@pytest.mark.parametrize(
+    ("branch_confirmed", "setup_calls"),
+    [pytest.param(True, ["probe"], id="branch-probed"), pytest.param(False, ["probe", "clone"], id="cloned")],
+)
+async def test_the_credential_source_mints_after_the_probe_or_the_clone(branch_confirmed, setup_calls):
+    """The session mints through the context's credential source, which exists only once the probe (and the clone,
+    when the probe could not confirm the branch) is done: the egress proxy then injects any token their self-heal
+    re-minted, never the stale one it discarded."""
     calls: list[str] = []
     cm = MagicMock()
     cm.__enter__ = MagicMock(side_effect=lambda: calls.append("clone") or MagicMock(working_dir="/tmp/repo"))  # noqa: S108
@@ -156,13 +169,16 @@ async def test_the_credential_source_mints_after_the_clone():
     credential = GitEgressCredential.for_token(host="github.com", token="tok")  # noqa: S106
 
     with _sandbox_run(None) as repo_client:
+        repo_client.probe_branch.side_effect = lambda *_: calls.append("probe") or branch_confirmed
         repo_client.load_repo.return_value = cm
         repo_client.get_git_egress_credential.side_effect = lambda _repo: calls.append("credential") or credential
-        async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec()) as ctx:
-            assert calls == ["clone"]
+        async with set_runtime_ctx(
+            "acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(), defer_clone=True
+        ) as ctx:
+            assert calls == setup_calls
             assert await ctx.credential_source() == [credential]
 
-    assert calls == ["clone", "credential"]
+    assert calls == [*setup_calls, "credential"]
     repo_client.get_git_egress_credential.assert_called_once_with(repo_client.get_repository.return_value)
 
 
@@ -363,22 +379,8 @@ async def test_a_fallback_clone_is_timed_across_both_attempts():
     assert repo_client.load_repo.call_count == 2
 
 
-def _make_handle(slug: str = "acme/api") -> RepoHandle:
-    return RepoHandle(
-        repo_id=slug,
-        client=Mock(),
-        repository=Mock(slug=slug),
-        gitrepo=Mock(),
-        config=Mock(),
-        ref="main",
-        current_ref="main",
-        head_detached=False,
-        clone_seconds=0.0,
-    )
-
-
 def test_runtime_ctx_accepts_exactly_one_repo():
-    handle = _make_handle()
+    handle = make_repo_handle("acme/api")
     ctx = RuntimeCtx(bot_username="daiv", repos=(handle,))
     assert ctx.repo is handle
     assert ctx.repository is handle.repository
@@ -392,16 +394,73 @@ def test_runtime_ctx_requires_a_repository():
 
 
 def test_repo_is_main_and_extra_repos_are_the_rest():
-    main, mod = _make_handle("g/app"), _make_handle("g/mod")
+    main, mod = make_repo_handle("g/app"), make_repo_handle("g/mod")
     ctx = RuntimeCtx(bot_username="daiv", repos=(main, mod))
     assert ctx.repo is main
     assert ctx.extra_repos == (mod,)
 
 
-def test_extra_repo_path_keeps_same_named_repos_apart():
-    a, b = _make_handle("group-a/utils"), _make_handle("group-b/utils")
-    assert extra_repo_path(a) == "/workspace/repos/group-a/utils"
-    assert extra_repo_path(b) == "/workspace/repos/group-b/utils"
+class TestDownloadingDeferredLfs:
+    @staticmethod
+    def _handle(slug, report, client):
+        from dataclasses import replace
+
+        return replace(make_repo_handle(slug), client=client, checkout=report)
+
+    async def test_only_the_deferred_reports_are_downloaded_and_replaced(self):
+        from codebase.clients.checkout import CheckoutOptions, CheckoutReport, LfsFile
+
+        deferred = CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+        downloaded = CheckoutReport(CheckoutOptions(lfs=True), lfs_files=(LfsFile("a.bin", 1),))
+        client = Mock(download_lfs=Mock(return_value=downloaded))
+        main = self._handle("g/app", deferred, client)
+        mod = self._handle("g/mod", CheckoutReport(CheckoutOptions(lfs=True)), client)
+
+        seeded = await RuntimeCtx(bot_username="daiv", repos=(main, mod)).adownload_deferred_lfs()
+
+        assert seeded.repo.checkout is downloaded
+        assert seeded.extra_repos[0].checkout is mod.checkout
+        client.download_lfs.assert_called_once_with(main.gitrepo, main.repository, deferred)
+
+    async def test_a_context_that_deferred_nothing_comes_back_as_it_is(self):
+        from codebase.clients.checkout import CheckoutReport
+
+        client = Mock()
+        ctx = RuntimeCtx(bot_username="daiv", repos=(self._handle("g/app", CheckoutReport.EMPTY, client),))
+
+        assert await ctx.adownload_deferred_lfs() is ctx
+        client.download_lfs.assert_not_called()
+
+    async def test_a_download_that_raises_keeps_the_planned_report(self, caplog):
+        from codebase.clients.checkout import CheckoutOptions, CheckoutReport
+
+        deferred = CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+        client = Mock(download_lfs=Mock(side_effect=RuntimeError("boom")))
+        ctx = RuntimeCtx(bot_username="daiv", repos=(self._handle("g/app", deferred, client),))
+
+        seeded = await ctx.adownload_deferred_lfs()
+
+        assert seeded.repo.checkout is deferred
+        assert "Could not download the LFS content of g/app" in caplog.text
+
+
+def test_fetched_submodules_name_every_checked_out_submodule_by_its_root_in_order():
+    from dataclasses import replace
+
+    from automation.agent.context import SubmoduleRole
+
+    def sub(path, repo_id):
+        return replace(make_repo_handle(repo_id), submodule=SubmoduleRole(path, "", "sha", "main"))
+
+    main = replace(make_repo_handle("g/app"), submodules=(sub("libs/z", "g/z"), sub("libs/a", "g/a")))
+    mod = replace(make_repo_handle("g/mod"), submodules=(sub("vendor/x", "g/x"),))
+
+    assert RuntimeCtx(bot_username="daiv", repos=(main, mod)).fetched_submodules == (
+        "g/app:libs/a=g/a",
+        "g/app:libs/z=g/z",
+        "g/mod:vendor/x=g/x",
+    )
+    assert RuntimeCtx(bot_username="daiv", repos=(make_repo_handle("acme/api"),)).fetched_submodules == ()
 
 
 def _multi_repo_client(*, gone: set[str] = frozenset()):
@@ -432,7 +491,7 @@ def _per_repo_config():
     )
 
 
-async def test_set_runtime_ctx_clones_extra_repos_after_main():
+async def test_set_runtime_ctx_clones_extra_repos_beside_main():
     repo_client, loaded = _multi_repo_client()
 
     with _context_deps(repo_client), _per_repo_config():
@@ -447,7 +506,7 @@ async def test_set_runtime_ctx_clones_extra_repos_after_main():
             assert [h.config.repo_id for h in ctx.repos] == ["g/app", "g/mod", "g/lib"]
             assert all(h.client is repo_client for h in ctx.repos)
 
-    assert loaded == [("g/app", "main"), ("g/mod", "dev"), ("g/lib", "main")]
+    assert sorted(loaded) == [("g/app", "main"), ("g/lib", "main"), ("g/mod", "dev")]
 
 
 async def test_extra_repo_missing_branch_falls_back_to_default():
@@ -522,25 +581,25 @@ async def test_every_clone_is_released_when_a_later_extra_repo_fails():
         ):
             pass
 
-    assert released == ["g/mod", "g/app"]
+    assert sorted(released) == ["g/app", "g/mod"]
 
 
 def test_runtime_ctx_normalises_list_to_tuple():
     """``__post_init__`` coerces non-tuple iterables so the frozen dataclass stays hashable."""
-    handle = _make_handle()
+    handle = make_repo_handle("acme/api")
     ctx = RuntimeCtx(bot_username="daiv", repos=[handle])  # type: ignore[arg-type]
     assert isinstance(ctx.repos, tuple)
     assert ctx.repos == (handle,)
 
 
 def test_runtime_ctx_defaults_to_no_references():
-    ctx = RuntimeCtx(bot_username="bot", repos=(_make_handle(),))
+    ctx = RuntimeCtx(bot_username="bot", repos=(make_repo_handle("acme/api"),))
     assert ctx.references == ()
 
 
 def test_runtime_ctx_normalises_references_to_a_tuple():
     ref = ExternalRef(key="PROJ-1", provider="jira")
-    ctx = RuntimeCtx(bot_username="daiv", repos=(_make_handle(),), references=[ref])  # type: ignore[arg-type]
+    ctx = RuntimeCtx(bot_username="daiv", repos=(make_repo_handle("acme/api"),), references=[ref])  # type: ignore[arg-type]
     assert isinstance(ctx.references, tuple)
     assert ctx.references == (ref,)
 
@@ -566,3 +625,312 @@ async def test_credential_source_mints_every_repo_main_first():
             extra_repos=[ExtraRepo("g/mod"), ExtraRepo("g/none")],
         ) as ctx:
             assert await ctx.credential_source() == [creds["g/app"], creds["g/mod"], None]
+
+
+def _configs(checkouts):
+    from codebase.repo_config import Checkout
+
+    return patch.multiple(
+        "automation.agent.context",
+        RepositoryConfig=MagicMock(
+            get_config=MagicMock(
+                side_effect=lambda repo_id, **_: MagicMock(
+                    repo_id=repo_id, default_branch="main", checkout=checkouts.get(repo_id, Checkout())
+                )
+            )
+        ),
+    )
+
+
+class TestCompletingTheCheckout:
+    async def test_every_clone_is_completed_with_its_own_settings_in_a_worker_thread(self, monkeypatch):
+        import threading
+
+        from codebase.clients.checkout import DENY_ALL, CheckoutReport
+        from codebase.repo_config import Checkout
+        from tests.unit_tests.submodule_repos import Access
+
+        monkeypatch.setattr("automation.agent.context.codebase_settings.LFS_MAX_CLONE_BYTES", 123)
+        repo_client, _ = _multi_repo_client()
+        calls = []
+
+        def complete(repo, repository, options, access, *, parent_base_branch):
+            calls.append((repository.slug, options, access, threading.current_thread(), parent_base_branch))
+            return CheckoutReport(options)
+
+        repo_client.complete_checkout.side_effect = complete
+        access = Access()
+        checkouts = {"g/app": Checkout(submodules=True), "g/mod": Checkout(lfs=True)}
+
+        with _context_deps(repo_client), _configs(checkouts):
+            async with set_runtime_ctx(
+                "g/app",
+                scope=RepoScope.GLOBAL,
+                ref="feat",
+                sandbox_spec=sandbox_spec(base_image=None),
+                extra_repos=[ExtraRepo("g/mod")],
+                access=access,
+            ) as ctx:
+                loop_thread = threading.current_thread()
+                assert ctx.repo.checkout.options.submodules and not ctx.repo.checkout.options.lfs
+                assert ctx.extra_repos[0].checkout.options.lfs
+                assert (ctx.repo.workspace_path, ctx.extra_repos[0].workspace_path) == (
+                    "/workspace/repo",
+                    "/workspace/repos/g/mod",
+                )
+
+        assert sorted((slug, o.submodules, o.lfs, o.lfs_max_bytes) for slug, o, *_ in calls) == [
+            ("g/app", True, False, 123),
+            ("g/mod", False, True, 123),
+        ]
+        assert all(call[2] is access and call[3] is not loop_thread for call in calls)
+        assert {slug: base for slug, _, _, _, base in calls} == {"g/app": "feat", "g/mod": "main"}
+
+        calls.clear()
+        with _context_deps(repo_client), _configs(checkouts):
+            async with set_runtime_ctx("g/app", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None)):
+                pass
+        assert calls[0][2] is DENY_ALL
+
+    @pytest.mark.parametrize(
+        ("base_image", "deferred"), [(None, False), ("python:3.14", True)], ids=["disk", "sandbox"]
+    )
+    async def test_a_sandbox_run_defers_the_lfs_download_to_the_seed(self, base_image, deferred):
+        from codebase.clients.checkout import CheckoutReport
+
+        repo_client, _ = _multi_repo_client()
+        repo_client.complete_checkout.side_effect = lambda repo, repository, options, *a, **k: CheckoutReport(options)
+
+        with (
+            _context_deps(repo_client),
+            _configs({"g/app": Checkout(lfs=True)}),
+            patch("automation.agent.context.DAIVSandboxClient", FakeSandboxClient),
+        ):
+            async with set_runtime_ctx(
+                "g/app", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=base_image)
+            ) as ctx:
+                assert ctx.repo.checkout.options.defer_lfs_download is deferred
+
+    async def test_a_checkout_that_raises_leaves_the_clone_with_an_empty_report(self, caplog):
+        from codebase.clients.checkout import CheckoutReport
+
+        repo_client, _ = _multi_repo_client()
+        repo_client.complete_checkout.side_effect = RuntimeError("boom")
+
+        with (
+            _context_deps(repo_client),
+            _configs({"g/app": Checkout(submodules=True)}),
+            caplog.at_level("ERROR", logger="daiv.agent"),
+        ):
+            async with set_runtime_ctx(
+                "g/app", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(base_image=None)
+            ) as ctx:
+                assert ctx.repo.checkout is CheckoutReport.EMPTY
+                assert ctx.repo.submodules == ()
+
+        assert "Could not complete the checkout of g/app" in caplog.text
+        assert any(record.exc_info for record in caplog.records)
+
+
+class TestSubmoduleHandles:
+    @staticmethod
+    def _sub(path, repo_id, *, parent="", block=None, branch="", pinned="", note=""):
+        from codebase.clients.checkout import SubmoduleCheckout
+
+        repository = Mock(slug=repo_id)
+        return SubmoduleCheckout(
+            path=path,
+            parent_path=parent,
+            url=f"../{repo_id}.git",
+            repo_id=repo_id,
+            repository=repository,
+            commit=f"{path}-sha",
+            publish_block=block,
+            target_branch="main",
+            branch=branch,
+            pinned=pinned,
+            note=note,
+        )
+
+    async def _ctx(self, reports):
+        from codebase.clients.checkout import CheckoutOptions, CheckoutReport
+
+        repo_client, _ = _multi_repo_client()
+        repo_client.complete_checkout.side_effect = lambda repo, repository, *a, **k: CheckoutReport(
+            CheckoutOptions(submodules=True), submodules=tuple(reports.get(repository.slug, ()))
+        )
+        checkouts = {"g/app": Checkout(submodules=True), "g/mod": Checkout(submodules=True)}
+        with _context_deps(repo_client), _configs(checkouts), patch("automation.agent.context.Repo") as repo_cls:
+            async with set_runtime_ctx(
+                "g/app",
+                scope=RepoScope.GLOBAL,
+                sandbox_spec=sandbox_spec(base_image=None),
+                extra_repos=[ExtraRepo("g/mod")],
+            ) as ctx:
+                return ctx, repo_cls
+
+    async def test_each_checked_out_submodule_becomes_a_handle_of_its_root(self):
+        from codebase.clients.checkout import SubmoduleNote
+
+        reports = {
+            "g/app": [
+                self._sub("libs/lib", "g/lib", branch="daiv/fix", note=SubmoduleNote.BRANCH_MOVED_ON),
+                self._sub("libs/lib/vendor/inner", "g/inner", parent="libs/lib", pinned="f" * 40),
+            ],
+            "g/mod": [self._sub("vendor/x", "g/x")],
+        }
+
+        ctx, repo_cls = await self._ctx(reports)
+
+        lib, inner = ctx.repo.submodules
+        assert [h.repo_id for h in ctx.repos] == ["g/app", "g/mod"]
+        assert (lib.workspace_path, inner.workspace_path) == (
+            "/workspace/repo/libs/lib",
+            "/workspace/repo/libs/lib/vendor/inner",
+        )
+        assert ctx.extra_repos[0].submodules[0].workspace_path == "/workspace/repos/g/mod/vendor/x"
+        assert (lib.current_ref, lib.head_detached, inner.current_ref, inner.head_detached) == (
+            "daiv/fix",
+            False,
+            "libs/lib/vendor/inner-sha",
+            True,
+        )
+        assert lib.config.repo_id == "g/lib"
+        assert (lib.submodule.recorded_commit, lib.submodule.target_branch, lib.submodule.note) == (
+            "libs/lib-sha",
+            "main",
+            SubmoduleNote.BRANCH_MOVED_ON,
+        )
+        assert (inner.submodule.parent_path, inner.submodule.pinned) == ("libs/lib", "f" * 40)
+        assert lib.submodules == (inner,)
+        assert ctx.repo.direct_submodules == (lib,)
+        assert lib.child_path(inner) == "vendor/inner"
+        assert repo_cls.call_count == 3
+
+    async def test_verdicts_are_settled_across_the_session(self):
+        from codebase.clients.checkout import PublishBlock
+
+        reports = {
+            "g/app": [
+                self._sub("libs/lib", "g/lib"),
+                self._sub("libs/mod", "g/mod"),
+                self._sub("libs/ui", "g/ui", block=PublishBlock.PERSON_NO_WRITE),
+                self._sub("libs/ui/deep", "g/deep", parent="libs/ui"),
+            ],
+            "g/mod": [self._sub("vendor/lib", "g/lib"), self._sub("vendor/deep", "g/deep")],
+        }
+
+        ctx, _ = await self._ctx(reports)
+
+        roles = {h.submodule.path: h.submodule for h in ctx.repo.submodules}
+        assert roles["libs/lib"].publish_block is None
+        assert (roles["libs/mod"].publish_block, roles["libs/mod"].published_from) == (
+            PublishBlock.PUBLISHED_ELSEWHERE,
+            "/workspace/repos/g/mod",
+        )
+        assert roles["libs/ui"].publish_block is PublishBlock.PERSON_NO_WRITE
+        assert roles["libs/ui/deep"].publish_block is PublishBlock.PARENT_NOT_PUBLISHED
+        extra = {h.submodule.path: h.submodule for h in ctx.extra_repos[0].submodules}
+        assert (extra["vendor/lib"].publish_block, extra["vendor/lib"].published_from) == (
+            PublishBlock.PUBLISHED_ELSEWHERE,
+            "/workspace/repo/libs/lib",
+        )
+        assert extra["vendor/deep"].publish_block is None
+
+
+async def test_a_sandbox_run_clones_a_confirmed_branch_only_once_something_reads_it():
+    with _sandbox_run(None) as repo_client:
+        repo_client.probe_branch.return_value = True
+        async with set_runtime_ctx(
+            "acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(), defer_clone=True
+        ) as ctx:
+            assert (ctx.repo.ref, ctx.repo.current_ref, ctx.repo.head_detached) == ("main", "main", False)
+            assert ctx.repo.clone_seconds is None
+            repo_client.load_repo.assert_not_called()
+
+            assert ctx.gitrepo is ctx.gitrepo
+            assert ctx.repo.clone_seconds is not None
+
+    repo_client.probe_branch.assert_called_once_with(repo_client.get_repository.return_value, "main")
+    repo_client.load_repo.assert_called_once_with(repo_client.get_repository.return_value, sha="main")
+
+
+async def test_a_sandbox_run_clones_a_repository_that_completes_its_checkout_up_front():
+    with _sandbox_run(None) as repo_client, _configs({"acme/repo": Checkout(submodules=True)}):
+        repo_client.probe_branch.return_value = True
+        async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=sandbox_spec(), defer_clone=True):
+            repo_client.load_repo.assert_called_once()
+            repo_client.complete_checkout.assert_called_once()
+
+    repo_client.probe_branch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("spec", "defer_clone"),
+    [
+        pytest.param(sandbox_spec(base_image=None), True, id="disk-run"),
+        pytest.param(sandbox_spec(), False, id="no-warm-container"),
+    ],
+)
+async def test_a_run_that_cannot_reuse_a_warm_container_clones_without_probing(spec, defer_clone):
+    with _sandbox_run(None) as repo_client:
+        async with set_runtime_ctx("acme/repo", scope=RepoScope.GLOBAL, sandbox_spec=spec, defer_clone=defer_clone):
+            repo_client.load_repo.assert_called_once()
+
+    repo_client.probe_branch.assert_not_called()
+
+
+async def test_in_threads_returns_only_once_every_call_finished_even_when_cancelled():
+    release = threading.Event()
+    finished = []
+
+    def slow():
+        release.wait(5)
+        finished.append("slow")
+
+    task = asyncio.ensure_future(in_threads(slow))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.sleep(0.05)
+    assert not task.done()
+
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished == ["slow"]
+
+
+async def test_in_threads_raises_the_first_failure_after_every_call_finished():
+    finished = []
+
+    def fails():
+        raise ValueError("first")
+
+    def slow():
+        time.sleep(0.05)
+        finished.append("slow")
+        return "ok"
+
+    with pytest.raises(ValueError, match="first"):
+        await in_threads(fails, slow)
+    assert finished == ["slow"]
+
+
+def test_a_deferred_checkout_read_from_two_threads_clones_once():
+    started = threading.Event()
+    clones = []
+
+    def take():
+        clones.append(threading.current_thread().name)
+        started.set()
+        time.sleep(0.05)
+        return Mock()
+
+    clone = WorkerClone(take)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(lambda: clone.repo)
+        started.wait()
+        second = pool.submit(lambda: clone.repo)
+
+    assert first.result() is second.result()
+    assert len(clones) == 1

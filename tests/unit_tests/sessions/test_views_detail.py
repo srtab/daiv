@@ -250,6 +250,7 @@ def test_detail_lists_every_repository_and_its_mr(member_client, member_user):
         "mr_draft": True,
         "diff_stats": {"lines_added": 4, "lines_removed": 9, "files_changed": 1},
         "can_act": True,
+        "submodule": None,
         "errors": [],
     }
     assert rows[0]["repo_id"] == "g/app"
@@ -359,7 +360,7 @@ def _get_detail_with_diff_stats(client, session: Session, stats):
     hydrated = AsyncMock(return_value=HydratedThread([], False, None, stats, None))
     with (
         patch("sessions.page_state.ahydrate_thread", hydrated),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         return client.get(reverse("session_detail", kwargs={"thread_id": session.thread_id}))
 
@@ -506,7 +507,7 @@ def test_detail_with_live_checkpoint_renders_transcript(member_client, member_us
 
     with (
         patch("sessions.hydration.open_checkpointer") as cp_ctx,
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         saver = MagicMock()
         saver.aget_tuple = AsyncMock(return_value=tup)
@@ -539,7 +540,7 @@ def test_detail_reconstructs_deltachannel_transcript(member_client, member_user)
 
     with (
         patch("sessions.hydration.open_checkpointer") as cp_ctx,
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         saver = MagicMock()
         saver.aget_tuple = AsyncMock(return_value=tup)
@@ -581,7 +582,7 @@ def test_detail_with_an_expired_checkpoint_renders_the_archived_transcript(membe
 
     with (
         patch("sessions.hydration.open_checkpointer") as cp_ctx,
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         saver = MagicMock()
         saver.aget_tuple = AsyncMock(return_value=None)
@@ -1117,7 +1118,7 @@ def test_detail_hydrates_diff_stats_from_the_checkpoint(member_client, member_us
 
     with (
         patch("sessions.hydration.open_checkpointer") as cp_ctx,
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         saver = MagicMock()
         saver.aget_tuple = AsyncMock(return_value=tup)
@@ -1136,7 +1137,7 @@ def test_detail_diff_stats_none_when_the_checkpoint_has_none(member_client, memb
 
     with (
         patch("sessions.hydration.open_checkpointer") as cp_ctx,
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         saver = MagicMock()
         saver.aget_tuple = AsyncMock(return_value=tup)
@@ -1245,7 +1246,7 @@ def test_detail_in_flight_run_on_an_expired_session_keeps_the_working_state(memb
 def _get_detail(client, session: Session, *, merge_request=None):
     with (
         patch("sessions.page_state.ahydrate_thread", _null_hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=merge_request)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=merge_request)),
     ):
         return client.get(reverse("session_detail", kwargs={"thread_id": session.thread_id}))
 
@@ -2039,7 +2040,7 @@ def test_detail_shows_delegated_jobs_current_state(member_client, member_user):
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration(messages)),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         resp = member_client.get(reverse("session_detail", kwargs={"thread_id": coordinator.thread_id}))
 

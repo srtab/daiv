@@ -10,34 +10,17 @@
 {% block open_graph %}{% endblock %}
 
 {% block content %}
-<div class="relative flex min-h-dvh items-center justify-center overflow-hidden px-4">
-    <!-- Background: radial spotlight -->
-    <div class="pointer-events-none absolute inset-0"
-         style="background: radial-gradient(ellipse 60% 50% at 50% 40%, rgba(255,255,255,0.025) 0%, transparent 100%)">
-    </div>
+<div class="auth-page">
+    {% include "core/_backdrop_lines.html" %}
 
-    <!-- Background: dot grid -->
-    <div class="pointer-events-none absolute inset-0 opacity-30"
-         style="background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.07) 1px, transparent 0); background-size: 32px 32px">
-    </div>
-
-    <!-- Background: geometric accent lines -->
-    <div class="pointer-events-none absolute inset-0 overflow-hidden">
-        <div class="absolute -right-32 top-[20%] h-px w-[500px] rotate-[28deg] bg-gradient-to-r from-transparent via-white/[0.06] to-transparent"></div>
-        <div class="absolute -right-16 top-[28%] h-px w-[400px] rotate-[28deg] bg-gradient-to-r from-transparent via-white/[0.04] to-transparent"></div>
-        <div class="absolute -left-32 bottom-[25%] h-px w-[500px] rotate-[28deg] bg-gradient-to-r from-transparent via-white/[0.06] to-transparent"></div>
-        <div class="absolute -left-16 bottom-[18%] h-px w-[400px] rotate-[28deg] bg-gradient-to-r from-transparent via-white/[0.04] to-transparent"></div>
-    </div>
-
-    <!-- Card -->
-    <div class="relative w-full max-w-[380px]">
+    <div class="auth-card">
 
         <!-- Logo -->
-        <div class="animate-fade-up mb-10 flex flex-col items-center">
+        <div class="animate-fade-up auth-logo">
             <a href="/">
                 <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-10">
             </a>
-            <p class="mt-4 text-[14px] font-light tracking-wide text-gray-400">Sign in to your account</p>
+            <p class="auth-lede">Sign in to your account</p>
         </div>
 
         <!-- Primary: login code by email -->
@@ -47,11 +30,11 @@
             <div class="space-y-3">
                 <input type="email" name="email" id="email" required autocomplete="email{% if PASSKEY_LOGIN_ENABLED %} webauthn{% endif %}"
                        aria-label="Email address" placeholder="you@company.com" class="py-3">
-                <button type="submit" class="btn-primary w-full px-4 py-3">
+                <button type="submit" class="btn-accent w-full px-4 py-3">
                     Continue with email
                 </button>
             </div>
-            <p class="mt-3 text-center text-[12px] font-light tracking-wide text-gray-400">
+            <p class="auth-hint">
                 We'll send a one-time code to your inbox
             </p>
         </form>
@@ -60,38 +43,38 @@
         {% if PASSKEY_LOGIN_ENABLED or socialaccount_providers %}
         <!-- Divider -->
         <div class="animate-fade-up my-7 flex items-center gap-4" style="animation-delay: 140ms">
-            <div class="h-px flex-1 bg-white/[0.06]"></div>
-            <span class="text-[12px] font-medium uppercase tracking-[0.2em] text-gray-400">or</span>
-            <div class="h-px flex-1 bg-white/[0.06]"></div>
+            <div class="h-px flex-1 bg-border"></div>
+            <span class="label-caps text-text-muted">or</span>
+            <div class="h-px flex-1 bg-border"></div>
         </div>
 
         <!-- Alternatives: passkey + social providers -->
         <div class="animate-fade-up space-y-2.5" style="animation-delay: 200ms">
             {% if PASSKEY_LOGIN_ENABLED %}
             <button type="button" id="passkey_login" form="mfa_login" data-login-method="passkey"
-                    class="btn-secondary group w-full gap-3 px-4 py-3 text-gray-200">
-                {% icon "key" "h-5 w-5 text-gray-400 transition-colors group-hover:text-white" %}
+                    class="btn-secondary group w-full gap-3 px-4 py-3 text-text">
+                {% icon "key" "h-5 w-5 text-text-muted transition-colors group-hover:text-text-strong" %}
                 Sign in with a passkey
             </button>
             {% endif %}
             {% for provider in socialaccount_providers %}
             {% if provider.id == "github" %}
             <a data-login-method="github" href="{% provider_login_url provider.id process='login' %}"
-               class="btn-secondary group w-full gap-3 px-4 py-3 text-gray-200">
-                {% icon "github" "h-5 w-5 text-gray-400 transition-colors group-hover:text-white" %}
+               class="btn-secondary group w-full gap-3 px-4 py-3 text-text">
+                {% icon "github" "h-5 w-5 text-text-muted transition-colors group-hover:text-text-strong" %}
                 Continue with GitHub
             </a>
             {% elif provider.id == "gitlab" %}
             <a data-login-method="gitlab" href="{% provider_login_url provider.id process='login' %}"
-               class="btn-secondary group w-full gap-3 px-4 py-3 text-gray-200">
-                {% icon "gitlab" "h-5 w-5 text-[#FC6D26] transition-colors group-hover:text-white" %}
+               class="btn-secondary group w-full gap-3 px-4 py-3 text-text">
+                {% icon "gitlab" "h-5 w-5 text-text-muted transition-colors group-hover:text-text-strong" %}
                 Continue with GitLab
             </a>
             {% endif %}
             {% endfor %}
         </div>
         {% if PASSKEY_LOGIN_ENABLED %}
-        <p class="animate-fade-up mt-3 text-center text-[12px] font-light tracking-wide text-gray-400" style="animation-delay: 200ms">
+        <p class="animate-fade-up auth-hint" style="animation-delay: 200ms">
             Touch ID, Face ID, Windows Hello, or a security key
         </p>
         {% endif %}

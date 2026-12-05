@@ -84,8 +84,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         has_started_runs = home.has_started_runs(user)
+        needs_you = home.needs_you_panel(user)
         context.update({
-            "inbox": home.inbox(user),
+            "needs_you": needs_you,
+            "needs_you_count": needs_you["total"],
             "has_started_runs": has_started_runs,
             "your_week": home.your_week(user) if has_started_runs else None,
             "ways": home.ways_to_use(),

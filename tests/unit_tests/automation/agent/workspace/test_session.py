@@ -1,8 +1,8 @@
 import asyncio
 import io
 import tarfile
-from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, Mock, patch
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import httpx
 import pytest
@@ -13,6 +13,7 @@ from automation.agent.workspace.session import (
     SandboxSession,
     SessionSeed,
     _make_global_skills_archive,
+    _make_repo_archive,
     _make_repos_archive,
     acquire_sandbox,
 )
@@ -21,9 +22,6 @@ from core.sandbox.client import SandboxCapabilityError
 from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_credentials
 from core.sandbox.schemas import EgressConfigRequest, EgressPolicy, EgressRule, EgressSecret, StartSessionRequest
 from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, write_skill
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _repo_archive() -> bytes:
@@ -163,14 +161,24 @@ class TestAcquire:
         with pytest.raises(RuntimeError, match="already acquired"):
             await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
-    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+    @pytest.mark.parametrize("failure", [asyncio.CancelledError(), RuntimeError("clone failed")], ids=["stop", "error"])
+    async def test_a_seed_whose_archives_fail_to_build_starts_no_container(self, failure):
         client = FakeSandboxClient.opened()
         session = _session(client)
 
+        with pytest.raises(type(failure)):
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=failure))
+
+        assert client.calls_to("start_session") == []
+        assert not session.is_acquired
+
+    async def test_a_cancelled_seed_removes_the_new_container(self, caplog):
+        client = FakeSandboxClient.opened()
+        _cancel_after(client, "seed_session")
+        session = _session(client)
+
         with caplog.at_level("ERROR", logger="daiv.tools"), pytest.raises(asyncio.CancelledError):
-            await session.acquire(
-                prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError)
-            )
+            await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
 
         assert client.calls_to("close_session") == [("sess-1", True)]
         assert client.sessions == {}
@@ -239,6 +247,33 @@ class TestAcquire:
         assert session_id != prior_id
         assert session.acquisition is SandboxAcquisition.ENV_CHANGED
 
+    async def test_another_set_of_fetched_submodules_replaces_the_warm_container(self):
+        client = FakeSandboxClient.opened()
+        prior_id = await _running(client, None)
+        earlier = SandboxSession(client, sandbox_spec(), fetched_submodules=("g/app:libs/core=g/core",))
+        session = SandboxSession(client, sandbox_spec())
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=earlier.fingerprint, seed=_seed())
+
+        assert prior_id not in client.sessions
+        assert session.session_id != prior_id
+        assert session.acquisition is SandboxAcquisition.ENV_CHANGED
+
+    async def test_the_same_fetched_submodules_reuse_the_warm_container(self):
+        client = FakeSandboxClient.opened()
+        prior_id = await _running(client, None)
+        fetched = ("g/app:libs/core=g/core",)
+        earlier = SandboxSession(client, sandbox_spec(), fetched_submodules=fetched)
+        session = SandboxSession(client, sandbox_spec(), fetched_submodules=fetched)
+
+        await session.acquire(prior_id=prior_id, prior_fingerprint=earlier.fingerprint, seed=_seed())
+
+        assert session.session_id == prior_id
+        assert session.acquisition is SandboxAcquisition.WARM
+
+    def test_with_no_fetched_submodules_the_fingerprint_is_the_specs(self):
+        assert SandboxSession(FakeSandboxClient.opened(), sandbox_spec()).fingerprint == sandbox_spec().fingerprint
+
     @pytest.mark.parametrize("browser", [True, False], ids=["turned-on", "turned-off"])
     async def test_turning_the_browser_on_or_off_reuses_the_warm_container(self, browser):
         """FR-017a: the Browser field is outside the fingerprint, so the next run keeps the session's sandbox."""
@@ -302,9 +337,9 @@ class TestAcquire:
         in_flight = _in_flight(client, "close_session")
         session = _session(client)
 
-        task = asyncio.create_task(
-            session.acquire(prior_id=None, prior_fingerprint=None, seed=AsyncMock(side_effect=asyncio.CancelledError))
-        )
+        _cancel_after(client, "seed_session")
+
+        task = asyncio.create_task(session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed()))
         await _stop_in_flight(task, *in_flight, stops=1)
 
         assert client.sessions == {}
@@ -616,13 +651,56 @@ async def test_acquire_sandbox_seeds_a_fresh_session_with_the_repo_and_the_globa
     write_skill(builtin, "skill-one", "x")
     client = FakeSandboxClient.opened()
     session = _session(client)
+    ctx = Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=())
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
 
-    await acquire_sandbox(session, Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=()), {})
+    await acquire_sandbox(session, ctx, {})
 
     seeded = client.sessions[session.session_id]
     assert seeded.repo_files == {"README.md"}
     assert seeded.skills_files == {"skill-one/SKILL.md"}
     assert seeded.repos_files is None
+
+
+async def test_a_fresh_container_is_seeded_after_the_deferred_lfs_download(tmp_path: Path):
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    client = FakeSandboxClient.opened()
+    session = _session(client)
+    downloaded = Mock(gitrepo=Mock(working_dir=str(repo_dir)), extra_repos=())
+
+    def download():
+        (repo_dir / "big.bin").write_bytes(b"content")
+        return downloaded
+
+    ctx = Mock(extra_repos=(), adownload_deferred_lfs=AsyncMock(side_effect=download))
+
+    assert await acquire_sandbox(session, ctx, {}) is downloaded
+    assert client.sessions[session.session_id].repo_files == {"big.bin"}
+
+
+async def test_a_warm_container_downloads_no_lfs():
+    client = FakeSandboxClient.opened()
+    prior_id = await _running(client, None)
+    session = _session(client)
+    ctx = Mock(adownload_deferred_lfs=AsyncMock())
+
+    checkpointed = {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint}
+    assert await acquire_sandbox(session, ctx, checkpointed) is ctx
+    assert session.acquisition is SandboxAcquisition.WARM
+    ctx.adownload_deferred_lfs.assert_not_awaited()
+
+
+async def test_reusing_a_warm_container_never_takes_the_worker_clone():
+    client = FakeSandboxClient.opened()
+    prior_id = await _running(client, None)
+    session = _session(client)
+    ctx = Mock(extra_repos=())
+    type(ctx).gitrepo = PropertyMock(side_effect=AssertionError("a warm container needs no clone"))
+
+    await acquire_sandbox(session, ctx, {"session_id": prior_id, "sandbox_fingerprint": sandbox_spec().fingerprint})
+
+    assert (session.session_id, session.acquisition) == (prior_id, SandboxAcquisition.WARM)
 
 
 class TestGlobalSkillsArchive:
@@ -708,6 +786,7 @@ async def test_acquire_seeds_extra_repos(tmp_path: Path):
     client = FakeSandboxClient.opened()
     session = _session(client)
     ctx = Mock(gitrepo=Mock(working_dir=str(main_dir)), extra_repos=(_extra_handle("g/mod", mod_dir),))
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
 
     await acquire_sandbox(session, ctx, {})
 
@@ -815,3 +894,113 @@ class TestMultiRepoCredentials:
         assert await session.refresh_credential() is False
 
         assert client.calls_to("update_egress") == []
+
+
+class TestSubmodulesAndLfsInTheSeed:
+    def _clone_with_submodule(self, tmp_path: Path) -> Path:
+        from tests.unit_tests.submodule_repos import World, git
+
+        world = World(tmp_path / "w")
+        world.create("group/lib", {"f": "1\n"})
+        world.create("group/app", submodules={"libs/lib": "../lib.git"})
+        top = Path(world.clone("group/app").working_dir)
+        git(top, "submodule", "update", "-q", "--init")
+        return top
+
+    def test_the_submodule_git_directory_and_gitfile_travel_and_status_is_clean(self, tmp_path: Path):
+        from tests.unit_tests.submodule_repos import git
+
+        top = self._clone_with_submodule(tmp_path)
+
+        archive = _make_repo_archive(str(top))
+        members = _tar_members(archive)
+        copy = tmp_path / "copy"
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tf:
+            tf.extractall(copy, filter="tar")
+
+        assert "libs/lib/.git" in members
+        assert any(name.startswith(".git/modules/libs/lib/") for name in members)
+        assert git(copy, "status", "--porcelain") == ""
+
+    def test_the_lfs_object_store_is_left_out_of_both_archives(self, tmp_path: Path):
+        top = self._clone_with_submodule(tmp_path)
+        for store in (top / ".git/lfs/objects", top / ".git/modules/libs/lib/lfs/objects"):
+            store.mkdir(parents=True)
+            (store / "obj").write_bytes(b"content")
+        (top / "lfs").mkdir()
+        (top / "lfs/kept.txt").write_text("a worktree directory named lfs stays")
+
+        for members in (
+            _tar_members(_make_repo_archive(str(top))),
+            {
+                name.removeprefix("g/app/"): kind
+                for name, kind in _tar_members(_make_repos_archive({"g/app": str(top)})).items()
+            },
+        ):
+            assert not any(name.startswith((".git/lfs", ".git/modules/libs/lib/lfs")) for name in members)
+            assert "lfs/kept.txt" in members
+            assert ".git/HEAD" in members
+
+    def test_hooks_are_left_out_of_both_archives(self, tmp_path: Path):
+        top = self._clone_with_submodule(tmp_path)
+        for hooks in (top / ".git/hooks", top / ".git/modules/libs/lib/hooks"):
+            hooks.mkdir(parents=True, exist_ok=True)
+            (hooks / "pre-push").write_text('#!/bin/sh\ngit lfs pre-push "$@"\n')
+        (top / "hooks").mkdir()
+        (top / "hooks/kept.txt").write_text("a worktree directory named hooks stays")
+
+        for members in (
+            _tar_members(_make_repo_archive(str(top))),
+            {
+                name.removeprefix("g/app/"): kind
+                for name, kind in _tar_members(_make_repos_archive({"g/app": str(top)})).items()
+            },
+        ):
+            assert not any(name.startswith((".git/hooks", ".git/modules/libs/lib/hooks")) for name in members)
+            assert "hooks/kept.txt" in members
+
+    def test_without_an_lfs_store_only_the_hooks_are_left_out(self, tmp_path: Path):
+        top = self._clone_with_submodule(tmp_path)
+        expected = set()
+        for path in top.rglob("*"):
+            relative = path.relative_to(top)
+            if "hooks" not in relative.parts:
+                expected.add(str(relative))
+
+        assert set(_tar_members(_make_repo_archive(str(top)))) == expected
+
+
+class TestAddRepository:
+    @staticmethod
+    def _credential(token: str, path: str) -> object:
+        return GitEgressCredential.for_token(host="gitlab.com", token=token, path=path)
+
+    async def test_a_submodule_credential_takes_a_slot_after_the_acquire_time_ones(self):
+        client = FakeSandboxClient.opened()
+        main, mod = self._credential("M", "/g/app.git"), self._credential("S", "/g/mod.git")
+        session = SandboxSession(client, sandbox_spec(), credential_source=AsyncMock(return_value=[main, mod]))
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+        lib = self._credential("L", "/g/lib.git")
+        mint = AsyncMock(return_value=lib)
+
+        await session.aadd_repository(Mock(slug="g/lib"), mint)
+
+        mint.assert_awaited_once_with()
+        ((_, pushed),) = client.calls_to("update_egress")
+        assert pushed == with_platform_credentials(sandbox_spec().egress, [main, mod, lib])
+
+    async def test_it_pushes_even_right_after_a_refresh_and_reuses_its_slot(self):
+        client = FakeSandboxClient.opened()
+        main = self._credential("M", "/g/app.git")
+        session = SandboxSession(client, sandbox_spec(), credential_source=AsyncMock(return_value=[main]))
+        await session.acquire(prior_id=None, prior_fingerprint=None, seed=_seed())
+        first, second = self._credential("L1", "/g/lib.git"), self._credential("L2", "/g/lib.git")
+
+        await session.aadd_repository(Mock(slug="g/lib"), AsyncMock(return_value=first))
+        await session.aadd_repository(Mock(slug="g/lib"), AsyncMock(return_value=second))
+
+        pushes = [egress for _, egress in client.calls_to("update_egress")]
+        assert pushes == [
+            with_platform_credentials(sandbox_spec().egress, [main, first]),
+            with_platform_credentials(sandbox_spec().egress, [main, second]),
+        ]

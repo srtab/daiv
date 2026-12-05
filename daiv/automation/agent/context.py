@@ -1,30 +1,42 @@
 import asyncio
 import logging
 import sys
-from collections.abc import AsyncGenerator, Awaitable, Generator  # noqa: TC003
+import threading
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterable  # noqa: TC003
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
+from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from asgiref.sync import sync_to_async
-from git import Repo  # noqa: TC002
+from git import Repo
 from sandbox_envs.spec import SandboxSpec  # noqa: TC002
 
-from automation.agent.constants import EXTRA_REPOS_PATH
+from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH
 from automation.agent.references import ExternalRef, assemble_run_references  # noqa: TC001
 from codebase.base import GitPlatform, Issue, MergeRequest, Repository, Scope  # noqa: TC001
 from codebase.clients import RepoClient
 from codebase.clients.base import GitEgressCredential  # noqa: TC001
+from codebase.clients.checkout import (
+    DENY_ALL,
+    CheckoutOptions,
+    CheckoutReport,
+    PublishBlock,
+    RunRepoAccess,
+    SubmoduleCheckout,
+    SubmoduleNote,
+)
+from codebase.conf import settings as codebase_settings
 from codebase.exceptions import CloneRefNotFoundError
-from codebase.repo_config import RepositoryConfig  # noqa: TC001
+from codebase.repo_config import RepositoryConfig
 from codebase.utils import get_repo_ref
 from core.sandbox.client import DAIVSandboxClient
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 logger = logging.getLogger("daiv.agent")
@@ -46,6 +58,80 @@ class ExtraRepo:
     ref: str = ""
 
 
+class WorkerClone:
+    """The worker's clone of one repository: handed in already taken, or taken on first read when the run may never
+    need it (a warm sandbox already holds its checkout). A fresh sandbox's seed reads each clone from its own
+    thread."""
+
+    def __init__(
+        self, take: Callable[[], Repo] | None = None, *, repo: Repo | None = None, seconds: float | None = None
+    ) -> None:
+        self._take = take
+        self._repo = repo
+        self.seconds = seconds
+        """How long taking the clone took, ``None`` until it is taken."""
+        self._lock = threading.Lock()
+
+    @property
+    def repo(self) -> Repo:
+        if self._repo is not None:
+            return self._repo
+        with self._lock:
+            if self._repo is None:
+                if self._take is None:
+                    raise RuntimeError("A worker clone needs its repository or a way to take it")
+                started = monotonic()
+                self._repo, self._take = self._take(), None
+                self.seconds = monotonic() - started
+            return self._repo
+
+
+async def wait_out(tasks: Iterable[asyncio.Future[Any]]) -> None:
+    """Wait for ``tasks`` even when the caller is cancelled meanwhile, then re-raise that cancellation."""
+    cancelled: asyncio.CancelledError | None = None
+    while pending := {task for task in tasks if not task.done()}:
+        try:
+            await asyncio.wait(pending)
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    if cancelled is not None:
+        try:
+            raise cancelled
+        finally:
+            del cancelled
+
+
+async def in_threads[T](*calls: Callable[[], T]) -> list[T]:
+    """Run each of ``calls`` in its own thread and return their results in order, raising the first failure.
+
+    Returns only once every call has finished, even when a call failed or the caller is cancelled (re-raised after):
+    a thread cannot be stopped, and a clone it is still taking would otherwise enter a clone stack already unwound.
+    """
+    tasks = [asyncio.ensure_future(asyncio.to_thread(call)) for call in calls]
+    await wait_out(tasks)
+    return [task.result() for task in tasks]
+
+
+@dataclass(frozen=True)
+class SubmoduleRole:
+    """What makes a :class:`RepoHandle` a submodule's: where it sits in its root's checkout and whether DAIV publishes
+    it. ``path`` and ``parent_path`` are relative to the root's top (``parent_path`` is ``""`` under the root)."""
+
+    path: str
+    parent_path: str
+    recorded_commit: str
+    """The commit the parent's clone records."""
+    target_branch: str
+    """The branch a new merge request of this submodule targets (research R17)."""
+    publish_block: PublishBlock | None = None
+    """Why DAIV doesn't publish it, settled across the whole session; ``None`` when it does."""
+    published_from: str = ""
+    """With ``PUBLISHED_ELSEWHERE``: the workspace path of the checkout that publishes the repository."""
+    pinned: str = ""
+    """The merged commit its parent records this turn (research R21), or ``""``."""
+    note: SubmoduleNote | str = ""
+
+
 @dataclass(frozen=True)
 class RepoHandle:
     """Bindings for a single repository within a RuntimeCtx."""
@@ -55,7 +141,7 @@ class RepoHandle:
     """The run's platform client, built or handed in once by :func:`set_runtime_ctx`: the agent's client calls go
     through it rather than through ``RepoClient.create_instance``."""
     repository: Repository
-    gitrepo: Repo
+    clone: WorkerClone = field(compare=False, repr=False)
     config: RepositoryConfig
     ref: str
     """The branch/ref actually checked out — may differ from the requested ref when a
@@ -65,13 +151,51 @@ class RepoHandle:
     never a tag name. Read this, not the clone's live HEAD, which a sandbox run's git never moves."""
     head_detached: bool
     """Whether the clone's HEAD named no branch (``ref`` was a tag or a commit)."""
-    clone_seconds: float
-    """How long the worker took to clone the repository; both attempts count when the fallback ran."""
+    workspace_path: str = REPO_PATH
+    """Where the repository sits in ``/workspace``: the main one at ``/workspace/repo``, an extra one under
+    ``/workspace/repos``, a submodule inside its root's."""
+    checkout: CheckoutReport = field(default=CheckoutReport.EMPTY, compare=False, repr=False)
+    """What completing the clone fetched and left out; empty unless the repository's ``.daiv.yml`` opts in."""
+    submodules: tuple[RepoHandle, ...] = field(default=(), compare=False, repr=False)
+    """Every checked-out submodule below this repository, nested ones included, in checkout order. Never in
+    ``RuntimeCtx.repos``: they travel inside their root's checkout."""
+    submodule: SubmoduleRole | None = None
+    """Set on a submodule's handle; ``None`` on the session's own repositories."""
 
+    def child_path(self, sub: RepoHandle) -> str:
+        """``sub``'s path relative to this repository, for a submodule below it."""
+        prefix = f"{self.submodule.path}/" if self.submodule is not None else ""
+        return cast("SubmoduleRole", sub.submodule).path.removeprefix(prefix)
 
-def extra_repo_path(handle: RepoHandle) -> str:
-    """Where one of the run's extra repositories sits in ``/workspace``."""
-    return f"{EXTRA_REPOS_PATH}/{handle.repository.slug}"
+    @property
+    def gitrepo(self) -> Repo:
+        """The worker's clone, taken now if it was deferred: blocking, so async callers read it from a thread."""
+        return self.clone.repo
+
+    @property
+    def clone_seconds(self) -> float | None:
+        """How long the worker took to clone the repository, ``None`` when the run never needed the clone; both
+        attempts count when the fallback ran."""
+        return self.clone.seconds
+
+    @property
+    def direct_submodules(self) -> tuple[RepoHandle, ...]:
+        """The submodules whose parent is this repository."""
+        own_path = self.submodule.path if self.submodule is not None else ""
+        return tuple(sub for sub in self.submodules if cast("SubmoduleRole", sub.submodule).parent_path == own_path)
+
+    async def adownload_deferred_lfs(self) -> RepoHandle:
+        """This handle with the LFS content its checkout deferred downloaded into the clone, in a worker thread; itself
+        when it deferred none. A download that raises keeps the planned report, as a checkout that raises does."""
+        options = self.checkout.options
+        if not (options.lfs and options.defer_lfs_download):
+            return self
+        try:
+            report = await asyncio.to_thread(self.client.download_lfs, self.gitrepo, self.repository, self.checkout)
+        except Exception:
+            logger.exception("Could not download the LFS content of %s", self.repository.slug)
+            return self
+        return replace(self, checkout=report)
 
 
 @dataclass(frozen=True)
@@ -135,6 +259,25 @@ class RuntimeCtx:
     def config(self) -> RepositoryConfig:
         return self.repo.config
 
+    async def adownload_deferred_lfs(self) -> RuntimeCtx:
+        """This context with the LFS content each repository's checkout deferred downloaded, all in parallel; itself
+        when none deferred any. A sandbox run's seed calls it, so a warm container's turn downloads nothing."""
+        repos = tuple(await asyncio.gather(*(handle.adownload_deferred_lfs() for handle in self.repos)))
+        if all(new is old for new, old in zip(repos, self.repos, strict=True)):
+            return self
+        return replace(self, repos=repos)
+
+    @property
+    def fetched_submodules(self) -> tuple[str, ...]:
+        """``<root>:<path>=<repository>`` for each submodule the run checked out, sorted."""
+        return tuple(
+            sorted(
+                f"{handle.repo_id}:{cast('SubmoduleRole', sub.submodule).path}={sub.repo_id}"
+                for handle in self.repos
+                for sub in handle.submodules
+            )
+        )
+
 
 runtime_ctx: ContextVar[RuntimeCtx | None] = ContextVar[RuntimeCtx | None]("runtime_ctx", default=None)
 
@@ -182,27 +325,43 @@ def _clone_handle(
     ref: str,
     *,
     fallback: bool,
+    defer: bool,
+    workspace_path: str = REPO_PATH,
 ) -> RepoHandle:
-    """Clone ``repository`` at ``ref`` for as long as ``clones`` stays open, and bind it into a handle."""
-    started = monotonic()
-    repo, effective_ref = clones.enter_context(
-        _load_repo_with_optional_fallback(repo_client, repository, ref, cast("str", config.default_branch), fallback)
-    )
+    """Clone ``repository`` at ``ref`` for as long as ``clones`` stays open, and bind it into a handle.
+
+    With ``defer``, a ``ref`` the platform confirms is a branch is cloned only when something reads the clone; a tag
+    or a missing branch is cloned now, which tells them apart and runs the fallback. A repository whose ``.daiv.yml``
+    checks out submodules or LFS content is cloned now too: completing its checkout reads the clone.
+    """
+    completes_checkout = config.checkout.submodules or config.checkout.lfs
+    if defer and not completes_checkout and repo_client.probe_branch(repository, ref):
+        clone = WorkerClone(lambda: clones.enter_context(repo_client.load_repo(repository, sha=ref)))
+        effective_ref, current_ref, head_detached = ref, ref, False
+    else:
+        started = monotonic()
+        repo, effective_ref = clones.enter_context(
+            _load_repo_with_optional_fallback(
+                repo_client, repository, ref, cast("str", config.default_branch), fallback
+            )
+        )
+        clone = WorkerClone(repo=repo, seconds=monotonic() - started)
+        current_ref, head_detached = get_repo_ref(repo), repo.head.is_detached
     return RepoHandle(
         repo_id=repo_id,
         client=repo_client,
         repository=repository,
-        gitrepo=repo,
+        clone=clone,
         config=config,
         ref=effective_ref,
-        current_ref=get_repo_ref(repo),
-        head_detached=repo.head.is_detached,
-        clone_seconds=monotonic() - started,
+        current_ref=current_ref,
+        head_detached=head_detached,
+        workspace_path=workspace_path,
     )
 
 
 def _clone_extra_handle(
-    clones: ExitStack, repo_client: RepoClient, extra: ExtraRepo, *, offline: bool, fallback: bool
+    clones: ExitStack, repo_client: RepoClient, extra: ExtraRepo, *, offline: bool, fallback: bool, defer: bool
 ) -> RepoHandle:
     """Resolve and clone one of the run's extra repositories, for as long as ``clones`` stays open."""
     repository = repo_client.get_repository(extra.repo_id)
@@ -210,7 +369,162 @@ def _clone_extra_handle(
         repo_id=extra.repo_id, repository=repository, offline=offline, repo_client=repo_client
     )
     ref = extra.ref or cast("str", config.default_branch)
-    return _clone_handle(clones, repo_client, extra.repo_id, repository, config, ref, fallback=fallback)
+    return _clone_handle(
+        clones,
+        repo_client,
+        extra.repo_id,
+        repository,
+        config,
+        ref,
+        fallback=fallback,
+        defer=defer,
+        workspace_path=f"{EXTRA_REPOS_PATH}/{repository.slug}",
+    )
+
+
+def _complete_checkout(
+    repo_client: RepoClient, handle: RepoHandle, options: CheckoutOptions, access: RunRepoAccess
+) -> CheckoutReport:
+    """Complete ``handle``'s clone; an unexpected failure leaves it as cloned, with an empty report."""
+    if options.is_off:
+        return CheckoutReport.EMPTY
+    base_branch = cast("str", handle.config.default_branch) if handle.head_detached else handle.current_ref
+    try:
+        return repo_client.complete_checkout(
+            handle.gitrepo, handle.repository, options, access, parent_base_branch=base_branch
+        )
+    except Exception:
+        # The clone itself is intact, so the run goes on without what completing it would have added.
+        logger.exception("Could not complete the checkout of %s", handle.repository.slug)
+        return CheckoutReport.EMPTY
+
+
+async def _complete_checkouts(
+    repo_client: RepoClient,
+    handles: Sequence[RepoHandle],
+    *,
+    access: RunRepoAccess,
+    branches: Mapping[str, Mapping[str, str]],
+    pins: Mapping[str, Mapping[str, tuple[str, str]]],
+    offline: bool,
+    defer_lfs_download: bool,
+) -> list[RepoHandle]:
+    """Complete every clone, each in a worker thread and all in parallel, then settle across the session which
+    checkout publishes each repository and bind a handle per checked-out submodule. ``defer_lfs_download`` leaves the
+    LFS content to :meth:`RuntimeCtx.adownload_deferred_lfs`."""
+    reports = await in_threads(
+        *(
+            partial(
+                _complete_checkout,
+                repo_client,
+                handle,
+                CheckoutOptions.from_config(
+                    handle.config.checkout,
+                    codebase_settings.LFS_MAX_CLONE_BYTES,
+                    branches=branches.get(handle.repo_id),
+                    pins=pins.get(handle.repo_id),
+                    defer_lfs_download=defer_lfs_download,
+                ),
+                access,
+            )
+            for handle in handles
+        )
+    )
+    handles = [replace(handle, checkout=report) for handle, report in zip(handles, reports, strict=True)]
+    roles = _submodule_roles(handles)
+    return [
+        replace(handle, submodules=await _submodule_handles(repo_client, handle, roles[i], offline=offline))
+        if roles[i]
+        else handle
+        for i, handle in enumerate(handles)
+    ]
+
+
+def _submodule_roles(handles: Sequence[RepoHandle]) -> list[list[tuple[SubmoduleCheckout, SubmoduleRole]]]:
+    """Each root's checked-out submodules with their session-wide publish verdict (research R14).
+
+    A repository is published by one checkout only: the session's main or extra one, or else the first checkout of it,
+    in session order, that nothing else blocks. A submodule inside a blocked one can't be recorded by a published
+    parent, so it is blocked too. The checkout's own verdict (the person can't write) comes last.
+    """
+    publisher = {handle.repo_id: handle.workspace_path for handle in handles}
+    roles: list[list[tuple[SubmoduleCheckout, SubmoduleRole]]] = []
+    for handle in handles:
+        blocked: dict[str, bool] = {}
+        root_roles: list[tuple[SubmoduleCheckout, SubmoduleRole]] = []
+        for sub in handle.checkout.checked_out_submodules:
+            repo_id = cast("str", sub.repo_id)
+            workspace_path = f"{handle.workspace_path}/{sub.path}"
+            published_from = ""
+            if repo_id in publisher:
+                block: PublishBlock | None = PublishBlock.PUBLISHED_ELSEWHERE
+                published_from = publisher[repo_id]
+            elif blocked.get(sub.parent_path, False):
+                block = PublishBlock.PARENT_NOT_PUBLISHED
+            else:
+                block = sub.publish_block
+            if block is None:
+                publisher[repo_id] = workspace_path
+            blocked[sub.path] = block is not None
+            root_roles.append((
+                sub,
+                SubmoduleRole(
+                    path=sub.path,
+                    parent_path=sub.parent_path,
+                    recorded_commit=sub.commit,
+                    target_branch=sub.target_branch,
+                    publish_block=block,
+                    published_from=published_from,
+                    pinned=sub.pinned,
+                    note=sub.note,
+                ),
+            ))
+        roles.append(root_roles)
+    return roles
+
+
+async def _submodule_handles(
+    repo_client: RepoClient,
+    root: RepoHandle,
+    roles: Sequence[tuple[SubmoduleCheckout, SubmoduleRole]],
+    *,
+    offline: bool,
+) -> tuple[RepoHandle, ...]:
+    """A handle per checked-out submodule of ``root``, in checkout order, each holding the submodules below it."""
+    configs = await asyncio.gather(
+        *(
+            asyncio.to_thread(
+                RepositoryConfig.get_config,
+                repo_id=cast("str", sub.repo_id),
+                repository=sub.repository,
+                offline=offline,
+                repo_client=repo_client,
+            )
+            for sub, _ in roles
+        )
+    )
+    top = Path(root.gitrepo.working_dir)
+    flat = [
+        RepoHandle(
+            repo_id=cast("str", sub.repo_id),
+            client=repo_client,
+            repository=cast("Repository", sub.repository),
+            clone=WorkerClone(repo=Repo(top / sub.path), seconds=0.0),
+            config=config,
+            ref=sub.branch or sub.commit,
+            current_ref=sub.branch or sub.commit,
+            head_detached=not sub.branch,
+            workspace_path=f"{root.workspace_path}/{sub.path}",
+            submodule=role,
+        )
+        for (sub, role), config in zip(roles, configs, strict=True)
+    ]
+    paths = [role.path for _, role in roles]
+    built: dict[str, RepoHandle] = {}
+    for index in sorted(range(len(flat)), key=lambda i: -paths[i].count("/")):
+        below = tuple(built[other] for other in paths if other.startswith(f"{paths[index]}/"))
+        built[paths[index]] = replace(flat[index], submodules=below)
+    return tuple(built[path] for path in paths)
 
 
 def _credential_source(repo_client: RepoClient, repositories: Sequence[Repository]) -> CredentialSource:
@@ -247,6 +561,10 @@ async def set_runtime_ctx(
     fallback_ref_on_missing: bool = False,
     repo_client: RepoClient | None = None,
     extra_repos: Sequence[ExtraRepo] = (),
+    access: RunRepoAccess = DENY_ALL,
+    submodule_branches: Mapping[str, Mapping[str, str]] | None = None,
+    submodule_pins: Mapping[str, Mapping[str, tuple[str, str]]] | None = None,
+    defer_clone: bool = False,
 ) -> AsyncGenerator[RuntimeCtx]:
     """Set the runtime context and load repository files to a temporary directory.
 
@@ -265,6 +583,12 @@ async def set_runtime_ctx(
             instead of raising. ``ctx.repo.ref`` then reflects the branch actually used.
         repo_client: The run's platform client (``ctx.repo.client``); the configured platform's when omitted.
         extra_repos: Repositories cloned in parallel beside the main one, in order; a missing ref falls back alike.
+        access: What the run's person may read and write; it decides which submodules are checked out and published.
+        submodule_branches: Per repository, each submodule path's working branch from earlier turns (research R19).
+        submodule_pins: Per repository, each submodule path's ``(recorded_sha, merged_sha)`` (research R21).
+        defer_clone: With a sandbox, clone a repository whose ref is a branch the platform confirms only when a fresh
+            container is seeded from it (see :class:`WorkerClone`). For a run that may reuse a warm container: any other
+            run seeds one, so the check would only add to its clone.
 
     Yields:
         RuntimeCtx: The runtime context
@@ -288,20 +612,31 @@ async def set_runtime_ctx(
 
     try:
         with ExitStack() as clones:
-            handles = [
-                _clone_handle(clones, repo_client, repo_id, repository, config, ref, fallback=fallback_ref_on_missing)
-            ]
-            # return_exceptions: every clone must have entered ``clones`` before a failure unwinds it.
+            defer = defer_clone and sandbox_client is not None
+            clone_main = partial(
+                _clone_handle,
+                clones,
+                repo_client,
+                repo_id,
+                repository,
+                config,
+                ref,
+                fallback=fallback_ref_on_missing,
+                defer=defer,
+            )
             clone_extra = partial(
-                _clone_extra_handle, clones, repo_client, offline=offline, fallback=fallback_ref_on_missing
+                _clone_extra_handle, clones, repo_client, offline=offline, fallback=fallback_ref_on_missing, defer=defer
             )
-            extras = await asyncio.gather(
-                *(asyncio.to_thread(clone_extra, extra) for extra in extra_repos), return_exceptions=True
+            handles = await in_threads(clone_main, *(partial(clone_extra, extra) for extra in extra_repos))
+            handles = await _complete_checkouts(
+                repo_client,
+                handles,
+                access=access,
+                branches=submodule_branches or {},
+                pins=submodule_pins or {},
+                offline=offline,
+                defer_lfs_download=sandbox_client is not None,
             )
-            for extra_handle in extras:
-                if isinstance(extra_handle, BaseException):
-                    raise extra_handle
-                handles.append(extra_handle)
             ctx = RuntimeCtx(
                 bot_username=repo_client.current_user.username,
                 repos=tuple(handles),

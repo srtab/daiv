@@ -203,6 +203,7 @@ GitHub sends the events of every repository that has the App installed to the on
 | Contents | Read & Write | Create branches and commits. |
 | Issues | Read & Write | Read and comment on issues. |
 | Pull requests | Read & Write | Create and update pull requests. |
+| Checks | Read & Write | Show a running code review as a check run; see [Review status](../features/pull-request-assistant.md#review-status). An installation shows no check until its owner accepts this permission. |
 | Actions | Read-only | Read workflow runs and job logs for [pipeline watch](../features/pipeline-watch.md). |
 | Workflows | Read & Write (optional) | Push changes to files under `.github/workflows/`, such as a conflict resolved there. |
 | Metadata | Read-only | GitHub selects it for you. |

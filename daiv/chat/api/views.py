@@ -33,7 +33,15 @@ from codebase.authorization import can_view
 from codebase.base import RepoId, normalize_repo_id
 from core.api.throttling import JobsRateThrottle
 from core.constants import CANCELLED_BY_USER_MESSAGE
-from core.sse import KEEP_ALIVE_FRAME, STREAM_MAX_DURATION_S, data_frame, end_frame, retry_frame, sse_response
+from core.sse import (
+    KEEP_ALIVE_FRAME,
+    STREAM_MAX_DURATION_S,
+    data_frame,
+    end_frame,
+    retry_frame,
+    sse_response,
+    stream_query,
+)
 
 from . import runner
 from .streaming import ChatRunStreamer, arelease_turn, start_chat_run
@@ -55,6 +63,11 @@ chat_router = Router(tags=["chat"], auth=[AuthBearer(), django_auth])
 # which keeps long runs streaming while bounding per-connection worker occupancy.
 STREAM_BLOCK_MS = 15_000
 STREAM_DRAIN_BLOCK_MS = 500
+
+
+@stream_query
+def _session_slot(thread_id: str) -> dict | None:
+    return Session.objects.filter(thread_id=thread_id).values("active_run_id", "last_active_at").first()
 
 
 async def _run_event_frames(thread_id: str, run_id: str, last_id: str):
@@ -98,9 +111,7 @@ async def _run_event_frames(thread_id: str, run_id: str, last_id: str):
                 yield end_frame("finished")
                 return
 
-            session = (
-                await Session.objects.filter(thread_id=thread_id).values("active_run_id", "last_active_at").afirst()
-            )
+            session = await _session_slot(thread_id)
             if session is None or session["active_run_id"] != run_id:
                 released_drain = True
                 continue
@@ -254,6 +265,8 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     # ``thread.user_id != user.id`` equality check and the ChatThreadFromActivity bridge.
     if not created and not await Session.objects.by_owner(user).filter(pk=session.pk).aexists():
         raise HttpError(403, "Thread not found")
+    if not created and not await sync_to_async(session.submodules_readable_by)(user):
+        raise HttpError(404, "Thread not found")
     if not created and session.archived_at is not None:
         raise HttpError(400, "This session is archived. Unarchive it to send follow-ups.")
     repo_ids = [session.repo_id] if created else await session.arepo_ids()
@@ -477,7 +490,7 @@ class CancelIn(Schema):
 @chat_router.post("/cancel", response=dict, url_name="chat_run_cancel")
 async def cancel_chat_run(request: HttpRequest, payload: CancelIn):
     """Explicitly stop the run holding a session's slot: a chat turn, or a background run of a session the caller
-    owns (a job, or a run the session's inbox started).
+    owns (a job, a webhook run, or a run the session's inbox started).
 
     Required because disconnects no longer cancel runs: for a chat turn the Redis flag stops the run at its next
     event boundary wherever it executes, and the local task cancel is immediate when the run lives in this process;

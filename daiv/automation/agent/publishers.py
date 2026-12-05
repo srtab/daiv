@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from textwrap import dedent
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
@@ -23,9 +24,10 @@ from automation.agent.references import (
 )
 from automation.agent.utils import build_langsmith_config, repo_relative_text
 from automation.agent.verification.outcome import VerificationReport
-from codebase.base import GitPlatform, MergeRequest, MergeRequestDiffStats, Scope
+from automation.agent.workspace.git_manager import KeptOut, KeptOutSubmodule, PublishScope
+from codebase.base import GitPlatform, MergeRequest, MergeRequestDiffStats, Scope, TriggeredPipeline
 from codebase.clients.base import aget_open_merge_request
-from codebase.exceptions import MergeRequestBranchNotVisibleError
+from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.utils import diff_line_stats, redact_diff_content
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_NAME
 
@@ -33,14 +35,14 @@ from .diff_to_metadata.graph import create_diff_to_metadata_graph
 from .diff_to_metadata.prompts import sanitize_agent_report
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from automation.agent.agent_settings import AgentSettings
-    from automation.agent.context import RepoHandle, RuntimeCtx
+    from automation.agent.context import RepoHandle, RuntimeCtx, SubmoduleRole
     from automation.agent.session_links import SessionLinks, SessionLinksResolver
     from automation.agent.verification.outcome import VerificationOutcome
     from automation.agent.workspace.base import PublishWorkspace, Workspace
-    from automation.agent.workspace.git_manager import PendingMerge
+    from automation.agent.workspace.git_manager import GitManager, PendingMerge
 
 
 logger = logging.getLogger("daiv.tools")
@@ -68,8 +70,12 @@ def run_base_branch(ctx: RuntimeCtx) -> str:
     """The branch a publish with no MR bases its diff on and targets a fresh MR at.
 
     The clone's recorded branch, not ``ctx.repo.ref``, which can be a tag. A tag or commit ref detaches HEAD and names
-    no branch, so the default branch stands in: the recorded sha is not a usable diff base or MR target.
+    no branch, so the default branch stands in: the recorded sha is not a usable diff base or MR target. A submodule
+    targets the branch its checkout settled (research R17), even on a working branch whose merge request merged or
+    closed.
     """
+    if ctx.repo.submodule is not None:
+        return ctx.repo.submodule.target_branch
     if ctx.repo.head_detached:
         return cast("str", ctx.config.default_branch)
     return ctx.repo.current_ref
@@ -116,6 +122,31 @@ class PublishOutcome:
     counts: GitLab has no aggregate endpoint and downloads the whole MR diff to add it up
     (truncating it past a size cap), and a freshly-created MR whose diff is still being
     prepared answers zero."""
+    kept_out: KeptOut | None = None
+    """What the publish left out of its commit, each read-only submodule with its block; ``None`` when no publish was
+    attempted. A submodule DAIV publishes on its own is not in it: its publish reports it."""
+    recorded: Mapping[str, str] = field(default_factory=dict)
+    """The submodule commits this publish's commit records, or the parent already recorded, by child path."""
+    remote_head: str = ""
+    """The commit ``HEAD`` is at once the remote holds it: the one this publish pushed, or the one its merge request's
+    branch already held; ``""`` otherwise. A submodule's parent records it."""
+
+
+def annotate_kept_out(kept_out: KeptOut, handle: RepoHandle) -> KeptOut:
+    """``kept_out`` of ``handle``'s publish as the person reads it: each read-only child with the reason it is
+    read-only, and without the children DAIV publishes on their own, whose publish reports their changes. A child
+    added, removed or moved by the remote stays."""
+    if not kept_out.submodules:
+        return kept_out
+    children = {handle.child_path(child): child for child in handle.direct_submodules}
+    submodules = []
+    for entry in kept_out.submodules:
+        child = children.get(entry.path)
+        role = child.submodule if child is not None else None
+        if role is not None and role.publish_block is None and not (entry.added or entry.removed or entry.remote_moved):
+            continue
+        submodules.append(replace(entry, block=role.publish_block) if role is not None else entry)
+    return KeptOut(lfs_paths=kept_out.lfs_paths, submodules=tuple(submodules))
 
 
 class GitChangePublisher:
@@ -148,9 +179,13 @@ class GitChangePublisher:
         as_draft: bool = False,
         agent_summary: str | None = None,
         verification: VerificationOutcome | None = None,
+        scope: PublishScope | None = None,
     ) -> PublishOutcome:
         """
         Daiv-direct publish: ensure the run's changes reach a merge request.
+
+        ``scope`` (the repository's ``.daiv.yml`` ``checkout`` by default) keeps submodules and LFS-tracked paths out
+        of the commit, and names the submodule commits it records; what it kept out comes back as ``kept_out``.
 
         Computes one ``status_snapshot`` and decides whether anything is new (folding the former
         ``GitMiddleware._is_unpublished`` gate): a clean tree whose work is already on its MR — or no
@@ -165,6 +200,10 @@ class GitChangePublisher:
         existing merge request's description.
         """
         protected_branch_fallback_source: str | None = None
+        if scope is None:
+            scope = PublishScope.from_config(self.ctx.config.checkout)
+        if scope.record:
+            scope = replace(scope, pinned=_pinned_children(self.ctx.repo, scope.record))
         default_branch = cast("str", self.ctx.config.default_branch)
         # The MR's real target, so a branch stacked off a release branch diffs against the release
         # branch. With no MR, the branch the run started from — which is what the fresh MR targets.
@@ -184,20 +223,39 @@ class GitChangePublisher:
             base_branch=base_branch,
             mr_source_branch=merge_request.source_branch if merge_request is not None else None,
             merge_head=pending_merge.head if pending_merge is not None else None,
+            scope=scope,
         )
+        if scope.record:
+            scope = replace(scope, record=snapshot.record)
+        remote_head = snapshot.head if merge_request is not None and not snapshot.has_unpushed else ""
         # A merge that leaves the tree as it was still needs its commit, to record the merged parent.
         dirty = snapshot.dirty or pending_merge is not None
+        kept_out = annotate_kept_out(snapshot.kept_out, self.ctx.repo)
 
         # Above the empty-diff return, not below it: see ``PublishOutcome.diff_stats``.
         diff_stats = diff_line_stats(snapshot.diff)
 
         if not dirty and not snapshot.diff.strip():
             logger.info("No changes to publish.")
-            return PublishOutcome(merge_request=None, published=False, diff_stats=diff_stats)
+            return PublishOutcome(
+                merge_request=None,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
+            )
 
         if not dirty and merge_request is not None and not snapshot.has_unpushed:
             logger.info("Changes already on MR !%s; nothing new.", merge_request.merge_request_id)
-            return PublishOutcome(merge_request=merge_request, published=False, diff_stats=diff_stats)
+            return PublishOutcome(
+                merge_request=merge_request,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
+            )
 
         fallback_from_mr: MergeRequest | None = None
         if merge_request is not None and await sync_to_async(self.client.is_branch_protected)(
@@ -214,7 +272,14 @@ class GitChangePublisher:
 
         if merge_request is None and not snapshot.diff.strip():
             logger.info("No changes to open a merge request with.")
-            return PublishOutcome(merge_request=None, published=False, diff_stats=diff_stats)
+            return PublishOutcome(
+                merge_request=None,
+                published=False,
+                diff_stats=diff_stats,
+                kept_out=kept_out,
+                recorded=scope.record,
+                remote_head=remote_head,
+            )
 
         links = await self.session_links() if self.session_links else None
 
@@ -228,6 +293,14 @@ class GitChangePublisher:
             else {}
         )
 
+        # An ephemeral-token push's pipeline can't read private cross-project CI includes; the capability is False on
+        # platforms without such tokens, and an explicit skip_ci leaves nothing to suppress.
+        bot_pipeline_at_risk = not skip_ci and await sync_to_async(self.client.push_uses_ephemeral_token)(
+            self.ctx.repository
+        )
+        ci_config_file = await self._ci_config_file() if bot_pipeline_at_risk else None
+
+        ci_config_in_head: bool | None = None
         if dirty:
             commit_message = (
                 self._merge_commit_message(pending_merge)
@@ -236,7 +309,26 @@ class GitChangePublisher:
             )
             if skip_ci:
                 commit_message = f"[skip ci] {commit_message}"
-            await git_manager.commit_all(self._with_trailers(commit_message, links))
+            commit = await git_manager.commit_all(
+                self._with_trailers(commit_message, links),
+                keep_out=snapshot.kept_out.paths,
+                record=scope.record if scope.submodules else None,
+                merging=pending_merge is not None,
+                probe_path=ci_config_file,
+            )
+            if not commit.committed and not (merge_request is not None and snapshot.has_unpushed):
+                logger.info("Nothing to publish once the changes the publish keeps out were left out.")
+                return PublishOutcome(
+                    merge_request=merge_request,
+                    published=False,
+                    diff_stats=diff_stats,
+                    kept_out=kept_out,
+                    recorded=scope.record,
+                    remote_head=remote_head,
+                )
+            ci_config_in_head = commit.has_probe_path
+        elif ci_config_file is not None:
+            ci_config_in_head = await self._ci_config_in_head(git_manager, ci_config_file)
 
         if merge_request is None:
             branch_name = git_manager.unique_branch_name(
@@ -245,22 +337,30 @@ class GitChangePublisher:
         else:
             branch_name = merge_request.source_branch
 
-        # An ephemeral-token push (GitLab's project-scoped bot) yields a pipeline that can't read
-        # private cross-project CI includes, so suppress that push's CI. The client capability
-        # answers False for platforms without ephemeral tokens, so no platform check is needed
-        # here; an explicit skip_ci ("no CI at all") leaves nothing to suppress.
-        suppress_bot_pipeline = not skip_ci and await sync_to_async(self.client.push_uses_ephemeral_token)(
-            self.ctx.repository
-        )
+        # None is CI from outside the repository or an unanswered lookup: both keep the heal.
+        suppress_bot_pipeline = bot_pipeline_at_risk and ci_config_in_head is not False
         # Only an existing MR's source branch may have advanced under the run (a dependabot
         # force-push, or a concurrent push) — integrate + retry there so the work isn't lost.
         # A fresh, unique branch can't, so leave integration off for new MRs.
         try:
             await git_manager.push_head_to(
-                branch_name, integrate_on_reject=merge_request is not None, skip_ci=suppress_bot_pipeline
+                branch_name,
+                integrate_on_reject=merge_request is not None,
+                skip_ci=suppress_bot_pipeline,
+                scope=scope,
+                from_detached=self.ctx.repo.head_detached,
             )
         except GitCommandError as exc:
             raise PushRejectedError(str(exc)) from exc
+        recorded = {path: sha for path, sha in scope.record.items() if path not in git_manager.remote_moved}
+        if git_manager.remote_moved:
+            kept_out = replace(
+                kept_out,
+                submodules=(
+                    *kept_out.submodules,
+                    *(KeptOutSubmodule(path=path, remote_moved=True) for path in git_manager.remote_moved),
+                ),
+            )
         # Read after the push: an integrate-on-reject rebase or merge moves HEAD, and both the heal below and the CI
         # watch need the sha that actually landed on the remote.
         pushed_sha = ""
@@ -312,6 +412,9 @@ class GitChangePublisher:
                     protected_branch_fallback_source=protected_branch_fallback_source,
                     pushed_sha=pushed_sha,
                     diff_stats=diff_stats,
+                    kept_out=kept_out,
+                    recorded=recorded,
+                    remote_head=pushed_sha,
                 )
             created_merge_request = True
             logger.info(
@@ -321,21 +424,22 @@ class GitChangePublisher:
                 merge_request.draft,
             )
             await self._suggest_context_file(merge_request)
-        else:
-            if merge_request.draft and as_draft is False and await self._opened_by_daiv(merge_request):
-                merge_request = await sync_to_async(self.client.update_merge_request)(
-                    merge_request.repo_id, merge_request.merge_request_id, as_draft=as_draft
-                )
-                logger.info(
-                    "Updated merge request: %s [merge_request_id: %s, draft: %r]",
-                    merge_request.web_url,
-                    merge_request.merge_request_id,
-                    merge_request.draft,
-                )
-            if suppress_bot_pipeline:
-                await self._trigger_service_account_pipeline(merge_request, pushed_sha or None)
-            if verification is not None:
-                await self._refresh_verification_report(merge_request, verification)
+        elif merge_request.draft and as_draft is False and await self._opened_by_daiv(merge_request):
+            merge_request = await sync_to_async(self.client.update_merge_request)(
+                merge_request.repo_id, merge_request.merge_request_id, as_draft=as_draft
+            )
+            logger.info(
+                "Updated merge request: %s [merge_request_id: %s, draft: %r]",
+                merge_request.web_url,
+                merge_request.merge_request_id,
+                merge_request.draft,
+            )
+        if suppress_bot_pipeline:
+            await self._trigger_service_account_pipeline(
+                merge_request, pushed_sha or None, branch_only=created_merge_request
+            )
+        if verification is not None and not created_merge_request:
+            await self._refresh_verification_report(merge_request, verification)
 
         return PublishOutcome(
             merge_request=merge_request,
@@ -344,6 +448,9 @@ class GitChangePublisher:
             protected_branch_fallback_source=protected_branch_fallback_source,
             pushed_sha=pushed_sha,
             diff_stats=diff_stats,
+            kept_out=kept_out,
+            recorded=recorded,
+            remote_head=pushed_sha,
         )
 
     async def _opened_by_daiv(self, merge_request: MergeRequest) -> bool:
@@ -387,13 +494,44 @@ class GitChangePublisher:
         )
         return default_branch
 
-    async def _trigger_service_account_pipeline(self, merge_request: MergeRequest, pushed_sha: str | None) -> None:
+    async def _ci_config_file(self) -> str | None:
+        """The repository path of the project's CI config, or ``None`` when the heal must not hang on one: its CI may
+        come from outside the repository, or the lookup failed. A commit without that file has no include the bot
+        could fail to read, so its push keeps its own CI; a wrong "no CI" would push as the bot, whose pipeline
+        fails on a private include."""
+        try:
+            return await sync_to_async(self.client.ci_config_file)(self.ctx.repository.slug)
+        except Exception:
+            logger.warning(
+                "Could not read where %s keeps its CI config; suppressing and healing its pipeline anyway",
+                self.ctx.repository.slug,
+                exc_info=True,
+            )
+            return None
+
+    async def _ci_config_in_head(self, git_manager: GitManager, config_file: str) -> bool | None:
+        """Whether the local ``HEAD`` carries ``config_file``, or ``None`` when git cannot say."""
+        try:
+            return await git_manager.has_path(config_file)
+        except Exception:
+            logger.warning(
+                "Could not tell whether %s's CI config %s is in the commit; suppressing and healing CI anyway",
+                self.ctx.repository.slug,
+                config_file,
+                exc_info=True,
+            )
+            return None
+
+    async def _trigger_service_account_pipeline(
+        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False
+    ) -> None:
         """Create the MR's CI pipeline as the service account (which can read private cross-project
         CI includes), used after a ``-o ci.skip`` push suppressed the ephemeral bot's pipeline.
 
-        Only for a push to an already-open merge request, where that push is the sole trigger and
-        ``ci.skip`` suppresses its merge-request pipeline along with its branch one. Opening an MR
-        triggers a pipeline of its own, as the MR's author, so the caller does not heal that path.
+        On a push to an already-open merge request that push is the sole trigger, and ``ci.skip``
+        suppresses its merge-request pipeline along with its branch one. Opening an MR triggers a
+        merge-request pipeline of its own, as the MR's author, so a new MR (``branch_only``) gets
+        only the branch pipeline its push would have run.
 
         ``pushed_sha`` is the commit the publish just pushed; the client waits for the platform to
         make it the MR's head before creating and answers whether it got there. A pipeline that
@@ -404,13 +542,15 @@ class GitChangePublisher:
         Best-effort and never raises: this runs at turn-end publish, so a failure here must not sink
         the whole publish. Because the push was skip-ci'd, a failed trigger leaves the MR with no
         pipeline — surface that loudly (error log for Sentry) and visibly (an MR note), never
-        silently. A single attempt only: ``mr.pipelines.create()`` is a non-idempotent POST and
-        python-gitlab may already retry transient errors, so we add no retry multiplier of our own.
+        silently. A refusal by the project's CI rules is not a failure (see
+        :meth:`_create_service_account_pipeline`). A single attempt per pipeline source only:
+        creating one is a non-idempotent POST and python-gitlab may already retry transient errors,
+        so we add no retry multiplier of our own.
         """
         try:
-            triggered = await sync_to_async(self.client.trigger_merge_request_pipeline)(
-                merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
-            )
+            triggered = await self._create_service_account_pipeline(merge_request, pushed_sha, branch_only=branch_only)
+            if triggered is None:
+                return
             if pushed_sha is None:
                 logger.warning(
                     "Triggered CI pipeline %s for MR !%s without a pushed commit to verify it against",
@@ -418,8 +558,7 @@ class GitChangePublisher:
                     merge_request.merge_request_id,
                 )
             elif not triggered.head_synced:
-                # WARNING, not ERROR: the client already logged the exhausted budget at ERROR, and
-                # the MR note below is what actually reaches whoever has to re-run the pipeline.
+                # WARNING, not ERROR: the MR note below is what actually reaches whoever has to re-run the pipeline.
                 logger.warning(
                     "CI pipeline %s for MR !%s could not be confirmed to run on the pushed commit %s.",
                     triggered.pipeline.id,
@@ -446,6 +585,35 @@ class GitChangePublisher:
             await self._note_pipeline_problem(
                 merge_request, "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
             )
+
+    async def _create_service_account_pipeline(
+        self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool
+    ) -> TriggeredPipeline | None:
+        """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one (or
+        ``branch_only``): the skip-ci push suppressed both, and branch-only CI has no other. ``None`` when the rules
+        refuse every pipeline asked for, so there is no CI to start. Any other failure raises."""
+        if not branch_only:
+            try:
+                return await sync_to_async(self.client.trigger_merge_request_pipeline)(
+                    merge_request.repo_id, merge_request.merge_request_id, expected_sha=pushed_sha
+                )
+            except PipelineRefusedError:
+                logger.info(
+                    "CI rules run no pipeline for MR !%s; creating one for its branch '%s' instead",
+                    merge_request.merge_request_id,
+                    merge_request.source_branch,
+                )
+        try:
+            return await sync_to_async(self.client.trigger_branch_pipeline)(
+                merge_request.repo_id, merge_request.source_branch, expected_sha=pushed_sha
+            )
+        except PipelineRefusedError:
+            logger.info(
+                "CI rules run no pipeline for branch '%s' of MR !%s; there is no branch pipeline to start",
+                merge_request.source_branch,
+                merge_request.merge_request_id,
+            )
+            return None
 
     async def _note_pipeline_problem(self, merge_request: MergeRequest, body: str) -> None:
         """Post the CI-heal failure note, swallowing a failure to post it — the caller is already
@@ -729,37 +897,163 @@ async def apublish_extra_repos(
     skip_ci: bool = False,
     recovering: bool = False,
 ) -> list[RepoPublish]:
-    """Publish each of ``ctx``'s extra repositories to its own branch and merge request, one after the other.
+    """Publish each of ``ctx``'s extra repositories to its own branch and merge request, one after the other, each
+    after its submodules (:func:`apublish_submodules`), which it then records.
 
     Each goes through its own views of ``ctx`` and ``workspace``, onto the open merge request of the branch its clone is
     on. A repository that fails is recorded on its :class:`RepoPublish` and never raised, so it cannot stop the others
     or the main repository. ``recovering`` is draft recovery: a new merge request opens as a draft, and a draft one
-    stays a draft. The agent's closing summary is left out: it covers the whole turn, not this repository.
+    stays a draft. The agent's closing summary is left out: it covers the whole turn, not this repository. The
+    returned list holds each repository's submodule publishes before its own.
     """
-    return [
-        await _apublish_extra_repo(
+    publishes: list[RepoPublish] = []
+    for handle in ctx.extra_repos:
+        submodule_publishes, record = await apublish_submodules(
             ctx,
-            handle,
             workspace,
+            handle,
             settings=settings,
             session_links=session_links,
             skip_ci=skip_ci,
             recovering=recovering,
         )
-        for handle in ctx.extra_repos
+        publish, outcome = await _apublish_repo(
+            ctx,
+            handle,
+            workspace,
+            scope=PublishScope.from_config(handle.config.checkout, record=record),
+            settings=settings,
+            session_links=session_links,
+            skip_ci=skip_ci,
+            recovering=recovering,
+        )
+        publishes += mark_recorded(submodule_publishes, outcome.recorded if outcome is not None else {})
+        publishes.append(publish)
+    return publishes
+
+
+async def apublish_submodules(
+    ctx: RuntimeCtx,
+    workspace: Workspace,
+    handle: RepoHandle,
+    *,
+    settings: AgentSettings,
+    session_links: SessionLinksResolver | None,
+    skip_ci: bool = False,
+    recovering: bool = False,
+) -> tuple[list[RepoPublish], dict[str, str]]:
+    """Publish the submodules of ``handle`` (the main or an extra repository) that DAIV publishes, deepest first, each
+    recording its own published children (research R16).
+
+    Each child's commit is the one its publish pushed, the one its merge request's branch already held when it had
+    nothing new to push (an earlier turn's push its parent never recorded), or the merged commit a pin records (R21); a
+    pinned child is not published and gets an entry with ``published`` false. A child's ``recorded_sha`` is set once its
+    submodule parent's publish recorded it.
+    A failed publish is recorded on its entry and never raised: it stops neither the others nor its parent, whose
+    gitlink then stays as it was. Returns every entry, deepest first, and the record map of ``handle``'s direct
+    children, which ``handle``'s own publish takes; whoever publishes ``handle`` marks those entries recorded.
+    """
+    if not handle.submodules:
+        return [], {}
+    scope_base = PublishScope.from_config(handle.config.checkout)
+    commits: dict[str, str] = {}
+    entries: dict[str, RepoPublish] = {}
+    parents = {cast("SubmoduleRole", sub.submodule).path: sub for sub in handle.submodules}
+
+    def parent_repo_id(sub: RepoHandle) -> str:
+        parent_path = cast("SubmoduleRole", sub.submodule).parent_path
+        return parents[parent_path].repo_id if parent_path else handle.repo_id
+
+    for sub in handle.submodules:
+        role = cast("SubmoduleRole", sub.submodule)
+        if role.pinned:
+            commits[role.path] = role.pinned
+            entries[role.path] = RepoPublish(
+                repo_id=sub.repo_id,
+                merge_request=None,
+                published=False,
+                current_ref="" if sub.head_detached else sub.current_ref,
+                submodule_path=role.path,
+                root_repo_id=handle.repo_id,
+                parent_repo_id=parent_repo_id(sub),
+            )
+
+    # A pinned child's work merged, but its commit is on no branch, so publishing it would propose that work again.
+    publishable = [
+        sub
+        for sub in handle.submodules
+        if (role := cast("SubmoduleRole", sub.submodule)).publish_block is None and not role.pinned
+    ]
+    for sub in sorted(publishable, key=lambda s: -cast("SubmoduleRole", s.submodule).path.count("/")):
+        role = cast("SubmoduleRole", sub.submodule)
+        children = [child for child in sub.direct_submodules if cast("SubmoduleRole", child.submodule).path in commits]
+        record = {sub.child_path(child): commits[cast("SubmoduleRole", child.submodule).path] for child in children}
+        publish, outcome = await _apublish_repo(
+            ctx,
+            sub,
+            workspace,
+            scope=replace(scope_base, submodules=True, record=MappingProxyType(record)),
+            settings=settings,
+            session_links=session_links,
+            skip_ci=skip_ci,
+            recovering=recovering,
+            submodule_path=role.path,
+            root_repo_id=handle.repo_id,
+            parent_repo_id=parent_repo_id(sub),
+        )
+        if outcome is not None:
+            for child in children:
+                if (sha := outcome.recorded.get(sub.child_path(child))) is not None:
+                    path = cast("SubmoduleRole", child.submodule).path
+                    entries[path] = replace(entries[path], recorded_sha=sha)
+            if outcome.remote_head and (outcome.published or role.path not in commits):
+                commits[role.path] = outcome.remote_head
+        # A pinned child that published nothing this turn keeps its pin's entry.
+        if publish.published or publish.error or role.path not in entries:
+            entries[role.path] = publish
+    ordered = sorted(entries.values(), key=lambda entry: -entry.submodule_path.count("/"))
+    record = {
+        handle.child_path(child): commits[cast("SubmoduleRole", child.submodule).path]
+        for child in handle.direct_submodules
+        if cast("SubmoduleRole", child.submodule).path in commits
+    }
+    return ordered, record
+
+
+def mark_recorded(publishes: Sequence[RepoPublish], recorded: Mapping[str, str]) -> list[RepoPublish]:
+    """``publishes`` with ``recorded_sha`` set on the root's direct children its publish recorded (``recorded``, its
+    ``PublishOutcome.recorded``, keyed by their ``submodule_path``)."""
+    return [
+        replace(publish, recorded_sha=sha) if (sha := recorded.get(publish.submodule_path)) is not None else publish
+        for publish in publishes
     ]
 
 
-async def _apublish_extra_repo(
+def _pinned_children(handle: RepoHandle, record: Mapping[str, str]) -> frozenset[str]:
+    """The ``record`` paths of ``handle``'s children that hold the merged commit their pin names (R21)."""
+    pinned = set()
+    for child in handle.direct_submodules:
+        path = handle.child_path(child)
+        if (pin := cast("SubmoduleRole", child.submodule).pinned) and record.get(path) == pin:
+            pinned.add(path)
+    return frozenset(pinned)
+
+
+async def _apublish_repo(
     ctx: RuntimeCtx,
     handle: RepoHandle,
     workspace: Workspace,
     *,
+    scope: PublishScope,
     settings: AgentSettings,
     session_links: SessionLinksResolver | None,
     skip_ci: bool,
     recovering: bool,
-) -> RepoPublish:
+    submodule_path: str = "",
+    root_repo_id: str = "",
+    parent_repo_id: str = "",
+) -> tuple[RepoPublish, PublishOutcome | None]:
+    """How ``handle``'s publish fared, and its outcome when it went through."""
     slug = handle.repository.slug
     branch = "" if handle.head_detached else handle.current_ref
     target: MergeRequest | None = None
@@ -771,7 +1065,7 @@ async def _apublish_extra_repo(
             _extra_repo_ctx(ctx, handle), workspace.for_repo(handle), settings=settings, session_links=session_links
         )
         outcome = await publisher.publish(
-            merge_request=target, skip_ci=skip_ci, as_draft=recovering and (target is None or target.draft)
+            merge_request=target, skip_ci=skip_ci, as_draft=recovering and (target is None or target.draft), scope=scope
         )
     except UnresolvedMergeConflictsError as exc:
         logger.warning("Not publishing %s: %s", slug, exc)
@@ -783,7 +1077,7 @@ async def _apublish_extra_repo(
         error = publish_failure(slug, exc)
         error_kind = publish_error_kind(exc)
     else:
-        return RepoPublish(
+        publish = RepoPublish(
             repo_id=handle.repo_id,
             merge_request=outcome.merge_request,
             published=outcome.published,
@@ -791,8 +1085,13 @@ async def _apublish_extra_repo(
             pushed_sha=outcome.pushed_sha,
             diff_stats=outcome.diff_stats,
             created_merge_request=outcome.created_merge_request,
+            kept_out=outcome.kept_out,
+            submodule_path=submodule_path,
+            root_repo_id=root_repo_id,
+            parent_repo_id=parent_repo_id,
         )
-    return RepoPublish(
+        return publish, outcome
+    failed = RepoPublish(
         repo_id=handle.repo_id,
         merge_request=target,
         published=False,
@@ -800,7 +1099,11 @@ async def _apublish_extra_repo(
         error=error,
         error_kind=error_kind,
         conflicted_paths=conflicted_paths,
+        submodule_path=submodule_path,
+        root_repo_id=root_repo_id,
+        parent_repo_id=parent_repo_id,
     )
+    return failed, None
 
 
 def publish_failure(slug: str, exc: Exception) -> str:

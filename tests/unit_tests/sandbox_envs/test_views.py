@@ -200,7 +200,7 @@ def test_create_htmx_post_invalid_returns_form_body_with_errors(client, user):
     assert "base_app.html" not in rendered
     assert "HX-Trigger" not in resp.headers
     assert resp.context["form"].errors
-    assert b"text-red-400" in resp.content
+    assert b"field-error" in resp.content
     assert not SandboxEnvironment.objects.filter(scope=Visibility.USER, user=user).exists()
 
 

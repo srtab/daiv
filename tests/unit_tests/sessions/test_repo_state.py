@@ -1,7 +1,8 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sessions.repo_state import aget_existing_mr_payload, mr_to_payload
+from gitlab.exceptions import GitlabError
+from sessions.repo_state import aforget_merge_request, aget_cached_mr_payload, aget_existing_mr_payload, mr_to_payload
 
 from codebase.base import MergeRequest
 from codebase.base import User as CBUser
@@ -93,8 +94,6 @@ async def test_a_config_read_failure_is_not_read_as_no_merge_request():
 
 
 async def test_a_lookup_failure_is_not_read_as_no_merge_request():
-    from gitlab.exceptions import GitlabError
-
     repo_client = MagicMock()
     repo_client.get_merge_request_by_branches.side_effect = GitlabError("api 500")
     with (
@@ -129,3 +128,63 @@ def test_mr_to_payload_accepts_dict_form():
         "source_branch": "f",
         "target_branch": "m",
     }
+
+
+async def test_a_cached_answer_is_shared_by_the_branch_and_only_by_it():
+    lookup = AsyncMock(side_effect=[{"id": 1}, None, {"id": 2}])
+
+    with patch("sessions.repo_state.aget_existing_mr_payload", lookup):
+        first = await aget_cached_mr_payload("a/b", "feature-x")
+        again = await aget_cached_mr_payload("a/b", "feature-x")
+        other_branch = await aget_cached_mr_payload("a/b", "feature-y")
+        other_repo = await aget_cached_mr_payload("a/c", "feature-x")
+
+    assert (first, again, other_branch, other_repo) == (
+        ({"id": 1}, True),
+        ({"id": 1}, True),
+        (None, True),
+        ({"id": 2}, True),
+    )
+    assert lookup.await_count == 3
+
+
+async def test_a_failed_lookup_is_not_cached():
+    lookup = AsyncMock(side_effect=[GitlabError("api 500"), {"id": 1}])
+
+    with patch("sessions.repo_state.aget_existing_mr_payload", lookup):
+        failed = await aget_cached_mr_payload("a/b", "feature-x")
+        retried = await aget_cached_mr_payload("a/b", "feature-x")
+
+    assert (failed, retried) == ((None, False), ({"id": 1}, True))
+
+
+async def test_forgetting_a_merge_request_drops_only_its_branch():
+    lookup = AsyncMock(side_effect=[None, None, {"id": 1}])
+
+    with patch("sessions.repo_state.aget_existing_mr_payload", lookup):
+        await aget_cached_mr_payload("a/b", "feature-x")
+        await aget_cached_mr_payload("a/b", "feature-y")
+        await aforget_merge_request("a/b", "feature-x")
+        await aget_cached_mr_payload("a/b", "feature-y")
+        forgotten = await aget_cached_mr_payload("a/b", "feature-x")
+
+    assert forgotten == ({"id": 1}, True)
+    assert lookup.await_count == 3
+
+
+async def test_an_answer_read_while_its_branch_was_forgotten_is_not_served():
+    answers = iter([None, {"id": 1}])
+
+    async def _lookup(repo_id, ref):
+        answer = next(answers)
+        if answer is None:
+            await aforget_merge_request(repo_id, ref)
+        return answer
+
+    with patch("sessions.repo_state.aget_existing_mr_payload", side_effect=_lookup) as lookup:
+        stale = await aget_cached_mr_payload("a/b", "feature-x")
+        fresh = await aget_cached_mr_payload("a/b", "feature-x")
+        again = await aget_cached_mr_payload("a/b", "feature-x")
+
+    assert (stale, fresh, again) == ((None, True), ({"id": 1}, True), ({"id": 1}, True))
+    assert lookup.await_count == 2

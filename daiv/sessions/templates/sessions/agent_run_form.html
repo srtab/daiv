@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n static %}
+{% load i18n icon_tags static %}
 
 {% block title %}Start a run — DAIV{% endblock %}
 
@@ -16,25 +16,28 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
-    <h1 class="text-2xl font-bold tracking-tight">
+<div>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">
         Start a run
     </h1>
-    <p class="mt-1.5 text-[15px] font-light text-gray-400">
+    <p class="page-lede">
         Launch a new agent run on a repository.
     </p>
 </div>
 
 {% if form.non_field_errors %}
-<div class="animate-fade-up mt-8 rounded-2xl border border-red-800/50 bg-red-950/30 p-4" style="animation-delay: 50ms">
-    {% for error in form.non_field_errors %}
-    <p class="text-[15px] text-red-200">{{ error }}</p>
-    {% endfor %}
+<div class="notice notice--fail notice--banner mt-8">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+        {% for error in form.non_field_errors %}
+        <p class="notice__title">{{ error }}</p>
+        {% endfor %}
+    </div>
 </div>
 {% endif %}
 
 <form method="post"
-      class="animate-fade-up mt-8 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6" style="animation-delay: 100ms">
+      class="panel mt-8">
     {% csrf_token %}
 
     <div class="-mx-6 -mt-6 [&>div]:!rounded-b-none">
@@ -44,7 +47,7 @@
     {% include "mcp_connectors/_mcp_picker.html" %}
 
     <div class="mt-8 flex items-center gap-3">
-        <button type="submit" class="btn-primary">
+        <button type="submit" class="btn-accent">
             Start run
         </button>
         <a href="{% url 'session_list' %}" class="btn-secondary">

@@ -15,7 +15,7 @@ from notifications.classification.envelopes import validate_actionable
 
 
 def publish_unread_changed(user_id) -> None:
-    """Poke the recipient's nav readers to recompute their unread count.
+    """Poke the recipient's nav readers to recompute their unread and Needs-you counts.
 
     Deferred to commit so the reader's recount cannot run against a snapshot that
     predates the write; outside a transaction ``on_commit`` fires straight away.
@@ -88,10 +88,23 @@ class Notification(TimeStampedModel):
             self.save(update_fields=["read_at", "modified"])
             publish_unread_changed(self.recipient_id)
 
+    def mark_as_unread(self) -> None:
+        """Mark this notification unread again, idempotently."""
+        if self.read_at is not None:
+            self.read_at = None
+            self.save(update_fields=["read_at", "modified"])
+            publish_unread_changed(self.recipient_id)
+
     @classmethod
     def mark_all_read_for(cls, user) -> int:
+        return cls.mark_read_matching(user, models.Q())
+
+    @classmethod
+    def mark_read_matching(cls, user, condition: models.Q) -> int:
+        """Mark ``user``'s unread notifications matching ``condition`` read in one ``UPDATE``; returns how many."""
         now = timezone.now()
-        marked = cls.objects.filter(recipient=user, read_at__isnull=True).update(read_at=now, modified=now)
+        unread = cls.objects.filter(condition, recipient=user, read_at__isnull=True)
+        marked = unread.update(read_at=now, modified=now)
         if marked:
             publish_unread_changed(user.pk)
         return marked

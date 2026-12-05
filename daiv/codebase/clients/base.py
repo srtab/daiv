@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from urllib.parse import urlparse
 
 from asgiref.sync import sync_to_async
@@ -27,6 +27,7 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
     TriggeredPipeline,
     User,
 )
@@ -34,15 +35,41 @@ from codebase.conf import settings
 from core.sandbox.egress import PlatformCredential
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from git import Repo
     from github import Github
     from gitlab import Gitlab
 
+    from codebase.clients.checkout import CheckoutOptions, CheckoutReport, RunRepoAccess
+
 logger = logging.getLogger("daiv.clients")
 
+T = TypeVar("T")
+
 GIT_NO_PROMPT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": ""}
+
+GIT_INHERITED_ENV = (
+    "PATH",
+    "HOME",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "GIT_SSL_CAINFO",
+    "GIT_SSL_CAPATH",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
+)
+"""The variables of the worker's environment a git subprocess keeps, among them where git's config lives: the rest
+holds DAIV's secrets."""
 
 PLATFORM_ERRORS: tuple[type[Exception], ...] = (GitlabError, GithubException, OSError)
 """A failure of the platform rather than of DAIV: an API error, or a network one, since both SDKs transport over
@@ -181,6 +208,9 @@ class RepoClient(abc.ABC):
 
     client: Github | Gitlab
     git_platform: GitPlatform
+    reacts_while_reviewing: ClassVar[bool] = False
+    """Whether :meth:`set_review_reaction` marks merge requests; a platform whose merge request page lists the review
+    check needs no reaction."""
 
     # Repository
     @abc.abstractmethod
@@ -282,22 +312,70 @@ class RepoClient(abc.ABC):
     def load_repo(self, repository: Repository, sha: str) -> Iterator[Repo]:
         pass
 
-    def get_git_egress_credential(self, repository: Repository) -> GitEgressCredential | None:
+    def complete_checkout(
+        self,
+        repo: Repo,
+        repository: Repository,
+        options: CheckoutOptions,
+        access: RunRepoAccess,
+        *,
+        parent_base_branch: str = "",
+    ) -> CheckoutReport:
+        """Check out ``repo``'s submodules and fetch its LFS content, as ``options`` asks; see
+        :class:`~codebase.clients.checkout.RepoCheckout`. Blocking: call it from a worker thread."""
+        from codebase.clients.checkout import RepoCheckout
+
+        protocol = urlparse(repository.clone_url).scheme or "https"
+        return RepoCheckout(self, options=options, access=access, allowed_protocol=protocol).complete(
+            repo, repository, parent_base_branch=parent_base_branch
+        )
+
+    def download_lfs(self, repo: Repo, repository: Repository, report: CheckoutReport) -> CheckoutReport:
+        """Download the LFS content ``report``'s completion deferred; see
+        :meth:`~codebase.clients.checkout.RepoCheckout.download_lfs`. Blocking: call it from a worker thread."""
+        from codebase.clients.checkout import DENY_ALL, RepoCheckout
+
+        protocol = urlparse(repository.clone_url).scheme or "https"
+        # No submodule walk runs here, so no access check is ever asked.
+        checkout = RepoCheckout(self, options=report.options, access=DENY_ALL, allowed_protocol=protocol)
+        return checkout.download_lfs(repo, repository, report)
+
+    def with_git_auth(
+        self, repository: Repository, operation: Callable[[GitAuthEnv | None], T], *, scoped_only: bool = False
+    ) -> T:
+        """Run ``operation`` with a credential for ``repository``'s git-over-HTTPS, minted now.
+
+        ``scoped_only`` refuses any credential that reaches beyond ``repository``: a failed mint raises instead. GitLab
+        overrides this to wait out its token propagation lag and heal a dead cached token."""
+        return operation(self.get_git_auth_env(repository, scoped_only=scoped_only))
+
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """Whether ``branch`` exists on the remote, asked without cloning, and ready for the sandbox to fetch with
+        the credential :meth:`get_git_egress_credential` gives it, as :meth:`load_repo` would leave it.
+
+        ``False`` also when the client cannot tell: the caller then clones, which settles it. Base default: always
+        ``False``."""
+        return False
+
+    def get_git_egress_credential(
+        self, repository: Repository, *, scoped_only: bool = False
+    ) -> GitEgressCredential | None:
         """Egress allow-rule + credential for this repo's git platform, or ``None`` for platforms
         that need none. Resolved per run because the host is repo-derived and the token is
         short-lived — never stored on the environment.
 
         The shared shape lives here — derive the host from the clone URL, then build a
         ``Basic oauth2:<token>`` credential. Platforms supply only the token via
-        :meth:`_git_egress_token` (overriding this method is unnecessary)."""
+        :meth:`_git_egress_token` (overriding this method is unnecessary). ``scoped_only`` is
+        :meth:`with_git_auth`'s."""
         parsed = urlparse(repository.clone_url)
         if not parsed.hostname:
             return None
         return GitEgressCredential.for_token(
-            host=parsed.hostname, token=self._git_egress_token(repository), path=parsed.path
+            host=parsed.hostname, token=self._git_egress_token(repository, scoped_only=scoped_only), path=parsed.path
         )
 
-    def _git_egress_token(self, repository: Repository) -> str | None:
+    def _git_egress_token(self, repository: Repository, *, scoped_only: bool = False) -> str | None:
         """Short-lived token authenticating git-over-HTTPS for this repo's platform, or ``None`` for
         platforms that need no credential (host-only reachability). Overridden by GitLab/GitHub."""
         return None
@@ -307,6 +385,13 @@ class RepoClient(abc.ABC):
         user cannot read other projects — so the resulting pipeline cannot resolve cross-project CI
         includes and must be re-triggered as the service account. Base default: ``False``."""
         return False
+
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path of the project's CI config, which is what could include configs the ephemeral
+        token's bot cannot read, or ``None`` when its CI may come from outside the repository. GitLab-only, like
+        :meth:`trigger_merge_request_pipeline`: the publish path asks only when :meth:`push_uses_ephemeral_token`
+        is true."""
+        raise NotImplementedError
 
     def trigger_merge_request_pipeline(
         self, repo_id: str, merge_request_id: int, expected_sha: str | None = None
@@ -319,7 +404,16 @@ class RepoClient(abc.ABC):
         ``expected_sha`` is the sha the caller just pushed, for platforms that must wait for it to
         become the merge request's head before the pipeline resolves to the right commit. Passing
         ``None`` (nothing to wait for) must answer ``head_synced=False``: the commit is unverified,
-        which is not the same as verified-and-wrong but is equally not a confirmed success."""
+        which is not the same as verified-and-wrong but is equally not a confirmed success.
+
+        Raises :class:`~codebase.exceptions.PipelineRefusedError` when the project's CI rules run no
+        merge-request pipeline."""
+        raise NotImplementedError
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a CI pipeline on ``branch``'s head as the service account: the fallback for a project whose CI
+        rules refuse a merge-request pipeline. GitLab-only, like :meth:`trigger_merge_request_pipeline`, with the
+        same ``expected_sha`` contract and the same :class:`~codebase.exceptions.PipelineRefusedError`."""
         raise NotImplementedError
 
     def get_pipeline(self, repo_id: str, pipeline_id: int) -> Pipeline | None:
@@ -336,7 +430,7 @@ class RepoClient(abc.ABC):
         when the branch has none."""
         raise NotImplementedError
 
-    def get_git_auth_env(self, repository: Repository) -> GitAuthEnv | None:
+    def get_git_auth_env(self, repository: Repository, *, scoped_only: bool = False) -> GitAuthEnv | None:
         """Per-invocation credential overlay for *local-mode* git network operations
         (push/fetch/ls-remote), or ``None`` for platforms whose remotes need no credential
         (e.g. SWE eval's public repos).
@@ -345,8 +439,8 @@ class RepoClient(abc.ABC):
         overlay it on each git subprocess instead. Resolved at call time — the token is short-lived,
         so it is minted/fetched per publish rather than pinned at clone time. A ``None`` return also
         covers the case where a credential *was* required but could not be minted; the debug log
-        distinguishes that from the no-credential-needed case."""
-        token = self._git_egress_token(repository)
+        distinguishes that from the no-credential-needed case. ``scoped_only`` is :meth:`with_git_auth`'s."""
+        token = self._git_egress_token(repository, scoped_only=scoped_only)
         if not token:
             logger.debug(
                 "No git credential resolved for %s; local-mode git will run unauthenticated "
@@ -465,20 +559,34 @@ class RepoClient(abc.ABC):
     @abc.abstractmethod
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
+        Get the pre-squash commit list for a merge request.
 
         The platform API retains commits even after the source branch is deleted
         or squash-merged, making this reliable for attribution.
 
-        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results
-        are capped at 100 to avoid excessive API usage.
+        Note: GitHub limits the commits endpoint to 250 per PR; GitLab results are
+        capped at 100, which also bounds the per-commit calls of :meth:`get_commit_line_stats`.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID (GitLab) or number (GitHub).
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
+        """
+        pass
+
+    @abc.abstractmethod
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when the platform fails to return them.
         """
         pass
 
@@ -495,6 +603,15 @@ class RepoClient(abc.ABC):
     @abc.abstractmethod
     def get_merge_request(self, repo_id: str, merge_request_id: int) -> MergeRequest:
         pass
+
+    @abc.abstractmethod
+    def get_merged_commit(self, repo_id: str, merge_request_id: int) -> str | None:
+        """The commit a merged merge request produced on its target branch: the merge commit, the squash commit, or
+        for a fast-forward or rebase merge its last commit. ``None`` while it is not merged."""
+
+    @abc.abstractmethod
+    def is_ancestor(self, repo_id: str, ancestor: str, descendant: str) -> bool:
+        """Whether ``descendant`` contains ``ancestor`` (the same commit counts)."""
 
     @abc.abstractmethod
     def get_merge_request_by_branches(self, repo_id: str, source_branch: str) -> MergeRequest | None:
@@ -518,6 +635,24 @@ class RepoClient(abc.ABC):
     ) -> Note:
         """`note_id` names a conversation comment, or with `on_diff` a comment on the diff, as for
         `create_merge_request_note_emoji`."""
+
+    @abc.abstractmethod
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """Create DAIV's review check on ``check.sha``, or update the one ``platform_id`` names.
+
+        Returns the ``platform_id`` to pass next time, or ``None`` when there is nowhere to put it:
+        on GitLab, the merge request has no pipeline for ``check.sha``, or it or that pipeline is gone.
+        Raises ``ReviewCheckRefused`` when the platform refuses DAIV (no permission), and lets other
+        platform errors (``PLATFORM_ERRORS``) propagate for a retry.
+        """
+
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        """Put DAIV's eyes on the merge request while ``reviewing``, else take them off; idempotent either way. Called
+        only where :attr:`reacts_while_reviewing`. Raises ``ReviewCheckRefused`` when the platform refuses DAIV, and
+        lets other platform errors (``PLATFORM_ERRORS``) propagate."""
+        raise NotImplementedError
 
     @abc.abstractmethod
     def create_merge_request_note_emoji(

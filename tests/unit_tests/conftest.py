@@ -34,7 +34,6 @@ from automation.agent import provider_health
 from automation.agent.agent_settings import AgentSettings, RunOverrides, resolve_agent_settings
 from automation.agent.artifacts import ArtifactError, ArtifactFile
 from automation.agent.constants import REPO_PATH
-from automation.agent.context import extra_repo_path
 from automation.agent.workspace.sandbox_backend import SandboxFileBackend
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import GitPlatform, MergeRequest, Repository, User
@@ -382,7 +381,7 @@ class FakeWorkspace:
         return response
 
     def for_repo(self, handle: Any) -> Any:
-        return replace(self, repo_path=extra_repo_path(handle))
+        return replace(self, repo_path=handle.workspace_path)
 
 
 @dataclass
@@ -498,6 +497,16 @@ def skill_roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     monkeypatch.setattr("skills.services.BUILTIN_SKILLS_PATH", builtin)
     monkeypatch.setattr("skills.services.settings.CUSTOM_SKILLS_PATH", custom)
     return builtin, custom
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _git_without_user_or_system_config():
+    """Git reads no user or system config here: a machine's ``git lfs install`` would filter and hook the repositories
+    the tests build."""
+    with pytest.MonkeyPatch.context() as patch_env:
+        patch_env.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        patch_env.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -747,6 +756,7 @@ def mock_repo_client():
         mock_client.create_merge_request_note_emoji.return_value = None
         mock_client.get_merge_request_commits.return_value = []
         mock_client.get_bot_commit_email.return_value = "daiv@users.noreply.gitlab.com"
+        mock_client.set_review_check.return_value = None
 
         # Mock load_repo to return a temporary directory context manager
         @contextmanager

@@ -251,6 +251,7 @@ class ScheduledJob(TimeStampedModel):
 
     DUPLICABLE_FIELDS = (*_TEMPLATE_SHARED_FIELDS, "run_at", "sandbox_environment")
     DISPATCH_FAILURE_FIELDS = ("failing_since", "dispatch_error", "dispatch_error_repo_ids")
+    IS_FAILING_FIELDS = frozenset({"failing_since", "is_enabled", "frequency"})
 
     def to_schedule_kwargs(self) -> dict:
         """Return the user-facing fields for the duplicate flow (owner/audit fields excluded)."""
@@ -294,7 +295,9 @@ class ScheduledJob(TimeStampedModel):
         return list(self.DISPATCH_FAILURE_FIELDS)
 
     def clear_dispatch_failure(self) -> list[str]:
-        """End the failing streak, returning the mutated field names."""
+        """End the failing streak, returning the mutated field names: none when there is no streak to end."""
+        if not any(getattr(self, field) for field in self.DISPATCH_FAILURE_FIELDS):
+            return []
         self.failing_since = None
         self.dispatch_error = ""
         self.dispatch_error_repo_ids = []

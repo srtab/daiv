@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 from git import GitCommandError
 
 from automation.agent.constants import REPO_PATH
-from codebase.clients.base import GIT_NO_PROMPT_ENV
+from codebase.clients.base import GIT_INHERITED_ENV, GIT_NO_PROMPT_ENV
 
 if TYPE_CHECKING:
     from git import Repo
@@ -54,7 +54,7 @@ class SandboxGitProtocolError(RuntimeError):
 class GitRunner(Protocol):
     """Where a :class:`~automation.agent.workspace.git_manager.GitManager` runs its git commands.
 
-    Neither method raises on a non-zero exit: the manager decides which exits are failures.
+    No method raises on a non-zero exit: the manager decides which exits are failures.
     """
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
@@ -68,25 +68,14 @@ class GitRunner(Protocol):
         """
         ...
 
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        """Run the commands one after another, in one round-trip where the transport allows it, stopping at the
+        first non-zero exit: the results end with that one, and the commands after it never ran."""
+        ...
+
 
 _NO_COMMAND_HOOKS = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 _NO_DIFF_DRIVERS = ("--no-ext-diff", "--no-textconv")
-_INHERITED_ENV = (
-    "PATH",
-    "HOME",
-    "http_proxy",
-    "https_proxy",
-    "no_proxy",
-    "all_proxy",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-    "ALL_PROXY",
-    "GIT_SSL_CAINFO",
-    "GIT_SSL_CAPATH",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-)
 
 
 def _git_argv(working_dir: str | os.PathLike[str], args: tuple[str, ...]) -> list[str | os.PathLike[str]]:
@@ -96,7 +85,7 @@ def _git_argv(working_dir: str | os.PathLike[str], args: tuple[str, ...]) -> lis
 
 
 def _git_env(auth_env: GitAuthEnv | None) -> dict[str, str]:
-    inherited = {name: os.environ[name] for name in _INHERITED_ENV if name in os.environ}
+    inherited = {name: os.environ[name] for name in GIT_INHERITED_ENV if name in os.environ}
     return {**inherited, **GIT_NO_PROMPT_ENV, **(auth_env.as_env() if auth_env else {})}
 
 
@@ -144,6 +133,14 @@ class LocalGitRunner:
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         return list(await asyncio.gather(*(self.run(args) for args in commands)))
 
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        results: list[GitResult] = []
+        for args in commands:
+            results.append(await self.run(args))
+            if results[-1].exit_code != 0:
+                break
+        return results
+
 
 @dataclass(frozen=True)
 class SandboxGitRunner:
@@ -157,11 +154,7 @@ class SandboxGitRunner:
     repo_path: str = REPO_PATH
 
     async def run(self, args: tuple[str, ...]) -> GitResult:
-        response = await self.backend.run_commands([self._command(args)], fail_fast=True)
-        if not response.results:
-            raise SandboxGitProtocolError(f"Sandbox returned no result for: git {' '.join(args)}")
-        result = response.results[0]
-        return GitResult(exit_code=result.exit_code, output=result.output)
+        return (await self.run_sequence([args]))[0]
 
     async def run_batch(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
         response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=False)
@@ -170,6 +163,17 @@ class SandboxGitRunner:
                 f"Sandbox returned {len(response.results)} results for {len(commands)} git commands"
             )
         return [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+
+    async def run_sequence(self, commands: list[tuple[str, ...]]) -> list[GitResult]:
+        response = await self.backend.run_commands([self._command(args) for args in commands], fail_fast=True)
+        results = [GitResult(exit_code=r.exit_code, output=r.output) for r in response.results]
+        count = len(results)
+        if not 0 < count <= len(commands) or (count < len(commands) and results[-1].exit_code == 0):
+            subcommands = ", ".join(args[0] for args in commands)
+            raise SandboxGitProtocolError(
+                f"Sandbox returned {count} results for git {subcommands}, run until one failed"
+            )
+        return results
 
     def _command(self, args: tuple[str, ...]) -> str:
         return " ".join(_shell_quote(token) for token in ("git", "-C", self.repo_path, *args))

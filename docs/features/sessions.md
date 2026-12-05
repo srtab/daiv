@@ -26,6 +26,8 @@ A chat is a session whose origin is **Chat**, and each message you send is a run
 
 A session can also span several repositories. A [jobs API](jobs-api.md#multi-repository-sessions) or MCP request with `shared_session` opens one session over up to 5 repositories, the first being the main one. The agent edits them together, each changed repository gets its own merge request, and the session page lists every repository and merge request. Only admins and users who can read all of its repositories can see such a session.
 
+The same holds for the submodules DAIV checked out in a session, when a repository's `.daiv.yml` turns on [submodules](../customization/repository-config.md#submodules-and-lfs): only admins and users who can read every such submodule's repository can see the session, and the session adds no observations to [repository memory](memory.md). A submodule DAIV published shows as a repository card of its own, labelled with its path and the repository that records it.
+
 ### Session origins
 
 Each session carries the origin that created it:
@@ -42,6 +44,7 @@ Each session carries the origin that created it:
 | **Pipeline Webhook** | A CI result that DAIV's [pipeline watch](pipeline-watch.md) acts on | DAIV starts a run to fix a failed pipeline on a merge request it published |
 | **Delegated Run** | A coordinator's `delegate_jobs` call ([orchestration](orchestration.md)), including a leg follow-up that continues the session | One repository's part of a multi-repository change |
 | **Delegation Resume** | The run that resumes a coordinator once its delegated batch has finished ([orchestration](orchestration.md)) | The coordinator checks every leg's outcome and reports |
+| **Submodule Merge** | The run DAIV starts when a submodule merge request it opened was squashed or rebased as it merged ([submodules](../customization/repository-config.md#after-a-submodules-merge-request-merges)) | DAIV points the parent's merge request at the commit the merge produced |
 
 ## The app sidebar
 
@@ -57,15 +60,16 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 ## Home
 
-**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**), then **Found issues**, then **Needs attention**; newest first within each.
+**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**), then **Found issues**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item, and the number next to **Notifications** in the sidebar counts them.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
 - **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it.
-- **Found issues** and **Needs attention**: your session's latest run was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see.
+- **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
+- **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
 
-A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session with no activity for 90 days leaves the list.
+A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
@@ -420,6 +424,7 @@ How the inbox groups requests into runs:
 - **Different people, different runs**: requests from different people wait for runs of their own, one after another, so one person's request never runs with another's access or tools.
 - **Which branch**: a message you sent while the session was busy, a follow-up job sent without a branch and a finished delegated batch follow the branch the current run publishes to. A mention or a CI result stays with its merge request's branch, and a run on another of the session's merge requests updates that merge request.
 - **Warm sandbox**: a run that a warm sandbox started, on a branch someone pushed to, brings its checkout up to the remote first, unless it holds commits it has not published, and tells the agent it did.
+- **A failed run**: DAIV starts another run for its requests only when it failed before the agent started working on them, for example when the repository could not be cloned, the sandbox could not start or the model provider did not answer, up to three attempts in all. Once the agent started working on them, a chat message, a mention and a finished delegated batch fail with the run, since the agent may already have acted on them and its changes stay in the session's sandbox: select [**Retry**](#retry-a-run) or send a message to carry on, and a mention gets a reply in its thread that DAIV could not address it. A CI failure is tried again either way, within the merge request's [attempts](pipeline-watch.md). A follow-up job, a job on a merge request and a leg follow-up fail with their run. What the session only remembered goes to its next run.
 
 A run acts as the person whose request woke it:
 

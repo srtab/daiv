@@ -10,17 +10,19 @@ recovery. Subagents share their parent's session.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import logging
 import tarfile
 from enum import StrEnum
 from itertools import zip_longest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 from skills.services import global_skill_files
 
+from automation.agent.context import in_threads, wait_out
 from core.sandbox.egress import is_platform_secret_name, with_platform_credentials
 from core.sandbox.schemas import StartSessionRequest
 
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from sandbox_envs.spec import SandboxSpec
 
     from automation.agent.context import CredentialSource, RuntimeCtx
+    from codebase.base import Repository
     from codebase.clients.base import GitEgressCredential
     from core.sandbox.client import DAIVSandboxClient
     from core.sandbox.schemas import EgressConfigRequest, EgressSecret
@@ -59,7 +62,7 @@ class SandboxAcquisition(StrEnum):
     GONE = "gone"
     """A fresh container: the one the checkpoint named no longer exists, or could not be confirmed."""
     ENV_CHANGED = "env_changed"
-    """A fresh container: the warm one was started from another spec."""
+    """A fresh container: the warm one was started from another spec, or holds other submodules."""
     EGRESS_FAILED = "egress_failed"
     """A fresh container: the run's egress could not be pushed onto the warm one."""
     NOT_ACQUIRED = "not_acquired"
@@ -91,16 +94,23 @@ class SandboxSession:
         spec: The run's sandbox spec; its fingerprint tells a warm container started from another spec.
         credential_source: Mints every repository's git egress credential, main first; ``None`` provisions the spec's
             egress alone.
+        fetched_submodules: ``RuntimeCtx.fetched_submodules``; a warm container that holds another set is replaced.
     """
 
     def __init__(
-        self, client: DAIVSandboxClient, spec: SandboxSpec, *, credential_source: CredentialSource | None = None
+        self,
+        client: DAIVSandboxClient,
+        spec: SandboxSpec,
+        *,
+        credential_source: CredentialSource | None = None,
+        fetched_submodules: tuple[str, ...] = (),
     ) -> None:
         if not spec.enabled:
             raise ValueError("A sandbox session needs a spec with a base image")
         self._client = client
         self._spec = spec
         self._credential_source = credential_source
+        self._fetched_submodules = fetched_submodules
         self._session_id: str | None = None
         self._egress: EgressConfigRequest | None = None
         self._credentials: list[GitEgressCredential | None] = []
@@ -108,6 +118,7 @@ class SandboxSession:
         self._checkpointed = False
         self._skills_seed_errors: list[str] = []
         self._cleanups: set[asyncio.Task[None]] = set()
+        self._added_slots: dict[str, int] = {}
 
     @property
     def client(self) -> DAIVSandboxClient:
@@ -139,8 +150,11 @@ class SandboxSession:
 
     @property
     def fingerprint(self) -> str:
-        """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec."""
-        return self._spec.fingerprint
+        """The run's spec fingerprint, recorded beside the container's id so a later turn can tell a changed spec, and
+        folded with the submodules the run fetched, so a run never inherits one its person couldn't fetch."""
+        if not self._fetched_submodules:
+            return self._spec.fingerprint
+        return hashlib.sha256("\n".join((self._spec.fingerprint, *self._fetched_submodules)).encode()).hexdigest()
 
     def mark_checkpointed(self) -> None:
         """Note that the thread's checkpoint now names the held container, so ``release`` may keep it for reuse."""
@@ -152,11 +166,11 @@ class SandboxSession:
         """Hold a container for this run.
 
         ``prior_id`` and ``prior_fingerprint`` are what the thread's checkpoint recorded. ``seed`` builds the repository
-        and global-skills archives, and runs only for a freshly started container. Raises
-        ``SandboxEgressUnavailableError`` when the sandbox has no egress proxy for an environment that needs one, and
-        re-raises a failed start, or a failed seed after removing the new container. A reuse that fails or is cancelled
-        stops the warm container, and a start cancelled in flight removes the container the sandbox still creates,
-        before the error propagates.
+        and global-skills archives, and runs only when no warm container is reused, before one is started: a failed
+        build (a clone, say) leaves no container behind. Raises ``SandboxEgressUnavailableError`` when the sandbox has
+        no egress proxy for an environment that needs one, and re-raises a failed build or start, or a failed seed
+        after removing the new container. A reuse that fails or is cancelled stops the warm container, and a start
+        cancelled in flight removes the container the sandbox still creates, before the error propagates.
         """
         if self._session_id is not None:
             raise RuntimeError(f"Sandbox session {self._session_id} is already acquired")
@@ -175,8 +189,9 @@ class SandboxSession:
                 self._session_id, self._egress, self._acquisition = prior_id, egress, acquisition
                 self._checkpointed = True
                 return
+        archives = await seed()
         session_id = await self._start(egress)
-        await self._seed(session_id, seed)
+        await self._seed(session_id, archives)
         self._session_id, self._egress, self._acquisition = session_id, egress, acquisition
 
     async def refresh_credential(self) -> bool:
@@ -221,6 +236,32 @@ class SandboxSession:
         self._egress, self._credentials = egress, credentials
         return True
 
+    async def aadd_repository(
+        self, repository: Repository, mint: Callable[[], Awaitable[GitEgressCredential | None]]
+    ) -> None:
+        """Give the held container a git egress credential for ``repository``, a submodule about to publish, and push
+        it now: the rule is new, so no refresh window applies.
+
+        It takes a slot after the acquire-time ones, whose secret indices stay put; a second call for the same
+        repository mints anew into the same slot. A later turn's acquire mints the acquire-time list alone, so the
+        credential leaves the container until that repository's next publish. Raises on a failed mint or push.
+        """
+        session_id = self._session_id
+        if session_id is None:
+            raise RuntimeError("Adding a repository's egress credential needs an acquired sandbox session")
+        credential = await mint()
+        credentials = list(self._credentials)
+        slot = self._added_slots.get(repository.slug)
+        if slot is None or slot >= len(credentials):
+            slot = len(credentials)
+            credentials.append(credential)
+        else:
+            credentials[slot] = credential
+        egress = with_platform_credentials(self._egress, credentials)
+        await self._client.update_egress(session_id, egress)
+        self._added_slots[repository.slug] = slot
+        self._egress, self._credentials = egress, credentials
+
     async def release(self, *, resumable: bool) -> None:
         """Stop the container, keeping it for the thread's next turn (``resumable``), or remove it. A container the
         checkpoint does not name yet (the run failed before ``SandboxMiddleware`` recorded it) is removed either way.
@@ -232,7 +273,7 @@ class SandboxSession:
         if session_id is not None:
             keep = resumable and self._checkpointed
             self._track(self._close(session_id, force=not keep, after="the run"))
-        await _wait_out(self._cleanups)
+        await wait_out(self._cleanups)
 
     def _track(self, cleanup: Awaitable[None]) -> asyncio.Task[None]:
         task = asyncio.ensure_future(cleanup)
@@ -241,7 +282,7 @@ class SandboxSession:
         return task
 
     async def _finish(self, cleanup: Awaitable[None]) -> None:
-        await _wait_out({self._track(cleanup)})
+        await wait_out({self._track(cleanup)})
 
     async def _close(self, session_id: str, *, force: bool, after: str) -> None:
         """Stop ``session_id``, or remove it with ``force``; a failure is logged as a possible leak, never raised.
@@ -288,8 +329,10 @@ class SandboxSession:
 
         One started from another spec is removed without being woken first; one whose egress push failed is removed too.
         """
-        if prior_fingerprint is not None and prior_fingerprint != self._spec.fingerprint:
-            logger.info("Sandbox environment changed since session %s started; replacing it", prior_id)
+        if prior_fingerprint is not None and prior_fingerprint != self.fingerprint:
+            logger.info(
+                "Sandbox environment or fetched submodules changed since session %s started; replacing it", prior_id
+            )
             await self._close(prior_id, force=True, after="an environment change")
             return SandboxAcquisition.ENV_CHANGED
         if not await self._exists(prior_id):
@@ -382,29 +425,52 @@ class SandboxSession:
             return
         await self._close(session_id, force=True, after="a cancelled start")
 
-    async def _seed(self, session_id: str, seed: Callable[[], Awaitable[SessionSeed]]) -> None:
+    async def _seed(self, session_id: str, archives: SessionSeed) -> None:
         try:
-            repo_archive, skills_archive, skills_seed_errors, repos_archive = await seed()
             await self._client.seed_session(
-                session_id, repo_archive=repo_archive, skills_archive=skills_archive, repos_archive=repos_archive
+                session_id,
+                repo_archive=archives.repo_archive,
+                skills_archive=archives.skills_archive,
+                repos_archive=archives.repos_archive,
             )
-            self._skills_seed_errors = skills_seed_errors
+            self._skills_seed_errors = archives.skills_seed_errors
         # BaseException: a stopped turn must not leave the new container behind.
         except BaseException as exc:
             if isinstance(exc, Exception):
-                logger.exception("Failed to build or seed sandbox session %s", session_id)
+                logger.exception("Failed to seed sandbox session %s", session_id)
             await self._finish(self._close(session_id, force=True, after="an interrupted seed"))
             raise
 
 
 def _make_repo_archive(working_dir: str) -> bytes:
-    """Tar the contents of `working_dir` (members are relative to working_dir)."""
+    """Tar the contents of `working_dir` (members are relative to working_dir), without git-lfs's object store and
+    the git hooks."""
     repo_dir = Path(working_dir)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         for child in repo_dir.iterdir():
-            tf.add(child, arcname=child.name)
+            tf.add(child, arcname=child.name, filter=_without_lfs_store_or_hooks(repo_dir))
     return buf.getvalue()
+
+
+def _without_lfs_store_or_hooks(
+    root: Path, arc_prefix: str = ""
+) -> Callable[[tarfile.TarInfo], tarfile.TarInfo | None]:
+    """A tar filter that leaves out the ``lfs`` and ``hooks`` directories directly inside every git directory
+    (``.git/lfs``, ``.git/modules/**/hooks``): git-lfs's object store, whose content the checked-out files already
+    hold, and the hooks a worker's system-wide LFS filter installs, which fail in a sandbox that has no git-lfs."""
+
+    def keep(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        path = PurePosixPath(info.name.removeprefix(arc_prefix))
+        if info.isdir() and path.name in ("lfs", "hooks") and ".git" in path.parts and _is_git_dir(root / path.parent):
+            return None
+        return info
+
+    return keep
+
+
+def _is_git_dir(path: Path) -> bool:
+    return (path / "HEAD").is_file() and (path / "objects").is_dir()
 
 
 def _make_repos_archive(extra_dirs: Mapping[str, str]) -> bytes | None:
@@ -425,7 +491,11 @@ def _make_repos_archive(extra_dirs: Mapping[str, str]) -> bytes | None:
                     info.type, info.mode = tarfile.DIRTYPE, 0o755
                     tf.addfile(info)
             for child in Path(working_dir).iterdir():
-                tf.add(child, arcname=f"{slug}/{child.name}")
+                tf.add(
+                    child,
+                    arcname=f"{slug}/{child.name}",
+                    filter=_without_lfs_store_or_hooks(Path(working_dir), f"{slug}/"),
+                )
     return buf.getvalue()
 
 
@@ -476,28 +546,23 @@ async def _seed_archives(working_dir: str, extra_dirs: Mapping[str, str] | None 
     return SessionSeed(repo_archive, skills_archive, skills_seed_errors, repos_archive)
 
 
-async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> None:
+async def acquire_sandbox(session: SandboxSession, ctx: RuntimeCtx, checkpointed: Mapping[str, Any]) -> RuntimeCtx:
     """Acquire the run's container, reusing the warm one ``checkpointed`` (the thread's last checkpoint values) names
-    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clone."""
+    when ``SandboxSession.acquire`` can, else starting one seeded from the worker's clones, taken then if deferred,
+    once the LFS content their checkouts deferred is downloaded. Returns ``ctx``, or for a seeded container ``ctx`` with
+    that download's reports."""
+    acquired = ctx
+
+    async def seed() -> SessionSeed:
+        nonlocal acquired
+        await in_threads(lambda: ctx.gitrepo, *((lambda handle=handle: handle.gitrepo) for handle in ctx.extra_repos))
+        acquired = await ctx.adownload_deferred_lfs()
+        return await _seed_archives(
+            str(acquired.gitrepo.working_dir),
+            {h.repository.slug: str(h.gitrepo.working_dir) for h in acquired.extra_repos},
+        )
+
     await session.acquire(
-        prior_id=checkpointed.get("session_id"),
-        prior_fingerprint=checkpointed.get("sandbox_fingerprint"),
-        seed=lambda: _seed_archives(
-            str(ctx.gitrepo.working_dir), {h.repository.slug: str(h.gitrepo.working_dir) for h in ctx.extra_repos}
-        ),
+        prior_id=checkpointed.get("session_id"), prior_fingerprint=checkpointed.get("sandbox_fingerprint"), seed=seed
     )
-
-
-async def _wait_out(tasks: set[asyncio.Task[None]]) -> None:
-    """Wait for ``tasks`` even when the caller is cancelled meanwhile, then re-raise that cancellation."""
-    cancelled: asyncio.CancelledError | None = None
-    while pending := {task for task in tasks if not task.done()}:
-        try:
-            await asyncio.wait(pending)
-        except asyncio.CancelledError as exc:
-            cancelled = exc
-    if cancelled is not None:
-        try:
-            raise cancelled
-        finally:
-            del cancelled
+    return acquired

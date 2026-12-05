@@ -47,6 +47,6 @@ def render_thread(client, session: Session) -> str:
     """An existing thread, with repo, ref, model and env pinned by its first turn."""
     with (
         patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=_EMPTY_THREAD)),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         return client.get(reverse("session_detail", kwargs={"thread_id": session.thread_id})).content.decode()

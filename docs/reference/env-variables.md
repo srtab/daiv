@@ -69,10 +69,10 @@ In the tables, :material-lock: marks a sensitive variable (an API key, password 
 | `SENTRY_DSN` :material-lock:            | Sentry DSN                         | *(none)*       |                 |
 | `ENVIRONMENT`           | Deployment environment name, reported to Sentry as the event environment | *(none)* | `production` |
 | `SENTRY_DEBUG`          | Enable Sentry debug mode           | `False`        | `True`          |
-| `SENTRY_ENABLE_LOGS`    | Enable Sentry logs                 | `False`        | `True`          |
+| `SENTRY_ENABLE_LOGS`    | Send `INFO` and higher log records to Sentry Logs | `False`        | `True`          |
 | `SENTRY_TRACES_SAMPLE_RATE` | Sentry traces sample rate          | `0.0`          | `1.0`           |
-| `SENTRY_PROFILES_SAMPLE_RATE` | Sentry profiles sample rate        | `0.0`          | `1.0`           |
-| `SENTRY_SEND_DEFAULT_PII` | Enable Sentry default PII           | `False`        | `True`          |
+| `SENTRY_PROFILES_SAMPLE_RATE` | Share of processes that profile while a sampled trace runs | `0.0`          | `1.0`           |
+| `SENTRY_SEND_DEFAULT_PII` | Send user details, client IPs, cookies, database query values and LLM and MCP inputs and outputs to Sentry | `False`        | `True`          |
 | `NODE_HOSTNAME`         | Node hostname, reported to Sentry as the event server name | *(none)*       |                 |
 | `SERVICE_NAME`          | Service name, reported to Sentry as the `service_name` tag | *(none)*       |                 |
 
@@ -202,8 +202,11 @@ Analytics is off unless you set `DAIV_UMAMI_WEBSITE_ID`, so DAIV sends no visito
 | `CODEBASE_WEBHOOK_SETUP_CRON` | Cron expression for periodic webhook setup (GitLab only) | `*/5 * * * *` | `*/10 * * * *` |
 | `CODEBASE_REPO_ACCESS_SYNC_CRON` | Cron expression for the periodic repository access sync | `*/15 * * * *` | `*/10 * * * *` |
 | `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` | Hours a repository's synced access data stays trusted before it is denied (fails closed); tracked per repository | `24` | `12` |
+| `CODEBASE_LFS_MAX_CLONE_BYTES` | The most Git LFS content, in bytes, one clone downloads, summed over the repository and its submodules, for repositories whose `.daiv.yml` turns on `checkout.lfs`. Files past it keep their pointer text and are reported to the agent. `0` downloads none | `268435456` (256 MiB) | `1073741824` |
 
 Set `CODEBASE_CLIENT` to `gitlab` or `github`. Only one platform is active at a time.
+
+DAIV builds the seed of a sandbox session in the worker's memory, so `CODEBASE_LFS_MAX_CLONE_BYTES` also bounds the memory LFS content adds to it. See [Submodules and LFS](../customization/repository-config.md#submodules-and-lfs).
 
 `CODEBASE_REPO_ACCESS_SYNC_CRON` sets how often DAIV copies each user's repository membership from the Git platform into its database, with one member-list call per repository. Admins are exempt from repository authorization and always have full access. DAIV tracks freshness per repository: if a repository's sync stops succeeding, for example because the platform token loses access to it, DAIV keeps using the last known access data until `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` elapse. After that the repository denies access, while the others keep syncing. See [Accounts and roles](../getting-started/accounts.md#repository-access) for the access model.
 
@@ -226,7 +229,7 @@ Creating these tokens needs the token's user to hold at least the Maintainer rol
 The project access token pushes at the Developer level. If a branch protection rule matches the branches DAIV pushes to, for example a wildcard pattern that limits pushes to Maintainers, allow Developers to push on that pattern, or pushes fail.
 
 !!! warning
-    Revoking a `daiv-clone` token early makes the next clone of that project fail authentication until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
+    Revoking a `daiv-clone` token early makes the next run on that project fail authentication, when it checks the branch or clones, until DAIV drops the cached token and creates a new one, which happens after about 15 seconds of retries. The cache entry is `codebase:gitlab:clone-token:<project-id>`.
 
 ### GitHub
 

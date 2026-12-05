@@ -19,9 +19,19 @@ from sessions.delegation import DelegatedBatch
 from sessions.inbox.complete import RunEnd
 from sessions.inbox.requester import Requester
 from sessions.live.notify import session_changed
-from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, Session, SpendRecord
+from sessions.models import (
+    EventState,
+    InboxEvent,
+    MergeRequestOwnership,
+    ReviewEntry,
+    Run,
+    RunStatus,
+    Session,
+    SpendRecord,
+)
 from sessions.queue import dispatch_next_queued, release_runs_waiting_for
-from sessions.signal_defs import run_ended, run_finished
+from sessions.review_entries import ReviewEntries
+from sessions.signal_defs import run_ended, run_finished, run_started
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -91,21 +101,23 @@ def publish_nav_runs_changed(sender: type, instance: Any, created: bool, **kwarg
     while a missed one leaves a stale badge until the connection's next resync. A
     create is exact instead: the status is in hand, and every other run creation
     (``READY``/``QUEUED`` from the webhook, API, MCP, schedule and batch paths) is a
-    row no reader's count can include. A run's finish and a sync's non-terminal write skip this
-    signal: ``RunManager.finish`` and ``RunManager.update_unfinished`` refresh the badge themselves.
+    row no reader's running count can include. Any new run still pokes Needs you: it becomes its session's
+    latest, which takes the run before it out of Needs you. A run's finish and a sync's non-terminal write skip
+    this signal: ``RunManager.finish`` and ``RunManager.update_unfinished`` refresh the badge themselves.
     """
     update_fields = kwargs.get("update_fields")
     if not created and update_fields is not None and "status" not in update_fields:
         return
     if not created or instance.status == RunStatus.RUNNING:
         transaction.on_commit(ui_events.publisher.runs_changed)
-    session_changed(instance.session_id)
+    session_changed(instance.session_id, needs_you=True)
 
 
 @receiver(post_delete, sender=Run, dispatch_uid="sessions.poke_session_on_run_delete")
 def poke_session_on_run_delete(sender: type, instance: Any, **kwargs: Any) -> None:
-    """Poke the page of the session a deleted run left: a withdrawn turn or a dropped next run no longer shows."""
-    session_changed(instance.session_id)
+    """Poke the page of the session a deleted run left, and the Needs you of its people: a withdrawn turn or a dropped
+    next run no longer shows, and the run before it is the session's latest again."""
+    session_changed(instance.session_id, needs_you=True)
 
 
 def _sync_run_for_task(task_result_id: Any) -> None:
@@ -180,6 +192,19 @@ def archive_settled_session(sender: type, run: Any, **kwargs: Any) -> None:
     """Archive the run's session and its coordinator if a merge left them waiting for work that has now ended
     (:meth:`sessions.auto_archive.MergeArchive.settle`)."""
     MergeArchive.settle(run.session_id)
+
+
+@receiver(run_started, dispatch_uid="sessions.start_review_entries")
+async def start_review_entries(sender: type, run_id: str, **kwargs: Any) -> None:
+    """Show the review entries of ``run_id`` in progress (:mod:`sessions.review_entries`)."""
+    await ReviewEntries.astart(run_id)
+
+
+@receiver(run_ended, dispatch_uid="sessions.sync_review_entries")
+def sync_review_entries(sender: type, run: Any, **kwargs: Any) -> None:
+    """Finish the review entries of ``run`` once its end commits (:mod:`sessions.review_entries`)."""
+    if ReviewEntry.objects.filter(run=run).exists():
+        ReviewEntries.sync_on_commit(run.pk)
 
 
 @receiver(run_finished, dispatch_uid="sessions.resume_delegating_session")

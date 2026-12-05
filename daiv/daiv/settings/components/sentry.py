@@ -1,3 +1,5 @@
+import logging
+
 from django.core.exceptions import DisallowedHost
 
 from decouple import config
@@ -28,31 +30,36 @@ def _traces_sampler(sampling_context: dict) -> float:
 if SENTRY_DSN:
     import sentry_sdk
     from sentry_sdk.integrations.anthropic import AnthropicIntegration
+    from sentry_sdk.integrations.django import DjangoIntegration
     from sentry_sdk.integrations.google_genai import GoogleGenAIIntegration
     from sentry_sdk.integrations.langchain import LangchainIntegration
     from sentry_sdk.integrations.langgraph import LanggraphIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.integrations.openai import OpenAIIntegration
 
-    from core.sentry import before_send
+    from core.sentry import before_send, data_collection
 
     sentry_sdk.init(
         ignore_errors=[DisallowedHost, KeyboardInterrupt],
         integrations=[
-            AnthropicIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            GoogleGenAIIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            LangchainIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            LanggraphIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
-            OpenAIIntegration(include_prompts=SENTRY_SEND_DEFAULT_PII),
+            LoggingIntegration(level=logging.INFO if SENTRY_ENABLE_LOGS else None, event_level=logging.ERROR),
+            # Cache spans swap cache methods for plain functions, which Django's aget_many/aset_many reject.
+            DjangoIntegration(cache_spans=False),
+            AnthropicIntegration(),
+            GoogleGenAIIntegration(),
+            LangchainIntegration(),
+            LanggraphIntegration(),
+            OpenAIIntegration(),
         ],
         dsn=SENTRY_DSN,
         release=RELEASE,
         environment=ENVIRONMENT,
         debug=SENTRY_DEBUG,
-        enable_logs=SENTRY_ENABLE_LOGS,
         traces_sampler=_traces_sampler,
         before_send=before_send,
-        profiles_sample_rate=SENTRY_PROFILES_SAMPLE_RATE,
-        send_default_pii=SENTRY_SEND_DEFAULT_PII,
+        profile_session_sample_rate=SENTRY_PROFILES_SAMPLE_RATE,
+        profile_lifecycle="trace",
+        data_collection=data_collection(send_pii=SENTRY_SEND_DEFAULT_PII),
         server_name=config("NODE_HOSTNAME", default=None),
     )
 

@@ -27,11 +27,12 @@ def stub_client() -> MagicMock:
 
 
 def _stub_init(client: MagicMock):
-    def _init(self, *, repo_id, thread_id, mention_comment_id=None, mention_note_id=None):
+    def _init(self, *, repo_id, thread_id, mention_comment_id=None, mention_note_id=None, requeue=None):
         self.repo_id = repo_id
         self.thread_id = thread_id
         self.mention_comment_id = mention_comment_id
         self.mention_note_id = mention_note_id
+        self.requeue = requeue
         self.client = client
 
     return _init
@@ -62,9 +63,10 @@ def addressor_ctx() -> SimpleNamespace:
     """The ``RuntimeCtx`` the stubbed clone yields: only what the executor reads, the clone's working dir included."""
     return SimpleNamespace(
         config=MagicMock(),
-        repo=SimpleNamespace(ref="feature", clone_seconds=0.0),
+        repo=SimpleNamespace(ref="feature", clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
         extra_repos=(),
+        repos=(),
         sandbox=None,
         sandbox_client=None,
         bot_username="daiv",

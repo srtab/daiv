@@ -28,7 +28,7 @@ from django.views.decorators.vary import vary_on_headers
 from django.views.generic import DetailView, FormView, TemplateView
 from django.views.generic.detail import SingleObjectMixin
 
-from asgiref.sync import async_to_sync, sync_to_async
+from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
 from mcp_connectors.selection import composer_mcp_context, mcp_picker_context
 from sandbox_envs.models import SandboxEnvironment
@@ -38,7 +38,7 @@ from sandbox_envs.services import env_picker_context
 from automation.picker.context import agent_picker_context
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
-from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response
+from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
 from core.ui_events import redis_connections
 from core.utils import is_htmx
 from sessions.admission import RepoAccessError
@@ -71,6 +71,7 @@ from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin,
 from sessions.multi_repo import MAX_REPOS_PER_SESSION
 from sessions.page_state import aload_session_state
 from sessions.services import RepoTarget, submit_batch_runs
+from sessions.signal_defs import batch_viewed, session_viewed
 from sessions.spend import build_session_spend
 from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
 from sessions.templatetags.session_tags import attach_merge_request_states
@@ -87,6 +88,16 @@ if TYPE_CHECKING:
 
 
 POLL_INTERVAL = 2.0
+
+
+@stream_query
+def _visible_run_ids(user, run_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    return set(Run.objects.visible_to(user).filter(id__in=run_ids).values_list("id", flat=True))
+
+
+@stream_query
+def _run_statuses(run_ids: set[uuid.UUID]) -> list[tuple[uuid.UUID, str]]:
+    return list(Run.objects.filter(id__in=run_ids).values_list("id", "status"))
 
 
 class SessionStreamView(View):
@@ -120,23 +131,21 @@ class SessionStreamView(View):
         # Authorize the requested ids once: run visibility is stable for the life of the
         # stream, so re-running the visibility filter every tick is wasted work.
         # Restricting ``tracking`` to visible ids also lets the loop finish cleanly instead
-        # of spinning to the duration cap on ids the caller can't see. ``visible_to`` resolves the
-        # caller's platform identity with a sync DB read, so build the queryset off-loop.
-        visible = await sync_to_async(Run.objects.visible_to)(user)
-        tracking: set[uuid.UUID] = {rid async for rid in visible.filter(id__in=run_ids).values_list("id", flat=True)}
+        # of spinning to the duration cap on ids the caller can't see.
+        tracking = await _visible_run_ids(user, run_ids)
         start = time.monotonic()
         last_emitted: dict[uuid.UUID, str] = {}
 
         while tracking and (time.monotonic() - start) < STREAM_MAX_DURATION_S:
             await asyncio.sleep(POLL_INTERVAL)
 
-            async for run in Run.objects.filter(id__in=tracking).only("id", "status"):
-                if last_emitted.get(run.id) != run.status:
-                    last_emitted[run.id] = run.status
-                    yield data_frame({"id": str(run.id), "status": run.status})
+            for run_id, status in await _run_statuses(tracking):
+                if last_emitted.get(run_id) != status:
+                    last_emitted[run_id] = status
+                    yield data_frame({"id": str(run_id), "status": status})
 
-                if run.status in terminal:
-                    tracking.discard(run.id)
+                if status in terminal:
+                    tracking.discard(run_id)
 
         # ``complete`` distinguishes a clean finish (all tracked runs reached a
         # terminal state) from a timeout with runs still pending, so the client
@@ -176,10 +185,18 @@ class SessionListView(LoginRequiredMixin, FilterView):
     sort = SORT_RECENT
     group = GROUP_DATE
 
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        try:
+            batch_id = uuid.UUID(request.GET.get("batch", ""))
+        except ValueError:
+            return response
+        batch_viewed.send_robust(sender=Session, batch_id=batch_id, user=request.user)
+        return response
+
     def get_queryset(self) -> QuerySet[Session]:
-        # ``latest_run_status`` (annotation) still drives the status FILTER. Row DISPLAY
-        # (latest status and MR) reads the prefetched runs, which also
-        # gives the SSE dot the real ``Run.id`` to key live updates on.
+        # ``latest_run_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
+        # ``Run.id``) and the ``linked_mr_*`` annotations, so a row must not read ``session.runs``.
         return self._listed(archived=self.archived).with_row_runs()
 
     def get_filterset(self, filterset_class):
@@ -258,7 +275,11 @@ class SessionListView(LoginRequiredMixin, FilterView):
         if context["has_active_filters"] and self.archived is False:
             archived = SessionFilter(self.request.GET, queryset=self._listed(archived=True))
             context["archived_matches"] = archived.qs.count()
-        context["origins"] = SessionOrigin.choices
+        context["origins"] = [
+            (value, label)
+            for value, label in SessionOrigin.choices
+            if value not in SessionOrigin.run_only() or value == context["current_trigger"]
+        ]
         context["statuses"] = STATUS_CHOICES
         context["scopes"] = SCOPE_CHOICES
         context["ranges"] = RANGE_CHOICES
@@ -558,6 +579,12 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         if "thread_id" not in self.kwargs:
             return None  # empty state (session_new_chat route)
         return super().get_object(queryset)
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        if self.object is not None:
+            session_viewed.send_robust(sender=Session, session=self.object, user=request.user)
+        return response
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         ctx = super().get_context_data(**kwargs)

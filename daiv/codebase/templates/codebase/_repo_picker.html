@@ -112,7 +112,7 @@ Parameters:
             {% if git_platform == "github" %}
                 {% icon "github" "h-3.5 w-3.5" %}
             {% elif git_platform == "gitlab" %}
-                {% icon "gitlab" "h-3.5 w-3.5 text-[#FC6D26]" %}
+                {% icon "gitlab" "h-3.5 w-3.5" %}
             {% else %}
                 {% icon "squares-2x2" "h-3.5 w-3.5" %}
             {% endif %}
@@ -155,7 +155,7 @@ Parameters:
              hx-get="{% url 'codebase:picker-repository-facets' %}"
              hx-trigger="refresh"
              :hx-vals="JSON.stringify({ language, topic })"></div>
-        <div x-show="repoLoading" class="animate-pulse py-1">
+        <div x-show="repoLoading" class="skeleton-pulse py-1">
             <div class="picker-popover__skeleton-row">
                 <div class="picker-popover__skeleton-line w-3/4"></div>
                 <div class="picker-popover__skeleton-line--sub w-1/2"></div>
@@ -210,7 +210,7 @@ Parameters:
                hx-sync="this:abort"
                hx-target="#branch-picker-list"
                class="picker-popover__search">
-        <div x-show="branchLoading" class="animate-pulse py-1">
+        <div x-show="branchLoading" class="skeleton-pulse py-1">
             <div class="picker-popover__skeleton-row"><div class="picker-popover__skeleton-line w-2/3"></div></div>
             <div class="picker-popover__skeleton-row"><div class="picker-popover__skeleton-line w-1/2"></div></div>
             <div class="picker-popover__skeleton-row"><div class="picker-popover__skeleton-line w-3/4"></div></div>

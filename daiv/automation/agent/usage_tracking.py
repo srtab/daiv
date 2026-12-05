@@ -315,7 +315,16 @@ class CostAwareUsageMetadataCallbackHandler(UsageMetadataCallbackHandler):
     ``ledger`` keeps the same calls apart by the provider that served them, read from the
     ``get_model`` metadata tag, with each call's cost split by how it was priced. ``on_update``
     is called after every accounted call, from whichever thread LangChain runs the handler on.
+
+    Inline: a sync handler otherwise costs an executor hop per streamed token, and the stream waits on each one.
     """
+
+    run_inline = True
+    ignore_chain = True
+    ignore_agent = True
+    ignore_retriever = True
+    ignore_retry = True
+    ignore_custom_event = True
 
     def __init__(self) -> None:
         super().__init__()

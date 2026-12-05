@@ -39,6 +39,7 @@ def _make_agent_runtime(repo_working_dir: str | Path, *, spec: SandboxSpec | Non
     runtime.context.gitrepo = Mock(working_dir=str(repo_working_dir))
     runtime.context.extra_repos = ()
     runtime.context.sandbox = spec or sandbox_spec()
+    runtime.context.adownload_deferred_lfs = AsyncMock(return_value=runtime.context)
     return runtime
 
 
@@ -713,7 +714,7 @@ class TestPinnedSessionLifecycle:
 
         assert client.sessions == {}
         assert client.calls_to("close_session") == [("sess-1", True)]
-        assert "Failed to build or seed sandbox session sess-1" in caplog.text
+        assert "Failed to seed sandbox session sess-1" in caplog.text
 
     async def test_a_seed_failure_whose_cleanup_fails_still_raises_the_seed_error(self, repo_dir: Path, caplog):
         """B4: a failed cleanup close is logged, and the seed error — not the close error — propagates."""

@@ -1,10 +1,18 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.core.cache import cache
+
 import pytest
 from langchain_core.messages import HumanMessage
 from sessions.inbox.drain import Drain
 from sessions.inbox.render import RenderedInput
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_merge_requests():
+    """The session page caches merge request lookups per repository branch, which tests share."""
+    cache.clear()
 
 
 @pytest.fixture

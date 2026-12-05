@@ -97,6 +97,29 @@ class TestRedactDiffContent:
         redacted = redact_diff_content(diff, ("*.lock",))
         assert "x = 2" in redacted
 
+    @pytest.mark.parametrize(
+        "diff",
+        [
+            "Submodule libs/lib 5c51da0..22e149d:\n  > feat: add a line to inner.c\n",
+            "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+            "Submodule libs/lib 5c51da0..22e149d:\n  > feat: add a line to inner.c\n",
+        ],
+    )
+    def test_a_diff_with_nothing_to_redact_is_returned_as_is(self, diff):
+        assert redact_diff_content(diff, ("*.lock",)) == diff
+
+    def test_redacting_keeps_the_submodule_log_lines(self):
+        log = (
+            "Submodule libs/lib 5c51da0..22e149d:\n  > feat: add a line\n"
+            "Submodule libs/ui 1111111...2222222 (commits not present)\n"
+        )
+        diff = "diff --git a/a.lock b/a.lock\n--- a/a.lock\n+++ b/a.lock\n@@ -1 +1 @@\n-old secret\n+new secret\n" + log
+
+        redacted = redact_diff_content(diff, ("*.lock",))
+
+        assert "new secret" not in redacted
+        assert redacted.endswith(log)
+
     def test_redacts_omitted_file_alongside_hunkless_empty_file_section(self):
         """A hunkless empty-file-add section (``diff --git`` + ``new file mode`` + ``index``, no ``@@``)
         co-present with an omitted file must not derail redaction — this is the security property the

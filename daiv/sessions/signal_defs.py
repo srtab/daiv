@@ -5,6 +5,10 @@ The receivers live in ``sessions.signals``, ``memory.signals`` and ``notificatio
 
 from django.dispatch import Signal
 
+# Sent (``asend_robust``) by ``execute_run`` once a run's checkout is ready and its ``on_context_ready`` hook passed.
+# Arguments: run_id (str).
+run_started = Signal()
+
 # Emitted by ``RunManager.finish``/``afinish`` when a non-chat Run reaches a terminal status. Arguments: run (Run),
 # skip_dispatch (bool, the sender releases the next run itself), never_started (bool, failed before it started).
 run_finished = Signal()
@@ -21,3 +25,10 @@ watch_exhausted = Signal()
 # Emitted when the consecutive-run limit turns a CI or delegation wake into a remembered event. Arguments: session
 # (Session), first_blocked_event_id (str, the first event the current streak blocked), runs_in_a_row (int).
 inbox_paused = Signal()
+
+# Sent (``send_robust``) when a person opens a session's page. Arguments: session (Session), user (User).
+session_viewed = Signal()
+
+# Sent (``send_robust``) when a person opens the sessions list filtered to one batch. Arguments: batch_id
+# (uuid.UUID), user (User).
+batch_viewed = Signal()

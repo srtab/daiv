@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0027_provider_failure")]
+    dependencies = [("core", "0028_task_result_dedup_index")]
 
     operations = [
         migrations.AddField(

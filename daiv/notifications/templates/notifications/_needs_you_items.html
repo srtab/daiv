@@ -1,0 +1,20 @@
+{% load i18n icon_tags %}
+<ul data-testid="needs-you-items" class="overflow-hidden panel-list">
+    {% for item in items %}
+    <li class="border-b border-border last:border-b-0">
+        <a href="{{ item.url }}"
+           class="outcome--{{ item.outcome.tone }} group flex items-start gap-3 px-4 py-3 transition-colors hover:bg-surface-3">
+            <span class="outcome-icon" data-outcome="{{ item.outcome.key }}">{% icon item.outcome.icon "h-4 w-4" %}</span>
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium text-text-strong">{{ item.title }}</span>
+                <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-text-faint">
+                    <span class="outcome-label">{{ item.outcome.label }}</span>
+                    {% if item.detail %}<span class="min-w-0 truncate font-mono">{{ item.detail }}</span>{% endif %}
+                    {% if item.at %}<span class="font-mono">{% blocktranslate with since=item.at|timesince %}{{ since }} ago{% endblocktranslate %}</span>{% endif %}
+                </span>
+            </span>
+            {% icon "chevron-right" "mt-2 h-3.5 w-3.5 shrink-0 text-text-faint transition-colors group-hover:text-text" %}
+        </a>
+    </li>
+    {% endfor %}
+</ul>

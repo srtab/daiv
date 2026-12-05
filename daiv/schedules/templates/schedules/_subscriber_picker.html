@@ -2,8 +2,8 @@
 {% url 'picker_users' as user_picker_url %}
 <div class="mt-6"
      x-data="subscriberPicker({ initial: {{ subscriber_initial_json|default:'[]' }} })">
-    <label class="block text-[15px] font-medium text-gray-400">{% translate "Subscribers" %}</label>
-    <p class="mt-1 text-sm text-gray-400">{% translate "Other users CC'd on this schedule's finish notifications." %}</p>
+    <label class="field-label">{% translate "Subscribers" %}</label>
+    <p class="field-help mt-1">{% translate "Other users CC'd on this schedule's finish notifications." %}</p>
 
     <select name="{{ form.subscribers.html_name }}" id="{{ form.subscribers.id_for_label }}" multiple class="hidden">
         <template x-for="u in selected" :key="u.id">
@@ -14,7 +14,7 @@
     <div class="relative mt-3">
         <div class="flex flex-wrap items-center gap-1.5">
             <template x-for="u in selected" :key="u.id">
-                <span class="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.05] py-1 pl-1 pr-1 text-[13px] font-medium text-gray-300"
+                <span class="inline-flex items-center gap-1 rounded-full border border-border bg-surface-3 py-1 pl-1 pr-1 text-[13px] font-medium text-text"
                       :title="u.email">
                     <span class="inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5">
                         <span class="avatar avatar--sm"
@@ -25,14 +25,14 @@
                     <button type="button"
                             @click="remove(u.id)"
                             :aria-label="'Remove ' + (u.name || u.username)"
-                            class="rounded-full px-1.5 text-gray-500 hover:text-gray-200">×</button>
+                            class="rounded-full px-1.5 text-text-faint hover:text-text">×</button>
                 </span>
             </template>
 
             <button type="button"
                     x-show="selected.length === 0"
                     @click.stop="openPicker()"
-                    class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.05] px-2.5 py-1 text-[13px] font-medium text-gray-300 hover:bg-white/[0.08]">
+                    class="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-[13px] font-medium text-text transition-colors hover:bg-surface-3 hover:text-text-strong">
                 {% icon "users" "h-3.5 w-3.5" %}
                 <span>{% translate "Add subscriber" %}</span>
             </button>
@@ -42,7 +42,7 @@
                     @click.stop="openPicker()"
                     aria-label="{% translate 'Add subscriber' %}"
                     title="{% translate 'Add subscriber' %}"
-                    class="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.05] text-gray-400 hover:bg-white/[0.08] hover:text-white">
+                    class="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full border border-border bg-surface-2 text-text-muted transition-colors hover:bg-surface-3 hover:text-text-strong">
                 {% icon "plus" "h-3.5 w-3.5" %}
             </button>
         </div>
@@ -65,7 +65,7 @@
                    hx-sync="this:abort"
                    hx-target="#user-picker-list"
                    class="picker-popover__search">
-            <div x-show="loading" class="animate-pulse py-1">
+            <div x-show="loading" class="skeleton-pulse py-1">
                 <div class="picker-popover__skeleton-row">
                     <div class="picker-popover__skeleton-line w-3/4"></div>
                     <div class="picker-popover__skeleton-line--sub w-1/2"></div>
@@ -86,6 +86,6 @@
     </div>
 
     {% if form.subscribers.errors %}
-    <p class="mt-1.5 text-sm text-red-400">{{ form.subscribers.errors.0 }}</p>
+    <p class="field-error">{{ form.subscribers.errors.0 }}</p>
     {% endif %}
 </div>

@@ -1,5 +1,6 @@
 from unittest.mock import Mock, patch
 
+from django.test import TestCase
 from django.utils import timezone
 
 import pytest
@@ -15,6 +16,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionSubmodule,
 )
 
 from tests.unit_tests.sessions.conftest import amake_owned_merge_request
@@ -144,6 +146,20 @@ class TestMergeArchive:
         assert await MergeArchive("group/repo", 7).aarchive() == []
         assert (await Session.objects.aget(pk="s")).archive_pending
 
+    async def test_a_session_whose_submodule_merge_is_unsettled_is_left_pending_by_both_merges(self):
+        await _merged("s")
+        await SessionSubmodule.objects.acreate(
+            session_id="s", root_repo_id="group/repo", parent_repo_id="group/repo", path="libs/core",
+            repo_id="group/core", merge_request_iid=12, merge_pending=True,
+        )  # fmt: skip
+
+        assert await MergeArchive("group/core", 12).aarchive() == []
+        assert await MergeArchive("group/repo", 7).aarchive() == []
+        assert (await Session.objects.aget(pk="s")).archive_pending
+
+        await SessionSubmodule.objects.filter(session_id="s").aupdate(merge_pending=False, merge_request_iid=None)
+        assert await sync_to_async(MergeArchive.settle)("s") == ["s"]
+
     async def test_a_merge_no_session_worked_on_records_nothing(self):
         assert await MergeArchive("group/repo", 7).aarchive() == []
         assert not await ArchivedMerge.objects.aexists()
@@ -189,4 +205,28 @@ class TestMergeArchive:
         with patch("sessions.auto_archive.session_changed", new=Mock()) as poke:
             await MergeArchive("group/repo", 7).aarchive()
 
-        poke.assert_called_once_with("s")
+        poke.assert_called_once_with("s", needs_you=True)
+
+
+@pytest.mark.django_db
+class TestArchiveRecount:
+    def test_auto_archive_recounts_the_owners_needs_you(self, member_user):
+        Session.objects.create(thread_id="idle", origin=SessionOrigin.CHAT, repo_id="group/repo", user=member_user)
+
+        with (
+            patch("core.ui_events.publisher.session_changed"),
+            patch("core.ui_events.publisher.notifications_changed") as recount,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            assert MergeArchive._archive_idle(["idle"]) == ["idle"]
+
+        recount.assert_called_once_with(member_user.pk)
+
+    def test_archiving_nothing_does_not_recount(self):
+        with (
+            patch("core.ui_events.publisher.notifications_changed") as recount,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            assert MergeArchive._archive_idle(["missing"]) == []
+
+        recount.assert_not_called()

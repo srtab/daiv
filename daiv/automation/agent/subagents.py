@@ -97,14 +97,15 @@ def _shared_subagent_middleware(
     """The middleware every subagent stack shares.
 
     Context summarization, loop-break detection, model fallback (when ``fallback_models`` is
-    given), prompt caching, tool-call logging, and tool-call patching, in that order. Fallback
-    wraps caching so caching re-runs for each attempt's model.
+    given), tool-call logging, and tool-call patching, in that order. Each stack adds
+    ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
+    each attempt's model, and after every middleware that rewrites the system prompt or the tools,
+    which would drop the cache breakpoints it tags them with.
     """
     return [
         build_summarization_middleware(model, backend),
         LoopBreakerMiddleware(terminal="error"),
         *([ModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
-        AnthropicPromptCachingMiddleware(),
         ToolCallLoggingMiddleware(),
         PatchToolCallsMiddleware(),
     ]
@@ -154,7 +155,11 @@ def _build_general_purpose_middleware(
         middleware.append(SandboxMiddleware(workspace=workspace))
 
     deferred_tools = deferred_tools_middleware(SUBAGENT_ALWAYS_LOADED_TOOLS, mcp_tools)
-    middleware.extend([*deferred_tools, *inline_tool_definitions_middleware(deferred_tools)])
+    middleware.extend([
+        *deferred_tools,
+        AnthropicPromptCachingMiddleware(),
+        *inline_tool_definitions_middleware(deferred_tools),
+    ])
 
     return middleware
 
@@ -182,6 +187,7 @@ def _build_detector_middleware(
             _permissions=READ_ONLY_PERMISSIONS,
         ),
         *_shared_subagent_middleware(model, backend, fallback_models),
+        AnthropicPromptCachingMiddleware(),
     ]
 
 
@@ -377,6 +383,7 @@ def create_explore_subagent(
             _permissions=[*READ_ONLY_PERMISSIONS, *(workspace.fs_permissions or [])],
         ),
         *_shared_subagent_middleware(model, workspace.backend, fallback_models),
+        AnthropicPromptCachingMiddleware(),
     ]
 
     runnable = create_agent(

@@ -4,23 +4,20 @@ that keeps an open page current (``session_turns``), so the two cannot drift.
 The session's revision (``core.ui_events``) is read before anything else, so a change that lands while the state is
 built costs the page one extra fetch, never a missed one. The caller's ``Session`` row is re-read after it for the same
 reason: a slot claim or release, a rename, or a follow-up job's references change only that row. A merge request the
-checkpoint does not carry is looked up on the git platform on every render, but on a fetch only once nothing is in
-flight, and then from the answer cached per branch for a minute, which each render refreshes. A fetch while a run goes
-never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out rather than report none.
+checkpoint does not carry is looked up on the git platform on a render, and on a fetch only once nothing is in flight;
+both read the answer cached per repository branch for an hour, which a merge request event on that branch clears. A
+fetch while a run goes never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out
+rather than report none.
 """
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
-
-from django.core.cache import cache
 
 from asgiref.sync import sync_to_async
 
 from codebase.authorization import runnable_repo_ids
-from codebase.clients.base import PLATFORM_ERRORS
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog
 from core.ui_events import aread_session_revision
@@ -29,8 +26,8 @@ from sessions.header import build_session_header, delegations_for, retry_for
 from sessions.hydration import ahydrate_thread
 from sessions.inbox.timeline import Timeline
 from sessions.models import Run, RunStatus
-from sessions.multi_repo import aload_extra_repos
-from sessions.repo_state import aget_existing_mr_payload
+from sessions.multi_repo import aload_extra_repos, aload_submodules
+from sessions.repo_state import aget_cached_mr_payload
 from sessions.templatetags.session_tags import session_title
 from sessions.transcript import (
     annotate_transcript,
@@ -46,11 +43,7 @@ if TYPE_CHECKING:
     from accounts.models import User
     from sessions.executor.lock import LiveRun, SessionActivity
     from sessions.hydration import HydratedThread
-    from sessions.models import Session, SessionRepository
-
-logger = logging.getLogger("daiv.sessions")
-
-MERGE_REQUEST_CACHE_TIMEOUT = 60
+    from sessions.models import Session, SessionRepository, SessionSubmodule
 
 _HEADER_KEYS = ("latest_run", "run_count", "delegations", "ci", "watch", "up_next", "repositories", "references")
 _ROW_FIELDS = ["active_run_id", "last_active_at", "title", "ref", "external_refs", "archived_at"]
@@ -82,8 +75,8 @@ class SessionState:
 
 
 async def aload_session_state(session: Session, user: User, *, always_look_up_merge_request: bool) -> SessionState:
-    """``session``'s :class:`SessionState` for ``user``; ``always_look_up_merge_request`` asks the platform for a
-    merge request the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs,
+    """``session``'s :class:`SessionState` for ``user``; ``always_look_up_merge_request`` looks up a merge request
+    the checkpoint lacks even while a run is in flight. Re-reads the fields of ``session`` that runs,
     renames and archiving change, so ``session`` comes back current."""
     revision = await aread_session_revision(session.thread_id)
     await session.arefresh_from_db(fields=_ROW_FIELDS)
@@ -95,13 +88,14 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     look_up = always_look_up_merge_request or not activity.in_flight
     merge_request_known = look_up or merge_request is not None
     if merge_request is None and look_up and session.repo_id and session.ref:
-        merge_request, merge_request_known = await _alook_up_merge_request(session, fresh=always_look_up_merge_request)
+        merge_request, merge_request_known = await aget_cached_mr_payload(session.repo_id, session.ref)
 
     annotated = annotate_transcript(
         build_turns(hydrated.messages, in_flight=activity.in_flight, thread_id=session.thread_id), runs, activity
     )
     expired_banner = hydrated.expired and not activity.in_flight and not annotated
     extra_repositories = await aload_extra_repos(session.thread_id)
+    published_submodules = [row for row in await aload_submodules(session.thread_id) if row.merge_request_iid]
     # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
     # ``Session.ref`` lags it on any run that never synced back.
     thread_ref = (merge_request or {}).get("source_branch") or session.ref
@@ -114,7 +108,10 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
         )
         mark_run_openings(turns, Timeline(session.thread_id).opening_events())
         mark_skill_links(turns, session.thread_id)
-        runnable = runnable_repo_ids(user, [session.repo_id, *(r.repo_id for r in extra_repositories)])
+        runnable = runnable_repo_ids(
+            user,
+            [session.repo_id, *(r.repo_id for r in extra_repositories), *(r.repo_id for r in published_submodules)],
+        )
         can_act = session.repo_id in runnable
         delegations = delegations_for(turns, session, user)
         retry = retry_for(session, runs, turns, user, can_act=can_act)
@@ -126,6 +123,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
             session,
             runs,
             extra_repositories,
+            published_submodules,
             merge_request=merge_request,
             ref=thread_ref,
             main_diff_stats=hydrated.diff_stats,
@@ -154,17 +152,20 @@ def _repositories(
     session: Session,
     runs: list[Run],
     extra_repositories: list[SessionRepository],
+    submodules: list[SessionSubmodule],
     *,
     merge_request: dict | None,
     ref: str,
     main_diff_stats: dict | None,
     runnable: set[str],
 ) -> dict:
-    """SYNC ONLY: the session's ``rows``, the main repository first, each with its branch, merge request, change
-    size, the ``errors`` of its publish in the latest run once that finished, and whether the viewer may act on its
-    merge request (``can_act``: run access to it and to the main repository, from ``runnable``); and ``ran``, whether
-    the last finished run completed, since a failed one may have left work unpublished. The main row takes
-    ``merge_request`` and ``ref`` when known, else what the database knows; the page lays the chat's live ones over it.
+    """SYNC ONLY: the session's ``rows``, the main repository first, then its extra repositories and ``submodules``,
+    each with its branch, merge request, change size, the ``errors`` of its publish in the latest run once that
+    finished, and whether the viewer may act on its merge request (``can_act``: run access to it and to the main
+    repository, from ``runnable``); and ``ran``, whether the last finished run completed, since a failed one may have
+    left work unpublished. A submodule's row has its ``submodule``, its ``path`` and the ``parent`` repository that
+    records it, which other rows leave ``None``. The main row takes ``merge_request`` and ``ref`` when known, else what
+    the database knows; the page lays the chat's live ones over it.
 
     A blank branch is the repository's default one, named when the catalog knows it. A change size that counts
     nothing is ``None``: a publish of a clean tree records zeros.
@@ -190,6 +191,7 @@ def _repositories(
             **main_mr,
             "diff_stats": _change_size(main_diff_stats),
             "can_act": can_act,
+            "submodule": None,
         },
         *(
             {
@@ -201,8 +203,23 @@ def _repositories(
                 "mr_draft": r.merge_request_draft,
                 "diff_stats": _change_size(r.diff_stats),
                 "can_act": can_act and r.repo_id in runnable,
+                "submodule": None,
             }
             for r in extra_repositories
+        ),
+        *(
+            {
+                "repo_id": r.repo_id,
+                "ref": r.ref,
+                "mr_url": r.merge_request_web_url,
+                "mr_iid": r.merge_request_iid,
+                "mr_title": r.merge_request_title,
+                "mr_draft": r.merge_request_draft,
+                "diff_stats": _change_size(r.diff_stats),
+                "can_act": can_act and r.repo_id in runnable,
+                "submodule": {"path": r.path, "parent": r.parent_repo_id},
+            }
+            for r in submodules
         ),
     ]
     for row in rows:
@@ -222,21 +239,6 @@ def _change_size(diff_stats: dict | None) -> dict | None:
     if diff_stats and any(diff_stats.get(key) for key in ("lines_added", "lines_removed", "files_changed")):
         return diff_stats
     return None
-
-
-async def _alook_up_merge_request(session: Session, *, fresh: bool) -> tuple[dict | None, bool]:
-    """``session``'s open merge request on its branch, and whether the platform answered. A ``fresh`` lookup skips
-    the cached answer; every answer is cached for :data:`MERGE_REQUEST_CACHE_TIMEOUT` seconds, a failure never."""
-    key = f"sessions:merge-request:{session.thread_id}:{session.ref}"
-    if not fresh and (cached := await cache.aget(key)) is not None:
-        return cached["merge_request"], True
-    try:
-        merge_request = await aget_existing_mr_payload(session.repo_id, session.ref)
-    except PLATFORM_ERRORS:
-        logger.exception("Failed to look up the merge request of %s on %s", session.repo_id, session.ref)
-        return None, False
-    await cache.aset(key, {"merge_request": merge_request}, MERGE_REQUEST_CACHE_TIMEOUT)
-    return merge_request, True
 
 
 def turns_payload(state: SessionState, session: Session) -> dict[str, Any]:

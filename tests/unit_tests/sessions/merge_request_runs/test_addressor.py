@@ -6,7 +6,8 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
+from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
 from sessions.merge_request_runs.addressor import CommentsAddressorManager
 from sessions.models import Run, Session, SessionOrigin
 from sessions.services import acreate_run
@@ -23,6 +24,7 @@ from core.provider_failures import ProviderFailure
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, ask_user_question_messages, site_snapshot
 from tests.unit_tests.sessions.conftest import active_holder
+from tests.unit_tests.sessions.executor.conftest import cancelling_invoke
 from tests.unit_tests.sessions.merge_request_runs.conftest import (
     addressor_agent,
     addressor_ctx,
@@ -421,6 +423,49 @@ class TestReviewAfterRunMatrix:
         [note] = mention.create_merge_request_comment.call_args_list
         assert _UNABLE in note.args[2]
 
+    async def test_a_mention_a_worker_shutdown_stopped_starts_again_and_posts_nothing(self, mention, worker_shutdown):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue)
+
+        requeue.assert_awaited_once_with()
+        mention.create_merge_request_comment.assert_not_called()
+
+    @pytest.mark.parametrize("requeue", [AsyncMock(return_value=False), AsyncMock(side_effect=RuntimeError("db"))])
+    @pytest.mark.parametrize(
+        ("platform", "noun"), [(GitPlatform.GITLAB, "merge request"), (GitPlatform.GITHUB, "pull request")]
+    )
+    async def test_a_mention_that_cannot_start_again_says_daiv_was_restarted(
+        self, mention, worker_shutdown, requeue, platform, noun
+    ):
+        mention.git_platform = platform
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue)
+
+        [note] = mention.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith(f"DAIV was restarted while working on this {noun}")
+        assert "To have DAIV resume" in note.args[2]
+
+    async def test_a_job_a_worker_shutdown_stopped_stays_stopped_and_says_daiv_was_restarted(
+        self, captured_client, worker_shutdown
+    ):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent(), ctx=addressor_ctx()), pytest.raises(RunStoppedError):
+            await _address(
+                mention_comment_id=None, mention_note_id=None, prompt="p", requester_username="ci", requeue=requeue
+            )
+
+        requeue.assert_not_awaited()
+        [note] = captured_client.create_merge_request_comment.call_args_list
+        assert note.args[2].startswith(INTERRUPTED_NOTE)
+        assert "To have DAIV resume" in note.args[2]
+
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_webhook_run_records_the_model_it_ran_on_its_run_row(mention):
@@ -433,6 +478,22 @@ async def test_a_webhook_run_records_the_model_it_ran_on_its_run_row(mention):
 
     await run.arefresh_from_db()
     assert (run.agent_model, run.agent_thinking_level) == ("m", "medium")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_asked_to_stop_mid_agent_stops_and_posts_nothing(mention):
+    thread_id = str(uuid.uuid4())
+    session = await _review_session(thread_id)
+    run = await Run.objects.acreate(session=session, trigger_type=SessionOrigin.MR_WEBHOOK, repo_id="owner/repo")
+
+    with (
+        addressor_run(addressor_agent(side_effect=cancelling_invoke(run)), ctx=addressor_ctx()),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(RunStoppedError),
+    ):
+        await _address(thread_id=thread_id, run_id=str(run.pk))
+
+    mention.create_merge_request_comment.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)

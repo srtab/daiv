@@ -6,7 +6,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from sessions.executor.lock import SessionLock, SessionLockTimeoutError
+from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
 from sessions.models import Run, Session, SessionOrigin
 from webhooks.managers.issue_addressor import (
     ADDRESS_ISSUE_PROMPT,
@@ -35,7 +35,7 @@ from tests.unit_tests.conftest import (
     sandbox_spec,
 )
 from tests.unit_tests.sessions.conftest import active_holder
-from tests.unit_tests.sessions.executor.conftest import publisher_through_workspace
+from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, publisher_through_workspace
 from tests.unit_tests.sessions.merge_request_runs.conftest import addressor_agent, addressor_run, clone_raising
 
 _AUTHOR = User(id=1, username="alice")
@@ -46,9 +46,11 @@ def _ctx() -> SimpleNamespace:
     """The ``RuntimeCtx`` the stubbed clone yields: only what the executor reads, the clone's working dir included."""
     return SimpleNamespace(
         config=RepositoryConfig(),
-        repo=SimpleNamespace(ref="main", head_detached=False, clone_seconds=0.0),
+        repo=SimpleNamespace(ref="main", head_detached=False, clone_seconds=0.0, submodules=()),
         gitrepo=SimpleNamespace(working_dir="/clone"),
         extra_repos=(),
+        repos=(),
+        fetched_submodules=(),
         sandbox=None,
         sandbox_client=None,
         bot_username="daiv",
@@ -62,7 +64,7 @@ def _sandbox_ctx(client: FakeSandboxClient) -> SimpleNamespace:
     sandbox = {
         "merge_request": None,
         "gitrepo": None,
-        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42"),
+        "repo": SimpleNamespace(ref="main", current_ref="daiv/issue-42", submodules=()),
         "sandbox": sandbox_spec(),
         "sandbox_client": client,
         "bot_username": "daiv",
@@ -320,6 +322,27 @@ class TestIssueAfterRunMatrix:
         assert note.args[2] == "@alice I can't run yet: no model"
         assert note.kwargs["reply_to_id"] == "c-1"
 
+    async def test_a_run_a_worker_shutdown_stopped_starts_again_and_posts_nothing(
+        self, captured_client, worker_shutdown
+    ):
+        worker_shutdown.request()
+        requeue = AsyncMock(return_value=True)
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=requeue, **_mention(captured_client))
+
+        requeue.assert_awaited_once_with()
+        captured_client.create_issue_comment.assert_not_called()
+
+    async def test_a_run_that_cannot_start_again_says_daiv_was_restarted(self, captured_client, worker_shutdown):
+        worker_shutdown.request()
+
+        with addressor_run(addressor_agent()), pytest.raises(RunStoppedError):
+            await _address(requeue=AsyncMock(side_effect=RuntimeError("db")), **_mention(captured_client))
+
+        [note] = captured_client.create_issue_comment.call_args_list
+        assert note.args[2].startswith("DAIV was restarted while working on this issue")
+
     async def test_a_failed_clone_says_so_on_the_issue(self, captured_client):
         """B14: a failure before the agent starts posts the unable note instead of leaving only the 👀 reaction."""
         with (
@@ -441,6 +464,23 @@ async def test_a_webhook_run_records_the_model_it_ran_on_its_run_row(stub_base_i
 
     await run.arefresh_from_db()
     assert (run.agent_model, run.agent_thinking_level) == ("m", "medium")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_asked_to_stop_mid_agent_stops_and_posts_nothing(captured_client):
+    thread_id = await _issue_session()
+    run = await Run.objects.acreate(
+        session_id=thread_id, trigger_type=SessionOrigin.ISSUE_WEBHOOK, repo_id="owner/repo"
+    )
+
+    with (
+        addressor_run(addressor_agent(side_effect=cancelling_invoke(run)), ctx=_ctx()),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(RunStoppedError),
+    ):
+        await _address(thread_id=thread_id, run_id=str(run.pk))
+
+    captured_client.create_issue_comment.assert_not_called()
 
 
 class TestIssueContextMessage:

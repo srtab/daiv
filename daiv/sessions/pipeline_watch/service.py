@@ -47,6 +47,7 @@ from sessions.inbox import kinds
 from sessions.inbox.ownership import Ownerships
 from sessions.inbox.policy import WakePolicy
 from sessions.inbox.post import Inbox
+from sessions.live.notify import aneeds_you_changed
 from sessions.models import EventKind, QuietReason
 from sessions.pipeline_watch.judgment import Judgment, PipelineReport
 from sessions.pipeline_watch.platform import WatchPlatform, log_read_failure
@@ -233,6 +234,8 @@ class PipelineWatch:
         )
         if not result.created:
             return
+        if kind == EventKind.CI_PASSED:
+            await aneeds_you_changed(ownership.owner_id)
         if reason == QuietReason.BUDGET_SPENT:
             if await self._store.agave_up_before(result.event):
                 return

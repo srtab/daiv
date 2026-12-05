@@ -1,7 +1,6 @@
 (function () {
     var STORAGE_KEY = 'daiv:last-login-method';
-    var BADGE_CLS = 'pointer-events-none absolute -top-2 right-3 rounded-full border border-white/[0.12] ' +
-        'bg-[#1E2733] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-gray-300';
+    var BADGE_CLS = 'auth-last-used';
 
     function readLastMethod() {
         try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; }

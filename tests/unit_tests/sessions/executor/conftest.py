@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import tarfile
 import uuid
@@ -8,11 +9,15 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
-from langchain_core.messages import HumanMessage
+from asgiref.sync import sync_to_async
+from langchain_core.messages import AIMessage, HumanMessage
+from sandbox_envs.spec import SandboxSpec
 from sessions.executor.lock import NoLock
 from sessions.executor.result import parse_agent_result
+from sessions.executor.run import SubmoduleHints
 from sessions.executor.spec import RunSpec
 from sessions.inbox.ownership import Ownerships
+from sessions.models import Run
 
 from automation.agent.agent_settings import RunOverrides
 from automation.agent.workspace.session import SessionSeed
@@ -48,6 +53,17 @@ def make_spec(**overrides) -> RunSpec:
         "ref": "main",
     }
     return RunSpec(**(fields | overrides))
+
+
+def cancelling_invoke(run: Run):
+    """An agent invoke that asks ``run`` to stop, then answers only if the stop never comes."""
+
+    async def _invoke(*_args, **_kwargs):
+        await sync_to_async(Run.objects.cancel)(run)
+        await asyncio.sleep(2)
+        return {"messages": [AIMessage(content="done")]}
+
+    return _invoke
 
 
 def empty_archive() -> bytes:
@@ -93,9 +109,11 @@ def agent_stack(
     replaces ``set_runtime_ctx`` itself, ``resolve`` replaces ``resolve_agent_settings`` (by default it resolves the
     agent to ``claude-4-7-opus`` at ``medium``), and ``site`` is the snapshot the run takes (the field defaults).
     ``checkpointed`` is the session thread's last checkpoint values (``None``: no checkpoint yet); a fresh container
-    is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns is the one handed
-    to the clone. ``build_servers`` stubs ``build_runtime_servers``; the servers it returns are the ones handed to the
-    agent. ``build_absolute_url`` stubs the session links' URL builder, resolving against ``SITE_URL``.
+    is seeded with an empty archive. ``build_spec`` stubs ``build_sandbox_spec``; the spec it returns, ``ctx``'s own
+    when it has one, is the one handed to the clone. ``build_servers`` stubs ``build_runtime_servers`` and
+    ``list_tools`` stubs ``list_mcp_tools``: the tools it lists from those servers are the ones handed to the agent.
+    ``build_absolute_url`` stubs the session links' URL builder, resolving
+    against ``SITE_URL``.
     ``delegator_for`` stubs ``SessionJobDelegator.afor``; the delegator it returns is the one a run that may delegate
     hands over.
     ``fast_forward`` stubs bringing a warm checkout up to the remote branch; it reports nothing tried.
@@ -145,9 +163,12 @@ def agent_stack(
     reset = AsyncMock()
     load_extra_repos = AsyncMock(return_value=[])
     session_ref = AsyncMock(return_value="")
+    record_submodules = AsyncMock()
+    persist_submodules = AsyncMock()
+    submodule_hints = AsyncMock(return_value=SubmoduleHints({}, {}, frozenset()))
 
     with (
-        stub_sandbox_spec() as build_spec,
+        stub_sandbox_spec(stack.ctx.sandbox if isinstance(stack.ctx.sandbox, SandboxSpec) else None) as build_spec,
         _stub_live_relay(stack) as (configured, build_client),
         patch("automation.agent.context.set_runtime_ctx", context or _set_runtime_ctx),
         patch("core.checkpointer.open_checkpointer", _open_checkpointer),
@@ -155,6 +176,7 @@ def agent_stack(
         patch("automation.agent.agent_settings.resolve_agent_settings", stack.resolve),
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent,
         patch("mcp_connectors.services.build_runtime_servers", return_value=[]) as build_servers,
+        patch("automation.agent.mcp.toolkits.list_mcp_tools", new=AsyncMock(return_value=[])) as list_tools,
         patch("automation.agent.utils.build_langsmith_config", return_value={"configurable": {}}) as langsmith,
         patch("sessions.executor.result.build_agent_result", side_effect=_build_result) as build_result,
         patch("automation.agent.usage_tracking.build_usage_summary", return_value=MagicMock(to_dict=dict)),
@@ -165,7 +187,10 @@ def agent_stack(
             areset_session_ref=reset,
             aload_extra_repos=load_extra_repos,
             aget_session_ref=session_ref,
+            arecord_fetched_submodules=record_submodules,
+            apersist_submodule_state=persist_submodules,
         ),
+        patch.object(SubmoduleHints, "aload", submodule_hints),
         patch.object(Ownerships, "aclaim", _claim),
         patch("sessions.executor.run._fast_forward", new=AsyncMock(return_value=None)) as fast_forward,
         patch(
@@ -185,6 +210,7 @@ def agent_stack(
         stack.snapshot = snapshot
         stack.create_agent = create_agent
         stack.build_servers = build_servers
+        stack.list_tools = list_tools
         stack.langsmith = langsmith
         stack.build_result = build_result
         stack.persist = persist
@@ -192,6 +218,9 @@ def agent_stack(
         stack.reset = reset
         stack.load_extra_repos = load_extra_repos
         stack.session_ref = session_ref
+        stack.record_submodules = record_submodules
+        stack.persist_submodules = persist_submodules
+        stack.submodule_hints = submodule_hints
         stack.build_absolute_url = build_absolute_url
         stack.delegator_for = delegator_for
         stack.fast_forward = fast_forward
@@ -206,11 +235,11 @@ def publisher_through_workspace(created: list, *, publishes: MergeRequest):
             self.workspace = workspace
             created.append(self)
 
-        async def publish(self, *, merge_request: MergeRequest | None, as_draft: bool):
+        async def publish(self, *, merge_request: MergeRequest | None, as_draft: bool, scope=None):
             self.target = (merge_request, as_draft)
             await self.workspace.bash.run_commands(["git push origin HEAD"], fail_fast=True)
             return SimpleNamespace(
-                merge_request=publishes, protected_branch_fallback_source=None, created_merge_request=False
+                merge_request=publishes, protected_branch_fallback_source=None, created_merge_request=False, recorded={}
             )
 
     return _Publisher

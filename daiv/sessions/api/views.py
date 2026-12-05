@@ -127,7 +127,7 @@ async def session_archive(request: HttpRequest, thread_id: str, payload: Archive
     if not await Session.objects.filter(pk=session.pk, archived_at__isnull=payload.archived).aupdate(**fields):
         return {"archived": payload.archived}
     await sync_to_async(Drain(session.pk).start_logged)()
-    await asession_changed(session.pk)
+    await asession_changed(session.pk, needs_you=True)
     return {"archived": payload.archived}
 
 

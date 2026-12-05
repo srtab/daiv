@@ -571,7 +571,7 @@ async def test_session_turns_leaves_out_a_merge_request_it_did_not_look_up(clien
 
     with (
         patch("sessions.page_state.ahydrate_thread", hydrated),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         in_flight = (await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))).json()
         await Run.objects.filter(pk=run.pk).aupdate(status=RunStatus.SUCCESSFUL)
@@ -749,8 +749,31 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
     assert marked == (True, False)
     await session.arefresh_from_db()
     assert session.archived_at is None
-    assert poke.await_args_list == [call(session.pk), call(session.pk)]
+    assert poke.await_args_list == [call(session.pk, needs_you=True), call(session.pk, needs_you=True)]
     assert [c.args[0].thread_id for c in drain.call_args_list] == [session.pk, session.pk]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_archiving_a_session_recounts_its_owners_needs_you(client, authed):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user)
+    url = f"/sessions/{session.thread_id}/archive"
+
+    with (
+        patch("core.ui_events.publisher.session_changed"),
+        patch("core.ui_events.publisher.notifications_changed") as recount,
+        patch("core.ui_events.publisher.runs_changed") as broadcast,
+        patch.object(Drain, "start_logged", autospec=True),
+    ):
+        await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        archived = recount.call_count
+        await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
+        again = recount.call_count
+        await client.post(url, json={"archived": False}, headers=_auth_headers(raw))
+
+    assert (archived, again, recount.call_count) == (1, 1, 2)
+    assert {c.args for c in recount.call_args_list} == {(user.pk,)}
+    broadcast.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)
@@ -911,7 +934,7 @@ async def test_session_turns_report_ci_on_the_merge_requests_the_session_owns(cl
     hydrated = HydratedThread([], False, None, None, None)
     with (
         patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=hydrated)),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         resp = await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))
 

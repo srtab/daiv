@@ -15,6 +15,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from django_extensions.db.models import TimeStampedModel
+
 from automation.agent.references import ExternalRef, refs_from_stored  # noqa: TC001
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind, ThinkingLevelChoices
@@ -33,6 +35,7 @@ from sessions.managers import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from accounts.models import User
     from automation.agent.usage_tracking import LedgerEntry
     from sessions.executor.result import AgentResult
 
@@ -43,7 +46,15 @@ RESULT_SUMMARY_MAX_CHARS = 2000
 # The agent may still push a commit or open an MR while the row shows FAILED.
 LINK_FAILED_PREFIX = "link_failed (agent task will run but its result cannot be captured)"
 
-_INBOX_TRIGGER_LITERALS = ["chat", "mr_webhook", "api_job", "mcp_job", "delegation_resume", "pipeline_webhook"]
+_INBOX_TRIGGER_LITERALS = [
+    "chat",
+    "mr_webhook",
+    "api_job",
+    "mcp_job",
+    "delegation_resume",
+    "pipeline_webhook",
+    "submodule_merge",
+]
 
 
 class RunStatus(models.TextChoices):
@@ -100,6 +111,7 @@ class SessionOrigin(models.TextChoices):
     PIPELINE_WEBHOOK = "pipeline_webhook", _("Pipeline Webhook")
     DELEGATED_JOB = "delegated_job", _("Delegated Run")
     DELEGATION_RESUME = "delegation_resume", _("Delegation Resume")
+    SUBMODULE_MERGE = "submodule_merge", _("Submodule Merge")
 
     @classmethod
     def webhooks(cls) -> frozenset[str]:
@@ -120,19 +132,25 @@ class SessionOrigin(models.TextChoices):
 
     @classmethod
     def daiv_authored(cls) -> frozenset[str]:
-        """Triggers whose run prompt DAIV writes rather than a person: a CI fix and a delegation resume."""
-        return frozenset({cls.PIPELINE_WEBHOOK, cls.DELEGATION_RESUME})
+        """Triggers whose run prompt DAIV writes rather than a person: a CI fix, a delegation resume and the update of a
+        submodule's recorded commit after its merge request merged."""
+        return frozenset({cls.PIPELINE_WEBHOOK, cls.DELEGATION_RESUME, cls.SUBMODULE_MERGE})
 
     @classmethod
     def classified(cls) -> frozenset[str]:
         """Non-chat origins that receive a RunEnvelope: SCHEDULE, the webhooks, the prompt-driven triggers and the runs
-        DAIV writes the prompt of (a CI fix, a delegation resume)."""
+        DAIV writes the prompt of (a CI fix, a delegation resume, a submodule merge)."""
         return frozenset({cls.SCHEDULE}) | cls.webhooks() | cls.prompt_driven() | cls.daiv_authored()
 
     @classmethod
     def unattended(cls) -> frozenset[str]:
         """Job triggers nobody is around to answer a question for."""
-        return frozenset({cls.SCHEDULE, cls.PIPELINE_WEBHOOK, cls.DELEGATED_JOB})
+        return frozenset({cls.SCHEDULE, cls.PIPELINE_WEBHOOK, cls.DELEGATED_JOB, cls.SUBMODULE_MERGE})
+
+    @classmethod
+    def run_only(cls) -> frozenset[str]:
+        """Triggers that only add a run to a session that already exists, so no session's origin is one of them."""
+        return frozenset({cls.DELEGATION_RESUME, cls.SUBMODULE_MERGE})
 
     @classmethod
     def one_active(cls) -> frozenset[str]:
@@ -292,6 +310,22 @@ class Session(models.Model):
     async def arepo_ids(self) -> list[str]:
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
 
+    def submodule_repo_ids(self) -> list[str]:
+        """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""
+        return list(self.submodules.values_list("repo_id", flat=True))
+
+    def submodules_readable_by(self, user: User) -> bool:
+        """Whether ``user`` may read every submodule DAIV fetched in the session (SC-008). SYNC ONLY."""
+        from codebase.authorization import viewable_repo_ids
+
+        repo_ids = self.submodule_repo_ids()
+        return not repo_ids or viewable_repo_ids(user, repo_ids) >= set(repo_ids)
+
+    async def aholds_other_repositories(self) -> bool:
+        """Whether the session holds code from a repository besides its main one: an extra repository or a submodule
+        DAIV fetched."""
+        return await self.extra_repositories.aexists() or await self.submodules.aexists()
+
     def touch(self) -> None:
         """Bump ``last_active_at`` (a queryset update, so no other column is written)."""
         type(self).objects.filter(pk=self.pk).update(last_active_at=timezone.now())
@@ -400,6 +434,53 @@ class SessionRepository(models.Model):
 
     def __str__(self) -> str:
         return f"{self.repo_id} ({self.session_id})"
+
+
+class SessionSubmodule(TimeStampedModel):
+    """A submodule repository DAIV fetched in a session, never its main or an extra repository.
+
+    ``ref`` and the merge request fields are its working branch and merge request, blank until it is published and
+    again once that merge request merges or closes (``sessions.submodule_merges``). ``recorded_sha`` is the commit its
+    parent records, as DAIV's last successful publish of that parent set it.
+    """
+
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name="submodules", verbose_name=_("session"))
+    root_repo_id = models.CharField(
+        _("root repository"),
+        max_length=255,
+        help_text=_("The repository of the session whose checkout holds the submodule."),
+    )
+    parent_repo_id = models.CharField(
+        _("parent repository"),
+        max_length=255,
+        help_text=_("The repository whose commit records the submodule: the root, or an outer submodule's."),
+    )
+    path = models.TextField(_("path"), help_text=_("The submodule's path from the top of the root's checkout."))
+    repo_id = models.CharField(_("repository"), max_length=255)
+    ref = models.CharField(_("branch / ref"), max_length=255, blank=True, default="")
+    recorded_sha = models.CharField(_("recorded commit"), max_length=64, blank=True, default="")
+    merge_pending = models.BooleanField(
+        _("merge pending"),
+        default=False,
+        help_text=_(
+            "Its merge request merged, and DAIV hasn't checked yet whether its parent needs the merged commit."
+        ),
+    )
+    merge_request_iid = models.PositiveIntegerField(_("merge request IID"), null=True, blank=True)
+    merge_request_web_url = models.URLField(_("merge request URL"), max_length=500, blank=True, default="")
+    merge_request_title = models.TextField(_("merge request title"), blank=True, default="")
+    merge_request_draft = models.BooleanField(_("merge request is a draft"), default=False)
+    diff_stats = models.JSONField(_("change size"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Session submodule")
+        verbose_name_plural = _("Session submodules")
+        ordering = ["created", "pk"]
+        indexes = [models.Index(fields=["repo_id", "merge_request_iid"], name="session_submodule_mr_idx")]
+        constraints = [models.UniqueConstraint(fields=["session", "repo_id"], name="session_submodule_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.repo_id} at {self.path} of {self.root_repo_id} ({self.session_id})"
 
 
 class Run(models.Model):
@@ -523,6 +604,12 @@ class Run(models.Model):
 
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
     started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    agent_acted_at = models.DateTimeField(
+        _("agent acted at"),
+        null=True,
+        blank=True,
+        help_text=_("When the agent first called a tool on the run's request; empty if it never did."),
+    )
     finished_at = models.DateTimeField(_("finished at"), null=True, blank=True)
     cancel_requested_at = models.DateTimeField(
         _("cancel requested at"),
@@ -530,8 +617,8 @@ class Run(models.Model):
         blank=True,
         help_text=_("When the run was asked to stop; it ends FAILED unless it finished first."),
     )
-    # False only on pre-feature rows backfilled at deploy, so the classifier never retro-runs the
-    # backlog; every new run is eligible. Chat is excluded by origin (SessionOrigin.classified), not this.
+    # False on pre-feature rows backfilled at deploy, so the classifier never retro-runs the backlog, and on a run a
+    # worker shutdown stopped that was requeued. Chat is excluded by origin (SessionOrigin.classified).
     classify_eligible = models.BooleanField(_("classify eligible"), default=True)
 
     objects = RunManager()
@@ -1004,6 +1091,7 @@ class EventKind(models.TextChoices):
     NOTICE = "notice", _("Notice")
     LEG_FOLLOW_UP = "leg_follow_up", _("Leg follow-up")
     MERGE_REQUEST_JOB = "merge_request_job", _("Merge request job")
+    SUBMODULE_MERGED = "submodule_merged", _("Submodule merged")
 
 
 class EventState(models.TextChoices):
@@ -1259,3 +1347,85 @@ class SpendRecord(models.Model):
             "cache_saving_usd": entry.cache_saving,
             "cache_unpriced_tokens": entry.cache_unpriced_tokens,
         }
+
+
+class ReviewEntryState(models.TextChoices):
+    """What DAIV last sent for a review entry (``sessions.review_entries``)."""
+
+    UNSENT = "unsent", _("Unsent")
+    QUEUED = "queued", _("Queued")
+    IN_PROGRESS = "in_progress", _("In progress")
+    FINISHED = "finished", _("Finished")
+    ABSENT = "absent", _("Absent")
+
+    @classmethod
+    def terminal(cls) -> frozenset[str]:
+        return frozenset({cls.FINISHED, cls.ABSENT})
+
+
+class ReviewOutcome(models.TextChoices):
+    COMPLETED = "completed", _("Completed")
+    ALREADY_REVIEWED = "already_reviewed", _("Already reviewed")
+    STOPPED = "stopped", _("Stopped")
+    FAILED = "failed", _("Failed")
+    WAITING_INPUT = "waiting_input", _("Waiting for input")
+    NOT_STARTED = "not_started", _("Not started")
+    SUPERSEDED = "superseded", _("Superseded")
+
+
+class ReviewEntry(models.Model):
+    """DAIV's mark on one commit for a code review run: a commit status on GitLab, a check run on GitHub. The rows of
+    overlapping reviews of one commit share one platform entry (``sessions.review_entries``)."""
+
+    run = models.ForeignKey(
+        Run, on_delete=models.SET_NULL, null=True, blank=True, related_name="review_entries", verbose_name=_("run")
+    )
+    repo_id = models.CharField(_("repository"), max_length=255)
+    merge_request_iid = models.PositiveIntegerField(_("merge request IID"))
+    sha = models.CharField(_("commit"), max_length=64, blank=True, default="")
+    platform_id = models.BigIntegerField(
+        _("platform ID"),
+        null=True,
+        blank=True,
+        help_text=_("GitLab: the pipeline the status was added to. GitHub: the check run's id."),
+    )
+    started_at = models.DateTimeField(_("started at"), null=True, blank=True)
+    superseded = models.BooleanField(_("superseded"), default=False)
+    sent_state = models.CharField(
+        _("sent state"), max_length=16, choices=ReviewEntryState.choices, default=ReviewEntryState.UNSENT
+    )
+    sent_outcome = models.CharField(
+        _("sent outcome"), max_length=20, choices=ReviewOutcome.choices, blank=True, default=""
+    )
+    reaction_owed = models.BooleanField(
+        _("reaction owed"),
+        default=False,
+        help_text=_("The merge request's reaction may not match its entries yet; the sweep sets it again."),
+    )
+    created_at = models.DateTimeField(_("created at"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("updated at"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Review entry")
+        verbose_name_plural = _("Review entries")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "sha"], condition=models.Q(run__isnull=False), name="review_entry_one_per_run_and_sha"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["repo_id", "sha"], name="review_entry_commit_idx"),
+            models.Index(
+                fields=["sent_state"],
+                name="review_entry_unfinished_idx",
+                condition=~models.Q(sent_state__in=["finished", "absent"]),
+            ),
+            models.Index(
+                fields=["repo_id", "merge_request_iid"],
+                name="review_entry_reaction_owed_idx",
+                condition=models.Q(reaction_owed=True),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Review entry on {self.repo_id}@{self.sha or '?'} ({self.sent_state})"

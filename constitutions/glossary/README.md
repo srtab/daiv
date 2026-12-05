@@ -8,6 +8,7 @@ as far as the next reader is concerned.
 | --- | --- | --- |
 | Session | One conversation with the agent; its primary key `thread_id` is also the LangGraph checkpoint key | thread, chat, activity |
 | Run | One agent execution inside a Session. The Jobs API and MCP tools call it a job, and their `job_id` is the Run's id | activity, execution |
+| Review entry | DAIV's mark on one commit for a code review: a commit status on GitLab, a check run on GitHub (`ReviewEntry` row; sent as a `ReviewCheck`) | review status, check |
 | Origin | What started a Session (`SessionOrigin`, `Session.origin`) | source |
 | Trigger type | What started one Run (`Run.trigger_type`); a Session started by a webhook can hold chat Runs | origin |
 | Workspace | What a run's agent works in: its files, its git and, on a sandbox run, its shell (`DiskWorkspace`, `SandboxWorkspace`) | backend |
@@ -28,6 +29,7 @@ as far as the next reader is concerned.
 | Bot label | An issue or merge/pull request label that hands work to DAIV: `daiv`, `daiv-max`, `daiv-auto` | tag |
 | Schedule | A saved job that submits runs on a cron schedule, or once | cron job |
 | Inbox event | Something that happened which concerns a Session: a CI result, a mention, a queued chat message, a follow-up job, a leg follow-up, a delegated batch finishing (`InboxEvent`). It wakes the agent or is only remembered | message, notification |
+| Needs you | What is waiting on a person now, derived from their sessions and schedules: a question, a failure, a paused session or a finding of a job they started (`notifications.needs_you.NeedsYou`). Home, the **Notifications** badge and the notifications page show it | inbox, to-do |
 | Owning session | The Session that most recently published a merge request, among the sessions of the person who first published it (`MergeRequestOwnership`) | MR thread |
 | Next run | A QUEUED Run that waking events join while their Session is busy: one per branch and requester | queued job |
 | Coordinator | The session whose run delegated work with `delegate_jobs`, and which is resumed when its batch finishes | parent job, orchestrator |

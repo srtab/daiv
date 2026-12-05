@@ -11,7 +11,7 @@
 
 {% block content %}
 <div x-data="{ mobileNavOpen: false }"
-     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0 }}, running_runs: {{ nav_running_jobs|default:0 }}, own_running_runs: {{ nav_own_running_jobs|default:0 }} } })"
+     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0 }}, needs_you_count: {{ needs_you_count|default:0 }}, running_runs: {{ nav_running_jobs|default:0 }}, own_running_runs: {{ nav_own_running_jobs|default:0 }} } })"
      @keydown.escape.window="mobileNavOpen = false"
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">
@@ -25,12 +25,12 @@
   <div x-show="mobileNavOpen" x-cloak class="fixed inset-0 z-40 md:hidden">
     <div x-show="mobileNavOpen" x-transition.opacity
          @click="mobileNavOpen = false"
-         class="absolute inset-0 bg-black/60"></div>
+         class="absolute inset-0 bg-ground/70"></div>
     <div x-show="mobileNavOpen"
-         x-transition:enter="transition-transform duration-200"
+         x-transition:enter="transition-transform duration-(--motion-slow) ease-(--ease-enter)"
          x-transition:enter-start="-translate-x-full"
          x-transition:enter-end="translate-x-0"
-         x-transition:leave="transition-transform duration-150"
+         x-transition:leave="transition-transform duration-(--motion-fast) ease-(--ease-exit)"
          x-transition:leave-start="translate-x-0"
          x-transition:leave-end="-translate-x-full"
          class="relative flex h-full w-[85%] max-w-[260px] flex-col bg-surface-1 shadow-overlay">
@@ -46,8 +46,10 @@
               class="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border text-text-muted transition-colors hover:text-text"
               aria-label="{% translate 'Open navigation' %}">
         {% icon "bars-3" "h-5 w-5" %}
-        <span x-show="$store.nav.unread > 0" x-cloak aria-hidden="true"
+        <span x-show="$store.nav.needsYou > 0" x-cloak aria-hidden="true"
               class="status-dot absolute top-2 right-2 bg-accent"></span>
+        <span x-show="$store.nav.needsYou === 0 && $store.nav.unread > 0" x-cloak aria-hidden="true"
+              class="status-dot absolute top-2 right-2 bg-text-muted"></span>
       </button>
       <a href="{% url 'dashboard' %}" class="brand-wordmark flex items-center gap-2.5">
         <span class="brand-mark">{% icon "daiv-mark" "h-3.5 w-3.5" %}</span>
@@ -69,7 +71,7 @@
     {# `relative` keeps `sr-only` and other absolute descendants inside the scroll box, or they grow the page a second scrollbar. #}
     <main class="scrollbar-thin relative flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 {% block main_padding_bottom %}pb-10{% endblock %} sm:px-(--app-content-gutter) sm:pt-8">
       {# container_width tier — allowed: max-w-3xl (narrow) | max-w-6xl (default) | max-w-screen-2xl (wide) | max-w-none (fluid) #}
-      <div class="mx-auto {% block container_width %}max-w-6xl{% endblock %}">
+      <div class="page-enter mx-auto {% block container_width %}max-w-6xl{% endblock %}">
         {% block breadcrumb %}{% endblock %}
         {% block app_content %}{% endblock %}
       </div>

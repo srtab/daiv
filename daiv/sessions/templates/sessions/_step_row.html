@@ -16,7 +16,7 @@
         <span class="contents" x-html="TranscriptLabels.iconHTML(step.row.icon)"></span>
       </template>
     </span>
-    <span class="step-row__phrase"
+    <span class="step-row__phrase" :class="{ 'shimmer-text': step.seg.status === 'running' }"
           x-text="step.seg.status === 'running' ? step.row.livePhrase : step.row.phrase"></span>
     {% include "sessions/_line_counts.html" with counts="step.row.diff" %}
     <span class="step-row__detail" x-show="step.row.detail" x-text="step.row.detail"></span>

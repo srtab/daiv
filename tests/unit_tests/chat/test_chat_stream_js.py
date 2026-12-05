@@ -164,6 +164,52 @@ def test_revealing_a_run_cancels_a_scroll_to_bottom_already_queued():
     assert result == {"scrolls": ["run-r1"], "autoFollow": False}
 
 
+MOTION_BODY = """
+sandbox.window.matchMedia = (query) => ({ matches: payload.reduce && query === "(prefers-reduced-motion: reduce)" });
+const tool = {
+  classList: { add: () => {}, remove: () => {} },
+  scrollIntoView: (o) => scrolls.push(`tool:${o.behavior}`),
+};
+sandbox.document.getElementById = (id) => (id === "tool-t1" ? tool : null);
+const main = {
+  scrollHeight: 900, scrollTop: 0, clientHeight: 300,
+  addEventListener: () => {}, removeEventListener: () => {},
+  scrollTo: ({ behavior }) => scrolls.push(`bottom:${behavior}`),
+};
+sandbox.document.querySelector = (sel) => (sel === "main" ? main : null);
+const chat = registry.chat({ endpoint: "/api/chat", sessionLive: false });
+const ticks = [];
+chat.$watch = () => {};
+chat.$nextTick = (cb) => ticks.push(cb);
+chat.turns = [{ id: "h1", role: "user", segments: [] }];
+chat.init();
+const settledBeforeFirstRender = chat.transcriptSettled;
+ticks.splice(0).forEach((cb) => cb());
+chat.scrollToBottom({ force: true });
+for (const cb of frames.splice(0)) if (cb) cb();
+chat._openPathTo = () => {};
+chat.jumpToTool("tool-t1");
+ticks.splice(0).forEach((cb) => cb());
+process.stdout.write(JSON.stringify({ scrolls, settledBeforeFirstRender, settled: chat.transcriptSettled }));
+chat.destroy();
+"""
+
+
+def test_turns_rendered_on_load_are_settled_and_later_ones_enter():
+    """`transcriptSettled` is what `chat-turn--enter` keys on (session_detail.html): the history a
+    session opens with renders still, and only a turn added after that first render animates in."""
+    result = run_chat_stream(MOTION_BODY, {"reduce": False}, prelude=QUEUED_PRELUDE, extra_globals=QUEUED_GLOBALS)
+
+    assert (result["settledBeforeFirstRender"], result["settled"]) == (False, True)
+
+
+@pytest.mark.parametrize(("reduce", "behavior"), [(False, "smooth"), (True, "auto")])
+def test_a_requested_scroll_glides_unless_motion_is_reduced(reduce, behavior):
+    result = run_chat_stream(MOTION_BODY, {"reduce": reduce}, prelude=QUEUED_PRELUDE, extra_globals=QUEUED_GLOBALS)
+
+    assert result["scrolls"] == [f"bottom:{behavior}", f"tool:{behavior}"]
+
+
 DRAWER_BODY = """
 const drive = (c) => {
   const chat = reactive(registry.chat({ endpoint: "/api/chat", diffInDetails: c.diffInDetails }));
@@ -1273,9 +1319,10 @@ def test_a_received_bubble_names_its_source():
         {"kind": "ci_failed", "received": True, "source_iid": 101},
         {"kind": "ci_failed", "received": True, "source_iid": None},
         {"kind": "delegation_finished", "received": True, "source_iid": None},
+        {"kind": "submodule_merged", "received": True, "source_iid": 12},
     ]
 
-    assert _bubbles(bubbles=bubbles)["sources"] == ["CI · !101", "CI", "Delegated jobs"]
+    assert _bubbles(bubbles=bubbles)["sources"] == ["CI · !101", "CI", "Delegated jobs", "Submodule merged"]
 
 
 def test_a_run_opens_with_its_events_or_what_started_it():
@@ -1285,9 +1332,10 @@ def test_a_run_opens_with_its_events_or_what_started_it():
         {"id": "u2", "author": "daiv", "origin": "pipeline_webhook", "sent_at": "2026-11-01T10:00:00Z"},
         {"id": "u3", "author": "daiv", "origin": "delegation_resume", "sent_at": "2026-11-01T10:00:00Z"},
         {"id": "u4", "author": "sfr"},
+        {"id": "u5", "author": "daiv", "origin": "submodule_merge", "sent_at": "2026-11-01T10:00:00Z"},
     ]
 
-    first, ci, delegation, plain = _bubbles(anchors=anchors)["openings"]
+    first, ci, delegation, plain, submodule = _bubbles(anchors=anchors)["openings"]
 
     assert first == opening
     assert ci == [
@@ -1303,6 +1351,7 @@ def test_a_run_opens_with_its_events_or_what_started_it():
     ]
     assert (delegation[0]["kind"], delegation[0]["failed"]) == ("delegation_finished", False)
     assert plain is None
+    assert (submodule[0]["kind"], submodule[0]["failed"]) == ("submodule_merged", False)
 
 
 def test_an_event_daiv_could_not_handle_reads_not_handled():

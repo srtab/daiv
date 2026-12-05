@@ -9,7 +9,7 @@ from django.utils import timezone
 import pytest
 from gitlab.exceptions import GitlabError
 from sessions.hydration import HydratedThread
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
+from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
 from sessions.page_state import aload_session_state, turns_payload
 
 MERGE_REQUEST = {
@@ -50,7 +50,7 @@ async def test_the_revision_is_read_before_the_state_is_built(member_user):
     with (
         patch("sessions.page_state.aread_session_revision", order.revision),
         patch("sessions.page_state.ahydrate_thread", order.hydrate),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
@@ -65,7 +65,7 @@ async def test_a_routine_fetch_does_not_ask_the_platform_while_in_flight(member_
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
@@ -81,7 +81,7 @@ async def test_a_settled_fetch_does_look_up_the_merge_request(member_user):
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
@@ -96,7 +96,7 @@ async def test_the_render_always_looks_it_up(member_user):
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=True)
 
@@ -111,7 +111,7 @@ async def test_settled_fetches_within_a_minute_ask_the_platform_once(member_user
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         first = await aload_session_state(session, member_user, always_look_up_merge_request=False)
         second = await aload_session_state(session, member_user, always_look_up_merge_request=False)
@@ -122,20 +122,20 @@ async def test_settled_fetches_within_a_minute_ask_the_platform_once(member_user
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_the_render_refreshes_the_merge_request_a_fetch_reuses(member_user):
+async def test_renders_and_fetches_within_a_minute_share_one_lookup(member_user):
     session = await _session(member_user, in_flight=False)
-    lookup = AsyncMock(side_effect=[None, MERGE_REQUEST])
+    lookup = AsyncMock(side_effect=[MERGE_REQUEST, None])
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
-        await aload_session_state(session, member_user, always_look_up_merge_request=False)
-        rendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
         fetched = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+        rendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
+        rerendered = await aload_session_state(session, member_user, always_look_up_merge_request=True)
 
-    assert lookup.await_count == 2
-    assert rendered.merge_request == fetched.merge_request == MERGE_REQUEST
+    lookup.assert_awaited_once_with("group/project", "feature")
+    assert fetched.merge_request == rendered.merge_request == rerendered.merge_request == MERGE_REQUEST
 
 
 @pytest.mark.django_db(transaction=True)
@@ -145,7 +145,7 @@ async def test_a_failed_lookup_is_not_cached_and_leaves_the_merge_request_out(me
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         failed = await aload_session_state(session, member_user, always_look_up_merge_request=False)
         retried = await aload_session_state(session, member_user, always_look_up_merge_request=False)
@@ -163,7 +163,7 @@ async def test_the_checkpointed_merge_request_needs_no_lookup(member_user):
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration(MERGE_REQUEST)),
-        patch("sessions.page_state.aget_existing_mr_payload", lookup),
+        patch("sessions.repo_state.aget_existing_mr_payload", lookup),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=True)
 
@@ -184,7 +184,7 @@ async def test_the_retry_follows_the_run_access_the_state_reports(member_user):
 
     with (
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
         patch("sessions.page_state.runnable_repo_ids", Mock(return_value=set())),
         patch("sessions.header.can_run", Mock(return_value=True)),
     ):
@@ -217,7 +217,7 @@ async def test_a_row_change_that_lands_with_the_revision_is_in_the_state(member_
     with (
         patch("sessions.page_state.aread_session_revision", AsyncMock(side_effect=claim_then_read)),
         patch("sessions.page_state.ahydrate_thread", _hydration()),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
@@ -236,7 +236,7 @@ async def test_the_payload_says_whether_a_render_would_show_the_expired_banner(m
 
     with (
         patch("sessions.page_state.ahydrate_thread", expired),
-        patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
@@ -251,7 +251,7 @@ async def test_the_payload_says_whether_the_session_is_archived(member_user):
     async def archived():
         with (
             patch("sessions.page_state.ahydrate_thread", _hydration()),
-            patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+            patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
         ):
             state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
         return turns_payload(state, session)["archived"]
@@ -270,7 +270,7 @@ async def test_the_payload_carries_what_a_turn_did_to_each_repository(member_use
     async def fetch():
         with (
             patch("sessions.page_state.ahydrate_thread", _hydration()),
-            patch("sessions.page_state.aget_existing_mr_payload", AsyncMock(return_value=MERGE_REQUEST)),
+            patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=MERGE_REQUEST)),
         ):
             state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
         return turns_payload(state, session)
@@ -288,7 +288,7 @@ async def test_the_payload_carries_what_a_turn_did_to_each_repository(member_use
     )
     after = await fetch()
 
-    unchanged = {"mr_draft": False, "diff_stats": None, "can_act": True}
+    unchanged = {"mr_draft": False, "diff_stats": None, "can_act": True, "submodule": None}
     main = {
         "repo_id": "group/project",
         "ref": "daiv/fix",
@@ -308,6 +308,51 @@ async def test_the_payload_carries_what_a_turn_did_to_each_repository(member_use
     }
     assert before["repositories"] == {"rows": [main, {**lib, "errors": []}], "ran": True}
     assert after["repositories"] == {"rows": [main, published], "ran": True}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("runnable", "can_act"), [({"group/project", "group/core"}, True), ({"group/project"}, False)])
+async def test_each_submodule_with_a_merge_request_gets_a_card_naming_its_path_and_parent(
+    member_user, runnable, can_act
+):
+    session = await _session(member_user, in_flight=False)
+    await SessionSubmodule.objects.acreate(
+        session=session,
+        root_repo_id="group/project",
+        parent_repo_id="group/project",
+        path="libs/core",
+        repo_id="group/core",
+        ref="daiv/core",
+        merge_request_iid=12,
+        merge_request_web_url="https://example.com/core/mr/12",
+        merge_request_title="Core fix",
+    )
+    await SessionSubmodule.objects.acreate(
+        session=session, root_repo_id="group/project", parent_repo_id="group/core", path="libs/core/fmt",
+        repo_id="group/fmt",
+    )  # fmt: skip
+
+    with (
+        patch("sessions.page_state.ahydrate_thread", _hydration()),
+        patch("sessions.page_state.aget_cached_mr_payload", AsyncMock(return_value=(None, True))),
+        patch("sessions.page_state.runnable_repo_ids", Mock(return_value=runnable)),
+    ):
+        state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+
+    main, submodule = state.header["repositories"]["rows"]
+    assert main["submodule"] is None
+    assert submodule == {
+        "repo_id": "group/core",
+        "ref": "daiv/core",
+        "mr_url": "https://example.com/core/mr/12",
+        "mr_iid": 12,
+        "mr_title": "Core fix",
+        "mr_draft": False,
+        "diff_stats": None,
+        "can_act": can_act,
+        "submodule": {"path": "libs/core", "parent": "group/project"},
+        "errors": [],
+    }
 
 
 @pytest.mark.django_db(transaction=True)

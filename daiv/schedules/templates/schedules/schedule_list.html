@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n static %}
+{% load i18n icon_tags static %}
 
 {% block title %}Scheduled Jobs — DAIV{% endblock %}
 
@@ -10,10 +10,10 @@
 {% endblock alpine_plugins %}
 
 {% block app_content %}
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">{% translate "Scheduled Jobs" %}</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">{% translate "Automate agent runs on repositories with recurring schedules." %}</p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Scheduled Jobs" %}</h1>
+        <p class="page-lede">{% translate "Automate agent runs on repositories with recurring schedules." %}</p>
     </div>
     <div class="page-header__actions">
         {% if schedule_templates %}
@@ -21,12 +21,12 @@
                 onclick="window.dispatchEvent(new CustomEvent('open-template-gallery'))"
                 class="btn-secondary">{% translate "From template" %}</button>
         {% endif %}
-        <a href="{% url 'schedule_create' %}" class="btn-primary">{% translate "Create schedule" %}</a>
+        <a href="{% url 'schedule_create' %}" class="btn-accent">{% translate "Create schedule" %}</a>
     </div>
 </div>
 
 <!-- Schedule list -->
-<div class="animate-fade-up mt-8" style="animation-delay: 100ms">
+<div class="mt-8">
     {% if schedules %}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {% for schedule in schedules %}
@@ -35,15 +35,18 @@
     </div>
     {% include "core/_pagination.html" %}
     {% else %}
-    <div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-        <p class="text-[15px] text-gray-400">{% translate "No scheduled jobs yet. Create one to automate agent runs." %}</p>
-        <div class="mt-4 flex items-center justify-center gap-2">
+    <div class="empty-state">
+        <div class="empty-state__icon">
+            {% icon "clock" "h-6 w-6 text-text-muted" %}
+        </div>
+        <p class="empty-state__body">{% translate "No scheduled jobs yet. Create one to automate agent runs." %}</p>
+        <div class="mt-5 flex items-center justify-center gap-2">
             {% if schedule_templates %}
             <button type="button"
                     onclick="window.dispatchEvent(new CustomEvent('open-template-gallery'))"
                     class="btn-secondary">{% translate "Start from template" %}</button>
             {% endif %}
-            <a href="{% url 'schedule_create' %}" class="btn-primary">{% translate "Create blank schedule" %}</a>
+            <a href="{% url 'schedule_create' %}" class="btn-accent">{% translate "Create blank schedule" %}</a>
         </div>
     </div>
     {% endif %}

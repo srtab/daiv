@@ -21,12 +21,18 @@ def _manager(thread_id: str) -> CommentsAddressorManager:
 
 
 class TestLockPolicy:
-    def test_every_run_waits_for_the_slot_under_its_own_id(self, stub_base_init):
-        first, second = _manager("t-1")._lock_policy(), _manager("t-1")._lock_policy()
+    def test_a_run_without_a_run_row_waits_for_the_slot_under_an_id_of_its_own(self, stub_base_init):
+        first, second = _manager("t-1")._lock_policy(None), _manager("t-1")._lock_policy(None)
 
         assert isinstance(first, Wait)
         assert first.holder_id.startswith("webhook-")
         assert first.holder_id != second.holder_id
+
+    def test_a_run_waits_for_the_slot_under_its_run_id_so_it_can_be_stopped(self, stub_base_init):
+        policy = _manager("t-1")._lock_policy("run-9")
+
+        assert isinstance(policy, Wait)
+        assert policy.holder_id == "run-9"
 
 
 class TestClaimUnableNote:

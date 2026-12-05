@@ -312,8 +312,8 @@ class TestBranchPickerView:
 
         resp = logged_in_client.get(reverse("codebase:picker-branches", kwargs={"slug": "acme/api"}) + "?selected=main")
 
-        # Selected row gets the ✓ marker (emerald check).
-        assert b"text-emerald-400" in resp.content
+        # Selected row gets the ✓ marker (accent check).
+        assert b"text-accent-bright" in resp.content
 
     @patch("codebase.views.RepoClient")
     def test_renders_error_row_on_client_exception(self, mock_repo_client, logged_in_client):

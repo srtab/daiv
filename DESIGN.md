@@ -132,7 +132,7 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.accent-ink}"
     typography: "{typography.action}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
   button-primary-hover:
     backgroundColor: "{colors.accent-bright}"
     textColor: "{colors.accent-ink}"
@@ -283,9 +283,8 @@ There is no separate `tailwind.config.js` — all theme configuration lives insi
 
 ## Colors
 
-The UI is **dark-mode only** (no light theme). The app shell and every new or
-restyled surface use the **semantic design-token layer** below; older pages still
-use the raw Tailwind utilities in the legacy table that follows. Prefer the tokens.
+The UI is **dark-mode only** (no light theme). Every page paints with the **semantic
+design-token layer** below.
 
 ### Semantic Design Tokens (Tailwind v4 `@theme`)
 
@@ -307,44 +306,27 @@ documents the roles.
 | `primary` | front matter only: names `accent`, the action color, because the design.md spec requires a `primary` |
 | `focus` | focus ring — reads the accent token, so the teal ramp moves as one |
 | `status-clear` / `status-found` / `status-attn` / `status-fail` | green / amber / cyan / red — each AA-legible on `ground` and every surface; a status color never signals "clickable" |
-| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds), hues apart from the status ramp, teal and violet; fills only, never text |
+| `series-1` … `series-5` | categorical chart series (Spend's models, token and cost kinds; Activity's session origins), hues apart from the status ramp, teal and violet; fills and glyphs only, never text |
 
 Weak-tint status backgrounds = the status token at ~14–16% alpha via
 `color-mix(in srgb, <token> 14%, transparent)`; such tints carry no text. Status text sits on a
 neutral `surface-3` chip instead (`status-chip-*`: status badges, change pills, cache tags).
+A box that carries a tone without a fill takes a tinted edge, the tone mixed into the hairline:
+`--edge-fail`, `--edge-found`, `--edge-clear`, `--edge-accent` (focus) and `--edge-strong` (hover),
+declared once in `input.css`'s `:root` and used as `border-color: var(--edge-*)` or
+`border-(--edge-*)`.
 
-### Legacy raw utilities (pages not yet on the tokens)
+### Outside the tokens
 
-These are what most pages still use. The last column is the token each row becomes, so
-migrating a page is mechanical rather than a judgement call — take the whole page at once,
-never half.
+Templates, `input.css` and the JS that builds markup use only the tokens above. Raw Tailwind
+palette colours (`text-gray-400`, `bg-emerald-950/80`), white or black alpha (`bg-white/[0.02]`,
+`border-white/[0.06]`), arbitrary hex and `rgba()` are not part of the system: each reads
+differently on every surface and none is checked for contrast (`text-gray-500` is 3.9:1 on
+`ground`). The exceptions:
 
-| Role             | Legacy value                       | Usage                                 | Migrates to     |
-|------------------|------------------------------------|---------------------------------------|-----------------|
-| Surface          | `bg-white/[0.02]`                  | Cards, containers                     | `surface-2`     |
-| Surface hover    | `bg-white/[0.04]`                  | Card hover state                      | `surface-3`     |
-| Surface elevated | `bg-white/[0.06]`                  | Inline code, subtle wells             | `surface-3`     |
-| Border default   | `border-white/[0.06]`             | Card borders, dividers, form inputs   | `border`        |
-| Border hover     | `border-white/[0.12]`             | Interactive hover borders             | `border`        |
-| Border focus     | `border-white/[0.15]`             | Focused inputs                        | `focus` (ring)  |
-| Text primary     | `text-white`                       | Headings, strong content              | `text-strong`   |
-| Text secondary   | `text-gray-300`                    | Body text                             | `text`          |
-| Text tertiary    | `text-gray-400`                    | Labels, meta, descriptions            | `text-muted`    |
-| Text muted       | `text-gray-500` / `text-gray-600`  | Placeholders, captions                | `text-faint`    |
-| Select bg        | `bg-[#0d1117]`                     | `<select>` dropdown background        | `surface-2`     |
-
-### Semantic Colors
-
-**Legacy until migrated** — the four rows below are the pre-token spelling of the four
-`status-*` tokens (success→`status-clear`, warning→`status-found`, info→`status-attn`,
-error→`status-fail`). New surfaces use the tokens.
-
-| Semantic   | Border                    | Background              | Text              |
-|------------|---------------------------|-------------------------|--------------------|
-| Success    | `border-emerald-800/50`   | `bg-emerald-950/80`    | `text-emerald-200` |
-| Warning    | `border-amber-800/50`     | `bg-amber-950/80`      | `text-amber-200`   |
-| Error      | `border-red-800/50`       | `bg-red-950/80`        | `text-red-200`     |
-| Info       | `border-gray-800/50`      | `bg-gray-900/80`       | `text-gray-300`    |
+- the token values themselves in `@theme`, and `shadow-overlay`;
+- `.avatar--c0` … `.avatar--c9`, a person's identity gradient;
+- e-mail templates, which inline their styles for mail clients.
 
 ## Typography
 
@@ -379,10 +361,9 @@ The front matter's `typography` scale names these roles (`body`, `data`, `label-
   switch, which tracks `md:` rather than `sm:`) follows both tiers for free.
 - **Focus & keyboard.** A global `:focus-visible` teal ring
   (`outline: 2px solid var(--color-focus); outline-offset: 2px`) applies to every
-  interactive element that doesn't draw its own — the chat composer and the pickers
-  still carry hand-rolled `:focus-visible` rings in `@layer components`, which win.
-  New components should rely on the global one. `Esc` closes the topmost
-  drawer/popover. No command palette.
+  interactive element, form fields included; a component that must draw its own ring (a
+  radio hidden inside a `.segmented-nav` label) draws it in `var(--color-focus)`.
+  `Esc` closes the topmost drawer/popover. No command palette.
 - Grid columns: single on mobile, multi-column at `sm:` and `lg:`
 
 ### Spacing Scale
@@ -443,52 +424,44 @@ All components are Django templates. Reusable partials are **underscore-prefixed
 
 ### Buttons
 
-**Legacy until migrated** — `.btn-primary`'s white fill predates the token layer, where
-teal `accent` owns "clickable" (see the mobile top bar's `bg-accent text-accent-ink` New chat). Keep
-using these classes on pages still on the legacy utilities; a page moved to the tokens
-moves its primary action to `.btn-accent` at the same time.
-
 Defined as Tailwind `@layer components` classes in `input.css`:
 
 ```html
-<!-- Primary on a page moved to the tokens (teal accent, accent-ink text) -->
+<!-- Primary: teal accent, accent-ink text. One per view. -->
 <button class="btn-accent">Save</button>
 
-<!-- Primary (white bg, dark text) -->
-<button class="btn-primary">Save</button>
-
-<!-- Secondary (translucent, gray text) -->
+<!-- Secondary (surface-2, muted text) -->
 <button class="btn-secondary">Cancel</button>
 
-<!-- Danger (red bg) -->
-<button class="btn-danger">Delete</button>
+<!-- Secondary as tall as a filter control (42px), for toolbars -->
+<a class="btn-surface">Export</a>
 
-<!-- Danger outline (red tinted) -->
+<!-- Danger (solid status-fail, ground text) and its outline -->
+<button class="btn-danger">Delete</button>
 <button class="btn-danger-outline">Revoke</button>
+
+<!-- Compact: add btn-sm to any of them -->
+<button class="btn-secondary btn-sm">Test</button>
 ```
 
-All buttons share: `rounded-xl px-5 py-2.5 text-[14px]`, transition animations, `active:scale-[0.98]`.
-
-For smaller inline buttons (e.g. pagination), override with `rounded-lg px-3.5 py-1.5`.
+All buttons share `rounded-xl px-5 py-2.5 text-[15px]`, a `--motion-fast` transition and `active:scale-[0.98]`;
+`btn-sm` makes them `rounded-lg px-3 py-1.5 text-[13px]`. Smaller pieces: `btn-icon` (an icon
+button), `btn-ghost-dashed` (an add-row action) and `.link` for an inline link.
 
 ### Cards
 
-Standard card pattern — use consistently everywhere:
+A static card is `.panel` (`rounded-2xl border-border bg-surface-2 p-6`); a card that is
+itself a link adds `.panel--link`, which fills it `surface-3` on hover:
 
 ```html
-<div class="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6">
-  <!-- card content -->
-</div>
+<div class="panel">…</div>
+<a href="…" class="panel panel--link">…</a>
 ```
 
-Interactive (linked) cards add hover:
-
-```html
-<a href="..." class="group rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6
-                      transition-all duration-200 hover:border-white/[0.1] hover:bg-white/[0.04]">
-  <!-- card content -->
-</a>
-```
+Inside a card, rows and inset chips sit on `surface-3`, wells (code, inputs, scroll lists) on
+`ground`, and dividers are `border-border`. A card of rows is a `.panel-list`, the same shell
+without padding (add `divide-y divide-border` for ruled rows). The skills grid uses `.card`, which
+adds the overlay link and the ⋯ menu.
 
 ### Workspace card
 
@@ -517,7 +490,7 @@ What is particular to it:
   beside it.
 - **FAQ.** `<details>` rows (`.landing-faq*`), no Alpine. The questions and answers live in
   `dashboard/landing.py`, which the `FAQPage` JSON-LD repeats.
-- **Actions.** `.landing-button--primary` is the teal `accent`; `.btn-primary` stays white on legacy pages.
+- **Actions.** `.landing-button--primary` is the teal `accent`, as `.btn-accent` is in the app.
 - **Logo.** The nav keeps `accounts/img/logo.svg`, as the sign-in pages do: the violet tile with the white D
   (`daiv-mark` icon) that the app shell's `brand-mark` draws, beside the wordmark.
 
@@ -532,16 +505,21 @@ so a folded guide never paints open.
 
 ### Empty State
 
-Centered card for "nothing here yet" and "can't show this" states, classes in `input.css`:
+Centered card for "nothing here yet" and "can't show this" states, on every list; classes in
+`input.css`:
 
 ```html
 <div class="empty-state">
-    <div class="empty-state__icon">{% icon "bolt" "h-6 w-6 text-gray-400" %}</div>
+    <div class="empty-state__icon">{% icon "bolt" "h-6 w-6 text-text-muted" %}</div>
     <h2 class="empty-state__title">...</h2>
     <p class="empty-state__body">...</p>
-    <!-- optional: <a class="btn-primary mt-5 ..."> call to action -->
+    <!-- optional: <a class="btn-accent mt-5 ..."> call to action -->
 </div>
 ```
+
+`empty-state--compact` is the shorter one inside a page section or for "no match"; a failure's
+icon takes `empty-state__icon--fail`. The signed-out pages use the same `__icon`, `__title` and
+`__body` without the card.
 
 ### Confirm Dialog
 
@@ -560,7 +538,8 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 </dialog>
 ```
 
-Cancel takes the initial focus, so `Enter` never confirms by accident.
+Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
+fade in (see [Motion](#motion)).
 
 ### Page Header
 
@@ -570,12 +549,12 @@ holds it open), and the action — a single control, or a `.page-header__actions
 when there is more than one:
 
 ```html
-<div class="animate-fade-up page-header">
+<div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight">Skills</h1>
-        <p class="mt-1.5 text-[15px] font-light text-gray-400">Description.</p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Skills</h1>
+        <p class="page-lede">Description.</p>
     </div>
-    <a href="…" class="btn-primary">Upload skill</a>
+    <a href="…" class="btn-accent">Upload skill</a>
 </div>
 ```
 
@@ -591,9 +570,11 @@ controls are conditional.
 ### Segmented Nav
 
 Links to a page's views, each its own URL: a skill page's tabs, the Insights periods, and a list's
-always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, §Filter bar). The
+always-set filter choice of four options or fewer (Mine/Everyone, Memory's status, the Users role,
+§Filter bar). The
 current link carries `aria-current`, which puts it on `surface-3` in `text-strong`; a count beside a
-label goes in `.segmented-nav__count`. Tabs that switch in place without a URL use `.details-tabs`
+label goes in `.segmented-nav__count`. The same row serves a form's choice (§Form Fields) and
+toggle buttons (`aria-pressed`). Tabs that switch in place without a URL use `.details-tabs`
 (§Session sidebar) instead.
 
 ```html
@@ -652,8 +633,6 @@ that Tab reaches.
 
 ### Insights
 
-Insights' Spend page is on the tokens.
-
 - **Stat tile** (`.stat-tile`): a figure in `stat-value`, its label in `text-muted`, and a
   **change pill** (`dashboard/_change_badge.html`, `.change-badge--good|bad|neutral`) whose tone
   says whether the figure moved the better way, not only which way.
@@ -666,36 +645,82 @@ Insights' Spend page is on the tokens.
 - **Info tip** (`core/_info_tip.html`): a `?` button that opens a short explanation panel; it
   keeps the global focus ring.
 - Chart series and split kinds take `series-*`, never a status colour, so a model's colour never
-  reads as good or bad. **Other** is `text-muted` at 40%.
+  reads as good or bad. **Other** is `text-muted` at 40%. Activity's ten session origins share the
+  five series by family, one hue each with shades: chat, jobs, webhooks, schedules, delegation
+  (`ORIGIN_SEGMENT_CSS` in `dashboard/insights.py`).
 - A link is `.link` (accent, accent-bright on hover); a secondary action is `.btn-surface`, as
   tall as a filter control.
 
 ### Badges / Pills
 
+A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as
+text on a `surface-3` chip:
+
 ```html
-<span class="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-0.5 text-[12px] font-medium text-gray-400">
-    Label
-</span>
+<span class="meta-pill">Label</span>
+<span class="status-badge status-badge-success">Active</span>
 ```
 
-Status variants use semantic colors (e.g. `bg-emerald-950/80 text-emerald-200` for active).
+Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`. A bare dot is
+`.status-dot` with the same tones. A dot that marks something other than a status takes a plain fill:
+`bg-accent` for something waiting on the user, `bg-text-muted` for unread updates.
 
-### Form Fields
+### Notices
 
-Form inputs are styled globally in `@layer base` inside `input.css` — no per-field classes needed. The standard field template is at `configuration/templates/configuration/fields/default.html`:
+An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
+(`notice--fail|found|clear|attn`). The box stays neutral; the tone colours the icon and tints the
+border, so no text sits on a status colour. A page-level banner (a failed form, a confirm-delete
+page, a provider or schedule failure) adds `notice--banner`: a larger box, icon and title.
 
 ```html
-<div>
-    <label class="flex items-center gap-1 text-[14px] font-medium text-gray-400">Field Label</label>
-    <div class="mt-2">{{ field }}</div>
-    <p class="mt-1.5 text-[13px] text-red-400">Error message</p>       <!-- if errors -->
-    <p class="mt-1.5 text-[13px] text-gray-400">Help text</p>          <!-- if help_text -->
+<div class="notice notice--fail" role="alert">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div><p class="notice__title">…</p><p class="notice__body">…</p></div>
 </div>
 ```
 
+### Form Fields
+
+Inputs, selects, textareas and checkboxes are styled globally in `@layer base` inside
+`input.css` — inset `ground` wells with a `border-border` edge and the global focus ring — so they
+take no classes. The standard field template is
+`configuration/templates/configuration/fields/default.html`:
+
+```html
+<div>
+    <label class="field-label">Field Label</label>
+    <div class="mt-2">{{ field }}</div>
+    <p class="field-error">Error message</p>   <!-- if errors -->
+    <p class="field-help">Help text</p>        <!-- if help_text -->
+</div>
+```
+
+A choice of a few options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
+around `sr-only` radios: the checked one fills `surface-3` through `:has(:checked)`, so it needs
+no script. A bound field renders it through `core/_segmented_field.html`.
+
+```html
+<div class="segmented-nav">
+    <label class="segmented-nav__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
+    <label class="segmented-nav__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
+</div>
+```
+
+### Drawers
+
+A side drawer (an environment's form, the template gallery) slides a `.drawer-panel` in from the
+right over a `.drawer-backdrop`, `--motion-slow` in and `--motion-fast` out; it is an overlay, so it takes `shadow-overlay`. Set its width with
+a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
+then `__body`, the part that scrolls.
+
 ### Toast Messages
 
-Auto-dismissing notifications anchored `fixed top-5 right-5 z-50`. Color-coded by Django message tag (error, success, warning, info). Staggered `animate-fade-up` animation. Auto-dismiss after 5 seconds.
+Notifications in a `.toast-stack` at the top right: a `.toast` (`core/_toast.html`) on `surface-2`
+with `shadow-overlay`, its tone (`toast--error|success|warning|info`, from the Django message's
+`level_tag` or `showToast(message, level)` in `core/js/toasts.js`) on a 3px left rail, and a close
+button. An error stays until closed. Any other level leaves after 5 seconds on its own clock, held
+while hovered or focused, with a bar along its foot showing the time left. Screen readers hear each
+toast through base.html's live regions, `#toast-alerts` for an error and `#toast-status` otherwise.
 
 ### Pagination
 
@@ -789,7 +814,7 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   `:root[data-sidebar="rail"]`, which also sets `--app-sidebar-width` to 4rem so the sheet
   inset follows. Anything the rail must hide carries `sidebar__collapsible` — the lists'
   whole scroller does — and anything only the rail shows carries `sidebar__rail-only`: the
-  dot that stands in for the unread count, and the New chat, Search, Sessions (dotted while
+  dot that stands in for the Notifications badge, and the New chat, Search, Sessions (dotted while
   anything runs) and Scheduled icons that stand in for the lists and their headings. The elements it
   re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__footer-link` /
   `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
@@ -815,8 +840,10 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   sign-out. It opens upward over the full sidebar and the sheet, and beside the rail
   (`sidebar__account-menu`). The chip takes the active state on any of those pages: they
   share the one `account` section in `SECTION_URL_NAMES`.
-- **Notifications.** A nav item with the unread count from the `nav` store; the rail shows
-  a dot instead, and the mobile top bar's menu button carries the same dot.
+- **Notifications.** A nav item whose teal badge counts what Needs you lists (`needsYou` in
+  the `nav` store). When nothing needs you but updates are unread, a `bg-text-muted` dot
+  labelled "Unread updates" takes the badge's place. The rail shows one dot instead, teal or
+  muted the same way, and the mobile top bar's menu button carries the same dot.
 
 ### Session sidebar
 
@@ -860,7 +887,8 @@ Use the `.prose-dark` component class for rendered markdown inside dark containe
 </div>
 ```
 
-Defined in `input.css` under `@layer components`. Handles headings, lists, links, code blocks, blockquotes, tables, and horizontal rules.
+Defined in `input.css` under `@layer components`. Handles headings, lists, links (`accent`, as
+every link), code blocks (`ground` wells), blockquotes, tables, and horizontal rules.
 
 ## Do's and Don'ts
 
@@ -868,11 +896,12 @@ Defined in `input.css` under `@layer components`. Handles headings, lists, links
 
 - Use semantic HTML: `<nav>`, `<main>`, `<header>`, `<footer>`, `<section>`
 - Add `aria-label` on navigation landmarks
-- Focus is global: `input.css` puts a teal `:focus-visible` ring on everything. Only
-  opt out (`focus:outline-none`) when replacing it with an equally visible ring
+- Focus is global: `input.css` puts a teal `:focus-visible` ring on everything, form
+  fields included. Never opt out with `focus:outline-none`
 - Ensure color contrast: every text token is AA-legible on `ground` and on every surface,
   hover (`surface-3`) included; any other pairing goes in the front matter's `components`
 - Use `x-cloak` to prevent flash of unstyled Alpine content
+- Motion follows the reduced-motion preference: see [Reduced motion](#reduced-motion)
 
 ## Icon System
 
@@ -889,10 +918,10 @@ Icons are SVGs rendered via a CSS-mask technique for easy theming with `currentC
 {% load icon_tags %}
 
 <!-- Standard icon -->
-{% icon "key" "h-5 w-5 text-gray-400" %}
+{% icon "key" "h-5 w-5 text-text-muted" %}
 
 <!-- Icon that changes color on parent hover -->
-{% icon "bolt" "h-5 w-5 text-gray-400 transition-colors group-hover:text-white" %}
+{% icon "bolt" "h-5 w-5 text-text-muted transition-colors group-hover:text-text-strong" %}
 ```
 
 ### Available Icons
@@ -901,34 +930,78 @@ See `daiv/core/static/core/img/icons/` — the filename (without `.svg`) is the 
 
 ### Icon Container Pattern
 
-Icons inside cards often sit in a bordered container:
+Icons inside cards often sit in an `.icon-tile` (40px; `icon-tile--sm` is the 28px one beside a
+section title):
 
 ```html
-<div class="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03]">
-    {% icon "key" "h-5 w-5 text-gray-400" %}
-</div>
+<div class="icon-tile">{% icon "key" "h-5 w-5" %}</div>
 ```
 
-## Animation
+## Motion
 
-### Fade Up
+Motion says what changed and where it went; it never decorates. The tokens sit in `input.css`'s
+`:root`, and `tests/unit_tests/test_design_md.py` fails when this table drifts from them:
 
-Used for staggered entry animations on page sections and toast messages:
+| Token | Value | Use |
+|---|---|---|
+| `--motion-fast` | `120ms` | Hover and press feedback, every exit, a signed-in page's fade |
+| `--motion-base` | `180ms` | A surface or dialog opening |
+| `--motion-slow` | `240ms` | Something arriving or moving: a live turn, a toast, the sidebar folding, rows gliding |
+| `--ease-enter` | `cubic-bezier(0.2, 0, 0, 1)` | Entering and moving |
+| `--ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
+| `--loading-delay` | `150ms` | How long a loading state waits before it shows |
 
-```html
-<div class="animate-fade-up" style="animation-delay: 80ms">...</div>
-<div class="animate-fade-up" style="animation-delay: 160ms">...</div>
-```
+CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
+`duration-(--motion-slow) ease-(--ease-enter)`. Hover colour changes may keep Tailwind's
+`transition-colors` default.
 
-Keyframe: opacity 0 + translateY(10px) to full opacity. Duration: 0.5s ease-out.
+### Rules
 
-### Transitions
+- **Exits are shorter than entrances:** `--motion-fast` out, `--motion-base` or `--motion-slow` in.
+- **Name what transitions.** `transition-colors`, Tailwind's `transition` (its list leaves layout
+  out) or an explicit list. Never `transition-all`, which animates width, padding and margin too.
+- **Signed-in pages make no entrance.** `base_app.html` fades its content in once with
+  `.page-enter` (opacity, `--motion-fast`); sections carry no `animate-fade-up` and no stagger.
+  The staggered `animate-fade-up` belongs to the public pages: the homepage and sign-in.
+- **Animate what arrives, not what was there.** A transcript renders still; only a turn added
+  after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
+  live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
+  `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
+  the page root out, so the rest of the page stays live, and that the next refresh waits for.
+- **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
+  travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
+  `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so
+  never add `x-transition` to one. Drawers and the mobile sheet slide with class-based
+  `x-transition` on the tokens; the `<dialog>` fades and scales from 0.97 with `@starting-style`.
+- **Centre with `translate`, not `transform`.** A keyframe with no `to` step animates towards the
+  element's own `transform`, so `transform: translateX(-50%)` plus `fade-up` slides in diagonally.
+  `tests/unit_tests/test_css_animations.py` enforces it, and that entrances fill `backwards`, never
+  `both`: a filled transform makes the element a containing block for `position: fixed` children.
+- **Loading waits `--loading-delay`.** `.results--loading` dims late and lifts at once; picker
+  skeletons use `.skeleton-pulse`, hidden for the delay, then fading in to pulse. A faster
+  response shows nothing.
+- **A submit shows it is running.** `core/js/form-busy.js` marks a POST form `aria-busy` and its
+  button `aria-disabled` on the first submit, drops a repeat, and adds the button's spinner
+  (`[data-busy]`; an icon-only `.btn-icon` swaps its icon for it) after `--loading-delay`. A
+  native submit that never leaves the page lets go after 10 seconds. An HTMX request from a form
+  or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
+  A form opts out with `data-no-busy`.
+- **Loops mean "still running"** and nothing else: a running step's label shimmers
+  (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
 
-All interactive elements use smooth transitions:
+### Reduced motion
 
-- **Default**: `transition-all duration-200`
-- **Color only**: `transition-colors duration-200`
-- **Button press**: `active:scale-[0.98]`
+`prefers-reduced-motion: reduce` reduces motion; it doesn't remove it. Opacity and colour changes
+stay: WCAG doesn't count them as motion, and a hard cut jars more. One unlayered block in
+`input.css` turns `fade-up`, `surface-rise` and the toast's timer bar into plain fades, limits
+transitions to colour, opacity and shadow (slides, scales and the sidebar's width snap), turns
+spinners into a pulse instead of a frozen ring, stops the shimmer and makes CSS scrolling instant.
+An element that fades out through `display` (`allow-discrete`) is exempt and keeps its own
+transitions, so any motion in them is neutralised directly, as the dialog's scale is;
+`tests/unit_tests/test_css_animations.py` checks the exemption covers each one. Scripts check the
+query themselves: `chat-stream.js` scrolls instantly and `sidebar-lists.js` skips the View
+Transition. New motion built from these keyframes and properties needs nothing more; a new loop
+or a scripted motion must handle the preference itself.
 
 ## Alpine.js Patterns
 
@@ -992,16 +1065,26 @@ All pages extend `core/templates/base.html`, which provides:
 
 ### Page Template Pattern
 
+A signed-in page extends `base_app.html`, picks its width tier and fills `app_content`; the
+shell provides `<main>`, the gutters and the sidebar. Only signed-out pages (sign-in, the public
+site) extend `base.html` directly.
+
 ```django
-{% extends "base.html" %}
-{% load static icon_tags %}
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
 
-{% block title %}Page Title — DAIV{% endblock %}
+{% block title %}{% translate "Page Title" %} — DAIV{% endblock %}
 
-{% block content %}
-<main class="mx-auto max-w-5xl px-6 py-8">
-    <!-- page content -->
-</main>
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Page Title" %}</h1>
+        <p class="page-lede">{% translate "One line on what this page is for." %}</p>
+    </div>
+</div>
+<section class="panel mt-8">…</section>
 {% endblock %}
 ```
 
@@ -1022,10 +1105,12 @@ All pages extend `core/templates/base.html`, which provides:
 | Sidebar partial         | `daiv/dashboard/templates/dashboard/_sidebar.html` |
 | Self-hosted fonts       | `daiv/static/fonts/geist/`                    |
 | Pagination partial      | `daiv/core/templates/core/_pagination.html`   |
+| Toast partial           | `daiv/core/templates/core/_toast.html`        |
 | Default field template  | `daiv/configuration/templates/configuration/fields/default.html` |
 | Icon template           | `daiv/core/templates/core/icons/_icon.html`   |
 | Icon SVGs               | `daiv/core/static/core/img/icons/`            |
 | Icon template tag       | `daiv/core/templatetags/icon_tags.py`         |
 | Repo + branch picker    | `daiv/codebase/templates/codebase/_repo_picker.html` |
-| Front matter ↔ `@theme` check | `tests/unit_tests/test_design_md.py`    |
+| Front matter ↔ `@theme` check, motion tokens | `tests/unit_tests/test_design_md.py` |
+| Animation guards        | `tests/unit_tests/test_css_animations.py`     |
 | Token contrast check    | `tests/unit_tests/test_surface_contrast.py`   |

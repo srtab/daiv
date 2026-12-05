@@ -5,9 +5,10 @@ is active, takes its pending events in one transaction: it moves the requests th
 supersedes all but the newest event per subject, turns the CI and delegation wakes the policy blocks into remembered
 events, and drops a QUEUED next run left with nothing to wake it. When a waking event survives, it picks the branch and
 requester of the oldest one (an event about another of the session's repositories is on the session's branch,
-:meth:`sessions.inbox.next_runs.NextRuns.branch_of`), checks that requester may still run on the repository (a mention
-is gated where it is made, FR-026), and takes their waking events for the branch with every remembered one, up to their
-first request that runs alone (:meth:`sessions.inbox.splits.RequestSplits.runs_alone`). A builtin slash command that
+:meth:`sessions.inbox.next_runs.NextRuns.branch_of`), checks that requester may still run on the repository and read the
+submodules DAIV fetched in the session (a mention is gated where it is made, FR-026), and takes their waking events for
+the branch with every remembered one, up to their first request that runs alone
+(:meth:`sessions.inbox.splits.RequestSplits.runs_alone`). A builtin slash command that
 comes first is taken alone, with nothing remembered: the slash-command middleware answers it only as the whole request,
 and ends the run. A leg follow-up or a merge request job that comes first is taken alone with every remembered event,
 unless its request is a builtin slash command, and its own run, posted with it, is promoted to READY to run it; when its
@@ -20,8 +21,8 @@ reports in that same transaction, so a crash before the enqueue still counts it.
 their next run ends FAILED with the ``access_denied`` label; their leg follow-ups and merge request jobs are stopped
 with it, a job saying so on its merge request (a job's id still resolves, a leg follow-up's batch finishes), and the
 drain goes on to the next requester. A merge request job only attributed to its requester, a CI identity's, needs no
-access to the repository the platform proved, but its linked user must be able to run on the session's others, and
-with none there must be none; it neither counts toward nor fails with that user's own requests.
+access to the repository the platform proved, but its linked user must be able to run on the session's others and read
+its submodules, and with none there must be none; it neither counts toward nor fails with that user's own requests.
 The run is enqueued once the take commits; a failed enqueue frees the slot, puts the events back and refunds the
 attempt, for the sweep to retry.
 
@@ -47,9 +48,10 @@ from sandbox_envs.models import SandboxEnvironment
 from sandbox_envs.selection import resolve_env_for_run
 
 from automation.agent.references import merge_stored_refs
+from codebase.authorization import viewable_repo_ids
 from sessions.admission import RepoAccessError, assert_repo_access
 from sessions.executor.lock import SessionLock, stale_cutoff
-from sessions.inbox.kinds import OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
+from sessions.inbox.kinds import JOB_KINDS, OWN_RUN_KINDS, PERSON_KINDS, PRECEDENCE, EventContent
 from sessions.inbox.leg_follow_ups import LegFollowUps
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.inbox.next_runs import NextRuns
@@ -66,11 +68,13 @@ from sessions.models import (
     InboxEvent,
     MergeRequestOwnership,
     QuietReason,
+    ReviewEntry,
     Run,
     RunStatus,
     Session,
 )
 from sessions.queue import aenqueue_run
+from sessions.review_entries import ReviewEntries
 from sessions.services import pinned_agent_override
 
 if TYPE_CHECKING:
@@ -155,8 +159,8 @@ class Drain:
     def _undo_take(self, run: Run, charges: list[_Charge]) -> None:
         """Free the slot claimed for ``run``, put its events back and refund the CI attempts its take spent, after its
         enqueue failed. The slot and events are usually back already: the failed run's ``run_ended`` did both
-        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A leg follow-up or a
-        merge request job stays with its run, whose end settles it.
+        (:meth:`sessions.inbox.complete.RunEnd.on_run_ended`), unless its finish did not land. A job (``JOB_KINDS``)
+        stays with its run, whose end settles it: its caller may already follow that run.
 
         A refund leaves the merge request's examined commit blank, as the one before is not kept. That commit is older
         than the failure's, so it is no longer the head DAIV pushed, the only commit whose failure wakes the session. A
@@ -166,7 +170,7 @@ class Drain:
         with transaction.atomic():
             Session.objects.select_for_update().filter(pk=run.session_id).exists()
             SessionLock.release_for_run(run.session_id, run.pk)
-            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=OWN_RUN_KINDS).update(
+            InboxEvent.objects.filter(run=run, state=EventState.TAKEN).exclude(kind__in=JOB_KINDS).update(
                 state=EventState.PENDING, run=None, updated_at=timezone.now()
             )
             retaken = set(
@@ -266,7 +270,9 @@ class _Take:
             user = None
         elif user is not None:
             acting = self._acting_as_requester(requested)
-            if any(event.kind != EventKind.MENTION for event in acting) and not self._may_run(user, session.repo_ids()):
+            if any(event.kind != EventKind.MENTION for event in acting) and not (
+                self._may_run(user, session.repo_ids()) and self._may_read(user, session.submodule_repo_ids())
+            ):
                 refused = (acting, waiting_run)
         if refused is not None:
             self._fail(*refused)
@@ -385,11 +391,14 @@ class _Take:
     def _proves_access(self, user: User | None, job: InboxEvent) -> bool:
         """Whether a job only attributed to ``user`` (a CI identity's) may run in the session. The platform proved the
         job's own repository, so ``user`` must be able to run on the session's other repositories, which its run checks
-        out too; with no linked user, there must be none."""
+        out too, and read the submodules DAIV fetched in it; with no linked user, there must be none of either."""
         others = [
             repo_id for repo_id in self.session.repo_ids() if repo_id != job.effective_repo_id(self.session.repo_id)
         ]
-        return not others or (user is not None and self._may_run(user, others))
+        submodules = self.session.submodule_repo_ids()
+        if user is None:
+            return not others and not submodules
+        return (not others or self._may_run(user, others)) and self._may_read(user, submodules)
 
     @staticmethod
     def _acting_as_requester(events: list[InboxEvent]) -> list[InboxEvent]:
@@ -409,6 +418,10 @@ class _Take:
         except RepoAccessError:
             return False
         return True
+
+    @staticmethod
+    def _may_read(user: User, repo_ids: list[str]) -> bool:
+        return not repo_ids or viewable_repo_ids(user, repo_ids) >= set(repo_ids)
 
     def _fail(self, asked: list[InboxEvent], next_run: Run | None) -> None:
         """Fail the events of a requester who may no longer run on the repository and finish their QUEUED next run
@@ -497,12 +510,36 @@ class _Take:
         }
         if requester is not None:
             fields |= requester.run_fields(person.author_username if person is not None else "")
+        created = run is None
         if run is None:
-            return Run.objects.create(session=session, repo_id=session.repo_id, **fields)
-        for name, value in fields.items():
-            setattr(run, name, value)
-        run.save(update_fields=list(fields))
+            run = Run.objects.create(session=session, repo_id=session.repo_id, **fields)
+        else:
+            for name, value in fields.items():
+                setattr(run, name, value)
+            run.save(update_fields=list(fields))
+        self._accept_review(run, waking, person=person, created=created)
         return run
+
+    def _accept_review(self, run: Run, waking: list[InboxEvent], *, person: InboxEvent | None, created: bool) -> None:
+        """Mark ``run`` a code review of the merge request a mention it takes asks to review, or, when it takes a
+        ``person``'s message, of the review its session's last run asked them about; unless it is one already: a job
+        posted with its run was accepted then (:class:`~sessions.review_entries.ReviewEntries`)."""
+        mention = next(
+            (
+                event
+                for event in waking
+                if event.kind == EventKind.MENTION
+                and event.merge_request_iid
+                and ReviewEntries.is_review_request(event.payload.get("body", ""))
+            ),
+            None,
+        )
+        if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
+            return
+        if mention is not None:
+            ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+        else:
+            ReviewEntries.resume(run)
 
     def _agent_override(self, person: InboxEvent | None) -> tuple[str, str]:
         if person is not None and person.payload.get("agent_model"):

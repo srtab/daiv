@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from django.core.files.base import ContentFile
 from django.db import close_old_connections, models, transaction
+from django.db.models.functions import Coalesce
 from django.tasks import TaskResultStatus
 from django.utils import timezone
 
@@ -24,18 +25,31 @@ if TYPE_CHECKING:
     from sessions.models import MergeRequestOwnership, Run, RunArtifact, Session, ToolResultMedia
 
 
-def _readable_repos_q(user: User, session_ref: str) -> models.Q:
-    """Rows on a repository ``user`` can read whose session (``session_ref``) has no extra repository they can't."""
+def _viewable_repo_ids(user: User) -> models.QuerySet:
+    """The repositories ``user`` can read, as a subquery; resolving their platform identity reads the DB once."""
     # Local import: keep this module from pulling codebase.authorization
     # (and its codebase.* / allauth graph) in at app-load time.
     from codebase.authorization import viewable_repo_ids_subquery
+
+    return viewable_repo_ids_subquery(user)
+
+
+def _readable_repos_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
+    """Rows on a repository in ``viewable`` whose session (``session_ref``) has no extra repository outside it."""
     from sessions.models import SessionRepository
 
-    viewable = viewable_repo_ids_subquery(user)
     unreadable_extra = models.Exists(
         SessionRepository.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
     )
     return models.Q(repo_id__in=viewable) & ~unreadable_extra
+
+
+def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> models.Q:
+    """Rows whose session (``session_ref``) fetched no submodule outside ``viewable``, whoever owns it (SC-008)."""
+    from sessions.models import SessionSubmodule
+
+    unreadable = SessionSubmodule.objects.filter(session=models.OuterRef(session_ref)).exclude(repo_id__in=viewable)
+    return ~models.Exists(unreadable)
 
 
 _NEWEST_FIRST = ("-created_at", "-id")
@@ -107,7 +121,8 @@ class SessionQuerySet(models.QuerySet["Session"]):
         return self.owned_by(user)
 
     def visible_to(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user may view: ownership OR a repository they can currently read.
+        """Sessions the user may view: ownership OR a repository they can currently read, and never one that fetched a
+        submodule they can't read.
 
         Adds sessions that ran on a repo with a fresh ``RepositoryAccess`` row to the
         ownership set. SYNC ONLY — resolving the caller's platform identity does a DB read
@@ -115,22 +130,26 @@ class SessionQuerySet(models.QuerySet["Session"]):
         """
         if user.is_admin:
             return self.all()
-        return self.filter(self._owner_q(user) | _readable_repos_q(user, "pk"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            (self._owner_q(user) | _readable_repos_q(viewable, "pk")) & _reads_fetched_submodules_q(viewable, "pk")
+        )
 
     def on_merge_request(self, iid: int, *, repo_id: str | None = None) -> models.QuerySet[Session]:
         """Sessions that worked on merge request ``iid`` of ``repo_id``, or of any repository when ``None``: carry its
-        IID (on their main repository or another of theirs), ran on it, or own it.
+        IID (on their main repository, another of theirs or a submodule they published), ran on it, or own it.
 
         MR-scope sessions carry the IID from the webhook; an issue-scope session only learns it when its run backfills
         at completion. Subqueries rather than joins keep this one row per session, so ``with_latest_status``'s per-row
         subquery is not multiplied.
         """
-        from sessions.models import MergeRequestOwnership, Run, SessionRepository
+        from sessions.models import MergeRequestOwnership, Run, SessionRepository, SessionSubmodule
 
         on_it = {"merge_request_iid": iid} if repo_id is None else {"repo_id": repo_id, "merge_request_iid": iid}
         return self.filter(
             models.Q(**on_it)
             | models.Q(pk__in=SessionRepository.objects.filter(**on_it).values("session_id"))
+            | models.Q(pk__in=SessionSubmodule.objects.filter(**on_it).values("session_id"))
             | models.Q(pk__in=Run.objects.filter(**on_it).values("session_id"))
             | models.Q(pk__in=MergeRequestOwnership.objects.filter(**on_it).values("session_id"))
         )
@@ -142,17 +161,20 @@ class SessionQuerySet(models.QuerySet["Session"]):
         return self.exclude(models.Exists(MergeRequestOwnership.objects.open().filter(session=models.OuterRef("pk"))))
 
     def without_live_work(self) -> models.QuerySet[Session]:
-        """Exclude sessions that own an open merge request, have an unfinished run or a waking inbox event, or
-        delegated a leg that owns an open merge request or has an unfinished run."""
-        from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus
+        """Exclude sessions that own an open merge request, have an unfinished run, a waking inbox event or a
+        submodule whose merge DAIV hasn't settled yet, or delegated a leg that owns an open merge request or has an
+        unfinished run."""
+        from sessions.models import EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, SessionSubmodule
 
         unfinished = Run.objects.exclude(status__in=RunStatus.terminal())
         waking = InboxEvent.objects.filter(session=models.OuterRef("pk"), state=EventState.PENDING, wake=True)
+        merge_pending = SessionSubmodule.objects.filter(session=models.OuterRef("pk"), merge_pending=True)
         return self.without_open_merge_request().exclude(
             models.Exists(MergeRequestOwnership.objects.open().filter(session__parent=models.OuterRef("pk")))
             | models.Exists(unfinished.filter(session=models.OuterRef("pk")))
             | models.Exists(unfinished.filter(session__parent=models.OuterRef("pk")))
             | models.Exists(waking)
+            | models.Exists(merge_pending)
         )
 
     def without_watch_placeholders(self) -> models.QuerySet[Session]:
@@ -210,28 +232,30 @@ class SessionQuerySet(models.QuerySet["Session"]):
         )
 
     def with_row_runs(self) -> models.QuerySet[Session]:
-        """Prefetch each session's runs, newest first, with only the columns a session row reads.
+        """What a session row reads: ``latest_runs``, a list holding the newest run with only the columns the row
+        reads, and :meth:`with_linked_merge_request`.
 
         Add a field here if ``sessions/_session_row.html`` starts reading it, or it becomes a deferred-field N+1.
         """
         from sessions.models import Run
 
-        runs = Run.objects.only(
-            "id", "session_id", "status", "merge_request_iid", "merge_request_web_url", "agent_model", "created_at"
-        ).order_by(*_NEWEST_FIRST)
-        return self.select_related("user", "scheduled_job").prefetch_related(models.Prefetch("runs", queryset=runs))
-
-    def with_merge_request_runs(self) -> models.QuerySet[Session]:
-        """Prefetch, newest first, only the runs that reached a merge request, for ``linked_merge_request`` alone."""
-        from sessions.models import Run
-
-        runs = (
-            Run.objects
-            .filter(merge_request_iid__isnull=False)
-            .only("id", "session_id", "merge_request_iid", "merge_request_web_url", "created_at")
-            .order_by(*_NEWEST_FIRST)
+        newest = Run.objects.only("id", "session_id", "status", "agent_model", "created_at").order_by(*_NEWEST_FIRST)
+        return (
+            self
+            .select_related("user", "scheduled_job")
+            .prefetch_related(models.Prefetch("runs", queryset=newest[:1], to_attr="latest_runs"))
+            .with_linked_merge_request()
         )
-        return self.prefetch_related(models.Prefetch("runs", queryset=runs))
+
+    def with_linked_merge_request(self) -> models.QuerySet[Session]:
+        """Annotate the merge request a session row links: ``linked_mr_iid``, the one the session is scoped to, else
+        the newest one its runs recorded; ``linked_mr_url``, from the newest run of that iid that published one."""
+        runs = _session_runs_newest_first(models.OuterRef("pk"))
+        newest_iid = runs.filter(merge_request_iid__isnull=False).values("merge_request_iid")[:1]
+        url = runs.filter(merge_request_iid=models.OuterRef("linked_mr_iid")).exclude(merge_request_web_url="")
+        return self.annotate(linked_mr_iid=Coalesce("merge_request_iid", models.Subquery(newest_iid))).annotate(
+            linked_mr_url=models.Subquery(url.values("merge_request_web_url")[:1])
+        )
 
 
 # ``by_owner``/``visible_to``/``with_latest_status`` live on the QuerySet so they chain
@@ -324,14 +348,19 @@ class RunQuerySet(models.QuerySet["Run"]):
 
 class RunManager(models.Manager.from_queryset(RunQuerySet)):
     def visible_to(self, user: User) -> models.QuerySet[Run]:
-        """Runs the user may view: ownership OR a repository they can currently read.
+        """Runs the user may view: ownership OR a repository they can currently read, and never one of a session that
+        fetched a submodule they can't read.
 
         SYNC ONLY (resolves platform identity via a DB read at build time); wrap in
         ``sync_to_async`` when used from an async view.
         """
         if user.is_admin:
             return self.all()
-        return self.filter(_run_owner_q(user) | _readable_repos_q(user, "session_id"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            (_run_owner_q(user) | _readable_repos_q(viewable, "session_id"))
+            & _reads_fetched_submodules_q(viewable, "session_id")
+        )
 
     def by_batch(self, batch_id) -> models.QuerySet[Run]:
         return self.filter(batch_id=batch_id)
@@ -358,7 +387,7 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         if not self._unfinished(run, where).update(status=status, **fields):
             return False
         self._apply(run, status, fields)
-        self._announce_status_moved(run)
+        self._announce_status_moved(run, needs_you=True)
         self._emit_run_finished(run, skip_dispatch=skip_dispatch, never_started=never_started)
         return True
 
@@ -389,7 +418,7 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         """Ask an unfinished ``run`` to stop, and return whether this call did; ``run`` is left with its row's status.
 
         A run that is not RUNNING finishes FAILED here as ``never_started``, with ``message`` (who stopped it), and its
-        task fails too unless a worker claimed it. A ``run_job_task`` running the run stops at its next
+        task fails too unless a worker claimed it. A task running the run stops at its next
         :meth:`acancel_requested` check, before the agent if it has not reached it, and a RUNNING run finishes as that
         task does: with what it recorded, or SUCCESSFUL if it finished first. A RUNNING run whose worker is gone has no
         task left to check, so it finishes FAILED here with its task, on a repeated call too
@@ -481,15 +510,16 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         return True
 
     @staticmethod
-    def _announce_status_moved(run: Run) -> None:
-        """Refresh the nav badge and poke ``run``'s session page once the status write commits."""
+    def _announce_status_moved(run: Run, *, needs_you: bool = False) -> None:
+        """Refresh the nav badge and poke ``run``'s session page once the status write commits; ``needs_you`` for a
+        finish, as the moves a sync writes (READY to RUNNING) leave Needs you as it was."""
         transaction.on_commit(ui_events.publisher.runs_changed)
-        session_changed(run.session_id)
+        session_changed(run.session_id, needs_you=needs_you)
 
     def _announce_finished(self, run: Run, **flags: bool) -> None:
         try:
             ui_events.publisher.runs_changed()
-            publish_session_changed(run.session_id)
+            publish_session_changed(run.session_id, needs_you=True)
             self._emit_run_finished(run, **flags)
         finally:
             # Runs in an executor thread no request lifecycle closes, so its pooled connection would be held forever.
@@ -544,7 +574,11 @@ class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
         """
         if user.is_admin:
             return self.all()
-        return self.filter(_run_owner_q(user) | _readable_repos_q(user, "session_id"))
+        viewable = _viewable_repo_ids(user)
+        return self.filter(
+            _run_owner_q(user)
+            | (_readable_repos_q(viewable, "session_id") & _reads_fetched_submodules_q(viewable, "session_id"))
+        )
 
     def started_by(self, user: User) -> Self:
         return self.filter(_started_by_q(user))

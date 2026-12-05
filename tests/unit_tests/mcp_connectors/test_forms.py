@@ -638,8 +638,7 @@ def test_segmented_control_renders_checked_for_the_stored_value():
         name="graded", transport=MCPServer.Transport.HTTP, url="http://g", status=MCPServer.Status.ON_DEMAND
     )
     html = render_to_string(
-        "mcp_connectors/_segmented_control.html",
-        {"field": MCPServerForm(instance=server)["status"], "model": "serverStatus"},
+        "core/_segmented_field.html", {"field": MCPServerForm(instance=server)["status"], "model": "serverStatus"}
     )
 
     assert "checked" in _radio_for(html, "on-demand")
@@ -650,9 +649,7 @@ def test_segmented_control_renders_checked_for_the_stored_value():
 @pytest.mark.django_db
 def test_segmented_control_checks_the_field_default_on_a_create_form():
     form = MCPServerForm(scope=MCPServer.Visibility.GLOBAL)
-    html = render_to_string(
-        "mcp_connectors/_segmented_control.html", {"field": form["status"], "model": "serverStatus"}
-    )
+    html = render_to_string("core/_segmented_field.html", {"field": form["status"], "model": "serverStatus"})
 
     assert "checked" in _radio_for(html, "active")
     assert "checked" not in _radio_for(html, "disabled")

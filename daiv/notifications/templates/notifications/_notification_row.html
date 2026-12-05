@@ -1,34 +1,46 @@
 {% load i18n icon_tags %}
-<a href="{{ notification.link_url }}"
-   hx-post="{% url 'notifications:mark_read' notification.id %}"
-   hx-swap="none"
-   hx-on::after-request="window.location.href = this.getAttribute('href')"
-   class="block border-b border-border px-4 py-3 transition hover:bg-surface-3 last:border-b-0 {% if not notification.read_at %}bg-surface-3/50{% endif %}">
-  {% with outcome=notification.outcome %}
-  <div class="outcome--{{ outcome.tone }} flex items-start gap-3">
-    <span class="outcome-icon" data-outcome="{{ outcome.key }}">
-      {% icon outcome.icon "h-4 w-4" %}
-    </span>
-    <div class="min-w-0 flex-1">
-      <div class="flex items-start justify-between gap-3">
-        <p class="truncate text-sm font-medium text-text-strong">{{ notification.subject }}</p>
-        {% if not notification.read_at %}
-          <span class="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-accent" aria-label="{% translate 'Unread' %}"></span>
-        {% endif %}
-      </div>
-      <p class="mt-0.5 line-clamp-2 text-xs text-text-muted">{{ notification.body }}</p>
-      <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-faint">
-        <span class="outcome-label">{{ outcome.label }}</span>
-        <span>{{ notification.created|timesince }} {% translate "ago" %}</span>
-        {% for d in notification.deliveries.all %}
-          {% if d.status == "failed" %}
-          <span class="inline-flex items-center gap-1 text-status-found">
-            {% icon "exclamation-triangle" "h-3 w-3" %}{% blocktranslate with channel=d.get_channel_type_display %}{{ channel }} not delivered{% endblocktranslate %}
-          </span>
+<div data-notification-row="{{ notification.id }}"
+     class="flex items-start border-b border-border transition last:border-b-0 hover:bg-surface-3 {% if not notification.read_at %}bg-surface-3/50{% endif %}">
+  <a href="{{ notification.link_url }}"
+     hx-post="{% url 'notifications:mark_read' notification.id %}"
+     hx-swap="none"
+     hx-on::after-request="window.location.href = this.getAttribute('href')"
+     class="block min-w-0 flex-1 px-4 py-3">
+    {% with outcome=notification.outcome %}
+    <div class="outcome--{{ outcome.tone }} flex items-start gap-3">
+      <span class="outcome-icon" data-outcome="{{ outcome.key }}">
+        {% icon outcome.icon "h-4 w-4" %}
+      </span>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-start justify-between gap-3">
+          <p class="truncate text-sm font-medium text-text-strong">{{ notification.subject }}</p>
+          {% if not notification.read_at %}
+            <span class="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-accent" aria-label="{% translate 'Unread' %}"></span>
           {% endif %}
-        {% endfor %}
+        </div>
+        <p class="mt-0.5 line-clamp-2 text-xs text-text-muted">{{ notification.body }}</p>
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-faint">
+          <span class="outcome-label">{{ outcome.label }}</span>
+          <span>{{ notification.created|timesince }} {% translate "ago" %}</span>
+          {% for d in notification.deliveries.all %}
+            {% if d.status == "failed" %}
+            <span class="inline-flex items-center gap-1 text-status-found">
+              {% icon "exclamation-triangle" "h-3 w-3" %}{% blocktranslate with channel=d.get_channel_type_display %}{{ channel }} not delivered{% endblocktranslate %}
+            </span>
+            {% endif %}
+          {% endfor %}
+        </div>
       </div>
     </div>
-  </div>
-  {% endwith %}
-</a>
+    {% endwith %}
+  </a>
+  {% if notification.read_at %}
+    <button type="button"
+            hx-post="{% url 'notifications:mark_unread' notification.id %}"
+            hx-target="closest [data-notification-row]"
+            hx-swap="outerHTML"
+            class="btn-secondary btn-sm mr-4 shrink-0 self-center">
+      {% translate "Mark unread" %}
+    </button>
+  {% endif %}
+</div>

@@ -398,15 +398,11 @@ msgstr "Precisa de si"
 msgid "%(shown)s of %(total)s, worst first"
 msgstr "%(shown)s de %(total)s, mais graves primeiro"
 
-#, python-format
-msgid "%(since)s ago"
-msgstr "há %(since)s"
-
 msgid "Nothing needs you"
 msgstr "Nada precisa de si"
 
-msgid "Failed runs, questions waiting for your answer and findings from your sessions show up here."
-msgstr "As execuções falhadas, as perguntas à espera da sua resposta e as descobertas das suas sessões aparecem aqui."
+msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
+msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
 
 msgid "Collapse sidebar"
 msgstr "Recolher barra lateral"
@@ -443,6 +439,9 @@ msgstr "Início"
 
 msgid "Notifications"
 msgstr "Notificações"
+
+msgid "Unread updates"
+msgstr "Atualizações por ler"
 
 msgid "Optional. Usually set up once, often by a teammate."
 msgstr "Opcional. Normalmente configurado uma vez, muitas vezes por um colega de equipa."

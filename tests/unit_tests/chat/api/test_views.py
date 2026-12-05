@@ -358,6 +358,31 @@ async def test_chat_turn_on_multi_repo_session_needs_access_to_every_repo(
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_chat_turn_needs_read_access_to_every_fetched_submodule(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    from sessions.models import SessionSubmodule
+
+    _, raw, user = authed
+    session = await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-sub", user=user, repo_id="a/b", ref="main"
+    )
+    await SessionSubmodule.objects.acreate(
+        session=session, root_repo_id="a/b", parent_repo_id="a/b", path="libs/core", repo_id="g/core"
+    )
+
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-sub"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "main"}),
+    )
+
+    assert response.status_code == 404
+    assert captured_runs == []
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_auto_resolved_env_passed_to_streamer_on_first_turn(
     client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
 ):

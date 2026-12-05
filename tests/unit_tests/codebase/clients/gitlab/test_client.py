@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import UTC, datetime
 from unittest.mock import Mock, call, patch
@@ -6,9 +7,17 @@ import pytest
 import requests
 from git import GitCommandError
 from gitlab import Gitlab
-from gitlab.exceptions import GitlabCreateError, GitlabGetError
+from gitlab.exceptions import GitlabCreateError, GitlabDeleteError, GitlabGetError, GitlabListError
 
-from codebase.base import GitPlatform, MergeRequestCommit, MergeRequestDiffStats, Repository, User
+from codebase.base import (
+    GitPlatform,
+    MergeRequestCommit,
+    MergeRequestDiffStats,
+    Repository,
+    ReviewCheck,
+    ReviewCheckState,
+    User,
+)
 from codebase.clients.base import Emoji, GitAuthEnv
 from codebase.clients.gitlab.client import (
     CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS,
@@ -18,14 +27,40 @@ from codebase.clients.gitlab.client import (
     _is_source_branch_missing_error,
 )
 from codebase.conf import settings as codebase_settings
-from codebase.exceptions import CloneCredentialUnavailableError, MergeRequestBranchNotVisibleError
+from codebase.exceptions import (
+    CloneCredentialUnavailableError,
+    MergeRequestBranchNotVisibleError,
+    PipelineRefusedError,
+    ReviewCheckRefused,
+)
 
 _CLONE_URL = "https://gitlab.com/group/repo.git"
+_PROBE_AUTH_ERROR = GitCommandError(
+    "git ls-remote", 128, "remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://...'"
+)
+
+_REFUSAL_MESSAGES = [
+    pytest.param(
+        "The pipeline did not run. Review the workflow:rules configuration for the pipeline.", id="workflow-rules"
+    ),
+    pytest.param(
+        "The resulting pipeline would have been empty. Review the rules configuration for the relevant jobs.",
+        id="job-rules",
+    ),
+    pytest.param("Pipeline filtered out by workflow rules.", id="older-workflow-rules"),
+    pytest.param(
+        "Pipeline will not run for the selected trigger. The rules configuration prevented any jobs from being "
+        "added to the pipeline.",
+        id="older-job-rules",
+    ),
+    pytest.param("No stages / jobs for this pipeline.", id="oldest-job-rules"),
+]
 
 
 def _expected_clone_env(token: str) -> dict[str, str]:
-    """The git env the clone/publish is expected to run with for ``token`` (fixture's clone_url)."""
-    return GitAuthEnv.for_token(_CLONE_URL, token).as_env()
+    """The git env the clone is expected to run with for ``token`` (fixture's clone_url): LFS content is never smudged
+    by the clone."""
+    return GitAuthEnv.for_token(_CLONE_URL, token).as_env() | {"GIT_LFS_SKIP_SMUDGE": "1"}
 
 
 def _clone_dir_removals(mock_rmtree: Mock) -> int:
@@ -254,8 +289,9 @@ class TestGitLabClient:
         assert clone_from.call_count == n_failures + 1
         assert all(c.kwargs["env"] == _expected_clone_env("glpat-eph") for c in clone_from.call_args_list)
         assert mock_sleep.call_args_list == [call(delay) for delay in backoff[:n_failures]]
-        # The partial clone dir is cleared before each re-attempt (git refuses a non-empty target).
-        assert _clone_dir_removals(mock_rmtree) == n_failures
+        # The clone dir is cleared before each attempt, so a rejected one's partial clone is gone (git refuses a
+        # non-empty target).
+        assert _clone_dir_removals(mock_rmtree) == n_failures + 1
 
     def test_load_repo_remints_after_propagation_window_when_cached_ephemeral_stays_rejected(
         self, gitlab_client, clone_setup
@@ -457,6 +493,82 @@ class TestGitLabClient:
         assert exc_info.value.ref == "gone-branch"
         assert exc_info.value.repo_slug == "group/repo"
         assert clone_from.call_count == 1
+
+    @pytest.mark.parametrize(
+        ("listing", "exists"),
+        [
+            pytest.param("abc123\trefs/heads/main\n", True, id="listed"),
+            pytest.param("", False, id="absent"),
+            pytest.param("abc123\trefs/heads/x/refs/heads/main\n", False, id="tail-match-only"),
+        ],
+    )
+    def test_probe_branch_asks_the_remote_with_the_clone_token(self, gitlab_client, clone_setup, listing, exists):
+        repository, clone_from, _ = clone_setup
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.return_value = listing
+            assert gitlab_client.probe_branch(repository, "main") is exists
+
+        git.return_value.update_environment.assert_called_once_with(
+            **GitAuthEnv.for_token(_CLONE_URL, "glpat-eph").as_env()
+        )
+        git.return_value.ls_remote.assert_called_once_with("--heads", _CLONE_URL, "refs/heads/main")
+        clone_from.assert_not_called()
+
+    def test_probe_branch_heals_a_dead_cached_token_before_the_sandbox_gets_it(self, gitlab_client, clone_setup):
+        repository, _, _ = clone_setup
+        stale_attempts = len(CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS) + 1
+
+        with (
+            patch(
+                "codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=["glpat-stale", "glpat-fresh"]
+            ),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+            patch("codebase.clients.gitlab.client.time.sleep"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.side_effect = [
+                *(_PROBE_AUTH_ERROR for _ in range(stale_attempts)),
+                "abc123\trefs/heads/main\n",
+            ]
+            assert gitlab_client.probe_branch(repository, "main") is True
+
+        invalidate.assert_called_once_with(1)
+        assert git.return_value.update_environment.call_args_list[-1] == call(
+            **GitAuthEnv.for_token(_CLONE_URL, "glpat-fresh").as_env()
+        )
+
+    def test_a_probe_whose_fresh_token_is_also_rejected_raises_without_a_clone(self, gitlab_client, clone_setup):
+        """The clone would sit through the same propagation wait and re-mint before failing alike."""
+        repository, clone_from, _ = clone_setup
+
+        with (
+            patch(
+                "codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=["glpat-stale", "glpat-fresh"]
+            ),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+            patch("codebase.clients.gitlab.client.time.sleep"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+            pytest.raises(GitCommandError),
+        ):
+            git.return_value.ls_remote.side_effect = _PROBE_AUTH_ERROR
+            gitlab_client.probe_branch(repository, "main")
+
+        invalidate.assert_called_once_with(1)
+        clone_from.assert_not_called()
+
+    def test_a_failed_probe_reads_as_no_branch(self, gitlab_client, clone_setup):
+        repository, _, _ = clone_setup
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"),
+            patch("codebase.clients.gitlab.client.Git") as git,
+        ):
+            git.return_value.ls_remote.side_effect = GitCommandError("git ls-remote", 128, "fatal: unable to access")
+            assert gitlab_client.probe_branch(repository, "main") is False
 
     @pytest.mark.parametrize(
         ("state", "merged", "closed"), [("merged", True, False), ("opened", False, False), ("closed", False, True)]
@@ -952,82 +1064,80 @@ class TestGitLabClient:
         assert result.lines_added == 3
         assert result.lines_removed == 0
 
-    def test_get_merge_request_commits_returns_commit_list(self, gitlab_client):
-        """Test that commits are returned with author email and stats."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref]
-        full_commit = Mock(stats={"additions": 10, "deletions": 5})
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = full_commit
-        gitlab_client.client.projects.get.return_value = mock_project
+    @staticmethod
+    def _recording_gitlab(gitlab_client, *, commits=(), total=None):
+        """A real python-gitlab client whose requests are recorded and answered from ``commits``."""
+        gl = Gitlab("https://gitlab.example", private_token="t")  # noqa: S106
+        requests_made = []
+
+        def answer(verb, path, query_data=None, **kwargs):
+            requests_made.append((verb, path.removeprefix("https://gitlab.example/api/v4"), kwargs.get("per_page")))
+            response = requests.Response()
+            response.status_code = 200
+            response.headers["Content-Type"] = "application/json"
+            if path.endswith("/changes"):
+                response._content = b'{"changes": []}'
+            else:
+                response._content = json.dumps(list(commits)).encode()
+                if total is not None:
+                    response.headers["x-total"] = str(total)
+                    response.headers["Link"] = f'<https://gitlab.example/api/v4{path}?page=2>; rel="next"'
+            return response
+
+        gl.http_request = answer
+        gitlab_client.client = gl
+        return requests_made
+
+    def test_get_merge_request_commits_lists_one_page_without_getting_the_merge_request(self, gitlab_client):
+        requests_made = self._recording_gitlab(
+            gitlab_client,
+            commits=[{"id": "abc123", "author_email": "dev@example.com"}, {"id": "def456", "author_email": None}],
+        )
 
         result = gitlab_client.get_merge_request_commits("group/repo", 1)
 
+        assert requests_made == [("get", "/projects/group%2Frepo/merge_requests/1/commits", 100)]
         assert result == [
-            MergeRequestCommit(sha="abc123", author_email="dev@example.com", lines_added=10, lines_removed=5)
+            MergeRequestCommit(sha="abc123", author_email="dev@example.com"),
+            MergeRequestCommit(sha="def456", author_email=""),
         ]
 
-    def test_get_merge_request_commits_caps_at_100(self, gitlab_client):
-        """Test that commits are capped at 100."""
+    def test_get_merge_request_commits_caps_at_100_without_reading_the_next_page(self, gitlab_client, caplog):
+        requests_made = self._recording_gitlab(
+            gitlab_client, commits=[{"id": f"sha{i}", "author_email": "dev@example.com"} for i in range(100)], total=150
+        )
+
+        with caplog.at_level(logging.WARNING, logger="daiv.clients"):
+            result = gitlab_client.get_merge_request_commits("group/repo", 1)
+
+        assert [commit.sha for commit in result] == [f"sha{i}" for i in range(100)]
+        assert len(requests_made) == 1
+        assert "has 150 commits, capping at 100" in caplog.text
+
+    def test_get_merge_request_diff_stats_requests_only_the_changes(self, gitlab_client):
+        requests_made = self._recording_gitlab(gitlab_client)
+
+        gitlab_client.get_merge_request_diff_stats("group/repo", 1)
+
+        assert requests_made == [("get", "/projects/group%2Frepo/merge_requests/1/changes", None)]
+
+    def test_get_commit_line_stats_reads_the_commit(self, gitlab_client):
         mock_project = Mock()
-        mock_mr = Mock()
-        commits = [Mock(id=f"sha{i}", author_email="dev@example.com") for i in range(150)]
-        mock_mr.commits.return_value = commits
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats={"additions": 1, "deletions": 0})
+        mock_project.commits.get.return_value = Mock(stats={"additions": 10, "deletions": 5})
         gitlab_client.client.projects.get.return_value = mock_project
 
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (10, 5)
+        mock_project.commits.get.assert_called_once_with("abc123")
 
-        assert len(result) == 100
+    def test_get_commit_line_stats_counts_missing_stats_as_zero(self, gitlab_client):
+        gitlab_client.client.projects.get.return_value.commits.get.return_value = Mock(stats=None)
 
-    def test_get_merge_request_commits_handles_none_stats(self, gitlab_client):
-        """Test that None stats are treated as zero."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats=None)
-        gitlab_client.client.projects.get.return_value = mock_project
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (0, 0)
 
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
+    def test_get_commit_line_stats_counts_a_failed_commit_as_zero(self, gitlab_client):
+        gitlab_client.client.projects.get.return_value.commits.get.side_effect = GitlabGetError("404")
 
-        assert result[0].lines_added == 0
-        assert result[0].lines_removed == 0
-
-    def test_get_merge_request_commits_handles_none_author_email(self, gitlab_client):
-        """Test that None author_email defaults to empty string."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref = Mock(id="abc123", author_email=None)
-        mock_mr.commits.return_value = [commit_ref]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.return_value = Mock(stats={"additions": 1, "deletions": 0})
-        gitlab_client.client.projects.get.return_value = mock_project
-
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
-
-        assert result[0].author_email == ""
-
-    def test_get_merge_request_commits_per_commit_error_continues(self, gitlab_client):
-        """Test that a per-commit API failure skips stats but still includes the commit."""
-        mock_project = Mock()
-        mock_mr = Mock()
-        commit_ref1 = Mock(id="abc", author_email="dev@example.com")
-        commit_ref2 = Mock(id="def", author_email="dev@example.com")
-        mock_mr.commits.return_value = [commit_ref1, commit_ref2]
-        mock_project.mergerequests.get.return_value = mock_mr
-        mock_project.commits.get.side_effect = [GitlabGetError("404"), Mock(stats={"additions": 5, "deletions": 3})]
-        gitlab_client.client.projects.get.return_value = mock_project
-
-        result = gitlab_client.get_merge_request_commits("group/repo", 1)
-
-        assert len(result) == 2
-        assert result[0].lines_added == 0  # failed commit gets zero stats
-        assert result[1].lines_added == 5
+        assert gitlab_client.get_commit_line_stats("group/repo", "abc123") == (0, 0)
 
     def test_list_repositories_orders_by_last_activity_desc(self, gitlab_client):
         """`list_repositories` passes ``order_by=last_activity_at, sort=desc`` so recent projects surface first."""
@@ -1264,6 +1374,37 @@ class TestGitLabClient:
         with patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None):
             assert gitlab_client.push_uses_ephemeral_token(self._repo()) is False
 
+    @pytest.mark.parametrize(
+        ("ci_config_path", "config_file"),
+        [
+            pytest.param(None, ".gitlab-ci.yml", id="default"),
+            pytest.param("", ".gitlab-ci.yml", id="blank-means-default"),
+            pytest.param("ci/pipeline.yml", "ci/pipeline.yml", id="custom-path"),
+        ],
+    )
+    def test_ci_config_file_names_the_file_in_the_repository(self, gitlab_client, ci_config_path, config_file):
+        project = gitlab_client.client.projects.get.return_value
+        project.attributes = {"ci_config_path": ci_config_path}
+
+        assert gitlab_client.ci_config_file("group/repo") == config_file
+
+    @pytest.mark.parametrize(
+        "attributes",
+        [
+            pytest.param({"ci_config_path": ".gitlab-ci.yml@group/ci-templates"}, id="other-project"),
+            pytest.param({"ci_config_path": "pipeline.yaml@group/ci-templates:stable"}, id="other-project-ref"),
+            pytest.param({"ci_config_path": "https://ci.example.com/pipeline.yml"}, id="remote-url"),
+            pytest.param({"ci_config_path": None, "compliance_frameworks": ["sox"]}, id="compliance-framework"),
+            pytest.param({}, id="path-not-shown"),
+        ],
+    )
+    def test_ci_config_file_is_none_when_ci_may_come_from_outside_the_repository(self, gitlab_client, attributes):
+        """A config in another project is the private-include case itself, so it must keep the heal."""
+        project = gitlab_client.client.projects.get.return_value
+        project.attributes = attributes
+
+        assert gitlab_client.ci_config_file("group/repo") is None
+
     def test_trigger_merge_request_pipeline_creates_mr_pipeline(self, gitlab_client):
         """Without a sha to wait for there is nothing to poll — and nothing confirmed either."""
         rec = self._wire_pipeline_trigger(gitlab_client)
@@ -1279,6 +1420,64 @@ class TestGitLabClient:
         assert triggered.pipeline.id == 987
         assert triggered.pipeline.status == "pending"
         assert triggered.pipeline.web_url.endswith("/pipelines/987")
+
+    @pytest.mark.parametrize("message", _REFUSAL_MESSAGES)
+    def test_trigger_merge_request_pipeline_reports_a_refusal(self, gitlab_client, message):
+        rec = self._wire_pipeline_trigger(gitlab_client)
+        rec.merge_request.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": [message]}, response_code=400
+        )
+
+        with pytest.raises(PipelineRefusedError):
+            gitlab_client.trigger_merge_request_pipeline("group/repo", 42)
+
+    def test_trigger_merge_request_pipeline_keeps_other_create_errors(self, gitlab_client):
+        rec = self._wire_pipeline_trigger(gitlab_client)
+        rec.merge_request.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": ["Reference not found"]}, response_code=400
+        )
+
+        with pytest.raises(GitlabCreateError):
+            gitlab_client.trigger_merge_request_pipeline("group/repo", 42)
+
+    def test_trigger_branch_pipeline_creates_one_on_the_branch(self, gitlab_client):
+        project = gitlab_client.client.projects.get.return_value
+        project.pipelines.create.return_value = self._pipeline_mock("a" * 40)
+
+        triggered = gitlab_client.trigger_branch_pipeline("group/repo", "feature", expected_sha="a" * 40)
+
+        project.pipelines.create.assert_called_once_with({"ref": "feature"})
+        assert triggered.head_synced is True
+        assert triggered.pipeline.id == 987
+        assert triggered.pipeline.jobs == []
+
+    @pytest.mark.parametrize(
+        "expected_sha", [pytest.param("b" * 40, id="a-later-push-won"), pytest.param(None, id="nothing-to-verify")]
+    )
+    def test_trigger_branch_pipeline_on_another_commit_is_not_head_synced(self, gitlab_client, expected_sha):
+        gitlab_client.client.projects.get.return_value.pipelines.create.return_value = self._pipeline_mock("a" * 40)
+
+        triggered = gitlab_client.trigger_branch_pipeline("group/repo", "feature", expected_sha=expected_sha)
+
+        assert triggered.head_synced is False
+
+    @pytest.mark.parametrize("message", _REFUSAL_MESSAGES)
+    def test_trigger_branch_pipeline_reports_a_refusal(self, gitlab_client, message):
+        gitlab_client.client.projects.get.return_value.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": [message]}, response_code=400
+        )
+
+        with pytest.raises(PipelineRefusedError):
+            gitlab_client.trigger_branch_pipeline("group/repo", "feature")
+
+    def test_trigger_branch_pipeline_keeps_a_config_error(self, gitlab_client):
+        """The branch endpoint saves no pipeline with config errors, so they come back as a 400 too."""
+        gitlab_client.client.projects.get.return_value.pipelines.create.side_effect = GitlabCreateError(
+            error_message={"base": ["Project `group/ci` not found or access denied!"]}, response_code=400
+        )
+
+        with pytest.raises(GitlabCreateError):
+            gitlab_client.trigger_branch_pipeline("group/repo", "feature")
 
     @staticmethod
     def _pipeline_mock(sha: str):
@@ -1383,6 +1582,13 @@ class TestGitLabClient:
         newest_first = {"ref": "daiv/branch", "order_by": "id", "sort": "desc"}
         assert project.pipelines.list.call_args.kwargs.items() >= newest_first.items()
 
+    def test_the_latest_pipeline_of_a_branch_is_the_healed_branch_pipeline(self, gitlab_client):
+        """The service account's branch pipeline (source ``api``) is newer than the skip-ci push's placeholder."""
+        project = gitlab_client.client.projects.get.return_value
+        project.pipelines.list.return_value = [self._listed_pipeline(13, "api"), self._listed_pipeline(12, "push")]
+
+        assert gitlab_client.get_latest_pipeline_for_ref("group/repo", "daiv/branch").id == 13
+
     def test_a_branch_with_only_child_pipelines_has_no_latest_pipeline(self, gitlab_client):
         project = gitlab_client.client.projects.get.return_value
         project.pipelines.list.return_value = [self._listed_pipeline(12, "parent_pipeline")]
@@ -1409,3 +1615,346 @@ class TestGitLabClient:
         gitlab_client.client.projects.get.return_value.pipelines.list.return_value = []
 
         assert gitlab_client.get_latest_pipelines_for_ref("group/repo", "daiv/branch") == []
+
+
+class TestWithGitAuth:
+    @pytest.fixture
+    def client(self, monkeypatch):
+        with patch("codebase.clients.gitlab.client.Gitlab", return_value=Mock()):
+            client = GitLabClient(auth_token="pat-token", url="https://gitlab.com")  # noqa: S106
+        client.client.private_token = "pat-token"  # noqa: S105
+        monkeypatch.setattr("codebase.clients.gitlab.client.CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS", (0, 0))
+        return client
+
+    @staticmethod
+    def _repository() -> Repository:
+        return Repository(
+            pk=7,
+            slug="group/lib",
+            name="lib",
+            clone_url="https://gitlab.com/group/lib.git",
+            html_url="https://gitlab.com/group/lib",
+            default_branch="main",
+            git_platform=GitPlatform.GITLAB,
+        )
+
+    @staticmethod
+    def _auth_error() -> GitCommandError:
+        return GitCommandError(["git"], 128, "fatal: Authentication failed")
+
+    def test_an_auth_error_is_retried_with_the_same_token(self, client):
+        seen = []
+
+        def operation(auth_env):
+            seen.append(auth_env.header.get_secret_value())
+            if len(seen) < 3:
+                raise self._auth_error()
+            return "ok"
+
+        with patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"):
+            assert client.with_git_auth(self._repository(), operation) == "ok"
+
+        assert len(set(seen)) == 1
+        assert seen[0] == GitAuthEnv.for_token(_CLONE_URL, "glpat-eph").header.get_secret_value()
+
+    def test_spent_retries_drop_the_cached_token_and_try_one_fresh_token(self, client):
+        tokens = iter(["glpat-stale", "glpat-fresh"])
+        seen = []
+
+        def operation(auth_env):
+            seen.append(auth_env.header.get_secret_value())
+            stale = GitAuthEnv.for_token(_CLONE_URL, "glpat-stale").header.get_secret_value()
+            if auth_env.header.get_secret_value() == stale:
+                raise self._auth_error()
+            return "ok"
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", side_effect=lambda *_: next(tokens)),
+            patch("codebase.clients.gitlab.client.invalidate_clone_token") as invalidate,
+        ):
+            assert client.with_git_auth(self._repository(), operation) == "ok"
+
+        invalidate.assert_called_once_with(7)
+        assert len(seen) == 3 + 1
+
+    def test_the_pat_is_never_retried(self, client):
+        operation = Mock(side_effect=self._auth_error())
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None),
+            pytest.raises(GitCommandError),
+        ):
+            client.with_git_auth(self._repository(), operation)
+
+        operation.assert_called_once()
+
+    def test_a_non_auth_error_propagates_at_once(self, client):
+        operation = Mock(side_effect=GitCommandError(["git"], 128, "fatal: did not contain abc"))
+
+        with (
+            patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value="glpat-eph"),
+            pytest.raises(GitCommandError),
+        ):
+            client.with_git_auth(self._repository(), operation)
+
+        operation.assert_called_once()
+
+    def test_scoped_only_never_falls_back_to_the_pat(self, client, monkeypatch):
+        monkeypatch.setattr("codebase.clients.gitlab.client.codebase_settings.GITLAB_PAT_FALLBACK", True)
+        operation = Mock()
+
+        with patch("codebase.clients.gitlab.client.get_ephemeral_clone_token", return_value=None):
+            with pytest.raises(CloneCredentialUnavailableError):
+                client.with_git_auth(self._repository(), operation, scoped_only=True)
+            with pytest.raises(CloneCredentialUnavailableError):
+                client.get_git_egress_credential(self._repository(), scoped_only=True)
+            assert client.get_git_egress_credential(self._repository()).value is not None
+
+        operation.assert_not_called()
+
+
+class TestMergedCommit:
+    @pytest.fixture
+    def client(self):
+        with patch("codebase.clients.gitlab.client.Gitlab", return_value=Mock()):
+            return GitLabClient(auth_token="pat-token", url="https://gitlab.com")  # noqa: S106
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            ({"merge_commit_sha": "m", "squash_commit_sha": "s", "sha": "h"}, "m"),
+            ({"merge_commit_sha": None, "squash_commit_sha": "s", "sha": "h"}, "s"),
+            ({"merge_commit_sha": None, "squash_commit_sha": None, "sha": "h"}, "h"),
+        ],
+        ids=["merge-commit", "squash", "fast-forward"],
+    )
+    def test_the_merged_commit(self, client, fields, expected):
+        mr = Mock(state="merged", **fields)
+        client.client.projects.get.return_value.mergerequests.get.return_value = mr
+
+        assert client.get_merged_commit("group/lib", 12) == expected
+        client.client.projects.get.return_value.mergerequests.get.assert_called_once_with(12)
+
+    def test_an_unmerged_merge_request_has_none(self, client):
+        client.client.projects.get.return_value.mergerequests.get.return_value = Mock(state="opened")
+
+        assert client.get_merged_commit("group/lib", 12) is None
+
+    @pytest.mark.parametrize(("merge_base", "expected"), [("a" * 40, True), ("c" * 40, False)])
+    def test_ancestry_is_read_from_the_merge_base(self, client, merge_base, expected):
+        project = client.client.projects.get.return_value
+        project.repository_merge_base.return_value = {"id": merge_base}
+
+        assert client.is_ancestor("group/lib", "a" * 40, "b" * 40) is expected
+        project.repository_merge_base.assert_called_once_with(["a" * 40, "b" * 40])
+
+
+class TestSetReviewCheck:
+    """DAIV's review check as a commit status in the merge request's own pipeline."""
+
+    REQUEST = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+
+    @pytest.fixture
+    def project(self, monkeypatch):
+        monkeypatch.setattr(GitLabClient, "_skips_unsupported", False)
+        mock_gitlab = Mock()
+        with patch("codebase.clients.gitlab.client.Gitlab", return_value=mock_gitlab):
+            self.client = GitLabClient(auth_token="test-token", url="https://gitlab.com")  # noqa: S106
+        project = mock_gitlab.projects.get.return_value
+        project.mergerequests.get.return_value.pipelines.list.return_value = [Mock(id=9, sha="abc", source="push")]
+        return project
+
+    def _set(self, state=ReviewCheckState.IN_PROGRESS, *, platform_id=None, details_url="https://daiv/s#run-1"):
+        check = ReviewCheck(sha="abc", state=state, description="Review in progress", details_url=details_url)
+        return self.client.set_review_check("group/repo", 7, check, platform_id=platform_id)
+
+    @staticmethod
+    def _posted(project) -> list[str]:
+        return [c.args[0]["state"] for c in project.commits.get.return_value.statuses.create.call_args_list]
+
+    def test_it_joins_the_merge_requests_pipeline_on_the_commit_and_never_names_a_ref(self, project):
+        assert self._set() == 9
+
+        project.mergerequests.get.assert_called_once_with(7, lazy=True)
+        project.mergerequests.get.return_value.pipelines.list.assert_called_once_with(iterator=True, **self.REQUEST)
+        project.commits.get.assert_called_once_with("abc", lazy=True)
+        project.commits.get.return_value.statuses.create.assert_called_once_with(
+            {
+                "name": "daiv/code-review",
+                "pipeline_id": 9,
+                "description": "Review in progress",
+                "target_url": "https://daiv/s#run-1",
+                "state": "running",
+            },
+            **self.REQUEST,
+        )
+
+    def test_once_the_head_moved_it_joins_the_newest_parent_pipeline_on_the_commit(self, project):
+        merge_request = project.mergerequests.get.return_value
+        merge_request.pipelines.list.return_value = [
+            Mock(id=11, sha="newer", source="merge_request_event"),
+            Mock(id=10, sha="abc", source="parent_pipeline"),
+            Mock(id=8, sha="abc", source="merge_request_event"),
+            Mock(id=7, sha="abc", source="push"),
+        ]
+
+        assert self._set() == 8
+
+    def test_a_merge_request_without_a_pipeline_on_the_commit_gets_nothing(self, project):
+        merge_request = project.mergerequests.get.return_value
+        merge_request.pipelines.list.return_value = [Mock(id=11, sha="newer", source="push")]
+
+        assert self._set() is None
+
+        project.commits.get.return_value.statuses.create.assert_not_called()
+
+    def test_with_a_pipeline_it_posts_there_without_looking_one_up(self, project):
+        assert self._set(ReviewCheckState.SUCCESS, platform_id=5) == 5
+
+        project.mergerequests.get.assert_not_called()
+        assert project.commits.get.return_value.statuses.create.call_args.args[0]["pipeline_id"] == 5
+
+    def test_without_a_link_it_sends_no_target_url(self, project):
+        self._set(details_url=None)
+
+        assert "target_url" not in project.commits.get.return_value.statuses.create.call_args.args[0]
+
+    @pytest.mark.parametrize(
+        ("state", "posted"),
+        [
+            (ReviewCheckState.QUEUED, ["pending"]),
+            (ReviewCheckState.IN_PROGRESS, ["running"]),
+            (ReviewCheckState.SUCCESS, ["success"]),
+            (ReviewCheckState.NEUTRAL, ["skipped"]),
+        ],
+    )
+    def test_its_states_never_fail_or_cancel_the_pipeline(self, project, state, posted):
+        self._set(state)
+
+        assert self._posted(project) == posted
+
+    def test_a_review_ending_on_an_open_job_finishes_it_then_skips_a_new_one(self, project):
+        """GitLab skips only a job that has not started."""
+        self._set(ReviewCheckState.NEUTRAL, platform_id=9)
+
+        assert self._posted(project) == ["success", "skipped"]
+
+    @pytest.mark.parametrize(
+        ("platform_id", "posted"), [(None, ["skipped", "success", "success"]), (9, ["success", "skipped", "success"])]
+    )
+    def test_a_gitlab_without_skipped_statuses_keeps_a_success_and_stops_trying_it(
+        self, project, caplog, platform_id, posted
+    ):
+        statuses = project.commits.get.return_value.statuses
+
+        def create(data, **_kwargs):
+            if data["state"] == "skipped":
+                raise GitlabCreateError(error_message="state does not have a valid value", response_code=400)
+
+        statuses.create.side_effect = create
+
+        with caplog.at_level(logging.WARNING, logger="daiv.clients"):
+            self._set(ReviewCheckState.NEUTRAL, platform_id=platform_id)
+            self._set(ReviewCheckState.NEUTRAL, platform_id=platform_id)
+
+        assert self._posted(project) == posted
+        assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+    def test_a_refusal_is_review_check_refused(self, project):
+        project.commits.get.return_value.statuses.create.side_effect = GitlabCreateError(response_code=403)
+
+        with pytest.raises(ReviewCheckRefused):
+            self._set()
+
+    def test_a_pipeline_that_is_gone_gets_nothing(self, project):
+        project.commits.get.return_value.statuses.create.side_effect = GitlabCreateError(response_code=404)
+
+        assert self._set(ReviewCheckState.SUCCESS, platform_id=5) is None
+
+    def test_a_merge_request_that_is_gone_gets_nothing(self, project):
+        project.mergerequests.get.return_value.pipelines.list.side_effect = GitlabListError(response_code=404)
+
+        assert self._set() is None
+
+    def test_a_conflict_is_retried_once(self, project):
+        statuses = project.commits.get.return_value.statuses
+        statuses.create.side_effect = [GitlabCreateError(response_code=409), None]
+
+        assert self._set() == 9
+        assert statuses.create.call_count == 2
+
+    @pytest.mark.parametrize("errors", [[409, 409], [500]])
+    def test_other_failures_propagate(self, project, errors):
+        statuses = project.commits.get.return_value.statuses
+        statuses.create.side_effect = [GitlabCreateError(response_code=code) for code in errors]
+
+        with pytest.raises(GitlabCreateError):
+            self._set()
+
+
+class TestSetReviewReaction:
+    """DAIV's eyes on a merge request while one of its reviews shows queued or in progress."""
+
+    REQUEST = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+
+    @pytest.fixture
+    def merge_request(self, monkeypatch):
+        mock_gitlab = Mock()
+        with patch("codebase.clients.gitlab.client.Gitlab", return_value=mock_gitlab):
+            self.client = GitLabClient(auth_token="test-token", url="https://gitlab.com")  # noqa: S106
+        monkeypatch.setattr(GitLabClient, "current_user", User(id=123, username="daiv", name="DAIV"))
+        return mock_gitlab.projects.get.return_value.mergerequests.get.return_value
+
+    @staticmethod
+    def _award(name: str, user_id: int) -> Mock:
+        award = Mock()
+        award.name = name
+        award.user = {"id": user_id}
+        return award
+
+    def test_reviewing_puts_eyes_on_the_merge_request(self, merge_request):
+        self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+        self.client.client.projects.get.return_value.mergerequests.get.assert_called_once_with(7, lazy=True)
+        merge_request.awardemojis.create.assert_called_once_with({"name": "eyes"}, **self.REQUEST)
+
+    def test_eyes_daiv_already_put_there_are_no_error(self, merge_request):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(
+            error_message="Award Emoji Name has already been taken", response_code=404
+        )
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+    def test_done_reviewing_takes_off_only_daivs_eyes(self, merge_request):
+        daivs = self._award("eyes", 123)
+        someone_elses = self._award("eyes", 456)
+        daivs_thumbsup = self._award("thumbsup", 123)
+        merge_request.awardemojis.list.return_value = [someone_elses, daivs_thumbsup, daivs]
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=False)
+
+        merge_request.awardemojis.list.assert_called_once_with(iterator=True, per_page=100, **self.REQUEST)
+        daivs.delete.assert_called_once_with(**self.REQUEST)
+        someone_elses.delete.assert_not_called()
+        daivs_thumbsup.delete.assert_not_called()
+
+    def test_eyes_already_gone_are_no_error(self, merge_request):
+        daivs = self._award("eyes", 123)
+        daivs.delete.side_effect = GitlabDeleteError(response_code=404)
+        merge_request.awardemojis.list.return_value = [daivs]
+
+        self.client.set_review_reaction("group/repo", 7, reviewing=False)
+
+    def test_other_failures_propagate(self, merge_request):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(response_code=500)
+
+        with pytest.raises(GitlabCreateError):
+            self.client.set_review_reaction("group/repo", 7, reviewing=True)
+
+    @pytest.mark.parametrize("reviewing", [True, False])
+    def test_a_refusal_is_review_check_refused(self, merge_request, reviewing):
+        merge_request.awardemojis.create.side_effect = GitlabCreateError(response_code=403)
+        merge_request.awardemojis.list.side_effect = GitlabListError(response_code=403)
+
+        with pytest.raises(ReviewCheckRefused):
+            self.client.set_review_reaction("group/repo", 7, reviewing=reviewing)

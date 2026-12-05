@@ -4,21 +4,23 @@ import logging
 
 from django.conf import settings
 from django.db import Error as DatabaseError
-from django.db.models.signals import post_save
+from django.db import transaction
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
 from sessions.models import RunStatus, SessionOrigin
-from sessions.signal_defs import inbox_paused, run_ended, run_finished, watch_exhausted
+from sessions.signal_defs import batch_viewed, inbox_paused, run_ended, run_finished, session_viewed, watch_exhausted
 
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
-from notifications.models import UserChannelBinding
-from notifications.policy import woke_on_ci_failure
+from notifications.models import Notification, UserChannelBinding, publish_unread_changed
+from notifications.policy import about_batch, about_schedule, about_session, woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 from notifications.tasks import classify_run_task
 from notifications.watch_notifiers import emit_watch_exhausted
-from schedules.signals import schedule_dispatch_failed
+from schedules.models import ScheduledJob
+from schedules.signals import schedule_dispatch_failed, schedule_viewed
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -28,12 +30,13 @@ def classify_on_run_finished(sender, run, **kwargs) -> None:
     """Enqueue post-run classification for all non-chat origins (SCHEDULE + webhooks + prompt-driven).
 
     Universal gate: every terminal, non-chat run gets a RunEnvelope, including a ``never_started`` FAILED one,
-    which still deserves a ``failed`` envelope + failure notification.
+    which still deserves a ``failed`` envelope + failure notification; only a ``classify_eligible`` one, so a run a
+    worker shutdown stopped and DAIV enqueued again (``RunRequeue``) tells no one it failed.
 
     Exception-safe: classification must never affect the run lifecycle.
     """
     try:
-        if run.trigger_type not in SessionOrigin.classified():
+        if run.trigger_type not in SessionOrigin.classified() or not run.classify_eligible:
             return
         if run.status not in RunStatus.terminal():
             return
@@ -84,6 +87,40 @@ def on_schedule_dispatch_failed(sender, schedule_pk, **kwargs) -> None:
         emit_schedule_dispatch_failed(schedule_pk)
     except Exception:
         logger.exception("on_schedule_dispatch_failed: unexpected error for schedule=%s", schedule_pk)
+
+
+@receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")
+@receiver(post_delete, sender=ScheduledJob, dispatch_uid="notifications.schedule_deleted_needs_you")
+def recount_needs_you_on_schedule_change(sender, instance, created=False, update_fields=None, **kwargs) -> None:
+    """A schedule that starts or stops failing, is disabled or is deleted can move its owner's Needs you; a new one,
+    or a save that writes neither, cannot."""
+    if created or (update_fields is not None and not ScheduledJob.IS_FAILING_FIELDS & update_fields):
+        return
+    publish_unread_changed(instance.user_id)
+
+
+def _read_on_visit(user, condition, what: str) -> None:
+    """Mark ``user``'s notifications about what they opened read; a failure is logged and the page renders anyway."""
+    try:
+        with transaction.atomic():
+            Notification.mark_read_matching(user, condition())
+    except DatabaseError:
+        logger.exception("Failed to mark the notifications about %s read for user %s", what, user.pk)
+
+
+@receiver(session_viewed, dispatch_uid="notifications.read_on_session_view")
+def read_on_session_view(sender, session, user, **kwargs) -> None:
+    _read_on_visit(user, lambda: about_session(session.thread_id), f"session {session.thread_id}")
+
+
+@receiver(batch_viewed, dispatch_uid="notifications.read_on_batch_view")
+def read_on_batch_view(sender, batch_id, user, **kwargs) -> None:
+    _read_on_visit(user, lambda: about_batch(batch_id), f"batch {batch_id}")
+
+
+@receiver(schedule_viewed, dispatch_uid="notifications.read_on_schedule_view")
+def read_on_schedule_view(sender, schedule, user, **kwargs) -> None:
+    _read_on_visit(user, lambda: about_schedule(schedule.pk), f"schedule {schedule.pk}")
 
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL, dispatch_uid="notifications.sync_email_binding")

@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import tempfile
 import time
 from contextlib import contextmanager
 from functools import cached_property
+from itertools import islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from git import GitCommandError, Repo
+from git import Git, GitCommandError, Repo
 from gitlab import Gitlab, GitlabCreateError, GitlabOperationError
 from gitlab.const import AccessLevel
-from gitlab.exceptions import GitlabError, GitlabGetError
+from gitlab.exceptions import GitlabDeleteError, GitlabError, GitlabGetError
 
 from codebase.base import (
     GitPlatform,
@@ -26,10 +28,13 @@ from codebase.base import (
     RepoAccessLevel,
     RepoMember,
     Repository,
+    ReviewCheck,
+    ReviewCheckState,
     TriggeredPipeline,
     User,
 )
 from codebase.clients import RepoClient
+from codebase.clients.base import Emoji, GitAuthEnv, T
 from codebase.clients.gitlab.clone_tokens import get_ephemeral_clone_token, invalidate_clone_token
 from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE, title_in_draft_state
 from codebase.conf import settings as codebase_settings
@@ -37,16 +42,20 @@ from codebase.exceptions import (
     CloneCredentialUnavailableError,
     CloneRefNotFoundError,
     MergeRequestBranchNotVisibleError,
+    PipelineRefusedError,
+    ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
-from core.constants import BOT_NAME
+from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
 
+    from gitlab.base import RESTObject
     from gitlab.v4.objects import (
         Project,
+        ProjectCommitStatusManager,
         ProjectHook,
         ProjectIssue,
         ProjectIssueNote,
@@ -54,11 +63,13 @@ if TYPE_CHECKING:
         ProjectMergeRequestNote,
     )
 
-    from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
+    from codebase.clients.base import CommentThread, WebhookSetupResult
 
-    AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequestNote
+    AwardEmojiTarget = ProjectIssue | ProjectIssueNote | ProjectMergeRequest | ProjectMergeRequestNote
 
 logger = logging.getLogger("daiv.clients")
+
+MERGE_REQUEST_COMMITS_CAP = 100
 
 # A just-pushed branch may not be visible to `POST /merge_requests` immediately (async post-receive lag,
 # observed ~37s on GitLab 19.x); the budget must cover that tail, and exhaustion while the branch is
@@ -81,6 +92,28 @@ CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
 # tail capped: doubling past a few seconds would spend longer *asleep* past a synced ref than the
 # ref took to sync, and the publish holds a worker and a sandbox session while it waits.
 MERGE_REQUEST_HEAD_REF_SYNC_RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0, 4.0, *([6.0] * 9))
+
+# A review check is cosmetic: the sync that sends it retries, so a transport retry only holds a worker.
+_REVIEW_CHECK_REQUEST: dict[str, Any] = {"timeout": 10, "retry_transient_errors": False, "max_retries": 0}
+# Never ``failed`` or ``canceled``: either would fail or cancel the merge request's pipeline.
+_REVIEW_STATUS_STATES = {
+    ReviewCheckState.QUEUED: "pending",
+    ReviewCheckState.IN_PROGRESS: "running",
+    ReviewCheckState.SUCCESS: "success",
+}
+
+# GitLab's own patterns for a ``ci_config_path`` outside the repository: an http(s) URL, or ``<file>.yml@<project>``.
+_CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
+
+# GitLab's workflow-rules and empty-pipeline refusals, current and older wordings. English only: GitLab translates
+# API errors into the user's preferred language, so the service account must keep English.
+_PIPELINE_REFUSED_MARKERS = (
+    "The pipeline did not run",
+    "The resulting pipeline would have been empty",
+    "Pipeline filtered out by workflow rules",
+    "Pipeline will not run for the selected trigger",
+    "No stages / jobs for this pipeline",
+)
 
 
 def _is_clone_auth_error(error: GitCommandError) -> bool:
@@ -111,6 +144,22 @@ def _is_source_branch_missing_error(error: GitlabCreateError) -> bool:
     return "source_branch" in body and "does not exist" in body
 
 
+@contextmanager
+def _pipeline_refusal(subject: str) -> Generator[None]:
+    """Raise :class:`PipelineRefusedError` for a pipeline create GitLab refused because the project's rules leave
+    nothing to run for ``subject``; other create errors pass through.
+
+    The 400 carries only GitLab's message, not its failure reason, so the message is the one signal there is.
+    Stringifies the body like :func:`_is_source_branch_missing_error`.
+    """
+    try:
+        yield
+    except GitlabCreateError as exc:
+        if exc.response_code == 400 and any(marker in str(exc.error_message) for marker in _PIPELINE_REFUSED_MARKERS):
+            raise PipelineRefusedError(f"GitLab's CI rules run no pipeline for {subject}") from exc
+        raise
+
+
 def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
     """True when GitLab rejected the award because this user already made it.
 
@@ -120,13 +169,31 @@ def _is_award_emoji_taken_error(error: GitlabCreateError) -> bool:
     return error.response_code == 404 and "Award Emoji Name has already been taken" in str(error.error_message)
 
 
-def _create_award_emoji(target: AwardEmojiTarget, emoji: Emoji):
+def _create_award_emoji(target: AwardEmojiTarget, emoji: Emoji, **request: Any):
     """Award `emoji` on an issue, MR or note, idempotently — an award already made is a success."""
     try:
-        target.awardemojis.create({"name": emoji})
+        target.awardemojis.create({"name": emoji}, **request)
     except GitlabCreateError as e:
         if not _is_award_emoji_taken_error(e):
             raise
+
+
+def _own_awards(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any) -> Iterator[RESTObject]:
+    """The awards of `emoji` user `user_id` made on `target`: at most one, as GitLab takes one per user and name."""
+    for award in target.awardemojis.list(iterator=True, **request):
+        if award.name == emoji and award.user["id"] == user_id:
+            yield award
+
+
+def _delete_award_emoji(target: AwardEmojiTarget, emoji: Emoji, user_id: int, **request: Any):
+    """Take back the `emoji` user `user_id` awarded on `target`, idempotently — an award already gone is a success."""
+    for award in _own_awards(target, emoji, user_id, per_page=100, **request):
+        try:
+            award.delete(**request)
+        except GitlabDeleteError as e:
+            if e.response_code != 404:
+                raise
+        return
 
 
 class GitLabClient(RepoClient):
@@ -136,6 +203,8 @@ class GitLabClient(RepoClient):
 
     client: Gitlab
     git_platform = GitPlatform.GITLAB
+    reacts_while_reviewing = True
+    _skips_unsupported: ClassVar[bool] = False
 
     def __init__(self, auth_token: str, url: str | None = None):
         self.client = Gitlab(
@@ -451,14 +520,58 @@ class GitLabClient(RepoClient):
 
     def _clone(self, repository: Repository, sha: str, clone_dir: Path) -> Repo:
         """
-        Clone ``repository`` at ``sha`` into ``clone_dir``, tolerating clone-token propagation lag
-        and healing a genuinely stale cached token.
+        Clone ``repository`` at ``sha`` into ``clone_dir`` through :meth:`with_git_auth`.
 
         The credential rides a command-scoped env header (:class:`GitAuthEnv`) instead of the
         clone URL, so it never persists in ``.git/config`` — which is seeded into the sandbox —
         or appears on argv. In-sandbox git authenticates via the egress proxy's injected header;
         local-mode (sandbox-disabled) git gets the same env per invocation via
-        :meth:`RepoClient.get_git_auth_env`.
+        :meth:`RepoClient.get_git_auth_env`. LFS content is never smudged here, whatever the worker's git config says:
+        ``RepoCheckout`` fetches it when the repository asks for it.
+        """
+
+        def clone_with(auth_env: GitAuthEnv | None) -> Repo:
+            # git refuses to clone into a non-empty directory, so a rejected attempt's partial clone goes first.
+            shutil.rmtree(clone_dir, ignore_errors=True)
+            clone_dir.mkdir(exist_ok=True)
+            return Repo.clone_from(
+                repository.clone_url,
+                clone_dir,
+                branch=sha,
+                env={**(auth_env.as_env() if auth_env else {}), "GIT_LFS_SKIP_SMUDGE": "1"},
+            )
+
+        return self.with_git_auth(repository, clone_with)
+
+    def probe_branch(self, repository: Repository, branch: str) -> bool:
+        """
+        Ask the remote for ``branch`` with ``git ls-remote``, authenticated through :meth:`with_git_auth` like
+        :meth:`_clone`, so the cached clone token the sandbox's egress then carries is one git accepts. A token git
+        still rejects raises, as the clone would after the same wait. Any other failure reads as ``False``: the caller
+        clones, which reports the real error.
+        """
+
+        def heads(auth_env: GitAuthEnv | None) -> str:
+            git = Git()
+            if auth_env is not None:
+                git.update_environment(**auth_env.as_env())
+            return git.ls_remote("--heads", repository.clone_url, f"refs/heads/{branch}")
+
+        try:
+            listing = self.with_git_auth(repository, heads)
+        except GitCommandError as e:
+            if _is_clone_auth_error(e):
+                raise
+            logger.warning("Could not probe %s for branch %r; cloning instead", repository.slug, branch, exc_info=True)
+            return False
+        return any(line.split("\t", 1)[-1] == f"refs/heads/{branch}" for line in listing.splitlines())
+
+    def with_git_auth(
+        self, repository: Repository, operation: Callable[[GitAuthEnv | None], T], *, scoped_only: bool = False
+    ) -> T:
+        """
+        Run ``operation`` with ``repository``'s clone credential, tolerating clone-token propagation lag and healing a
+        genuinely stale cached token. ``operation`` signals an auth rejection by raising ``GitCommandError``.
 
         Two distinct auth-failure modes are handled, in order:
 
@@ -475,72 +588,61 @@ class GitLabClient(RepoClient):
 
         The PAT fallback gets neither: it is long-lived, so an auth rejection is a real
         misconfiguration rather than a propagation blip, and there is no ephemeral token to evict.
+        ``scoped_only`` never falls back to the PAT, which reaches every project DAIV's account can:
+        a failed mint raises ``CloneCredentialUnavailableError``.
         """
-        from codebase.clients.base import GitAuthEnv
 
-        def clone_with(token: str) -> Repo:
-            clone_dir.mkdir(exist_ok=True)
-            return Repo.clone_from(
-                repository.clone_url,
-                clone_dir,
-                branch=sha,
-                env=GitAuthEnv.for_token(repository.clone_url, token).as_env(),
-            )
+        def attempt(token: str) -> T:
+            auth_env = GitAuthEnv.for_token(repository.clone_url, token)
+            if token == self.client.private_token:
+                return operation(auth_env)
+            return self._await_token_propagation(operation, auth_env, repository)
 
-        def attempt(clone_token: str) -> Repo:
-            if clone_token == self.client.private_token:
-                return clone_with(clone_token)
-            return self._clone_awaiting_token_propagation(clone_with, clone_token, repository, clone_dir)
-
-        token = self._get_clone_token(repository)
+        token = self._get_clone_token(repository, scoped_only=scoped_only)
         try:
             return attempt(token)
         except GitCommandError as e:
             if token == self.client.private_token or not _is_clone_auth_error(e):
                 raise
             logger.warning(
-                "Clone of %s kept being rejected for authentication after the propagation window; "
+                "Git access to %s kept being rejected for authentication after the propagation window; "
                 "dropping the cached ephemeral token and retrying with a freshly minted one.",
                 repository.slug,
             )
             invalidate_clone_token(repository.pk)
-            shutil.rmtree(clone_dir, ignore_errors=True)
-            return attempt(self._get_clone_token(repository))
+            return attempt(self._get_clone_token(repository, scoped_only=scoped_only))
 
-    def _clone_awaiting_token_propagation(
-        self, clone_with: Callable[[str], Repo], token: str, repository: Repository, clone_dir: Path
-    ) -> Repo:
-        """Clone with ``token``, retrying past GitLab's clone-credential propagation lag.
+    def _await_token_propagation(
+        self, operation: Callable[[GitAuthEnv | None], T], auth_env: GitAuthEnv, repository: Repository
+    ) -> T:
+        """Run ``operation`` with ``auth_env``, retrying past GitLab's clone-credential propagation lag.
 
         A freshly minted project access token is not always immediately accepted for
         git-over-HTTPS (see :const:`CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS`); retry the same
-        token on the backoff schedule until the authorization lands. The partial clone directory
-        left by a rejected attempt is removed before the next one, since git refuses to clone into
-        a non-empty directory. A non-auth failure (missing branch, bad URL, network) propagates
-        immediately — waiting won't fix it.
+        token on the backoff schedule until the authorization lands. A non-auth failure (missing
+        branch, bad URL, network) propagates immediately — waiting won't fix it.
         """
         retries = CLONE_TOKEN_PROPAGATION_RETRY_BACKOFF_SECONDS
         for attempt, delay in enumerate(retries, start=1):
             try:
-                return clone_with(token)
+                return operation(auth_env)
             except GitCommandError as e:
                 if not _is_clone_auth_error(e):
                     raise
                 logger.warning(
-                    "Clone of %s was rejected for authentication (retry %d/%d in %.1fs); a freshly "
+                    "Git access to %s was rejected for authentication (retry %d/%d in %.1fs); a freshly "
                     "minted clone token may not have propagated yet.",
                     repository.slug,
                     attempt,
                     len(retries),
                     delay,
                 )
-                shutil.rmtree(clone_dir, ignore_errors=True)
                 time.sleep(delay)
         # Retries exhausted: this final attempt's result — or its error, if the token never became
         # valid — is the caller's to handle.
-        return clone_with(token)
+        return operation(auth_env)
 
-    def _get_clone_token(self, repository: Repository) -> str:
+    def _get_clone_token(self, repository: Repository, *, scoped_only: bool = False) -> str:
         """
         Resolve the credential that authenticates the clone (via env header, never the URL).
 
@@ -548,8 +650,8 @@ class GitLabClient(RepoClient):
         the sandbox egress proxy's injected header — cannot reach beyond this project's
         repository. Falls back to the configured PAT when the token cannot be provisioned
         (e.g. PAT user below Maintainer, GitLab.com Free tier), unless
-        ``CODEBASE_GITLAB_PAT_FALLBACK`` is off, in which case the clone fails instead. Commit identity is unaffected:
-        _configure_commit_identity resolves the DAIV user through the PAT-authenticated client
+        ``CODEBASE_GITLAB_PAT_FALLBACK`` is off or ``scoped_only`` is set, in which case the clone fails instead. Commit
+        identity is unaffected: _configure_commit_identity resolves the DAIV user through the PAT-authenticated client
         either way.
 
         Logged per clone: the mint-time warning in clone_tokens fires once per negative-cache
@@ -559,13 +661,14 @@ class GitLabClient(RepoClient):
         if token := get_ephemeral_clone_token(self.client, repository.pk):
             logger.debug("Cloning %s with an ephemeral project access token", repository.slug)
             return token
-        if pat := self._fallback_pat():
+        if not scoped_only and (pat := self._fallback_pat()):
             logger.info("Cloning %s with the configured PAT (ephemeral clone token unavailable)", repository.slug)
             return pat
         raise CloneCredentialUnavailableError(
-            f"Cannot authenticate the git clone of {repository.slug}: no project access token could be created, and "
-            "the personal access token can't stand in (CODEBASE_GITLAB_PAT_FALLBACK is off, or "
-            "CODEBASE_GITLAB_AUTH_TOKEN is unset). DAIV's logs have the cause."
+            f"Cannot authenticate git access to {repository.slug}: no project access token could be created, and "
+            "the personal access token can't stand in (CODEBASE_GITLAB_PAT_FALLBACK is off, "
+            "CODEBASE_GITLAB_AUTH_TOKEN is unset, or the access needs a token for this repository alone). DAIV's logs "
+            "have the cause."
         )
 
     def _fallback_pat(self) -> str | None:
@@ -575,15 +678,31 @@ class GitLabClient(RepoClient):
             return None
         return self.client.private_token or None
 
-    def _git_egress_token(self, repository: Repository) -> str | None:
+    def _git_egress_token(self, repository: Repository, *, scoped_only: bool = False) -> str | None:
         """Same credential as the clone (see :meth:`_get_clone_token`); ``None`` (host-only
-        reachability) when there is none."""
+        reachability) when there is none. ``scoped_only`` raises instead of falling back to the PAT."""
+        if scoped_only:
+            return self._get_clone_token(repository, scoped_only=True)
         return get_ephemeral_clone_token(self.client, repository.pk) or self._fallback_pat()
 
     def push_uses_ephemeral_token(self, repository: Repository) -> bool:
         # Asserts the credential *kind*, not the token value: a day-cache expiry mid-turn re-mints
         # another ephemeral token, so this boolean stays stable even when the value differs.
         return get_ephemeral_clone_token(self.client, repository.pk) is not None
+
+    def ci_config_file(self, repo_id: str) -> str | None:
+        """The repository path ``ci_config_path`` names (blank means ``.gitlab-ci.yml``), or ``None`` when the
+        project's CI may come from outside the repository: a config in another project or at a URL, a compliance
+        framework, or a ``ci_config_path`` this token is not shown. Auto DevOps does not count: GitLab falls back to
+        its built-in template, which includes nothing the ephemeral token's bot cannot read. Pipeline execution
+        policies are not visible here, so a project whose CI comes only from one reads as having none."""
+        project = self.client.projects.get(repo_id)
+        if "ci_config_path" not in project.attributes or project.attributes.get("compliance_frameworks"):
+            return None
+        config_path = project.attributes["ci_config_path"] or ".gitlab-ci.yml"
+        if _CI_CONFIG_OUTSIDE_REPOSITORY_RE.search(config_path):
+            return None
+        return config_path
 
     # Issue
     def get_issue(self, repo_id: str, issue_id: int) -> Issue:
@@ -698,13 +817,7 @@ class GitLabClient(RepoClient):
         """
         project = self.client.projects.get(repo_id, lazy=True)
         issue = project.issues.get(issue_id, lazy=True)
-        current_user_id = self.current_user.id
-
-        for award_emoji in issue.awardemojis.list(iterator=True):
-            if award_emoji.name == emoji and award_emoji.user["id"] == current_user_id:
-                return True
-
-        return False
+        return any(_own_awards(issue, emoji, self.current_user.id))
 
     # Merge request
     def update_or_create_merge_request(
@@ -948,16 +1061,22 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         head_synced = bool(expected_sha and self._await_merge_request_head_ref(project, merge_request_id, expected_sha))
         merge_request = project.mergerequests.get(merge_request_id, lazy=True)
-        pipeline = merge_request.pipelines.create()
+        with _pipeline_refusal(f"MR !{merge_request_id}"):
+            pipeline = merge_request.pipelines.create()
+        return TriggeredPipeline(pipeline=self._to_pipeline(pipeline, with_jobs=False), head_synced=head_synced)
+
+    def trigger_branch_pipeline(self, repo_id: str, branch: str, expected_sha: str | None = None) -> TriggeredPipeline:
+        """Create a pipeline on ``branch``'s head (``POST /projects/:id/pipeline``, source ``api``) as the PAT user.
+
+        A push moves the branch ref before it returns, so there is nothing to wait for: ``head_synced`` is whether
+        the pipeline runs on ``expected_sha``, which a push landing in between would carry it past.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        with _pipeline_refusal(f"branch '{branch}'"):
+            pipeline = project.pipelines.create({"ref": branch})
         return TriggeredPipeline(
-            pipeline=Pipeline(
-                id=pipeline.id,
-                iid=getattr(pipeline, "iid", None),
-                sha=pipeline.sha,
-                status=pipeline.status,
-                web_url=pipeline.web_url,
-            ),
-            head_synced=head_synced,
+            pipeline=self._to_pipeline(pipeline, with_jobs=False),
+            head_synced=expected_sha is not None and pipeline.sha == expected_sha,
         )
 
     def _await_merge_request_head_ref(self, project: Project, merge_request_id: int, expected_sha: str) -> bool:
@@ -1066,8 +1185,7 @@ class GitLabClient(RepoClient):
             The diff statistics (lines added, lines removed, files changed).
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        changes = mr.changes()
+        changes = project.mergerequests.get(merge_request_id, lazy=True).changes()
 
         if changes.get("overflow"):
             logger.warning("Diff changes overflow for %s!%d — stats will be incomplete", repo_id, merge_request_id)
@@ -1089,45 +1207,45 @@ class GitLabClient(RepoClient):
 
     def get_merge_request_commits(self, repo_id: str, merge_request_id: int) -> list[MergeRequestCommit]:
         """
-        Get the pre-squash commit list for a merge request with per-commit stats.
-
-        Uses N+1 API calls: 1 for the commit list + 1 per commit for stats.
-        Caps at 100 commits to avoid excessive API usage.
+        Get the pre-squash commit list for a merge request, capped at 100 commits so the per-commit
+        stats calls stay bounded.
 
         Args:
             repo_id: The repository ID.
             merge_request_id: The merge request IID.
 
         Returns:
-            List of commits with author email and line stats.
+            List of commits with their sha and author email.
         """
         project = self.client.projects.get(repo_id, lazy=True)
-        mr = project.mergerequests.get(merge_request_id)
-        commits = list(mr.commits(get_all=True))
-
-        if len(commits) > 100:
-            logger.warning("MR %s!%d has %d commits, capping at 100 for stats", repo_id, merge_request_id, len(commits))
-            commits = commits[:100]
-
-        result: list[MergeRequestCommit] = []
-        for commit_ref in commits:
-            try:
-                full_commit = project.commits.get(commit_ref.id)
-                stats = full_commit.stats or {}
-            except GitlabError:
-                logger.warning(
-                    "Failed to fetch stats for commit %s in %s!%d, skipping", commit_ref.id, repo_id, merge_request_id
-                )
-                stats = {}
-            result.append(
-                MergeRequestCommit(
-                    sha=commit_ref.id,
-                    author_email=commit_ref.author_email or "",
-                    lines_added=stats.get("additions", 0),
-                    lines_removed=stats.get("deletions", 0),
-                )
+        listing = project.mergerequests.get(merge_request_id, lazy=True).commits(per_page=MERGE_REQUEST_COMMITS_CAP)
+        if (total := listing.total) is not None and total > MERGE_REQUEST_COMMITS_CAP:
+            logger.warning(
+                "MR %s!%d has %d commits, capping at %d", repo_id, merge_request_id, total, MERGE_REQUEST_COMMITS_CAP
             )
-        return result
+        return [
+            MergeRequestCommit(sha=commit.id, author_email=commit.author_email or "")
+            for commit in islice(listing, MERGE_REQUEST_COMMITS_CAP)
+        ]
+
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """
+        Get a commit's line stats, one API call.
+
+        Args:
+            repo_id: The repository ID.
+            sha: The commit sha.
+
+        Returns:
+            The lines added and removed; ``(0, 0)`` when GitLab fails to return them.
+        """
+        project = self.client.projects.get(repo_id, lazy=True)
+        try:
+            stats = project.commits.get(sha).stats or {}
+        except GitlabError:
+            logger.warning("Failed to fetch stats for commit %s in %s, counting zero lines", sha, repo_id)
+            return 0, 0
+        return stats.get("additions", 0), stats.get("deletions", 0)
 
     def get_bot_commit_email(self) -> str:
         """
@@ -1142,6 +1260,111 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         mr = project.mergerequests.get(merge_request_id)
         return self._serialize_merge_request(repo_id, mr, merged=mr.state == "merged", closed=mr.state == "closed")
+
+    def get_merged_commit(self, repo_id: str, merge_request_id: int) -> str | None:
+        """``merge_commit_sha``, else ``squash_commit_sha``, else the head ``sha`` of a fast-forward merge."""
+        mr = self.client.projects.get(repo_id, lazy=True).mergerequests.get(merge_request_id)
+        if mr.state != "merged":
+            return None
+        return mr.merge_commit_sha or mr.squash_commit_sha or mr.sha
+
+    def is_ancestor(self, repo_id: str, ancestor: str, descendant: str) -> bool:
+        merge_base = self.client.projects.get(repo_id, lazy=True).repository_merge_base([ancestor, descendant])
+        return merge_base.get("id") == ancestor
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """A commit status named ``REVIEW_CHECK_NAME`` in the pipeline ``platform_id``, else in the pipeline the merge
+        request shows for ``check.sha``; ``None`` when it has none. It is posted with that ``pipeline_id`` and no
+        ``ref``, so GitLab answers 404 rather than create a pipeline. A 403 is :class:`ReviewCheckRefused`; a 404, a
+        merge request or pipeline that is gone, is ``None``."""
+        project = self.client.projects.get(repo_id, lazy=True)
+        open_job = platform_id is not None
+        try:
+            if (
+                platform_id is None
+                and (platform_id := self._review_pipeline_id(project, merge_request_id, check)) is None
+            ):
+                return None
+            statuses = project.commits.get(check.sha, lazy=True).statuses
+            data: dict[str, Any] = {
+                "name": REVIEW_CHECK_NAME,
+                "pipeline_id": platform_id,
+                "description": check.description,
+            }
+            if check.details_url:
+                data["target_url"] = check.details_url
+            if check.state == ReviewCheckState.NEUTRAL:
+                self._skip_review_status(statuses, data, open_job=open_job)
+            else:
+                self._create_review_status(statuses, data | {"state": _REVIEW_STATUS_STATES[check.state]})
+        except GitlabError as err:
+            if err.response_code == 403:
+                raise ReviewCheckRefused(f"GitLab refused the review check on {repo_id}: {err.response_code}") from err
+            if err.response_code == 404:
+                return None
+            raise
+        return platform_id
+
+    def set_review_reaction(self, repo_id: str, merge_request_id: int, *, reviewing: bool) -> None:
+        merge_request = self.client.projects.get(repo_id, lazy=True).mergerequests.get(merge_request_id, lazy=True)
+        try:
+            if reviewing:
+                _create_award_emoji(merge_request, Emoji.EYES, **_REVIEW_CHECK_REQUEST)
+            else:
+                _delete_award_emoji(merge_request, Emoji.EYES, self.current_user.id, **_REVIEW_CHECK_REQUEST)
+        except GitlabError as err:
+            if err.response_code == 403:
+                raise ReviewCheckRefused(f"GitLab refused the review reaction on {repo_id}: 403") from err
+            raise
+
+    def _review_pipeline_id(self, project: Project, merge_request_id: int, check: ReviewCheck) -> int | None:
+        """The merge request's newest parent pipeline on ``check.sha``: its head pipeline while the head is there.
+        GitLab lists them newest first, so the first page usually answers."""
+        merge_request = project.mergerequests.get(merge_request_id, lazy=True)
+        pipelines = merge_request.pipelines.list(iterator=True, **_REVIEW_CHECK_REQUEST)
+        return next(
+            (p.id for p in pipelines if p.sha == check.sha and getattr(p, "source", None) != CHILD_PIPELINE_SOURCE),
+            None,
+        )
+
+    def _skip_review_status(
+        self, statuses: ProjectCommitStatusManager, data: dict[str, Any], *, open_job: bool
+    ) -> None:
+        """End the review ``skipped``. GitLab skips only a job that has not started, so an open job is first finished
+        ``success``; the skipped job then retries it. A GitLab without skipped statuses keeps a success."""
+        if open_job or self._skips_unsupported:
+            self._create_review_status(statuses, data | {"state": "success"})
+        if self._skips_unsupported:
+            return
+        try:
+            self._create_review_status(statuses, data | {"state": "skipped"})
+        except GitlabCreateError as err:
+            if err.response_code != 400:
+                raise
+            self._note_skips_unsupported()
+            if not open_job:
+                self._create_review_status(statuses, data | {"state": "success"})
+
+    @staticmethod
+    def _create_review_status(statuses: ProjectCommitStatusManager, data: dict[str, Any]) -> None:
+        """Post ``data``, once more on a 409: GitLab already retried its own lock before answering it."""
+        try:
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+        except GitlabCreateError as err:
+            if err.response_code != 409:
+                raise
+            statuses.create(data, **_REVIEW_CHECK_REQUEST)
+
+    @classmethod
+    def _note_skips_unsupported(cls) -> None:
+        if not cls._skips_unsupported:
+            cls._skips_unsupported = True
+            logger.warning(
+                "This GitLab rejects a skipped commit status; review checks that did not complete show success, "
+                "with their outcome in the description"
+            )
 
     def get_merge_request_note(
         self, repo_id: str, merge_request_id: int, note_id: int, *, on_diff: bool = False

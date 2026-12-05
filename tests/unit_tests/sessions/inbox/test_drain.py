@@ -23,13 +23,16 @@ from sessions.models import (
     InboxEvent,
     MergeRequestOwnership,
     QuietReason,
+    ReviewEntry,
     Run,
     RunStatus,
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionSubmodule,
 )
-from sessions.queue import EnqueueFailure
+from sessions.queue import ENQUEUE_FAILED_PREFIX, EnqueueFailure, amark_failed_and_advance
+from sessions.review_entries import ReviewEntries
 
 from accounts.models import APIKey
 from codebase.authorization import RepositoryAccessDenied
@@ -65,6 +68,13 @@ async def _queued_next_run(
         session=session, trigger_type=trigger, repo_id=session.repo_id, ref=session.ref if ref is None else ref,
         status=RunStatus.QUEUED, **fields,
     )  # fmt: skip
+
+
+async def _failed_enqueue(started: Run, **_kwargs) -> EnqueueFailure:
+    await amark_failed_and_advance(
+        started, prefix=ENQUEUE_FAILED_PREFIX, err=RuntimeError("x"), log_context="test", skip_dispatch=True
+    )
+    return EnqueueFailure(task_enqueued=False)
 
 
 async def _end(run: Run) -> None:
@@ -377,6 +387,23 @@ class TestNothingToWake:
         stored = await _state(finished)
         assert (stored.wake, stored.reason, stored.state) == (False, QuietReason.RUN_LIMIT, EventState.PENDING)
 
+    async def test_a_merged_submodule_wakes_past_the_run_limit_as_a_submodule_merge(self, enqueue):
+        session = await amake_session()
+        for _ in range(3):
+            await Run.objects.acreate(
+                session=session, trigger_type=SessionOrigin.PIPELINE_WEBHOOK, repo_id=session.repo_id,
+                status=RunStatus.SUCCESSFUL,
+            )  # fmt: skip
+        merged = await amake_event(
+            session, EventKind.SUBMODULE_MERGED, repo_id="group/core", ref="", merge_request_iid=12
+        )
+
+        run = await Drain(session.thread_id).astart()
+
+        assert (run.trigger_type, run.ref, run.merge_request_iid) == (SessionOrigin.SUBMODULE_MERGE, session.ref, None)
+        assert run.prompt.startswith("The merge request `group/core!12` for the submodule `libs/core` was merged")
+        assert (await _state(merged)).state == EventState.TAKEN
+
     async def test_the_run_limit_is_reported_once_the_block_commits(self, enqueue):
         session = await amake_session()
         for _ in range(3):
@@ -481,6 +508,52 @@ class TestAccess:
 
         assert run.user_id == member_user.pk
         denied.assert_not_called()
+
+    async def test_a_requester_who_cant_read_a_fetched_submodule_fails_their_events(self, enqueue, member_user):
+        session = await amake_session(user=member_user)
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=session.repo_id, parent_repo_id=session.repo_id, path="libs/core",
+            repo_id="group/core",
+        )  # fmt: skip
+        event = await amake_event(session)
+        readable = Mock(return_value=set())
+
+        with patch("sessions.admission.assert_can_run"), patch("sessions.inbox.drain.viewable_repo_ids", readable):
+            assert await Drain(session.thread_id).astart() is None
+
+        readable.assert_called_once_with(member_user, ["group/core"])
+        stored = await _state(event)
+        assert (stored.state, stored.failure) == (EventState.FAILED, EventFailure.ACCESS_DENIED)
+        enqueue.assert_not_awaited()
+
+    async def test_a_requester_who_reads_every_fetched_submodule_starts_the_run(self, enqueue, member_user):
+        session = await amake_session(user=member_user)
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=session.repo_id, parent_repo_id=session.repo_id, path="libs/core",
+            repo_id="group/core",
+        )  # fmt: skip
+        await amake_event(session)
+
+        with (
+            patch("sessions.admission.assert_can_run"),
+            patch("sessions.inbox.drain.viewable_repo_ids", Mock(return_value={"group/core"})),
+        ):
+            assert await Drain(session.thread_id).astart() is not None
+
+    async def test_a_mention_is_held_to_no_submodule_check(self, enqueue, member_user):
+        session = await amake_session(user=None)
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=session.repo_id, parent_repo_id=session.repo_id, path="libs/core",
+            repo_id="group/core",
+        )  # fmt: skip
+        await amake_event(session, EventKind.MENTION, author=member_user)
+        readable = Mock(return_value=set())
+
+        with patch("sessions.inbox.drain.viewable_repo_ids", readable):
+            run = await Drain(session.thread_id).astart()
+
+        assert run.user_id == member_user.pk
+        readable.assert_not_called()
 
     async def test_a_denied_requester_fails_only_their_own_requests(self, enqueue, member_user, admin_user):
         session = await amake_session(user=admin_user)
@@ -739,6 +812,34 @@ class TestQueuedClaims:
 
 
 class TestEnqueueFailure:
+    async def _follow_up_job(self) -> tuple[Session, Run, InboxEvent]:
+        session = await amake_session()
+        job = await _queued_next_run(session, trigger=SessionOrigin.API_JOB)
+        payload = {"prompt": "Bump it", "trigger_type": SessionOrigin.API_JOB, "ref": ""}
+        return session, job, await amake_event(session, EventKind.FOLLOW_UP_JOB, payload=payload, run=job)
+
+    async def test_a_follow_up_job_fails_with_the_run_its_caller_follows(self):
+        session, job, follow_up = await self._follow_up_job()
+
+        with patch("sessions.inbox.drain.aenqueue_run", new=AsyncMock(side_effect=_failed_enqueue)):
+            assert await Drain(session.thread_id).astart() is None
+
+        stored = await _state(follow_up)
+        assert (stored.state, stored.failure, stored.run_id) == (EventState.FAILED, EventFailure.RUN_FAILED, job.pk)
+        assert (await Session.objects.aget(pk=session.pk)).active_run_id is None
+
+    async def test_a_follow_up_job_whose_runs_finish_did_not_land_stays_with_that_run(self):
+        session, job, follow_up = await self._follow_up_job()
+
+        with patch(
+            "sessions.inbox.drain.aenqueue_run", new=AsyncMock(return_value=EnqueueFailure(task_enqueued=False))
+        ):
+            assert await Drain(session.thread_id).astart() is None
+
+        stored = await _state(follow_up)
+        assert (stored.state, stored.run_id) == (EventState.TAKEN, job.pk)
+        assert (await Session.objects.aget(pk=session.pk)).active_run_id is None
+
     async def test_it_frees_the_slot_and_puts_the_events_back(self, caplog):
         session = await amake_session()
         event = await amake_event(session)
@@ -1145,15 +1246,7 @@ class TestLegFollowUp:
     async def test_a_failed_enqueue_ends_it_with_its_run_and_keeps_it_linked(self, admin_user):
         run, follow_up = await _leg_follow_up(admin_user)
 
-        async def fail(started, **kwargs):
-            now = timezone.now()
-            await Run.objects.afinish(
-                started, RunStatus.FAILED, skip_dispatch=True, never_started=True, error_message="enqueue_failed: x",
-                finished_at=now, started_at=now,
-            )  # fmt: skip
-            return EnqueueFailure(task_enqueued=False)
-
-        with patch("sessions.inbox.drain.aenqueue_run", new=AsyncMock(side_effect=fail)):
+        with patch("sessions.inbox.drain.aenqueue_run", new=AsyncMock(side_effect=_failed_enqueue)):
             assert await Drain(follow_up.session_id).astart() is None
 
         stored = await _state(follow_up)
@@ -1290,6 +1383,37 @@ class TestMergeRequestJob:
         if linked:
             denied.assert_called_once_with(member_user, ["group/private"])
 
+    @pytest.mark.parametrize("linked", [True, False], ids=["user", "account"])
+    async def test_a_ci_job_is_refused_on_a_session_whose_submodules_it_cant_read(self, enqueue, member_user, linked):
+        person = {"user": member_user, "username": "", "provider": "", "uid": ""} if linked else {}
+        run, job = await _merge_request_job(**person)
+        await SessionSubmodule.objects.acreate(
+            session_id=job.session_id, root_repo_id="group/repo", parent_repo_id="group/repo", path="libs/core",
+            repo_id="group/core",
+        )  # fmt: skip
+        readable = Mock(return_value=set())
+
+        with patch("sessions.inbox.drain.viewable_repo_ids", readable):
+            await Drain(job.session_id).astart()
+
+        stored = await _state(job)
+        assert (stored.state, stored.failure, stored.run_id) == (EventState.FAILED, EventFailure.ACCESS_DENIED, run.pk)
+        assert (await Run.objects.aget(pk=run.pk)).status == RunStatus.FAILED
+        if linked:
+            readable.assert_called_once_with(member_user, ["group/core"])
+
+    async def test_a_ci_job_runs_on_a_session_whose_submodules_its_linked_user_can_read(self, enqueue, member_user):
+        run, job = await _merge_request_job(user=member_user, username="", provider="", uid="")
+        await SessionSubmodule.objects.acreate(
+            session_id=job.session_id, root_repo_id="group/repo", parent_repo_id="group/repo", path="libs/core",
+            repo_id="group/core",
+        )  # fmt: skip
+
+        with patch("sessions.inbox.drain.viewable_repo_ids", Mock(return_value={"group/core"})):
+            started = await Drain(job.session_id).astart()
+
+        assert started.pk == run.pk
+
     async def test_a_ci_job_runs_on_a_session_whose_other_repositories_its_linked_user_can_run_on(
         self, enqueue, member_user
     ):
@@ -1400,3 +1524,63 @@ class TestMergeRequestJob:
         assert run.status == RunStatus.QUEUED
         await Session.objects.filter(pk=owned.session_id).aupdate(active_run_id=None)
         assert (await Drain(owned.session_id).astart()).pk == run.pk
+
+
+class TestAcceptingAReview:
+    async def test_a_run_taking_a_code_review_mention_reviews_its_merge_request_once_it_starts(
+        self, enqueue, admin_user
+    ):
+        session = await amake_session(user=admin_user)
+        payload = mention_payload("@daiv /code-review")
+        await amake_event(session, EventKind.MENTION, payload=payload, author=admin_user, merge_request_iid=9)
+
+        with patch.object(ReviewEntries, "sync_on_commit") as sync:
+            run = await Drain(session.thread_id).astart()
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.repo_id, entry.merge_request_iid, entry.sha) == (session.repo_id, 9, "")
+        sync.assert_not_called()
+
+    async def test_one_batched_with_other_requests_still_makes_its_run_a_review(self, enqueue, admin_user):
+        session = await amake_session(user=admin_user)
+        await _chat(session, "Fix the bug", author=admin_user)
+        payload = mention_payload("@daiv /code-review")
+        await amake_event(session, EventKind.MENTION, payload=payload, author=admin_user, merge_request_iid=9)
+
+        run = await Drain(session.thread_id).astart()
+
+        assert await InboxEvent.objects.filter(run=run).acount() == 2
+        assert await ReviewEntry.objects.filter(run=run).acount() == 1
+
+    async def test_a_jobs_run_keeps_the_one_review_its_post_accepted(self, enqueue):
+        with patch.object(ReviewEntries, "sync_on_commit"):
+            run, job = await _merge_request_job()
+
+        await Drain(job.session.thread_id).astart()
+
+        assert await ReviewEntry.objects.filter(run=run).acount() == 1
+
+    async def test_a_run_taking_the_answer_to_a_reviews_question_reviews_again(self, enqueue, admin_user):
+        session = await amake_session(user=admin_user)
+        asked = await Run.objects.acreate(
+            session=session,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id=session.repo_id,
+            status=RunStatus.WAITING_INPUT,
+            finished_at=timezone.now(),
+        )
+        await ReviewEntry.objects.acreate(run=asked, repo_id=session.repo_id, merge_request_iid=9, sha="abc")
+        await amake_event(session, EventKind.MENTION, author=admin_user, merge_request_iid=9)
+
+        run = await Drain(session.thread_id).astart()
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.merge_request_iid, entry.sha) == (9, "")
+
+    async def test_other_requests_are_no_review(self, enqueue, admin_user):
+        session = await amake_session(user=admin_user)
+        await amake_event(session, EventKind.MENTION, author=admin_user, merge_request_iid=9)
+
+        await Drain(session.thread_id).astart()
+
+        assert not await ReviewEntry.objects.aexists()

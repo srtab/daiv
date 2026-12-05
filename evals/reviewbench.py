@@ -311,7 +311,7 @@ async def review(entry: dict, model_name: str, thinking_level: str | None) -> Re
         head_files = frozenset(ctx.gitrepo.git.ls_files("-z").split("\0")) - {""}
         session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
         try:
-            await acquire_sandbox(session, ctx, {})
+            ctx = await acquire_sandbox(session, ctx, {})
             site = site_settings.snapshot()
             run = RunOverrides(
                 model_names=(model_name,),

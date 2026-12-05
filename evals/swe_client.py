@@ -27,6 +27,7 @@ from codebase.clients.utils import safe_slug
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from codebase.base import ReviewCheck
     from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
 
 logger = logging.getLogger("daiv.clients")
@@ -285,6 +286,10 @@ class SWERepoClient(RepoClient):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request commits")
 
+    def get_commit_line_stats(self, repo_id: str, sha: str) -> tuple[int, int]:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support commit stats")
+
     def get_bot_commit_email(self) -> str:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support bot commit email")
@@ -292,6 +297,14 @@ class SWERepoClient(RepoClient):
     def get_merge_request(self, repo_id: str, merge_request_id: int) -> MergeRequest:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge requests")
+
+    def get_merged_commit(self, repo_id: str, merge_request_id: int) -> str | None:
+        """Not supported for SWE client: evals publish nothing."""
+        raise NotImplementedError("SWERepoClient does not support merge requests")
+
+    def is_ancestor(self, repo_id: str, ancestor: str, descendant: str) -> bool:
+        """Not supported for SWE client: evals publish nothing."""
+        raise NotImplementedError("SWERepoClient does not support commit ancestry")
 
     def get_merge_request_by_branches(self, repo_id: str, source_branch: str) -> MergeRequest | None:
         """SWE runs have no merge-request concept: there is never an open MR, so report
@@ -310,6 +323,12 @@ class SWERepoClient(RepoClient):
     ):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support merge request emojis")
+
+    def set_review_check(
+        self, repo_id: str, merge_request_id: int, check: ReviewCheck, *, platform_id: int | None
+    ) -> int | None:
+        """Not supported for SWE client."""
+        raise NotImplementedError("SWERepoClient does not support review checks")
 
     @cached_property
     def current_user(self) -> User:

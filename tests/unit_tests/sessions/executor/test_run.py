@@ -2,7 +2,7 @@ import asyncio
 import dataclasses
 import json
 import uuid
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
@@ -14,20 +14,38 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redisvl.exceptions import RedisSearchError
 from sessions.archive import ArchiveRestoreError
 from sessions.artifacts import RunArtifactStore, aresolve_active_run
-from sessions.executor.lock import Held, NoLock, SessionLockLostError, SessionLockTimeoutError, Wait
-from sessions.executor.run import RunStoppedError, _record_publish_result, _until_stopped, execute_run, stream_run
+from sessions.executor.acted import stamp_first_tool_call
+from sessions.executor.lock import (
+    Held,
+    NoLock,
+    SessionLockLostError,
+    SessionLockTimeoutError,
+    Wait,
+    WorkerShutdownError,
+)
+from sessions.executor.run import (
+    PersonRepoAccess,
+    RunStoppedError,
+    SubmoduleHints,
+    _record_publish_result,
+    _until_stopped,
+    execute_run,
+    stream_run,
+)
 from sessions.executor.spec import RunHooks
 from sessions.inbox.ownership import Ownerships
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord
 
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.events import PUBLISH_RESULT_EVENT, publish_result_payload, repo_publish_payload
+from automation.agent.git_state import RepoPublish
 from automation.agent.provider_errors import tag_provider_failure
 from automation.agent.publishers import PublishOutcome
 from automation.agent.questions import render_questions
@@ -38,7 +56,8 @@ from automation.agent.workspace.browser import SandboxBrowser
 from automation.agent.workspace.disk import DiskWorkspace
 from automation.agent.workspace.git_runners import LocalGitRunner
 from automation.agent.workspace.sandbox import SandboxWorkspace
-from codebase.base import MergeRequestDiffStats, Scope
+from automation.agent.workspace.session import SandboxSession
+from codebase.base import MergeRequest, MergeRequestDiffStats, Scope, User
 from codebase.clients.base import GitEgressCredential
 from codebase.repo_config import RepositoryConfig
 from core.constants import INTERRUPTED_MESSAGE
@@ -92,6 +111,8 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
     with agent_stack(agent) as stack:
         await execute_run(spec)
 
+    access = stack.context_kwargs.pop("access")
+    assert (stack.context_kwargs.pop("submodule_branches"), stack.context_kwargs.pop("submodule_pins")) == ({}, {})
     assert stack.context_kwargs == {
         "repo_id": "owner/repo",
         "scope": Scope.GLOBAL,
@@ -103,7 +124,9 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         "sandbox_spec": stack.build_spec.return_value,
         "acting_user_id": 7,
         "references": refs,
+        "defer_clone": False,
     }
+    assert isinstance(access, PersonRepoAccess)
     stack.build_spec.assert_awaited_once_with("env-1")
     stack.snapshot.assert_called_once_with()
     stack.resolve.assert_called_once_with(
@@ -112,6 +135,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         run=RunOverrides(agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="low"),
     )
     stack.build_servers.assert_called_once_with(7, {"sentry": "off"})
+    stack.list_tools.assert_awaited_once_with(stack.build_servers.return_value)
     stack.create_agent.assert_awaited_once_with(
         settings=stack.resolve.return_value,
         ctx=stack.ctx,
@@ -120,7 +144,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_servers=stack.build_servers.return_value,
+        mcp_tools=stack.list_tools.return_value,
         session_links=ANY,
         delegator=ANY,
     )
@@ -135,6 +159,55 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
     )
     assert agent.ainvoke.call_args.args == ({"messages": list(spec.input_messages)},)
     assert agent.ainvoke.call_args.kwargs == {"config": stack.langsmith.return_value, "context": stack.ctx}
+
+
+async def test_it_lists_the_mcp_tools_while_the_workspace_is_prepared():
+    listing_started, workspace_prepared = asyncio.Event(), asyncio.Event()
+
+    with agent_stack(_agent()) as stack:
+
+        async def _list(servers):
+            stack.events.append("listing started")
+            listing_started.set()
+            await workspace_prepared.wait()
+            return ["listed"]
+
+        async def _fast_forward(*args):
+            await listing_started.wait()
+            stack.events.append("workspace prepared")
+            workspace_prepared.set()
+
+        stack.list_tools.side_effect = _list
+        stack.fast_forward.side_effect = _fast_forward
+        await asyncio.wait_for(execute_run(make_spec()), timeout=5)
+
+    assert stack.events.index("listing started") < stack.events.index("workspace prepared")
+    assert stack.create_agent.await_args.kwargs["mcp_tools"] == ["listed"]
+
+
+async def test_a_run_that_fails_before_its_agent_is_built_cancels_its_mcp_listing():
+    cancelled, listing_started = [], asyncio.Event()
+
+    async def _list(servers):
+        listing_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    async def _fast_forward(*args):
+        await listing_started.wait()
+        raise RuntimeError("fast-forward failed")
+
+    with agent_stack(_agent()) as stack:
+        stack.list_tools.side_effect = _list
+        stack.fast_forward.side_effect = _fast_forward
+        with pytest.raises(RuntimeError, match="fast-forward failed"):
+            await asyncio.wait_for(execute_run(make_spec()), timeout=5)
+
+    assert cancelled == [True]
+    stack.create_agent.assert_not_awaited()
 
 
 async def test_session_run_clones_its_extra_repos():
@@ -358,6 +431,104 @@ async def test_the_steps_run_in_order_inside_the_slot():
         "stream ended",
     ]
     assert await active_holder(thread_id) is None
+
+
+def _touch_tool(events: list[str], *, is_async: bool = False):
+    def touch(path: str) -> str:
+        """Touch ``path``."""
+        events.append(f"touched {path}")
+        return "ok"
+
+    async def atouch(path: str) -> str:
+        """Touch ``path``."""
+        return touch(path)
+
+    return tool(atouch if is_async else touch)
+
+
+def _agent_touching(agent: MagicMock, touch, *paths: str) -> None:
+    async def _invoke(*_args, **_kwargs):
+        for path in paths:
+            await touch.ainvoke({"path": path})
+        return {"messages": [MagicMock(content="done")]}
+
+    agent.ainvoke = AsyncMock(side_effect=_invoke)
+
+
+@contextmanager
+def _stamp_writes(events: list[str], *, side_effect=None):
+    """The stamp's ``Run`` write, recorded in ``events``."""
+    write = AsyncMock(side_effect=side_effect or (lambda **_: events.append("stamped")))
+    with patch("sessions.executor.acted.Run") as run_model:
+        run_model.objects.filter.return_value.aupdate = write
+        yield run_model.objects.filter
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_agents_first_tool_call_stamps_the_run_before_the_tool_runs(is_async):
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a", "b")
+        with _stamp_writes(stack.events) as stamped_rows:
+            await execute_run(make_spec(run_id="run-1"))
+
+    assert [event for event in stack.events if event == "stamped" or event.startswith("touched")] == [
+        "stamped",
+        "touched a",
+        "touched b",
+    ]
+    stamped_rows.assert_called_once_with(pk="run-1", agent_acted_at__isnull=True)
+
+
+async def test_a_run_whose_agent_called_no_tool_is_never_stamped():
+    agent = _agent()
+
+    with agent_stack(agent) as stack, _stamp_writes(stack.events) as stamped_rows:
+        await execute_run(make_spec(run_id="run-1"))
+
+    stamped_rows.assert_not_called()
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_a_failed_stamp_fails_the_run_before_the_tool_runs(is_async):
+    agent = _agent()
+
+    with agent_stack(agent) as stack:
+        _agent_touching(agent, _touch_tool(stack.events, is_async=is_async), "a")
+        with (
+            _stamp_writes(stack.events, side_effect=RuntimeError("db down")),
+            pytest.raises(RuntimeError, match="db down"),
+        ):
+            await execute_run(make_spec(run_id="run-1"))
+
+    assert "touched a" not in stack.events
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync-tool", "async-tool"])
+async def test_the_stamp_lands_on_the_runs_row_and_keeps_the_first_call(is_async):
+    run = await Run.objects.acreate(
+        session_id=await amake_job_session(), trigger_type=SessionOrigin.API_JOB, repo_id="owner/repo"
+    )
+    touch = _touch_tool([], is_async=is_async)
+
+    await touch.ainvoke({"path": "outside"})
+    with stamp_first_tool_call(None):
+        await touch.ainvoke({"path": "unbound"})
+    await run.arefresh_from_db()
+    assert run.agent_acted_at is None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "a"})
+    await run.arefresh_from_db()
+    first = run.agent_acted_at
+    assert first is not None
+
+    with stamp_first_tool_call(str(run.pk)):
+        await touch.ainvoke({"path": "b"})
+    await run.arefresh_from_db()
+    assert run.agent_acted_at == first
 
 
 @pytest.mark.django_db(transaction=True)
@@ -995,18 +1166,18 @@ async def test_a_worker_shutdown_stops_a_run_waiting_for_the_slot_and_ends_it_in
     with (
         agent_stack(_agent()) as stack,
         patch("sessions.executor.lock.LOCK_POLL_INTERVAL_S", 0.01),
-        pytest.raises(RunStoppedError),
+        pytest.raises(WorkerShutdownError),
     ):
         await asyncio.gather(execute_run(spec, RunHooks(on_failure=on_failure)), _shut_down_soon())
 
-    assert isinstance(on_failure.await_args.args[0], RunStoppedError)
+    assert isinstance(on_failure.await_args.args[0], WorkerShutdownError)
     stack.create_agent.assert_not_awaited()
     assert await active_holder(thread_id) == "chat-run"
     await run.arefresh_from_db()
     assert (run.status, run.error_message) == (RunStatus.FAILED, INTERRUPTED_MESSAGE)
 
 
-async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+def _agent_a_worker_shutdown_stops(worker_shutdown) -> AsyncMock:
     agent = _agent()
 
     async def _invoke(*_args, **_kwargs):
@@ -1014,9 +1185,58 @@ async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(w
         await asyncio.Event().wait()
 
     agent.ainvoke = AsyncMock(side_effect=_invoke)
+    return agent
 
-    with agent_stack(agent), patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01), pytest.raises(RunStoppedError):
+
+async def test_a_worker_shutdown_stops_a_run_that_has_no_stop_check_of_its_own(worker_shutdown):
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
         await execute_run(make_spec())
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_run_finished_sees_what_on_failure_wrote_to_a_run_a_worker_shutdown_stopped(
+    worker_shutdown, run_finished_spy
+):
+    session, run = await _job_run()
+    agent = _agent_a_worker_shutdown_stops(worker_shutdown)
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        await Run.objects.filter(pk=run.pk).aupdate(classify_eligible=False)
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with (
+        agent_stack(agent),
+        patch("sessions.executor.run.STOP_POLL_INTERVAL_S", 0.01),
+        pytest.raises(WorkerShutdownError),
+    ):
+        await execute_run(spec, RunHooks(on_failure=_on_failure))
+
+    finished = run_finished_spy.call_args.kwargs["run"]
+    assert (finished.error_message, finished.classify_eligible) == (INTERRUPTED_MESSAGE, False)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_its_should_stop_stopped_is_not_interrupted_by_a_worker_shutdown_that_follows(worker_shutdown):
+    session, run = await _job_run()
+
+    async def _on_failure(exc, *, draft_published, snapshot):
+        worker_shutdown.request()
+
+    spec = make_spec(thread_id=session.thread_id, lock=Wait(holder_id=str(run.pk), timeout_s=1), run_id=str(run.pk))
+
+    with agent_stack(_agent()), pytest.raises(RunStoppedError) as stopped:
+        await execute_run(spec, RunHooks(on_failure=_on_failure), should_stop=AsyncMock(return_value=True))
+
+    assert not isinstance(stopped.value, WorkerShutdownError)
+    await run.arefresh_from_db()
+    assert run.status == RunStatus.RUNNING
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1151,7 +1371,7 @@ async def test_it_hands_the_extra_options_to_the_clone_and_the_agent():
         workspace=ANY,
         artifact_store=ANY,
         tool_media_store=ANY,
-        mcp_servers=[],
+        mcp_tools=[],
         session_links=ANY,
         delegator=ANY,
         capture_patch=True,
@@ -1667,6 +1887,32 @@ async def test_a_failing_on_context_ready_fails_the_run_before_any_agent_is_buil
     on_failure.assert_awaited_once_with(error, draft_published=False, snapshot=None)
 
 
+async def test_a_run_is_announced_started_once_its_on_context_ready_passed():
+    order: list = []
+
+    async def _ready(_ref):
+        order.append("ready")
+
+    started = AsyncMock(side_effect=lambda run_id: order.append(("started", run_id)))
+    with agent_stack(_agent()), patch("sessions.review_entries.ReviewEntries.astart", started):
+        await execute_run(make_spec(run_id="run-1"), RunHooks(on_context_ready=_ready))
+
+    assert order == ["ready", ("started", "run-1")]
+
+
+async def test_a_run_whose_on_context_ready_failed_is_never_announced_started():
+    hooks = RunHooks(on_context_ready=AsyncMock(side_effect=RuntimeError("stopped")))
+
+    with (
+        agent_stack(_agent()),
+        patch("sessions.review_entries.ReviewEntries.astart", AsyncMock()) as started,
+        pytest.raises(RuntimeError, match="stopped"),
+    ):
+        await execute_run(make_spec(run_id="run-1"), hooks)
+
+    started.assert_not_awaited()
+
+
 async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
     error = LookupError("Sandbox environment 'env-1' not found")
     on_failure = AsyncMock()
@@ -1682,14 +1928,61 @@ async def test_an_unknown_environment_id_fails_the_run_before_the_clone():
 
 def _sandbox_ctx(client: FakeSandboxClient, *, credential_source=None, browser: bool = False) -> MagicMock:
     """The stubbed clone's ``RuntimeCtx`` for a sandbox run: its spec, its open client and its credential source."""
-    return MagicMock(
+    ctx = MagicMock(
         repo=SimpleNamespace(ref="main", clone_seconds=2.5),
         sandbox=sandbox_spec(browser=browser),
         sandbox_client=client,
         credential_source=credential_source,
         bot_username="daiv",
         scope=Scope.GLOBAL,
+        fetched_submodules=(),
     )
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=ctx)
+    return ctx
+
+
+async def test_the_agent_is_built_with_the_lfs_a_fresh_containers_seed_downloaded():
+    client = FakeSandboxClient.opened()
+    ctx = _sandbox_ctx(client)
+    downloaded = _sandbox_ctx(client)
+    ctx.adownload_deferred_lfs = AsyncMock(return_value=downloaded)
+
+    with agent_stack(_agent(), ctx=ctx) as stack:
+        await execute_run(make_spec())
+
+    assert stack.create_agent.await_args.kwargs["ctx"] is downloaded
+
+
+async def test_a_run_that_fetched_the_warm_containers_submodules_reuses_it():
+    client = FakeSandboxClient.opened()
+    session_id = client.add_running_session("sess-1")
+    ctx = _sandbox_ctx(client)
+    ctx.fetched_submodules = ("g/app:libs/core=g/core",)
+    earlier = SandboxSession(client, ctx.sandbox, fetched_submodules=ctx.fetched_submodules).fingerprint
+
+    with agent_stack(_agent(), ctx=ctx, checkpointed={"session_id": session_id, "sandbox_fingerprint": earlier}):
+        await execute_run(make_spec())
+
+    assert client.calls_to("close_session") == [(session_id, False)]
+
+
+@pytest.mark.parametrize(
+    ("checkpointed", "defer"),
+    [
+        pytest.param({"session_id": "sess-1"}, True, id="names-a-container"),
+        pytest.param({}, False, id="names-none"),
+        pytest.param(None, False, id="first-turn"),
+    ],
+)
+async def test_a_sandbox_run_defers_its_clone_only_when_its_checkpoint_names_a_container(checkpointed, defer):
+    """Only a container the thread last held can be reused warm; any other run seeds one from the clone."""
+    client = FakeSandboxClient.opened()
+    client.add_running_session("sess-1")
+
+    with agent_stack(_agent(), ctx=_sandbox_ctx(client), checkpointed=checkpointed) as stack:
+        await execute_run(make_spec())
+
+    assert stack.context_kwargs["defer_clone"] is defer
 
 
 @pytest.mark.parametrize(
@@ -2454,15 +2747,22 @@ class TestFastForward:
         return SimpleNamespace(session=session, fast_forward=AsyncMock(return_value=result))
 
     def _ctx(self, *, ref="chore/x", detached=False):
-        return SimpleNamespace(repo=SimpleNamespace(ref=ref, head_detached=detached))
+        from codebase.repo_config import Checkout
+
+        return SimpleNamespace(
+            repo=SimpleNamespace(ref=ref, head_detached=detached),
+            config=SimpleNamespace(checkout=Checkout(submodules=True, lfs=True)),
+        )
 
     async def test_a_warm_sandbox_is_brought_up_to_the_remote_branch(self):
         from sessions.executor.run import _fast_forward
 
+        from automation.agent.workspace.git_manager import PublishScope
+
         workspace = self._workspace("WARM")
 
         assert await _fast_forward(make_spec(), self._ctx(), workspace) == "advanced"
-        workspace.fast_forward.assert_awaited_once_with("chore/x")
+        workspace.fast_forward.assert_awaited_once_with("chore/x", scope=PublishScope(submodules=True, lfs=True))
 
     @pytest.mark.parametrize(
         ("acquisition", "ctx", "thread_id"),
@@ -2644,3 +2944,271 @@ class TestBrowserRelease:
 
         assert events == ["browser released stop=False"]
         assert client.calls_to("close_session") == []
+
+
+@pytest.mark.django_db
+class TestPersonRepoAccess:
+    """Research R4, R14: the checkout reads and publishes as the run's attributed person."""
+
+    @staticmethod
+    def _run(**kwargs):
+        from tests.unit_tests.sessions.conftest import make_run
+
+        return make_run(session_id=str(uuid.uuid4()), status="RUNNING", **kwargs)
+
+    def test_a_daiv_user_is_checked_by_visibility_and_running(self, member_user):
+        run = self._run(user=member_user, acts_as_user=False)
+        access = PersonRepoAccess(str(run.pk))
+
+        with (
+            patch("codebase.authorization.can_view", return_value=True) as can_view,
+            patch("codebase.authorization.can_run", return_value=False) as can_run,
+            patch("codebase.authorization.is_catalogued", return_value=True) as catalogued,
+        ):
+            assert (access.can_read("g/lib"), access.can_write("g/lib"), access.in_catalog("g/lib")) == (
+                True,
+                False,
+                True,
+            )
+
+        can_view.assert_called_once_with(member_user, "g/lib")
+        can_run.assert_called_once_with(member_user, "g/lib")
+        catalogued.assert_called_once_with("g/lib")
+
+    def test_a_platform_account_is_checked_by_its_mirrored_access(self):
+        run = self._run(external_provider="gitlab", external_uid="42")
+        access = PersonRepoAccess(str(run.pk))
+
+        with (
+            patch("codebase.authorization.platform_account_can_view", return_value=True) as can_view,
+            patch("codebase.authorization.platform_account_can_write", return_value=True) as can_write,
+        ):
+            assert access.can_read("g/lib") and access.can_write("g/lib")
+
+        can_view.assert_called_once_with("42", "g/lib")
+        can_write.assert_called_once_with("42", "g/lib")
+
+    def test_a_run_daiv_started_on_its_own_uses_its_sessions_platform_account(self):
+        from sessions.models import Session, SessionOrigin
+
+        run = self._run(trigger_type=SessionOrigin.PIPELINE_WEBHOOK)
+        Session.objects.filter(pk=run.session_id).update(external_provider="gitlab", external_uid="77")
+        access = PersonRepoAccess(str(run.pk))
+
+        with patch("codebase.authorization.platform_account_can_view", return_value=True) as can_view:
+            assert access.can_read("g/lib")
+
+        can_view.assert_called_once_with("77", "g/lib")
+        run.refresh_from_db()
+        assert (run.user_id, run.external_uid) == (None, "")
+
+    @pytest.mark.parametrize("run_id", [None, "missing"])
+    def test_no_person_answers_no_but_the_catalog_still_answers(self, run_id):
+        from sessions.models import Session
+
+        if run_id == "missing":
+            run = self._run()
+            Session.objects.filter(pk=run.session_id).update(external_provider="gitlab", external_uid="77")
+            run_id = str(run.pk)
+        access = PersonRepoAccess(run_id)
+
+        with patch("codebase.authorization.is_catalogued", return_value=True):
+            assert (access.can_read("g/lib"), access.can_write("g/lib"), access.in_catalog("g/lib")) == (
+                False,
+                False,
+                True,
+            )
+
+    def test_the_lookup_happens_once_on_the_first_check(self, django_assert_num_queries, member_user):
+        run = self._run(user=member_user)
+        access = PersonRepoAccess(str(run.pk))
+
+        with patch("codebase.authorization.can_view", return_value=True), django_assert_num_queries(1):
+            access.can_read("a")
+            access.can_read("b")
+
+
+def _submodule_ctx():
+    from automation.agent.context import SubmoduleRole
+
+    def sub(path, repo_id, parent=""):
+        role = SubmoduleRole(path=path, parent_path=parent, recorded_commit="c" * 40, target_branch="main")
+        return SimpleNamespace(repo_id=repo_id, submodule=role)
+
+    root = SimpleNamespace(
+        repo_id="owner/repo",
+        ref="main",
+        head_detached=False,
+        clone_seconds=0.0,
+        submodules=(sub("libs/lib", "g/lib"), sub("libs/lib/vendor/inner", "g/inner", "libs/lib")),
+    )
+    return disk_ctx(repo=root, repos=(root,))
+
+
+class TestSubmodulesInTheRun:
+    async def test_fetched_submodules_are_recorded_before_the_agent_runs(self):
+        from sessions.multi_repo import FetchedSubmodule
+
+        agent = _agent()
+        spec = make_spec()
+        recorded_at_invoke = []
+
+        with agent_stack(agent, ctx=_submodule_ctx()) as stack:
+            agent.ainvoke.side_effect = lambda *a, **k: (
+                recorded_at_invoke.append(stack.record_submodules.await_count)
+                or {"messages": [MagicMock(content="ok")]}
+            )
+            await execute_run(spec)
+
+        assert recorded_at_invoke == [1]
+        stack.record_submodules.assert_awaited_once_with(
+            spec.thread_id,
+            [
+                FetchedSubmodule("owner/repo", "owner/repo", "libs/lib", "g/lib"),
+                FetchedSubmodule("owner/repo", "g/lib", "libs/lib/vendor/inner", "g/inner"),
+            ],
+        )
+
+    async def test_the_hints_reach_the_checkout(self):
+        hints = SubmoduleHints(
+            {"owner/repo": {"libs/lib": "daiv/x"}}, {"owner/repo": {"libs/lib": ("a", "b")}}, frozenset()
+        )
+
+        with agent_stack(_agent()) as stack:
+            stack.submodule_hints.return_value = hints
+            await execute_run(make_spec())
+
+        assert stack.context_kwargs["submodule_branches"] == {"owner/repo": {"libs/lib": "daiv/x"}}
+        assert stack.context_kwargs["submodule_pins"] == {"owner/repo": {"libs/lib": ("a", "b")}}
+
+    async def test_a_parent_whose_merge_request_merged_starts_from_its_default_branch(self):
+        from automation.agent.context import ExtraRepo
+
+        hints = SubmoduleHints({}, {"owner/repo": {"libs/lib": ("a", "b")}}, frozenset({"owner/repo", "g/mod"}))
+        merge_request = MagicMock()
+
+        with agent_stack(_agent()) as stack:
+            stack.submodule_hints.return_value = hints
+            stack.load_extra_repos.return_value = [
+                SimpleNamespace(repo_id="g/mod", ref="daiv/mod", sandbox_environment_id=None)
+            ]
+            await execute_run(make_spec(ref="daiv/fix", merge_request=merge_request))
+
+        assert (stack.context_kwargs["ref"], stack.context_kwargs["merge_request"]) == (None, None)
+        assert stack.context_kwargs["extra_repos"] == [ExtraRepo("g/mod", "")]
+
+    @pytest.mark.parametrize("persist_ref", [True, False])
+    async def test_a_submodule_publish_updates_its_row_and_is_claimed_for_the_watch(self, persist_ref):
+        sub = RepoPublish(
+            repo_id="g/lib",
+            merge_request=MergeRequest(
+                repo_id="g/lib",
+                merge_request_id=3,
+                source_branch="daiv/lib",
+                target_branch="main",
+                title="t",
+                description="d",
+                author=User(id=1, username="daiv"),
+                web_url="u",
+            ),
+            published=True,
+            current_ref="",
+            pushed_sha="lib-sha",
+            submodule_path="libs/lib",
+            root_repo_id="owner/repo",
+            parent_repo_id="owner/repo",
+        )
+        agent = _agent(state={"repo_publishes": [sub.to_state()]})
+        spec = make_spec(persist_ref=persist_ref, arm_watch=True, run_id=str(uuid.uuid4()))
+
+        with agent_stack(agent) as stack:
+            await execute_run(spec)
+
+        stack.persist_submodules.assert_awaited_once()
+        assert stack.persist_submodules.await_args.args == (spec.thread_id, [sub])
+        assert ("g/lib", "lib-sha") in [(claim["repo_id"], claim["pushed_sha"]) for claim in stack.claimed]
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSubmoduleHintsLoad:
+    async def _session(self, **fields):
+        from sessions.models import Session
+
+        return await Session.objects.acreate(thread_id=str(uuid.uuid4()), origin="chat", repo_id="owner/repo", **fields)
+
+    async def test_branches_come_from_the_rows_and_pins_from_the_runs_merge_event(self):
+        from sessions.models import EventKind, InboxEvent, Run, SessionSubmodule
+
+        session = await self._session()
+        run = await Run.objects.acreate(
+            session=session, trigger_type="submodule_merge", repo_id="owner/repo", status="RUNNING", prompt=""
+        )
+        await SessionSubmodule.objects.acreate(
+            session=session,
+            root_repo_id="owner/repo",
+            parent_repo_id="owner/repo",
+            path="libs/lib",
+            repo_id="g/lib",
+            ref="daiv/lib",
+        )
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id="owner/repo", parent_repo_id="owner/repo", path="libs/ui", repo_id="g/ui"
+        )
+        await InboxEvent.objects.acreate(
+            session=session,
+            kind=EventKind.SUBMODULE_MERGED,
+            source_key="submodule_merged:g/core!12",
+            repo_id="g/core",
+            wake=True,
+            run=run,
+            state="taken",
+            payload={
+                "path": "libs/core",
+                "root_repo_id": "owner/repo",
+                "merge_request_iid": 12,
+                "recorded_sha": "r",
+                "merged_sha": "m",
+            },
+        )
+
+        with patch.object(SubmoduleHints, "_amerged_parents", AsyncMock(return_value=frozenset())):
+            hints = await SubmoduleHints.aload(make_spec(thread_id=session.thread_id, run_id=str(run.pk)), [])
+
+        assert hints.branches == {"owner/repo": {"libs/lib": "daiv/lib"}}
+        assert hints.pins == {"owner/repo": {"libs/core": ("r", "m")}}
+
+    async def test_a_merged_parent_is_asked_of_the_platform(self):
+        from sessions.models import SessionSubmodule
+
+        session = await self._session(merge_request_iid=5)
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id="owner/repo", parent_repo_id="owner/repo", path="libs/lib", repo_id="g/lib"
+        )
+        event = SimpleNamespace(repo_id="g/lib", payload={"root_repo_id": "owner/repo"})
+        client = MagicMock()
+        client.get_merge_request.return_value = MagicMock(merged=True)
+        rows = [row async for row in SessionSubmodule.objects.filter(session=session)]
+
+        with patch("codebase.clients.RepoClient.create_instance", return_value=client):
+            merged = await SubmoduleHints._amerged_parents(make_spec(thread_id=session.thread_id), [event], rows, [])
+
+        assert merged == frozenset({"owner/repo"})
+        client.get_merge_request.assert_called_once_with("owner/repo", 5)
+
+    async def test_a_chat_sessions_parent_is_the_merge_request_its_latest_run_published(self):
+        from sessions.models import Run
+
+        session = await self._session()
+        for iid in (6, 7):
+            await Run.objects.acreate(
+                session=session, trigger_type="chat", repo_id="owner/repo", status="SUCCESSFUL", merge_request_iid=iid
+            )
+        event = SimpleNamespace(repo_id="g/lib", payload={"root_repo_id": "owner/repo"})
+        client = MagicMock()
+        client.get_merge_request.return_value = MagicMock(merged=True)
+
+        with patch("codebase.clients.RepoClient.create_instance", return_value=client):
+            merged = await SubmoduleHints._amerged_parents(make_spec(thread_id=session.thread_id), [event], [], [])
+
+        assert merged == frozenset({"owner/repo"})
+        client.get_merge_request.assert_called_once_with("owner/repo", 7)

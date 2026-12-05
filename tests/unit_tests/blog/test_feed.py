@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET  # noqa: S405
 from datetime import date
 
@@ -58,6 +59,13 @@ def test_sitemap_lastmod_is_the_update_date_when_a_post_has_one(write_post):
     content = Client().get(reverse("sitemap")).content.decode()
     assert "<lastmod>2026-12-15</lastmod>" in content
     assert "<lastmod>2026-12-14</lastmod>" not in content
+
+
+def test_sitemap_dates_the_blog_index_by_its_most_recent_change(write_post):
+    write_post(slug="newer", date=date(2026, 12, 14))
+    write_post(slug="older", date=date(2026, 12, 1), updated=date(2026, 12, 15))
+    content = Client().get(reverse("sitemap")).content.decode()
+    assert re.search(r"/blog/</loc><lastmod>(.*?)</lastmod>", content)[1] == "2026-12-15"
 
 
 def test_sitemap_has_no_blog_without_visible_posts(posts_dir):

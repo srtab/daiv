@@ -11,7 +11,16 @@ from allauth.socialaccount.models import SocialAccount
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 from sessions.executor.lock import DeadWorkerError
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SpendRecord, SpendTask
+from sessions.models import (
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+    SpendRecord,
+    SpendTask,
+)
 from sessions.signal_defs import run_ended, run_finished
 
 from core import worker_liveness
@@ -416,6 +425,71 @@ class TestMultiRepoVisibility:
 
 
 @pytest.mark.django_db
+class TestSubmoduleRows:
+    @staticmethod
+    def _session(**kwargs) -> tuple[Session, Run]:
+        session = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="g/app", **kwargs
+        )
+        SessionRepository.objects.create(session=session, position=1, repo_id="g/mod")
+        SessionSubmodule.objects.create(
+            session=session, root_repo_id="g/app", parent_repo_id="g/app", path="libs/core", repo_id="g/core"
+        )
+        return session, Run.objects.create(session=session, trigger_type=SessionOrigin.API_JOB, repo_id="g/app")
+
+    def test_hidden_from_a_reader_of_every_repository_but_a_submodules(self, other_user):
+        session, run = self._session()
+        for repo_id in ("g/app", "g/mod"):
+            grant_read_access(other_user, repo_id)
+
+        assert not Session.objects.visible_to(other_user).filter(pk=session.pk).exists()
+        assert not Run.objects.visible_to(other_user).filter(pk=run.pk).exists()
+
+    def test_visible_to_a_reader_of_every_repository_and_submodule(self, other_user):
+        session, run = self._session()
+        for repo_id in ("g/app", "g/mod", "g/core"):
+            grant_read_access(other_user, repo_id)
+
+        assert Session.objects.visible_to(other_user).filter(pk=session.pk).exists()
+        assert Run.objects.visible_to(other_user).filter(pk=run.pk).exists()
+
+    def test_an_admin_sees_it_without_access(self, admin_user):
+        session, run = self._session()
+
+        assert Session.objects.visible_to(admin_user).filter(pk=session.pk).exists()
+        assert Run.objects.visible_to(admin_user).filter(pk=run.pk).exists()
+
+    def test_hidden_from_its_owner_and_run_starter_who_cant_read_a_submodule(self, member_user):
+        session, run = self._session(user=member_user)
+        Run.objects.filter(pk=run.pk).update(user=member_user)
+
+        assert not Session.objects.visible_to(member_user).filter(pk=session.pk).exists()
+        assert not Run.objects.visible_to(member_user).filter(pk=run.pk).exists()
+
+    def test_visible_to_its_owner_who_reads_every_submodule(self, member_user):
+        session, _run = self._session(user=member_user)
+        grant_read_access(member_user, "g/core")
+
+        assert Session.objects.visible_to(member_user).filter(pk=session.pk).exists()
+
+    def test_a_submodule_merge_pending_is_live_work(self):
+        session, _run = self._session()
+        Run.objects.filter(session=session).update(status=RunStatus.SUCCESSFUL)
+        idle = Session.objects.filter(pk=session.pk).without_live_work()
+
+        assert idle.exists()
+        SessionSubmodule.objects.filter(session=session).update(merge_pending=True)
+        assert not idle.exists()
+
+    def test_a_submodules_merge_request_finds_its_session(self):
+        session, _run = self._session()
+        SessionSubmodule.objects.filter(session=session).update(merge_request_iid=12)
+
+        assert list(Session.objects.on_merge_request(12, repo_id="g/core")) == [session]
+        assert not Session.objects.on_merge_request(12, repo_id="g/app").exists()
+
+
+@pytest.mark.django_db
 class TestOwnedBy:
     def test_an_admin_gets_only_their_own_sessions(self, admin_user, other_user):
         mine = Session.objects.create(thread_id=str(uuid.uuid4()), origin=SessionOrigin.CHAT, user=admin_user)
@@ -479,6 +553,71 @@ class TestLatestInSession:
         runs = sorted([_run_at(session, now), _run_at(session, now)], key=lambda run: run.id)
 
         assert list(Run.objects.latest_in_session()) == [runs[-1]]
+
+
+@pytest.mark.django_db
+class TestWithRowRuns:
+    def test_loads_only_the_newest_run_of_each_session(self, member_user, django_assert_num_queries):
+        now = timezone.now()
+        session = _session(member_user)
+        for hours in (3, 2, 1):
+            _run_at(session, now - timedelta(hours=hours))
+        newest = _run_at(session, now)
+        other_newest = _run_at(_session(member_user), now - timedelta(days=1))
+
+        with django_assert_num_queries(2):
+            rows = {row.pk: row.latest_runs for row in Session.objects.with_row_runs()}
+
+        assert rows == {session.pk: [newest], other_newest.session_id: [other_newest]}
+
+    def test_a_session_without_runs_has_none(self, member_user):
+        session = _session(member_user)
+
+        assert Session.objects.with_row_runs().get(pk=session.pk).latest_runs == []
+
+
+def _mr_run(session, created_at, iid=None, url="") -> Run:
+    return _run_at(session, created_at, merge_request_iid=iid, merge_request_web_url=url)
+
+
+@pytest.mark.django_db
+class TestWithLinkedMergeRequest:
+    @pytest.mark.parametrize(
+        ("scoped_iid", "runs", "expected"),
+        [
+            (None, [(None, ""), (12, "https://git/mr/12"), (9, "https://git/mr/9")], (12, "https://git/mr/12")),
+            (5, [(12, "https://git/mr/12"), (5, "https://git/mr/5")], (5, "https://git/mr/5")),
+            (5, [(5, ""), (5, "https://git/mr/5")], (5, "https://git/mr/5")),
+            (5, [(12, "https://git/mr/12")], (5, None)),
+            (5, [(None, "")], (5, None)),
+            (None, [(None, "")], (None, None)),
+        ],
+        ids=[
+            "newest-run-that-published",
+            "session-scope-wins",
+            "older-run-url",
+            "never-another-mrs-url",
+            "no-url",
+            "none",
+        ],
+    )
+    def test_annotates_the_iid_and_url_a_row_links(self, member_user, scoped_iid, runs, expected):
+        now = timezone.now()
+        session = _session(member_user, merge_request_iid=scoped_iid)
+        for age, (iid, url) in enumerate(runs):
+            _mr_run(session, now - timedelta(minutes=age), iid, url)
+
+        row = Session.objects.with_linked_merge_request().get(pk=session.pk)
+
+        assert (row.linked_mr_iid, row.linked_mr_url) == expected
+
+    def test_adds_no_query(self, member_user, django_assert_num_queries):
+        _mr_run(_session(member_user), timezone.now(), 7, "https://git/mr/7")
+
+        with django_assert_num_queries(1):
+            [row] = Session.objects.with_linked_merge_request()
+
+        assert (row.linked_mr_iid, row.linked_mr_url) == (7, "https://git/mr/7")
 
 
 @pytest.mark.django_db

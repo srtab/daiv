@@ -8,7 +8,7 @@ from crontask import cron
 # Alias for one release: rows queued before classification moved still store these ``sessions.tasks`` paths.
 from notifications.tasks import classify_run_task, reclassify_missing_envelopes_cron_task  # noqa: F401
 
-from core.constants import TASK_PRIORITY_TITLING, TASK_QUEUE_INTERACTIVE
+from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_PRIORITY_TITLING, TASK_QUEUE_INTERACTIVE
 from core.utils import locked_task
 
 logger = logging.getLogger("daiv.sessions")
@@ -110,6 +110,40 @@ async def evaluate_pipeline_watch_task(repo_id: str, ref: str, pipeline_id: int 
         await watch.aevaluate_latest(ref=ref)
     else:
         await watch.aevaluate(ref=ref, pipeline_id=pipeline_id)
+
+
+@task(queue_name=TASK_QUEUE_INTERACTIVE)
+async def settle_submodule_merge_task(repo_id: str, iid: int) -> None:
+    """Settle the submodules of DAIV's sessions whose merge request ``iid`` of ``repo_id`` merged: record the merged
+    commit in their parents where needed, then let their sessions archive (``sessions.submodule_merges``).
+
+    A couple of platform reads per submodule, so it runs on the interactive queue rather than behind agent runs.
+    """
+    from sessions.submodule_merges import SubmoduleMerges
+
+    await SubmoduleMerges(repo_id, iid).asettle()
+
+
+@task(queue_name=TASK_QUEUE_INTERACTIVE, priority=TASK_PRIORITY_NOTIFICATION)
+def sync_review_entries_task(run_id: str) -> None:
+    """Show the code review ``run_id`` on the commit it reviews (:mod:`sessions.review_entries`). On the interactive
+    queue: on the default one it would wait behind agent runs."""
+    from sessions.review_entries import ReviewEntries
+
+    ReviewEntries().sync(run_id)
+
+
+@cron("*/5 * * * *")
+@task(queue_name=TASK_QUEUE_INTERACTIVE)
+@locked_task(key="sync-review-entries")
+def sync_review_entries_cron_task():
+    """Finish the review entries of runs that ended or were deleted without their sync, within ten minutes of the end.
+
+    Non-blocking lock, so a sweep that overruns the interval is never double-dispatched.
+    """
+    from sessions.review_entries import ReviewEntries
+
+    ReviewEntries().sweep()
 
 
 @cron("*/10 * * * *")

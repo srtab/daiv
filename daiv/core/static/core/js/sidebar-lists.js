@@ -17,6 +17,12 @@
  * the lists — keeps the rows already shown. Expand choices persist per browser, the scroll
  * position per tab, and "Show more" depth not at all. The server sets each "Show more" depth
  * and its cap; at the cap the row is a plain link to the sessions page.
+ *
+ * A refresh tints each row that is new or whose `data-row-state` changed (`nav-row--changed`), and,
+ * where View Transitions exist and motion isn't reduced, glides the rows to their new places. Only
+ * rows inside the scroller's box are named: a named row is drawn above the page while it moves.
+ * `data-gliding` on `<html>` drops the root from the transition, so the rest of the page stays live
+ * under the rows, and the next fetch waits for the glide to finish rather than cutting it short.
  */
 document.addEventListener("alpine:init", () => {
   const CHOICES_KEY = "daiv.sidebar.schedules";
@@ -24,6 +30,45 @@ document.addEventListener("alpine:init", () => {
   const CONTAINERS = '[data-testid="sidebar-lists"]';
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
   const DEBOUNCE_MS = 400;
+  const GLIDING = ".nav-row[data-row-key], .nav-group-heading";
+
+  function rowStates() {
+    const states = new Map();
+    for (const row of document.querySelector(CONTAINERS)?.querySelectorAll("[data-row-key]") ?? []) {
+      states.set(row.dataset.rowKey, row.dataset.rowState);
+    }
+    return states;
+  }
+
+  function tintChanged(before) {
+    for (const container of document.querySelectorAll(CONTAINERS)) {
+      for (const row of container.querySelectorAll("[data-row-key]")) {
+        const state = row.dataset.rowState;
+        if (state !== undefined && before.get(row.dataset.rowKey) !== state) row.classList.add("nav-row--changed");
+      }
+    }
+  }
+
+  function glideName(el) {
+    const key = el.dataset.rowKey ?? `heading-${el.closest("section")?.dataset.testid}`;
+    return `row-${key.replace(/[^\w-]/g, "_")}`;
+  }
+
+  // The elements on screen in a shown copy of the lists, each named for the transition.
+  function nameGliding() {
+    const named = [];
+    for (const container of document.querySelectorAll(CONTAINERS)) {
+      if (!container.checkVisibility()) continue;
+      const box = container.closest("[data-sidebar-scroll]")?.getBoundingClientRect();
+      for (const el of container.querySelectorAll(GLIDING)) {
+        const rect = el.getBoundingClientRect();
+        if (box && (rect.bottom <= box.top || rect.top >= box.bottom)) continue;
+        el.style.viewTransitionName = glideName(el);
+        named.push(el);
+      }
+    }
+    return named;
+  }
 
   function readChoices() {
     try {
@@ -67,7 +112,7 @@ document.addEventListener("alpine:init", () => {
 
     refresh() {
       clearTimeout(this._timer);
-      this._timer = setTimeout(() => this._fetch(), DEBOUNCE_MS);
+      this._timer = setTimeout(() => this._fetch({ live: true }), DEBOUNCE_MS);
     },
 
     restoreScroll(scroller) {
@@ -87,9 +132,10 @@ document.addEventListener("alpine:init", () => {
       }
     },
 
-    async _fetch() {
+    async _fetch({ live = false } = {}) {
       if (this._inFlight) {
-        this._again = true;
+        this._again = this._again || { live };
+        if (live) this._again.live = true;
         return;
       }
       const container = document.querySelector(CONTAINERS);
@@ -102,32 +148,61 @@ document.addEventListener("alpine:init", () => {
         const response = await fetch(`${url}?${query}`, { credentials: "same-origin" });
         if (!response.ok || response.redirected) return;
         const html = await response.text();
-        if (html.includes(LISTS_MARKER)) this._swap(html);
+        if (html.includes(LISTS_MARKER)) await this._swap(html, live);
       } catch {
         // Offline or aborted: the rows already shown stay until the next refresh.
       } finally {
         this._inFlight = false;
         if (this._again) {
+          const again = this._again;
           this._again = false;
-          this._fetch();
+          this._fetch(again);
         }
       }
     },
 
-    _swap(html) {
+    _swap(html, live = false) {
       const focused = document.activeElement?.closest?.("[data-row-key]");
       const focusedIn = focused?.closest(CONTAINERS);
-      for (const container of document.querySelectorAll(CONTAINERS)) {
-        const scroller = container.closest("[data-sidebar-scroll]");
-        const top = scroller?.scrollTop;
-        container.innerHTML = html;
-        // After Alpine has shown the expanded schedules in the new rows, or the height is short.
-        if (scroller) requestAnimationFrame(() => (scroller.scrollTop = top));
-        if (container === focusedIn) {
-          const key = focused.dataset.rowKey;
-          [...container.querySelectorAll("[data-row-key]")].find((row) => row.dataset.rowKey === key)?.focus();
+      const before = live ? rowStates() : null;
+      const tops = new Map();
+      const replace = () => {
+        for (const container of document.querySelectorAll(CONTAINERS)) {
+          const scroller = container.closest("[data-sidebar-scroll]");
+          if (scroller) tops.set(scroller, scroller.scrollTop);
+          container.innerHTML = html;
+          if (container === focusedIn) {
+            const key = focused.dataset.rowKey;
+            [...container.querySelectorAll("[data-row-key]")].find((row) => row.dataset.rowKey === key)?.focus();
+          }
         }
+        if (before) tintChanged(before);
+      };
+      const restore = () => tops.forEach((top, scroller) => (scroller.scrollTop = top));
+
+      if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        replace();
+        // After Alpine has shown the expanded schedules in the new rows, or the height is short.
+        requestAnimationFrame(restore);
+        return;
       }
+      const root = document.documentElement;
+      nameGliding();
+      let named = [];
+      root.dataset.gliding = "";
+      const transition = document.startViewTransition(async () => {
+        replace();
+        // Alpine shows the expanded schedules from microtasks; rendering is held, so no frame comes first.
+        await new Promise((resolve) => setTimeout(resolve));
+        restore();
+        named = nameGliding();
+      });
+      const settle = () => {
+        delete root.dataset.gliding;
+        named.forEach((el) => (el.style.viewTransitionName = ""));
+      };
+      transition.ready.catch(() => {});
+      return transition.finished.then(settle, settle);
     },
   });
 });

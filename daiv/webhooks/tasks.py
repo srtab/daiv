@@ -3,11 +3,11 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from django.conf import settings as django_settings
-from django.core.management import call_command
 from django.tasks import task
 
 from crontask import cron
 from sessions.inbox.kinds import SourceKey
+from sessions.merge_request_runs.starter import RunRequeue
 from sessions.merge_request_runs.tasks import address_merge_request_task
 from sessions.services import aget_session_ref, aget_task_run
 
@@ -15,6 +15,7 @@ from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from webhooks.conf import settings
+from webhooks.gitlab.hook_setup import set_unchecked_webhooks
 
 if TYPE_CHECKING:
     from django.tasks import TaskContext
@@ -31,9 +32,10 @@ if codebase_settings.CLIENT == GitPlatform.GITLAB:
     @task
     def setup_webhooks_cron_task():
         """
-        Setup webhooks for all repositories periodically.
+        Set the webhook of every catalogued repository whose webhook this task has not found or set within the last
+        hour, without SSL verification when ``DEBUG`` is on. See ``set_unchecked_webhooks``.
         """
-        call_command("setup_webhooks", disable_ssl_verification=django_settings.DEBUG)
+        set_unchecked_webhooks(enable_ssl_verification=not django_settings.DEBUG)
 
 
 @task(dedup=True, dedup_on=("repo_id", "issue_iid", "mention_note_id"), takes_context=True)
@@ -46,6 +48,7 @@ async def address_issue_task(
     mention_comment_id: str | None = None,
     mention_note_id: int | None = None,
     sandbox_environment_id: str | None = None,
+    requeues: int = 0,
 ) -> AgentResult:
     """
     Address an issue by creating a merge request with the changes described on the issue description.
@@ -60,6 +63,10 @@ async def address_issue_task(
         mention_note_id (int | None): The note that mentioned DAIV, which the run answers; with ``repo_id`` and the
             iid, the run's dedup key, so each reply in one GitLab discussion gets its own run.
         sandbox_environment_id (str | None): The env the callback selected; ``None``: the GLOBAL default.
+        requeues (int): How many times a worker shutdown stopped this trigger's run before; ``RunRequeue`` reads it
+            from the task.
+
+    A run a worker shutdown stopped is enqueued again (:class:`~sessions.merge_request_runs.starter.RunRequeue`).
     """
     from webhooks.managers.issue_addressor import IssueAddressorManager
 
@@ -80,6 +87,7 @@ async def address_issue_task(
         run_id=task_run.run_id,
         use_max=use_max,
         acting_user_id=task_run.user_id,
+        requeue=RunRequeue(context.task_result).arequeue,
     )
 
 
@@ -97,6 +105,7 @@ async def address_mr_comments_task(
     use_max: bool,
     mention_note_id: int | None = None,
     sandbox_environment_id: str | None = None,
+    requeues: int = 0,
 ) -> AgentResult:
     """One-release alias of :func:`sessions.merge_request_runs.tasks.address_merge_request_task`, so task rows queued
     under this path still run."""

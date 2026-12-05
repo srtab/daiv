@@ -35,7 +35,7 @@ DAIV reaches you through channels. In-app notifications are always on. Email, Ro
 
 | Channel | What you get | What it needs |
 |---------|--------------|---------------|
-| In-app | **Notifications** in the sidebar shows your unread count and opens your full history at `/dashboard/notifications/`. | Nothing. |
+| In-app | **Notifications** in the sidebar shows how many things need you and opens `/dashboard/notifications/`. | Nothing. |
 | Email | A message to your account email address. | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
 | **Rocket Chat** | A direct message from the DAIV bot. | An administrator has enabled Rocket.Chat, and you have connected your `@username`. |
 | **Telegram** | A direct message from the DAIV bot. | An administrator has enabled Telegram, and you have connected your chat. |
@@ -46,8 +46,20 @@ A message about a run includes the run's summary. For a run waiting for an answe
 
 DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.
 
-- `/dashboard/notifications/` lists your full history. Filter it with **All**, **Unread** and **Read**, or select **Mark all as read**. Opening a notification marks it read. The **Settings** link opens your [notification channels](#connect-a-channel).
-- The unread badge next to **Notifications** and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
+`/dashboard/notifications/` has two tabs. The **Settings** link opens your [notification channels](#connect-a-channel).
+
+- **Needs you**, the default, lists what is waiting on you now: the same list as [Home's Needs you](sessions.md#home), without its limit of 8. An item leaves on its own once the session or schedule behind it moves on, wherever you act: answering on the merge request, a follow-up job from your editor and a retry all clear it.
+- **Updates** is your notification history, newest first, with unread notifications highlighted. **Unread** shows only those. **Mark all as read** clears them, and **Mark unread** on a read notification brings it back.
+
+Opening a notification marks it read, and so does opening the page it is about:
+
+- A session marks your notifications about its runs, its CI watch and its pauses read.
+- The sessions list of a batch marks its **Job batch finished** rollup read.
+- A schedule's page marks its **Schedule can't run** notices read.
+
+Only your own notifications are marked read, never those of a teammate who opens the same page.
+
+The number next to **Notifications** in the sidebar is how many items **Needs you** lists. When nothing needs you but you have unread updates, a grey dot shows in its place. The badge and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
 
 ## Connect a channel
 

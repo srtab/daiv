@@ -9,25 +9,25 @@
      class="fixed inset-0 z-30">
     <div x-show="open" x-transition.opacity
          @click="close()"
-         class="absolute inset-0 bg-black/60 backdrop-blur-[2px]"></div>
+         class="drawer-backdrop"></div>
 
     <aside x-show="open"
-           x-transition:enter="transition duration-200 ease-out"
+           x-transition:enter="transition duration-(--motion-slow) ease-(--ease-enter)"
            x-transition:enter-start="translate-x-full"
            x-transition:enter-end="translate-x-0"
-           x-transition:leave="transition duration-150 ease-in"
+           x-transition:leave="transition duration-(--motion-fast) ease-(--ease-exit)"
            x-transition:leave-start="translate-x-0"
            x-transition:leave-end="translate-x-full"
            role="dialog" aria-modal="true"
-           class="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col border-l border-white/[0.06] bg-surface-2 shadow-2xl">
+           class="drawer-panel max-w-xl">
 
-        <header class="flex items-start justify-between gap-4 border-b border-white/[0.06] px-6 py-4">
+        <header class="drawer-panel__head">
             <div>
-                <h2 class="text-lg font-semibold text-white">{% translate "Start from template" %}</h2>
-                <p class="mt-1 text-sm text-gray-400">{% translate "Pick a ready-made schedule. Every field stays editable after." %}</p>
+                <h2 class="drawer-panel__title">{% translate "Start from template" %}</h2>
+                <p class="drawer-panel__lede">{% translate "Pick a ready-made schedule. Every field stays editable after." %}</p>
             </div>
             <button type="button" @click="close()" aria-label="{% translate 'Close' %}"
-                    class="rounded-lg p-2 text-gray-400 hover:bg-white/[0.06] hover:text-white">
+                    class="drawer-panel__close">
                 {% icon "x-mark" "h-4 w-4" %}
             </button>
         </header>
@@ -40,10 +40,10 @@
 
         <div class="mt-4 flex-1 space-y-3 overflow-y-auto px-6 pb-6">
             <template x-for="tpl in filtered" :key="tpl.id">
-                <article class="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 transition hover:border-white/[0.12]">
+                <article class="flex items-start gap-3 rounded-xl border border-border bg-surface-3 p-4">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-medium text-white" x-text="tpl.name"></span>
+                            <span class="font-medium text-text-strong" x-text="tpl.name"></span>
                             {# Alpine x-for can't {% include %}; mirrors _agent_model_pill.html. #}
                             <template x-if="tpl.agent_model">
                                 <span class="meta-pill"
@@ -55,8 +55,8 @@
                                 </span>
                             </template>
                         </div>
-                        <p class="mt-1.5 whitespace-pre-wrap text-sm text-gray-300" x-text="tpl.description"></p>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+                        <p class="mt-1.5 whitespace-pre-wrap text-sm text-text" x-text="tpl.description"></p>
+                        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-faint">
                             <span x-text="tpl.frequency_summary"></span>
                             <span>·</span>
                             <span x-text="tpl.repos_summary"></span>
@@ -64,14 +64,14 @@
                     </div>
                     <a :href="`{% url 'schedule_create' %}?template=${tpl.id}`"
                        @click="confirmApply($event)"
-                       class="btn-secondary inline-flex shrink-0 items-center gap-1 self-center text-sm">
+                       class="btn-secondary btn-sm shrink-0 self-center">
                         {% translate "Use" %}
                         {% icon "chevron-right" "h-3.5 w-3.5" %}
                     </a>
                 </article>
             </template>
 
-            <p x-show="filtered.length === 0" class="py-10 text-center text-sm text-gray-500">
+            <p x-show="filtered.length === 0" class="py-10 text-center text-sm text-text-faint">
                 {% translate "No templates match your search." %}
             </p>
         </div>

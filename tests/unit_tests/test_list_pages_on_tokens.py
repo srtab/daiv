@@ -124,7 +124,14 @@ PAGE_CLASSES = {
         "empty-state__body",
     ],
     "artifacts": ["artifact-tile", "artifact-download"],
-    "memory": ["notice-found", "status-badge", "status-badge-success", "status-badge-pending"],
+    "memory": [
+        "notice",
+        "notice--found",
+        "notice__icon",
+        "status-badge",
+        "status-badge-success",
+        "status-badge-pending",
+    ],
     "spend": [
         "btn-surface",
         "link",

@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n icon_tags %}
 
 {% block title %}{% translate "Upload skill" %} — DAIV{% endblock %}
 
@@ -10,48 +10,51 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
-    <h1 class="text-2xl font-bold tracking-tight">
+<div>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">
         {% if conflict %}{% translate "Replace existing skill" %}{% else %}{% translate "Upload skill" %}{% endif %}
     </h1>
-    <p class="mt-1.5 text-[15px] font-light text-gray-400">
+    <p class="page-lede">
         {% translate "Upload a zip archive containing a single skill directory with a SKILL.md at its root." %}
     </p>
 </div>
 
 {% if conflict %}
-<div class="animate-fade-up mt-6 rounded-2xl border border-amber-800/50 bg-amber-950/30 p-4" style="animation-delay: 50ms">
-    <p class="text-sm text-amber-200">
+<div class="notice notice--found mt-6">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div>
+    <p>
         {% blocktranslate with name=package.name %}A skill named "{{ name }}" already exists.{% endblocktranslate %}
         {% if existing and existing.uploaded_by %}
         {% blocktranslate with by=existing.uploaded_by.username at=existing.modified|date:"Y-m-d H:i" %}
         Uploaded by {{ by }} on {{ at }}.{% endblocktranslate %}
         {% endif %}
     </p>
-    <p class="mt-2 text-sm text-amber-200/80">
+    <p class="notice__body mt-2">
         {% translate "Choose the zip again to replace the existing version. The previous version is kept in a recycle bin for 24 hours." %}
     </p>
+    </div>
 </div>
 {% endif %}
 
 <form method="post"
       enctype="multipart/form-data"
       action="{% url 'skills:upload' %}"
-      class="animate-fade-up mt-8 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6" style="animation-delay: 100ms">
+      class="panel mt-8">
     {% csrf_token %}
 
     <div>
-        <label for="id_zip" class="block text-[15px] font-medium text-gray-400">
-            {% translate "Skill zip" %} <span class="text-red-400">*</span>
+        <label for="id_zip" class="field-label">
+            {% translate "Skill zip" %} <span class="text-status-fail">*</span>
         </label>
         <input type="file"
                name="zip"
                id="id_zip"
                accept=".zip,application/zip"
                required
-               class="mt-2 block w-full text-sm text-gray-300 file:mr-3 file:rounded-md file:border-0 file:bg-violet-600 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-violet-500">
+               class="mt-2 block w-full text-sm text-text file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-surface-3 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-text hover:file:text-text-strong">
         {% if form.zip.errors %}
-        <p class="mt-1.5 text-sm text-red-400">{{ form.zip.errors|join:" " }}</p>
+        <p class="field-error">{{ form.zip.errors|join:" " }}</p>
         {% endif %}
     </div>
 
@@ -61,7 +64,7 @@
         {% if conflict %}
         <button type="submit" class="btn-danger">{% translate "Replace" %}</button>
         {% else %}
-        <button type="submit" class="btn-primary">{% translate "Upload" %}</button>
+        <button type="submit" class="btn-accent">{% translate "Upload" %}</button>
         {% endif %}
         <a href="{% url 'skills:list' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>

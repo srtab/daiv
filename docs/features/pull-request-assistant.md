@@ -107,6 +107,56 @@ To ask about a finding or have DAIV apply a fix, reply on the pull request and m
 
 To review every push without a comment, run `/code-review` from CI through the jobs API's merge request target: see [Review every push to a merge request](jobs-api.md#review-every-push-to-a-merge-request).
 
+## Review status
+
+While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned [`session_link`](../customization/repository-config.md#repository-settings) off.
+
+| The review | GitLab status | GitHub check | Description |
+|---|---|---|---|
+| waits to start | `pending` | queued | Review queued |
+| runs | `running` | in progress | Review in progress |
+| posted its report | `success` | `success` | Review completed |
+| found no commits since the last review | `success` | `success` | Already reviewed: no new commits |
+| was stopped | `skipped` | `neutral` | Review stopped |
+| failed | `skipped` | `neutral` | Review failed |
+| asked a question | `skipped` | `neutral` | Review waiting for an answer |
+| never started | `skipped` | `neutral` | Review did not start, followed by why when DAIV said why |
+| waited while you pushed | `skipped` | `neutral` | Superseded by a review of a newer commit |
+
+No outcome is a failure, so the entry never fails a pipeline or a required check.
+
+- A job, or a mention on a pull request no DAIV session owns, shows queued while it waits for its session. A mention on a pull request a session owns shows its entry once its run starts.
+- When you push while a review waits, the entry on the older commit finishes superseded, and the review shows in progress on the commit it starts on.
+- The entry stays on the commit DAIV reviewed. A push during the review leaves it there, and the new commit has no entry until a review of it starts.
+- Reviews of one commit share its entry: it stays in progress until the last of them ends, then shows how that one ended.
+
+### Review status on GitLab
+
+The status joins the pipeline the merge request shows for the reviewed commit, whether that pipeline still runs or has finished, and DAIV never creates a pipeline for it. A merge request without a pipeline for that commit, such as one in a project without CI, gets no entry, and the review runs as usual.
+
+A finished pipeline runs again while the review runs, then settles back to its CI result. "Pipelines must succeed" and auto-merge wait for the review to end. [Pipeline watch](pipeline-watch.md) does not judge the pipeline again because of the entry.
+
+The merge request's page shows the entry only as the pipeline's state, so DAIV also reacts with 👀 on the merge request while one of its reviews shows queued or in progress, and takes the reaction off once none does. A review without an entry gets no reaction.
+
+GitLab skips only a job that has not started, so a review that did not complete first finishes its running job as `success`, then adds a `skipped` job that GitLab lists in its place. A GitLab version that does not accept skipped commit statuses keeps the `success`, with the review's outcome in its description.
+
+### Review status on GitHub
+
+The check run needs the App's **Checks** permission with **Read & Write** access; see [GitHub App permissions and events](../getting-started/platform-setup.md#github-app-permissions-and-events). An installation whose owner has not accepted that permission shows no check, its reviews run as usual, and DAIV logs an error.
+
+If you make `daiv/code-review` a required check, it holds the merge while the review runs. Once the review ends, `neutral` passes it like `success`.
+
+### Turn off the review status
+
+To stop adding the entry, and the 👀 reaction on GitLab, in a repository, add this to its `.daiv.yml`:
+
+```yaml
+pull_request_assistant:
+  review_status: false
+```
+
+Reviews keep running and posting their reports. An entry already queued or in progress still finishes when its review ends.
+
 ## Custom review rules
 
 Define team-specific review rules in `.agents/review-rules.md` at the repository root. Write them in plain language, one rule per bullet, with any path scope expressed in prose:

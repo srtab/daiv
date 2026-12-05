@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
@@ -35,6 +36,12 @@ from tests.unit_tests.conftest import site_snapshot
 
 if TYPE_CHECKING:
     from datetime import datetime, timedelta
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_merge_requests():
+    """The session page caches merge request lookups per repository branch, which tests share."""
+    cache.clear()
 
 
 def grant_read_access(user, repo_id: str) -> None:
@@ -317,8 +324,16 @@ async def acreate_archive(session_id: str, epoch: int, messages: list, **options
 
 def fake_checkpointer(values: dict | None = None, *, error: Exception | None = None) -> SimpleNamespace:
     """A checkpointer whose thread holds ``values``, or no checkpoint for ``None``; ``error`` makes its read raise."""
-    checkpoint = None if values is None else SimpleNamespace(checkpoint={"channel_values": values})
+    checkpoint = None if values is None else checkpoint_tuple(values)
     return SimpleNamespace(aget_tuple=AsyncMock(return_value=checkpoint, side_effect=error))
+
+
+def checkpoint_tuple(values: dict) -> SimpleNamespace:
+    """The fields of a ``CheckpointTuple`` the thread readers use, for a checkpoint holding ``values``."""
+    return SimpleNamespace(
+        config={"configurable": {"thread_id": "thread", "checkpoint_ns": "", "checkpoint_id": "latest"}},
+        checkpoint={"channel_values": values},
+    )
 
 
 def make_merge_request() -> MergeRequest:

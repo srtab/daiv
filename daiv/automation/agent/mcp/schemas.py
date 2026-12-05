@@ -36,7 +36,7 @@ class ToolFilter(BaseModel):
 
 
 class UserMcpServer(BaseModel):
-    """Runtime DTO for an MCP server whose tools ``load_mcp_tools`` loads.
+    """Runtime DTO for an MCP server whose tools ``list_mcp_tools`` lists.
 
     Produced from the configured MCP server rows (built-in and custom alike) and also used
     to parse the legacy DAIV MCP-servers JSON config (``MCP_SERVERS_CONFIG_FILE``) during

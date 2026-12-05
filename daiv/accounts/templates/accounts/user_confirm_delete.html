@@ -10,33 +10,31 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="animate-fade-up">
-    <h1 class="text-2xl font-bold tracking-tight">Delete user</h1>
-    <p class="mt-1.5 text-[15px] font-light text-gray-400">This action cannot be undone.</p>
+<div>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">Delete user</h1>
+    <p class="page-lede">This action cannot be undone.</p>
 </div>
 
-<div class="animate-fade-up mt-8 rounded-2xl border border-red-800/50 bg-red-950/30 p-6" style="animation-delay: 100ms">
-    <div class="flex items-start gap-3">
-        {% icon "exclamation-triangle" "mt-0.5 h-5 w-5 shrink-0 text-red-400" %}
-        <div>
-            <p class="text-[15px] font-medium text-red-200">
-                Are you sure you want to delete <strong>{{ object.name|default:object.email }}</strong>?
-            </p>
-            <p class="mt-1 text-sm text-red-300/70">{{ object.email }}</p>
-            <p class="mt-3 text-sm text-red-300/70">
-                This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name.
-            </p>
-        </div>
-    </div>
+<div class="notice notice--fail notice--banner mt-8 p-6">
+    {% icon "exclamation-triangle" "notice__icon" %}
+    <div class="min-w-0">
+        <p class="notice__title">
+            Are you sure you want to delete <strong>{{ object.name|default:object.email }}</strong>?
+        </p>
+        <p class="notice__body mt-1">{{ object.email }}</p>
+        <p class="notice__body mt-3">
+            This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name.
+        </p>
 
-    <form method="post" class="mt-6 flex items-center gap-3">
-        {% csrf_token %}
-        <button type="submit" class="btn-danger">
-            Delete user
-        </button>
-        <a href="{% url 'user_update' object.pk %}" class="btn-secondary">
-            Cancel
-        </a>
-    </form>
+        <form method="post" class="mt-6 flex items-center gap-3">
+            {% csrf_token %}
+            <button type="submit" class="btn-danger">
+                Delete user
+            </button>
+            <a href="{% url 'user_update' object.pk %}" class="btn-secondary">
+                Cancel
+            </a>
+        </form>
+    </div>
 </div>
 {% endblock app_content %}

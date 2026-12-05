@@ -59,8 +59,6 @@ class MergeRequestCommit(BaseModel):
 
     sha: str = Field(min_length=1)
     author_email: str
-    lines_added: int = Field(default=0, ge=0)
-    lines_removed: int = Field(default=0, ge=0)
 
 
 class Repository(BaseModel):
@@ -115,10 +113,28 @@ class Pipeline(BaseModel):
     workflow_name: str = ""
 
 
+class ReviewCheckState(StrEnum):
+    """What DAIV's review check shows: no state fails a pipeline or a required check."""
+
+    QUEUED = "queued"
+    IN_PROGRESS = "in_progress"
+    SUCCESS = "success"
+    NEUTRAL = "neutral"
+
+
+class ReviewCheck(BaseModel):
+    """DAIV's review check on the commit ``sha``: a commit status on GitLab, a check run on GitHub."""
+
+    sha: str
+    state: ReviewCheckState
+    description: str
+    details_url: str | None = None
+
+
 class TriggeredPipeline(BaseModel):
-    """A pipeline the agent asked the platform to create, and whether the platform's merge-request
-    head was confirmed to carry the commit it was asked for (see
-    :meth:`~codebase.clients.base.RepoClient.trigger_merge_request_pipeline`)."""
+    """A pipeline the agent asked the platform to create, and whether it was confirmed to run for the
+    commit it was asked for (see :meth:`~codebase.clients.base.RepoClient.trigger_merge_request_pipeline`
+    and :meth:`~codebase.clients.base.RepoClient.trigger_branch_pipeline`)."""
 
     pipeline: Pipeline
     head_synced: bool

@@ -4,10 +4,10 @@ import json
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.urls import reverse
 from django.utils import timezone
@@ -25,13 +25,28 @@ from core.utils import build_absolute_url
 from sessions.archive import aarchive_thread, arestore_thread
 from sessions.artifacts import RunArtifactStore, bind_active_run
 from sessions.delegation import SessionJobDelegator
-from sessions.executor.lock import RunStoppedError, SessionLockLostError, hold_session_lock, still_held
+from sessions.executor.acted import stamp_first_tool_call
+from sessions.executor.lock import (
+    RunStoppedError,
+    SessionLockLostError,
+    WorkerShutdownError,
+    hold_session_lock,
+    still_held,
+)
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
 from sessions.models import PublishStatus, Run, RunStatus, publish_field_updates
-from sessions.multi_repo import aload_extra_repos, apersist_extra_repo_state
+from sessions.multi_repo import (
+    FetchedSubmodule,
+    aload_extra_repos,
+    aload_submodules,
+    apersist_extra_repo_state,
+    apersist_submodule_state,
+    arecord_fetched_submodules,
+)
 from sessions.services import aget_session_ref, apersist_session_ref, areset_session_ref
+from sessions.signal_defs import run_started
 from sessions.spend_recording import RunSpendRecorder
 from sessions.tool_media import RunToolMediaStore
 
@@ -40,6 +55,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import BaseTool
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
     from langgraph.types import StateSnapshot
@@ -66,6 +82,168 @@ STOP_POLL_INTERVAL_S = 10.0
 ARCHIVE_TIMEOUT_S = 30.0
 
 
+class PersonRepoAccess:
+    """What ``run_id``'s person may read and write, as DAIV's repository access records it (research R4, R14): a DAIV
+    user by the rules of repository visibility and running, else a platform account by its mirrored access.
+
+    The person is the run's attributed one, whatever ``acts_as_user`` says: its DAIV user, else its platform account,
+    else, for a run DAIV started on its own, its session's platform account; no one answers no to everything. It is
+    looked up on the first check, which the checkout makes in its worker thread, so a run whose repositories don't
+    opt in never queries it, and every query is synchronous.
+    """
+
+    def __init__(self, run_id: str | None) -> None:
+        self._run_id = run_id
+        self._person: tuple[Any, str] | None = None
+
+    def _resolve(self) -> tuple[Any, str]:
+        if self._person is None:
+            self._person = self._lookup()
+        return self._person
+
+    def _lookup(self) -> tuple[Any, str]:
+        from codebase.conf import settings as codebase_settings
+        from sessions.models import SessionOrigin
+
+        if not self._run_id:
+            return None, ""
+        run = Run.objects.select_related("user", "session").filter(pk=self._run_id).first()
+        if run is None:
+            return None, ""
+        if run.user is not None:
+            return run.user, ""
+        provider = codebase_settings.CLIENT.value
+        if run.external_uid and run.external_provider == provider:
+            return None, run.external_uid
+        session = run.session
+        if (
+            run.trigger_type in SessionOrigin.daiv_authored()
+            and session.external_uid
+            and session.external_provider == provider
+        ):
+            return None, session.external_uid
+        return None, ""
+
+    def can_read(self, repo_id: str) -> bool:
+        from codebase.authorization import can_view, platform_account_can_view
+
+        user, uid = self._resolve()
+        if user is not None:
+            return can_view(user, repo_id)
+        return bool(uid) and platform_account_can_view(uid, repo_id)
+
+    def can_write(self, repo_id: str) -> bool:
+        from codebase.authorization import can_run, platform_account_can_write
+
+        user, uid = self._resolve()
+        if user is not None:
+            return can_run(user, repo_id)
+        return bool(uid) and platform_account_can_write(uid, repo_id)
+
+    def in_catalog(self, repo_id: str) -> bool:
+        from codebase.authorization import is_catalogued
+
+        return is_catalogued(repo_id)
+
+
+@dataclass(frozen=True)
+class SubmoduleHints:
+    """What a session's earlier turns left for checking out its submodules: each root's working branches (research
+    R19), the pins a ``submodule_merged`` run applies (R21), and the repositories whose merge request a pinned
+    submodule's parent merged, which start again from their default branch."""
+
+    branches: dict[str, dict[str, str]]
+    pins: dict[str, dict[str, tuple[str, str]]]
+    merged_parents: frozenset[str]
+
+    @classmethod
+    async def aload(cls, spec: RunSpec, extra_rows: Sequence[Any]) -> SubmoduleHints:
+        """Best-effort: without them a submodule starts detached at the commit its parent records, and a pin is left
+        for the parent's next publish to miss, so a failure is logged and the run goes on."""
+        if spec.thread_id is None:
+            return cls({}, {}, frozenset())
+        try:
+            return await cls._aload(spec, extra_rows)
+        except Exception:
+            logger.exception("executor: could not load the submodule hints of thread_id=%s", spec.thread_id)
+            return cls({}, {}, frozenset())
+
+    @classmethod
+    async def _aload(cls, spec: RunSpec, extra_rows: Sequence[Any]) -> SubmoduleHints:
+        from sessions.models import EventKind, InboxEvent
+
+        rows = await aload_submodules(cast("str", spec.thread_id))
+        events = (
+            [e async for e in InboxEvent.objects.filter(run_id=spec.run_id, kind=EventKind.SUBMODULE_MERGED)]
+            if spec.run_id
+            else []
+        )
+        pins: dict[str, dict[str, tuple[str, str]]] = {}
+        for event in events:
+            payload = event.payload
+            pins.setdefault(payload["root_repo_id"], {})[payload["path"]] = (
+                payload["recorded_sha"],
+                payload["merged_sha"],
+            )
+        merged = await cls._amerged_parents(spec, events, rows, extra_rows) if events else frozenset()
+        branches: dict[str, dict[str, str]] = {}
+        for row in rows:
+            if row.ref and row.repo_id not in merged:
+                branches.setdefault(row.root_repo_id, {})[row.path] = row.ref
+        return cls(branches, pins, merged)
+
+    @staticmethod
+    async def _amerged_parents(
+        spec: RunSpec, events: Sequence[Any], rows: Sequence[Any], extra_rows: Sequence[Any]
+    ) -> frozenset[str]:
+        """The parents of the pinned submodules whose merge request has merged, asked of the platform: the session's
+        (its own, or else the one its latest run published), an extra repository's or an outer submodule's. One the
+        platform can't answer for counts as open."""
+        from codebase.clients import RepoClient
+        from sessions.models import Run, Session
+
+        by_repo = {row.repo_id: row for row in rows}
+        merge_requests = {row.repo_id: row.merge_request_iid for row in extra_rows}
+        merge_requests |= {row.repo_id: row.merge_request_iid for row in rows}
+        merge_requests[spec.repo_id] = (
+            await Session.objects.filter(thread_id=spec.thread_id).values_list("merge_request_iid", flat=True).afirst()
+            or await Run.objects
+            .filter(session_id=spec.thread_id)
+            .that_published()
+            .values_list("merge_request_iid", flat=True)
+            .afirst()
+        )
+        merged: set[str] = set()
+        client = RepoClient.create_instance()
+        for event in events:
+            row = by_repo.get(event.repo_id)
+            parent = row.parent_repo_id if row is not None else event.payload["root_repo_id"]
+            if parent in merged or not (iid := merge_requests.get(parent)):
+                continue
+            try:
+                merge_request = await sync_to_async(client.get_merge_request)(parent, iid)
+            except Exception:
+                logger.exception("executor: could not read the merge request !%s of %s", iid, parent)
+                continue
+            if merge_request.merged:
+                merged.add(parent)
+        return frozenset(merged)
+
+
+async def _arecord_submodules(thread_id: str, ctx: RuntimeCtx) -> None:
+    """Note every submodule the checkout fetched on the session before the agent reads it, so the session is hidden
+    from whoever can't read one (FR-027)."""
+    fetched = []
+    for root in ctx.repos:
+        parents = {sub.submodule.path: sub.repo_id for sub in root.submodules if sub.submodule is not None}
+        for sub in root.submodules:
+            if (role := sub.submodule) is not None:
+                parent = parents[role.parent_path] if role.parent_path else root.repo_id
+                fetched.append(FetchedSubmodule(root.repo_id, parent, role.path, sub.repo_id))
+    if fetched:
+        await arecord_fetched_submodules(thread_id, fetched)
+
+
 @dataclass(frozen=True)
 class AgentRun:
     """The built agent and what it runs with. ``usage`` tallies the run's tokens and cost, subagents included.
@@ -88,15 +266,28 @@ class AgentRun:
     fast_forward: FastForward | None = None
 
 
+async def _acancel_requested(run_id: str) -> bool:
+    """Whether the run was asked to stop; a failed read is logged and counts as not, so only a definitive request
+    stops a live run."""
+    try:
+        return await Run.objects.acancel_requested(run_id)
+    except Exception:
+        logger.exception("Could not read whether run_id=%s was asked to stop", run_id)
+        return False
+
+
 async def execute_run(
     spec: RunSpec, hooks: RunHooks | None = None, *, should_stop: Callable[[], Awaitable[bool]] | None = None
 ) -> RunOutcome:
     """Run the agent once for ``spec``; the package docstring lists the order of the steps.
 
-    The worker's shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, and a stopped ``Run`` ends
-    FAILED with ``INTERRUPTED_MESSAGE``.
+    ``should_stop`` defaults to whether ``RunManager.cancel`` asked the ``Run`` ``spec.run_id`` to stop. The worker's
+    shutdown (``core.worker_shutdown``) stops the run as ``should_stop`` does, with ``WorkerShutdownError``, and a
+    ``Run`` it stopped ends FAILED with ``INTERRUPTED_MESSAGE``.
     """
     hooks = hooks or RunHooks()
+    if should_stop is None and spec.run_id:
+        should_stop = partial(_acancel_requested, spec.run_id)
     entered = False
     try:
         async with _hold_slot(spec) as holder_id:
@@ -105,7 +296,7 @@ async def execute_run(
     except Exception as exc:
         if not entered:
             await _notify_failure(hooks, exc)
-        if isinstance(exc, RunStoppedError) and spec.run_id and worker_shutdown.requested():
+        if spec.run_id and isinstance(exc, WorkerShutdownError):
             await _afinish_interrupted(spec.run_id)
         raise
 
@@ -228,6 +419,11 @@ async def _run_in_slot(
     return outcome
 
 
+async def _discard(task: asyncio.Future) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
 async def _until_stopped(
     invoke: Callable[[], Coroutine[Any, Any, RunOutcome]],
     thread_id: str | None,
@@ -236,26 +432,29 @@ async def _until_stopped(
     """Run ``invoke`` unless the worker's shutdown or ``should_stop`` asks to stop first, asking again every
     ``STOP_POLL_INTERVAL_S``.
 
-    A stop request raises ``RunStoppedError``, after cancelling the invocation and waiting for it to close the run's
-    context if it had started; an invocation that ends while ``should_stop`` is asked keeps its outcome.
+    A stop request raises ``RunStoppedError``, ``WorkerShutdownError`` for the shutdown, after cancelling the
+    invocation and waiting for it to close the run's context if it had started; an invocation that ends while
+    ``should_stop`` is asked keeps its outcome.
     """
 
-    async def stop_requested() -> bool:
-        return worker_shutdown.requested() or (should_stop is not None and await should_stop())
+    async def stop_requested() -> type[RunStoppedError] | None:
+        if worker_shutdown.requested():
+            return WorkerShutdownError
+        if should_stop is not None and await should_stop():
+            return RunStoppedError
+        return None
 
-    if await stop_requested():
-        raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop before it started")
+    if (stop := await stop_requested()) is not None:
+        raise stop(f"run for thread_id={thread_id} was asked to stop before it started")
     task = asyncio.ensure_future(invoke())
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=STOP_POLL_INTERVAL_S)
-            if not task.done() and await stop_requested() and not task.done():
-                raise RunStoppedError(f"run for thread_id={thread_id} was asked to stop")
+            if not task.done() and (stop := await stop_requested()) is not None and not task.done():
+                raise stop(f"run for thread_id={thread_id} was asked to stop")
         return task.result()
     finally:
-        if not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await _discard(task)
 
 
 @asynccontextmanager
@@ -390,11 +589,18 @@ async def _record_publish_result(
         logger.exception("executor: failed to record the publish result on run_id=%s", run_id)
 
 
+async def _list_mcp_tools(spec: RunSpec) -> list[BaseTool]:
+    from mcp_connectors.services import build_runtime_servers
+
+    from automation.agent.mcp.toolkits import list_mcp_tools
+
+    return await list_mcp_tools(await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides))
+
+
 @asynccontextmanager
 async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> AsyncGenerator[AgentRun]:
     # Deferred so importing this module never loads the agent stack.
     from langgraph.checkpoint.memory import InMemorySaver
-    from mcp_connectors.services import build_runtime_servers
     from sandbox_envs.services import build_sandbox_spec
 
     from automation.agent.agent_settings import resolve_agent_settings
@@ -420,40 +626,56 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
     else:
         thread_id, checkpoints = spec.thread_id, open_checkpointer()
     extra_rows = await aload_extra_repos(spec.thread_id) if spec.thread_id is not None else []
+    hints = await SubmoduleHints.aload(spec, extra_rows)
     main_ref = spec.ref
     if extra_rows and not main_ref:
         main_ref = await aget_session_ref(thread_id=thread_id) or None
-    async with (
-        set_runtime_ctx(
-            repo_id=spec.repo_id,
-            scope=spec.scope,
-            ref=main_ref,
-            issue=spec.issue,
-            merge_request=spec.merge_request,
-            fallback_ref_on_missing=spec.fallback_ref_on_missing,
-            extra_repos=[ExtraRepo(row.repo_id, row.ref) for row in extra_rows],
-            sandbox_spec=sandbox_spec,
-            acting_user_id=spec.acting_user_id,
-            references=spec.references,
-            **spec.context_options,
-        ) as ctx,
-        checkpoints as checkpointer,
-    ):
+    main_merged = spec.repo_id in hints.merged_parents
+    async with AsyncExitStack() as run_contexts:
+        mcp_listing = asyncio.create_task(_list_mcp_tools(spec))
+        run_contexts.push_async_callback(_discard, mcp_listing)
+        checkpointer = await run_contexts.enter_async_context(checkpoints)
+        checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
+        ctx = await run_contexts.enter_async_context(
+            set_runtime_ctx(
+                repo_id=spec.repo_id,
+                scope=spec.scope,
+                ref=None if main_merged else main_ref,
+                issue=spec.issue,
+                merge_request=None if main_merged else spec.merge_request,
+                fallback_ref_on_missing=spec.fallback_ref_on_missing,
+                extra_repos=[
+                    ExtraRepo(row.repo_id, "" if row.repo_id in hints.merged_parents else row.ref) for row in extra_rows
+                ],
+                access=PersonRepoAccess(spec.run_id),
+                submodule_branches=hints.branches,
+                submodule_pins=hints.pins,
+                sandbox_spec=sandbox_spec,
+                acting_user_id=spec.acting_user_id,
+                references=spec.references,
+                defer_clone=bool(checkpointed.get("session_id")),
+                **spec.context_options,
+            )
+        )
         workspace = _build_workspace(ctx)
         logger.info("executor: %s for thread_id=%s", type(workspace).__name__, thread_id)
         handed_over = False
         try:
+            if spec.thread_id is not None:
+                await _arecord_submodules(spec.thread_id, ctx)
             if spec.fallback_ref_on_missing and main_ref and ctx.repo.ref != main_ref:
                 await _repin_fallback_ref(thread_id, ctx.repo.ref)
             if hooks.on_context_ready is not None:
                 await hooks.on_context_ready(ctx.repo.ref)
+            if spec.run_id:
+                await run_started.asend_robust(sender=Run, run_id=spec.run_id)
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]
             await _persist_resolved_agent(spec, model=model, thinking_level=settings.agent.thinking_level or "")
             session_links = _session_links(spec, settings)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
-                await acquire_sandbox(workspace.session, ctx, await _checkpointed_values(checkpointer, thread_id))
+                ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
             delegator = (
@@ -469,7 +691,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 workspace=workspace,
                 artifact_store=RunArtifactStore(),
                 tool_media_store=RunToolMediaStore(),
-                mcp_servers=await sync_to_async(build_runtime_servers)(spec.acting_user_id, spec.mcp_overrides),
+                mcp_tools=await mcp_listing,
                 session_links=session_links,
                 delegator=delegator,
                 **spec.agent_options,
@@ -487,7 +709,12 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             reset = resets_thread(spec.input_messages, ctx, settings)
             if archiving and not reset:
                 await arestore_thread(agent, checkpointer, config)
-            with track_usage_metadata() as usage, record_publish_result() as publish, bind_active_run(spec.run_id):
+            with (
+                track_usage_metadata() as usage,
+                record_publish_result() as publish,
+                bind_active_run(spec.run_id),
+                stamp_first_tool_call(spec.run_id),
+            ):
                 recording = RunSpendRecorder(spec.run_id, usage) if spec.run_id is not None else nullcontext()
                 async with recording:
                     run = AgentRun(
@@ -538,8 +765,10 @@ async def _fast_forward(spec: RunSpec, ctx: RuntimeCtx, workspace: Workspace) ->
         return None
     if ctx.repo.head_detached or not ctx.repo.ref:
         return None
+    from automation.agent.workspace.git_manager import PublishScope
+
     try:
-        return await workspace.fast_forward(ctx.repo.ref)
+        return await workspace.fast_forward(ctx.repo.ref, scope=PublishScope.from_config(ctx.config.checkout))
     except Exception:
         logger.exception("executor: could not fast-forward the checkout for thread_id=%s", spec.thread_id)
         return None
@@ -557,7 +786,14 @@ def _build_workspace(ctx: RuntimeCtx) -> Workspace:
         raise ValueError("The run's sandbox spec and its sandbox client disagree: both or neither must be set")
     if ctx.sandbox is None or ctx.sandbox_client is None:
         return DiskWorkspace(ctx)
-    return SandboxWorkspace(SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source))
+    return SandboxWorkspace(
+        SandboxSession(
+            ctx.sandbox_client,
+            ctx.sandbox,
+            credential_source=ctx.credential_source,
+            fetched_submodules=ctx.fetched_submodules,
+        )
+    )
 
 
 def _session_links(spec: RunSpec, settings: AgentSettings) -> SessionLinksResolver | None:
@@ -711,12 +947,18 @@ async def _after_run(spec: RunSpec, run: AgentRun, *, response_text: str | None 
 
 
 async def _persist_sibling_state(spec: RunSpec, run: AgentRun, publishes: Sequence[RepoPublish]) -> None:
-    """Keep each extra repository's branch and merge request on its row, so the next turn continues there."""
+    """Keep each extra repository's branch and merge request on its row, so the next turn continues there, and each
+    submodule's on its row whatever ``persist_ref`` says: only the session's own ref follows it."""
     if publishes and spec.persist_ref:
         try:
             await apersist_extra_repo_state(run.thread_id, publishes)
         except Exception:
             logger.exception("executor: failed to persist extra repository state for thread_id=%s", run.thread_id)
+    if spec.thread_id is not None and any(publish.submodule_path for publish in publishes):
+        try:
+            await apersist_submodule_state(spec.thread_id, publishes)
+        except Exception:
+            logger.exception("executor: failed to persist submodule state for thread_id=%s", spec.thread_id)
 
 
 def _log_verification(spec: RunSpec, run: AgentRun, verification: VerificationOutcome) -> None:

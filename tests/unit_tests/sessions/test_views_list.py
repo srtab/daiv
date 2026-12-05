@@ -294,6 +294,18 @@ class TestSessionListView:
         assert len(response.context["origins"]) > 0
         assert len(response.context["statuses"]) > 0
 
+    def test_the_type_menu_offers_only_the_types_a_session_starts_from(self, logged_in_client, user):
+        response = logged_in_client.get(reverse("session_list"))
+
+        offered = {value for value, _label in response.context["origins"]}
+        assert offered == set(SessionOrigin) - {SessionOrigin.DELEGATION_RESUME, SessionOrigin.SUBMODULE_MERGE}
+
+    def test_a_link_to_a_run_only_type_keeps_it_offered_and_labelled(self, logged_in_client, user):
+        response = logged_in_client.get(reverse("session_list"), {"trigger": SessionOrigin.SUBMODULE_MERGE})
+
+        assert SessionOrigin.SUBMODULE_MERGE in {value for value, _label in response.context["origins"]}
+        assert _chip_value(BeautifulSoup(response.content, "html.parser"), "trigger") == "Submodule Merge"
+
     def test_status_filter_renders_needs_input_and_failed_first(self, logged_in_client, user):
         response = logged_in_client.get(reverse("session_list"))
         html = response.content.decode()
@@ -437,15 +449,22 @@ class TestSessionListView:
         assert 'href="?scope=all"' in html
         assert 'href="?repo=group%2Fproject&amp;scope=all"' in html
 
-    def test_runs_are_prefetched_newest_first(self, logged_in_client, user, django_assert_num_queries):
+    def test_row_carries_only_the_newest_run(self, logged_in_client, user):
         session = _create_session(user=user)
         _create_run(session, status=RunStatus.SUCCESSFUL)
         newest = _create_run(session, status=RunStatus.RUNNING)
         response = logged_in_client.get(reverse("session_list"))
         row = next(s for s in response.context["sessions"] if s.pk == session.pk)
-        with django_assert_num_queries(0):
-            latest = list(row.runs.all())[0]  # served from the prefetch cache — no query
-        assert latest.pk == newest.pk
+        assert [run.pk for run in row.latest_runs] == [newest.pk]
+
+    def test_row_links_an_older_run_url_of_the_scoped_merge_request(self, logged_in_client, user):
+        session = _create_session(user=user, origin=SessionOrigin.MR_WEBHOOK, merge_request_iid=31)
+        _create_run(session, merge_request_iid=31, merge_request_web_url="https://git.example/mr/31")
+        _create_run(session, merge_request_iid=31)
+
+        html = logged_in_client.get(reverse("session_list")).content.decode()
+
+        assert re.search(r'<a href="https://git\.example/mr/31"[^>]*class="mr-pill[^"]*">.*?!31</a>', html, re.DOTALL)
 
     def test_row_links_the_merge_request_a_job_run_published(self, logged_in_client, user):
         session = _create_session(user=user, origin=SessionOrigin.API_JOB)
@@ -526,8 +545,8 @@ class TestSessionListView:
         # regresses). The trailing quote in the href pins it to session_new, not the
         # session_new_chat route whose path is a superstring.
         target = f'href="{reverse("session_new")}"'
-        ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-primary" in a]
-        assert ctas, "no btn-primary CTA pointing at session_new"
+        ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-accent" in a]
+        assert ctas, "no btn-accent CTA pointing at session_new"
         assert any("New" in a for a in ctas)
 
     def test_filter_bar_has_search_input(self, logged_in_client, user):
@@ -718,7 +737,7 @@ class TestSessionListView:
         When two runs share the same created_at timestamp (e.g. batch runs created in
         one transaction), managers.py picks the higher-id run for status FILTERING via
         order_by("-created_at", "-id").  The prefetch in views.py must use the same
-        tiebreaker so the DISPLAY first-run (row.runs.all()[0]) is the SAME run whose
+        tiebreaker so the DISPLAY first-run (row.latest_runs[0]) is the SAME run whose
         status the annotation selected.
         """
         import datetime
@@ -742,7 +761,7 @@ class TestSessionListView:
 
         row = next(s for s in response.context["sessions"] if s.pk == session.pk)
         # DISPLAY: first run from the prefetch must be the higher-id run (matching -id tiebreaker).
-        display_first = list(row.runs.all())[0]
+        display_first = row.latest_runs[0]
         assert display_first.pk == run_winner.pk, (
             f"Prefetch tiebreaker mismatch: display first run pk={display_first.pk} "
             f"but expected pk={run_winner.pk} (higher id, matching managers.py -id tiebreaker)"

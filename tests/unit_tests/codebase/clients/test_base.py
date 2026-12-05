@@ -101,3 +101,72 @@ def test_git_egress_credential_carries_clone_url_path():
     assert credential.host == "gitlab.com"
     assert credential.path == "/g/sub/app.git"
     assert GitEgressCredential.for_token(host="h", token=None).path == ""
+
+
+def _base_repository() -> Repository:
+    return Repository(
+        pk=1,
+        slug="g/app",
+        name="app",
+        clone_url="https://gitlab.com/g/app.git",
+        html_url="https://gitlab.com/g/app",
+        default_branch="main",
+        git_platform=GitPlatform.GITLAB,
+    )
+
+
+def test_with_git_auth_runs_the_operation_once_with_the_auth_env():
+    repository = _base_repository()
+    client = MagicMock(spec=RepoClient)
+    auth_env = GitAuthEnv.for_token(repository.clone_url, "tok")
+    client.get_git_auth_env.return_value = auth_env
+    operation = MagicMock(return_value="done")
+
+    assert RepoClient.with_git_auth(client, repository, operation, scoped_only=True) == "done"
+
+    operation.assert_called_once_with(auth_env)
+    client.get_git_auth_env.assert_called_once_with(repository, scoped_only=True)
+
+
+def test_complete_checkout_with_both_settings_off_runs_no_git(monkeypatch):
+    from codebase.clients.checkout import DENY_ALL, CheckoutOptions, RepoCheckout
+
+    run_command = MagicMock()
+    monkeypatch.setattr(RepoCheckout, "run_command", run_command)
+    client = MagicMock(spec=RepoClient)
+
+    report = RepoClient.complete_checkout(client, MagicMock(), _base_repository(), CheckoutOptions.off(), DENY_ALL)
+
+    assert report.is_empty
+    run_command.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("clone_url", "protocol"), [("https://gitlab.com/g/app.git", "https"), ("http://gl:8929/g/app.git", "http")]
+)
+def test_complete_checkout_allows_only_the_clone_urls_protocol(monkeypatch, clone_url, protocol):
+    from codebase.clients.checkout import DENY_ALL, CheckoutOptions, RepoCheckout
+
+    complete = MagicMock()
+    monkeypatch.setattr(RepoCheckout, "complete", lambda self, *args, **kwargs: complete(self.allowed_protocol))
+    repository = _base_repository().model_copy(update={"clone_url": clone_url})
+    client = MagicMock(spec=RepoClient)
+
+    RepoClient.complete_checkout(client, MagicMock(), repository, CheckoutOptions(lfs=True), DENY_ALL)
+
+    complete.assert_called_once_with(protocol)
+
+
+def test_download_lfs_allows_only_the_clone_urls_protocol(monkeypatch):
+    from codebase.clients.checkout import CheckoutOptions, CheckoutReport, RepoCheckout
+
+    download = MagicMock(return_value="downloaded")
+    monkeypatch.setattr(
+        RepoCheckout, "download_lfs", lambda self, *args: download(self.allowed_protocol, self.options, *args)
+    )
+    repository = _base_repository().model_copy(update={"clone_url": "http://gl:8929/g/app.git"})
+    repo, report = MagicMock(), CheckoutReport(CheckoutOptions(lfs=True, defer_lfs_download=True))
+
+    assert RepoClient.download_lfs(MagicMock(spec=RepoClient), repo, repository, report) == "downloaded"
+
+    download.assert_called_once_with("http", report.options, repo, repository, report)

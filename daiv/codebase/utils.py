@@ -49,6 +49,13 @@ def is_git_ref_not_found_text(text: str) -> bool:
     return "not found in upstream" in text.lower()
 
 
+def is_git_object_missing_text(text: str) -> bool:
+    """True when git output says the remote no longer has a commit asked for: ``git submodule update``'s "Fetched in
+    submodule path …, but it did not contain <sha>", or a server refusing a fetch by sha ("not our ref")."""
+    lowered = text.lower()
+    return "did not contain" in lowered or "not our ref" in lowered
+
+
 def get_repo_branch(repo: Repo) -> str | None:
     """
     Get the branch HEAD is attached to, or None when HEAD is detached.
@@ -128,9 +135,14 @@ def diff_line_stats(diff: str) -> MergeRequestDiffStats:
     return MergeRequestDiffStats(lines_added=added, lines_removed=removed, files_changed=len(files))
 
 
+_SUBMODULE_LOG = re.compile(r"(?:^Submodule [^\n]*\n(?:  > [^\n]*\n)*)+\Z", re.MULTILINE)
+"""The ``git diff --submodule=log`` lines a diff ends with, which ``unidiff`` drops."""
+
+
 def redact_diff_content(diff: str, omit_content_patterns: tuple[str, ...]) -> str:
     """
-    Redact the diff content of the file that are marked as omit_content_patterns.
+    Redact the diff content of the file that are marked as omit_content_patterns. A diff with nothing to redact is
+    returned as it is, and a redacted one keeps the ``Submodule`` log lines it ends with.
 
     Args:
         diff: The diff to redact.
@@ -157,11 +169,18 @@ def redact_diff_content(diff: str, omit_content_patterns: tuple[str, ...]) -> st
         )
         return diff
 
-    for patch_file in patch_set:
+    omitted = [
+        patch_file
+        for patch_file in patch_set
+        if any(fnmatch.fnmatch(patch_file.path, pattern) for pattern in omit_content_patterns)
+    ]
+    if not omitted:
+        return diff
+    for patch_file in omitted:
         for hunk in patch_file:
-            if any(fnmatch.fnmatch(patch_file.path, pattern) for pattern in omit_content_patterns):
-                hunk.clear()
-                hunk.append(
-                    Line("[Diff content was intentionally excluded by the repository configuration]", LINE_TYPE_CONTEXT)
-                )
-    return str(patch_set)
+            hunk.clear()
+            hunk.append(
+                Line("[Diff content was intentionally excluded by the repository configuration]", LINE_TYPE_CONTEXT)
+            )
+    submodule_log = _SUBMODULE_LOG.search(diff)
+    return str(patch_set) + (submodule_log.group() if submodule_log else "")

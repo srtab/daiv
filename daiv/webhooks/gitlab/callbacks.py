@@ -6,6 +6,8 @@ from sessions.auto_archive import MergeArchive
 from sessions.inbox.ownership import Ownerships
 from sessions.pipeline_watch.judgment import JUDGEABLE_PIPELINE_STATUSES
 from sessions.pipeline_watch.service import PipelineWatch
+from sessions.repo_state import aforget_merge_request
+from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform, NoteType
 from codebase.clients import RepoClient
@@ -66,14 +68,37 @@ class IssueCallback(GitLabCallback):
     changes: IssueChanges | None = None
 
     def accept_callback(self) -> bool:
-        # Check basic conditions
+        """
+        Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
+        platform calls than the one before, and most issue events stop at the payload.
+        """
         if not (
-            self._repo_config.issue_addressing.enabled
-            and self.object_kind == "issue"
+            self.object_kind == "issue"
             and self.object_attributes.type == "Issue"
             and self.object_attributes.state == "opened"
             and self.object_attributes.action in [IssueAction.OPEN, IssueAction.UPDATE]
         ):
+            return False
+
+        # For UPDATE action, only accept if labels were changed and a DAIV label was added
+        if self.object_attributes.action == IssueAction.UPDATE:
+            if self.changes is None or self.changes.labels is None:
+                logger.debug("Issue update without label changes, ignoring")
+                return False
+
+            previous_labels = {label.title.lower() for label in self.changes.labels.previous}
+            added_labels = [
+                label.title for label in self.changes.labels.current if label.title.lower() not in previous_labels
+            ]
+            if not has_bot_label(added_labels):
+                logger.debug("No DAIV label was added in this update, ignoring")
+                return False
+
+        # For OPEN action, check if issue has DAIV label
+        elif not has_bot_label(self.object_attributes.label_names):
+            return False
+
+        if not self._repo_config.issue_addressing.enabled:
             return False
 
         # Check if user is allowed to interact with DAIV
@@ -93,24 +118,6 @@ class IssueCallback(GitLabCallback):
                 self.project.path_with_namespace,
                 self.object_attributes.iid,
             )
-            return False
-
-        # For UPDATE action, only accept if labels were changed and a DAIV label was added
-        if self.object_attributes.action == IssueAction.UPDATE:
-            if self.changes is None or self.changes.labels is None:
-                logger.debug("Issue update without label changes, ignoring")
-                return False
-
-            previous_labels = {label.title.lower() for label in self.changes.labels.previous}
-            added_labels = [
-                label.title for label in self.changes.labels.current if label.title.lower() not in previous_labels
-            ]
-            if not has_bot_label(added_labels):
-                logger.debug("No DAIV label was added in this update, ignoring")
-                return False
-
-        # For OPEN action, check if issue has DAIV label
-        elif not has_bot_label(self.object_attributes.label_names):
             return False
 
         return True
@@ -245,8 +252,8 @@ class NoteCallback(GitLabCallback):
 
 class MergeRequestCallback(GitLabCallback):
     """
-    Gitlab Merge Request Webhook: merge metrics for merges into the default branch, and the merge, close, reopen and
-    draft toggle of a merge request a session owns.
+    Gitlab Merge Request Webhook: the merge request the session page caches for its branch, merge metrics for merges
+    into the default branch, and the merge, close, reopen and draft toggle of a merge request a session owns.
     """
 
     object_kind: Literal["merge_request"]
@@ -255,9 +262,10 @@ class MergeRequestCallback(GitLabCallback):
 
     def accept_callback(self) -> bool:
         """
-        Accept a merge, a close, a reopen or an update; ``process_callback`` decides what each one concerns.
+        Accept an open, a merge, a close, a reopen or an update; ``process_callback`` decides what each one concerns.
         """
         return self.object_attributes.action in (
+            MergeRequestAction.OPEN,
             MergeRequestAction.MERGE,
             MergeRequestAction.CLOSE,
             MergeRequestAction.REOPEN,
@@ -275,12 +283,16 @@ class MergeRequestCallback(GitLabCallback):
 
     async def process_callback(self):
         """
-        Record merge metrics for a merge into the default branch, then tell the session owning the merge request, then
-        archive every session that worked on a merged one.
+        Forget the merge request cached for its source branch, which is all an open concerns. Then record merge metrics
+        for a merge into the default branch, settle the submodules DAIV published on the merge request, tell the session
+        owning it, and archive every session that worked on a merged one.
         """
+        repo_id, iid = self.project.path_with_namespace, self.object_attributes.iid
+        await aforget_merge_request(repo_id, self.object_attributes.source_branch)
+        if self.object_attributes.action == MergeRequestAction.OPEN:
+            return
         if self._merged_into_default_branch:
             await self._record_merge_metrics()
-        repo_id, iid = self.project.path_with_namespace, self.object_attributes.iid
         if self.object_attributes.action == MergeRequestAction.UPDATE:
             if (draft := self.object_attributes.is_draft) is not None:
                 await Ownerships(repo_id).aset_draft(iid, draft=draft)
@@ -291,6 +303,10 @@ class MergeRequestCallback(GitLabCallback):
             )
             return
         merged = self.object_attributes.action == MergeRequestAction.MERGE
+        if merged:
+            await SubmoduleMerges(repo_id, iid).amark_merged()
+        else:
+            await SubmoduleMerges(repo_id, iid).aclose()
         await Ownerships(repo_id).aclose(
             iid, merged=merged, by_username=self.user.username, target_branch=self.object_attributes.target_branch
         )

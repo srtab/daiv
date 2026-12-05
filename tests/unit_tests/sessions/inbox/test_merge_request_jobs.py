@@ -25,12 +25,14 @@ from sessions.models import (
     InboxEvent,
     MergeRequestOwnership,
     MergeRequestState,
+    ReviewEntry,
     Run,
     RunStatus,
     Session,
     SessionOrigin,
 )
 from sessions.queue import dispatch_next_queued
+from sessions.review_entries import ReviewEntries
 
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind
@@ -106,6 +108,30 @@ class TestPost:
         stored = await Run.objects.aget(pk=run.pk)
         assert (stored.user_id, stored.acts_as_user) == (member_user.pk, True)
         assert (await InboxEvent.objects.aget(run=run)).author_id == member_user.pk
+
+    async def test_a_code_review_job_is_accepted_as_a_review_queued_on_the_head_its_caller_read(self, owned, drain):
+        with patch.object(ReviewEntries, "sync_on_commit") as sync:
+            run = await _post(owned, head_sha="abc")
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.repo_id, entry.merge_request_iid, entry.sha) == ("group/repo", 7, "abc")
+        sync.assert_called_once_with(run.pk)
+
+    async def test_a_review_of_another_of_the_sessions_repositories_is_on_that_merge_request(self, owned, drain):
+        other = await MergeRequestOwnership.objects.acreate(
+            repo_id="group/other", merge_request_iid=3, session_id=owned.session_id, source_branch="daiv/other"
+        )
+
+        with patch.object(ReviewEntries, "sync_on_commit"):
+            run = await _post(other)
+
+        entry = await ReviewEntry.objects.aget(run=run)
+        assert (entry.repo_id, entry.merge_request_iid) == ("group/other", 3)
+
+    async def test_any_other_job_is_no_review(self, owned, drain):
+        await _post(owned, prompt="Fix the flaky test")
+
+        assert not await ReviewEntry.objects.aexists()
 
     async def test_an_archived_session_is_refused_and_nothing_is_created(self, owned, drain):
         await Session.objects.filter(pk=owned.session_id).aupdate(archived_at=timezone.now())
