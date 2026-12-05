@@ -170,3 +170,21 @@ async def test_forgetting_a_merge_request_drops_only_its_branch():
 
     assert forgotten == ({"id": 1}, True)
     assert lookup.await_count == 3
+
+
+async def test_an_answer_read_while_its_branch_was_forgotten_is_not_served():
+    answers = iter([None, {"id": 1}])
+
+    async def _lookup(repo_id, ref):
+        answer = next(answers)
+        if answer is None:
+            await aforget_merge_request(repo_id, ref)
+        return answer
+
+    with patch("sessions.repo_state.aget_existing_mr_payload", side_effect=_lookup) as lookup:
+        stale = await aget_cached_mr_payload("a/b", "feature-x")
+        fresh = await aget_cached_mr_payload("a/b", "feature-x")
+        again = await aget_cached_mr_payload("a/b", "feature-x")
+
+    assert (stale, fresh, again) == ((None, True), ({"id": 1}, True), ({"id": 1}, True))
+    assert lookup.await_count == 2
