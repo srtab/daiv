@@ -20,11 +20,20 @@ def gitlab_runtime(repo_slug: str = "group/repo") -> ToolRuntime:
     )
 
 
-def github_runtime(*, thread_id: str, tool_call_id: str = "c1", state: dict | None = None) -> ToolRuntime:
-    """``thread_id`` keys the cached CLI token, so a test that must fetch its own token needs its own."""
+def github_runtime(
+    *,
+    thread_id: str = "thread",
+    tool_call_id: str = "c1",
+    repo_slug: str = "owner/repo",
+    repo_pk: int = 1,
+    token: str = "tok",  # noqa: S107
+) -> ToolRuntime:
+    """The run's client mints ``token`` for the CLI."""
+    context = Mock(repository=Mock(slug=repo_slug, pk=repo_pk), git_platform=GitPlatform.GITHUB)
+    context.repo.client.mint_repository_token.return_value = token
     return ToolRuntime(
-        state=state if state is not None else {},
-        context=Mock(repository=Mock(slug="owner/repo"), git_platform=GitPlatform.GITHUB),
+        state={},
+        context=context,
         config={"configurable": {"thread_id": thread_id}},
         stream_writer=Mock(),
         tool_call_id=tool_call_id,

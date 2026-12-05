@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Literal, NotRequired
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from langchain.agents import AgentState
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain.agents.middleware.types import OmitFromOutput
 from langchain.tools import ToolRuntime, tool
-from langgraph.types import Command  # noqa: TC002
 
 from automation.agent.context import RuntimeCtx  # noqa: TC001
 from automation.agent.middlewares.git_platform.github import GITHUB_TOOL_NAME, run_github_subcommand
@@ -23,11 +20,6 @@ if TYPE_CHECKING:
 
     from deepagents.backends.protocol import BackendProtocol
     from langchain_core.tools import BaseTool
-
-
-class GitPlatformState(AgentState):
-    github_token: NotRequired[Annotated[str | None, OmitFromOutput]]
-    github_token_expires_at: NotRequired[Annotated[float | None, OmitFromOutput]]
 
 
 class GitPlatformMiddleware(AgentMiddleware):
@@ -51,8 +43,6 @@ class GitPlatformMiddleware(AgentMiddleware):
         )
         ```
     """
-
-    state_schema = GitPlatformState
 
     def __init__(self, git_platform: GitPlatform, backend: BackendProtocol) -> None:
         """
@@ -132,7 +122,7 @@ class GitPlatformMiddleware(AgentMiddleware):
                 "jq-able output include gh's own --json <fields> [--jq ...] in the subcommand. Use this "
                 "when you intend to post-process the result with bash. Default: false.",
             ] = False,
-        ) -> str | Command:
+        ) -> str:
             return await run_github_subcommand(subcommand, runtime, output_to_file, backend=backend)
 
         return github

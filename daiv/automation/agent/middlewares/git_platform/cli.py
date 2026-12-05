@@ -11,7 +11,7 @@ from automation.agent.middlewares.file_system import write_tool_result_to_file
 from automation.agent.utils import repo_relative_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from deepagents.backends.protocol import BackendProtocol
     from langchain.tools import ToolRuntime
@@ -30,7 +30,11 @@ type AllowCommands = dict[str, set[str] | Literal["*"]]
 @dataclass(frozen=True)
 class PlatformCli:
     """One platform's CLI as :func:`check_subcommand` and :func:`run_cli` see it: how its errors read and what its
-    policy allows."""
+    policy allows.
+
+    ``check_arguments`` gets an allowed command's resource, action and remaining arguments, and returns those
+    arguments as the CLI is to be given them, or an ``error: ...``.
+    """
 
     display_name: str
     tool_name: str
@@ -38,8 +42,31 @@ class PlatformCli:
     usage: str
     example: str
     allow_commands: AllowCommands
-    has_disallowed_flags: Callable[[list[str]], bool]
-    disallowed_flags_error: str
+    check_arguments: Callable[[str, str, list[str]], list[str] | str]
+
+
+@dataclass(frozen=True)
+class Flag:
+    """A flag an allowed command takes: the spelling the CLI is given, whether it takes a value, and a check on that
+    value that returns an ``error: ...`` or ``None``."""
+
+    name: str
+    takes_value: bool
+    check: Callable[[str], str | None] | None = None
+
+
+type FlagTable = Mapping[str, Flag]
+"""Every spelling of every flag one command takes, so ``--body`` and ``-b`` can name the same :class:`Flag`."""
+
+
+@dataclass(frozen=True)
+class ParsedArgs:
+    flags: list[tuple[Flag, str | None]]
+    positionals: list[str]
+
+    def canonical_flags(self) -> list[str]:
+        """The flags as ``--name=value``, a form no CLI parser can read as another flag."""
+        return [flag.name if value is None else f"{flag.name}={value}" for flag, value in self.flags]
 
 
 @dataclass(frozen=True)
@@ -142,10 +169,67 @@ def check_subcommand(cli: PlatformCli, subcommand: str) -> list[str] | str:
     if not is_allowed:
         return policy_message
 
-    if cli.has_disallowed_flags(args[2:]):
-        return cli.disallowed_flags_error
+    checked = cli.check_arguments(resource, action, args[2:])
+    if isinstance(checked, str):
+        return checked
 
-    return args
+    return [resource, action, *checked]
+
+
+def parse_flags(args: list[str], table: FlagTable, command: str) -> ParsedArgs | str:
+    """Read ``args`` as pflag does, admitting only the flags in ``table``: the flags with their values, and the
+    positionals, or an ``error: ...``.
+
+    A flag that takes a value takes the next argument whatever it looks like, unless the value is attached
+    (``--body=x``, ``-bx``, ``-b=x``). Short switches combine (``-ab``), and everything after ``--`` is positional.
+    """
+    flags: list[tuple[Flag, str | None]] = []
+    positionals: list[str] = []
+    rest = iter(args)
+    for arg in rest:
+        if arg == "--":
+            positionals.extend(rest)
+        elif arg.startswith("--"):
+            name, sep, attached = arg.partition("=")
+            if (flag := table.get(name)) is None:
+                return _flag_not_allowed(name, table, command)
+            value = attached if sep else (next(rest, None) if flag.takes_value else None)
+            if error := _check_flag_value(flag, name, value):
+                return error
+            flags.append((flag, value))
+        elif arg.startswith("-") and len(arg) > 1:
+            shorthands = arg[1:]
+            while shorthands:
+                name, shorthands = f"-{shorthands[0]}", shorthands[1:]
+                if (flag := table.get(name)) is None:
+                    return _flag_not_allowed(name, table, command)
+                value = None
+                if shorthands.startswith("=") or (shorthands and flag.takes_value):
+                    value, shorthands = shorthands.removeprefix("="), ""
+                elif flag.takes_value:
+                    value = next(rest, None)
+                if error := _check_flag_value(flag, name, value):
+                    return error
+                flags.append((flag, value))
+        else:
+            positionals.append(arg)
+    return ParsedArgs(flags=flags, positionals=positionals)
+
+
+def _check_flag_value(flag: Flag, name: str, value: str | None) -> str | None:
+    if not flag.takes_value:
+        if value not in (None, "true", "false"):
+            return f"error: '{name}' takes no value, got '{value}'."
+        return None
+    if value is None:
+        return f"error: '{name}' needs a value."
+    return flag.check(value) if flag.check else None
+
+
+def _flag_not_allowed(name: str, table: FlagTable, command: str) -> str:
+    logger.warning("[git-platform] The flag '%s' for '%s' is not allowed by policy.", name, command)
+    allowed = ", ".join(sorted({flag.name for flag in table.values()}))
+    return f"error: The flag '{name}' is not allowed for '{command}'. Allowed flags: {allowed}."
 
 
 async def run_cli(
