@@ -10,14 +10,17 @@ In the tables, marks a sensitive variable (an API key, password or token) that y
 
 ### Django
 
-| Variable                     | Description                                                        | Default              | Example                 |
-| ---------------------------- | ------------------------------------------------------------------ | -------------------- | ----------------------- |
-| `DJANGO_DEBUG`               | Toggle Django debug mode                                           | `False`              | `True`                  |
-| `DJANGO_SECRET_KEY`          | Secret key for Django                                              | *(none)*             | `super-secret-key`      |
-| `DJANGO_ALLOWED_HOSTS`       | Comma-separated list of allowed hosts                              | `*`                  | `example.com,localhost` |
-| `DJANGO_SESSION_COOKIE_NAME` | Name of the session cookie; give each instance on one host its own | `__Secure-sessionid` | `__Secure-sessionid-1`  |
+| Variable                     | Description                                                              | Default              | Example                 |
+| ---------------------------- | ------------------------------------------------------------------------ | -------------------- | ----------------------- |
+| `DJANGO_DEBUG`               | Toggle Django debug mode                                                 | `False`              | `True`                  |
+| `DJANGO_SECRET_KEY`          | Secret key for Django                                                    | *(none)*             | `super-secret-key`      |
+| `DJANGO_ALLOWED_HOSTS`       | Comma-separated list of allowed hosts                                    | `*`                  | `example.com,localhost` |
+| `DJANGO_SESSION_COOKIE_NAME` | Name of the session cookie; give each instance on one host its own       | `__Secure-sessionid` | `__Secure-sessionid-1`  |
+| `DJANGO_TRUSTED_PROXY_COUNT` | Number of reverse proxies in front of DAIV that add to `X-Forwarded-For` | `1`                  | `0`                     |
 
 `DJANGO_ALLOWED_HOSTS` limits the hosts that can reach DAIV. The default `*` allows any host, so list the host DAIV runs on to restrict it.
+
+`DJANGO_TRUSTED_PROXY_COUNT` tells DAIV which `X-Forwarded-For` entry holds the client's address, for the sign-in and OAuth client registration rate limits. The default `1` matches one proxy, such as the [Nginx setup](https://docs.daivagent.com/dev/getting-started/deployment/#put-daiv-behind-nginx). Set it to `0` when clients reach DAIV directly, or clients can pick the address they are limited by. With too low a count, every client behind the extra proxies shares one limit; with too high a count, sign-in fails.
 
 Warning
 
@@ -170,7 +173,7 @@ Two more variables exist, but leave them unset: each pins a value that DAIV othe
 | `DAIV_EXTERNAL_URL`   | External URL of the application.                                                                                          | `https://127.0.0.1:8000` | `https://daiv.example.com` |
 | `DAIV_ENCRYPTION_KEY` | Fernet encryption key for secrets stored in the database. If not set, a key is derived from `DJANGO_SECRET_KEY` via HKDF. | *(derived)*              |                            |
 
-DAIV uses `DAIV_EXTERNAL_URL` to define webhooks on the Git platform and as the site domain in authentication emails, so the Git platform must be able to reach it.
+DAIV uses `DAIV_EXTERNAL_URL` to define webhooks on the Git platform and as the site domain in authentication emails, so the Git platform must be able to reach it. It is also the OAuth issuer that MCP clients sign in against, so it must be the address they use to reach DAIV.
 
 `DAIV_ENCRYPTION_KEY` protects the secrets DAIV stores in its database: provider API keys, the Tavily web search API key, the OAuth client secret, the sandbox API key, the Rocket.Chat token, the Telegram bot token and webhook secret, web fetch header values, MCP server headers, and sandbox environment variables and egress secrets. DAIV uses a raw Fernet key directly. Any other value is a passphrase, from which DAIV derives a key with HKDF-SHA256. When the variable is unset, DAIV derives the key from `DJANGO_SECRET_KEY`.
 

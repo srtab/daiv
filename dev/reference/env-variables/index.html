@@ -2637,9 +2637,16 @@
 <td style="text-align: center;"><code>__Secure-sessionid</code></td>
 <td><code>__Secure-sessionid-1</code></td>
 </tr>
+<tr>
+<td><code>DJANGO_TRUSTED_PROXY_COUNT</code></td>
+<td>Number of reverse proxies in front of DAIV that add to <code>X-Forwarded-For</code></td>
+<td style="text-align: center;"><code>1</code></td>
+<td><code>0</code></td>
+</tr>
 </tbody>
 </table>
 <p><code>DJANGO_ALLOWED_HOSTS</code> limits the hosts that can reach DAIV. The default <code>*</code> allows any host, so list the host DAIV runs on to restrict it.</p>
+<p><code>DJANGO_TRUSTED_PROXY_COUNT</code> tells DAIV which <code>X-Forwarded-For</code> entry holds the client's address, for the sign-in and OAuth client registration rate limits. The default <code>1</code> matches one proxy, such as the <a href="../../getting-started/deployment/#put-daiv-behind-nginx">Nginx setup</a>. Set it to <code>0</code> when clients reach DAIV directly, or clients can pick the address they are limited by. With too low a count, every client behind the extra proxies shares one limit; with too high a count, sign-in fails.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>Do not turn on <code>DJANGO_DEBUG</code> in production. It exposes sensitive information and breaks the security of the application.</p>
@@ -3181,7 +3188,7 @@
 </tr>
 </tbody>
 </table>
-<p>DAIV uses <code>DAIV_EXTERNAL_URL</code> to define webhooks on the Git platform and as the site domain in authentication emails, so the Git platform must be able to reach it.</p>
+<p>DAIV uses <code>DAIV_EXTERNAL_URL</code> to define webhooks on the Git platform and as the site domain in authentication emails, so the Git platform must be able to reach it. It is also the OAuth issuer that MCP clients sign in against, so it must be the address they use to reach DAIV.</p>
 <p><code>DAIV_ENCRYPTION_KEY</code> protects the secrets DAIV stores in its database: provider API keys, the Tavily web search API key, the OAuth client secret, the sandbox API key, the Rocket.Chat token, the Telegram bot token and webhook secret, web fetch header values, MCP server headers, and sandbox environment variables and egress secrets. DAIV uses a raw Fernet key directly. Any other value is a passphrase, from which DAIV derives a key with HKDF-SHA256. When the variable is unset, DAIV derives the key from <code>DJANGO_SECRET_KEY</code>.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
@@ -4034,7 +4041,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 14:06:57 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 12:57:33 UTC">December 5, 2026</span>
   </span>
 
     

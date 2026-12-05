@@ -3038,6 +3038,7 @@
 <li>Update the SSL certificate path. The location varies by operating system.</li>
 <li>Update the SSL certificate key path. The location varies by operating system.</li>
 </ol>
+<p>DAIV takes the client's address from the <code>X-Forwarded-For</code> entry this Nginx adds, for its sign-in and OAuth client registration rate limits. If another proxy or load balancer sits in front of Nginx, set <code>DJANGO_TRUSTED_PROXY_COUNT</code> to the number of proxies; see <a href="../../reference/env-variables/#django">Django</a>.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul>
 <li><strong><a href="../platform-setup/">Platform setup</a></strong> connects DAIV to your GitLab or GitHub repositories.</li>
