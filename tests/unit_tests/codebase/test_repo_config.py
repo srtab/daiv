@@ -212,3 +212,80 @@ def test_an_unquoted_off_level_in_yaml_is_the_off_level():
     loaded = yaml.safe_load(StringIO("models:\n  skills:\n    code-review:\n      thinking_level: off\n"))
 
     assert RepositoryConfig(**loaded).models.skills == {"code-review": ModelChoice(thinking_level="off")}
+
+
+def _load(mock_repo_client, content: str, repo_id: str = "group/allowlist"):
+    from codebase.repo_config import RepositoryConfig
+
+    mock_repo_client.get_repository_file.return_value = content
+    RepositoryConfig.invalidate_cache(repo_id)
+    try:
+        return RepositoryConfig.get_config(repo_id)
+    finally:
+        RepositoryConfig.invalidate_cache(repo_id)
+
+
+def test_a_bad_value_elsewhere_in_the_file_keeps_the_allowlist(mock_repo_client):
+    config = _load(mock_repo_client, "allowed_usernames: [alice]\nsuggest_context_file: [oops]\n")
+
+    assert (config.is_user_allowed("Alice"), config.is_user_allowed("mallory")) == (True, False)
+
+
+@pytest.mark.parametrize(
+    "allowlist", ["alice", "[123]", "[{name: alice}]", ""], ids=["a-scalar", "a-number", "a-mapping", "null"]
+)
+def test_an_allowlist_that_does_not_parse_allows_no_one(mock_repo_client, allowlist):
+    config = _load(mock_repo_client, f"allowed_usernames: {allowlist}\n")
+
+    assert config.is_user_allowed("alice") is False
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["allowed_usernames: [alice\n", "allowed_usernames:\n\t- alice\n", "- alice\n"],
+    ids=["unclosed-list", "tab-indent", "not-a-mapping"],
+)
+def test_a_file_that_does_not_parse_allows_no_one(mock_repo_client, content):
+    config = _load(mock_repo_client, content)
+
+    assert config.is_user_allowed("alice") is False
+
+
+def test_a_file_holding_only_comments_is_the_defaults(mock_repo_client):
+    config = _load(mock_repo_client, "# allowed_usernames: [alice]\n")
+
+    assert config.is_user_allowed("anyone") is True
+
+
+def test_a_cached_unreadable_allowlist_still_allows_no_one(mock_repo_client):
+    from codebase.repo_config import RepositoryConfig
+
+    repo_id = "group/cached-unreadable"
+    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
+    try:
+        RepositoryConfig.get_config(repo_id)
+        cached = RepositoryConfig.get_config(repo_id)
+    finally:
+        RepositoryConfig.invalidate_cache(repo_id)
+
+    assert mock_repo_client.get_repository_file.call_count == 1
+    assert cached.is_user_allowed("alice") is False
+
+
+def test_an_unreadable_allowlist_is_cached_for_less_time(mock_repo_client):
+    from codebase.repo_config import (
+        CONFIGURATION_CACHE_TIMEOUT,
+        UNREADABLE_CONFIGURATION_CACHE_TIMEOUT,
+        RepositoryConfig,
+        cache,
+    )
+
+    repo_id = "group/short-cache"
+    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
+    with patch.object(cache, "set", wraps=cache.set) as cache_set:
+        try:
+            RepositoryConfig.get_config(repo_id)
+        finally:
+            RepositoryConfig.invalidate_cache(repo_id)
+
+    assert cache_set.call_args.args[2] == UNREADABLE_CONFIGURATION_CACHE_TIMEOUT < CONFIGURATION_CACHE_TIMEOUT
