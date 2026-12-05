@@ -65,6 +65,7 @@ def test_consecutive_calls_do_not_leak_state():
         "\\\\evil.example/pixel.png",
         "/\\evil.example/pixel.png",
         "/&#9;/evil.example/pixel.png",
+        "//[evil.example/pixel.png",
     ],
 )
 def test_image_on_another_origin_loses_its_src(db, src):
@@ -78,8 +79,9 @@ def test_relative_image_is_kept(src):
     assert f'src="{src}"' in render_markdown(f"![chart]({src})")
 
 
-def test_image_on_daiv_own_origin_is_kept(db):
-    src = f"https://{Site.objects.get_current().domain}/dashboard/artifacts/1/raw/"
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_image_on_daiv_own_host_is_kept(db, scheme):
+    src = f"{scheme}://{Site.objects.get_current().domain}/dashboard/artifacts/1/raw/"
     assert f'src="{src}"' in render_markdown(f"![chart]({src})")
 
 

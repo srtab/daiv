@@ -10,17 +10,18 @@ import re
 
 from tests.unit_tests.test_template_comments import DAIV_DIR, iter_template_files
 
+TEMPLATE_SYNTAX_RE = re.compile(r"\{%.*?%\}|\{\{.*?\}\}|\{#.*?#\}", re.DOTALL)
 TAG_RE = re.compile(r"<(script|link)\b([^>]*)>", re.IGNORECASE)
-ATTR_RE = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+ATTR_RE = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
 LOADING_LINK_RELS = {"stylesheet", "modulepreload", "preload"}
 
 
 def external_subresources_missing_sri(source: str) -> list[str]:
     missing = []
-    for match in TAG_RE.finditer(source):
+    for match in TAG_RE.finditer(TEMPLATE_SYNTAX_RE.sub(" ", source)):
         tag = match.group(1).lower()
         attrs = {
-            m.group(1).lower(): m.group(2) if m.group(2) is not None else m.group(3)
+            m.group(1).lower(): next(value for value in m.group(2, 3, 4) if value is not None)
             for m in ATTR_RE.finditer(match.group(2))
         }
         url = attrs.get("src") if tag == "script" else attrs.get("href")
@@ -49,5 +50,12 @@ def test_guard_flags_a_cdn_script_without_integrity():
         <link rel="canonical" href="https://daiv.example/">
         <script src="{% static 'app.js' %}"></script>
         <script src="https://cdn.example/ok.js" integrity="sha384-abc" crossorigin="anonymous"></script>
+        <script defer src=https://cdn.example/unquoted.js></script>
+        <script {% if count > 0 %}defer{% endif %} src="https://cdn.example/after-tag.js"></script>
     """
-    assert external_subresources_missing_sri(source) == ["https://cdn.example/lib.js", "https://cdn.example/lib.css"]
+    assert external_subresources_missing_sri(source) == [
+        "https://cdn.example/lib.js",
+        "https://cdn.example/lib.css",
+        "https://cdn.example/unquoted.js",
+        "https://cdn.example/after-tag.js",
+    ]

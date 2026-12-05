@@ -3,12 +3,11 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 from django import template
+from django.contrib.sites.models import Site
 from django.utils.safestring import mark_safe
 
 import markdown
 import nh3
-
-from core.utils import build_absolute_url
 
 register = template.Library()
 
@@ -23,11 +22,14 @@ def _keep_src_on_origin(tag: str, attribute: str, value: str) -> str | None:
     """Drop a ``src`` on another origin: agent-written markdown would make every viewer's browser fetch it."""
     if attribute != "src":
         return value
-    url = urlsplit(value.translate(_URL_PREPROCESS).strip(_URL_EDGE_CHARS))
+    try:
+        url = urlsplit(value.translate(_URL_PREPROCESS).strip(_URL_EDGE_CHARS))
+    except ValueError:
+        return None
     if not url.scheme and not url.netloc:
         return value
-    own = urlsplit(build_absolute_url("/"))
-    return value if (url.scheme, url.netloc.lower()) == (own.scheme, own.netloc.lower()) else None
+    on_own_host = url.netloc.lower() == Site.objects.get_current().domain.lower()
+    return value if url.scheme in {"http", "https"} and on_own_host else None
 
 
 @register.filter(name="render_markdown")

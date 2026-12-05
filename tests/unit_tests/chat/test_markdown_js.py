@@ -113,10 +113,12 @@ def test_external_background_attribute_is_stripped_but_the_element_stays():
 
 
 def test_links_that_keep_target_get_noopener_noreferrer():
-    blank, plain = _run(
+    blank, area, plain = _run(
         {"tag": "a", "attrs": {"href": "https://example.com", "target": "_blank", "rel": "opener"}},
+        {"tag": "area", "attrs": {"href": "https://example.com", "target": "_blank", "rel": "opener"}},
         {"tag": "a", "attrs": {"href": "https://example.com"}},
     )["results"]
     assert blank["attrs"]["rel"] == "noopener noreferrer"
+    assert area["attrs"]["rel"] == "noopener noreferrer"
     assert plain["removed"] is False
     assert "rel" not in plain["attrs"]

@@ -45,7 +45,7 @@
     if (node.hasAttribute("background") && !isLocalResource(node.getAttribute("background"))) {
       node.removeAttribute("background");
     }
-    if (node.tagName === "A" && node.hasAttribute("target")) {
+    if ((node.tagName === "A" || node.tagName === "AREA") && node.hasAttribute("target")) {
       node.setAttribute("rel", "noopener noreferrer");
     }
   };
