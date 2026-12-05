@@ -1715,6 +1715,18 @@ When a DAIV session published the merge or pull request, a mention goes to that 
 
 On GitHub, a mention on a diff line needs the App subscribed to **Pull request review comment** (see [Platform setup](https://docs.daivagent.com/dev/getting-started/platform-setup/#github-app-permissions-and-events)). Comments that don't mention DAIV aren't answered, but the owning session remembers them, and its next run sees them. It remembers them from anyone but DAIV itself, even from people left out of [`allowed_usernames`](https://docs.daivagent.com/dev/customization/repository-config/#access-control); only a mention needs its author on that list.
 
+### A pull request from a fork
+
+DAIV answers questions and reviews a pull request opened from a fork, but never pushes to it. Its branch lives in the fork, which DAIV can't push to, and the branch of the same name in your repository is a different branch. DAIV doesn't open a pull request of its own in its place either.
+
+DAIV works on a checkout of the pull request's target branch, and fetches the pull request's changes from your repository to read them. When you ask a fork's pull request for code changes, DAIV describes them in its reply instead. If a run changed files anyway, its reply ends by saying that nothing was committed or pushed, and why.
+
+To have DAIV apply changes, push the fork's branch to a branch of your repository, open a pull request from it, and ask DAIV there.
+
+### A protected source branch
+
+Before DAIV pushes to a pull request's branch, it checks whether the branch is protected. When the branch is protected, or the check fails, DAIV pushes to a new branch instead and opens a new pull request from it. Its reply links to the new pull request.
+
 ## What DAIV can do
 
 ### Apply code changes
