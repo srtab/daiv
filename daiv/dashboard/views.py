@@ -60,6 +60,13 @@ class HomepageView(LandingPageView):
             return redirect("dashboard")
         return super().get(request, *args, **kwargs)
 
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            home_url=CANONICAL_ORIGIN + reverse("homepage"),
+            logo_url=urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
+            **kwargs,
+        )
+
 
 class ComparisonView(LandingPageView):
     template_name = "dashboard/comparison.html"
@@ -72,6 +79,7 @@ class ComparisonView(LandingPageView):
         return super().get_context_data(
             comparison=comparison,
             checked=CHECKED,
+            home_url=CANONICAL_ORIGIN + reverse("homepage"),
             others=[other for other in COMPARISONS if other is not comparison],
             **kwargs,
         )

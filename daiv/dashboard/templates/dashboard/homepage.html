@@ -10,21 +10,21 @@
 {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  "@id": "{{ canonical_url|escapejs }}#website",
-  "url": "{{ canonical_url|escapejs }}",
+  "@id": "{{ home_url|escapejs }}#website",
+  "url": "{{ home_url|escapejs }}",
   "name": "DAIV",
   "inLanguage": "en",
-  "publisher": {"@id": "{{ canonical_url|escapejs }}#organization"}
+  "publisher": {"@id": "{{ home_url|escapejs }}#organization"}
 }
 </script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "Organization",
-  "@id": "{{ canonical_url|escapejs }}#organization",
+  "@id": "{{ home_url|escapejs }}#organization",
   "name": "DAIV",
-  "url": "{{ canonical_url|escapejs }}",
-  "logo": "{{ canonical_url|escapejs }}web-app-manifest-512x512.png",
+  "url": "{{ home_url|escapejs }}",
+  "logo": {"@type": "ImageObject", "url": "{{ logo_url|escapejs }}"},
   "sameAs": [{% for link in social_links %}"{{ link.url|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]
 }
 </script>
@@ -32,7 +32,7 @@
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "@id": "{{ canonical_url|escapejs }}#software",
+  "@id": "{{ home_url|escapejs }}#software",
   "name": "DAIV",
   "description": "{{ definition|escapejs }}",
   "applicationCategory": "DeveloperApplication",
@@ -41,7 +41,7 @@
   "license": "https://github.com/srtab/daiv/blob/main/LICENSE",
   "url": "{{ canonical_url|escapejs }}",
   "image": "{{ og_image_url|escapejs }}",
-  "publisher": {"@id": "{{ canonical_url|escapejs }}#organization"},
+  "publisher": {"@id": "{{ home_url|escapejs }}#organization"},
   "sameAs": ["https://github.com/srtab/daiv"],
   "offers": {
     "@type": "Offer",

@@ -45,6 +45,15 @@ def test_future_draft_and_unknown_posts_are_not_found(write_post):
         assert Client().get(f"/blog/{slug}/").status_code == 404
 
 
+@pytest.mark.parametrize("path", ["/blog/", "/blog/egress/"])
+def test_skip_link_lands_on_main(write_post, path):
+    write_post()
+    soup = BeautifulSoup(Client().get(path).content, "html.parser")
+
+    skip_link = soup.find("a", class_="skip-link")
+    assert soup.find(id=skip_link["href"].removeprefix("#")).name == "main"
+
+
 def test_debug_previews_unpublished_posts_with_a_marker(write_post, settings):
     settings.DEBUG = True
     write_post(slug="tomorrow", date=date(2026, 12, 16))

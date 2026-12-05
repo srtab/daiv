@@ -19,7 +19,7 @@
   "url": "{{ canonical_url|escapejs }}",
   "dateModified": "{{ checked|date:'Y-m-d' }}",
   "about": [
-    {"@type": "SoftwareApplication", "name": "DAIV", "url": "https://daivagent.com/"},
+    {"@type": "SoftwareApplication", "@id": "{{ home_url|escapejs }}#software", "name": "DAIV", "url": "{{ home_url|escapejs }}"},
     {"@type": "SoftwareApplication", "name": "{{ comparison.name|escapejs }}", "url": "{{ comparison.docs_url|escapejs }}"}
   ]
 }
@@ -29,7 +29,7 @@
 {% block content %}
 {% include "dashboard/_landing_nav.html" %}
 
-<main>
+<main id="main-content">
 <section class="landing-page">
     <div class="landing-container">
         <p class="landing-eyebrow">
