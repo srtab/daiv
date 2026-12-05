@@ -36,7 +36,7 @@ from codebase.utils import is_git_ref_not_found_text
 from core.constants import REVIEW_CHECK_NAME
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterable
 
     from github.IssueComment import IssueComment
     from github.PullRequest import PullRequest
@@ -490,6 +490,30 @@ class GitHubClient(RepoClient):
         """
         issue = self.client.get_repo(repo_id, lazy=True).get_issue(issue_id)
         return self._serialize_comment(issue.get_comment(note_id), NoteableType.ISSUE)
+
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+        """
+        The account that last added one of ``labels`` to the issue, from its events.
+
+        Args:
+            repo_id: The repository ID.
+            issue_id: The issue number.
+            labels: The label names, matched ignoring case.
+
+        Returns:
+            The account, or ``None`` when no one added any of them.
+        """
+        wanted = {label.lower() for label in labels}
+        issue = self.client.get_repo(repo_id, lazy=True).get_issue(issue_id)
+        added = [
+            event
+            for event in issue.get_events()
+            if event.event == "labeled" and event.label and event.label.name.lower() in wanted and event.actor
+        ]
+        if not added:
+            return None
+        actor = max(added, key=lambda event: event.id).actor
+        return User(id=actor.id, username=actor.login, name=actor.name)
 
     def create_issue_comment(
         self, repo_id: str, issue_id: int, body: str, reply_to_id: str | None = None

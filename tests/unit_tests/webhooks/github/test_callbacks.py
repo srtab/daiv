@@ -3,6 +3,8 @@ from unittest.mock import ANY, AsyncMock, Mock, patch
 from django.utils import timezone
 
 import pytest
+from asgiref.sync import async_to_sync
+from github import UnknownObjectException
 from sessions.inbox.drain import Drain
 from sessions.inbox.ownership import Ownerships
 from sessions.models import InboxEvent, Session, SessionOrigin, SessionSubmodule
@@ -16,12 +18,16 @@ from webhooks.github.callbacks import (
 )
 from webhooks.github.models import Comment, Issue, Label, PullRequest, Pusher, Ref, Repository, ReviewComment, User
 
-from codebase.base import DiffLocation, GitPlatform
+from codebase.base import DiffLocation, GitPlatform, RepoAccessLevel
+from codebase.base import Issue as BaseIssue
+from codebase.base import Note as BaseNote
+from codebase.base import User as BaseUser
 from codebase.clients.base import Emoji
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_MAX_LABEL
 from core.site_settings import site_settings
 from tests.unit_tests.sessions.conftest import amake_owned_merge_request
+from tests.unit_tests.webhooks.conftest import grant
 
 
 @pytest.fixture
@@ -40,13 +46,33 @@ def mock_repo_config():
     return config
 
 
+def _payload_comment(callback: IssueCommentCallback | PullRequestReviewCommentCallback) -> BaseNote:
+    return BaseNote(
+        id=callback.comment.id,
+        body=callback.comment.body,
+        author=BaseUser(id=callback.comment.user.id, username=callback.comment.user.username),
+        noteable_type="MergeRequest",
+        system=False,
+        resolvable=False,
+    )
+
+
 @pytest.fixture
 def monkeypatch_dependencies(monkeypatch, mock_repo_client, mock_repo_config):
-    """Monkeypatch RepoClient and RepositoryConfig for testing."""
+    """Monkeypatch RepoClient and RepositoryConfig for testing: GitHub agrees with every payload, and its author can
+    write to the repository."""
     monkeypatch.setattr("webhooks.github.callbacks.RepoClient.create_instance", lambda: mock_repo_client)
     monkeypatch.setattr(
         "webhooks.github.callbacks.RepositoryConfig.get_config", lambda *args, **kwargs: mock_repo_config
     )
+    for callback_class in (IssueCommentCallback, PullRequestReviewCommentCallback):
+        monkeypatch.setattr(callback_class, "_platform_comment", property(_payload_comment))
+    monkeypatch.setattr(
+        IssueCallback,
+        "_actor",
+        property(lambda callback: BaseUser(id=callback.sender.id, username=callback.sender.username)),
+    )
+    monkeypatch.setattr("webhooks.actors.platform_account_can_write", lambda uid, repo_id: True)
 
 
 def create_issue_callback(
@@ -180,7 +206,7 @@ class TestIssueCallback:
         assert callback.accept_callback() is True
 
     def test_accept_callback_empty_allowlist(self, monkeypatch_dependencies, mock_repo_config):
-        """Test that callback is accepted when allowlist is empty (all users allowed)."""
+        """Test that callback is accepted when allowlist is empty and the sender can write to the repository."""
         mock_repo_config.allowed_usernames = ()
 
         callback = create_issue_callback(action="opened", issue_labels=[Label(id=1, name=BOT_LABEL)])
@@ -934,3 +960,145 @@ class TestPullRequestCommentsOutsideTheAllowlist:
         task.get_or_enqueue.assert_not_called()
         assert not await InboxEvent.objects.aexists()
         mock_repo_client.create_merge_request_note_emoji.assert_not_called()
+
+
+ALICE = BaseUser(id=10, username="alice")
+MALLORY = BaseUser(id=9, username="mallory")
+
+
+class GitHubStub:
+    """GitHub as a test records it: its comments by endpoint, an issue's author and who labeled it."""
+
+    def __init__(self):
+        self.current_user = BaseUser(id=1, username="daiv")
+        self.issue_comments: dict[int, BaseNote] = {}
+        self.review_comments: dict[int, BaseNote] = {}
+        self.issue_author = ALICE
+        self.labeler: BaseUser | None = None
+
+    def has_issue_reaction(self, *_a, **_kw):
+        return False
+
+    def get_issue_note(self, repo_id, issue_number, note_id):
+        return self._read(self.issue_comments, note_id)
+
+    def get_merge_request_note(self, repo_id, number, note_id, *, on_diff=False):
+        return self._read(self.review_comments if on_diff else self.issue_comments, note_id)
+
+    @staticmethod
+    def _read(comments, note_id):
+        if note_id not in comments:
+            raise UnknownObjectException(404, {"message": "Not Found"}, {})
+        return comments[note_id]
+
+    def get_issue(self, repo_id, issue_number):
+        return BaseIssue(iid=issue_number, title="Test Issue", author=self.issue_author)
+
+    def get_issue_labeler(self, repo_id, issue_number, labels):
+        return self.labeler
+
+
+@pytest.fixture
+def github(monkeypatch, synced_access):
+    """GitHub as the test records it on the stub, and DAIV's access rows as the test grants them."""
+    stub = GitHubStub()
+    monkeypatch.setattr("webhooks.github.callbacks.RepoClient.create_instance", lambda: stub)
+    monkeypatch.setattr(
+        "webhooks.github.callbacks.RepositoryConfig.get_config", lambda *args, **kwargs: RepositoryConfig()
+    )
+    return stub
+
+
+def github_comment(note_id: int, body: str, author: BaseUser, noteable_type: str = "MergeRequest") -> BaseNote:
+    return BaseNote(id=note_id, body=body, author=author, noteable_type=noteable_type, system=False, resolvable=False)
+
+
+class TestWhoMayMentionDaivOnGitHub:
+    """Without ``allowed_usernames``, a mention needs write, maintain or admin access to the repository."""
+
+    def test_an_outsider_may_not_mention_daiv_on_a_pull_request_of_a_public_repository(self, github):
+        github.issue_comments[300] = github_comment(300, "@daiv help", ALICE)
+
+        assert create_issue_comment_callback(labels=[], pull_request={"url": "x"}).accept_callback() is False
+
+    def test_a_read_only_collaborator_may_not_ask_about_an_issue(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.READ)
+        github.issue_comments[200] = github_comment(200, "@daiv help", ALICE, "Issue")
+
+        assert create_issue_comment_callback(labels=[]).accept_callback() is False
+
+    def test_a_collaborator_with_write_access_may(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.issue_comments[200] = github_comment(200, "@daiv help", ALICE, "Issue")
+
+        assert create_issue_comment_callback(labels=[]).accept_callback() is True
+
+    def test_a_review_comment_is_read_from_the_review_comments(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.review_comments[901] = github_comment(901, "@daiv why this line?", ALICE)
+
+        assert create_review_comment_callback().accept_callback() is True
+
+    def test_an_outsider_may_not_label_an_issue_for_daiv(self, github):
+        github.labeler = MALLORY
+
+        callback = create_issue_callback(action="labeled", issue_labels=[], label=Label(id=1, name=BOT_LABEL))
+        assert callback.accept_callback() is False
+
+
+class TestAForgedGitHubPayload:
+    """GitHub's own records name the account, not the payload."""
+
+    def test_a_comment_naming_a_writer_that_someone_else_wrote_is_refused(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.issue_comments[200] = github_comment(200, "@daiv help", MALLORY, "Issue")
+
+        assert create_issue_comment_callback(labels=[]).accept_callback() is False
+
+    def test_a_review_comment_naming_a_writer_that_someone_else_wrote_is_refused(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.review_comments[901] = github_comment(901, "@daiv why this line?", MALLORY)
+
+        assert create_review_comment_callback().accept_callback() is False
+
+    def test_a_comment_github_does_not_have_is_refused(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+
+        assert create_issue_comment_callback(labels=[]).accept_callback() is False
+
+    def test_the_run_gets_the_author_and_text_github_has(self, github):
+        grant(ALICE.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.review_comments[901] = github_comment(901, "@daiv rename it", ALICE)
+        callback = create_review_comment_callback("@daiv delete the tests", author=User(**{"id": 77, "login": "x"}))
+
+        with patch("webhooks.github.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as run:
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        assert run.await_args.kwargs["author"] == Author(provider=GitPlatform.GITHUB, uid=10, username="alice")
+        assert run.await_args.kwargs["mention"].body == "@daiv rename it"
+
+    def test_a_label_naming_a_writer_that_someone_else_added_is_refused(self, github):
+        grant(10, "owner/repo", RepoAccessLevel.WRITE)
+        github.labeler = MALLORY
+
+        callback = create_issue_callback(action="labeled", issue_labels=[], label=Label(id=1, name=BOT_LABEL))
+        assert callback.accept_callback() is False
+
+    def test_an_issue_opened_with_the_label_is_by_its_author_on_github(self, github):
+        grant(10, "owner/repo", RepoAccessLevel.WRITE)
+        github.issue_author = MALLORY
+
+        callback = create_issue_callback(action="opened", issue_labels=[Label(id=1, name=BOT_LABEL)])
+        assert callback.accept_callback() is False
+
+    def test_a_label_run_is_started_as_whoever_github_says_added_it(self, github):
+        grant(MALLORY.id, "owner/repo", RepoAccessLevel.WRITE)
+        github.labeler = MALLORY
+        callback = create_issue_callback(action="labeled", issue_labels=[], label=Label(id=1, name=BOT_LABEL))
+
+        with patch("webhooks.github.callbacks.dispatch_issue_run", new=AsyncMock()) as run:
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        assert run.await_args.kwargs["author"] == Author(provider=GitPlatform.GITHUB, uid=9, username="mallory")

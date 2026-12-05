@@ -35,6 +35,38 @@ class TestGitHubClient:
         client = GitHubClient(integration=integration, installation_id=67890)
         yield client
 
+    @staticmethod
+    def _event(event_id: int, kind: str, label: str | None, login: str, uid: int) -> Mock:
+        event = Mock(id=event_id, event=kind, actor=Mock(id=uid, login=login))
+        event.actor.name = login.title()
+        if label is None:
+            event.label = None
+        else:
+            event.label = Mock()
+            event.label.name = label
+        return event
+
+    def test_the_labeler_is_whoever_last_added_one_of_the_labels(self, github_client):
+        repo = github_client.client.get_repo.return_value
+        repo.get_issue.return_value.get_events.return_value = [
+            self._event(1, "labeled", "DAIV", "bob", 2),
+            self._event(3, "labeled", "daiv", "carol", 5),
+            self._event(4, "labeled", "bug", "dan", 6),
+            self._event(5, "unlabeled", "daiv", "bob", 2),
+            self._event(6, "closed", None, "erin", 7),
+        ]
+
+        labeler = github_client.get_issue_labeler("owner/repo", 7, ["daiv", "daiv-max"])
+
+        repo.get_issue.assert_called_once_with(7)
+        assert (labeler.id, labeler.username) == (5, "carol")
+
+    def test_an_issue_no_one_added_the_labels_to_has_no_labeler(self, github_client):
+        repo = github_client.client.get_repo.return_value
+        repo.get_issue.return_value.get_events.return_value = [self._event(1, "labeled", "bug", "dan", 6)]
+
+        assert github_client.get_issue_labeler("owner/repo", 7, ["daiv"]) is None
+
     def test_set_repository_webhooks_subscribes_to_review_comments(self, github_client):
         repo = github_client.client.get_repo.return_value
         repo.get_hooks.return_value = []

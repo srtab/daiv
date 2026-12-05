@@ -1,6 +1,7 @@
 import logging
+from dataclasses import replace
 from functools import cached_property
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 from sessions.auto_archive import MergeArchive
@@ -11,12 +12,15 @@ from sessions.repo_state import aforget_merge_request
 from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform
+from codebase.base import Note as PlatformNote
+from codebase.base import User as PlatformUser
 from codebase.clients import RepoClient
-from codebase.clients.base import Emoji
+from codebase.clients.base import PLATFORM_ERRORS, Emoji
 from codebase.clients.github.client import github_conclusion_to_status
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
-from core.constants import has_bot_label, has_max_label
+from core.constants import BOT_LABELS, has_bot_label, has_max_label
+from webhooks.actors import may_mention, may_trigger
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 from webhooks.github.models import (  # noqa: TC001
@@ -31,10 +35,13 @@ from webhooks.github.models import (  # noqa: TC001
     WorkflowRun,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 logger = logging.getLogger("daiv.webhooks")
 
 
-def _author(user: User) -> Author:
+def _author(user: User | PlatformUser) -> Author:
     return Author(provider=GitPlatform.GITHUB, uid=user.id, username=user.username)
 
 
@@ -57,6 +64,15 @@ class GitHubCallback(BaseCallback):
     @property
     def _client(self) -> RepoClient:
         return RepoClient.create_instance()
+
+    def _read_comment(self, read: Callable[[], PlatformNote], comment_id: int) -> PlatformNote | None:
+        """The comment as GitHub has it, read by the payload's ids: its author and text, not the payload's, decide a
+        mention. ``None`` when GitHub has no such comment."""
+        try:
+            return read()
+        except PLATFORM_ERRORS:
+            logger.warning("Could not read comment %s on %s", comment_id, self.repository.full_name, exc_info=True)
+            return None
 
 
 class IssueCallback(GitHubCallback):
@@ -94,14 +110,7 @@ class IssueCallback(GitHubCallback):
         if not self._repo_config.issue_addressing.enabled:
             return False
 
-        # Check if user is allowed to interact with DAIV
-        if not self._repo_config.is_user_allowed(self.sender.username):
-            logger.info(
-                "Rejecting issue %s#%s: user '%s' is not in the allowed usernames list",
-                self.repository.full_name,
-                self.issue.number,
-                self.sender.username,
-            )
+        if not may_trigger(self._repo_config, self.repository.full_name, self._actor):
             return False
 
         # Check if DAIV has already reacted to the issue (prevents re-launching when label is removed and re-added)
@@ -116,14 +125,31 @@ class IssueCallback(GitHubCallback):
         return True
 
     async def process_callback(self):
+        if (actor := self._actor) is None:
+            return
         await dispatch_issue_run(
             client=self._client,
             repo_id=self.repository.full_name,
             issue_iid=self.issue.number,
             title=self.issue.title,
             use_max=has_max_label(self.issue.label_names),
-            author=_author(self.sender),
+            author=_author(actor),
         )
+
+    @cached_property
+    def _actor(self) -> PlatformUser | None:
+        """
+        Who asked for the run, as GitHub records it: the author of an issue opened with a DAIV label, else whoever last
+        added one. ``None`` when GitHub can't say.
+        """
+        repo_id, number = self.repository.full_name, self.issue.number
+        try:
+            if self.action == "opened":
+                return self._client.get_issue(repo_id, number).author
+            return self._client.get_issue_labeler(repo_id, number, BOT_LABELS)
+        except PLATFORM_ERRORS:
+            logger.warning("Could not read who labeled issue %s#%s", repo_id, number, exc_info=True)
+            return None
 
 
 class IssueCommentCallback(GitHubCallback):
@@ -138,27 +164,21 @@ class IssueCommentCallback(GitHubCallback):
 
     def accept_callback(self) -> bool:
         """
-        Check if the webhook is accepted. The allowed usernames gate only a comment that mentions DAIV: any other
-        comment on a pull request is accepted from anyone but DAIV, for the session that owns it to remember.
+        Check if the webhook is accepted. Only a comment that mentions DAIV is checked for who may trigger it, as GitHub
+        has the comment: any other comment on a pull request is accepted from anyone but DAIV, for the session that owns
+        it to remember.
         """
         if (
             self.action not in ["created", "edited"]
             or self.issue.state != "open"
             or self.comment.user.id == self._client.current_user.id
             or _edited_by_another(self.action, self.sender, self.comment.user)
+            or not (self._is_issue_comment or self._is_merge_request_comment)
         ):
             return False
-
-        if self._mentions_daiv and not self._repo_config.is_user_allowed(self.comment.user.username):
-            logger.info(
-                "Rejecting mention on %s#%s: user '%s' is not in the allowed usernames list",
-                self.repository.full_name,
-                self.issue.number,
-                self.comment.user.username,
-            )
-            return False
-
-        return bool(self._is_issue_comment or self._is_merge_request_comment)
+        return not self._mentions_daiv or may_mention(
+            self._repo_config, self.repository.full_name, self._platform_comment, self._client.current_user
+        )
 
     async def process_callback(self):
         """
@@ -167,13 +187,15 @@ class IssueCommentCallback(GitHubCallback):
         """
         mention = Mention(note_id=self.comment.id, comment_id=str(self.comment.id))
         if self._is_issue_comment:
+            if (platform_comment := self._platform_comment) is None:
+                return
             await dispatch_issue_run(
                 client=self._client,
                 repo_id=self.repository.full_name,
                 issue_iid=self.issue.number,
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
-                author=_author(self.comment.user),
+                author=_author(platform_comment.author),
                 mention=mention,
             )
         elif self._is_merge_request_comment:
@@ -193,6 +215,8 @@ class IssueCommentCallback(GitHubCallback):
                     comment=comment,
                 )
                 return
+            if (platform_comment := self._platform_comment) is None:
+                return
             await dispatch_mr_comment_run(
                 client=self._client,
                 repo_id=self.repository.full_name,
@@ -200,13 +224,22 @@ class IssueCommentCallback(GitHubCallback):
                 ref=None,
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
-                author=_author(self.comment.user),
-                mention=comment,
+                author=_author(platform_comment.author),
+                mention=replace(comment, body=platform_comment.body),
             )
 
     @cached_property
     def _mentions_daiv(self) -> bool:
         return note_mentions_daiv(self.comment.body, self._client.current_user)
+
+    @cached_property
+    def _platform_comment(self) -> PlatformNote | None:
+        repo_id, number, comment_id = self.repository.full_name, self.issue.number, self.comment.id
+        if self.issue.is_pull_request():
+            return self._read_comment(
+                lambda: self._client.get_merge_request_note(repo_id, number, comment_id), comment_id
+            )
+        return self._read_comment(lambda: self._client.get_issue_note(repo_id, number, comment_id), comment_id)
 
     @property
     def _is_merge_request_comment(self) -> bool:
@@ -255,19 +288,20 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             or _edited_by_another(self.action, self.sender, self.comment.user)
         ):
             return False
-        if self._mentions_daiv and not self._repo_config.is_user_allowed(self.comment.user.username):
-            logger.info(
-                "Rejecting review comment mention on %s#%s: user '%s' is not in the allowed usernames list",
-                self.repository.full_name,
-                self.pull_request.number,
-                self.comment.user.username,
-            )
-            return False
-        return True
+        return not self._mentions_daiv or may_mention(
+            self._repo_config, self.repository.full_name, self._platform_comment, self._client.current_user
+        )
 
     @cached_property
     def _mentions_daiv(self) -> bool:
         return note_mentions_daiv(self.comment.body, self._client.current_user)
+
+    @cached_property
+    def _platform_comment(self) -> PlatformNote | None:
+        repo_id, number, comment_id = self.repository.full_name, self.pull_request.number, self.comment.id
+        return self._read_comment(
+            lambda: self._client.get_merge_request_note(repo_id, number, comment_id, on_diff=True), comment_id
+        )
 
     async def process_callback(self):
         comment = Mention(
@@ -288,6 +322,8 @@ class PullRequestReviewCommentCallback(GitHubCallback):
                 comment=comment,
             )
             return
+        if (platform_comment := self._platform_comment) is None:
+            return
         await dispatch_mr_comment_run(
             client=self._client,
             repo_id=self.repository.full_name,
@@ -295,8 +331,8 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             ref=self.pull_request.head.ref,
             title=self.pull_request.title,
             use_max=has_max_label([label.name for label in self.pull_request.labels]),
-            author=_author(self.comment.user),
-            mention=comment,
+            author=_author(platform_comment.author),
+            mention=replace(comment, body=platform_comment.body),
         )
 
 

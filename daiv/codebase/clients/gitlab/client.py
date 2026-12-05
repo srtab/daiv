@@ -50,7 +50,7 @@ from core.constants import BOT_NAME, REVIEW_CHECK_NAME
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
 
     from gitlab.base import RESTObject
     from gitlab.v4.objects import (
@@ -772,6 +772,31 @@ class GitLabClient(RepoClient):
         project = self.client.projects.get(repo_id, lazy=True)
         issue = project.issues.get(issue_id, lazy=True)
         return Note.model_validate(issue.notes.get(note_id).attributes)
+
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+        """
+        The account that last added one of ``labels`` to the issue, from its label events.
+        API documentation: https://docs.gitlab.com/ee/api/resource_label_events.html
+
+        Args:
+            repo_id: The repository ID.
+            issue_id: The issue IID.
+            labels: The label names, matched ignoring case.
+
+        Returns:
+            The account, or ``None`` when no one added any of them.
+        """
+        wanted = {label.lower() for label in labels}
+        issue = self.client.projects.get(repo_id, lazy=True).issues.get(issue_id, lazy=True)
+        added = [
+            event
+            for event in issue.resourcelabelevents.list(iterator=True)
+            if event.action == "add" and event.label and event.label.get("name", "").lower() in wanted and event.user
+        ]
+        if not added:
+            return None
+        user = max(added, key=lambda event: event.id).user
+        return User(id=user["id"], username=user["username"], name=user.get("name"))
 
     def create_issue_comment(
         self, repo_id: str, issue_id: int, body: str, reply_to_id: str | None = None

@@ -86,11 +86,11 @@ The context file tells DAIV about your repository's structure, conventions and c
 
 ## Access control
 
-Access control restricts which users can interact with DAIV on this repository. It matters most on public repositories, where you want to stop arbitrary users from triggering DAIV.
+Access control decides who can trigger DAIV on this repository by labelling an issue for it or mentioning it on an issue or a merge request.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `allowed_usernames` | `list[str]` | `[]` | Usernames allowed to interact with DAIV. When empty, all users are allowed. |
+| `allowed_usernames` | `list[str]` | `[]` | Usernames allowed to trigger DAIV, whatever their role. When empty, a label or a mention needs write access to the repository. |
 
 ```yaml
 allowed_usernames:
@@ -99,7 +99,11 @@ allowed_usernames:
   - charlie
 ```
 
-When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments, merge request reviews and [CI identity tokens](../features/jobs-api.md#ci-identity-tokens). Username matching is case-insensitive. When `.daiv.yml` isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.
+When the list is empty or omitted, only accounts with write access to the repository can label an issue for DAIV or mention it: Developer or above on GitLab, and write, maintain or admin on GitHub. Guests, Reporters, read-only collaborators and accounts outside the repository can't, on a public repository too. DAIV reads these roles from its [repository access sync](../getting-started/accounts.md#repository-access), every 15 minutes by default, so a new member can trigger DAIV once the next sync has run.
+
+When the list names users, only they can trigger DAIV through issues, comments, merge request reviews and [CI identity tokens](../features/jobs-api.md#ci-identity-tokens), whatever their role. To let someone without write access trigger DAIV, list them, along with everyone else who should keep triggering it. Username matching is case-insensitive. When `.daiv.yml` isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.
+
+DAIV checks the account the platform names, not the one in the webhook: the author of the comment, the account that last added the DAIV label, or the author of an issue opened with it. A comment or a label the platform has no record of starts nothing.
 
 !!! warning
     The allowlist decides who can **trigger** DAIV, not who it reads. On a merge request a DAIV session owns, a comment that doesn't mention DAIV is remembered from anyone and shown to that session's next run as context (see [Pull request assistant](../features/pull-request-assistant.md#a-merge-request-daiv-published)). On a public repository, treat those comments as untrusted input.

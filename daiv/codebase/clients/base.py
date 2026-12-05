@@ -476,6 +476,10 @@ class RepoClient(abc.ABC):
         pass
 
     @abc.abstractmethod
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+        """The account that last added one of ``labels`` to the issue, matched ignoring case; ``None`` when none did."""
+
+    @abc.abstractmethod
     def create_issue_comment(
         self, repo_id: str, issue_id: int, body: str, reply_to_id: str | None = None
     ) -> str | None:

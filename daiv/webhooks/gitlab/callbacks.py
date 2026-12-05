@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from functools import cached_property
 from typing import Literal
 
@@ -10,12 +11,15 @@ from sessions.repo_state import aforget_merge_request
 from sessions.submodule_merges import SubmoduleMerges
 
 from codebase.base import GitPlatform, NoteType
+from codebase.base import Note as PlatformNote
+from codebase.base import User as PlatformUser
 from codebase.clients import RepoClient
-from codebase.clients.base import Emoji
+from codebase.clients.base import PLATFORM_ERRORS, Emoji
 from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
-from core.constants import has_bot_label, has_max_label
+from core.constants import BOT_LABELS, has_bot_label, has_max_label
+from webhooks.actors import may_mention, may_trigger
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 
@@ -37,7 +41,7 @@ from .models import (  # noqa: TC001
 logger = logging.getLogger("daiv.webhooks")
 
 
-def _author(user: User) -> Author:
+def _author(user: User | PlatformUser) -> Author:
     return Author(provider=GitPlatform.GITLAB, uid=user.id, username=user.username)
 
 
@@ -101,14 +105,7 @@ class IssueCallback(GitLabCallback):
         if not self._repo_config.issue_addressing.enabled:
             return False
 
-        # Check if user is allowed to interact with DAIV
-        if not self._repo_config.is_user_allowed(self.user.username):
-            logger.info(
-                "Rejecting issue %s#%s: user '%s' is not in the allowed usernames list",
-                self.project.path_with_namespace,
-                self.object_attributes.iid,
-                self.user.username,
-            )
+        if not may_trigger(self._repo_config, self.project.path_with_namespace, self._actor):
             return False
 
         # Check if DAIV has already reacted to the issue (prevents re-launching when label is removed and re-added)
@@ -126,14 +123,31 @@ class IssueCallback(GitLabCallback):
         """
         Trigger the task to address the issue.
         """
+        if (actor := self._actor) is None:
+            return
         await dispatch_issue_run(
             client=self._client,
             repo_id=self.project.path_with_namespace,
             issue_iid=self.object_attributes.iid,
             title=self.object_attributes.title,
             use_max=has_max_label(self.object_attributes.label_names),
-            author=_author(self.user),
+            author=_author(actor),
         )
+
+    @cached_property
+    def _actor(self) -> PlatformUser | None:
+        """
+        Who asked for the run, as GitLab records it: the author of an issue opened with a DAIV label, else whoever last
+        added one. ``None`` when GitLab can't say.
+        """
+        repo_id, iid = self.project.path_with_namespace, self.object_attributes.iid
+        try:
+            if self.object_attributes.action == IssueAction.OPEN:
+                return self._client.get_issue(repo_id, iid).author
+            return self._client.get_issue_labeler(repo_id, iid, BOT_LABELS)
+        except PLATFORM_ERRORS:
+            logger.warning("Could not read who labeled issue %s#%s", repo_id, iid, exc_info=True)
+            return None
 
 
 class NoteCallback(GitLabCallback):
@@ -149,25 +163,20 @@ class NoteCallback(GitLabCallback):
 
     def accept_callback(self) -> bool:
         """
-        Check if the webhook is accepted. The allowed usernames gate only a note that mentions DAIV: any other note on
-        a merge request is accepted from anyone but DAIV, for the session that owns it to remember.
+        Check if the webhook is accepted. Only a note that mentions DAIV is checked for who may trigger it, as GitLab
+        has the note: any other note on a merge request is accepted from anyone but DAIV, for the session that owns it
+        to remember.
         """
         if (
             self.object_attributes.noteable_type not in [NoteableType.ISSUE, NoteableType.MERGE_REQUEST]
             or self.object_attributes.system
             or self.user.id == self._client.current_user.id
+            or not (self._is_issue_comment or self._is_merge_request_note)
         ):
             return False
-
-        if self._mentions_daiv and not self._repo_config.is_user_allowed(self.user.username):
-            logger.info(
-                "Rejecting mention on project %s: user '%s' is not in the allowed usernames list",
-                self.project.path_with_namespace,
-                self.user.username,
-            )
-            return False
-
-        return bool(self._is_issue_comment or self._is_merge_request_note)
+        return not self._mentions_daiv or may_mention(
+            self._repo_config, self.project.path_with_namespace, self._platform_note, self._client.current_user
+        )
 
     async def process_callback(self):
         """
@@ -178,13 +187,15 @@ class NoteCallback(GitLabCallback):
         """
         mention = Mention(note_id=self.object_attributes.id, comment_id=self.object_attributes.discussion_id)
         if self.issue and self._is_issue_comment:
+            if (platform_note := self._platform_note) is None:
+                return
             await dispatch_issue_run(
                 client=self._client,
                 repo_id=self.project.path_with_namespace,
                 issue_iid=self.issue.iid,
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
-                author=_author(self.user),
+                author=_author(platform_note.author),
                 mention=mention,
             )
         elif self.merge_request and self._is_merge_request_note:
@@ -206,6 +217,8 @@ class NoteCallback(GitLabCallback):
                     comment=note,
                 )
                 return
+            if (platform_note := self._platform_note) is None:
+                return
             await dispatch_mr_comment_run(
                 client=self._client,
                 repo_id=self.project.path_with_namespace,
@@ -213,9 +226,27 @@ class NoteCallback(GitLabCallback):
                 ref=self.merge_request.source_branch,
                 title=self.merge_request.title,
                 use_max=has_max_label(self.merge_request.label_names),
-                author=_author(self.user),
-                mention=note,
+                author=_author(platform_note.author),
+                mention=replace(note, body=platform_note.body),
             )
+
+    @cached_property
+    def _platform_note(self) -> PlatformNote | None:
+        """
+        The note as GitLab has it, read by the payload's ids: its author and text, not the payload's, decide a mention.
+        ``None`` when GitLab has no such note.
+        """
+        repo_id, note_id = self.project.path_with_namespace, self.object_attributes.id
+        try:
+            if self.object_attributes.noteable_type == NoteableType.ISSUE and self.issue is not None:
+                return self._client.get_issue_note(repo_id, self.issue.iid, note_id)
+            if self.merge_request is not None:
+                return self._client.get_merge_request_note(
+                    repo_id, self.merge_request.iid, note_id, on_diff=self.object_attributes.type == NoteType.DIFF_NOTE
+                )
+        except PLATFORM_ERRORS:
+            logger.warning("Could not read note %s on %s", note_id, repo_id, exc_info=True)
+        return None
 
     @cached_property
     def _mentions_daiv(self) -> bool:

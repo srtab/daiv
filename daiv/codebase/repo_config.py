@@ -201,9 +201,8 @@ class RepositoryConfig(BaseModel):
     allowed_usernames: tuple[Annotated[str, Field(coerce_numbers_to_str=True)], ...] = Field(
         default_factory=tuple,
         description=(
-            "List of usernames allowed to interact with DAIV on this repository. "
-            "When empty, all users are allowed. "
-            "Useful for public repositories where you want to restrict who can trigger DAIV."
+            "List of usernames allowed to trigger DAIV on this repository, whatever their role. "
+            "When empty, labelling an issue for DAIV or mentioning it needs write access to the repository."
         ),
     )
 
@@ -268,6 +267,11 @@ class RepositoryConfig(BaseModel):
     models: Models = Field(default_factory=Models, description="Configure model settings for agents.")
 
     _allowlist_unreadable: bool = PrivateAttr(default=False)
+
+    @property
+    def lists_users(self) -> bool:
+        """Whether ``allowed_usernames`` alone decides who triggers DAIV: it lists someone, or couldn't be parsed."""
+        return bool(self.allowed_usernames) or self._allowlist_unreadable
 
     def is_user_allowed(self, username: str) -> bool:
         """
