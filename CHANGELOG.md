@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking:** Let only accounts with write access to a repository trigger DAIV there by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them: GitLab Guests and Reporters, GitHub read-only collaborators and, on public repositories, outsiders can no longer start runs, so list anyone else who should. DAIV also takes the account from the platform's own record of the comment or label instead of the webhook, so a forged webhook can't start a run as someone else
+- **Breaking:** Let only accounts with write access to a repository trigger DAIV there by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them: GitLab Guests and Reporters, GitHub read-only collaborators and, on public repositories, outsiders can no longer start runs, so list anyone else who should. DAIV also takes the account from the platform's own record of the comment or label instead of the webhook, so a forged webhook can't start a run as someone else ([#1916](https://github.com/srtab/daiv/pull/1916))
 - Serve only the OAuth authorize, token and revoke endpoints that MCP clients use: the `/oauth/applications/` pages, the authorized-token list, token introspection and the device-code flow are gone, and the token endpoint refuses the password grant and the `plain` PKCE method ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Bump direct, dev and transitive dependencies to their latest versions; `ag-ui-protocol` stays below 1.0 ([#1884](https://github.com/srtab/daiv/pull/1884))
 - Answer a mention on a diff line or file of any merge request, telling the agent which file and line it is on ([#1869](https://github.com/srtab/daiv/pull/1869))
