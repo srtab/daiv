@@ -89,8 +89,7 @@ def page_not_found(request, exception):
     except DatabaseError:
         logger.warning("The 404 page could not read the signed-in user, so it renders signed out", exc_info=True)
         request.user = AnonymousUser()
-    # The page has no form or HTMX call, and reading the CSRF token saves a session for every cookieless 404.
-    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS, "csrf_token": ""}, status=404)
+    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS}, status=404)
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):

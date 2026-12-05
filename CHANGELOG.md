@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix every signed-out visit to a public page, such as the homepage, the comparisons, the blog or a missing page, saving a 30-day session in Redis and setting a session cookie ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends; deployments that copied it should remove its `add_header Strict-Transport-Security` line, which leaves DAIV's one-year `max-age` as the only one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide publishing port 8000 on every interface, which let clients skip Nginx and set `X-Forwarded-Proto`: Compose now binds it to `127.0.0.1` and Swarm asks for a firewall rule. Deployments that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))
 - Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))

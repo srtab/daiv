@@ -1280,12 +1280,6 @@ class TestErrorPages:
         assert {reverse("homepage"), DOCS_URL, reverse("blog:index")} <= {a["href"] for a in page.select("main a")}
         assert {link.url for link in landing.SOCIAL_LINKS} <= {a["href"] for a in page.select("footer a")}
 
-    def test_an_anonymous_404_saves_no_session(self, settings):
-        response = Client().get("/this-does-not-exist")
-
-        assert response.status_code == 404
-        assert settings.SESSION_COOKIE_NAME not in response.cookies
-
     def test_a_signed_in_user_is_sent_back_to_the_dashboard(self, member_client):
         response = member_client.get("/this-does-not-exist")
 
@@ -1310,3 +1304,24 @@ class TestErrorPages:
 
         assert response.status_code == 500
         assert "Something went wrong</h1>" in response.content.decode()
+
+
+@pytest.mark.django_db
+class TestCsrfHeader:
+    @pytest.mark.parametrize(
+        "path",
+        ["/", f"/compare/{COMPARISONS[0].slug}/", "/blog/", "/this-does-not-exist"],
+        ids=["homepage", "comparison", "blog", "not-found"],
+    )
+    def test_a_signed_out_public_page_saves_no_session(self, settings, path):
+        response = Client().get(path)
+
+        assert response.status_code in (200, 404)
+        assert settings.SESSION_COOKIE_NAME not in response.cookies
+        assert "X-CSRFToken" not in response.content.decode()
+
+    def test_a_signed_in_page_sends_htmx_its_csrf_token(self, member_client):
+        content = member_client.get(reverse("dashboard")).content.decode()
+
+        token = BeautifulSoup(content, "html.parser").body["hx-headers"]
+        assert json.loads(token)["X-CSRFToken"]
