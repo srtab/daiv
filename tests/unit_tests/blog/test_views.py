@@ -117,11 +117,13 @@ def test_post_shows_its_author_and_update_date_in_the_byline(write_post):
     assert byline.select_one("time:last-of-type")["datetime"] == "2026-12-15"
 
 
-def test_description_replaces_the_summary_in_the_share_tags(write_post):
+def test_description_replaces_the_summary_in_the_share_tags_and_json_ld(write_post):
     write_post(description="Egress, briefly.")
     content = Client().get("/blog/egress/").content.decode()
     assert '<meta name="description" content="Egress, briefly.">' in content
     assert '<meta property="og:description" content="Egress, briefly.">' in content
+    assert _json_ld("/blog/egress/")["BlogPosting"]["description"] == "Egress, briefly."
+    assert _json_ld("/blog/")["Blog"]["blogPost"][0]["description"] == "Egress, briefly."
 
 
 def test_breadcrumbs_lead_from_home_through_the_blog(write_post):

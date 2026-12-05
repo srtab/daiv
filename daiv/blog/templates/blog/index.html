@@ -24,7 +24,7 @@
     {
       "@type": "BlogPosting",
       "headline": "{{ post.title|escapejs }}",
-      "description": "{{ post.summary|escapejs }}",
+      "description": "{{ post.meta_description|escapejs }}",
       "datePublished": "{{ post.date|date:'Y-m-d' }}",
       "dateModified": "{{ post.modified|date:'Y-m-d' }}",
       "url": "{{ post.canonical_url|escapejs }}",
@@ -39,7 +39,7 @@
   "@context": "https://schema.org",
   "@type": "BreadcrumbList",
   "itemListElement": [
-    {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://daivagent.com{% url 'homepage' %}"},
+    {"@type": "ListItem", "position": 1, "name": "Home", "item": "{{ canonical_origin|escapejs }}{% url 'homepage' %}"},
     {"@type": "ListItem", "position": 2, "name": "Blog", "item": "{{ canonical_url|escapejs }}"}
   ]
 }

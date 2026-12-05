@@ -1,7 +1,7 @@
 ---
 title: "DAIV 3.0: an open-source coding agent that works inside GitLab and GitHub"
 date: 2026-11-25
-summary: "DAIV turns issues into merge requests on your own infrastructure, with the model you choose and a sandbox whose network you define. Version 3.0 adds sessions you can watch, measured code review and egress control."
+summary: "DAIV turns issues into merge requests on your own infrastructure, and version 3.0 adds sessions you can watch, measured code review and egress control."
 description: "DAIV turns issues into merge requests on your own infrastructure. 3.0 adds live sessions, measured code review and egress control."
 author: Sandro Rodrigues
 image: social-preview.png

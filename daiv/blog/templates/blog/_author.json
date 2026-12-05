@@ -1,1 +1,1 @@
-{"@type": "Person", "@id": "https://daivagent.com/#person-{{ author|slugify }}", "name": "{{ author|escapejs }}"}
+{"@type": "Person", "@id": "{{ canonical_origin|escapejs }}/#person-{{ author|slugify }}", "name": "{{ author|escapejs }}"}

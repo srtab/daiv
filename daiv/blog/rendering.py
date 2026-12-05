@@ -2,7 +2,7 @@ import posixpath
 import re
 import struct
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, BinaryIO, override
 from urllib.parse import urljoin, urlsplit
 
 from django.templatetags.static import static
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 _EXTENSIONS = ["fenced_code", "tables", "toc", "footnotes", "attr_list", "md_in_html"]
 _CODEHILITE = {"codehilite": {"css_class": "codehilite", "guess_lang": False}}
+_HEADER_BYTES = 64 * 1024
 _JPEG_SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _SVG_TAG = re.compile(rb"<svg\b[^>]*>")
 _SVG_ATTRIBUTE = re.compile(rb'\s([\w:-]+)\s*=\s*["\']([^"\']*)["\']')
@@ -41,21 +42,25 @@ def _in_post_folder(src: str) -> bool:
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
-    """The intrinsic width and height of a PNG, GIF, JPEG, WebP or SVG file; `None` when it is missing or unreadable."""
+    """The intrinsic width and height of a PNG, GIF, JPEG, WebP or SVG file; `None` when it is missing or unreadable.
+
+    Reads the file's first 64 KB, and a JPEG's segment headers after that.
+    """
     try:
-        data = path.read_bytes()
+        with path.open("rb") as file:
+            head = file.read(_HEADER_BYTES)
+            if path.suffix.lower() == ".svg":
+                return _svg_size(head)
+            if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
+                return struct.unpack(">II", head[16:24])
+            if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
+                return struct.unpack("<HH", head[6:10])
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
+                return _webp_size(head)
+            if head.startswith(b"\xff\xd8"):
+                return _jpeg_size(file)
     except OSError:
         return None
-    if path.suffix.lower() == ".svg":
-        return _svg_size(data)
-    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
-        return struct.unpack(">II", data[16:24])
-    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
-        return struct.unpack("<HH", data[6:10])
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
-        return _webp_size(data)
-    if data.startswith(b"\xff\xd8"):
-        return _jpeg_size(data)
     return None
 
 
@@ -72,33 +77,37 @@ def _webp_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _jpeg_size(data: bytes) -> tuple[int, int] | None:
+def _jpeg_size(file: BinaryIO) -> tuple[int, int] | None:
     offset = 2
-    while offset + 9 <= len(data) and data[offset] == 0xFF:
-        marker = data[offset + 1]
-        if marker == 0xFF:
+    while True:
+        file.seek(offset)
+        segment = file.read(9)
+        if len(segment) < 9 or segment[0] != 0xFF:
+            return None
+        if segment[1] == 0xFF:
             offset += 1
-        elif marker in _JPEG_SOF:
-            height, width = struct.unpack(">HH", data[offset + 5 : offset + 9])
+        elif segment[1] in _JPEG_SOF:
+            height, width = struct.unpack(">HH", segment[5:9])
             return width, height
         else:
-            offset += 2 + struct.unpack(">H", data[offset + 2 : offset + 4])[0]
-    return None
+            offset += 2 + struct.unpack(">H", segment[2:4])[0]
 
 
 def _svg_size(data: bytes) -> tuple[int, int] | None:
     tag = _SVG_TAG.search(data)
     if tag is None:
         return None
-    try:
-        attributes = {name.decode(): value.decode() for name, value in _SVG_ATTRIBUTE.findall(tag[0])}
-        if "width" in attributes and "height" in attributes:
-            width, height = attributes["width"], attributes["height"]
-        else:
-            _, _, width, height = attributes.get("viewBox", "").replace(",", " ").split()
-        return round(float(width.removesuffix("px"))), round(float(height.removesuffix("px")))
-    except ValueError:
-        return None
+    attributes = {name.decode(): value.decode("utf-8", "replace") for name, value in _SVG_ATTRIBUTE.findall(tag[0])}
+    candidates = [(attributes.get("width", ""), attributes.get("height", ""))]
+    view_box = attributes.get("viewBox", "").replace(",", " ").split()
+    if len(view_box) == 4:
+        candidates.append((view_box[2], view_box[3]))
+    for width, height in candidates:
+        try:
+            return round(float(width.removesuffix("px"))), round(float(height.removesuffix("px")))
+        except ValueError:
+            continue
+    return None
 
 
 class _ImageAttributes(Treeprocessor):
@@ -112,7 +121,7 @@ class _ImageAttributes(Treeprocessor):
     def run(self, root: Element) -> None:
         for index, img in enumerate(root.iter("img")):
             src = img.get("src", "")
-            if _in_post_folder(src) and "width" not in img.attrib:
+            if _in_post_folder(src) and not {"width", "height"} & img.attrib.keys():
                 size = image_size(STATIC_DIR / static_path(self.slug, src))
                 if size is not None:
                     img.set("width", str(size[0]))

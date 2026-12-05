@@ -77,9 +77,10 @@ def _riff_webp(chunk: bytes, payload: bytes) -> bytes:
     return b"RIFF" + struct.pack("<I", 4 + 8 + len(payload)) + b"WEBP" + chunk + size + payload
 
 
-def _jpeg(width: int, height: int) -> bytes:
-    app0 = b"\xff\xe0\x00\x04\x00\x00"
-    return b"\xff\xd8" + app0 + b"\xff\xc2\x00\x0b\x08" + struct.pack(">HH", height, width) + b"\x01\x01\x11\x00"
+def _jpeg(width: int, height: int, *, app_segments: int = 1) -> bytes:
+    app = b"\xff\xe1\xff\xff" + bytes(0xFFFD)
+    sof = b"\xff\xc2\x00\x0b\x08" + struct.pack(">HH", height, width) + b"\x01\x01\x11\x00"
+    return b"\xff\xd8" + app * app_segments + sof
 
 
 @pytest.mark.parametrize(
@@ -88,11 +89,13 @@ def _jpeg(width: int, height: int) -> bytes:
         ("a.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 640, 400) + b"\x08\x02\x00\x00\x00"),
         ("a.gif", b"GIF89a" + struct.pack("<HH", 640, 400) + b"\x00\x00\x00"),
         ("a.jpg", _jpeg(640, 400)),
+        ("a.jpg", _jpeg(640, 400, app_segments=3)),
         ("a.webp", _riff_webp(b"VP8 ", b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 640, 400))),
         ("a.webp", _riff_webp(b"VP8L", b"\x2f" + (639 | 399 << 14).to_bytes(4, "little") + bytes(8))),
         ("a.webp", _riff_webp(b"VP8X", bytes(4) + (639).to_bytes(3, "little") + (399).to_bytes(3, "little"))),
         ("a.svg", b'<svg xmlns="http://www.w3.org/2000/svg" width="640px" height="400"></svg>'),
         ("a.svg", b'<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 640 400"></svg>'),
+        ("a.svg", b'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 640 400"></svg>'),
     ],
 )
 def test_image_size_reads_the_intrinsic_size(tmp_path, name, data):
@@ -118,3 +121,11 @@ def test_images_get_their_file_size_and_all_but_the_first_load_lazily(tmp_path, 
             assert 'width="1200"' in img and 'height="440"' in img
         assert "loading" not in first and 'loading="lazy"' in second
         assert "width" not in remote and 'loading="lazy"' in remote
+
+
+def test_an_author_set_size_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(rendering, "STATIC_DIR", tmp_path)
+    (tmp_path / "blog/egress").mkdir(parents=True)
+    (tmp_path / "blog/egress/flow.svg").write_bytes(b'<svg width="1200" height="440"></svg>')
+    page, _ = render_body("![Flow](flow.svg){height=200}", slug="egress", base_url=BASE)
+    assert 'height="200"' in page and "width" not in page

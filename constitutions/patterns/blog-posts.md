@@ -19,10 +19,11 @@ silent, `user-docs.md` rules 9, 10 and 12 apply to samples, formatting and image
   `summary` and `author` are required; `image`, `draft`, `updated` and `description` optional
   (`daiv/blog/posts.py`). `updated` is the date of the last correction (rule 10) and becomes
   the structured data's `dateModified`. `description`, at most 150 characters, replaces the
-  summary as the meta description and share text when the summary is too long for a search
-  snippet. Its images live in `daiv/blog/static/blog/<slug>/`, each under 500 KB; the page
-  gives each one its file's width and height and lazy-loads all but the first. The `image` is
-  a PNG or JPEG, because share previews do not render SVG.
+  summary as the meta description and share text when the summary is wider than a search
+  snippet, which is cut at about 920 px, roughly 130 characters. Its images live in
+  `daiv/blog/static/blog/<slug>/`, each under 500 KB; the page gives each one its file's width
+  and height and lazy-loads all but the first. The `image` is a PNG or JPEG, because share
+  previews do not render SVG.
 - Merging is publishing: a post is public once `draft` is false and `date` is today or
   earlier, in UTC. With `DEBUG` on, drafts and future posts are served with a marker, so a
   post is previewed with `make up` before it merges.

@@ -5,6 +5,7 @@ from dashboard import landing
 from dashboard.views import LandingPageView
 
 from blog import posts
+from daiv import CANONICAL_ORIGIN
 
 
 def _status(post: posts.Post) -> str | None:
@@ -15,7 +16,12 @@ def _status(post: posts.Post) -> str | None:
     return None
 
 
-class BlogIndexView(LandingPageView):
+class _BlogPageView(LandingPageView):
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(canonical_origin=CANONICAL_ORIGIN, **kwargs)
+
+
+class BlogIndexView(_BlogPageView):
     template_name = "blog/index.html"
     extra_context = {
         "blog_description": (
@@ -32,7 +38,7 @@ class BlogIndexView(LandingPageView):
         return super().get_context_data(posts=[(post, _status(post)) for post in visible], **kwargs)
 
 
-class BlogPostView(LandingPageView):
+class BlogPostView(_BlogPageView):
     template_name = "blog/post.html"
 
     def get_context_data(self, **kwargs):
