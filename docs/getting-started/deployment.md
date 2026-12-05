@@ -685,7 +685,7 @@ server {
 3.   Update the SSL certificate path. The location varies by operating system.
 4.   Update the SSL certificate key path. The location varies by operating system.
 
-DAIV adds the `Strict-Transport-Security` header to its HTTPS responses itself, with a one-year `max-age`, so this configuration sets none: an `add_header` for it in Nginx sends browsers the header twice.
+DAIV adds the `Strict-Transport-Security` header itself, with a one-year `max-age`, to every response it serves over HTTPS, which it recognises by the `X-Forwarded-Proto` header this configuration sets. So the configuration adds no header of its own: an `add_header` for it in Nginx sends browsers the header twice. Responses that Nginx makes itself, such as a `502` while DAIV restarts, carry no `Strict-Transport-Security` header, and browsers keep the policy an earlier response gave them.
 
 DAIV takes the client's address from the `X-Forwarded-For` entry this Nginx adds, for its sign-in and OAuth client registration rate limits. If another proxy or load balancer sits in front of Nginx, set `DJANGO_TRUSTED_PROXY_COUNT` to the number of proxies; see [Django](../reference/env-variables.md#django).
 
