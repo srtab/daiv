@@ -257,7 +257,7 @@ The viewer depends on the file type:
 | Text, CSV, JSON, XML, YAML, logs                 | Shown as preformatted text; **Copy source** copies it                                           |
 | Anything else (`.pdf`, archives)                 | Download only                                                                                   |
 
-An HTML artifact's inline CSS and scripts run, in an opaque origin with no access to DAIV cookies, storage or pages. Fetch and XHR requests and form posts are blocked, and scripts, styles, images and fonts can still load over HTTPS.
+An HTML artifact's inline CSS and scripts run, in an opaque origin with no access to DAIV cookies, storage or pages. Fetch and XHR requests and form posts are blocked. Scripts, styles and fonts can still load over HTTPS, but images, audio and video load only from `data:` and `blob:` URLs.
 
 Markdown and text files over 1 MiB are not previewed, and the viewer offers the download instead.
 
