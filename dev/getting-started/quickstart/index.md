@@ -133,7 +133,7 @@ services:
   app:
     <<: *daiv
     ports:
-      - "8000:8000"
+      - "8000:8000" # (7)!
     depends_on:
       db:
         condition: service_healthy
@@ -175,6 +175,7 @@ volumes:
 1. Runs DAIV's periodic tasks, among them adding the webhook to your GitLab projects.
 1. The sandbox starts a container for each agent run through the Docker socket.
 1. Gives an agent run time to stop cleanly when the worker restarts, so it ends as interrupted instead of showing as running for about 30 minutes.
+1. Published on every interface so your GitLab can send webhooks to the host's address. Anyone who reaches it can set the `X-Forwarded-Proto` header DAIV trusts, so run the quickstart only on a network you trust. With an HTTPS tunnel, use `127.0.0.1:8000:8000`.
 
 ## Start DAIV
 

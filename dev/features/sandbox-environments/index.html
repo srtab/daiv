@@ -2054,6 +2054,10 @@
 <li>Select <strong>+ Add variable</strong> to add a row, or <strong>Paste .env</strong> to import lines such as <code>KEY=value</code>. DAIV skips comments and blank lines, and you choose whether to merge (names that already exist are kept) or to replace all current variables.</li>
 <li>Set a row's toggle to <strong>Secret</strong> to hide its value. DAIV never shows a stored secret again: the dashboard shows the placeholder <code>🔒 keep existing</code>, and API and MCP responses show <code>******</code>. When you save, a secret keeps its stored value unless you type a new one.</li>
 </ul>
+<div class="admonition warning">
+<p class="admonition-title">The agent can read secret variables</p>
+<p><strong>Secret</strong> hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, which the agent and its commands can read (<code>printenv</code>) and leak into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an <a href="#allowed-hosts">allowed host</a>: the egress proxy adds it, and it never enters the sandbox.</p>
+</div>
 <p>DAIV encrypts the values with Fernet before it stores them and decrypts them when a run needs them, using <code>DAIV_ENCRYPTION_KEY</code> (see <a href="../../reference/env-variables/#external-url-and-encryption-key">Environment variables</a>). If the key changes and DAIV can no longer decrypt the stored values, the form refuses to save until you re-enter every secret value. Agent runs continue without the unreadable variables.</p>
 <h2 id="network-access-and-egress-policy">Network access and egress policy</h2>
 <p>An environment with <strong>Network</strong> set to <strong>Off</strong> has no outbound network access. With <strong>Network</strong> set to <strong>On</strong>, the sandbox reaches only the hosts the <strong>Network access</strong> section allows, through the egress proxy of daiv-sandbox. The proxy can add a credential to a request, so a credential never enters the sandbox.</p>
@@ -2179,7 +2183,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 15, 2026 14:45:54 UTC">November 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 12:50:37 UTC">December 5, 2026</span>
   </span>
 
     
