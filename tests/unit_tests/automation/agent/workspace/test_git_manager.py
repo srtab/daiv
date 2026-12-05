@@ -1331,6 +1331,25 @@ def _rewrite_from_another_clone(tmp_path: Path, origin_dir: Path) -> str:
     return other.head.commit.hexsha
 
 
+async def test_fetch_ref_brings_a_remote_ref_under_the_same_name_and_leaves_head_alone(tmp_path: Path) -> None:
+    repo, origin_dir = _init_repo_with_origin(tmp_path)
+    head = repo.head.commit.hexsha
+    pushed = _push_from_another_clone(tmp_path, origin_dir)
+    Repo(origin_dir).git.update_ref("refs/pull/7/head", pushed)
+
+    await GitManager(LocalGitRunner(repo)).fetch_ref("refs/pull/7/head")
+
+    assert repo.git.rev_parse("refs/pull/7/head") == pushed
+    assert repo.head.commit.hexsha == head
+
+
+async def test_fetch_ref_raises_when_the_remote_has_no_such_ref(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_origin(tmp_path)
+
+    with pytest.raises(GitCommandError):
+        await GitManager(LocalGitRunner(repo)).fetch_ref("refs/pull/8/head")
+
+
 async def test_fast_forward_moves_a_checkout_with_nothing_unpublished_to_a_rewritten_remote(tmp_path: Path) -> None:
     repo, origin_dir = _init_repo_with_origin(tmp_path)
     _publish(repo, "mine.txt")

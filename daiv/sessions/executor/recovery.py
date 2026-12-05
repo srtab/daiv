@@ -1,7 +1,7 @@
 import logging
 from typing import TYPE_CHECKING, Any
 
-from automation.agent.git_state import checkpointed_merge_request, effective_merge_request
+from automation.agent.git_state import lenient_effective_merge_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from automation.agent.publishers import PublishOutcome
     from automation.agent.session_links import SessionLinksResolver
     from automation.agent.workspace.base import Workspace
+    from codebase.base import MergeRequest
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -49,19 +50,33 @@ async def recover_draft(
     if not workspace.is_ready:
         logger.info("executor: no draft to recover for thread_id=%s: the run acquired no sandbox session", thread_id)
         return None
+    try:
+        state = (await agent.aget_state(config=config)).values
+    except Exception:
+        logger.exception("executor: draft recovery failed for thread_id=%s: could not read its checkpoint", thread_id)
+        state = None
+    merge_request = lenient_effective_merge_request(
+        state or {}, context_mr=ctx.merge_request, current_ref=ctx.repo.current_ref
+    )
+    if merge_request is not None and merge_request.from_fork:
+        logger.info("executor: no draft to recover for thread_id=%s: its merge request comes from a fork", thread_id)
+        return None
     main_submodules, record = await _recover_submodule_drafts(
         ctx, thread_id=thread_id, workspace=workspace, settings=settings, session_links=session_links
     )
-    outcome = await _recover_main_draft(
-        ctx,
-        agent,
-        config,
-        thread_id=thread_id,
-        workspace=workspace,
-        settings=settings,
-        session_links=session_links,
-        record=record,
-    )
+    outcome = None
+    if state is not None:
+        outcome = await _recover_main_draft(
+            ctx,
+            agent,
+            config,
+            merge_request=merge_request,
+            thread_id=thread_id,
+            workspace=workspace,
+            settings=settings,
+            session_links=session_links,
+            record=record,
+        )
     publishes = mark_recorded(main_submodules, outcome.recorded if outcome is not None else {})
     if ctx.extra_repos:
         publishes += await _recover_extra_repo_drafts(
@@ -97,6 +112,7 @@ async def _recover_main_draft(
     agent: CompiledStateGraph[Any, RuntimeCtx],
     config: RunnableConfig,
     *,
+    merge_request: MergeRequest | None,
     thread_id: str,
     workspace: Workspace,
     settings: AgentSettings,
@@ -109,17 +125,10 @@ async def _recover_main_draft(
     from automation.agent.workspace.git_manager import PublishScope
 
     try:
-        snapshot = await agent.aget_state(config=config)
-        # ``strict=False``: raising here would land in the catch-all below and discard the work this saves.
-        snapshot_mr = effective_merge_request(
-            context_mr=ctx.merge_request,
-            state_mr=checkpointed_merge_request(snapshot.values, strict=False),
-            current_ref=ctx.repo.current_ref,
-        )
         publisher = GitChangePublisher(ctx, workspace, settings=settings, session_links=session_links)
         outcome = await publisher.publish(
-            merge_request=snapshot_mr,
-            as_draft=(snapshot_mr is None or snapshot_mr.draft),
+            merge_request=merge_request,
+            as_draft=(merge_request is None or merge_request.draft),
             scope=PublishScope.from_config(ctx.config.checkout, record=record),
         )
 

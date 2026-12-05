@@ -6,7 +6,13 @@ from django.utils import timezone
 import pytest
 from github import GithubException
 from gitlab.exceptions import GitlabGetError
-from sessions.inbox.merge_request_jobs import NOT_STARTED_BRANCH_GONE, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
+from sessions.inbox.merge_request_jobs import (
+    NOT_STARTED_BRANCH_GONE,
+    NOT_STARTED_CLOSED,
+    NOT_STARTED_MERGED,
+    NOT_STARTED_TARGET_BRANCH_GONE,
+    MergeRequestJobs,
+)
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.merge_request_runs.guards import JobGuard, JobNotStarted, MentionGuard
 from sessions.models import Run, RunStatus, Session, SessionOrigin
@@ -64,6 +70,15 @@ class TestMentionGuard:
         assert "`chore/x`" in body
         assert "no longer exists" in body
         assert result["response"] == body
+
+    async def test_a_mention_on_a_fork_whose_target_branch_is_gone_names_the_target(self):
+        client = MagicMock()
+
+        await MentionGuard(client, _mr(from_fork=True)).abranch_gone()
+
+        body = client.create_merge_request_comment.call_args.kwargs["body"]
+        assert "The target branch `dev`" in body
+        assert "`chore/x`" not in body
 
     async def test_a_diff_mention_is_answered_in_its_thread(self):
         client = MagicMock()
@@ -184,6 +199,16 @@ class TestJobGuard:
         assert result["response"] == NOT_STARTED_BRANCH_GONE
         stopped = await Run.objects.aget(pk=run.pk)
         assert (stopped.status, stopped.error_message) == (RunStatus.FAILED, NOT_STARTED_BRANCH_GONE)
+
+    async def test_a_job_on_a_fork_whose_target_branch_is_gone_says_so(self, run):
+        client = MagicMock()
+        client.get_merge_request.return_value = _mr(from_fork=True)
+
+        result = await self._guard(client, _mr(from_fork=True)).abranch_gone()
+
+        assert result["response"] == NOT_STARTED_TARGET_BRANCH_GONE
+        stopped = await Run.objects.aget(pk=run.pk)
+        assert MergeRequestJobs.caller_failure_message(stopped) == NOT_STARTED_TARGET_BRANCH_GONE
 
     @pytest.mark.parametrize(
         ("merged_when_read_again", "note"),

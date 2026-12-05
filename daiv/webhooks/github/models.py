@@ -133,6 +133,10 @@ class Review(BaseModel):
     body: str | None = None
 
 
+class RefRepository(BaseModel):
+    id: int
+
+
 class Ref(BaseModel):
     """
     GitHub Ref
@@ -140,6 +144,7 @@ class Ref(BaseModel):
 
     ref: str
     sha: str
+    repo: RefRepository | None = None
 
 
 class PullRequest(BaseModel):
@@ -158,6 +163,14 @@ class PullRequest(BaseModel):
     base: Ref
     labels: list[Label] = Field(default_factory=list)
     user: User | None = None
+
+    @property
+    def working_branch(self) -> str:
+        """The base branch on a pull request from a fork, as :attr:`codebase.base.MergeRequest.working_branch`. A null
+        ``head.repo`` is a deleted fork; a payload without ``base.repo`` says nothing of forks."""
+        if self.base.repo is not None and (self.head.repo is None or self.head.repo.id != self.base.repo.id):
+            return self.base.ref
+        return self.head.ref
 
 
 class WorkflowRun(BaseModel):

@@ -66,6 +66,17 @@ class UnresolvedMergeConflictsError(RuntimeError):
         )
 
 
+class ForkMergeRequestError(RuntimeError):
+    """The run is on a merge request from a fork, so the publisher commits and pushes nothing (SEC-02)."""
+
+    def __init__(self, merge_request: MergeRequest):
+        self.merge_request = merge_request
+        super().__init__(
+            f"Merge request !{merge_request.merge_request_id} of {merge_request.repo_id} comes from a fork; "
+            "nothing was committed or pushed."
+        )
+
+
 def run_base_branch(ctx: RuntimeCtx) -> str:
     """The branch a publish with no MR bases its diff on and targets a fresh MR at.
 
@@ -198,7 +209,12 @@ class GitChangePublisher:
 
         ``verification``'s report goes into a new merge request's description, and replaces the one DAIV wrote into an
         existing merge request's description.
+
+        Changes on a run whose merge request comes from a fork (``merge_request``'s, or the run's own for a submodule's
+        or another repository's publish) raise ``ForkMergeRequestError`` before anything is committed: no push to the
+        fork's branch name in this repository, and no fresh merge request in its place.
         """
+        fork = next((mr for mr in (merge_request, self.ctx.merge_request) if mr is not None and mr.from_fork), None)
         protected_branch_fallback_source: str | None = None
         if scope is None:
             scope = PublishScope.from_config(self.ctx.config.checkout)
@@ -221,7 +237,7 @@ class GitChangePublisher:
 
         snapshot = await git_manager.status_snapshot(
             base_branch=base_branch,
-            mr_source_branch=merge_request.source_branch if merge_request is not None else None,
+            mr_source_branch=merge_request.working_branch if merge_request is not None else None,
             merge_head=pending_merge.head if pending_merge is not None else None,
             scope=scope,
         )
@@ -245,6 +261,9 @@ class GitChangePublisher:
                 recorded=scope.record,
                 remote_head=remote_head,
             )
+
+        if fork is not None:
+            raise ForkMergeRequestError(fork)
 
         if not dirty and merge_request is not None and not snapshot.has_unpushed:
             logger.info("Changes already on MR !%s; nothing new.", merge_request.merge_request_id)

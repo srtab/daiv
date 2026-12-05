@@ -213,7 +213,7 @@ async def apersist_session_ref(
     ``lc:2`` envelope with no top-level ``source_branch``, and a publish can land before its merge
     request opens, so either leaves it alone.
     """
-    branch = (mr_to_payload(merge_request) or {}).get("source_branch")
+    branch = (mr_to_payload(merge_request) or {}).get("working_branch")
     updated = 0
     if isinstance(branch, str) and branch and branch != current_ref:
         updated = await Session.objects.filter(thread_id=thread_id).exclude(ref=branch).aupdate(ref=branch)

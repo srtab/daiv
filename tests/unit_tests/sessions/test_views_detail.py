@@ -1154,7 +1154,7 @@ def test_detail_seeds_the_ref_pill_with_the_published_branch(member_client, memb
     branch on any run that never synced it back, and the live stream moves both together.
     """
     session = _create_session(user=member_user, ref="main")
-    mr = {"id": 7, "url": "https://x/7", "source_branch": "feat/published"}
+    mr = {"id": 7, "url": "https://x/7", "source_branch": "feat/published", "working_branch": "feat/published"}
 
     with patch(
         "sessions.page_state.ahydrate_thread", AsyncMock(return_value=HydratedThread([], False, mr, None, None))

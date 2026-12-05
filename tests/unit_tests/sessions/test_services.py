@@ -844,6 +844,18 @@ async def test_persist_session_ref_updates_when_branch_changed():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_persist_session_ref_follows_a_fork_merge_request_to_its_target_branch():
+    merge_request = _mr("patch-1").model_copy(update={"from_fork": True})
+    await Session.objects.acreate(thread_id="t-ref-fork", origin=SessionOrigin.CHAT, repo_id="a/b", ref="patch-1")
+
+    await apersist_session_ref(
+        thread_id="t-ref-fork", current_ref="patch-1", merge_request=merge_request, published=False
+    )
+
+    assert (await Session.objects.aget(thread_id="t-ref-fork")).ref == "main"
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
     ("current_ref", "merge_request", "published"),
     [

@@ -728,6 +728,10 @@ class GitManager:
         """
         return self._sha_from(("rev-parse", "HEAD"), await self._git("rev-parse", "HEAD"))
 
+    async def fetch_ref(self, ref: str) -> None:
+        """Fetch the remote's ``ref`` under the same name here, replacing what it held; ``HEAD`` stays."""
+        await self._git("fetch", "origin", f"+{ref}:{ref}")
+
     async def has_path(self, path: str) -> bool:
         """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""
         return self._tree_lists(path, await self._git(*self._ls_tree_args(path)))

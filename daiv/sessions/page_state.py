@@ -98,7 +98,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     published_submodules = [row for row in await aload_submodules(session.thread_id) if row.merge_request_iid]
     # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
     # ``Session.ref`` lags it on any run that never synced back.
-    thread_ref = (merge_request or {}).get("source_branch") or session.ref
+    thread_ref = (merge_request or {}).get("working_branch") or session.ref
 
     def finish() -> tuple[list[dict[str, Any]], dict[str, Any], bool, LiveRun | None]:
         turns = interleave_inbox_events(
