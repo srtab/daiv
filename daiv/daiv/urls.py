@@ -27,6 +27,8 @@ skills_patterns = [
     path("<slug:name>/usage/", SkillUsageView.as_view(), name="usage"),
 ]
 
+handler404 = "dashboard.views.page_not_found"
+
 urlpatterns = [
     path("", HomepageView.as_view(), name="homepage"),
     path("compare/<slug:slug>/", ComparisonView.as_view(), name="comparison"),

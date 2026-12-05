@@ -1580,6 +1580,25 @@ def test_served_state_is_ignored_while_streaming(state):
     assert (out["diffStats"], out["contextUsage"], out["waitingSince"]) == (None, None, "2026-11-02T10:00:00Z")
 
 
+SNAPSHOT_MR_BODY = """
+const chat = registry.chat({
+  endpoint: "/api/chat",
+  thread: { thread_id: "t1", repo_id: "r", ref: "patch-1", merge_request: null },
+});
+chat.dispatch({ type: "STATE_SNAPSHOT", snapshot: { merge_request: payload.mr } }, null, 0);
+process.stdout.write(JSON.stringify({ ref: chat.thread.ref }));
+"""
+
+
+@pytest.mark.parametrize(("from_fork", "ref"), [(False, "patch-1"), (True, "main")], ids=["same-repo", "fork"])
+def test_a_streamed_merge_request_moves_the_branch_pill_to_the_branch_runs_work_on(from_fork, ref):
+    mr = {"merge_request_id": 7, "source_branch": "patch-1", "target_branch": "main", "from_fork": from_fork}
+
+    out = run_chat_stream(SNAPSHOT_MR_BODY, {"mr": mr}, extra_globals=GLOBALS)
+
+    assert out["ref"] == ref
+
+
 DRAWER_STATS_BODY = """
 const chat = registry.chat({ endpoint: "/api/chat", diffInDetails: payload.diffInDetails });
 chat.diffStats = { added: 3, removed: 1 };

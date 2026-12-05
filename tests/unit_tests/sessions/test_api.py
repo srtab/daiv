@@ -511,7 +511,14 @@ async def test_session_turns_carry_delegations_and_leave_the_parent_to_the_page(
 async def test_session_turns_carries_what_the_page_needs_to_settle_in_place(client, authed):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user, title="Fix the login redirect")
-    merge_request = {"id": 5, "url": "", "title": "Fix", "draft": False, "source_branch": "daiv/fix"}
+    merge_request = {
+        "id": 5,
+        "url": "",
+        "title": "Fix",
+        "draft": False,
+        "source_branch": "daiv/fix",
+        "working_branch": "daiv/fix",
+    }
     diff_stats = {"files_changed": 2, "lines_added": 10, "lines_removed": 3}
     context_usage = {"used": 1200, "window": 200000}
     hydrated = HydratedThread([], False, merge_request, diff_stats, context_usage)

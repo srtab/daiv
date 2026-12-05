@@ -59,7 +59,7 @@ class MergeRequestRuns:
         """Address ``mention`` in the session that owns the merge request when one does, else in the merge request's
         own session.
 
-        ``ref`` is the merge request's source branch, ``None`` when the caller doesn't know it (GitHub's
+        ``ref`` is the merge request's working branch, ``None`` when the caller doesn't know it (GitHub's
         ``issue_comment``); it is then fetched, and left blank if that fails, since the run is still worth starting.
         ``use_max`` runs it on the site's max model either way: a mention for the owning session carries that model for
         the run that takes it.
@@ -72,7 +72,7 @@ class MergeRequestRuns:
             created = await self._apost_comment(ownership, caller, mention, kind=EventKind.MENTION, use_max=use_max)
             return StartOutcome(thread_id=thread_id, started=created)
         if ref is None:
-            ref = await self._afetch_source_branch()
+            ref = await self._afetch_working_branch()
         return await self.starter.astart(
             address_merge_request_task,
             caller,
@@ -184,7 +184,7 @@ class MergeRequestRuns:
                 caller,
                 request,
                 title=merge_request.title,
-                ref=merge_request.source_branch,
+                ref=merge_request.working_branch,
                 merge_request_web_url=merge_request.web_url or "",
                 head_sha=merge_request.sha or "",
             )
@@ -254,12 +254,12 @@ class MergeRequestRuns:
         )
         return result.created
 
-    async def _afetch_source_branch(self) -> str:
+    async def _afetch_working_branch(self) -> str:
         try:
             merge_request = await sync_to_async(self.client.get_merge_request)(self.repo_id, self.merge_request_iid)
         except Exception:
             logger.exception(
-                "Failed to resolve source branch for merge request %s#%s", self.repo_id, self.merge_request_iid
+                "Failed to resolve the working branch of merge request %s#%s", self.repo_id, self.merge_request_iid
             )
             return ""
-        return merge_request.source_branch
+        return merge_request.working_branch

@@ -49,8 +49,9 @@
     <script defer src="{% static 'core/js/toasts.js' %}"></script>
     <script defer src="{% static 'core/js/form-busy.js' %}"></script>
 </head>
-<body class="h-full bg-ground font-sans text-text antialiased"
-      hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+{# Signed out, reading csrf_token saves a session per visit; no public page posts through HTMX. #}
+<body class="h-full bg-ground font-sans text-text antialiased"{% if user.is_authenticated %}
+      hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'{% endif %}>
     <div id="messages" class="toast-stack">
         {% for message in messages %}
         {% include "core/_toast.html" with level=message.level_tag %}

@@ -11,9 +11,10 @@ from dashboard import landing
 pytestmark = pytest.mark.django_db
 
 
-def _json_ld(path: str) -> dict:
+def _json_ld(path: str) -> dict[str, dict]:
     content = Client().get(path).content.decode()
-    return json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)[1])
+    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+    return {data["@type"]: data for data in map(json.loads, blocks)}
 
 
 def test_index_lists_visible_posts_newest_first(write_post):
@@ -21,7 +22,7 @@ def test_index_lists_visible_posts_newest_first(write_post):
     write_post(slug="new", title="New", date=date(2026, 12, 10))
     write_post(slug="later", date=date(2026, 12, 20))
     soup = BeautifulSoup(Client().get("/blog/").content, "html.parser")
-    assert [a["href"] for a in soup.select("main a[href^='/blog/']")] == ["/blog/new/", "/blog/old/"]
+    assert [a["href"] for a in soup.select("main li a[href^='/blog/']")] == ["/blog/new/", "/blog/old/"]
 
 
 def test_index_is_not_found_without_visible_posts(write_post):
@@ -96,21 +97,66 @@ def test_share_tags_with_an_image(write_post):
 
 def test_json_ld_describes_the_post(write_post):
     write_post()
-    data = _json_ld("/blog/egress/")
-    assert data["@type"] == "BlogPosting"
-    assert (data["headline"], data["datePublished"], data["url"], data["author"]["name"]) == (
+    data = _json_ld("/blog/egress/")["BlogPosting"]
+    assert (data["headline"], data["datePublished"], data["dateModified"], data["url"]) == (
         "Egress",
         "2026-12-14",
+        "2026-12-14",
         "https://daivagent.com/blog/egress/",
-        "Sandro Rodrigues",
     )
+    assert data["mainEntityOfPage"] == {"@type": "WebPage", "@id": "https://daivagent.com/blog/egress/"}
+    assert data["author"] == {
+        "@type": "Person",
+        "@id": "https://daivagent.com/#person-sandro-rodrigues",
+        "name": "Sandro Rodrigues",
+    }
+    assert data["publisher"]["@id"] == "https://daivagent.com/#organization"
     assert data["publisher"]["logo"]["url"] == "https://daivagent.com/web-app-manifest-512x512.png"
-    assert "dateModified" not in data
 
 
 def test_json_ld_carries_the_update_date(write_post):
     write_post(updated=date(2026, 12, 15))
-    assert _json_ld("/blog/egress/")["dateModified"] == "2026-12-15"
+    assert _json_ld("/blog/egress/")["BlogPosting"]["dateModified"] == "2026-12-15"
+
+
+def test_post_shows_its_author_and_update_date_in_the_byline(write_post):
+    write_post(updated=date(2026, 12, 15))
+    byline = BeautifulSoup(Client().get("/blog/egress/").content, "html.parser").select_one("main .landing-eyebrow")
+    assert "Sandro Rodrigues" in byline.text
+    assert byline.select_one("time:last-of-type")["datetime"] == "2026-12-15"
+
+
+def test_description_replaces_the_summary_in_the_share_tags_and_json_ld(write_post):
+    write_post(description="Egress, briefly.")
+    content = Client().get("/blog/egress/").content.decode()
+    assert '<meta name="description" content="Egress, briefly.">' in content
+    assert '<meta property="og:description" content="Egress, briefly.">' in content
+    assert _json_ld("/blog/egress/")["BlogPosting"]["description"] == "Egress, briefly."
+    assert _json_ld("/blog/")["Blog"]["blogPost"][0]["description"] == "Egress, briefly."
+
+
+def test_breadcrumbs_lead_from_home_through_the_blog(write_post):
+    write_post()
+    post_crumbs = _json_ld("/blog/egress/")["BreadcrumbList"]["itemListElement"]
+    index_crumbs = _json_ld("/blog/")["BreadcrumbList"]["itemListElement"]
+    assert [crumb["item"] for crumb in post_crumbs] == [
+        "https://daivagent.com/",
+        "https://daivagent.com/blog/",
+        "https://daivagent.com/blog/egress/",
+    ]
+    assert index_crumbs == post_crumbs[:2]
+
+
+def test_index_json_ld_lists_the_posts(write_post):
+    write_post(slug="old", title="Old", date=date(2026, 12, 1), updated=date(2026, 12, 10))
+    write_post(slug="new", title="New", date=date(2026, 12, 10))
+    blog = _json_ld("/blog/")["Blog"]
+    assert blog["url"] == "https://daivagent.com/blog/"
+    assert blog["publisher"]["@id"] == "https://daivagent.com/#organization"
+    assert [(p["headline"], p["url"], p["dateModified"]) for p in blog["blogPost"]] == [
+        ("New", "https://daivagent.com/blog/new/", "2026-12-10"),
+        ("Old", "https://daivagent.com/blog/old/", "2026-12-10"),
+    ]
 
 
 def test_signed_in_user_can_read_a_post(write_post, member_client):

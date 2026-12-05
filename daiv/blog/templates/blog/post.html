@@ -3,16 +3,17 @@
 
 {% block title %}{{ post.title }} — DAIV{% endblock %}
 
-{% block meta_description %}<meta name="description" content="{{ post.summary }}">{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ post.description }}">{% endblock %}
 
 {% block open_graph %}
     <meta property="og:type" content="article">
     <meta property="og:url" content="{{ canonical_url }}">
     <meta property="og:title" content="{{ post.title }}">
-    <meta property="og:description" content="{{ post.summary }}">
+    <meta property="og:description" content="{{ post.description }}">
     <meta property="og:site_name" content="DAIV">
     {% if post.image %}<meta property="og:image" content="{{ post.absolute_image_url }}">{% endif %}
     <meta property="article:published_time" content="{{ post.date|date:'Y-m-d' }}">
+    <meta property="article:modified_time" content="{{ post.modified|date:'Y-m-d' }}">
     <meta property="article:author" content="{{ post.author }}">
 {% endblock open_graph %}
 
@@ -20,27 +21,14 @@
 
 {% block head_extra %}
 {% include "dashboard/_landing_analytics.html" %}
+<meta name="author" content="{{ post.author }}">
 <link rel="stylesheet" href="{% static 'blog/css/highlight.css' %}">
 {% block feed_link %}<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">{% endblock %}
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "{{ post.title|escapejs }}",
-  "description": "{{ post.summary|escapejs }}",
-  "datePublished": "{{ post.date|date:'Y-m-d' }}",
-  {% if post.updated %}"dateModified": "{{ post.updated|date:'Y-m-d' }}",{% endif %}
-  "url": "{{ canonical_url|escapejs }}",
-  "mainEntityOfPage": "{{ canonical_url|escapejs }}",
-  {% if post.image %}"image": "{{ post.absolute_image_url|escapejs }}",{% endif %}
-  "author": {"@type": "Person", "name": "{{ post.author|escapejs }}"},
-  "publisher": {
-    "@type": "Organization",
-    "name": "DAIV",
-    "url": "https://daivagent.com/",
-    "logo": {"@type": "ImageObject", "url": "https://daivagent.com/web-app-manifest-512x512.png"}
-  }
-}
+{% include "blog/_posting.json" with standalone=True %}
+</script>
+<script type="application/ld+json">
+{% include "blog/_breadcrumbs.json" %}
 </script>
 {% endblock head_extra %}
 
@@ -52,6 +40,7 @@
     <div class="landing-container max-w-3xl">
         <p class="landing-eyebrow">
             <time datetime="{{ post.date|date:'Y-m-d' }}">{{ post.date|date:"j M Y" }}</time> · {{ post.author }}
+            {% if post.updated %}· Updated <time datetime="{{ post.updated|date:'Y-m-d' }}">{{ post.updated|date:"j M Y" }}</time>{% endif %}
             {% if status %}<span class="landing-badge ml-2 px-2.5 py-0.5">{{ status }}</span>{% endif %}
         </p>
         <h1 class="landing-heading">{{ post.title }}</h1>

@@ -57,6 +57,7 @@ NOT_STARTED_ACCESS_DENIED = (
     "The person this job would run as can't run on every repository its session works on, so I didn't run it."
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
+NOT_STARTED_TARGET_BRANCH_GONE = "The target branch of this merge request no longer exists, so I didn't run the job."
 RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
 INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
 
@@ -175,7 +176,11 @@ class MergeRequestJobs(OwnRunEvents):
     def caller_failure_message(cls, run: Run) -> str | None:
         """Why the FAILED ``run`` failed, when it is safe to tell the job's caller: the provider's failure, or why a job
         never started."""
-        not_started = run.error_message in (*cls.not_run.values(), NOT_STARTED_BRANCH_GONE)
+        not_started = run.error_message in (
+            *cls.not_run.values(),
+            NOT_STARTED_BRANCH_GONE,
+            NOT_STARTED_TARGET_BRANCH_GONE,
+        )
         return run.provider_failure_message() or (run.error_message if not_started else None)
 
     @staticmethod

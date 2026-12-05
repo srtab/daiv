@@ -140,7 +140,7 @@ async def test_a_mention_reacts_on_its_note_answers_its_comment_and_dedups_on_it
 
 
 async def test_a_missing_source_branch_is_fetched_before_the_run_is_recorded(steps):
-    steps.client.get_merge_request.return_value = Mock(source_branch="feat/x")
+    steps.client.get_merge_request.return_value = Mock(working_branch="feat/x")
 
     await dispatch_mr_comment_run(
         client=steps.client,
@@ -189,7 +189,7 @@ async def test_a_failed_source_branch_fetch_still_starts_the_run(steps, caplog):
         )
 
     assert steps.create_run.call_args.kwargs["ref"] == ""
-    assert "source branch" in caplog.text
+    assert "working branch" in caplog.text
 
 
 @each_run_kind

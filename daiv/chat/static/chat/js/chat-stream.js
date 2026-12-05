@@ -30,6 +30,7 @@
       draft: Boolean(raw.draft),
       source_branch: raw.source_branch ?? null,
       target_branch: raw.target_branch ?? null,
+      working_branch: (raw.from_fork ? raw.target_branch : raw.source_branch) ?? null,
     };
   };
 
@@ -2042,7 +2043,7 @@
           if (this._lastMrKey !== key) {
             this._lastMrKey = key;
             const mr = normalizeStateMr(raw);
-            this._applyRepoState({ merge_request: mr, ref: mr ? mr.source_branch : undefined });
+            this._applyRepoState({ merge_request: mr, ref: mr ? mr.working_branch : undefined });
           }
         }
       } else {

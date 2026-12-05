@@ -527,8 +527,8 @@ class TestGitHubClient:
         mock_repo = Mock()
         mock_pr = Mock()
         mock_pr.number = 7
-        mock_pr.head = Mock(ref="feat-x", sha="abc123")
-        mock_pr.base = Mock(ref="release/x")
+        mock_pr.head = Mock(ref="feat-x", sha="abc123", repo=Mock(id=1))
+        mock_pr.base = Mock(ref="release/x", repo=Mock(id=1))
         mock_pr.title = "feat: add x"
         mock_pr.body = "details"
         label = Mock()
@@ -569,14 +569,15 @@ class TestGitHubClient:
         """Several open PRs share the head branch: pick the oldest (sort=asc) and warn."""
         mock_repo = Mock()
         older = Mock(number=7)
-        older.head = Mock(ref="feat-x", sha="a")
-        older.base = Mock(ref="main")
+        older.head = Mock(ref="feat-x", sha="a", repo=Mock(id=1))
+        older.base = Mock(ref="main", repo=Mock(id=1))
         older.title, older.body, older.labels = "older", "", []
         older.html_url, older.draft = "https://github.com/o/r/pull/7", False
         older.user = Mock(id=1, login="alice")
         older.user.name = "Alice"
         newer = Mock(number=8)
-        newer.head = Mock(ref="feat-x", sha="b")
+        newer.head = Mock(ref="feat-x", sha="b", repo=Mock(id=1))
+        newer.base = Mock(ref="main", repo=Mock(id=1))
         mock_repo.get_pulls.return_value = iter([older, newer])
         github_client.client.get_repo.return_value = mock_repo
 
@@ -588,14 +589,16 @@ class TestGitHubClient:
         assert "Multiple open PRs" in caplog.text
 
     @staticmethod
-    def _mock_pr(*, assignees=(), merged=False, draft=False, state="open"):
+    def _mock_pr(*, assignees=(), merged=False, draft=False, state="open", head_repo_id: int | None = 1):
         """A mock PR wired with the concrete attributes ``_serialize_pull_request`` reads, plus
-        ``add_to_labels``/``add_to_assignees`` spies and the given ``assignees`` list."""
+        ``add_to_labels``/``add_to_assignees`` spies and the given ``assignees`` list. ``head_repo_id`` ``None`` is a
+        head repository that was deleted; the base repository's id is 1."""
         mock_pr = Mock(
             number=7, title="feat: add x", body="details", labels=[], merged=merged, draft=draft, state=state
         )
-        mock_pr.head = Mock(ref="feat-x", sha="abc123")
-        mock_pr.base = Mock(ref="main")
+        head_repo = Mock(id=head_repo_id) if head_repo_id is not None else None
+        mock_pr.head = Mock(ref="feat-x", sha="abc123", repo=head_repo)
+        mock_pr.base = Mock(ref="main", repo=Mock(id=1))
         mock_pr.html_url = "https://github.com/o/r/pull/7"
         mock_pr.user = Mock(id=1, login="alice")
         mock_pr.user.name = "Alice"
@@ -688,14 +691,44 @@ class TestGitHubClient:
 
         assert github_client.is_branch_protected("owner/repo", "feature") is False
 
-    def test_is_branch_protected_returns_false_on_api_error(self, github_client):
-        """Fails open: treats any GitHub error (404, auth, rate limit, transport) as unprotected."""
+    @pytest.mark.parametrize(
+        "error",
+        [GithubException(404, "error", None), GithubException(401, "error", None), ConnectionError("reset")],
+        ids=["not-found", "auth", "transport"],
+    )
+    def test_is_branch_protected_fails_closed_on_an_error(self, github_client, error):
         mock_repo = Mock()
+        mock_repo.get_branch.side_effect = error
         github_client.client.get_repo.return_value = mock_repo
 
-        for status in (404, 401, 500):
-            mock_repo.get_branch.side_effect = GithubException(status, "error", None)
-            assert github_client.is_branch_protected("owner/repo", "missing") is False
+        assert github_client.is_branch_protected("owner/repo", "feature") is True
+
+    @pytest.mark.parametrize(
+        ("head_repo_id", "from_fork"), [(1, False), (2, True), (None, True)], ids=["same-repo", "fork", "deleted-fork"]
+    )
+    def test_get_merge_request_says_whether_it_comes_from_a_fork(self, github_client, head_repo_id, from_fork):
+        github_client.client.get_repo.return_value.get_pull.return_value = self._mock_pr(head_repo_id=head_repo_id)
+
+        assert github_client.get_merge_request("owner/repo", 7).from_fork is from_fork
+
+    def test_get_merge_request_by_branches_skips_a_pull_request_from_a_fork(self, github_client):
+        """GitHub's ``head`` filter is advisory, so a fork's pull request from a branch of the same name is dropped
+        here."""
+        mock_repo = Mock()
+        mock_repo.get_pulls.return_value = iter([self._mock_pr(head_repo_id=2), self._mock_pr()])
+        github_client.client.get_repo.return_value = mock_repo
+
+        result = github_client.get_merge_request_by_branches("owner/repo", "feat-x")
+
+        assert result is not None
+        assert result.from_fork is False
+
+    def test_get_merge_request_by_branches_returns_none_when_only_a_fork_matches(self, github_client):
+        mock_repo = Mock()
+        mock_repo.get_pulls.return_value = iter([self._mock_pr(head_repo_id=None)])
+        github_client.client.get_repo.return_value = mock_repo
+
+        assert github_client.get_merge_request_by_branches("owner/repo", "feat-x") is None
 
     def test_get_merge_request_by_branches_returns_none_when_empty(self, github_client):
         """No open PR for the head branch → ``None``."""

@@ -158,6 +158,14 @@ class MergeRequest(BaseModel):
     treat it as a source of truth off those paths."""
     closed: bool = False
     """Whether the MR/PR was closed without being merged. Populated only by ``get_merge_request``, as ``merged``."""
+    from_fork: bool = False
+    """Whether the source branch lives in another repository (a fork, or a head repository since deleted). DAIV never
+    pushes to such a merge request: ``source_branch`` names a branch of the fork, not of ``repo_id``."""
+
+    @property
+    def working_branch(self) -> str:
+        """The branch of ``repo_id`` a run on this merge request works on: its target on one from a fork."""
+        return self.target_branch if self.from_fork else self.source_branch
 
 
 class User(BaseModel):

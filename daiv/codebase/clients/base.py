@@ -277,7 +277,7 @@ class RepoClient(abc.ABC):
             branch: The branch name to check.
 
         Returns:
-            ``True`` if the branch exists and is protected, ``False`` otherwise.
+            ``False`` only when the branch exists and is confirmed unprotected; a failed check is ``True``.
         """
         pass
 

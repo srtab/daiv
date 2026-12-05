@@ -127,7 +127,17 @@ def test_mr_to_payload_accepts_dict_form():
         "draft": True,
         "source_branch": "f",
         "target_branch": "m",
+        "working_branch": "f",
     }
+
+
+@pytest.mark.parametrize("form", ["model", "dict"])
+def test_a_fork_merge_requests_payload_works_on_its_target_branch(form):
+    merge_request = _make_mr(from_fork=True)
+
+    payload = mr_to_payload(merge_request if form == "model" else merge_request.model_dump())
+
+    assert (payload["source_branch"], payload["working_branch"]) == ("feature-x", "main")
 
 
 async def test_a_cached_answer_is_shared_by_the_branch_and_only_by_it():
