@@ -154,25 +154,19 @@ async def extract_observations(run: Run) -> list[ExtractedObservation]:
     ``RepositoryMemoryMiddleware`` snapshotted at its own start — a consolidation round in
     between can make the two differ. Accepted skew, not fixed here.
     """
-    from core.checkpointer import aresolve_thread_messages, open_checkpointer
+    from core.checkpointer import aread_thread_values, open_checkpointer
     from memory.models import RepositoryMemory
     from memory.transcript import serialize_transcript
 
-    thread_config = {"configurable": {"thread_id": str(run.session_id)}}
     async with open_checkpointer() as checkpointer:
-        checkpoint_tuple = await checkpointer.aget_tuple(thread_config)
-        if checkpoint_tuple is None:
-            # Benign: the checkpoint expired from Redis before this task ran.
-            logger.info(
-                "extract_observations: checkpoint missing/expired for thread %s (run=%s), skipping",
-                run.session_id,
-                run.pk,
-            )
-            return []
-        channel_values = (checkpoint_tuple.checkpoint or {}).get("channel_values", {})
-        # ``messages`` is stored in a deepagents ``DeltaChannel`` and is usually absent from
-        # ``channel_values`` — reconstruct it from the delta write history.
-        messages = await aresolve_thread_messages(checkpointer, thread_config, channel_values)
+        values = await aread_thread_values(checkpointer, str(run.session_id))
+    if values is None:
+        # Benign: the checkpoint expired from Redis before this task ran.
+        logger.info(
+            "extract_observations: checkpoint missing/expired for thread %s (run=%s), skipping", run.session_id, run.pk
+        )
+        return []
+    messages = values.pop("messages")
 
     if not messages:
         # A present checkpoint with no messages even after DeltaChannel reconstruction signals
@@ -182,7 +176,7 @@ async def extract_observations(run: Run) -> list[ExtractedObservation]:
             "available channels: %s — skipping (serialization or channel-name drift?)",
             run.session_id,
             run.pk,
-            sorted(channel_values),
+            sorted(values),
         )
         return []
 

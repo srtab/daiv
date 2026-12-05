@@ -603,8 +603,11 @@ async def test_a_thread_without_a_checkpoint_reads_as_none():
 
 async def test_a_thread_reads_as_its_values_with_messages_resolved():
     writes = [("t0", "messages", [HumanMessage(content="hi", id="h1")])]
+    latest = {"configurable": {"thread_id": "t-1", "checkpoint_ns": "", "checkpoint_id": "c-9"}}
     cp = SimpleNamespace(
-        aget_tuple=AsyncMock(return_value=SimpleNamespace(checkpoint={"channel_values": {"diff_stats": {"added": 1}}})),
+        aget_tuple=AsyncMock(
+            return_value=SimpleNamespace(config=latest, checkpoint={"channel_values": {"diff_stats": {"added": 1}}})
+        ),
         aget_delta_channel_history=AsyncMock(return_value={"messages": {"writes": writes}}),
     )
 
@@ -612,3 +615,4 @@ async def test_a_thread_reads_as_its_values_with_messages_resolved():
         "diff_stats": {"added": 1},
         "messages": [HumanMessage(content="hi", id="h1")],
     }
+    cp.aget_delta_channel_history.assert_awaited_once_with(config=latest, channels=["messages"])

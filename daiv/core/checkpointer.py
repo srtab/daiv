@@ -3,20 +3,29 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager, suppress
 from inspect import isclass
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
+import orjson
 from langchain_core.messages import AnyMessage  # noqa: TC002
+from langgraph.checkpoint.base import DeltaChannelHistory, get_checkpoint_id
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
+from langgraph.checkpoint.redis.base import BaseRedisSaver
 from langgraph.checkpoint.redis.jsonplus_redis import JsonPlusRedisSerializer
+from langgraph.checkpoint.redis.util import from_storage_safe_id, to_storage_safe_id, to_storage_safe_str
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel
+from redis.exceptions import RedisError
+from redisvl.exceptions import RedisVLError
+from redisvl.query import FilterQuery
+from redisvl.query.filter import Num, Tag
 
 from core.checkpoint_types import registered_checkpoint_types
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Mapping, Sequence
 
     from langchain_core.runnables import RunnableConfig
     from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -132,15 +141,169 @@ class DAIVRedisSerializer(JsonPlusRedisSerializer):
         return super()._default_handler(obj)
 
 
+class DAIVRedisSaver(AsyncRedisSaver):
+    """``AsyncRedisSaver`` that rebuilds ``DeltaChannel`` history in a fixed number of round trips.
+
+    The stock ``aget_delta_channel_history`` follows the parent chain with one ``aget_tuple`` per ancestor, about
+    seven sequential Redis calls each, so a thread 50 checkpoints past its last snapshot costs ~350 round trips on
+    every page load and every run start. Here the chain comes from one search on the checkpoint index, as deep as the
+    target's ``counters_since_delta_snapshot`` says the snapshot is; the seed and the write-key registries come in one
+    pipeline, and the requested channels' writes in another. Writes are read through the per-checkpoint registry and
+    ``BaseRedisSaver._load_writes``, as ``_aload_pending_writes`` reads them, so they replay in the stock order.
+    Like the stock walk, the chain ends at the first ancestor that no longer exists.
+
+    Whatever this cannot answer exactly as the stock walk would goes to it: a target without the counters or a stored
+    timestamp, a chain the search did not cover (a fork with siblings in range), a Redis error, no key registry, or a
+    TTL refresh on read, which only the stock ``aget_tuple`` performs.
+    """
+
+    async def aget_delta_channel_history(
+        self, *, config: RunnableConfig, channels: Sequence[str]
+    ) -> Mapping[str, DeltaChannelHistory]:
+        if channels and self._key_registry is not None and not (self.ttl_config or {}).get("refresh_on_read"):
+            try:
+                history = await self._abatched_delta_history(config, channels)
+            except RedisError, RedisVLError:
+                logger.warning("Batched delta history failed, walking the parent chain instead", exc_info=True)
+                history = None
+            if history is not None:
+                return history
+        return await super().aget_delta_channel_history(config=config, channels=channels)
+
+    async def _abatched_delta_history(
+        self, config: RunnableConfig, channels: Sequence[str]
+    ) -> dict[str, DeltaChannelHistory] | None:
+        thread_id = config["configurable"]["thread_id"]
+        checkpoint_ns = config["configurable"].get("checkpoint_ns", "")
+        head = await self._aread_head(thread_id, checkpoint_ns, get_checkpoint_id(config))
+        if head is None:
+            return None
+        parent_id, checkpoint_ts, metadata = head
+        history: dict[str, DeltaChannelHistory] = {channel: {"writes": []} for channel in channels}
+        if not parent_id:
+            return history
+        counters = metadata.get("counters_since_delta_snapshot") or {}
+        if checkpoint_ts is None or any(channel not in counters for channel in channels):
+            return None
+        depth = max(int(counters[channel][1]) for channel in channels)
+        parents = await self._aparent_ids(thread_id, checkpoint_ns, checkpoint_ts, metadata.get("step"), depth + 2)
+
+        chain: list[str] = []
+        cursor = parent_id
+        while cursor and cursor in parents:
+            chain.append(cursor)
+            cursor = parents[cursor]
+
+        pipeline = self._redis.pipeline(transaction=False)
+        for chain_id in chain:
+            key = self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, chain_id)
+            for channel in channels:
+                pipeline.json().get(key, f'$.checkpoint.channel_values["{channel}"]')
+            pipeline.zrange(self._key_registry.make_write_keys_zset_key(thread_id, checkpoint_ns, chain_id), 0, -1)
+        if cursor:
+            pipeline.exists(self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, cursor))
+        replies = await pipeline.execute()
+        complete = not (cursor and replies.pop())
+
+        remaining = set(channels)
+        visits: list[tuple[list[bytes | str], frozenset[str]]] = []
+        for *stored, write_keys in batched(replies, len(channels) + 1, strict=True):
+            if not remaining:
+                break
+            if None in stored:
+                complete = True
+                break
+            visits.append((write_keys, frozenset(remaining)))
+            for channel, value in zip(channels, stored, strict=True):
+                if channel in remaining and value:
+                    history[channel]["seed"] = self._recursive_deserialize(value[0])
+                    remaining.discard(channel)
+        if remaining and not complete:
+            return None
+
+        await self._aappend_writes(history, visits)
+        return history
+
+    async def _aappend_writes(
+        self, history: dict[str, DeltaChannelHistory], visits: list[tuple[list[bytes | str], frozenset[str]]]
+    ) -> None:
+        """Append each visited checkpoint's writes to the channels active at it, oldest checkpoint first."""
+        write_keys = [write_key for keys, _ in visits for write_key in keys]
+        pipeline = self._redis.pipeline(transaction=False)
+        for write_key in write_keys:
+            pipeline.json().get(write_key)
+        documents = dict(zip(write_keys, await pipeline.execute(), strict=True))
+
+        for keys, active in reversed(visits):
+            writes: dict[tuple[str, str], dict[str, Any]] = {}
+            for document in map(documents.get, keys):
+                if document and document.get("channel") in active:
+                    task_id, idx = document.get("task_id", ""), str(document.get("idx", 0))
+                    writes[(task_id, idx)] = {
+                        "task_id": task_id,
+                        "idx": idx,
+                        "channel": document["channel"],
+                        "type": document.get("type", ""),
+                        "blob": document.get("blob", b""),
+                    }
+            for write in BaseRedisSaver._load_writes(self.serde, writes):
+                history[write[1]]["writes"].append(write)
+
+    async def _aread_head(
+        self, thread_id: str, checkpoint_ns: str, checkpoint_id: str | None
+    ) -> tuple[str, float | None, dict[str, Any]] | None:
+        """The target's parent id, stored timestamp and metadata; ``None`` when it does not exist."""
+        if checkpoint_id:
+            key = self._make_redis_checkpoint_key_cached(thread_id, checkpoint_ns, checkpoint_id)
+        elif not (key := await self._redis.get(self._make_redis_checkpoint_latest_key(thread_id, checkpoint_ns))):
+            return None
+        document = await self._redis.json().get(key, "$.parent_checkpoint_id", "$.checkpoint_ts", "$.metadata")
+        if not document or not document.get("$.parent_checkpoint_id"):
+            return None
+        metadata = (document.get("$.metadata") or [None])[0]
+        if isinstance(metadata, str | bytes):
+            metadata = orjson.loads(metadata)
+        return (
+            from_storage_safe_id(document["$.parent_checkpoint_id"][0] or ""),
+            (document.get("$.checkpoint_ts") or [None])[0],
+            metadata or {},
+        )
+
+    async def _aparent_ids(
+        self, thread_id: str, checkpoint_ns: str, checkpoint_ts: float, step: int | None, limit: int
+    ) -> dict[str, str]:
+        """Each of the thread's ``limit`` newest checkpoints at or before ``checkpoint_ts``, mapped to its parent.
+
+        A ``step`` bounds the match to the ``limit`` steps before it, so a long thread is not sorted whole.
+        """
+        filter_expression = (
+            (Tag("thread_id") == to_storage_safe_id(thread_id))
+            & (Tag("checkpoint_ns") == to_storage_safe_str(checkpoint_ns))
+            & (Num("checkpoint_ts") <= checkpoint_ts)
+        )
+        if step is not None:
+            filter_expression &= Num("step") >= step - limit
+        query = FilterQuery(
+            filter_expression=filter_expression,
+            return_fields=["checkpoint_id", "parent_checkpoint_id"],
+            num_results=limit,
+            sort_by=("checkpoint_id", "DESC"),
+        )
+        return {
+            from_storage_safe_id(doc["checkpoint_id"]): from_storage_safe_id(doc["parent_checkpoint_id"] or "")
+            for doc in (await self.checkpoints_index.search(query)).docs
+        }
+
+
 @asynccontextmanager
 async def open_checkpointer() -> AsyncGenerator[AsyncRedisSaver]:
-    """Yield a configured AsyncRedisSaver using project settings.
+    """Yield a configured :class:`DAIVRedisSaver` using project settings.
 
     Single source of truth for the Redis connection + TTL. The default serializer is
     swapped for :class:`DAIVRedisSerializer` so domain pydantic models in agent state
     survive the checkpoint round-trip.
     """
-    async with AsyncRedisSaver.from_conn_string(
+    async with DAIVRedisSaver.from_conn_string(
         settings.DJANGO_REDIS_CHECKPOINT_URL, ttl={"default_ttl": settings.DJANGO_REDIS_CHECKPOINT_TTL_MINUTES}
     ) as cp:
         cp.serde = DAIVRedisSerializer()
@@ -209,9 +372,8 @@ async def aresolve_thread_messages(
     if isinstance(raw, list):
         return raw
 
-    # ``channel_values`` is passed in (already fetched by the caller) so the inline path
-    # above serves legacy threads without a walk; only the delta path pays for the history
-    # replay, which re-reads the latest tuple internally to seed its parent-chain walk.
+    # ``channel_values`` comes from the caller's read, so a legacy inline thread costs no history read;
+    # ``config`` should name that same checkpoint, or a newer one may supply the messages.
     history = await cp.aget_delta_channel_history(config=config, channels=["messages"])
     entry = history.get("messages") or {}
     seed = _unwrap_delta_snapshot(entry.get("seed"))
@@ -230,4 +392,4 @@ async def aread_thread_values(cp: BaseCheckpointSaver, thread_id: str) -> dict[s
     if checkpoint is None:
         return None
     channel_values = (checkpoint.checkpoint or {}).get("channel_values", {})
-    return {**channel_values, "messages": await aresolve_thread_messages(cp, config, channel_values)}
+    return {**channel_values, "messages": await aresolve_thread_messages(cp, checkpoint.config, channel_values)}

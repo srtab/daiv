@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep fades and colour changes when reduced motion is on, and show spinners as a pulse instead of freezing them ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Show a form as submitting: its button is marked busy at once and shows a spinner after 150 ms, and a second click while the server answers no longer sends the form twice ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
+- Open a session page and start a run sooner: a conversation is rebuilt from its Redis checkpoint in a few round trips instead of about seven per step since its last snapshot, and a branch's merge request is cached for an hour instead of a minute, still cleared by its webhooks ([#1906](https://github.com/srtab/daiv/pull/1906))
 
 ### Added
 
