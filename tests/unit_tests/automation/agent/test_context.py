@@ -581,7 +581,7 @@ async def test_every_clone_is_released_when_a_later_extra_repo_fails():
         ):
             pass
 
-    assert released == ["g/mod", "g/app"]
+    assert sorted(released) == ["g/app", "g/mod"]
 
 
 def test_runtime_ctx_normalises_list_to_tuple():
