@@ -293,22 +293,51 @@ async def _multi_repo_session(user):
         origin=SessionOrigin.CHAT, thread_id="t-multi", user=user, repo_id="a/b", ref="main"
     )
     await SessionRepository.objects.acreate(session=session, position=1, repo_id="a/extra")
+    return session
+
+
+async def _single_repo_session(user):
+    return await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-single", user=user, repo_id="a/b", ref="main"
+    )
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_chat_turn_cannot_switch_a_multi_repo_sessions_repo(client: TestAsyncClient, authed):
+@pytest.mark.parametrize("make_session", [_single_repo_session, _multi_repo_session], ids=["single-repo", "multi-repo"])
+async def test_chat_turn_cannot_switch_a_sessions_repo(client: TestAsyncClient, authed, make_session):
     _, raw, user = authed
-    await _multi_repo_session(user)
+    session = await make_session(user)
 
     with patch("chat.api.views.aassert_repo_access", new=AsyncMock()):
         response = await client.post(
             "/chat/completions",
-            json=_run_agent_input(threadId="t-multi"),
+            json=_run_agent_input(threadId=session.thread_id),
             headers=_auth_headers(raw, **{"X-Repo-ID": "g/other", "X-Ref": "main"}),
         )
 
     assert response.status_code == 400
     assert "can't be changed" in response.json()["detail"]
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_chat_turn_naming_the_sessions_repo_in_another_case_runs_on_the_sessions_repo(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    _, raw, user = authed
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-case", user=user, repo_id="Group/Project", ref="main"
+    )
+
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-case"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "group/project", "X-Ref": "main"}),
+    )
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    assert patched_streamer.call_args.kwargs["repo_id"] == "Group/Project"
     await user.adelete()
 
 

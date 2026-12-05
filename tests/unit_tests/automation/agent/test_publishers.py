@@ -231,6 +231,16 @@ class TestSuggestContextFile:
         publisher.client.get_repository_file.assert_not_called()
         publisher.client.create_merge_request_comment.assert_not_called()
 
+    async def test_a_file_that_is_not_utf8_exists_and_warns_no_one(self, caplog):
+        publisher = _make_publisher()
+        publisher.client.get_repository_file.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid byte")
+
+        with caplog.at_level("WARNING", logger="daiv.tools"):
+            await publisher._suggest_context_file(make_merge_request())
+
+        publisher.client.create_merge_request_comment.assert_not_called()
+        assert caplog.records == []
+
     async def test_does_not_raise_on_error(self):
         publisher = _make_publisher()
         publisher.client.get_repository_file.side_effect = Exception("API error")

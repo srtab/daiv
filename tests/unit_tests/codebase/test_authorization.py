@@ -470,8 +470,17 @@ class TestAssertCatalogued:
 
         assert denied.value.repo_ids == ["x/y"]
 
-    def test_any_repo_passes_before_the_first_catalog_sync(self):
-        assert_catalogued(["x/y"])
+    def test_no_repo_passes_before_the_first_catalog_sync(self):
+        with pytest.raises(RepositoryAccessDenied) as denied:
+            assert_catalogued(["x/y"])
+
+        assert denied.value.repo_ids == ["x/y"]
+
+    def test_a_refusal_with_no_sync_ever_started_enqueues_a_backstop_sync(self, _no_backstop_enqueue):
+        with pytest.raises(RepositoryAccessDenied):
+            assert_catalogued(["x/y"])
+
+        _no_backstop_enqueue.assert_called()
 
 
 class TestSearchRunnableRepositories:

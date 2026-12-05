@@ -812,6 +812,8 @@ class GitChangePublisher:
                 self.ctx.repository.slug,
                 merge_request.merge_request_id,
             )
+        except UnicodeDecodeError:
+            return  # The file exists; it just isn't UTF-8 text.
         except Exception:
             logger.warning(
                 "Failed to suggest %s for %s MR #%s",

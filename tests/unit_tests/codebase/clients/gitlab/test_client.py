@@ -1616,6 +1616,13 @@ class TestGitLabClient:
 
         assert gitlab_client.get_latest_pipelines_for_ref("group/repo", "daiv/branch") == []
 
+    def test_a_file_that_is_not_utf8_raises_rather_than_reading_as_missing(self, gitlab_client):
+        project_file = gitlab_client.client.projects.get.return_value.files.get.return_value
+        project_file.decode.return_value = b"\xff\xfe"
+
+        with pytest.raises(UnicodeDecodeError):
+            gitlab_client.get_repository_file("group/repo", ".daiv.yml", ref="main")
+
 
 class TestWithGitAuth:
     @pytest.fixture

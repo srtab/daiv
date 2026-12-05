@@ -760,6 +760,20 @@ class TestGitHubClient:
         assert exc_info.value.ref == "gone-branch"
         assert exc_info.value.repo_slug == "owner/repo"
 
+    def test_a_file_that_is_not_utf8_raises_rather_than_reading_as_missing(self, github_client):
+        github_client.client.get_repo.return_value.get_contents.return_value = Mock(
+            type="file", decoded_content=b"\xff\xfe"
+        )
+
+        with pytest.raises(UnicodeDecodeError):
+            github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main")
+
+    @pytest.mark.parametrize("contents", [[Mock(type="file")], Mock(type="submodule")], ids=["directory", "submodule"])
+    def test_a_path_holding_no_file_is_none(self, github_client, contents):
+        github_client.client.get_repo.return_value.get_contents.return_value = contents
+
+        assert github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main") is None
+
 
 class TestSubmoduleSupport:
     @pytest.fixture
