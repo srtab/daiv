@@ -22,7 +22,7 @@
 {% block landing_head %}
 <meta name="author" content="{{ post.author }}">
 <link rel="stylesheet" href="{% static 'blog/css/highlight.css' %}">
-{% block feed_link %}<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">{% endblock %}
+<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">
 <script type="application/ld+json">
 {% include "blog/_posting.json" with standalone=True %}
 </script>

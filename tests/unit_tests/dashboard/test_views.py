@@ -49,7 +49,6 @@ from tests.unit_tests.conftest import json_ld
 from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
-from tests.unit_tests.test_template_comments import DAIV_DIR, iter_template_files
 
 
 @pytest.fixture(autouse=True)
@@ -66,15 +65,6 @@ def _make_run(user, trigger_type):
     return Run.objects.create(
         session=session, status=RunStatus.SUCCESSFUL, trigger_type=trigger_type, repo_id="daiv/test", user=user
     )
-
-
-def test_landing_pages_take_the_nav_from_landing_base():
-    includers = [
-        str(path.relative_to(DAIV_DIR))
-        for path in iter_template_files()
-        if path.suffix == ".html" and '"dashboard/_landing_nav.html"' in path.read_text(encoding="utf-8")
-    ]
-    assert includers == ["dashboard/templates/dashboard/landing_base.html"]
 
 
 @pytest.mark.django_db

@@ -1,5 +1,5 @@
 {
-  {% if standalone %}"@context": "https://schema.org",{% endif %}
+  {% if top_level %}"@context": "https://schema.org",{% endif %}
   "@type": "Organization",
   "@id": "{{ home_url|escapejs }}#organization",
   "name": "DAIV",

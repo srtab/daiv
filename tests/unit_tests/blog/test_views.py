@@ -116,7 +116,7 @@ def test_description_replaces_the_summary_in_the_share_tags_and_json_ld(write_po
     content = Client().get("/blog/egress/").content.decode()
     assert '<meta name="description" content="Egress, briefly.">' in content
     assert '<meta property="og:description" content="Egress, briefly.">' in content
-    assert json_ld(Client().get("/blog/egress/").content)["BlogPosting"]["description"] == "Egress, briefly."
+    assert json_ld(content)["BlogPosting"]["description"] == "Egress, briefly."
     assert json_ld(Client().get("/blog/").content)["Blog"]["blogPost"][0]["description"] == "Egress, briefly."
 
 
