@@ -19,9 +19,11 @@ from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import _messages_delta_reducer
 from langgraph.types import Send
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
+from redisvl.exceptions import RedisSearchError
 
-from core.checkpointer import DAIVRedisSaver, DAIVRedisSerializer
+from core.checkpointer import DAIVRedisSaver, open_checkpointer
 
 REDIS_URL = os.environ.get("DAIV_TEST_REDIS_URL", "")
 
@@ -64,17 +66,17 @@ def _graph(saver: AsyncRedisSaver):
 
 
 @pytest.fixture
-async def saver():
-    try:
-        async with DAIVRedisSaver.from_conn_string(REDIS_URL) as saver:
-            saver.serde = DAIVRedisSerializer()
-            yield saver
-    except ResponseError as exc:
-        if "already exists" not in str(exc):
-            raise
-        async with DAIVRedisSaver.from_conn_string(REDIS_URL) as saver:
-            saver.serde = DAIVRedisSerializer()
-            yield saver
+async def saver(settings):
+    settings.DJANGO_REDIS_CHECKPOINT_URL = REDIS_URL
+    settings.DJANGO_REDIS_CHECKPOINT_TTL_MINUTES = 60 * 24 * 7
+    for attempt in range(2):
+        try:
+            async with open_checkpointer() as saver:
+                yield saver
+            return
+        except ResponseError as exc:
+            if attempt or "already exists" not in str(exc):
+                raise
 
 
 @pytest.fixture
@@ -97,32 +99,48 @@ async def _stock(saver, config, channels):
     return await AsyncRedisSaver.aget_delta_channel_history(saver, config=config, channels=channels)
 
 
+async def _assert_matches_stock(saver, target, channels) -> None:
+    assert await saver.aget_delta_channel_history(config=target, channels=channels) == await _stock(
+        saver, target, channels
+    )
+
+
+def _without_the_stock_walk():
+    return patch.multiple(
+        AsyncRedisSaver,
+        aget_delta_channel_history=AsyncMock(side_effect=AssertionError),
+        aget_tuple=AsyncMock(side_effect=AssertionError),
+    )
+
+
+def _checkpoint_key(saver, tup) -> str:
+    return saver._make_redis_checkpoint_key_cached(**tup.config["configurable"])
+
+
 @pytest.mark.parametrize("channels", [["messages"], ["events"], ["messages", "events"]])
 async def test_matches_the_stock_walk_at_every_checkpoint(saver, thread, channels):
     _, config = thread
     checkpoints = await _checkpoints(saver, config)
     assert len(checkpoints) > 10
 
-    for tup in [*checkpoints, None]:
-        target = tup.config if tup else config
-        assert await saver.aget_delta_channel_history(config=target, channels=channels) == await _stock(
-            saver, target, channels
-        )
+    for target in [*(tup.config for tup in checkpoints), config]:
+        await _assert_matches_stock(saver, target, channels)
 
 
-async def test_reads_a_deep_chain_without_walking_it(saver, thread):
-    _, config = thread
-    target = next(
+async def _deep_target(saver, config) -> dict:
+    return next(
         tup.config
         for tup in await _checkpoints(saver, config)
         if "messages" not in tup.checkpoint["channel_values"] and tup.metadata["step"] > 5
     )
+
+
+async def test_reads_a_deep_chain_without_walking_it(saver, thread):
+    _, config = thread
+    target = await _deep_target(saver, config)
     expected = await _stock(saver, target, ["messages"])
 
-    with (
-        patch.object(AsyncRedisSaver, "aget_delta_channel_history", AsyncMock(side_effect=AssertionError)),
-        patch.object(DAIVRedisSaver, "aget_tuple", AsyncMock(side_effect=AssertionError)),
-    ):
+    with _without_the_stock_walk():
         history = await saver.aget_delta_channel_history(config=target, channels=["messages"])
 
     assert history == expected
@@ -136,24 +154,48 @@ async def test_a_fork_matches_the_stock_walk(saver, thread):
     fork = await graph.aupdate_state(checkpoints[len(checkpoints) // 2].config, branch, as_node="model")
 
     for target in (fork, checkpoints[0].config):
-        assert await saver.aget_delta_channel_history(config=target, channels=["messages"]) == await _stock(
-            saver, target, ["messages"]
-        )
+        await _assert_matches_stock(saver, target, ["messages"])
 
 
-async def test_an_expired_ancestor_reads_as_the_stock_walk_does(saver, thread):
+async def test_an_expired_ancestor_ends_the_chain_as_the_stock_walk_does(saver, thread):
     _, config = thread
     latest, parent, *_ = await _checkpoints(saver, config)
-    await saver._redis.delete(
-        saver._make_redis_checkpoint_key_cached(
-            config["configurable"]["thread_id"], "", parent.config["configurable"]["checkpoint_id"]
-        )
-    )
+    await saver._redis.delete(_checkpoint_key(saver, parent))
 
-    history = await saver.aget_delta_channel_history(config=latest.config, channels=["messages"])
+    with _without_the_stock_walk():
+        history = await saver.aget_delta_channel_history(config=latest.config, channels=["messages"])
 
     assert history == await _stock(saver, latest.config, ["messages"])
-    assert "seed" not in history["messages"]
+    assert history["messages"] == {"writes": []}
+
+
+async def test_an_ancestor_gone_before_it_is_read_ends_the_chain_as_the_stock_walk_does(saver, thread):
+    _, config = thread
+    latest, parent, *_ = await _checkpoints(saver, config)
+    search = saver._aparent_ids
+
+    async def _search_then_expire(*args):
+        parents = await search(*args)
+        await saver._redis.delete(_checkpoint_key(saver, parent))
+        return parents
+
+    with patch.object(saver, "_aparent_ids", _search_then_expire), _without_the_stock_walk():
+        history = await saver.aget_delta_channel_history(config=latest.config, channels=["messages"])
+
+    assert history == await _stock(saver, latest.config, ["messages"])
+    assert history["messages"] == {"writes": []}
+
+
+@pytest.mark.parametrize("error", [RedisSearchError("search failed"), RedisConnectionError("connection lost")])
+async def test_a_redis_error_falls_back_to_the_stock_walk(saver, thread, error):
+    _, config = thread
+    target = await _deep_target(saver, config)
+
+    with patch.object(saver, "_aparent_ids", AsyncMock(side_effect=error)) as search:
+        history = await saver.aget_delta_channel_history(config=target, channels=["messages"])
+
+    search.assert_awaited_once()
+    assert history == await _stock(saver, target, ["messages"])
 
 
 async def test_a_thread_without_checkpoints_has_no_history(saver):
