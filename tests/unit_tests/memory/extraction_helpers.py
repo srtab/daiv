@@ -47,6 +47,7 @@ def _checkpointer_with_delta(writes):
     """A checkpointer whose ``messages`` is a DeltaChannel: absent from ``channel_values``,
     recoverable only via ``aget_delta_channel_history``."""
     tup = MagicMock()
+    tup.config = {"configurable": {"thread_id": "x", "checkpoint_ns": "", "checkpoint_id": "latest"}}
     tup.checkpoint = {"channel_values": {"session_id": "x"}}  # no messages key
 
     cp = MagicMock()
@@ -57,6 +58,7 @@ def _checkpointer_with_delta(writes):
     async def _open():
         yield cp
 
+    _open.checkpointer = cp
     return _open
 
 

@@ -28,8 +28,9 @@ async def test_extraction_reconstructs_deltachannel_messages():
     ]
     extracted = [ExtractedObservation(category="build_test", content="`make test` sets LANGCHAIN_TRACING_V2=false")]
 
+    open_checkpointer = _checkpointer_with_delta(writes)
     with (
-        patch("core.checkpointer.open_checkpointer", _checkpointer_with_delta(writes)),
+        patch("core.checkpointer.open_checkpointer", open_checkpointer),
         patch("memory.extraction.build_structured_llm", return_value=_structured_llm_returning(extracted)),
         patch("memory.extraction.site_settings", _site_settings()),
     ):
@@ -37,6 +38,10 @@ async def test_extraction_reconstructs_deltachannel_messages():
 
     assert len(result) == 1
     assert result[0].category == "build_test"
+    checkpointer = open_checkpointer.checkpointer
+    checkpointer.aget_delta_channel_history.assert_awaited_once_with(
+        config=checkpointer.aget_tuple.return_value.config, channels=["messages"]
+    )
 
 
 @pytest.mark.django_db(transaction=True)
