@@ -231,13 +231,21 @@ def test_a_bad_value_elsewhere_in_the_file_keeps_the_allowlist(mock_repo_client)
     assert (config.is_user_allowed("Alice"), config.is_user_allowed("mallory")) == (True, False)
 
 
-@pytest.mark.parametrize(
-    "allowlist", ["alice", "[123]", "[{name: alice}]", ""], ids=["a-scalar", "a-number", "a-mapping", "null"]
-)
+@pytest.mark.parametrize("allowlist", ["alice", "[{name: alice}]", ""], ids=["a-scalar", "a-mapping", "null"])
 def test_an_allowlist_that_does_not_parse_allows_no_one(mock_repo_client, allowlist):
     config = _load(mock_repo_client, f"allowed_usernames: {allowlist}\n")
 
     assert config.is_user_allowed("alice") is False
+
+
+def test_an_unquoted_numeric_username_is_a_username(mock_repo_client):
+    config = _load(mock_repo_client, "allowed_usernames: [alice, 1234]\n")
+
+    assert (config.is_user_allowed("1234"), config.is_user_allowed("alice"), config.is_user_allowed("bob")) == (
+        True,
+        True,
+        False,
+    )
 
 
 @pytest.mark.parametrize(
@@ -297,3 +305,32 @@ def test_an_unreadable_allowlist_is_cached_for_less_time(mock_repo_client):
             RepositoryConfig.invalidate_cache(repo_id)
 
     assert cache_set.call_args.args[2] == UNREADABLE_CONFIGURATION_CACHE_TIMEOUT < CONFIGURATION_CACHE_TIMEOUT
+
+
+def test_a_configuration_cached_before_unreadable_files_were_flagged_is_not_reused(mock_repo_client):
+    from codebase.repo_config import RepositoryConfig, cache
+
+    repo_id = "group/pre-flag-cache"
+    cache.set(f"repo_config:{repo_id}", {}, 60)
+    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
+    try:
+        config = RepositoryConfig.get_config(repo_id)
+    finally:
+        RepositoryConfig.invalidate_cache(repo_id)
+        cache.delete(f"repo_config:{repo_id}")
+
+    assert config.is_user_allowed("alice") is False
+
+
+def test_an_offline_read_caches_nothing(mock_repo_client):
+    from codebase.repo_config import RepositoryConfig
+
+    repo_id = "group/offline"
+    mock_repo_client.get_repository_file.return_value = "allowed_usernames: [alice]\n"
+    try:
+        RepositoryConfig.get_config(repo_id, offline=True)
+        config = RepositoryConfig.get_config(repo_id)
+    finally:
+        RepositoryConfig.invalidate_cache(repo_id)
+
+    assert config.is_user_allowed("mallory") is False

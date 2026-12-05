@@ -269,7 +269,7 @@ class GitHubClient(RepoClient):
             ref: The branch or tag name.
 
         Returns:
-            The content of the file, or None when it doesn't exist.
+            The content of the file, or None when no file is at the path (nothing, a directory or a submodule).
 
         Raises:
             UnicodeDecodeError: The file isn't UTF-8 text.
@@ -282,6 +282,8 @@ class GitHubClient(RepoClient):
             if e.status == 404 and ("repository is empty" in error_message or "not found" in error_message):
                 return None
             raise
+        if isinstance(content, list) or content.type != "file":
+            return None
         return content.decoded_content.decode()
 
     def set_repository_webhooks(

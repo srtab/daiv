@@ -185,6 +185,7 @@ def assert_catalogued(repo_ids: Iterable[str]) -> None:
         RepositoryAccessDenied: carrying the uncatalogued repo ids.
     """
     repo_ids = list(repo_ids)
+    _maybe_enqueue_backstop()
     found = _catalogued_repo_ids(repo_ids)
     if denied := [repo_id for repo_id in repo_ids if repo_id not in found]:
         raise RepositoryAccessDenied(denied)

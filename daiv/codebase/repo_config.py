@@ -18,7 +18,8 @@ if TYPE_CHECKING:
     from codebase.clients import RepoClient
 
 CONFIGURATION_FILE_NAME = ".daiv.yml"
-CONFIGURATION_CACHE_KEY_PREFIX = "repo_config:"
+# v2: entries cached before unreadable allowlists were flagged would allow everyone.
+CONFIGURATION_CACHE_KEY_PREFIX = "repo_config:v2:"
 CONFIGURATION_CACHE_TIMEOUT = 60 * 60 * 1  # 1 hour
 UNREADABLE_CONFIGURATION_CACHE_TIMEOUT = 60 * 5
 _ALLOWLIST_UNREADABLE_CACHE_KEY = "_allowlist_unreadable"
@@ -198,7 +199,7 @@ class RepositoryConfig(BaseModel):
     Configuration for a repository.
     """
 
-    allowed_usernames: tuple[str, ...] = Field(
+    allowed_usernames: tuple[Annotated[str, Field(coerce_numbers_to_str=True)], ...] = Field(
         default_factory=tuple,
         description=(
             "List of usernames allowed to interact with DAIV on this repository. "
@@ -354,7 +355,8 @@ class RepositoryConfig(BaseModel):
         Args:
             repo_id (str): The repository ID.
             repository (Repository | None): The repository object.
-            offline (bool): Whether to use the cached configuration or to fetch it from the repository.
+            offline (bool): Use the cached configuration, else the defaults without caching them; never read the
+                repository.
             repo_client (RepoClient | None): The client to read the repository with; the configured platform's when
                 omitted.
 
@@ -378,6 +380,9 @@ class RepositoryConfig(BaseModel):
 
         if not config.default_branch:
             config.default_branch = repository.default_branch
+
+        if offline:
+            return config
 
         cached = config.model_dump(exclude_unset=True)
         timeout = CONFIGURATION_CACHE_TIMEOUT

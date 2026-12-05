@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, datetime
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, PropertyMock, call, patch
 
 import pytest
 import requests
@@ -761,10 +761,24 @@ class TestGitHubClient:
         assert exc_info.value.repo_slug == "owner/repo"
 
     def test_a_file_that_is_not_utf8_raises_rather_than_reading_as_missing(self, github_client):
-        github_client.client.get_repo.return_value.get_contents.return_value.decoded_content = b"\xff\xfe"
+        github_client.client.get_repo.return_value.get_contents.return_value = Mock(
+            type="file", decoded_content=b"\xff\xfe"
+        )
 
         with pytest.raises(UnicodeDecodeError):
             github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main")
+
+    def test_a_directory_at_the_path_is_no_file(self, github_client):
+        github_client.client.get_repo.return_value.get_contents.return_value = [Mock(type="file")]
+
+        assert github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main") is None
+
+    def test_a_submodule_at_the_path_is_no_file(self, github_client):
+        submodule = Mock(type="submodule", encoding=None)
+        type(submodule).decoded_content = PropertyMock(side_effect=AssertionError("unsupported encoding: None"))
+        github_client.client.get_repo.return_value.get_contents.return_value = submodule
+
+        assert github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main") is None
 
 
 class TestSubmoduleSupport:

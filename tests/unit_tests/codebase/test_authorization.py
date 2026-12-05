@@ -476,6 +476,12 @@ class TestAssertCatalogued:
 
         assert denied.value.repo_ids == ["x/y"]
 
+    def test_a_refusal_with_no_sync_ever_started_enqueues_a_backstop_sync(self, _no_backstop_enqueue):
+        with pytest.raises(RepositoryAccessDenied):
+            assert_catalogued(["x/y"])
+
+        _no_backstop_enqueue.assert_called()
+
 
 class TestSearchRunnableRepositories:
     def test_member_sees_only_write_repos(self, linked_member, fresh_sync):

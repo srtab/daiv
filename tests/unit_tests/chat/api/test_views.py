@@ -340,6 +340,27 @@ async def test_chat_turn_cannot_switch_a_single_repo_sessions_repo(
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_chat_turn_naming_the_sessions_repo_in_another_case_runs_on_the_sessions_repo(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    _, raw, user = authed
+    await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-case", user=user, repo_id="Group/Project", ref="main"
+    )
+
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-case"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "group/project", "X-Ref": "main"}),
+    )
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    assert patched_streamer.call_args.kwargs["repo_id"] == "Group/Project"
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_chat_turn_on_multi_repo_session_keeps_its_repos(
     client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
 ):
