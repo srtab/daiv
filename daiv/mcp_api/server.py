@@ -17,6 +17,7 @@ from asgiref.sync import sync_to_async
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp_connectors.selection import McpServerSwitches  # noqa: TC002 - runtime type for MCPServer
+from oauth2_provider.settings import oauth2_settings
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 from sandbox_envs.selection import resolve_env_for_user
@@ -93,7 +94,7 @@ continue polling with `get_job_status` if the result is not yet available.\
 """,
     version=__version__,
     auth=AuthSettings(
-        issuer_url=_external_url,
+        issuer_url=oauth2_settings.OIDC_ISS_ENDPOINT,
         resource_server_url=f"{_external_url}/mcp",
         required_scopes=["mcp"],
         # DjangoTokenVerifier never sets AccessToken.resource (no RFC 8707 binding), so True would reject every token.
