@@ -230,17 +230,16 @@ class GitHubClient(RepoClient):
         """
         Resolve protection via ``GET /repos/{owner}/{repo}/branches/{branch}``; the
         ``protected`` flag reflects both classic branch protection and ruleset-based
-        rules. Fails open on any error from the GitHub call — SDK exceptions and
-        transport-layer failures (TLS, DNS, connection reset) alike: the caller treats
-        this as a best-effort pre-check, and the subsequent ``git push`` remains the
-        source of truth.
+        rules. Fails closed on any error from the GitHub call — SDK exceptions and
+        transport-layer failures (TLS, DNS, connection reset) alike, and a missing
+        branch: a push DAIV can't confirm is allowed doesn't happen.
         """
         repo = self.client.get_repo(repo_id, lazy=True)
         try:
             return bool(repo.get_branch(branch).protected)
-        except Exception:  # noqa: BLE001 — fail open on SDK + transport errors per docstring
-            logger.warning("Failed to check protection for %s@%s; assuming unprotected", repo_id, branch, exc_info=True)
-            return False
+        except Exception:  # noqa: BLE001 — fail closed on SDK + transport errors per docstring
+            logger.warning("Failed to check protection for %s@%s; assuming protected", repo_id, branch, exc_info=True)
+            return True
 
     def list_branches(self, repo_id: str, search: str | None = None, limit: int = 20) -> list[str]:
         """
@@ -625,7 +624,7 @@ class GitHubClient(RepoClient):
         # GitHub's `head` filter (owner:ref) is only advisory; re-check head.ref client-side so a
         # loosely-matched filter can't return a PR on a different branch name. Pull lazily (like
         # GitLab): take the first match, then peek one more only to detect duplicates.
-        matches = (p for p in prs if p.head.ref == source_branch)
+        matches = (p for p in prs if p.head.ref == source_branch and not self._is_from_fork(p))
         pr = next(matches, None)
         if pr is None:
             return None
@@ -967,4 +966,11 @@ class GitHubClient(RepoClient):
             draft=pr.draft,
             merged=merged,
             closed=closed,
+            from_fork=self._is_from_fork(pr),
         )
+
+    @staticmethod
+    def _is_from_fork(pr: PullRequest) -> bool:
+        """A deleted head repository (``head.repo`` null) counts: it can't be this repository."""
+        head_repo = pr.head.repo
+        return head_repo is None or head_repo.id != pr.base.repo.id

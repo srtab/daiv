@@ -19,6 +19,7 @@ MERGE_REQUEST = {
     "draft": False,
     "source_branch": "daiv/fix",
     "target_branch": "main",
+    "working_branch": "daiv/fix",
 }
 
 
@@ -72,6 +73,17 @@ async def test_a_routine_fetch_does_not_ask_the_platform_while_in_flight(member_
     lookup.assert_not_awaited()
     assert state.activity.in_flight is True
     assert (state.merge_request, state.thread_ref) == (None, "feature")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_the_branch_of_a_session_on_a_fork_merge_request_is_its_target(member_user):
+    session = await _session(member_user, in_flight=False)
+    fork = {**MERGE_REQUEST, "source_branch": "patch-1", "working_branch": "main"}
+
+    with patch("sessions.page_state.ahydrate_thread", _hydration(fork)):
+        state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+
+    assert state.thread_ref == "main"
 
 
 @pytest.mark.django_db(transaction=True)

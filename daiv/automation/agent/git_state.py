@@ -136,6 +136,16 @@ def effective_merge_request(
     return None
 
 
+def lenient_effective_merge_request(
+    state: Mapping[str, Any], *, context_mr: MergeRequest | None, current_ref: str
+) -> MergeRequest | None:
+    """:func:`effective_merge_request` over a checkpoint read with ``strict=False``, for a path that must not raise:
+    a checkpointed merge request that didn't revive counts as none."""
+    return effective_merge_request(
+        context_mr=context_mr, state_mr=checkpointed_merge_request(state, strict=False), current_ref=current_ref
+    )
+
+
 def checkpointed_repo_publishes(state: Mapping[str, Any]) -> list[RepoPublish]:
     """Read ``state["repo_publishes"]``, skipping (and logging) an item that doesn't parse."""
     items = state.get("repo_publishes")

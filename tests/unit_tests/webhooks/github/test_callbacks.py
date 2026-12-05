@@ -645,6 +645,24 @@ class TestProcessCallback:
             mention=Mention(note_id=200, comment_id="200"),
         )
 
+    @pytest.mark.parametrize(
+        ("head_repo", "ref"),
+        [({"id": 1}, "feat/x"), ({"id": 2}, "main"), (None, "main")],
+        ids=["same-repo", "fork", "deleted-fork"],
+    )
+    async def test_a_review_comment_mention_dispatches_a_comment_run_on_the_branch_it_works_on(
+        self, monkeypatch_dependencies, mock_repo_client, label, use_max, head_repo, ref
+    ):
+        callback = create_review_comment_callback(labels=[label], head_repo=head_repo, base_repo={"id": 1})
+
+        with (
+            patch("webhooks.github.callbacks.note_mentions_daiv", return_value=True),
+            patch("webhooks.github.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as dispatch,
+        ):
+            await callback.process_callback()
+
+        assert dispatch.await_args.kwargs["ref"] == ref
+
     async def test_a_pull_request_comment_dispatches_a_comment_run_leaving_the_branch_to_fetch(
         self, monkeypatch_dependencies, mock_repo_client, mock_repo_config, label, use_max
     ):
@@ -677,8 +695,11 @@ def create_review_comment_callback(
     editor: User | None = None,
     author: User | None = None,
     labels: list[str] | None = None,
+    head_repo: dict | None = None,
+    base_repo: dict | None = None,
 ) -> PullRequestReviewCommentCallback:
     author = author or User(**{"id": 10, "login": "alice"})
+    repos = {} if base_repo is None else {"head": {"repo": head_repo}, "base": {"repo": base_repo}}
     return PullRequestReviewCommentCallback(
         action=action,
         sender=editor or author,
@@ -688,8 +709,8 @@ def create_review_comment_callback(
             number=42,
             title="Some PR",
             state="open",
-            head=Ref(ref="feat/x", sha="abc123"),
-            base=Ref(ref="main", sha="def456"),
+            head=Ref.model_validate({"ref": "feat/x", "sha": "abc123"} | repos.get("head", {})),
+            base=Ref.model_validate({"ref": "main", "sha": "def456"} | repos.get("base", {})),
             labels=[Label(id=1, name=name) for name in labels or []],
         ),
         comment=ReviewComment(

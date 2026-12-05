@@ -88,10 +88,19 @@ class MergeRequest(BaseModel):
     target_branch: str
     assignee_id: int | None = None
     labels: list[Label] = Field(default_factory=list)
+    source_project_id: int | None = None
+    target_project_id: int | None = None
 
     @property
     def label_names(self) -> list[str]:
         return [label.title for label in self.labels]
+
+    @property
+    def working_branch(self) -> str:
+        """The target branch on a merge request from a fork, as :attr:`codebase.base.MergeRequest.working_branch`."""
+        if self.source_project_id is not None and self.source_project_id != self.target_project_id:
+            return self.target_branch
+        return self.source_branch
 
 
 class NoteableType(StrEnum):

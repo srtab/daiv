@@ -20,6 +20,7 @@ from automation.agent.git_state import RepoPublish
 from automation.agent.publish_errors import PushRejectedError
 from automation.agent.publishers import (
     SESSION_TRAILER,
+    ForkMergeRequestError,
     GitChangePublisher,
     PublishOutcome,
     UnresolvedMergeConflictsError,
@@ -130,6 +131,7 @@ def _make_publisher(
     ctx.repo.current_ref = base_ref
     ctx.repo.head_detached = False
     ctx.repo.submodule = None
+    ctx.merge_request = None
 
     if git_platform == GitPlatform.GITHUB:
         ctx.repository.html_url = "https://github.com/owner/repo"
@@ -169,6 +171,45 @@ def _turn_start_egress(
     """The turn-start egress: the git-host rule layered on ``env``, credentialed when ``token`` is set."""
     credential = _platform_credential(token)
     return with_platform_credentials(env, [credential])
+
+
+class TestMergeRequestFromAFork:
+    async def test_its_changes_are_neither_committed_nor_pushed(self):
+        publisher = _make_publisher()
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+
+        with pytest.raises(ForkMergeRequestError):
+            await publisher.publish(merge_request=make_merge_request(source_branch="main", from_fork=True))
+
+        gm.commit_all.assert_not_awaited()
+        gm.push_head_to.assert_not_awaited()
+        publisher.client.is_branch_protected.assert_not_called()
+        publisher.client.update_or_create_merge_request.assert_not_called()
+
+    async def test_a_publish_with_no_merge_request_of_its_own_on_a_forks_run_pushes_nothing(self):
+        """A submodule's or another repository's publish names no merge request, but its run is on the fork's."""
+        publisher = _make_publisher()
+        publisher.ctx.merge_request = make_merge_request(from_fork=True)
+        gm = _fake_git_manager()
+        _use_git_manager(publisher, gm)
+
+        with pytest.raises(ForkMergeRequestError):
+            await publisher.publish(merge_request=None)
+
+        gm.push_head_to.assert_not_awaited()
+        publisher.client.update_or_create_merge_request.assert_not_called()
+
+    async def test_a_turn_that_changed_nothing_returns_without_raising(self):
+        """Its status reads the target branch, ``origin`` having none of the fork's."""
+        publisher = _make_publisher()
+        gm = _fake_git_manager(dirty=False, diff="")
+        _use_git_manager(publisher, gm)
+
+        outcome = await publisher.publish(merge_request=make_merge_request(target_branch="dev", from_fork=True))
+
+        assert outcome.published is False
+        assert gm.status_snapshot.await_args.kwargs["mr_source_branch"] == "dev"
 
 
 class TestSuggestContextFile:
@@ -2104,7 +2145,7 @@ class TestDescriptionBoilerplate:
             description = await self._rendered(references=references, fallback_from_mr=make_merge_request())
 
             assert "\n\n\n" not in description, references
-            assert "is protected on the remote." in description, references
+            assert "is protected on the remote, or its protection couldn't be checked." in description, references
 
     async def test_the_references_keep_their_blank_line_before_the_fallback(self):
         """The lazy-continuation guard has to survive the block that follows it changing."""

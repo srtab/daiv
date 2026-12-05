@@ -292,7 +292,7 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             client=self._client,
             repo_id=self.repository.full_name,
             merge_request_iid=self.pull_request.number,
-            ref=self.pull_request.head.ref,
+            ref=self.pull_request.working_branch,
             title=self.pull_request.title,
             use_max=has_max_label([label.name for label in self.pull_request.labels]),
             author=_author(self.comment.user),
