@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -10,6 +11,7 @@ from automation.agent.middlewares.git_platform.cli import _is_allowed_cli_comman
 from automation.agent.middlewares.git_platform.github import (
     GITHUB_CLI,
     GITHUB_CLI_ALLOW_COMMANDS,
+    GITHUB_CLI_TOKEN_PERMISSIONS,
     run_github_subcommand,
 )
 from tests.unit_tests.automation.agent.middlewares.git_platform.conftest import cli_process, github_runtime
@@ -36,7 +38,9 @@ class TestTheCliTokenIsScopedToTheRunsRepository:
         with cli_process(stdout=b"ok\n") as create_proc:
             await _run_gh("issue view 1", runtime)
 
-        runtime.context.repo.client.mint_repository_token.assert_called_once_with(runtime.context.repository)
+        runtime.context.repo.client.mint_repository_token.assert_called_once_with(
+            runtime.context.repository, GITHUB_CLI_TOKEN_PERMISSIONS
+        )
         assert create_proc.call_args.kwargs["env"]["GH_TOKEN"] == "scoped"  # noqa: S105
 
     async def test_runs_on_one_repository_share_its_token(self):
@@ -58,6 +62,27 @@ class TestTheCliTokenIsScopedToTheRunsRepository:
             await _run_gh("issue view 1", second)
 
         assert [call.kwargs["env"]["GH_TOKEN"] for call in create_proc.call_args_list] == ["tok-public", "tok-private"]
+
+    async def test_a_rejected_token_is_minted_again_on_the_next_call(self):
+        runtime = github_runtime()
+
+        with cli_process(stderr=b"HTTP 401: Bad credentials (https://api.github.com/graphql)\n", returncode=1):
+            result = await _run_gh("issue view 1", runtime)
+        with cli_process(stdout=b"ok\n"):
+            await _run_gh("issue view 1", runtime)
+
+        assert "run the command again" in result
+        assert runtime.context.repo.client.mint_repository_token.call_count == 2
+
+    async def test_a_failed_command_keeps_the_token(self):
+        runtime = github_runtime()
+
+        with cli_process(stderr=b"HTTP 404: Not Found\n", returncode=1):
+            await _run_gh("issue view 1", runtime)
+        with cli_process(stdout=b"ok\n"):
+            await _run_gh("issue view 1", runtime)
+
+        assert runtime.context.repo.client.mint_repository_token.call_count == 1
 
     async def test_the_token_never_reaches_graph_state(self):
         runtime = github_runtime(token="tok")  # noqa: S106
@@ -117,6 +142,25 @@ class TestGitHubToolOutputToFile:
         assert backend.awrite.call_args.args[0] == "/workspace/large_tool_results/c-log"
         mock_clean.assert_called_once()
 
+    @pytest.mark.parametrize(
+        ("flags", "cleaned"),
+        [
+            ("--log", True),
+            ("--log=true", True),
+            ("--log-failed", True),
+            ("--log-failed=true", True),
+            ("--log=false", False),
+        ],
+    )
+    async def test_run_logs_are_cleaned_however_the_log_flag_is_written(self, flags, cleaned):
+        with (
+            cli_process(stdout=b"2024-01-01T00:00:00.000Z job1\tsome log line\n"),
+            patch("automation.agent.middlewares.git_platform.github.clean_job_logs", return_value="x") as mock_clean,
+        ):
+            await _run_gh(f"run view 123 {flags}", github_runtime())
+
+        assert mock_clean.called is cleaned
+
 
 class TestGitHubPolicy:
     @pytest.mark.parametrize(("action", "expected"), [("create", True), ("delete", False)])
@@ -172,23 +216,28 @@ class TestTheCliCannotTouchWorkerFiles:
         create_proc.assert_not_called()
 
     @pytest.mark.parametrize(
-        "subcommand",
+        "jq",
         [
-            "issue view 1 --json body --jq env.GH_TOKEN",
-            "pr list --json number -q '$ENV.GH_TOKEN'",
-            "issue view 1 --json title --jq '\"\\(env)\"'",
+            "env.GH_TOKEN",
+            "$ENV.GH_TOKEN",
+            '"\\(env)"',
+            '"a\\("b" + (env | tostring))"',
+            '"\\(("x")) \\(env)"',
+            '"\\\\" + (env | tostring)',
+            '.a # "\n| env',
         ],
     )
-    async def test_a_jq_filter_cannot_read_the_token_from_the_environment(self, subcommand):
+    async def test_a_jq_filter_cannot_read_the_token_from_the_environment(self, jq):
         with cli_process(stdout=b"ok\n") as create_proc:
-            result = await _run_gh(subcommand, github_runtime())
+            result = await _run_gh(f"issue view 1 --json title --jq {shlex.quote(jq)}", github_runtime())
 
         assert result.startswith("error:")
         create_proc.assert_not_called()
 
-    async def test_a_jq_filter_on_a_field_named_env_still_runs(self):
+    @pytest.mark.parametrize("jq", [".env", '.[] | select(.name == "env")', '"env: \\(.name)"', '."env"'])
+    async def test_a_jq_filter_that_only_names_env_still_runs(self, jq):
         with cli_process(stdout=b"ok\n") as create_proc:
-            await _run_gh("pr view 1 --json headRefName --jq .env", github_runtime())
+            await _run_gh(f"pr view 1 --json headRefName --jq {shlex.quote(jq)}", github_runtime())
 
         create_proc.assert_called_once()
 
@@ -224,6 +273,13 @@ class TestTheCliStaysInTheRunsRepository:
 
         assert result.startswith("error:")
         create_proc.assert_not_called()
+
+    async def test_a_refused_search_says_how_to_search_for_the_text(self):
+        with cli_process(stdout=b"ok\n"):
+            result = await _run_gh('issue list --search "invalid user: missing"', github_runtime())
+
+        assert result.startswith("error:")
+        assert "leave out the colon" in result
 
     async def test_the_cli_is_pinned_to_the_runs_repository(self):
         with cli_process(stdout=b"ok\n") as create_proc:
@@ -264,6 +320,7 @@ class TestTheCliStaysInTheRunsRepository:
         "issue edit 3 --add-label bug --add-sub-issue 4,5",
         'search issues "flaky test" --state open',
         "issue view 1 --help",
+        "pr list --draft=false",
     ],
 )
 def test_the_commands_the_agent_is_taught_still_pass(subcommand):

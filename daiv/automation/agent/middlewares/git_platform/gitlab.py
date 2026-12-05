@@ -53,7 +53,6 @@ GITLAB_CLI_ALLOW_COMMANDS: AllowCommands = {
         "reset-time-estimate",
         "add-spent-time",
         "reset-spent-time",
-        "move",
         "reorder",
         "closed-by",
     },
@@ -134,9 +133,9 @@ def _subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.Argument
 def gitlab_flag_tables() -> dict[tuple[str, str], FlagTable]:
     """The flags python-gitlab declares for each allowed command, keyed by ``(resource, action)``.
 
-    Left out: the project, which the tool sets (``--project-id``, and ``--id`` on ``project``), the flags naming
-    another project, and ``--sudo``, which acts as another user. python-gitlab's global flags (config file, server
-    URL, token, output) belong to no command, so no table has them.
+    Left out: the project, which the tool sets (``--project-id``, ``--id`` on ``project``, and an issue link's
+    ``--target-project-id``), the flags naming another project, and ``--sudo``, which acts as another user.
+    python-gitlab's global flags (config file, server URL, token, output) belong to no command, so no table has them.
     """
     resources = _subcommands(gitlab.v4.cli.extend_parser(argparse.ArgumentParser()))
     tables: dict[tuple[str, str], FlagTable] = {}
@@ -163,7 +162,7 @@ def _check_gitlab_arguments(resource: str, action: str, args: list[str]) -> list
     table = gitlab_flag_tables().get((resource, action))
     if table is None:
         return f"error: The action '{action}' for subcommand '{resource}' is not available."
-    parsed = parse_flags(args, table, command)
+    parsed = parse_flags(args, table, command, switch_values=())
     if isinstance(parsed, str):
         return parsed
     if parsed.positionals:
@@ -280,9 +279,12 @@ async def run_gitlab_subcommand(
     else:
         output_flags = []
 
-    project_flag = "--id" if resource == "project" else "--project-id"
+    project = runtime.context.repository.slug
+    project_flags = ["--id" if resource == "project" else "--project-id", project]
+    if resource == "project-issue-link" and action == "create":
+        project_flags += ["--target-project-id", project]
     invocation = CliInvocation(
-        args=[*output_flags, *args, project_flag, runtime.context.repository.slug],
+        args=[*output_flags, *args, *project_flags],
         env={
             "GITLAB_TIMEOUT": str(GITLAB_REQUESTS_TIMEOUT),
             "GITLAB_PRIVATE_TOKEN": settings.GITLAB_AUTH_TOKEN.get_secret_value(),
