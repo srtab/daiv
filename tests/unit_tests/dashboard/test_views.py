@@ -8,6 +8,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,7 @@ from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
-from daiv import __version__
+from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob
 from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
 from tests.unit_tests.sessions.conftest import grant_read_access
@@ -63,6 +64,15 @@ def _make_run(user, trigger_type):
     return Run.objects.create(
         session=session, status=RunStatus.SUCCESSFUL, trigger_type=trigger_type, repo_id="daiv/test", user=user
     )
+
+
+def _json_ld(content: str, type_: str) -> dict:
+    (block,) = [
+        data
+        for script in BeautifulSoup(content, "html.parser").find_all("script", type="application/ld+json")
+        if (data := json.loads(script.string))["@type"] == type_
+    ]
+    return block
 
 
 @pytest.mark.django_db
@@ -169,13 +179,42 @@ class TestComparison:
         comparison = COMPARISONS[0]
         content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
 
-        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)[1])
-        assert (data["@type"], data["dateModified"], data["url"]) == (
-            "WebPage",
+        data = _json_ld(content, "WebPage")
+        assert (data["dateModified"], data["url"]) == (
             f"{CHECKED:%Y-%m-%d}",
             f"https://daivagent.com/compare/{comparison.slug}/",
         )
         assert [item["name"] for item in data["about"]] == ["DAIV", comparison.name]
+
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_meta_description_fits_a_search_snippet(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        description = BeautifulSoup(content, "html.parser").find("meta", attrs={"name": "description"})["content"]
+        # SEO tools cut snippets at about 920px of 16px Arial, which this copy reaches near 130 characters.
+        assert comparison.name in description
+        assert len(description) <= 130
+
+    def test_json_ld_has_breadcrumbs_from_home_through_compare(self):
+        comparison = COMPARISONS[0]
+        content = Client(HTTP_HOST="daiv.internal.example").get(reverse("comparison", args=[comparison.slug]))
+
+        breadcrumbs = _json_ld(content.content.decode(), "BreadcrumbList")
+        assert [(item["position"], item["name"], item["item"]) for item in breadcrumbs["itemListElement"]] == [
+            (1, "Home", "https://daivagent.com/"),
+            (2, "Compare", "https://daivagent.com/#compare"),
+            (3, comparison.name, f"https://daivagent.com/compare/{comparison.slug}/"),
+        ]
+
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_each_source_link_names_where_it_goes(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        links = BeautifulSoup(content, "html.parser").select(".landing-compare__sources a")
+        assert links
+        for link in links:
+            assert link.get_text() in link["aria-label"]
+            assert link["href"].removeprefix("https://") in link["aria-label"]
 
 
 @pytest.mark.django_db
@@ -1265,3 +1304,62 @@ class TestSpendExport:
         _response, rows = self._csv(member_client, scope="all")
 
         assert [row["repo_id"] for row in rows] == ["acme/api"]
+
+
+@pytest.mark.django_db
+class TestErrorPages:
+    def test_an_unknown_address_gets_the_landing_404_page(self):
+        response = Client().get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert "404.html" in [t.name for t in response.templates]
+        page = BeautifulSoup(response.content, "html.parser")
+        assert page.select_one('meta[name="robots"]')["content"] == "noindex"
+        assert {reverse("homepage"), DOCS_URL, reverse("blog:index")} <= {a["href"] for a in page.select("main a")}
+        assert {link.url for link in landing.SOCIAL_LINKS} <= {a["href"] for a in page.select("footer a")}
+
+    def test_a_signed_in_user_is_sent_back_to_the_dashboard(self, member_client):
+        response = member_client.get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("dashboard"))
+
+    def test_a_database_error_reading_the_user_renders_the_page_signed_out(self, member_client):
+        with patch("django.contrib.auth.get_user", side_effect=OperationalError):
+            response = member_client.get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("homepage"))
+
+    def test_the_500_page_renders_when_static_files_cannot(self, settings, tmp_path):
+        settings.STATIC_ROOT = tmp_path
+        settings.STORAGES = {
+            **settings.STORAGES,
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+        }
+
+        response = Client(raise_request_exception=False).get(reverse("homepage"))
+
+        assert response.status_code == 500
+        assert "Something went wrong</h1>" in response.content.decode()
+
+
+@pytest.mark.django_db
+class TestCsrfHeader:
+    @pytest.mark.parametrize(
+        "path",
+        ["/", f"/compare/{COMPARISONS[0].slug}/", "/blog/", "/this-does-not-exist"],
+        ids=["homepage", "comparison", "blog", "not-found"],
+    )
+    def test_a_signed_out_public_page_saves_no_session(self, settings, path):
+        response = Client().get(path)
+
+        assert response.status_code in (200, 404)
+        assert settings.SESSION_COOKIE_NAME not in response.cookies
+        assert "X-CSRFToken" not in response.content.decode()
+
+    def test_a_signed_in_page_sends_htmx_its_csrf_token(self, member_client):
+        content = member_client.get(reverse("dashboard")).content.decode()
+
+        token = BeautifulSoup(content, "html.parser").body["hx-headers"]
+        assert json.loads(token)["X-CSRFToken"]

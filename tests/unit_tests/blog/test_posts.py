@@ -18,6 +18,25 @@ def test_parses_front_matter_and_renders_the_body(write_post):
     assert "<p>Hello.</p>" in post.html
 
 
+def test_description_and_modified_date_fall_back_to_summary_and_date(write_post):
+    write_post()
+    (post,) = posts.all_posts()
+    assert (post.description, post.modified) == ("How egress works.", date(2026, 12, 14))
+
+
+def test_description_and_updated_date_override_the_fallbacks(write_post):
+    write_post(description="Short.", updated=date(2026, 12, 15))
+    (post,) = posts.all_posts()
+    assert (post.description, post.modified) == ("Short.", date(2026, 12, 15))
+
+
+@pytest.mark.parametrize("key", ["summary", "description"])
+def test_summary_or_description_over_its_length_limit_is_rejected(write_post, key):
+    write_post(**{key: "x" * (posts.MAX_LENGTHS[key] + 1)})
+    with pytest.raises(posts.PostError, match=rf"egress\.md.*{key}"):
+        posts.load_posts(posts.POSTS_DIR)
+
+
 def test_posts_are_newest_first(write_post):
     write_post(slug="old", date=date(2026, 12, 1))
     write_post(slug="new", date=date(2026, 12, 10))

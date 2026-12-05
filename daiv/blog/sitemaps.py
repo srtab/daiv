@@ -15,7 +15,7 @@ class BlogIndexSitemap(StaticSitemap):
         return ["blog:index"] if posts.visible_posts() else []
 
     def lastmod(self, item: str) -> date:
-        return max(post.updated or post.date for post in posts.visible_posts())
+        return max(post.modified for post in posts.visible_posts())
 
 
 class BlogPostSitemap(CanonicalSitemap):
@@ -28,4 +28,4 @@ class BlogPostSitemap(CanonicalSitemap):
         return reverse("blog:post", args=[item.slug])
 
     def lastmod(self, item: posts.Post) -> date:
-        return item.updated or item.date
+        return item.modified
