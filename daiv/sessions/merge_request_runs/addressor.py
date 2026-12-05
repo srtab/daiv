@@ -112,7 +112,7 @@ class CommentsAddressorManager(BaseManager):
                 job's always is.
 
         Returns:
-            An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished source branch
+            An :class:`AgentResult` dict with the agent response and code_changes flag. A vanished working branch
             raises ``CloneRefNotFoundError`` for the task to answer, and a job its ``on_context_ready`` stopped raises
             ``JobNotStarted``; neither posts the "unable" note.
         """
@@ -197,7 +197,7 @@ class CommentsAddressorManager(BaseManager):
                 input_messages=(request,),
                 trigger=trigger,
                 lock=self._lock_policy(run_id),
-                ref=self._checkout_ref,
+                ref=self.merge_request.working_branch,
                 merge_request=self.merge_request,
                 use_max=use_max,
                 agent_model=agent_model,
@@ -251,14 +251,6 @@ class CommentsAddressorManager(BaseManager):
             fallback_footer=self._render_protected_branch_footer(snapshot),
             failure_message=self._failure_message(exc, self._noun),
         )
-
-    @property
-    def _checkout_ref(self) -> str:
-        """The source branch, except on a merge request from a fork: this repository's branch of that name is not the
-        merge request's, so the run works on the target branch, which the publisher never pushes from (SEC-02)."""
-        if self.merge_request.from_fork:
-            return self.merge_request.target_branch
-        return self.merge_request.source_branch
 
     @property
     def _noun(self) -> str:

@@ -50,6 +50,7 @@ def mr_to_payload(mr: object) -> dict[str, Any] | None:
         "draft": bool(data.get("draft", False)),
         "source_branch": data.get("source_branch"),
         "target_branch": data.get("target_branch"),
+        "working_branch": data.get("target_branch") if data.get("from_fork") else data.get("source_branch"),
     }
 
 

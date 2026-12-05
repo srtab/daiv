@@ -225,6 +225,24 @@ class TestSubmittingAJob:
         assert isinstance(outcome, Run)
         assert (outcome.ref, outcome.title) == ("feat", "Feature")
 
+    async def test_a_job_on_a_merge_request_from_a_fork_runs_on_its_target_branch(self, client):
+        client.get_merge_request.return_value = _merge_request(from_fork=True)
+
+        outcome = await MergeRequestRuns(client, "group/repo", 7).asubmit_job(CI_ACTOR, _request())
+
+        assert isinstance(outcome, Run)
+        assert outcome.ref == "main"
+
+    async def test_a_mention_naming_no_branch_on_a_merge_request_from_a_fork_runs_on_its_target_branch(self, client):
+        await cache.aclear()
+        client.get_merge_request.return_value = _merge_request(from_fork=True)
+
+        await MergeRequestRuns(client, "group/repo", 7).astart(
+            CI_ACTOR, Mention(note_id=3, comment_id="d-3"), title="F", ref=None
+        )
+
+        assert (await Run.objects.aget()).ref == "main"
+
     @pytest.mark.parametrize(
         ("merge_request", "error"),
         [({"merged": True}, "Merge request !7 is merged."), ({"closed": True}, "Merge request !7 is closed.")],

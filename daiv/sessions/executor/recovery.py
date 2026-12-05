@@ -1,7 +1,7 @@
 import logging
 from typing import TYPE_CHECKING, Any
 
-from automation.agent.git_state import checkpointed_merge_request, effective_merge_request
+from automation.agent.git_state import checkpointed_merge_request, effective_merge_request, on_fork_merge_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -49,7 +49,7 @@ async def recover_draft(
     if not workspace.is_ready:
         logger.info("executor: no draft to recover for thread_id=%s: the run acquired no sandbox session", thread_id)
         return None
-    if ctx.merge_request is not None and ctx.merge_request.from_fork:
+    if await _aon_fork(ctx, agent, config, thread_id=thread_id):
         logger.info("executor: no draft to recover for thread_id=%s: its merge request comes from a fork", thread_id)
         return None
     main_submodules, record = await _recover_submodule_drafts(
@@ -73,6 +73,19 @@ async def recover_draft(
     if publishes:
         await _record_repo_drafts(agent, config, publishes, thread_id=thread_id, on_publish=on_publish)
     return outcome if outcome is not None and outcome.merge_request is not None else None
+
+
+async def _aon_fork(
+    ctx: RuntimeCtx, agent: CompiledStateGraph[Any, RuntimeCtx], config: RunnableConfig, *, thread_id: str
+) -> bool:
+    """Whether the run is on a merge request from a fork, as the turn end decides it. A checkpoint that can't be read
+    leaves it to the run's own merge request; the main draft's recovery then reports the read."""
+    try:
+        state = (await agent.aget_state(config=config)).values
+    except Exception:
+        logger.warning("executor: could not read the checkpoint of thread_id=%s", thread_id, exc_info=True)
+        state = {}
+    return on_fork_merge_request(state, context_mr=ctx.merge_request, current_ref=ctx.repo.current_ref)
 
 
 async def _recover_submodule_drafts(

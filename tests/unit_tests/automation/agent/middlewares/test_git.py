@@ -2,6 +2,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import httpx
 import pytest
 from git import GitCommandError
 from langchain_core.messages import AIMessage
@@ -218,8 +219,58 @@ class TestMergeRequestFromAFork:
         prompt = await self._render(_mr(from_fork=True), platform)
 
         assert "comes from a fork" in prompt
-        assert f"git fetch origin {head_ref}" in prompt
+        assert f"git diff HEAD...{head_ref}" in prompt
+        assert f"git fetch origin {head_ref}:{head_ref}" in prompt
         assert "Committing and pushing is automatic" not in prompt
+
+    @pytest.mark.parametrize(
+        ("platform", "head_ref"),
+        [(GitPlatform.GITLAB, "refs/merge-requests/7/head"), (GitPlatform.GITHUB, "refs/pull/7/head")],
+    )
+    async def test_a_turn_starts_by_fetching_the_merge_requests_changes(self, platform, head_ref):
+        workspace = FakeWorkspace()
+
+        await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent({}, self._fork_runtime(platform))
+
+        workspace.git.fetch_ref.assert_awaited_once_with(head_ref)
+
+    async def test_a_failed_fetch_of_its_changes_still_starts_the_turn(self):
+        workspace = FakeWorkspace()
+        workspace.git.fetch_ref.side_effect = httpx.ConnectError("sandbox unreachable")
+
+        result = await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent(
+            {}, self._fork_runtime(GitPlatform.GITLAB)
+        )
+
+        assert result["merge_request"].from_fork is True
+
+    @pytest.mark.parametrize(
+        ("merge_request", "ready"), [(_mr(), True), (_mr(from_fork=True), False)], ids=["same-repository", "not-ready"]
+    )
+    async def test_nothing_is_fetched_for_another_merge_request_or_before_the_workspace_is_ready(
+        self, merge_request, ready
+    ):
+        workspace = FakeWorkspace(is_ready=ready)
+        runtime = self._fork_runtime(GitPlatform.GITLAB)
+        runtime.context.merge_request = merge_request
+
+        await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent({}, runtime)
+
+        workspace.git.fetch_ref.assert_not_awaited()
+
+    async def test_the_prompt_says_nothing_is_pushed_in_other_repositories_or_submodules_either(self):
+        other = SimpleNamespace(
+            repository=SimpleNamespace(slug="g/mod"),
+            current_ref="main",
+            config=SimpleNamespace(default_branch="main"),
+            workspace_path="/workspace/repos/g/mod",
+        )
+
+        prompt = await self._render(_mr(from_fork=True), GitPlatform.GITLAB, extra_repos=(other,))
+
+        assert "## Other repositories in this session" in prompt
+        assert "opened as their own merge request" not in prompt
+        assert "Nothing is committed or pushed in this session's submodules or other repositories either." in prompt
 
     async def test_the_prompt_of_a_merge_request_from_this_repository_says_nothing_of_forks(self):
         prompt = await self._render(_mr(), GitPlatform.GITLAB)
@@ -228,8 +279,9 @@ class TestMergeRequestFromAFork:
         assert "Committing and pushing is automatic" in prompt
 
     @staticmethod
-    async def _render(merge_request: MergeRequest, platform: GitPlatform) -> str:
+    async def _render(merge_request: MergeRequest, platform: GitPlatform, *, extra_repos: tuple = ()) -> str:
         runtime = _build_runtime_for_prompt(scope=Scope.MERGE_REQUEST)
+        runtime.context.extra_repos = extra_repos
         runtime.context.merge_request = merge_request
         runtime.context.git_platform = platform
         runtime.context.repo.current_ref = "main"
@@ -963,6 +1015,7 @@ class TestGitMiddleware:
         prompt = await self._render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()), runtime)
 
         assert "## Other repositories in this session" in prompt
+        assert "opened as their own merge request" in prompt
         assert "`g/mod` at `/workspace/repos/g/mod` (current branch: `fix-x`, default branch: `main`)" in prompt
         assert "git -C <path>" in prompt
 

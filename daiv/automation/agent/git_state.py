@@ -136,6 +136,15 @@ def effective_merge_request(
     return None
 
 
+def on_fork_merge_request(state: Mapping[str, Any], *, context_mr: MergeRequest | None, current_ref: str) -> bool:
+    """Whether a run is on a merge request from a fork: :func:`effective_merge_request`'s, reading the checkpoint
+    leniently, so a checkpoint that didn't revive is left to the publish, which reports it."""
+    merge_request = effective_merge_request(
+        context_mr=context_mr, state_mr=checkpointed_merge_request(state, strict=False), current_ref=current_ref
+    )
+    return merge_request is not None and merge_request.from_fork
+
+
 def checkpointed_repo_publishes(state: Mapping[str, Any]) -> list[RepoPublish]:
     """Read ``state["repo_publishes"]``, skipping (and logging) an item that doesn't parse."""
     items = state.get("repo_publishes")

@@ -210,7 +210,7 @@ class NoteCallback(GitLabCallback):
                 client=self._client,
                 repo_id=self.project.path_with_namespace,
                 merge_request_iid=self.merge_request.iid,
-                ref=self.merge_request.source_branch,
+                ref=self.merge_request.working_branch,
                 title=self.merge_request.title,
                 use_max=has_max_label(self.merge_request.label_names),
                 author=_author(self.user),

@@ -77,6 +77,7 @@ def create_note_callback(
     note_id: int = 100,
     note_type: Literal["DiffNote", "DiscussionNote"] | None = None,
     position: dict | None = None,
+    source_project_id: int | None = None,
 ) -> NoteCallback:
     """Helper to create a minimal NoteCallback instance."""
     return NoteCallback(
@@ -92,6 +93,8 @@ def create_note_callback(
             source_branch="feat",
             target_branch="main",
             labels=[Label(title=t) for t in labels or []],
+            source_project_id=source_project_id,
+            target_project_id=None if source_project_id is None else 1,
         ),
         object_attributes=Note(
             id=note_id,
@@ -859,6 +862,17 @@ class TestProcessCallback:
             author=Author(provider=GitPlatform.GITLAB, uid=2, username="reviewer"),
             mention=Mention(note_id=100, comment_id="discussion_1", body="@daiv please review"),
         )
+
+    @pytest.mark.parametrize(("source_project_id", "ref"), [(1, "feat"), (5, "main")], ids=["same-project", "fork"])
+    async def test_a_merge_request_mention_dispatches_a_comment_run_on_the_branch_it_works_on(
+        self, monkeypatch_dependencies, stub_client, label, use_max, source_project_id, ref
+    ):
+        callback = create_note_callback("@daiv please review", labels=[label], source_project_id=source_project_id)
+
+        with patch("webhooks.gitlab.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as dispatch:
+            await callback.process_callback()
+
+        assert dispatch.await_args.kwargs["ref"] == ref
 
     async def test_a_merge_request_note_without_a_mention_dispatches_as_a_comment(
         self, monkeypatch_dependencies, stub_client, label, use_max

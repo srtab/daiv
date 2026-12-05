@@ -17,7 +17,7 @@ from django.utils import timezone
 from asgiref.sync import sync_to_async
 
 from codebase.clients.base import PLATFORM_ERRORS
-from sessions.inbox.merge_request_jobs import NOT_STARTED_BRANCH_GONE, MergeRequestJobs
+from sessions.inbox.merge_request_jobs import NOT_STARTED_BRANCH_GONE, NOT_STARTED_TARGET_BRANCH_GONE, MergeRequestJobs
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.models import Run, RunStatus, Session
 from sessions.services import aget_task_run
@@ -91,18 +91,25 @@ class MentionGuard(MergeRequestGuard):
         )
 
     async def abranch_gone(self) -> AgentResult:
-        """Answer a mention whose source branch no longer exists."""
+        """Answer a mention whose working branch no longer exists: its source branch, a fork's target."""
+        which = "target" if self.merge_request.from_fork else "source"
+        branch = self.merge_request.working_branch
         logger.warning(
-            "Skipping MR-comment run for %s!%s: source branch %r no longer exists.",
+            "Skipping MR-comment run for %s!%s: %s branch %r no longer exists.",
             self.merge_request.repo_id,
             self.merge_request.merge_request_id,
-            self.merge_request.source_branch,
+            which,
+            branch,
         )
-        return await self._aanswer(
-            f"The source branch `{self.merge_request.source_branch}` for this merge request no longer "
-            f"exists, so I can't check it out to address this comment. If it was merged and deleted, "
-            f"please open a new issue or merge request for any follow-up changes."
+        answer = (
+            f"The {which} branch `{branch}` for this merge request no longer exists, so I can't check it out to "
+            "address this comment."
         )
+        if not self.merge_request.from_fork:
+            answer += (
+                " If it was merged and deleted, please open a new issue or merge request for any follow-up changes."
+            )
+        return await self._aanswer(answer)
 
 
 @dataclass(kw_only=True)
@@ -135,7 +142,8 @@ class JobGuard(MergeRequestGuard):
         await self._aread_again()
         if (result := await self.askip()) is not None:
             return result
-        return await self._astop(NOT_STARTED_BRANCH_GONE, note=NOT_STARTED_BRANCH_GONE)
+        note = NOT_STARTED_TARGET_BRANCH_GONE if self.merge_request.from_fork else NOT_STARTED_BRANCH_GONE
+        return await self._astop(note, note=note)
 
     async def _aread_again(self) -> None:
         """Read the merge request again; a platform error keeps it as last read, which let the job start."""

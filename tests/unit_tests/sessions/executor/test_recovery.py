@@ -158,7 +158,31 @@ class TestMergeRequestFromAFork:
         assert published is None
         pub_cls.assert_not_called()
 
-    async def test_a_checkpointed_merge_request_from_a_fork_is_a_refusal_not_a_failure(self, caplog):
+    async def test_a_checkpointed_merge_request_from_a_fork_on_the_checkout_recovers_nothing(self, caplog):
+        fork_mr = _mr(source_branch="main").model_copy(update={"from_fork": True})
+
+        with (
+            patch("automation.agent.publishers.apublish_submodules", new=AsyncMock(return_value=([], {}))) as subs,
+            patch("automation.agent.publishers.GitChangePublisher") as pub_cls,
+            caplog.at_level("INFO", logger="daiv.sessions"),
+        ):
+            published = await recover_draft(
+                _ctx(current_ref="main"),
+                _agent({"merge_request": fork_mr, "session_id": None}),
+                {},
+                thread_id="t-1",
+                workspace=FakeWorkspace(),
+                settings=SETTINGS,
+                session_links=None,
+            )
+
+        assert published is None
+        subs.assert_not_awaited()
+        pub_cls.assert_not_called()
+        assert "its merge request comes from a fork" in caplog.text
+        assert "draft recovery failed" not in caplog.text
+
+    async def test_a_publish_refused_for_a_fork_is_a_refusal_not_a_failure(self, caplog):
         fork_mr = _mr(source_branch="main").model_copy(update={"from_fork": True})
 
         with (
@@ -168,7 +192,7 @@ class TestMergeRequestFromAFork:
             pub_cls.return_value.publish = AsyncMock(side_effect=ForkMergeRequestError(fork_mr))
             published = await recover_draft(
                 _ctx(current_ref="main"),
-                _agent({"merge_request": fork_mr, "session_id": None}),
+                _agent({"merge_request": None, "session_id": None}),
                 {},
                 thread_id="t-1",
                 workspace=FakeWorkspace(),

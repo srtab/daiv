@@ -19,7 +19,12 @@ from automation.agent.events import (
     published_outcome_payload,
     repo_publish_payload,
 )
-from automation.agent.git_state import RepoPublish, checkpointed_merge_request, effective_merge_request
+from automation.agent.git_state import (
+    RepoPublish,
+    checkpointed_merge_request,
+    effective_merge_request,
+    on_fork_merge_request,
+)
 from automation.agent.publish_errors import publish_error_kind
 from automation.agent.publishers import (
     ForkMergeRequestError,
@@ -78,7 +83,8 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
 **Nothing you change is committed or pushed.** This merge request comes from a fork, and the harness never pushes to a merge request from a fork.
 
 - Answer questions and review, but don't edit files to make changes. If a task asks for code changes, say that changes to a merge request from a fork aren't pushed, and describe the change in your reply instead.
-- The checked-out branch is the merge request's target, not its changes. Fetch them with `git fetch origin {{merge_request_head_ref}}`, then read them with `git diff HEAD...FETCH_HEAD`.
+- The checked-out branch is the merge request's target, not its changes. Its changes are at `{{merge_request_head_ref}}`: read them with `git diff HEAD...{{merge_request_head_ref}}` and `git show {{merge_request_head_ref}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{merge_request_head_ref}}:{{merge_request_head_ref}}`.
+- Nothing is committed or pushed in this session's submodules or other repositories either.
 {{/merge_request_from_fork}}
 - Read-only git commands (`git log`, `git diff`, `git status`, `git show`, `git branch`, `git ls-files`, …) are allowed and useful for understanding branch state.
 {{#issue_iid}}
@@ -104,7 +110,9 @@ The repository above is the main one, checked out at `/workspace/repo`. This ses
 
 - Each is its own git repository: run git in it with `git -C <path> …`.
 - Fix a problem in the repository whose code causes it; never work around one repository's bug in another.
+{{^merge_request_from_fork}}
 - When your turn ends, each repository's changes are committed, pushed and opened as their own merge request.
+{{/merge_request_from_fork}}
 - A repository's own agent instructions, if any, are in `<path>/.agents/AGENTS.md` or `<path>/AGENTS.md`: read them before changing that repository.
 {{/has_other_repositories}}
 {{#has_checkout_sections}}
@@ -519,6 +527,9 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             # ``address_issue_task``), so a cleared checkpoint re-discovers that MR here.
             merge_request = await self._alookup_open_mr(runtime.context) or merge_request
 
+        if merge_request is not None and merge_request.from_fork and self._workspace.is_ready:
+            await self._afetch_fork_changes(runtime.context.git_platform, merge_request)
+
         update: dict[str, Any] = {
             "merge_request": merge_request,
             "protected_branch_fallback_source": None,
@@ -527,6 +538,17 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         if pre_run_dirty_files:
             update["pre_run_dirty_files"] = pre_run_dirty_files
         return update
+
+    async def _afetch_fork_changes(self, git_platform: GitPlatform, merge_request: MergeRequest) -> None:
+        """Fetch a fork's merge request to the ref the prompt names, the checkout being on its target branch.
+        Best-effort: the prompt also says how to fetch it."""
+        ref = _merge_request_head_ref(git_platform, merge_request)
+        try:
+            await (await self._workspace.authenticated_git()).fetch_ref(ref)
+        except GitCommandError, httpx.HTTPError, SandboxGitProtocolError:
+            logger.warning(
+                "Could not fetch %s of merge request !%s", ref, merge_request.merge_request_id, exc_info=True
+            )
 
     async def _acheck_pre_run_dirty(self) -> list[str]:
         """
@@ -593,16 +615,6 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 current_ref,
             )
         return publish_mr
-
-    @staticmethod
-    def _on_fork(state: GitState, ctx: RuntimeCtx) -> bool:
-        """Whether the run is on a merge request from a fork. Reads the checkpoint leniently: a strict read's failure
-        belongs to the publish, which reports it."""
-        state_mr = checkpointed_merge_request(state, strict=False)
-        merge_request = effective_merge_request(
-            context_mr=ctx.merge_request, state_mr=state_mr, current_ref=ctx.repo.current_ref
-        )
-        return merge_request is not None and merge_request.from_fork
 
     @staticmethod
     def _state_merge_request(state: GitState) -> MergeRequest | None:
@@ -787,7 +799,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         ctx = runtime.context
         multi_repo = bool(ctx.extra_repos)
         # The publisher refuses each repository's publish on a fork's run; skipping the others keeps one reply.
-        on_fork = self._on_fork(state, ctx)
+        on_fork = on_fork_merge_request(state, context_mr=ctx.merge_request, current_ref=ctx.repo.current_ref)
         main_submodules, main_record = (
             ([], {})
             if on_fork
