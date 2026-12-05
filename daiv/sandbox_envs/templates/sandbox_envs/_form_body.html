@@ -361,6 +361,32 @@
         </div>
     </div>
 
+    <div x-data="{ beforePublishMode: '{{ form.before_publish_mode.value|default:'default'|escapejs }}' }">
+        <label for="{{ form.before_publish.id_for_label }}" class="field-label">{% translate "Before publish commands" %}</label>
+        <div class="segmented-nav mt-2">
+            <label class="segmented-nav__item">
+                <input type="radio" name="before_publish_mode" value="default" x-model="beforePublishMode" class="sr-only">
+                {% if is_default_form %}{% translate "No commands" %}{% else %}{% translate "Use default" %}{% endif %}
+            </label>
+            <label class="segmented-nav__item">
+                <input type="radio" name="before_publish_mode" value="custom" x-model="beforePublishMode" class="sr-only">
+                {% translate "Custom" %}
+            </label>
+        </div>
+        {% if not is_default_form %}
+        <p x-show="beforePublishMode === 'default'" x-cloak class="mt-1.5 text-sm text-text-faint">
+            {% translate "Inherits commands from the global default." %}
+        </p>
+        {% endif %}
+        <div x-show="beforePublishMode === 'custom'" x-cloak class="mt-2">
+            {{ form.before_publish }}
+            <p id="{{ form.before_publish.auto_id }}_helptext" class="field-help">
+                {{ form.before_publish.help_text }} {% translate "Leave empty to run none." %}
+            </p>
+        </div>
+        {% if form.before_publish.errors %}<p class="field-error">{{ form.before_publish.errors.0 }}</p>{% endif %}
+    </div>
+
     <div class="flex items-center gap-3 border-t border-border pt-5">
         <button type="submit" class="btn-accent">{% translate "Save" %}</button>
         <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
