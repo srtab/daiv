@@ -21,3 +21,9 @@ def test_every_shipped_post_has_only_absolute_urls_in_the_feed():
     for post in posts.load_posts(posts.POSTS_DIR):
         for url in re.findall(r'(?:src|href|poster)="([^"]*)"', post.feed_html):
             assert url.startswith("#") or urlsplit(url).scheme, f"{post.slug}: relative URL {url!r} in the feed"
+
+
+def test_every_shipped_post_image_has_its_size():
+    for post in posts.load_posts(posts.POSTS_DIR):
+        for img in re.findall(r"<img [^>]*>", post.html):
+            assert "width=" in img and "height=" in img, f"{post.slug}: no size on {img}"

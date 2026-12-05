@@ -16,9 +16,13 @@ silent, `user-docs.md` rules 9, 10 and 12 apply to samples, formatting and image
 ## Layout
 
 - A post is one file, `daiv/blog/posts/<slug>.md`, with YAML front matter: `title`, `date`,
-  `summary` and `author` are required, `image` and `draft` optional (`daiv/blog/posts.py`).
-  Its images live in `daiv/blog/static/blog/<slug>/`, each under 500 KB. The `image` is a PNG
-  or JPEG, because share previews do not render SVG.
+  `summary` and `author` are required; `image`, `draft`, `updated` and `description` optional
+  (`daiv/blog/posts.py`). `updated` is the date of the last correction (rule 10) and becomes
+  the structured data's `dateModified`. `description`, at most 150 characters, replaces the
+  summary as the meta description and share text when the summary is too long for a search
+  snippet. Its images live in `daiv/blog/static/blog/<slug>/`, each under 500 KB; the page
+  gives each one its file's width and height and lazy-loads all but the first. The `image` is
+  a PNG or JPEG, because share previews do not render SVG.
 - Merging is publishing: a post is public once `draft` is false and `date` is today or
   earlier, in UTC. With `DEBUG` on, drafts and future posts are served with a marker, so a
   post is previewed with `make up` before it merges.
@@ -47,9 +51,10 @@ silent, `user-docs.md` rules 9, 10 and 12 apply to samples, formatting and image
    The first screen keeps the title's promise. The author sets the title; a writer who finds
    it breaking this rule asks rather than changes it. _Prevents_: a title moderators rewrite,
    and readers who feel baited.
-4. **The summary is one sentence of at most 160 characters.** It is the meta description,
-   the share text and the index entry, and states the result, not the post's intent ("In this
-   post…"). _Prevents_: truncated search snippets and share cards that say nothing.
+4. **The summary is one sentence of at most 160 characters.** It is the index entry, and the
+   meta description and share text unless `description` sets them, and states the result, not
+   the post's intent ("In this post…"). _Prevents_: truncated search snippets and share cards
+   that say nothing.
 5. **Concrete before abstract.** The first screen holds one real artifact: a configuration,
    a log line, a request trace, a results table, a screenshot or a diagram. Each mechanism is
    shown with real code or output from DAIV, not a toy example. A post that compares several

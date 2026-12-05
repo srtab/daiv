@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.http import Http404
 
+from dashboard import landing
 from dashboard.views import LandingPageView
 
 from blog import posts
@@ -16,6 +17,13 @@ def _status(post: posts.Post) -> str | None:
 
 class BlogIndexView(LandingPageView):
     template_name = "blog/index.html"
+    extra_context = {
+        "blog_description": (
+            "Experiments, numbers and design notes from building DAIV, an open-source, self-hosted coding agent for "
+            "GitLab and GitHub."
+        ),
+        "definition": landing.DEFINITION,
+    }
 
     def get_context_data(self, **kwargs):
         visible = posts.visible_posts(include_unpublished=settings.DEBUG)

@@ -2,6 +2,7 @@
 title: "DAIV 3.0: an open-source coding agent that works inside GitLab and GitHub"
 date: 2026-11-25
 summary: "DAIV turns issues into merge requests on your own infrastructure, with the model you choose and a sandbox whose network you define. Version 3.0 adds sessions you can watch, measured code review and egress control."
+description: "DAIV turns issues into merge requests on your own infrastructure. 3.0 adds live sessions, measured code review and egress control."
 author: Sandro Rodrigues
 image: social-preview.png
 ---
@@ -30,7 +31,7 @@ Version 3.0 is eight months of work since 2.0.0. These are the four changes that
 
 Whatever starts a run, whether an issue label, a mention on a merge request, the dashboard chat, the Jobs API, MCP or a schedule, it is now a session. You can watch it live, continue the conversation, retry it, stop it, and see what it cost. **Home** lists what needs you, **Team insights** shows run and code-velocity trends, and **Spend** shows what DAIV spent on models by person, repository, trigger and model.
 
-![A session in the DAIV dashboard: the agent's summary of the change, the merge request it opened, and the run's context use and cost](session.webp)
+![A DAIV dashboard session: the agent's summary of the change, the merge request it opened, and the run's context use and cost](session.webp)
 
 ### Code review you can measure
 

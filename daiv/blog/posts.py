@@ -25,7 +25,8 @@ logger = logging.getLogger("daiv.blog")
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)^---$\n?(.*)\Z", re.DOTALL | re.MULTILINE)
 _REQUIRED: dict[str, type] = {"title": str, "date": date, "summary": str, "author": str}
-_OPTIONAL: dict[str, type] = {"image": str, "draft": bool, "updated": date}
+_OPTIONAL: dict[str, type] = {"image": str, "draft": bool, "updated": date, "description": str}
+DESCRIPTION_MAX_LENGTH = 150
 
 
 class PostError(ValueError):
@@ -39,6 +40,7 @@ class Post:
     date: date
     summary: str
     author: str
+    description: str | None
     image: str | None
     draft: bool
     updated: date | None
@@ -47,6 +49,14 @@ class Post:
 
     def is_published(self, on: date) -> bool:
         return not self.draft and self.date <= on
+
+    @property
+    def meta_description(self) -> str:
+        return self.description or self.summary
+
+    @property
+    def modified(self) -> date:
+        return self.updated or self.date
 
     @property
     def canonical_url(self) -> str:
@@ -94,6 +104,8 @@ def _validate(name: str, meta: dict) -> None:
             raise PostError(f"{name}: {key!r} must be a {kind.__name__}, got {value!r}")
         if kind is str and not value.strip():
             raise PostError(f"{name}: {key!r} must not be empty")
+    if len(meta.get("description", "")) > DESCRIPTION_MAX_LENGTH:
+        raise PostError(f"{name}: 'description' must be at most {DESCRIPTION_MAX_LENGTH} characters")
 
 
 def parse_post(path: Path) -> Post:
@@ -114,6 +126,7 @@ def parse_post(path: Path) -> Post:
         date=meta["date"],
         summary=meta["summary"],
         author=meta["author"],
+        description=meta.get("description"),
         image=meta.get("image"),
         draft=meta.get("draft", False),
         updated=meta.get("updated"),

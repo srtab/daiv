@@ -14,8 +14,26 @@ def test_parses_front_matter_and_renders_the_body(write_post):
         "How egress works.",
         "Sandro Rodrigues",
     )
-    assert post.image is None and post.draft is False and post.updated is None
+    assert post.image is None and post.draft is False and post.updated is None and post.description is None
     assert "<p>Hello.</p>" in post.html
+
+
+def test_meta_description_and_modified_date_fall_back_to_summary_and_date(write_post):
+    write_post()
+    (post,) = posts.all_posts()
+    assert (post.meta_description, post.modified) == ("How egress works.", date(2026, 12, 14))
+
+
+def test_description_and_updated_date_override_the_fallbacks(write_post):
+    write_post(description="Short.", updated=date(2026, 12, 15))
+    (post,) = posts.all_posts()
+    assert (post.meta_description, post.modified) == ("Short.", date(2026, 12, 15))
+
+
+def test_description_longer_than_a_search_snippet_is_rejected(write_post):
+    write_post(description="x" * (posts.DESCRIPTION_MAX_LENGTH + 1))
+    with pytest.raises(posts.PostError, match=r"egress\.md.*description"):
+        posts.load_posts(posts.POSTS_DIR)
 
 
 def test_posts_are_newest_first(write_post):

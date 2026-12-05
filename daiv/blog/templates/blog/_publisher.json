@@ -1,0 +1,8 @@
+{
+    "@type": "Organization",
+    "@id": "https://daivagent.com/#organization",
+    "name": "DAIV",
+    "url": "https://daivagent.com/",
+    "logo": {"@type": "ImageObject", "url": "https://daivagent.com/web-app-manifest-512x512.png"},
+    "sameAs": [{% for link in social_links %}"{{ link.url|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]
+  }
