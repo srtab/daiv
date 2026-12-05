@@ -81,21 +81,22 @@ def _open_visible_runs(user: User):
 
 
 @stream_query
-def _snapshot(user: User, visible) -> dict[str, Any] | None:
+def _snapshot(user: User, visible, *, carry: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The whole nav state in one trip to the DB thread, or ``None`` when the DB failed.
 
     Sync because the querysets are (Django's async ORM is ``sync_to_async`` underneath
     anyway) — one hop beats two.
 
+    ``carry`` is the last snapshot, whose unread and Needs-you counts are reused rather than
+    recounted: only a poke on the user's own channel moves them, so a runs-only burst passes it.
+
     ``None`` rather than zeros: the caller cannot tell a fabricated zero from a real one,
     and pushing one would blank a badge that is still correct in the browser.
     """
     try:
-        return {
-            "unread_count": query_unread_count(user),
-            "needs_you_count": needs_you_count(user),
-            **running_snapshot(visible, user),
-        }
+        if carry is None:
+            carry = {"unread_count": query_unread_count(user), "needs_you_count": needs_you_count(user)}
+        return {**carry, **running_snapshot(visible, user)}
     except DatabaseError as err:
         logger.warning("nav: recount failed for user pk=%s: %s", user.pk, err)
         return None
@@ -122,8 +123,10 @@ def _session_frame(revision: int) -> str:
 async def _nav_frames(user: User, session: str = ""):
     """Snapshot on connect, then one frame per real change until the duration cap.
 
-    Both counts are recomputed rather than carried in the poke: the running count is
+    The counts are recomputed rather than carried in the poke: the running count is
     per-viewer (``Run.objects.visible_to``), so only the reader can know its own value.
+    The unread and Needs-you counts are recounted only on a poke on the user's own channel;
+    a burst of broadcast run pokes alone, which every run on the instance sends, keeps them.
     A frame is withheld when the recount matches what this connection last sent (or
     failed outright), which is what keeps the deliberately over-eager publishers from
     waking the client.
@@ -164,7 +167,8 @@ async def _nav_frames(user: User, session: str = ""):
                     continue
 
                 if kinds - {UIEventKind.SESSION, UIEventKind.SIDEBAR}:
-                    fresh = await _snapshot(user, visible)
+                    carry = None if UIEventKind.NOTIFICATIONS in kinds else state
+                    fresh = await _snapshot(user, visible, carry=carry)
                     if fresh is not None and fresh != state:
                         state = fresh
                         yield data_frame(state, event="snapshot")

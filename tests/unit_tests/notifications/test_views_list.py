@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 from django.urls import reverse
 from django.utils import timezone
@@ -108,11 +109,11 @@ class TestNotificationListView:
         assert "Nothing needs you right now" in soup.get_text()
         assert soup.select_one('a[href="?tab=updates&unread=1"]') is not None
 
-    def test_needs_you_empty_state_without_unread_updates_has_no_link(self, member_client):
+    def test_needs_you_empty_state_links_to_unread_updates_only_while_there_are_some(self, member_client):
         soup = BeautifulSoup(member_client.get("/dashboard/notifications/").content, "html.parser")
 
         assert "Nothing needs you right now" in soup.get_text()
-        assert soup.select_one('a[href="?tab=updates&unread=1"]') is None
+        assert soup.select_one('a[href="?tab=updates&unread=1"]').parent["x-show"] == "$store.nav.unread > 0"
 
     def test_updates_lists_the_history(self, member_client, member_user, admin_user):
         _notification(member_user, "OLDER-NOTIF", read=True)
@@ -156,6 +157,22 @@ class TestNotificationListView:
         assert needs_you["aria-current"] == "page"
         assert needs_you.select_one(".segmented-nav__count").get_text() == "1"
         assert not updates.has_attr("aria-current")
+
+    def test_the_needs_you_tab_counts_the_items_it_lists(self, member_client, member_user):
+        _failed_job(member_user)
+
+        with patch("notifications.context_processors.needs_you_count") as recount:
+            content = member_client.get("/dashboard/notifications/").content.decode()
+
+        recount.assert_not_called()
+        assert "needs_you_count: 1" in content
+
+    def test_mark_all_as_read_and_the_unread_dot_follow_the_live_unread_count(self, member_client, member_user):
+        soup = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
+
+        mark_all = soup.select_one('form[action="/dashboard/notifications/read-all/"]')
+        dot = soup.select_one('nav[data-testid="notification-tabs"] [aria-label="Unread updates"]')
+        assert mark_all["x-show"] == dot["x-show"] == "$store.nav.unread > 0"
 
 
 @pytest.mark.django_db

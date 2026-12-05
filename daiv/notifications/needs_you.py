@@ -9,10 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from django.db.models import Case, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.http import urlencode
-from django.utils.translation import gettext_lazy as _
 
-from sessions.filters import SCOPE_MINE
 from sessions.models import InboxEvent, QuietReason, Run, RunStatus, Session, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
 
@@ -23,8 +20,6 @@ from schedules.models import ScheduledJob
 if TYPE_CHECKING:
     from accounts.models import User
 
-
-INBOX_LIMIT = 8
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at INBOX_MAX_AGE, a schedule when it can run again.
 INBOX_FINDINGS_WINDOW = timedelta(days=7)
@@ -32,6 +27,7 @@ INBOX_FAILED_WINDOW = timedelta(days=14)
 INBOX_MAX_AGE = timedelta(days=90)
 # Findings of anything else (schedules, webhooks, delegation) are updates, not something waiting on you.
 STARTED_BY_YOU: frozenset[str] = frozenset({SessionOrigin.UI_JOB, SessionOrigin.API_JOB, SessionOrigin.MCP_JOB})
+_FINDINGS = (EnvelopeStatus.FOUND_ISSUES, EnvelopeStatus.NEEDS_ATTENTION)
 
 # Not EnvelopeStatus.worst_first(): a question blocks a run and takes seconds to answer, so it leads the inbox.
 _INBOX_RANKS: tuple[tuple[str, ...], ...] = (
@@ -75,10 +71,15 @@ def _inbox_rules(now: datetime) -> list[tuple[Q, Outcome]]:
                 Q(envelope__status=status, finished_at__gte=since, trigger_type__in=STARTED_BY_YOU),
                 ENVELOPE_OUTCOMES[status],
             )
-            for status in (EnvelopeStatus.FOUND_ISSUES, EnvelopeStatus.NEEDS_ATTENTION)
+            for status in _FINDINGS
         ),
     ]
     return sorted(rules, key=lambda rule: _SEVERITY[rule[1].key])
+
+
+def lists_envelope(trigger_type: str, status: str) -> bool:
+    """Whether classifying a run of ``trigger_type`` as ``status`` can put it in its starter's Needs you."""
+    return status in _FINDINGS and trigger_type in STARTED_BY_YOU
 
 
 def _runs_needing(user: User, rules: list[tuple[Q, Outcome]]) -> QuerySet[Run]:
@@ -184,21 +185,3 @@ def needs_you_count(user: User) -> int:
     """How many items :func:`needs_you_items` would list, without building them."""
     runs = _runs_needing(user, _inbox_rules(timezone.now()))
     return runs.count() + _paused_sessions(user, runs).count() + _failing_schedules(user).count()
-
-
-def home_inbox(user: User) -> dict:
-    """Home's Needs you panel: the first items, how many there are, and links to the full lists behind them."""
-    items = needs_you_items(user)
-    outcomes = {item.outcome.key for item in items}
-    session_list = reverse("session_list")
-    see_all_links = [
-        {"label": label, "url": f"{session_list}?{urlencode({'scope': SCOPE_MINE, 'status': status})}"}
-        for label, status, key in (
-            (_("All your failed sessions"), RunStatus.FAILED, EnvelopeStatus.FAILED),
-            (_("All needing your input"), RunStatus.WAITING_INPUT, EnvelopeStatus.NEEDS_INPUT),
-        )
-        if key in outcomes
-    ]
-    if CANT_RUN.key in outcomes:
-        see_all_links.append({"label": _("Your schedules"), "url": reverse("schedule_list")})
-    return {"items": items[:INBOX_LIMIT], "total": len(items), "see_all": see_all_links}

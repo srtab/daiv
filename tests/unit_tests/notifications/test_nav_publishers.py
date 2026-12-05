@@ -8,9 +8,10 @@ number and then have nothing to correct it.
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from django.test import TestCase
+from django.utils import timezone
 
 import pytest
 from notifications.choices import ChannelType
@@ -84,21 +85,46 @@ def _schedule(user) -> ScheduledJob:
 
 @pytest.mark.django_db
 class TestNeedsYouPokes:
-    """A schedule that recovers, is disabled or goes away leaves its owner's Needs you."""
+    """A schedule that starts or stops failing, is disabled or goes away moves its owner's Needs you."""
 
-    def test_saving_a_schedule_pokes_its_owner(self, member_user):
+    @staticmethod
+    def _pokes(change) -> list:
         with (
-            patch("core.ui_events.publisher.needs_you_changed") as publish,
+            patch("core.ui_events.publisher.notifications_changed") as publish,
             TestCase.captureOnCommitCallbacks(execute=True),
         ):
-            _schedule(member_user)
-        publish.assert_called_once_with(member_user.pk)
+            change()
+        return publish.call_args_list
+
+    def test_recovering_pokes_its_owner(self, member_user):
+        schedule = _schedule(member_user)
+        schedule.failing_since = timezone.now()
+        schedule.save(update_fields=["failing_since"])
+
+        def recover():
+            schedule.save(update_fields=["modified", *schedule.clear_dispatch_failure()])
+
+        assert self._pokes(recover) == [call(member_user.pk)]
+
+    def test_disabling_pokes_its_owner(self, member_user):
+        schedule = _schedule(member_user)
+        schedule.is_enabled = False
+
+        assert self._pokes(lambda: schedule.save(update_fields=["is_enabled"])) == [call(member_user.pk)]
 
     def test_deleting_a_schedule_pokes_its_owner(self, member_user):
         schedule = _schedule(member_user)
-        with (
-            patch("core.ui_events.publisher.needs_you_changed") as publish,
-            TestCase.captureOnCommitCallbacks(execute=True),
-        ):
-            schedule.delete()
-        publish.assert_called_once_with(member_user.pk)
+
+        assert self._pokes(schedule.delete) == [call(member_user.pk)]
+
+    def test_creating_a_schedule_does_not_poke(self, member_user):
+        assert self._pokes(lambda: _schedule(member_user)) == []
+
+    def test_a_routine_dispatch_save_does_not_poke(self, member_user):
+        schedule = _schedule(member_user)
+        schedule.run_count += 1
+
+        def dispatch():
+            schedule.save(update_fields=["run_count", "modified", *schedule.clear_dispatch_failure()])
+
+        assert self._pokes(dispatch) == []

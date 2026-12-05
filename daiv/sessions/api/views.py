@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import date
 from typing import TYPE_CHECKING
@@ -15,7 +14,6 @@ from ninja.security import django_auth
 
 from accounts.api.security import AuthBearer
 from codebase.authorization import can_run
-from core import ui_events
 from core.api.throttling import SpendRateThrottle
 from sessions.api.schemas import SpendPageSchema
 from sessions.filters import SCOPE_ALL
@@ -129,8 +127,7 @@ async def session_archive(request: HttpRequest, thread_id: str, payload: Archive
     if not await Session.objects.filter(pk=session.pk, archived_at__isnull=payload.archived).aupdate(**fields):
         return {"archived": payload.archived}
     await sync_to_async(Drain(session.pk).start_logged)()
-    await asession_changed(session.pk)
-    await asyncio.to_thread(ui_events.publisher.runs_changed)
+    await asession_changed(session.pk, needs_you=True)
     return {"archived": payload.archived}
 
 

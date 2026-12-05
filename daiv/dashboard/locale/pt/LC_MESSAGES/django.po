@@ -153,6 +153,15 @@ msgstr "Precisou de si"
 msgid "Failed"
 msgstr "Falhou"
 
+msgid "All your failed sessions"
+msgstr "Todas as suas sessões falhadas"
+
+msgid "All needing your input"
+msgstr "Todas as que aguardam a sua resposta"
+
+msgid "Your schedules"
+msgstr "Os seus agendamentos"
+
 msgid "Your editor"
 msgstr "O seu editor"
 

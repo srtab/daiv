@@ -749,17 +749,22 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
     assert marked == (True, False)
     await session.arefresh_from_db()
     assert session.archived_at is None
-    assert poke.await_args_list == [call(session.pk), call(session.pk)]
+    assert poke.await_args_list == [call(session.pk, needs_you=True), call(session.pk, needs_you=True)]
     assert [c.args[0].thread_id for c in drain.call_args_list] == [session.pk, session.pk]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_archiving_a_session_recounts_the_nav(client, authed):
+async def test_archiving_a_session_recounts_its_owners_needs_you(client, authed):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user)
     url = f"/sessions/{session.thread_id}/archive"
 
-    with patch("core.ui_events.publisher.runs_changed") as recount, patch.object(Drain, "start_logged", autospec=True):
+    with (
+        patch("core.ui_events.publisher.session_changed"),
+        patch("core.ui_events.publisher.notifications_changed") as recount,
+        patch("core.ui_events.publisher.runs_changed") as broadcast,
+        patch.object(Drain, "start_logged", autospec=True),
+    ):
         await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
         archived = recount.call_count
         await client.post(url, json={"archived": True}, headers=_auth_headers(raw))
@@ -767,6 +772,8 @@ async def test_archiving_a_session_recounts_the_nav(client, authed):
         await client.post(url, json={"archived": False}, headers=_auth_headers(raw))
 
     assert (archived, again, recount.call_count) == (1, 1, 2)
+    assert {c.args for c in recount.call_args_list} == {(user.pk,)}
+    broadcast.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)

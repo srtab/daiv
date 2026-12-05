@@ -9,7 +9,7 @@ from django.utils import timezone
 import pytest
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
-from notifications.needs_you import INBOX_LIMIT, home_inbox, needs_you_count, needs_you_items
+from notifications.needs_you import needs_you_count, needs_you_items
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
 from tests.unit_tests.sessions.inbox.conftest import make_event, make_leg_session
@@ -42,11 +42,10 @@ class TestCount:
         assert needs_you_count(member_user) == len(needs_you_items(member_user)) == 3
 
     def test_items_are_not_capped(self, member_user):
-        for days_ago in range(INBOX_LIMIT + 2):
+        for days_ago in range(10):
             _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=days_ago)
 
-        assert len(needs_you_items(member_user)) == INBOX_LIMIT + 2
-        assert len(home_inbox(member_user)["items"]) == INBOX_LIMIT
+        assert len(needs_you_items(member_user)) == 10
 
     def test_count_takes_a_fixed_number_of_queries(self, member_user):
         _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)

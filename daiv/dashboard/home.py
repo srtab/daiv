@@ -5,10 +5,12 @@ from operator import or_
 from typing import TYPE_CHECKING
 
 from django.db.models import Count, Q, QuerySet
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from notifications.choices import EnvelopeStatus
-from notifications.needs_you import home_inbox
+from notifications.needs_you import needs_you_items
+from notifications.outcomes import CANT_RUN
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
 from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from accounts.models import User
 
 
+INBOX_LIMIT = 8
 MR_LIST_LIMIT = 3
 
 SLASH_COMMANDS = [
@@ -52,7 +55,20 @@ def my_sessions_url(**params: str) -> str:
 
 
 def inbox(user: User) -> dict:
-    return home_inbox(user)
+    """Needs you on Home: the first items, how many there are, and links to the full lists behind them."""
+    items = needs_you_items(user)
+    outcomes = {item.outcome.key for item in items}
+    see_all_links = [
+        {"label": label, "url": my_sessions_url(status=status)}
+        for label, status, key in (
+            (_("All your failed sessions"), RunStatus.FAILED, EnvelopeStatus.FAILED),
+            (_("All needing your input"), RunStatus.WAITING_INPUT, EnvelopeStatus.NEEDS_INPUT),
+        )
+        if key in outcomes
+    ]
+    if CANT_RUN.key in outcomes:
+        see_all_links.append({"label": _("Your schedules"), "url": reverse("schedule_list")})
+    return {"items": items[:INBOX_LIMIT], "total": len(items), "see_all": see_all_links}
 
 
 def has_started_runs(user: User) -> bool:

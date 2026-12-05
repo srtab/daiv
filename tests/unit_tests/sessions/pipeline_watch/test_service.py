@@ -175,7 +175,7 @@ class TestNeedsYouPoke:
         await _owned(owner=member_user)
         watch.platform.pipeline = make_pipeline("success")
 
-        with patch("core.ui_events.publisher.needs_you_changed") as publish:
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
             await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
             await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
 
@@ -185,7 +185,7 @@ class TestNeedsYouPoke:
         await _owned(owner=member_user)
         watch.platform.pipeline = make_pipeline("failed")
 
-        with patch("core.ui_events.publisher.needs_you_changed") as publish:
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
             await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
 
         publish.assert_not_called()

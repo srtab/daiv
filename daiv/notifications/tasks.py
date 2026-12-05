@@ -164,6 +164,7 @@ async def classify_run_task(run_id: str) -> None:
     from sessions.spend_recording import BackgroundSpend
 
     from notifications.classification.llm import classify_response_text
+    from notifications.needs_you import lists_envelope
 
     run = (
         await Run.objects
@@ -193,10 +194,12 @@ async def classify_run_task(run_id: str) -> None:
                 logger.debug("classify_run_task: envelope for run %s already exists (raced), skipping", run_id)
                 return
             raise
-        await aneeds_you_changed(run.user_id)
         # Notify on the success path only. The notifier and its recipient/subscriber queries are
         # synchronous ORM, so they run in the shared sync executor rather than on the event loop.
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)
+        # After notifying, so the notification's own poke and this one reach the reader as one burst.
+        if lists_envelope(run.trigger_type, status):
+            await aneeds_you_changed(run.user_id)
 
     if run.status == RunStatus.FAILED and (label := Leg.not_run_label(run)) is not None:
         await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=label, actionable=[])

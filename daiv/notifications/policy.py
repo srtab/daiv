@@ -4,7 +4,9 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import CharField, Exists, F, OuterRef, Q, Value
+from django.db.models.functions import Cast, Replace
+from django.db.models.lookups import In
 from django.utils import timezone
 
 from notifications.choices import EnvelopeStatus, EventType
@@ -137,10 +139,15 @@ def about_session(thread_id: str) -> Q:
     """The notifications about the session ``thread_id``: its runs' and its own (a CI give-up, a pause)."""
     from sessions.models import Run
 
-    run_ids = [str(pk) for pk in Run.objects.filter(session_id=thread_id).values_list("pk", flat=True)]
-    return Q(source_type=SOURCE_RUN, source_id__in=run_ids) | Q(
+    run_ids = Run.objects.filter(session_id=thread_id).order_by().values(undashed=_undashed(Cast("pk", CharField())))
+    return Q(In(_undashed(F("source_id")), run_ids), source_type=SOURCE_RUN) | Q(
         source_type=SOURCE_SESSION, source_id__startswith=f"{thread_id}:"
     )
+
+
+def _undashed(uuid_text) -> Replace:
+    """A UUID as text without dashes, which SQLite stores and PostgreSQL's cast to text spells with them."""
+    return Replace(uuid_text, Value("-"), Value(""))
 
 
 def about_batch(batch_id: uuid.UUID) -> Q:

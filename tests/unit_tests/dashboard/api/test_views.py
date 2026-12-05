@@ -20,7 +20,9 @@ from django.utils import timezone
 import pytest
 from asgiref.sync import sync_to_async
 from dashboard.api.views import _nav_frames
+from notifications.context_processors import query_unread_count
 from notifications.models import Notification
+from notifications.needs_you import needs_you_count
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import User
@@ -342,6 +344,16 @@ class TestNavFrames:
                 assert json.loads(second.split("data: ", 1)[1])["running_runs"] == 1
             finally:
                 await generator.aclose()
+
+    @pytest.mark.parametrize(("burst", "recounts"), [(True, 1), ({UIEventKind.NOTIFICATIONS}, 2)])
+    async def test_only_a_poke_on_the_users_channel_recounts_unread_and_needs_you(self, member_user, burst, recounts):
+        """Every run on the instance pokes the broadcast channel, and none of them can move these two counts."""
+        with (
+            patch("dashboard.api.views.query_unread_count", wraps=query_unread_count) as unread,
+            patch("dashboard.api.views.needs_you_count", wraps=needs_you_count) as needs_you,
+        ):
+            await read_frames(member_user, FakeStream([burst]), count=3)
+        assert (unread.call_count, needs_you.call_count) == (recounts, recounts)
 
     async def test_a_failure_mid_stream_backs_off_instead_of_giving_up(self, member_user):
         """A dropped bus connection is transient, and the reconnect a silent close forces

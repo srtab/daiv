@@ -10,7 +10,8 @@ Four objects, split by concern:
   running-runs badge is per viewer (``Run.objects.visible_to``), so resolving "who can
   see this run" at publish time would mean a query per connected user; every reader
   recomputes its own count instead. ``daiv:ui-events:user:{id}`` has one recipient,
-  because notifications are addressed. ``daiv:ui-events:session:{thread_id}`` is joined
+  because notifications and Needs you are addressed: a poke there is the only one that
+  recounts them. ``daiv:ui-events:session:{thread_id}`` is joined
   only by a viewer of that session's page, and each poke on it also bumps the
   ``session-rev`` counter beside it: pub/sub forgets a poke nobody was attached for, so
   a page that (re)attaches compares the counter with the one it last rendered
@@ -135,13 +136,7 @@ class UIEventPublisher:
         self._publish(Channel.RUNS, UIEventKind.RUNS)
 
     def notifications_changed(self, user_id: int | str | None) -> None:
-        """Poke one user's readers to recompute their unread count."""
-        if user_id is None:
-            return
-        self._publish(Channel.for_user(user_id), UIEventKind.NOTIFICATIONS)
-
-    def needs_you_changed(self, user_id: int | str | None) -> None:
-        """Poke one user's readers to recount Needs you, after a change no run or notification poke covers."""
+        """Poke one user's readers to recompute their unread and Needs-you counts."""
         if user_id is None:
             return
         self._publish(Channel.for_user(user_id), UIEventKind.NOTIFICATIONS)

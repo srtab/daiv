@@ -114,6 +114,7 @@ class NotificationListView(LoginRequiredMixin, ListView):
         ctx["unread_only"] = self.unread_only
         if self.tab == TAB_NEEDS_YOU:
             ctx["needs_you"] = needs_you_items(self.request.user)
+            ctx["needs_you_count"] = len(ctx["needs_you"])
         attach_outcomes(ctx["notifications"])
         return ctx
 

@@ -19,11 +19,11 @@ from dashboard import landing
 from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
+from dashboard.home import INBOX_LIMIT
 from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
-from notifications.needs_you import INBOX_LIMIT
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
@@ -555,6 +555,15 @@ class TestNeedsYouInbox:
         content = member_client.get(reverse("dashboard")).content.decode()
 
         assert "Nothing needs you" in content
+
+    def test_seeds_the_nav_with_the_total_it_lists(self, member_user, member_client):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+
+        with patch("notifications.context_processors.needs_you_count") as recount:
+            content = member_client.get(reverse("dashboard")).content.decode()
+
+        recount.assert_not_called()
+        assert "needs_you_count: 1" in content
 
 
 @pytest.mark.django_db

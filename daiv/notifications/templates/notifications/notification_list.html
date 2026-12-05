@@ -9,12 +9,10 @@
 <div class="page-header">
   <h1 class="page-header__title text-2xl font-bold tracking-tight">{% translate "Notifications" %}</h1>
   <div class="page-header__actions">
-    {% if unread_count %}
-      <form method="post" action="{% url 'notifications:mark_all_read' %}">
-        {% csrf_token %}
-        <button class="text-xs text-text-muted hover:text-text-strong">{% translate "Mark all as read" %}</button>
-      </form>
-    {% endif %}
+    <form method="post" action="{% url 'notifications:mark_all_read' %}" x-show="$store.nav.unread > 0" x-cloak>
+      {% csrf_token %}
+      <button class="text-xs text-text-muted hover:text-text-strong">{% translate "Mark all as read" %}</button>
+    </form>
     <a href="{% url 'user_channels' %}" class="text-xs text-text-muted hover:text-text-strong">{% translate "Settings" %}</a>
   </div>
 </div>
@@ -24,7 +22,7 @@
     {% translate "Needs you" %}{% if needs_you_count %}<span class="segmented-nav__count">{{ needs_you_count }}</span>{% endif %}
   </a>
   <a href="?tab=updates" class="segmented-nav__item" {% if tab == "updates" %}aria-current="page"{% endif %}>
-    {% translate "Updates" %}{% if unread_count %}<span class="status-dot ml-2 bg-text-muted" role="img" aria-label="{% translate 'Unread updates' %}"></span>{% endif %}
+    {% translate "Updates" %}<span x-show="$store.nav.unread > 0" x-cloak class="status-dot ml-2 bg-text-muted" role="img" aria-label="{% translate 'Unread updates' %}"></span>
   </a>
 </nav>
 
@@ -36,9 +34,7 @@
       <div class="empty-state empty-state--compact outcome--clear">
         <div class="empty-state__icon">{% icon "check-circle" "h-6 w-6 text-status-clear" %}</div>
         <h2 class="empty-state__title">{% translate "Nothing needs you right now" %}</h2>
-        {% if unread_count %}
-          <p class="empty-state__body"><a href="?tab=updates&unread=1" class="text-text-muted hover:text-text-strong">{% translate "See unread updates" %} &rarr;</a></p>
-        {% endif %}
+        <p class="empty-state__body" x-show="$store.nav.unread > 0" x-cloak><a href="?tab=updates&unread=1" class="text-text-muted hover:text-text-strong">{% translate "See unread updates" %} &rarr;</a></p>
       </div>
     {% endif %}
   </div>

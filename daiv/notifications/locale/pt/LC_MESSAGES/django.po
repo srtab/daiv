@@ -405,15 +405,6 @@ msgstr "Não pode ser executado"
 msgid "Paused"
 msgstr "Em pausa"
 
-msgid "All your failed sessions"
-msgstr "Todas as suas sessões falhadas"
-
-msgid "All needing your input"
-msgstr "Todas as que aguardam a sua resposta"
-
-msgid "Your schedules"
-msgstr "Os seus agendamentos"
-
 msgid "Needs you"
 msgstr "Precisa de si"
 

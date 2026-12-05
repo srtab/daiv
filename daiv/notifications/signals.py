@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from functools import partial
 
 from django.conf import settings
 from django.db import Error as DatabaseError
@@ -13,10 +12,9 @@ from django.utils import timezone
 from sessions.models import RunStatus, SessionOrigin
 from sessions.signal_defs import batch_viewed, inbox_paused, run_ended, run_finished, session_viewed, watch_exhausted
 
-from core import ui_events
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
-from notifications.models import Notification, UserChannelBinding
+from notifications.models import Notification, UserChannelBinding, publish_unread_changed
 from notifications.policy import about_batch, about_schedule, about_session, woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 from notifications.tasks import classify_run_task
@@ -93,9 +91,12 @@ def on_schedule_dispatch_failed(sender, schedule_pk, **kwargs) -> None:
 
 @receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")
 @receiver(post_delete, sender=ScheduledJob, dispatch_uid="notifications.schedule_deleted_needs_you")
-def recount_needs_you_on_schedule_change(sender, instance, **kwargs) -> None:
-    """A schedule that recovers, is disabled or is deleted can leave its owner's Needs you."""
-    transaction.on_commit(partial(ui_events.publisher.needs_you_changed, instance.user_id))
+def recount_needs_you_on_schedule_change(sender, instance, created=False, update_fields=None, **kwargs) -> None:
+    """A schedule that starts or stops failing, is disabled or is deleted can move its owner's Needs you; a new one,
+    or a save that writes neither, cannot."""
+    if created or (update_fields is not None and not ScheduledJob.IS_FAILING_FIELDS & update_fields):
+        return
+    publish_unread_changed(instance.user_id)
 
 
 def _read_on_visit(user, condition, what: str) -> None:

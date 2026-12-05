@@ -15,7 +15,7 @@ from notifications.classification.envelopes import validate_actionable
 
 
 def publish_unread_changed(user_id) -> None:
-    """Poke the recipient's nav readers to recompute their unread count.
+    """Poke the recipient's nav readers to recompute their unread and Needs-you counts.
 
     Deferred to commit so the reader's recount cannot run against a snapshot that
     predates the write; outside a transaction ``on_commit`` fires straight away.

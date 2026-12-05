@@ -7,7 +7,6 @@ from django.utils import timezone
 
 from asgiref.sync import sync_to_async
 
-from core import ui_events
 from sessions.live.notify import session_changed
 from sessions.models import ArchivedMerge, Session
 
@@ -67,8 +66,8 @@ class MergeArchive:
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
-        """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page; returns the thread
-        ids it archived.
+        """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page and Needs you;
+        returns the thread ids it archived.
 
         The live-work check is part of the ``UPDATE``, so work that starts after the caller read ``thread_ids`` keeps
         its session.
@@ -87,7 +86,5 @@ class MergeArchive:
         else:
             archived = list(Session.objects.filter(pk__in=thread_ids, archived_at=now).values_list("pk", flat=True))
         for thread_id in archived:
-            session_changed(thread_id)
-        if archived:
-            transaction.on_commit(ui_events.publisher.runs_changed)
+            session_changed(thread_id, needs_you=True)
         return archived
