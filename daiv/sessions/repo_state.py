@@ -2,8 +2,9 @@
 
 The live path streams ``merge_request`` via AG-UI ``STATE_SNAPSHOT`` events; this
 module seeds the page on first load and surfaces a pre-existing MR before the
-agent has run. The session page's lookup is cached per repository branch for a
-minute, and a merge request event on that branch clears it.
+agent has run. The session page's lookup is cached per repository branch for an
+hour, and a merge request event on that branch clears it; the hour only bounds how
+long a missed webhook leaves it stale.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from codebase.repo_config import RepositoryConfig
 
 logger = logging.getLogger("daiv.sessions")
 
-MERGE_REQUEST_CACHE_TIMEOUT = 60
+MERGE_REQUEST_CACHE_TIMEOUT = 60 * 60
 
 
 def mr_to_payload(mr: object) -> dict[str, Any] | None:

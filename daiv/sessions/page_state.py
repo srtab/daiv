@@ -5,7 +5,7 @@ The session's revision (``core.ui_events``) is read before anything else, so a c
 built costs the page one extra fetch, never a missed one. The caller's ``Session`` row is re-read after it for the same
 reason: a slot claim or release, a rename, or a follow-up job's references change only that row. A merge request the
 checkpoint does not carry is looked up on the git platform on a render, and on a fetch only once nothing is in flight;
-both read the answer cached per repository branch for a minute, which a merge request event on that branch clears. A
+both read the answer cached per repository branch for an hour, which a merge request event on that branch clears. A
 fetch while a run goes never calls the platform; it, like a lookup the platform failed, leaves ``merge_request`` out
 rather than report none.
 """
