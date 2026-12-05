@@ -71,7 +71,8 @@ jobs:
 
     services:
       redis:
-        image: redis:8.6-alpine
+        # Dependabot doesn't update service images: bump the tag and its digest by hand.
+        image: redis:8.6-alpine@sha256:3e3576123ca0856a7060fae01421178e45f9965ebff00b012a934b2f34995e00
         ports:
           - 6379:6379
         options: >-
