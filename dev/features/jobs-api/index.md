@@ -252,7 +252,7 @@ On GitHub, the token of a re-run names the account that started the workflow run
 
 A request a token authenticates submits one job on the token's own repository:
 
-- `repos` has exactly one entry, the token's repository, which must be in DAIV's repository list (`404` otherwise).
+- `repos` has exactly one entry, the token's repository, which must be in DAIV's repository list (`404` otherwise). The repository access sync fills that list, so a new install refuses tokens until its first sync.
 - It can't set `thread_id`, `shared_session` or `references` (`400`: `A CI identity token submits one job on its own repository.`).
 - `mcp_overrides` can name global MCP servers only; a personal server's name is an unknown server (`400`).
 - It can target a branch with `ref` or a merge request with `merge_request`. When a DAIV session that covers other repositories owns the merge request, the run checks them out too, so the triggering account must be linked to a DAIV account that can run on each of them; otherwise DAIV doesn't run the job ([Run a job on a merge request](#run-a-job-on-a-merge-request)).

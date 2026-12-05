@@ -2872,7 +2872,7 @@ On GitHub, the token of a re-run names the account that started the workflow run
 
 A request a token authenticates submits one job on the token's own repository:
 
-- `repos` has exactly one entry, the token's repository, which must be in DAIV's repository list (`404` otherwise).
+- `repos` has exactly one entry, the token's repository, which must be in DAIV's repository list (`404` otherwise). The repository access sync fills that list, so a new install refuses tokens until its first sync.
 - It can't set `thread_id`, `shared_session` or `references` (`400`: `A CI identity token submits one job on its own repository.`).
 - `mcp_overrides` can name global MCP servers only; a personal server's name is an unknown server (`400`).
 - It can target a branch with `ref` or a merge request with `merge_request`. When a DAIV session that covers other repositories owns the merge request, the run checks them out too, so the triggering account must be linked to a DAIV account that can run on each of them; otherwise DAIV doesn't run the job ([Run a job on a merge request](#run-a-job-on-a-merge-request)).
@@ -4872,7 +4872,7 @@ models:
 
 ## How DAIV reads the file
 
-DAIV always reads `.daiv.yml` from the platform's default branch, whatever the `default_branch` option says. It caches the file for 1 hour per repository, and a push to the default branch clears the cache, so a change you merge takes effect after that push. If the file is missing, DAIV uses the defaults. If DAIV cannot parse the file or one of its values, it logs an error and uses the defaults for the whole file. Model entries under `models.skills` and `models.subagents` are the exception: DAIV checks them when a run uses them, so a typo there never drops the rest of the file.
+DAIV always reads `.daiv.yml` from the platform's default branch, whatever the `default_branch` option says. It caches the file for 1 hour per repository, and a push to the default branch clears the cache, so a change you merge takes effect after that push. If the file is missing, DAIV uses the defaults. If DAIV cannot parse one of its values, it logs an error and uses the defaults for the whole file except `allowed_usernames`. If the file isn't UTF-8 text, or DAIV cannot parse the file itself or `allowed_usernames`, it logs an error and [lets no one trigger DAIV](#access-control) until the file is fixed, and it reads such a file again after 5 minutes instead of an hour. Model entries under `models.skills` and `models.subagents` are the exception: DAIV checks them when a run uses them, so a typo there never drops the rest of the file.
 
 ## Repository settings
 
@@ -4902,7 +4902,7 @@ allowed_usernames:
   - charlie
 ```
 
-When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments and merge request reviews. Username matching is case-insensitive.
+When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments, merge request reviews and [CI identity tokens](https://docs.daivagent.com/dev/features/jobs-api/#ci-identity-tokens). Username matching is case-insensitive. When `.daiv.yml` isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.
 
 Warning
 
