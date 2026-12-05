@@ -65,6 +65,15 @@ def _make_run(user, trigger_type):
     )
 
 
+def _json_ld(content: str, type_: str) -> dict:
+    (block,) = [
+        data
+        for script in BeautifulSoup(content, "html.parser").find_all("script", type="application/ld+json")
+        if (data := json.loads(script.string))["@type"] == type_
+    ]
+    return block
+
+
 @pytest.mark.django_db
 class TestHomepage:
     def test_anonymous_sees_the_homepage(self):
@@ -169,13 +178,42 @@ class TestComparison:
         comparison = COMPARISONS[0]
         content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
 
-        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)[1])
-        assert (data["@type"], data["dateModified"], data["url"]) == (
-            "WebPage",
+        data = _json_ld(content, "WebPage")
+        assert (data["dateModified"], data["url"]) == (
             f"{CHECKED:%Y-%m-%d}",
             f"https://daivagent.com/compare/{comparison.slug}/",
         )
         assert [item["name"] for item in data["about"]] == ["DAIV", comparison.name]
+
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_meta_description_fits_a_search_snippet(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        description = BeautifulSoup(content, "html.parser").find("meta", attrs={"name": "description"})["content"]
+        # SEO tools cut snippets at about 920px of 16px Arial, which this copy reaches near 130 characters.
+        assert comparison.name in description
+        assert len(description) <= 130
+
+    def test_json_ld_has_breadcrumbs_from_home_through_compare(self):
+        comparison = COMPARISONS[0]
+        content = Client(HTTP_HOST="daiv.internal.example").get(reverse("comparison", args=[comparison.slug]))
+
+        breadcrumbs = _json_ld(content.content.decode(), "BreadcrumbList")
+        assert [(item["position"], item["name"], item["item"]) for item in breadcrumbs["itemListElement"]] == [
+            (1, "Home", "https://daivagent.com/"),
+            (2, "Compare", "https://daivagent.com/#compare"),
+            (3, comparison.name, f"https://daivagent.com/compare/{comparison.slug}/"),
+        ]
+
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_each_source_link_names_where_it_goes(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        links = BeautifulSoup(content, "html.parser").select(".landing-compare__sources a")
+        assert links
+        for link in links:
+            assert link.get_text() in link["aria-label"]
+            assert link["href"].removeprefix("https://") in link["aria-label"]
 
 
 @pytest.mark.django_db

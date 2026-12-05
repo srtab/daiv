@@ -1,14 +1,17 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}DAIV and {{ comparison.name }} compared — DAIV{% endblock %}
 
-{% block meta_description %}<meta name="description" content="How DAIV and {{ comparison.name }} differ: where each runs, which Git platforms and models it supports, its license and its pricing, from each project's public docs.">{% endblock %}
+{% block meta_description %}<meta name="description" content="How DAIV and {{ comparison.name }} differ on hosting, Git platforms, models, license and pricing, from their public docs.">{% endblock %}
 
 {% block og_title %}DAIV and {{ comparison.name }} compared{% endblock %}
 
 {% block og_description %}{{ comparison.summary }}{% endblock %}
 
 {% block head_extra %}
+{# Geist must be ready by first paint: swapping it in re-wraps the heading and shifts the page. #}
+<link rel="preload" href="{% static 'fonts/geist/geist-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
 {% include "dashboard/_landing_analytics.html" %}
 <script type="application/ld+json">
 {
@@ -19,8 +22,19 @@
   "url": "{{ canonical_url|escapejs }}",
   "dateModified": "{{ checked|date:'Y-m-d' }}",
   "about": [
-    {"@type": "SoftwareApplication", "name": "DAIV", "url": "https://daivagent.com/"},
+    {"@type": "SoftwareApplication", "@id": "{{ home_url|escapejs }}#software", "name": "DAIV", "url": "{{ home_url|escapejs }}"},
     {"@type": "SoftwareApplication", "name": "{{ comparison.name|escapejs }}", "url": "{{ comparison.docs_url|escapejs }}"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {"@type": "ListItem", "position": 1, "name": "Home", "item": "{{ home_url|escapejs }}"},
+    {"@type": "ListItem", "position": 2, "name": "Compare", "item": "{{ home_url|escapejs }}#compare"},
+    {"@type": "ListItem", "position": 3, "name": "{{ comparison.name|escapejs }}", "item": "{{ canonical_url|escapejs }}"}
   ]
 }
 </script>
@@ -29,7 +43,7 @@
 {% block content %}
 {% include "dashboard/_landing_nav.html" %}
 
-<main>
+<main id="main-content">
 <section class="landing-page">
     <div class="landing-container">
         <p class="landing-eyebrow">

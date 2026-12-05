@@ -72,6 +72,7 @@ class ComparisonView(LandingPageView):
         return super().get_context_data(
             comparison=comparison,
             checked=CHECKED,
+            home_url=CANONICAL_ORIGIN + reverse("homepage"),
             others=[other for other in COMPARISONS if other is not comparison],
             **kwargs,
         )
