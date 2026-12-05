@@ -177,6 +177,41 @@ class TestComparison:
         )
         assert [item["name"] for item in data["about"]] == ["DAIV", comparison.name]
 
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_meta_description_fits_a_search_snippet(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        description = BeautifulSoup(content, "html.parser").find("meta", attrs={"name": "description"})["content"]
+        # SEO tools cut snippets at about 920px of 16px Arial, which this copy reaches near 130 characters.
+        assert comparison.name in description
+        assert len(description) <= 130
+
+    def test_json_ld_has_breadcrumbs_from_home_through_compare(self):
+        comparison = COMPARISONS[0]
+        content = Client(HTTP_HOST="daiv.internal.example").get(reverse("comparison", args=[comparison.slug]))
+
+        blocks = [
+            json.loads(script.string)
+            for script in BeautifulSoup(content.content, "html.parser").find_all("script", type="application/ld+json")
+        ]
+        (breadcrumbs,) = [block for block in blocks if block["@type"] == "BreadcrumbList"]
+        assert [(item["position"], item["name"], item["item"]) for item in breadcrumbs["itemListElement"]] == [
+            (1, "Home", "https://daivagent.com/"),
+            (2, "Compare", "https://daivagent.com/#compare"),
+            (3, comparison.name, f"https://daivagent.com/compare/{comparison.slug}/"),
+        ]
+
+    @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
+    def test_each_source_link_names_where_it_goes(self, comparison):
+        content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
+
+        targets_by_name = {}
+        for link in BeautifulSoup(content, "html.parser").select(".landing-compare__sources a"):
+            assert link.get_text() in link["aria-label"]
+            targets_by_name.setdefault(link["aria-label"], set()).add(link["href"])
+        assert targets_by_name
+        assert all(len(targets) == 1 for targets in targets_by_name.values())
+
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
