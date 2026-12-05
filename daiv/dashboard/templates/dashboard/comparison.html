@@ -22,7 +22,7 @@
   "url": "{{ canonical_url|escapejs }}",
   "dateModified": "{{ checked|date:'Y-m-d' }}",
   "about": [
-    {"@type": "SoftwareApplication", "@id": "https://daivagent.com/#software", "name": "DAIV", "url": "https://daivagent.com/"},
+    {"@type": "SoftwareApplication", "@id": "{{ home_url|escapejs }}#software", "name": "DAIV", "url": "{{ home_url|escapejs }}"},
     {"@type": "SoftwareApplication", "name": "{{ comparison.name|escapejs }}", "url": "{{ comparison.docs_url|escapejs }}"}
   ]
 }
