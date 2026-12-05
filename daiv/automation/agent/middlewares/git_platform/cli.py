@@ -11,7 +11,7 @@ from automation.agent.middlewares.file_system import write_tool_result_to_file
 from automation.agent.utils import repo_relative_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from deepagents.backends.protocol import BackendProtocol
     from langchain.tools import ToolRuntime
@@ -176,12 +176,15 @@ def check_subcommand(cli: PlatformCli, subcommand: str) -> list[str] | str:
     return [resource, action, *checked]
 
 
-def parse_flags(args: list[str], table: FlagTable, command: str) -> ParsedArgs | str:
+def parse_flags(
+    args: list[str], table: FlagTable, command: str, *, switch_values: Collection[str] = ("true", "false")
+) -> ParsedArgs | str:
     """Read ``args`` as pflag does, admitting only the flags in ``table``: the flags with their values, and the
     positionals, or an ``error: ...``.
 
     A flag that takes a value takes the next argument whatever it looks like, unless the value is attached
     (``--body=x``, ``-bx``, ``-b=x``). Short switches combine (``-ab``), and everything after ``--`` is positional.
+    A switch takes an attached value only from ``switch_values``: pass none for a CLI whose switches take no value.
     """
     flags: list[tuple[Flag, str | None]] = []
     positionals: list[str] = []
@@ -194,7 +197,7 @@ def parse_flags(args: list[str], table: FlagTable, command: str) -> ParsedArgs |
             if (flag := table.get(name)) is None:
                 return _flag_not_allowed(name, table, command)
             value = attached if sep else (next(rest, None) if flag.takes_value else None)
-            if error := _check_flag_value(flag, name, value):
+            if error := _check_flag_value(flag, name, value, switch_values):
                 return error
             flags.append((flag, value))
         elif arg.startswith("-") and len(arg) > 1:
@@ -208,7 +211,7 @@ def parse_flags(args: list[str], table: FlagTable, command: str) -> ParsedArgs |
                     value, shorthands = shorthands.removeprefix("="), ""
                 elif flag.takes_value:
                     value = next(rest, None)
-                if error := _check_flag_value(flag, name, value):
+                if error := _check_flag_value(flag, name, value, switch_values):
                     return error
                 flags.append((flag, value))
         else:
@@ -216,9 +219,9 @@ def parse_flags(args: list[str], table: FlagTable, command: str) -> ParsedArgs |
     return ParsedArgs(flags=flags, positionals=positionals)
 
 
-def _check_flag_value(flag: Flag, name: str, value: str | None) -> str | None:
+def _check_flag_value(flag: Flag, name: str, value: str | None, switch_values: Collection[str]) -> str | None:
     if not flag.takes_value:
-        if value not in (None, "true", "false"):
+        if value is not None and value not in switch_values:
             return f"error: '{name}' takes no value, got '{value}'."
         return None
     if value is None:

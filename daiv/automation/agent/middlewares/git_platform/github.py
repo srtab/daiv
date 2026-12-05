@@ -39,10 +39,26 @@ GITHUB_TOKEN_LOCK_TIMEOUT = 60
 # An installation token lives an hour; this leaves room for the call that reads it last.
 GITHUB_CLI_TOKEN_TTL = 50 * 60
 
+GITHUB_CLI_TOKEN_PERMISSIONS = {
+    "actions": "write",
+    "checks": "read",
+    "contents": "write",
+    "discussions": "write",
+    "issues": "write",
+    "members": "read",
+    "metadata": "read",
+    "organization_projects": "write",
+    "pull_requests": "write",
+    "repository_projects": "write",
+    "statuses": "read",
+}
+
 _ISSUE_NUMBER = re.compile(r"#?\d+")
 _URL = re.compile(r"\s*https?:", re.IGNORECASE)
 _OTHER_REPOSITORY_QUALIFIER = re.compile(r"(?:^|[\s(])-?(?:repo|org|user):", re.IGNORECASE)
 _JQ_ENVIRONMENT = re.compile(r"\$ENV\b|(?<![\w.$])env\b")
+_REJECTED_TOKEN = re.compile(r"\bHTTP 401\b")
+_RUN_LOG_FLAGS = frozenset({"--log", "--log=true", "--log-failed", "--log-failed=true"})
 
 
 def _issue_numbers(value: str) -> str | None:
@@ -61,13 +77,58 @@ def _search_query(value: str) -> str | None:
     if _OTHER_REPOSITORY_QUALIFIER.search(value):
         return (
             f"error: '{value}' names a repository, organization or user to search. "
-            "The search is limited to the repository automatically."
+            "The search is limited to the repository automatically; to search for the text itself, leave out the colon."
         )
     return _not_a_url(value)
 
 
+def _jq_code(jq: str) -> str:
+    """``jq`` with the literal text of its strings blanked out, keeping the code of their ``\\(...)`` interpolations.
+
+    A comment is kept as code, so a quote in it opens no string.
+    """
+    code: list[str] = []
+    interpolations: list[int] = []
+    in_string = False
+    i = 0
+    while i < len(jq):
+        char = jq[i]
+        i += 1
+        if in_string:
+            if char == "\\" and jq[i : i + 1] == "(":
+                i += 1
+                in_string = False
+                interpolations.append(0)
+                code.append(" (")
+            elif char == "\\":
+                i += 1
+                code.append("  ")
+            else:
+                in_string = char != '"'
+                code.append(" ")
+            continue
+        if char == "#":
+            end = jq.find("\n", i)
+            end = len(jq) if end == -1 else end
+            code.append(jq[i - 1 : end])
+            i = end
+            continue
+        if char == '"':
+            in_string = True
+        elif interpolations and char == "(":
+            interpolations[-1] += 1
+        elif interpolations and char == ")":
+            if interpolations[-1] == 0:
+                interpolations.pop()
+                in_string = True
+            else:
+                interpolations[-1] -= 1
+        code.append(" " if char == '"' else char)
+    return "".join(code)
+
+
 def _jq_filter(value: str) -> str | None:
-    if _JQ_ENVIRONMENT.search(value):
+    if _JQ_ENVIRONMENT.search(_jq_code(value)):
         return "error: A jq filter cannot read the environment ('env', '$ENV')."
     return None
 
@@ -258,17 +319,22 @@ GITHUB_CLI = PlatformCli(
 )
 
 
+def _github_cli_token_key(runtime: ToolRuntime[RuntimeCtx]) -> str:
+    return f"github_cli_token:{runtime.context.repository.pk}"
+
+
 def _github_cli_token(runtime: ToolRuntime[RuntimeCtx]) -> str:
     """An installation token for the run's repository alone, shared by every run on it through the cache, and kept
     out of graph state so no checkpoint or trace holds it."""
     repository = runtime.context.repository
-    cache_key = f"github_cli_token:{repository.pk}"
+    cache_key = _github_cli_token_key(runtime)
     if token := cache.get(cache_key):
         return token
     with cache.lock(f"{cache_key}:lock", timeout=GITHUB_TOKEN_LOCK_TIMEOUT, blocking=True):
         if token := cache.get(cache_key):
             return token
-        token = cast("GitHubClient", runtime.context.repo.client).mint_repository_token(repository)
+        client = cast("GitHubClient", runtime.context.repo.client)
+        token = client.mint_repository_token(repository, GITHUB_CLI_TOKEN_PERMISSIONS)
         cache.set(cache_key, token, timeout=GITHUB_CLI_TOKEN_TTL)
         return token
 
@@ -283,10 +349,14 @@ async def run_github_subcommand(
 
     token = await asyncio.to_thread(_github_cli_token, runtime)
     resource, action, rest = args[0], args[1], args[2:]
-    is_run_log = resource == "run" and action == "view" and "--log" in rest
+    is_run_log = resource == "run" and action == "view" and not _RUN_LOG_FLAGS.isdisjoint(rest)
     invocation = CliInvocation(
         args=[resource, action, "--repo", runtime.context.repository.slug, *rest],
         env={"GIT_TERMINAL_PROMPT": "0", "NO_COLOR": "1", "GH_TOKEN": token, "GH_PAGER": "cat"},
         postprocess=partial(clean_job_logs, git_platform=GitPlatform.GITHUB) if is_run_log else None,
     )
-    return await run_cli(GITHUB_CLI, invocation, runtime, to_file=to_file, backend=backend)
+    result = await run_cli(GITHUB_CLI, invocation, runtime, to_file=to_file, backend=backend)
+    if result.startswith("error: GitHub command failed") and _REJECTED_TOKEN.search(result):
+        await cache.adelete(_github_cli_token_key(runtime))
+        result += "\n(GitHub rejected the tool's token, which is now renewed: run the command again.)"
+    return result

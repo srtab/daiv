@@ -36,7 +36,7 @@ from codebase.utils import is_git_ref_not_found_text
 from core.constants import REVIEW_CHECK_NAME, has_bot_label
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Generator
+    from collections.abc import Callable, Collection, Generator, Mapping
 
     from github.IssueComment import IssueComment
     from github.PullRequest import PullRequest
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.clients")
 
 EMOJI_MAP = {Emoji.THUMBSUP: "+1", Emoji.EYES: "eyes"}
+
+_PERMISSION_LEVELS = ("read", "write", "admin")
 
 _GITHUB_CONCLUSION_TO_STATUS = {
     "success": "success",
@@ -405,10 +407,16 @@ class GitHubClient(RepoClient):
             permissions["workflows"] = "write"
         return self._request_installation_token({"permissions": permissions, "repository_ids": [repository.pk]})
 
-    def mint_repository_token(self, repository: Repository) -> str:
-        """Mint a short-lived installation token for this repository alone, with every permission the installation
-        grants: the token the host-side ``gh`` tool runs with."""
-        return self._request_installation_token({"repository_ids": [repository.pk]})
+    def mint_repository_token(self, repository: Repository, permissions: Mapping[str, str]) -> str:
+        """Mint a short-lived installation token for this repository alone, with ``permissions`` each capped at the
+        installation's grant. Those it doesn't grant are left out, since asking for one fails the mint."""
+        granted = self._integration.get_app_installation(self.client_installation.id).permissions
+        capped = {
+            name: min(level, granted[name], key=_PERMISSION_LEVELS.index)
+            for name, level in permissions.items()
+            if granted.get(name) in _PERMISSION_LEVELS
+        }
+        return self._request_installation_token({"permissions": capped, "repository_ids": [repository.pk]})
 
     def _request_installation_token(self, body: dict[str, object]) -> str:
         _headers, response = self._integration.requester.requestJsonAndCheck(

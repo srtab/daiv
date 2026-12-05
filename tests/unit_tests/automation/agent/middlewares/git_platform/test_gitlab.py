@@ -295,6 +295,7 @@ class TestTheCliCannotTouchWorkerFiles:
             "project get --id other/private",
             "project-issue get --iid 1 --bo x",
             "project-issue get --iid 1 positional",
+            "project-issue list --get-all=true",
         ],
     )
     async def test_a_flag_the_action_does_not_take_is_refused(self, subcommand):
@@ -328,6 +329,21 @@ class TestTheCliStaysInTheRunsProject:
             result = await _run_gl(subcommand, gitlab_runtime())
 
         assert result.startswith("error:")
+        create_proc.assert_not_called()
+
+    async def test_an_issue_link_targets_the_runs_project(self):
+        with cli_process(stdout=b"ok\n") as create_proc:
+            result = await _run_gl("project-issue-link create --issue-iid 1 --target-issue-iid 2", gitlab_runtime())
+
+        assert result == "ok"
+        argv = list(create_proc.call_args.args)
+        assert argv[argv.index("--target-project-id") + 1] == "group/repo"
+
+    async def test_moving_an_issue_is_not_allowed(self):
+        with cli_process(stdout=b"ok\n") as create_proc:
+            result = await _run_gl("project-issue move --iid 1", gitlab_runtime())
+
+        assert result.startswith("error: The action 'move'")
         create_proc.assert_not_called()
 
 
