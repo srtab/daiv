@@ -440,6 +440,9 @@ msgstr "Início"
 msgid "Notifications"
 msgstr "Notificações"
 
+msgid "Unread updates"
+msgstr "Atualizações por ler"
+
 msgid "Optional. Usually set up once, often by a teammate."
 msgstr "Opcional. Normalmente configurado uma vez, muitas vezes por um colega de equipa."
 

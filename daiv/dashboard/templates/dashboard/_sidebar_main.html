@@ -20,12 +20,13 @@
             class="sidebar__rail-only status-dot absolute -top-0.5 -right-0.5"></span>
     </span>
     <span class="sidebar__collapsible flex-1">{% translate "Notifications" %}</span>
-    <span data-testid="nav-unread-badge"
+    <span data-testid="nav-needs-you-badge"
           x-show="$store.nav.needsYou > 0" x-cloak
           x-text="$store.nav.needsYou"
           class="sidebar__collapsible nav-badge bg-accent font-semibold text-accent-ink"></span>
     <span data-testid="nav-updates-dot"
-          x-show="$store.nav.needsYou === 0 && $store.nav.unread > 0" x-cloak aria-hidden="true"
+          x-show="$store.nav.needsYou === 0 && $store.nav.unread > 0" x-cloak
+          role="img" aria-label="{% translate 'Unread updates' %}"
           class="sidebar__collapsible status-dot bg-text-muted"></span>
   </a>
 

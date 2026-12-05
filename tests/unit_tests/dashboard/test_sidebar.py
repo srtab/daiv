@@ -107,7 +107,7 @@ class TestNotificationsNavItem:
             recipient=member_user, event_type="schedule.finished", subject="n", body="b", link_url="/"
         )
         content = member_client.get(reverse("dashboard")).content.decode()
-        assert 'data-testid="nav-unread-badge"' in content
+        assert 'data-testid="nav-needs-you-badge"' in content
         # Seeded server-side so the badge does not flash in before the stream connects.
         assert "unread_count: 1" in content
 
@@ -122,7 +122,7 @@ class TestNotificationsNavItem:
         content = member_client.get(reverse("dashboard")).content.decode()
         item = BeautifulSoup(content, "html.parser").select_one('[data-testid="nav-notifications"]')
 
-        badge = item.select_one('[data-testid="nav-unread-badge"]')
+        badge = item.select_one('[data-testid="nav-needs-you-badge"]')
         assert (badge["x-show"], badge["x-text"]) == ("$store.nav.needsYou > 0", "$store.nav.needsYou")
         assert "needs_you_count: 1" in content
 
@@ -134,6 +134,7 @@ class TestNotificationsNavItem:
         dot = item.select_one('[data-testid="nav-updates-dot"]')
         assert dot["x-show"] == "$store.nav.needsYou === 0 && $store.nav.unread > 0"
         assert "bg-text-muted" in dot["class"]
+        assert (dot["role"], dot["aria-label"]) == ("img", "Unread updates")
         rail = item.select_one(".sidebar__rail-only.status-dot")
         assert rail["x-show"] == "$store.nav.needsYou > 0 || $store.nav.unread > 0"
         assert rail[":class"] == "$store.nav.needsYou > 0 ? 'bg-accent' : 'bg-text-muted'"
