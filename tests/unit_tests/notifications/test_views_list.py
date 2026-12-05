@@ -11,6 +11,8 @@ from notifications.models import Notification, NotificationDelivery
 from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
+from tests.unit_tests.translation_stub import catalog
+
 UPDATES = "/dashboard/notifications/?tab=updates"
 
 
@@ -108,13 +110,23 @@ class TestNotificationListView:
         soup = BeautifulSoup(member_client.get("/dashboard/notifications/").content, "html.parser")
 
         assert "Nothing needs you right now" in soup.get_text()
-        assert soup.select_one('a[href="?tab=updates&unread=1"]') is not None
+        assert soup.select_one('a[href="?tab=updates&unread=1"]')["class"] == ["link"]
 
     def test_needs_you_empty_state_links_to_unread_updates_only_while_there_are_some(self, member_client):
         soup = BeautifulSoup(member_client.get("/dashboard/notifications/").content, "html.parser")
 
         assert "Nothing needs you right now" in soup.get_text()
         assert soup.select_one('a[href="?tab=updates&unread=1"]').parent["x-show"] == "$store.nav.unread > 0"
+
+    def test_updates_pages_with_the_shared_pagination(self, member_client, member_user):
+        for n in range(21):
+            _notification(member_user, f"n{n}")
+
+        with catalog({"Next": "Seguinte", "Page %(number)s of %(total)s": "Página %(number)s de %(total)s"}):
+            soup = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
+
+        assert "Página 1 de 2" in soup.get_text()
+        assert "Seguinte" in soup.select_one('a[href="?tab=updates&page=2"]').get_text()
 
     def test_updates_lists_the_history(self, member_client, member_user, admin_user):
         _notification(member_user, "OLDER-NOTIF", read=True)
@@ -256,6 +268,7 @@ class TestNotificationRow:
         button = row.select_one("button")
         assert button["hx-post"] == reverse("notifications:mark_unread", args=[notification.id])
         assert "Mark unread" in button.get_text()
+        assert {"btn-secondary", "btn-sm"} <= set(button["class"])
         assert button.find_parent("a") is None
         assert row.select_one("a")["href"] == notification.link_url
 
