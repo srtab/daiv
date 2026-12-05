@@ -2,6 +2,7 @@
 title: "Giving a coding agent network access without giving it your secrets"
 date: 2026-12-08
 summary: "A coding agent's sandbox reaches the internet only through a proxy that enforces a host list and adds credentials on the way out, so the agent never holds them."
+description: "The sandbox reaches the internet only through a proxy that enforces a host list and adds credentials, so the agent never holds them."
 author: Sandro Rodrigues
 image: egress-policy.png
 ---
@@ -18,7 +19,7 @@ egress: blocked CONNECT attacker.example — reason=host-not-listed (no rule mat
 
 The list itself is a form on each sandbox environment. This one denies unlisted hosts, allows the Python and container registries read-only, and adds an `Authorization` header for a private registry. The git host is not in the form, because DAIV adds it itself:
 
-![The sandbox environment form in DAIV with Network on, unlisted hosts denied, and four allowed hosts: pypi.org, files.pythonhosted.org and ghcr.io read-only, and registry.acme.internal read-only with an Authorization credential.](egress-policy.png)
+![The sandbox environment form in DAIV: Network on, unlisted hosts denied, and four allowed hosts, one with a credential](egress-policy.webp)
 
 ## The threat: what the agent can read, it can send
 
@@ -26,7 +27,7 @@ A coding agent reads text that other people wrote: issue descriptions, review co
 
 So the design goal is narrower than "isolate the agent". The agent should be able to use a credential without ever being able to read it, and reach the hosts its work needs and no others.
 
-![A diagram: the sandbox container connects over an internal network with no route out to a per-session egress proxy. The proxy checks whether the host is listed, whether the method is allowed, and adds the host's credential, denying on any error. pypi.org is allowed read-only, registry.acme.internal is allowed with an Authorization header added, and attacker.example is not listed and gets a 403.](egress-flow.svg)
+![Diagram: the sandbox's only route out is its egress proxy, which adds credentials for listed hosts and blocks the rest](egress-flow.svg)
 
 ## No route out except the proxy
 

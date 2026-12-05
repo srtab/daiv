@@ -2,6 +2,7 @@
 title: "Keeping your GitLab token out of the agent's sandbox"
 date: 2026-12-08
 summary: "When GitLab allows it, DAIV pushes with a token that can only use git, can push to one project, expires within 3 days and never enters the sandbox."
+description: "When GitLab allows it, DAIV pushes with a git-only token for one project that expires within 3 days and never enters the sandbox."
 author: Sandro Rodrigues
 image: token-flow.png
 ---
@@ -23,7 +24,7 @@ CLONE_TOKEN_LIFETIME_DAYS = 3
 
 ([clone_tokens.py](https://github.com/srtab/daiv/blob/baf6f6d2367adb9dd100a3686ecfe1a51cb0d6c5/daiv/codebase/clients/gitlab/clone_tokens.py#L17-L22))
 
-![Four steps. 1, mint: a project token with write_repository only, the Developer role, pushing to one project, expiring within 3 days, minted through the API with DAIV's own token. 2, clone on DAIV's worker, with the token in a header set for one command, not in the URL, .git/config or argv. 3, work in the sandbox copy, which holds no git token; DAIV's bash tool rejects direct git push and commit commands, and DAIV pushes when the run ends. 4, push through the egress proxy, a separate container per session that adds the token to requests for the git host.](token-flow.svg)
+![Four steps: mint a one-project token, clone on DAIV's worker, work in a sandbox with no git token, push via the egress proxy](token-flow.svg)
 
 ## Two tokens, two jobs
 
