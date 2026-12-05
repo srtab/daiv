@@ -7,8 +7,10 @@ from django.utils import timezone
 import pytest
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.drain import Drain
+from sessions.models import MergeRequestOwnership, Session, SessionOrigin
 from sessions.pipeline_watch.service import PipelineWatch
 
+from codebase.base import Note, User
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, RepositoryAccessSyncState
@@ -41,6 +43,22 @@ def grant(uid: int, repo_id: str, level: RepoAccessLevel) -> None:
         access_level=level,
         synced_at=timezone.now(),
     )
+
+
+def own(repo_id: str, merge_request_iid: int) -> None:
+    """Have a session own the open merge request ``merge_request_iid`` on ``repo_id``."""
+    session = Session.objects.create(thread_id=f"own-{merge_request_iid}", origin=SessionOrigin.CHAT, repo_id=repo_id)
+    MergeRequestOwnership.objects.create(
+        repo_id=repo_id, merge_request_iid=merge_request_iid, session=session, source_branch="feat"
+    )
+
+
+MALLORY = User(id=9, username="mallory")
+
+
+def platform_note(note_id: int, body: str, author: User, noteable_type: str = "MergeRequest") -> Note:
+    """A comment as the platform's API returns it."""
+    return Note(id=note_id, body=body, author=author, noteable_type=noteable_type, system=False, resolvable=False)
 
 
 @pytest.fixture

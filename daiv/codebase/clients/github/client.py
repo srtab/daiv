@@ -33,10 +33,10 @@ from codebase.clients import RepoClient
 from codebase.clients.base import CommentThread, Emoji, GitAuthEnv, T, WebhookSetupResult, is_not_found
 from codebase.exceptions import CloneRefNotFoundError, ReviewCheckRefused
 from codebase.utils import is_git_ref_not_found_text
-from core.constants import REVIEW_CHECK_NAME
+from core.constants import REVIEW_CHECK_NAME, has_bot_label
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Collection, Generator
 
     from github.IssueComment import IssueComment
     from github.PullRequest import PullRequest
@@ -500,7 +500,7 @@ class GitHubClient(RepoClient):
         _require_on(comment.issue_url, issue_id, note_id)
         return self._serialize_comment(comment, NoteableType.ISSUE)
 
-    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Collection[str]) -> User | None:
         """
         The account that last added one of ``labels`` to the issue, from its events.
 
@@ -512,17 +512,19 @@ class GitHubClient(RepoClient):
         Returns:
             The account, or ``None`` when no one added any of them.
         """
-        wanted = {label.lower() for label in labels}
         issue = self.client.get_repo(repo_id, lazy=True).get_issue(issue_id)
-        added = [
-            event
-            for event in issue.get_events()
-            if event.event == "labeled" and event.label and event.label.name.lower() in wanted and event.actor
-        ]
-        if not added:
-            return None
-        actor = max(added, key=lambda event: event.id).actor
-        return User(id=actor.id, username=actor.login, name=actor.name)
+        last = next(
+            (
+                event
+                for event in issue.get_events().reversed
+                if event.event == "labeled"
+                and event.label
+                and has_bot_label([event.label.name], labels)
+                and event.actor
+            ),
+            None,
+        )
+        return None if last is None else User(id=last.actor.id, username=last.actor.login)
 
     def create_issue_comment(
         self, repo_id: str, issue_id: int, body: str, reply_to_id: str | None = None

@@ -268,11 +268,6 @@ class RepositoryConfig(BaseModel):
 
     _allowlist_unreadable: bool = PrivateAttr(default=False)
 
-    @property
-    def lists_users(self) -> bool:
-        """Whether ``allowed_usernames`` alone decides who triggers DAIV: it lists someone, or couldn't be parsed."""
-        return bool(self.allowed_usernames) or self._allowlist_unreadable
-
     def is_user_allowed(self, username: str) -> bool:
         """
         Check if a user is allowed to interact with DAIV on this repository.

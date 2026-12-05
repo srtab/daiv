@@ -46,11 +46,11 @@ from codebase.exceptions import (
     ReviewCheckRefused,
 )
 from codebase.utils import is_git_auth_error_text, is_git_ref_not_found_text
-from core.constants import BOT_NAME, REVIEW_CHECK_NAME
+from core.constants import BOT_NAME, REVIEW_CHECK_NAME, has_bot_label
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator
+    from collections.abc import Callable, Collection, Generator, Iterator
 
     from gitlab.base import RESTObject
     from gitlab.v4.objects import (
@@ -773,7 +773,7 @@ class GitLabClient(RepoClient):
         issue = project.issues.get(issue_id, lazy=True)
         return Note.model_validate(issue.notes.get(note_id).attributes)
 
-    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Collection[str]) -> User | None:
         """
         The account that last added one of ``labels`` to the issue, from its label events.
         API documentation: https://docs.gitlab.com/ee/api/resource_label_events.html
@@ -786,17 +786,20 @@ class GitLabClient(RepoClient):
         Returns:
             The account, or ``None`` when no one added any of them.
         """
-        wanted = {label.lower() for label in labels}
         issue = self.client.projects.get(repo_id, lazy=True).issues.get(issue_id, lazy=True)
-        added = [
-            event
-            for event in issue.resourcelabelevents.list(iterator=True)
-            if event.action == "add" and event.label and event.label.get("name", "").lower() in wanted and event.user
-        ]
-        if not added:
-            return None
-        user = max(added, key=lambda event: event.id).user
-        return User(id=user["id"], username=user["username"], name=user.get("name"))
+        last = max(
+            (
+                event
+                for event in issue.resourcelabelevents.list(iterator=True, per_page=100)
+                if event.action == "add"
+                and event.label
+                and has_bot_label([event.label.get("name", "")], labels)
+                and event.user
+            ),
+            key=lambda event: event.id,
+            default=None,
+        )
+        return None if last is None else User.model_validate(last.user)
 
     def create_issue_comment(
         self, repo_id: str, issue_id: int, body: str, reply_to_id: str | None = None

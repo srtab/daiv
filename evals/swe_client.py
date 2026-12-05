@@ -25,7 +25,7 @@ from codebase.clients import RepoClient
 from codebase.clients.utils import safe_slug
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Collection, Generator
 
     from codebase.base import ReviewCheck
     from codebase.clients.base import CommentThread, Emoji, WebhookSetupResult
@@ -228,7 +228,7 @@ class SWERepoClient(RepoClient):
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support issue comments")
 
-    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Iterable[str]) -> User | None:
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Collection[str]) -> User | None:
         """Not supported for SWE client."""
         raise NotImplementedError("SWERepoClient does not support issue events")
 

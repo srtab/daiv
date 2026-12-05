@@ -1,6 +1,6 @@
 import logging
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from pydantic import Field
 from sessions.auto_archive import MergeArchive
@@ -14,12 +14,12 @@ from codebase.base import GitPlatform
 from codebase.base import Note as PlatformNote
 from codebase.base import User as PlatformUser
 from codebase.clients import RepoClient
-from codebase.clients.base import PLATFORM_ERRORS, Emoji
+from codebase.clients.base import Emoji
 from codebase.clients.github.client import github_conclusion_to_status
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
-from core.constants import BOT_LABELS, has_bot_label, has_max_label
-from webhooks.actors import may_comment, may_trigger
+from core.constants import has_bot_label, has_max_label
+from webhooks.actors import issue_actor, may_comment, may_trigger, read_comment
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 from webhooks.github.models import (  # noqa: TC001
@@ -34,18 +34,11 @@ from webhooks.github.models import (  # noqa: TC001
     WorkflowRun,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
 logger = logging.getLogger("daiv.webhooks")
 
 
 def _author(user: User | PlatformUser) -> Author:
     return Author(provider=GitPlatform.GITHUB, uid=user.id, username=user.username)
-
-
-def _mentions_daiv(comment: PlatformNote | None, bot: PlatformUser) -> bool:
-    return comment is not None and note_mentions_daiv(comment.body, bot)
 
 
 def _edited_by_another(action: str, sender: User | None, author: User) -> bool:
@@ -68,15 +61,6 @@ class GitHubCallback(BaseCallback):
     def _client(self) -> RepoClient:
         return RepoClient.create_instance()
 
-    def _read_comment(self, read: Callable[[], PlatformNote], comment_id: int) -> PlatformNote | None:
-        """The comment as GitHub has it, read by the payload's ids: its author and text, not the payload's, decide a
-        mention. ``None`` when GitHub has no such comment."""
-        try:
-            return read()
-        except PLATFORM_ERRORS:
-            logger.warning("Could not read comment %s on %s", comment_id, self.repository.full_name, exc_info=True)
-            return None
-
 
 class IssueCallback(GitHubCallback):
     """
@@ -90,8 +74,8 @@ class IssueCallback(GitHubCallback):
 
     def accept_callback(self) -> bool:
         """
-        Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
-        platform calls than the one before, and most issue events stop at the payload.
+        Check the payload first, then the repository configuration, then the issue's reactions, then who asked: each
+        step costs more platform calls than the one before, and most issue events stop at the payload.
         """
         if not (self.issue.state == "open" and self.action in ["opened", "labeled"]):
             return False
@@ -113,9 +97,6 @@ class IssueCallback(GitHubCallback):
         if not self._repo_config.issue_addressing.enabled:
             return False
 
-        if not may_trigger(self._repo_config, self.repository.full_name, self._actor):
-            return False
-
         # Check if DAIV has already reacted to the issue (prevents re-launching when label is removed and re-added)
         if self._client.has_issue_reaction(self.repository.full_name, self.issue.number, Emoji.EYES):
             logger.info(
@@ -125,7 +106,7 @@ class IssueCallback(GitHubCallback):
             )
             return False
 
-        return True
+        return may_trigger(self._repo_config, self.repository.full_name, self._actor)
 
     async def process_callback(self):
         if (actor := self._actor) is None:
@@ -141,18 +122,7 @@ class IssueCallback(GitHubCallback):
 
     @cached_property
     def _actor(self) -> PlatformUser | None:
-        """
-        Who asked for the run, as GitHub records it: the author of an issue opened with a DAIV label, or whoever last
-        added one. ``None`` when GitHub can't say.
-        """
-        repo_id, number = self.repository.full_name, self.issue.number
-        try:
-            if self.action == "opened":
-                return self._client.get_issue(repo_id, number).author
-            return self._client.get_issue_labeler(repo_id, number, BOT_LABELS)
-        except PLATFORM_ERRORS:
-            logger.warning("Could not read who labeled issue %s#%s", repo_id, number, exc_info=True)
-            return None
+        return issue_actor(self._client, self.repository.full_name, self.issue.number, opened=self.action == "opened")
 
 
 class IssueCommentCallback(GitHubCallback):
@@ -168,8 +138,8 @@ class IssueCommentCallback(GitHubCallback):
     def accept_callback(self) -> bool:
         """
         Check if the webhook is accepted, judging the comment as GitHub has it. A comment that mentions DAIV is checked
-        for who may trigger it; any other comment on a pull request is accepted from anyone but DAIV, for the session
-        that owns it to remember.
+        for who may trigger it; any other comment on a pull request a session owns is accepted from anyone but DAIV, for
+        that session to remember.
         """
         if (
             self.action not in ["created", "edited"]
@@ -177,6 +147,12 @@ class IssueCommentCallback(GitHubCallback):
             or self.comment.user.id == self._client.current_user.id
             or _edited_by_another(self.action, self.sender, self.comment.user)
             or not (self._is_issue_comment or self._is_merge_request_comment)
+        ):
+            return False
+        if (
+            self._is_merge_request_comment
+            and not self._payload_mentions_daiv
+            and not Ownerships(self.repository.full_name).is_owned(self.issue.number)
         ):
             return False
         return may_comment(
@@ -194,6 +170,7 @@ class IssueCommentCallback(GitHubCallback):
         """
         if (platform_comment := self._platform_comment) is None:
             return
+        author = _author(platform_comment.author)
         mention = Mention(note_id=self.comment.id, comment_id=str(self.comment.id))
         if self._is_issue_comment:
             await dispatch_issue_run(
@@ -202,7 +179,7 @@ class IssueCommentCallback(GitHubCallback):
                 issue_iid=self.issue.number,
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
-                author=_author(platform_comment.author),
+                author=author,
                 mention=mention,
             )
         elif self._is_merge_request_comment:
@@ -212,13 +189,13 @@ class IssueCommentCallback(GitHubCallback):
                 body=platform_comment.body,
                 web_url=self.comment.html_url,
             )
-            if not self._mentions_daiv:
+            if not note_mentions_daiv(platform_comment.body, self._client.current_user):
                 await dispatch_mr_comment(
                     client=self._client,
                     repo_id=self.repository.full_name,
                     merge_request_iid=self.issue.number,
                     title=self.issue.title,
-                    author=_author(platform_comment.author),
+                    author=author,
                     comment=comment,
                 )
                 return
@@ -229,14 +206,9 @@ class IssueCommentCallback(GitHubCallback):
                 ref=None,
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
-                author=_author(platform_comment.author),
+                author=author,
                 mention=comment,
             )
-
-    @cached_property
-    def _mentions_daiv(self) -> bool:
-        """Whether the comment mentions DAIV as GitHub has it."""
-        return _mentions_daiv(self._platform_comment, self._client.current_user)
 
     @cached_property
     def _payload_mentions_daiv(self) -> bool:
@@ -244,12 +216,10 @@ class IssueCommentCallback(GitHubCallback):
 
     @cached_property
     def _platform_comment(self) -> PlatformNote | None:
-        repo_id, number, comment_id = self.repository.full_name, self.issue.number, self.comment.id
-        if self.issue.is_pull_request():
-            return self._read_comment(
-                lambda: self._client.get_merge_request_note(repo_id, number, comment_id), comment_id
-            )
-        return self._read_comment(lambda: self._client.get_issue_note(repo_id, number, comment_id), comment_id)
+        """The comment as GitHub has it, read by the payload's ids: its author and text, not the payload's, are what
+        DAIV acts on. ``None`` when GitHub doesn't return it."""
+        read = self._client.get_merge_request_note if self.issue.is_pull_request() else self._client.get_issue_note
+        return read_comment(read, self.repository.full_name, self.issue.number, self.comment.id)
 
     @property
     def _is_merge_request_comment(self) -> bool:
@@ -298,6 +268,9 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             or _edited_by_another(self.action, self.sender, self.comment.user)
         ):
             return False
+        mentions_daiv = note_mentions_daiv(self.comment.body, self._client.current_user)
+        if not mentions_daiv and not Ownerships(self.repository.full_name).is_owned(self.pull_request.number):
+            return False
         return may_comment(
             self._repo_config,
             self.repository.full_name,
@@ -307,20 +280,20 @@ class PullRequestReviewCommentCallback(GitHubCallback):
         )
 
     @cached_property
-    def _mentions_daiv(self) -> bool:
-        """Whether the comment mentions DAIV as GitHub has it."""
-        return _mentions_daiv(self._platform_comment, self._client.current_user)
-
-    @cached_property
     def _platform_comment(self) -> PlatformNote | None:
-        repo_id, number, comment_id = self.repository.full_name, self.pull_request.number, self.comment.id
-        return self._read_comment(
-            lambda: self._client.get_merge_request_note(repo_id, number, comment_id, on_diff=True), comment_id
+        """The review comment as GitHub has it; ``None`` when GitHub doesn't return it."""
+        return read_comment(
+            self._client.get_merge_request_note,
+            self.repository.full_name,
+            self.pull_request.number,
+            self.comment.id,
+            on_diff=True,
         )
 
     async def process_callback(self):
         if (platform_comment := self._platform_comment) is None:
             return
+        author = _author(platform_comment.author)
         comment = Mention(
             note_id=self.comment.id,
             comment_id=str(self.comment.in_reply_to_id or self.comment.id),
@@ -329,13 +302,13 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             on_diff=True,
             location=self.comment.location,
         )
-        if not self._mentions_daiv:
+        if not note_mentions_daiv(platform_comment.body, self._client.current_user):
             await dispatch_mr_comment(
                 client=self._client,
                 repo_id=self.repository.full_name,
                 merge_request_iid=self.pull_request.number,
                 title=self.pull_request.title,
-                author=_author(platform_comment.author),
+                author=author,
                 comment=comment,
             )
             return
@@ -346,7 +319,7 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             ref=self.pull_request.head.ref,
             title=self.pull_request.title,
             use_max=has_max_label([label.name for label in self.pull_request.labels]),
-            author=_author(platform_comment.author),
+            author=author,
             mention=comment,
         )
 

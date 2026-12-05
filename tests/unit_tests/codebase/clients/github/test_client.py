@@ -48,12 +48,12 @@ class TestGitHubClient:
 
     def test_the_labeler_is_whoever_last_added_one_of_the_labels(self, github_client):
         repo = github_client.client.get_repo.return_value
-        repo.get_issue.return_value.get_events.return_value = [
-            self._event(1, "labeled", "DAIV", "bob", 2),
-            self._event(3, "labeled", "daiv", "carol", 5),
-            self._event(4, "labeled", "bug", "dan", 6),
-            self._event(5, "unlabeled", "daiv", "bob", 2),
+        repo.get_issue.return_value.get_events.return_value.reversed = [
             self._event(6, "closed", None, "erin", 7),
+            self._event(5, "unlabeled", "daiv", "bob", 2),
+            self._event(4, "labeled", "bug", "dan", 6),
+            self._event(3, "labeled", "daiv", "carol", 5),
+            self._event(1, "labeled", "DAIV", "bob", 2),
         ]
 
         labeler = github_client.get_issue_labeler("owner/repo", 7, ["daiv", "daiv-max"])
@@ -63,7 +63,7 @@ class TestGitHubClient:
 
     def test_an_issue_no_one_added_the_labels_to_has_no_labeler(self, github_client):
         repo = github_client.client.get_repo.return_value
-        repo.get_issue.return_value.get_events.return_value = [self._event(1, "labeled", "bug", "dan", 6)]
+        repo.get_issue.return_value.get_events.return_value.reversed = [self._event(1, "labeled", "bug", "dan", 6)]
 
         assert github_client.get_issue_labeler("owner/repo", 7, ["daiv"]) is None
 

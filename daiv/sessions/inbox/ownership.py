@@ -249,6 +249,13 @@ class Ownerships:
                 row.save(update_fields=["session", "updated_at"])
             return row
 
+    def is_owned(self, merge_request_iid: int) -> bool:
+        """Whether a session owns the open merge request, without :meth:`find_open`'s lock or session repair.
+        SYNC ONLY."""
+        return MergeRequestOwnership.objects.filter(
+            repo_id=self.repo_id, merge_request_iid=merge_request_iid, closed_at__isnull=True
+        ).exists()
+
     async def afind_open(self, merge_request_iid: int, *, title: str = "") -> MergeRequestOwnership | None:
         return await sync_to_async(self.find_open)(merge_request_iid, title=title)
 
