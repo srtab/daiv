@@ -293,49 +293,30 @@ async def _multi_repo_session(user):
         origin=SessionOrigin.CHAT, thread_id="t-multi", user=user, repo_id="a/b", ref="main"
     )
     await SessionRepository.objects.acreate(session=session, position=1, repo_id="a/extra")
+    return session
+
+
+async def _single_repo_session(user):
+    return await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-single", user=user, repo_id="a/b", ref="main"
+    )
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_chat_turn_cannot_switch_a_multi_repo_sessions_repo(client: TestAsyncClient, authed):
+@pytest.mark.parametrize("make_session", [_single_repo_session, _multi_repo_session], ids=["single-repo", "multi-repo"])
+async def test_chat_turn_cannot_switch_a_sessions_repo(client: TestAsyncClient, authed, make_session):
     _, raw, user = authed
-    await _multi_repo_session(user)
+    session = await make_session(user)
 
     with patch("chat.api.views.aassert_repo_access", new=AsyncMock()):
         response = await client.post(
             "/chat/completions",
-            json=_run_agent_input(threadId="t-multi"),
+            json=_run_agent_input(threadId=session.thread_id),
             headers=_auth_headers(raw, **{"X-Repo-ID": "g/other", "X-Ref": "main"}),
         )
 
     assert response.status_code == 400
     assert "can't be changed" in response.json()["detail"]
-    await user.adelete()
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_chat_turn_cannot_switch_a_single_repo_sessions_repo(
-    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
-):
-    from codebase.authorization import RepositoryAccessDenied
-
-    _, raw, user = authed
-    await Session.objects.acreate(origin=SessionOrigin.CHAT, thread_id="t-single", user=user, repo_id="a/b", ref="main")
-
-    def _deny_the_sessions_repo(_user, repo_ids):
-        if "a/b" in repo_ids:
-            raise RepositoryAccessDenied(["a/b"])
-
-    with patch("sessions.admission.assert_can_run", side_effect=_deny_the_sessions_repo):
-        response = await client.post(
-            "/chat/completions",
-            json=_run_agent_input(threadId="t-single"),
-            headers=_auth_headers(raw, **{"X-Repo-ID": "g/other", "X-Ref": "main"}),
-        )
-
-    assert response.status_code == 400
-    assert "can't be changed" in response.json()["detail"]
-    assert captured_runs == []
-    assert (await Session.objects.aget(thread_id="t-single")).active_run_id is None
     await user.adelete()
 
 

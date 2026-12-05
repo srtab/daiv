@@ -178,7 +178,7 @@ def runnable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
 
 
 def assert_catalogued(repo_ids: Iterable[str]) -> None:
-    """Require every repo to be in DAIV's catalog, the repositories DAIV's bot can reach; an empty catalog holds none.
+    """Require every repo to be in DAIV's catalog, the repositories DAIV's bot can reach.
     For a caller whose access the platform itself proved, such as a CI identity token's pipeline.
 
     Raises:
@@ -236,7 +236,7 @@ def platform_account_can_write(uid: str, repo_id: str) -> bool:
 
 
 def is_catalogued(repo_id: str) -> bool:
-    """Whether ``repo_id`` is in DAIV's catalog; an empty catalog holds nothing."""
+    """Whether ``repo_id`` is in DAIV's catalog."""
     return RepositoryCatalog.objects.filter(provider=_provider(), slug=repo_id).exists()
 
 

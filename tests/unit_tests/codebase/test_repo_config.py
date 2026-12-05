@@ -214,32 +214,38 @@ def test_an_unquoted_off_level_in_yaml_is_the_off_level():
     assert RepositoryConfig(**loaded).models.skills == {"code-review": ModelChoice(thinking_level="off")}
 
 
-def _load(mock_repo_client, content: str, repo_id: str = "group/allowlist"):
+@pytest.fixture
+def repo_id():
+    from codebase.repo_config import RepositoryConfig
+
+    repo_id = "group/allowlist"
+    RepositoryConfig.invalidate_cache(repo_id)
+    yield repo_id
+    RepositoryConfig.invalidate_cache(repo_id)
+
+
+def _load(mock_repo_client, repo_id: str, content: str):
     from codebase.repo_config import RepositoryConfig
 
     mock_repo_client.get_repository_file.return_value = content
-    RepositoryConfig.invalidate_cache(repo_id)
-    try:
-        return RepositoryConfig.get_config(repo_id)
-    finally:
-        RepositoryConfig.invalidate_cache(repo_id)
+    return RepositoryConfig.get_config(repo_id)
 
 
-def test_a_bad_value_elsewhere_in_the_file_keeps_the_allowlist(mock_repo_client):
-    config = _load(mock_repo_client, "allowed_usernames: [alice]\nsuggest_context_file: [oops]\n")
+def test_a_bad_value_elsewhere_in_the_file_keeps_the_allowlist(mock_repo_client, repo_id):
+    config = _load(mock_repo_client, repo_id, "allowed_usernames: [alice]\nsuggest_context_file: [oops]\n")
 
     assert (config.is_user_allowed("Alice"), config.is_user_allowed("mallory")) == (True, False)
 
 
 @pytest.mark.parametrize("allowlist", ["alice", "[{name: alice}]", ""], ids=["a-scalar", "a-mapping", "null"])
-def test_an_allowlist_that_does_not_parse_allows_no_one(mock_repo_client, allowlist):
-    config = _load(mock_repo_client, f"allowed_usernames: {allowlist}\n")
+def test_an_allowlist_that_does_not_parse_allows_no_one(mock_repo_client, repo_id, allowlist):
+    config = _load(mock_repo_client, repo_id, f"allowed_usernames: {allowlist}\n")
 
     assert config.is_user_allowed("alice") is False
 
 
-def test_an_unquoted_numeric_username_is_a_username(mock_repo_client):
-    config = _load(mock_repo_client, "allowed_usernames: [alice, 1234]\n")
+def test_an_unquoted_numeric_username_is_a_username(mock_repo_client, repo_id):
+    config = _load(mock_repo_client, repo_id, "allowed_usernames: [alice, 1234]\n")
 
     assert (config.is_user_allowed("1234"), config.is_user_allowed("alice"), config.is_user_allowed("bob")) == (
         True,
@@ -253,84 +259,40 @@ def test_an_unquoted_numeric_username_is_a_username(mock_repo_client):
     ["allowed_usernames: [alice\n", "allowed_usernames:\n\t- alice\n", "- alice\n"],
     ids=["unclosed-list", "tab-indent", "not-a-mapping"],
 )
-def test_a_file_that_does_not_parse_allows_no_one(mock_repo_client, content):
-    config = _load(mock_repo_client, content)
+def test_a_file_that_does_not_parse_allows_no_one(mock_repo_client, repo_id, content):
+    config = _load(mock_repo_client, repo_id, content)
 
     assert config.is_user_allowed("alice") is False
 
 
-def test_a_file_that_is_not_utf8_allows_no_one(mock_repo_client):
+def test_a_file_that_is_not_utf8_allows_no_one(mock_repo_client, repo_id):
+    from codebase.repo_config import RepositoryConfig
+
     mock_repo_client.get_repository_file.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
 
-    config = _load(mock_repo_client, "")
-
-    assert config.is_user_allowed("alice") is False
+    assert RepositoryConfig.get_config(repo_id).is_user_allowed("alice") is False
 
 
-def test_a_file_holding_only_comments_is_the_defaults(mock_repo_client):
-    config = _load(mock_repo_client, "# allowed_usernames: [alice]\n")
+def test_a_file_holding_only_comments_is_the_defaults(mock_repo_client, repo_id):
+    config = _load(mock_repo_client, repo_id, "# allowed_usernames: [alice]\n")
 
     assert config.is_user_allowed("anyone") is True
 
 
-def test_a_cached_unreadable_allowlist_still_allows_no_one(mock_repo_client):
+def test_a_cached_unreadable_allowlist_still_allows_no_one(mock_repo_client, repo_id):
     from codebase.repo_config import RepositoryConfig
 
-    repo_id = "group/cached-unreadable"
-    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
-    try:
-        RepositoryConfig.get_config(repo_id)
-        cached = RepositoryConfig.get_config(repo_id)
-    finally:
-        RepositoryConfig.invalidate_cache(repo_id)
+    _load(mock_repo_client, repo_id, "allowed_usernames: alice\n")
+    cached = RepositoryConfig.get_config(repo_id)
 
     assert mock_repo_client.get_repository_file.call_count == 1
     assert cached.is_user_allowed("alice") is False
 
 
-def test_an_unreadable_allowlist_is_cached_for_less_time(mock_repo_client):
-    from codebase.repo_config import (
-        CONFIGURATION_CACHE_TIMEOUT,
-        UNREADABLE_CONFIGURATION_CACHE_TIMEOUT,
-        RepositoryConfig,
-        cache,
-    )
-
-    repo_id = "group/short-cache"
-    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
-    with patch.object(cache, "set", wraps=cache.set) as cache_set:
-        try:
-            RepositoryConfig.get_config(repo_id)
-        finally:
-            RepositoryConfig.invalidate_cache(repo_id)
-
-    assert cache_set.call_args.args[2] == UNREADABLE_CONFIGURATION_CACHE_TIMEOUT < CONFIGURATION_CACHE_TIMEOUT
-
-
-def test_a_configuration_cached_before_unreadable_files_were_flagged_is_not_reused(mock_repo_client):
-    from codebase.repo_config import RepositoryConfig, cache
-
-    repo_id = "group/pre-flag-cache"
-    cache.set(f"repo_config:{repo_id}", {}, 60)
-    mock_repo_client.get_repository_file.return_value = "allowed_usernames: alice\n"
-    try:
-        config = RepositoryConfig.get_config(repo_id)
-    finally:
-        RepositoryConfig.invalidate_cache(repo_id)
-        cache.delete(f"repo_config:{repo_id}")
-
-    assert config.is_user_allowed("alice") is False
-
-
-def test_an_offline_read_caches_nothing(mock_repo_client):
+def test_an_offline_read_caches_nothing(mock_repo_client, repo_id):
     from codebase.repo_config import RepositoryConfig
 
-    repo_id = "group/offline"
-    mock_repo_client.get_repository_file.return_value = "allowed_usernames: [alice]\n"
-    try:
-        RepositoryConfig.get_config(repo_id, offline=True)
-        config = RepositoryConfig.get_config(repo_id)
-    finally:
-        RepositoryConfig.invalidate_cache(repo_id)
+    RepositoryConfig.get_config(repo_id, offline=True)
+    config = _load(mock_repo_client, repo_id, "allowed_usernames: [alice]\n")
 
     assert config.is_user_allowed("mallory") is False

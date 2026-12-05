@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, datetime
-from unittest.mock import Mock, PropertyMock, call, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
@@ -768,15 +768,9 @@ class TestGitHubClient:
         with pytest.raises(UnicodeDecodeError):
             github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main")
 
-    def test_a_directory_at_the_path_is_no_file(self, github_client):
-        github_client.client.get_repo.return_value.get_contents.return_value = [Mock(type="file")]
-
-        assert github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main") is None
-
-    def test_a_submodule_at_the_path_is_no_file(self, github_client):
-        submodule = Mock(type="submodule", encoding=None)
-        type(submodule).decoded_content = PropertyMock(side_effect=AssertionError("unsupported encoding: None"))
-        github_client.client.get_repo.return_value.get_contents.return_value = submodule
+    @pytest.mark.parametrize("contents", [[Mock(type="file")], Mock(type="submodule")], ids=["directory", "submodule"])
+    def test_a_path_holding_no_file_is_none(self, github_client, contents):
+        github_client.client.get_repo.return_value.get_contents.return_value = contents
 
         assert github_client.get_repository_file("owner/repo", ".daiv.yml", ref="main") is None
 

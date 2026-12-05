@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from codebase.clients import RepoClient
 
 CONFIGURATION_FILE_NAME = ".daiv.yml"
-# v2: entries cached before unreadable allowlists were flagged would allow everyone.
 CONFIGURATION_CACHE_KEY_PREFIX = "repo_config:v2:"
 CONFIGURATION_CACHE_TIMEOUT = 60 * 60 * 1  # 1 hour
 UNREADABLE_CONFIGURATION_CACHE_TIMEOUT = 60 * 5
@@ -333,10 +332,8 @@ class RepositoryConfig(BaseModel):
 
     @classmethod
     def _from_cache(cls, cached: dict[str, Any]) -> RepositoryConfig:
-        fields = dict(cached)
-        unreadable = fields.pop(_ALLOWLIST_UNREADABLE_CACHE_KEY, False)
-        config = cls(**fields)
-        config._allowlist_unreadable = unreadable
+        config = cls(**cached)
+        config._allowlist_unreadable = cached.get(_ALLOWLIST_UNREADABLE_CACHE_KEY, False)
         return config
 
     @staticmethod
@@ -355,8 +352,7 @@ class RepositoryConfig(BaseModel):
         Args:
             repo_id (str): The repository ID.
             repository (Repository | None): The repository object.
-            offline (bool): Use the cached configuration, else the defaults without caching them; never read the
-                repository.
+            offline (bool): The cached configuration, else the defaults uncached; never reads the file.
             repo_client (RepoClient | None): The client to read the repository with; the configured platform's when
                 omitted.
 
@@ -376,13 +372,12 @@ class RepositoryConfig(BaseModel):
         if repository is None:
             repository = repo_client.get_repository(repo_id)
 
-        config = RepositoryConfig() if offline else RepositoryConfig._read(repo_id, repository, repo_client)
+        if offline:
+            return RepositoryConfig(default_branch=repository.default_branch)
 
+        config = RepositoryConfig._read(repo_id, repository, repo_client)
         if not config.default_branch:
             config.default_branch = repository.default_branch
-
-        if offline:
-            return config
 
         cached = config.model_dump(exclude_unset=True)
         timeout = CONFIGURATION_CACHE_TIMEOUT
