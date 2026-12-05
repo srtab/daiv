@@ -16,6 +16,8 @@ class ClientRegistrationRequest(Schema):
         for uri in v:
             if not uri.strip():
                 raise ValueError("Redirect URIs must not be empty.")
+            if any(char.isspace() for char in uri):
+                raise ValueError("Redirect URIs must not contain whitespace.")
             parsed = urlparse(uri)
             if parsed.scheme not in ("http", "https"):
                 raise ValueError(

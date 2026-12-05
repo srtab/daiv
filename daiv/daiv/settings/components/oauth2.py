@@ -1,3 +1,5 @@
+from core.conf import settings as core_settings
+
 # ---------------------------------------------------------------------------
 # django-oauth-toolkit
 # ---------------------------------------------------------------------------
@@ -12,6 +14,8 @@ OAUTH2_PROVIDER = {
     "ROTATE_REFRESH_TOKEN": True,
     "OAUTH2_BACKEND_CLASS": "oauth2_provider.oauth2_backends.OAuthLibCore",
     "OIDC_ENABLED": False,
+    # The issuer the MCP endpoint names, so metadata and the authorization response's `iss` match it whatever the Host.
+    "OIDC_ISS_ENDPOINT": str(core_settings.EXTERNAL_URL).rstrip("/"),
     "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
     "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
     "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,

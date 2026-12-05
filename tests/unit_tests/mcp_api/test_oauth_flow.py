@@ -9,7 +9,10 @@ from django.urls import reverse
 
 import pytest
 from asgiref.sync import async_to_sync
+from mcp.client.auth.utils import validate_authorization_response_iss, validate_metadata_issuer
+from mcp.shared.auth import OAuthMetadata
 from mcp_api.auth import DjangoTokenVerifier
+from mcp_api.server import mcp
 from oauth2_provider.models import AccessToken, Application, RefreshToken
 
 REDIRECT_URI = "http://localhost:8080/callback"
@@ -29,20 +32,23 @@ def _s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
 
-def _authorize(client: Client, app: Application, challenge: str, method: str):
-    return client.post(
-        reverse("oauth2_provider:authorize"),
-        {
-            "client_id": app.client_id,
-            "redirect_uri": REDIRECT_URI,
-            "response_type": "code",
-            "scope": "mcp",
-            "state": "st",
-            "code_challenge": challenge,
-            "code_challenge_method": method,
-            "allow": "Authorize",
-        },
-    )
+def _authorize(client: Client, app: Application, challenge: str, method: str, *, allow: bool = True):
+    data = {
+        "client_id": app.client_id,
+        "redirect_uri": REDIRECT_URI,
+        "response_type": "code",
+        "scope": "mcp",
+        "state": "st",
+        "code_challenge": challenge,
+        "code_challenge_method": method,
+    }
+    if allow:
+        data["allow"] = "Authorize"
+    return client.post(reverse("oauth2_provider:authorize"), data)
+
+
+def _metadata() -> OAuthMetadata:
+    return OAuthMetadata.model_validate(Client().get(reverse("oauth_metadata")).json())
 
 
 def _callback_params(response) -> dict[str, str]:
@@ -87,12 +93,40 @@ def test_plain_pkce_is_rejected(member_client, mcp_app):
     assert _callback_params(response)["error"] == "invalid_request"
 
 
-def test_authorization_response_names_the_advertised_issuer(member_client, mcp_app):
-    issuer = Client().get(reverse("oauth_metadata")).json()["issuer"]
-
+def test_mcp_sdk_accepts_the_issuer_of_the_authorization_response(member_client, mcp_app):
     response = _authorize(member_client, mcp_app, _s256("v" * 43), "S256")
 
-    assert _callback_params(response)["iss"] == issuer
+    validate_authorization_response_iss(_callback_params(response).get("iss"), _metadata())
+
+
+def test_metadata_issuer_is_the_authorization_server_the_mcp_endpoint_names():
+    validate_metadata_issuer(_metadata(), str(mcp.settings.auth.issuer_url))
+
+
+def test_denied_consent_redirect_carries_the_issuer(member_client, mcp_app):
+    params = _callback_params(_authorize(member_client, mcp_app, _s256("v" * 43), "S256", allow=False))
+
+    assert params["error"] == "access_denied"
+    validate_authorization_response_iss(params.get("iss"), _metadata())
+
+
+def test_login_required_redirect_carries_the_issuer(mcp_app):
+    response = Client().get(
+        reverse("oauth2_provider:authorize"),
+        {
+            "client_id": mcp_app.client_id,
+            "redirect_uri": REDIRECT_URI,
+            "response_type": "code",
+            "scope": "mcp",
+            "prompt": "none",
+            "code_challenge": _s256("v" * 43),
+            "code_challenge_method": "S256",
+        },
+    )
+
+    params = _callback_params(response)
+    assert params["error"] == "login_required"
+    validate_authorization_response_iss(params.get("iss"), _metadata())
 
 
 def test_issued_tokens_are_not_stored_in_plaintext_and_still_authenticate(member_client, mcp_app):

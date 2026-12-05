@@ -14,13 +14,13 @@ logger = logging.getLogger("daiv.mcp_api")
 @task
 def prune_unused_oauth_clients_cron_task():
     """
-    Delete the clients open registration created more than a day ago that never obtained a token.
+    Delete the clients open registration created more than 30 days ago that never obtained a token.
 
     Clients with an owner were not created by open registration and are kept.
     """
     _, deleted = Application.objects.filter(
         user__isnull=True,
-        created__lt=timezone.now() - timedelta(days=1),
+        created__lt=timezone.now() - timedelta(days=30),
         accesstoken__isnull=True,
         refreshtoken__isnull=True,
     ).delete()

@@ -21,8 +21,8 @@ def _client(name: str, *, age: timedelta, user=None) -> Application:
 
 @pytest.mark.django_db
 def test_prunes_only_old_registered_clients_that_never_got_a_token(member_user):
-    _client("abandoned", age=timedelta(days=2))
-    in_progress = _client("in progress", age=timedelta(hours=1))
+    _client("abandoned", age=timedelta(days=31))
+    recent = _client("recent", age=timedelta(days=2))
     used = _client("used", age=timedelta(days=30))
     AccessToken.objects.create(
         user=member_user,
@@ -35,4 +35,4 @@ def test_prunes_only_old_registered_clients_that_never_got_a_token(member_user):
 
     prune_unused_oauth_clients_cron_task.call()
 
-    assert set(Application.objects.values_list("pk", flat=True)) == {in_progress.pk, used.pk, owned.pk}
+    assert set(Application.objects.values_list("pk", flat=True)) == {recent.pk, used.pk, owned.pk}

@@ -126,6 +126,16 @@ def test_register_client_rejects_an_overlong_redirect_uri(api_client):
     assert response.status_code == 422
 
 
+def test_register_client_rejects_whitespace_inside_a_redirect_uri(api_client):
+    response = api_client.post(
+        "/api/oauth/register",
+        data=json.dumps({"redirect_uris": ["http://localhost/a http://localhost/b"]}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+
+
 @pytest.mark.django_db
 def test_register_client_accepts_the_largest_allowed_redirect_uris(api_client):
     uris = [f"http://localhost/{i}/" + "a" * (2048 - len(f"http://localhost/{i}/")) for i in range(10)]

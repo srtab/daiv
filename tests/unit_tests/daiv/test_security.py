@@ -1,8 +1,8 @@
+from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 
 import pytest
-from allauth.core.internal.httpkit import get_client_ip
 
 
 @pytest.mark.parametrize(
@@ -36,7 +36,19 @@ def test_pages_refuse_to_be_framed():
     assert Client().get(reverse("account_login"))["X-Frame-Options"] == "DENY"
 
 
-def test_login_rate_limits_key_on_the_client_the_proxy_saw(rf):
-    request = rf.get("/", HTTP_X_FORWARDED_FOR="198.51.100.1, 203.0.113.9")
+@pytest.mark.django_db
+def test_login_code_rate_limit_counts_each_client_behind_the_proxy_apart():
+    cache.clear()
 
-    assert get_client_ip(request) == "203.0.113.9"
+    def request_code(i: int, proxy_saw: str):
+        return Client().post(
+            reverse("account_request_login_code"),
+            {"email": f"user{i}@example.com"},
+            HTTP_X_FORWARDED_FOR=f"10.0.0.{i}, {proxy_saw}",
+        )
+
+    for i in range(20):
+        assert request_code(i, "203.0.113.1").status_code == 302
+
+    assert request_code(20, "203.0.113.1").context["form"].has_error("email", "too_many_login_attempts")
+    assert request_code(21, "203.0.113.2").status_code == 302

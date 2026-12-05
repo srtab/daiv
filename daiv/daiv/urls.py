@@ -5,7 +5,7 @@ from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
 from configuration.views import SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, SkillUsageView
-from mcp_api.oauth import oauth_metadata
+from mcp_api.oauth import AuthorizationView, oauth_metadata
 from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
 from skills import urls as skills_urls
@@ -15,7 +15,7 @@ from daiv.api import api
 from daiv.llms import llms_txt
 
 oauth2_patterns = [
-    path("authorize/", oauth2_views.AuthorizationView.as_view(), name="authorize"),
+    path("authorize/", AuthorizationView.as_view(), name="authorize"),
     path("token/", oauth2_views.TokenView.as_view(), name="token"),
     path("revoke_token/", oauth2_views.RevokeTokenView.as_view(), name="revoke-token"),
 ]

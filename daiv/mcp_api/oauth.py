@@ -1,6 +1,27 @@
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from django.http import HttpRequest, JsonResponse
 from django.urls import reverse
 from django.views.decorators.http import require_GET
+
+from oauth2_provider.settings import oauth2_settings
+from oauth2_provider.views import AuthorizationView as BaseAuthorizationView
+
+
+class AuthorizationView(BaseAuthorizationView):
+    """
+    Adds the RFC 9207 ``iss`` parameter to every redirect back to the client.
+
+    django-oauth-toolkit adds it to successful responses only; error responses need it too, because the metadata
+    advertises it and clients then reject any authorization response without it.
+    """
+
+    def redirect(self, redirect_to, application):
+        issuer = oauth2_settings.oauth2_authorization_server_issuer(self.request)
+        parts = urlsplit(redirect_to)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "iss"]
+        query.append(("iss", issuer))
+        return super().redirect(urlunsplit(parts._replace(query=urlencode(query))), application)
 
 
 @require_GET
@@ -11,9 +32,8 @@ def oauth_metadata(request: HttpRequest) -> JsonResponse:
     Returns the metadata document so MCP clients (e.g. Claude Code) can discover
     the authorization, token, registration, and revocation endpoints.
     """
-    base_url = request.build_absolute_uri("/")
     return JsonResponse({
-        "issuer": base_url.rstrip("/"),
+        "issuer": oauth2_settings.oauth2_authorization_server_issuer(request),
         "authorization_endpoint": request.build_absolute_uri(reverse("oauth2_provider:authorize")),
         "token_endpoint": request.build_absolute_uri(reverse("oauth2_provider:token")),
         "registration_endpoint": request.build_absolute_uri(reverse("api:oauth_register")),
