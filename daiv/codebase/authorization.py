@@ -163,7 +163,10 @@ def runnable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
     """
     repo_ids = list(repo_ids)
     if user.is_admin:
-        return _catalogued_repo_ids(repo_ids)
+        found = _catalogued_repo_ids(repo_ids)
+        if found or RepositoryCatalog.objects.filter(provider=_provider()).exists():
+            return found
+        return set(repo_ids)
     uid = _resolve_uid(user)
     if uid is None:
         return set()
@@ -175,8 +178,8 @@ def runnable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
 
 
 def assert_catalogued(repo_ids: Iterable[str]) -> None:
-    """Require every repo to be in DAIV's catalog, the repositories DAIV's bot can reach; any repo while the catalog is
-    still empty. For a caller whose access the platform itself proved, such as a CI identity token's pipeline.
+    """Require every repo to be in DAIV's catalog, the repositories DAIV's bot can reach; an empty catalog holds none.
+    For a caller whose access the platform itself proved, such as a CI identity token's pipeline.
 
     Raises:
         RepositoryAccessDenied: carrying the uncatalogued repo ids.
@@ -188,11 +191,7 @@ def assert_catalogued(repo_ids: Iterable[str]) -> None:
 
 
 def _catalogued_repo_ids(repo_ids: list[str]) -> set[str]:
-    catalog = RepositoryCatalog.objects.filter(provider=_provider())
-    found = set(catalog.filter(slug__in=repo_ids).values_list("slug", flat=True))
-    if not found and not catalog.exists():
-        return set(repo_ids)
-    return found
+    return set(RepositoryCatalog.objects.filter(provider=_provider(), slug__in=repo_ids).values_list("slug", flat=True))
 
 
 def viewable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
@@ -236,8 +235,7 @@ def platform_account_can_write(uid: str, repo_id: str) -> bool:
 
 
 def is_catalogued(repo_id: str) -> bool:
-    """Whether ``repo_id`` is in DAIV's catalog. Strict, unlike :func:`assert_catalogued`: an empty catalog holds
-    nothing."""
+    """Whether ``repo_id`` is in DAIV's catalog; an empty catalog holds nothing."""
     return RepositoryCatalog.objects.filter(provider=_provider(), slug=repo_id).exists()
 
 

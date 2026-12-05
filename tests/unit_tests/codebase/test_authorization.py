@@ -470,8 +470,11 @@ class TestAssertCatalogued:
 
         assert denied.value.repo_ids == ["x/y"]
 
-    def test_any_repo_passes_before_the_first_catalog_sync(self):
-        assert_catalogued(["x/y"])
+    def test_no_repo_passes_before_the_first_catalog_sync(self):
+        with pytest.raises(RepositoryAccessDenied) as denied:
+            assert_catalogued(["x/y"])
+
+        assert denied.value.repo_ids == ["x/y"]
 
 
 class TestSearchRunnableRepositories:
