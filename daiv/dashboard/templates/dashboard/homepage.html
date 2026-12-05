@@ -1,10 +1,9 @@
-{% extends "base.html" %}
+{% extends "dashboard/landing_base.html" %}
 {% load icon_tags static %}
 
 {% block title %}DAIV: Open-source self-hosted SWE agents for GitLab &amp; GitHub{% endblock %}
 
-{% block head_extra %}
-{% include "dashboard/_landing_analytics.html" %}
+{% block landing_head %}
 <link rel="describedby" href="{% url 'llms_txt' %}">
 <script type="application/ld+json">
 {
@@ -18,15 +17,7 @@
 }
 </script>
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  "@id": "{{ home_url|escapejs }}#organization",
-  "name": "DAIV",
-  "url": "{{ home_url|escapejs }}",
-  "logo": {"@type": "ImageObject", "url": "{{ logo_url|escapejs }}"},
-  "sameAs": [{% for link in social_links %}"{{ link.url|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]
-}
+{% include "dashboard/_organization.json" with standalone=True %}
 </script>
 <script type="application/ld+json">
 {
@@ -63,12 +54,9 @@
   ]
 }
 </script>
-{% endblock head_extra %}
+{% endblock landing_head %}
 
-{% block content %}
-{% include "dashboard/_landing_nav.html" %}
-
-<main id="main-content">
+{% block main %}
 <!-- Hero -->
 <section class="landing-hero">
     <div class="landing-hero__spotlight"></div>
@@ -615,7 +603,4 @@
         </div>
     </div>
 </section>
-</main>
-
-{% include "dashboard/_landing_footer.html" %}
-{% endblock content %}
+{% endblock main %}

@@ -1,5 +1,3 @@
-import json
-import re
 from datetime import date
 
 from django.test import Client
@@ -8,13 +6,9 @@ import pytest
 from bs4 import BeautifulSoup
 from dashboard import landing
 
+from tests.unit_tests.conftest import json_ld
+
 pytestmark = pytest.mark.django_db
-
-
-def _json_ld(path: str) -> dict[str, dict]:
-    content = Client().get(path).content.decode()
-    blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-    return {data["@type"]: data for data in map(json.loads, blocks)}
 
 
 def test_index_lists_visible_posts_newest_first(write_post):
@@ -44,15 +38,6 @@ def test_future_draft_and_unknown_posts_are_not_found(write_post):
     write_post(slug="draft", draft=True)
     for slug in ("tomorrow", "draft", "nothing"):
         assert Client().get(f"/blog/{slug}/").status_code == 404
-
-
-@pytest.mark.parametrize("path", ["/blog/", "/blog/egress/"])
-def test_skip_link_lands_on_main(write_post, path):
-    write_post()
-    soup = BeautifulSoup(Client().get(path).content, "html.parser")
-
-    skip_link = soup.find("a", class_="skip-link")
-    assert soup.find(id=skip_link["href"].removeprefix("#")).name == "main"
 
 
 def test_debug_previews_unpublished_posts_with_a_marker(write_post, settings):
@@ -97,7 +82,7 @@ def test_share_tags_with_an_image(write_post):
 
 def test_json_ld_describes_the_post(write_post):
     write_post()
-    data = _json_ld("/blog/egress/")["BlogPosting"]
+    data = json_ld(Client().get("/blog/egress/").content)["BlogPosting"]
     assert (data["headline"], data["datePublished"], data["dateModified"], data["url"]) == (
         "Egress",
         "2026-12-14",
@@ -116,7 +101,7 @@ def test_json_ld_describes_the_post(write_post):
 
 def test_json_ld_carries_the_update_date(write_post):
     write_post(updated=date(2026, 12, 15))
-    assert _json_ld("/blog/egress/")["BlogPosting"]["dateModified"] == "2026-12-15"
+    assert json_ld(Client().get("/blog/egress/").content)["BlogPosting"]["dateModified"] == "2026-12-15"
 
 
 def test_post_shows_its_author_and_update_date_in_the_byline(write_post):
@@ -131,14 +116,14 @@ def test_description_replaces_the_summary_in_the_share_tags_and_json_ld(write_po
     content = Client().get("/blog/egress/").content.decode()
     assert '<meta name="description" content="Egress, briefly.">' in content
     assert '<meta property="og:description" content="Egress, briefly.">' in content
-    assert _json_ld("/blog/egress/")["BlogPosting"]["description"] == "Egress, briefly."
-    assert _json_ld("/blog/")["Blog"]["blogPost"][0]["description"] == "Egress, briefly."
+    assert json_ld(Client().get("/blog/egress/").content)["BlogPosting"]["description"] == "Egress, briefly."
+    assert json_ld(Client().get("/blog/").content)["Blog"]["blogPost"][0]["description"] == "Egress, briefly."
 
 
 def test_breadcrumbs_lead_from_home_through_the_blog(write_post):
     write_post()
-    post_crumbs = _json_ld("/blog/egress/")["BreadcrumbList"]["itemListElement"]
-    index_crumbs = _json_ld("/blog/")["BreadcrumbList"]["itemListElement"]
+    post_crumbs = json_ld(Client().get("/blog/egress/").content)["BreadcrumbList"]["itemListElement"]
+    index_crumbs = json_ld(Client().get("/blog/").content)["BreadcrumbList"]["itemListElement"]
     assert [crumb["item"] for crumb in post_crumbs] == [
         "https://daivagent.com/",
         "https://daivagent.com/blog/",
@@ -150,7 +135,7 @@ def test_breadcrumbs_lead_from_home_through_the_blog(write_post):
 def test_index_json_ld_lists_the_posts(write_post):
     write_post(slug="old", title="Old", date=date(2026, 12, 1), updated=date(2026, 12, 10))
     write_post(slug="new", title="New", date=date(2026, 12, 10))
-    blog = _json_ld("/blog/")["Blog"]
+    blog = json_ld(Client().get("/blog/").content)["Blog"]
     assert blog["url"] == "https://daivagent.com/blog/"
     assert blog["publisher"]["@id"] == "https://daivagent.com/#organization"
     assert [(p["headline"], p["url"], p["dateModified"]) for p in blog["blogPost"]] == [

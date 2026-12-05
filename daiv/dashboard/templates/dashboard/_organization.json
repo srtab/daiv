@@ -1,0 +1,9 @@
+{
+  {% if standalone %}"@context": "https://schema.org",{% endif %}
+  "@type": "Organization",
+  "@id": "{{ home_url|escapejs }}#organization",
+  "name": "DAIV",
+  "url": "{{ home_url|escapejs }}",
+  "logo": {"@type": "ImageObject", "url": "{{ logo_url|escapejs }}"},
+  "sameAs": [{% for link in social_links %}"{{ link.url|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]
+}

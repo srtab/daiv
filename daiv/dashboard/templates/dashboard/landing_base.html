@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block head_extra %}
+{% include "dashboard/_landing_analytics.html" %}
+{% block landing_head %}{% endblock %}
+{% endblock head_extra %}
+
+{% block content %}
+<div class="flex min-h-full flex-col">
+{% include "dashboard/_landing_nav.html" %}
+
+<main id="main-content" class="flex-1">
+{% block main %}{% endblock %}
+</main>
+
+{% include "dashboard/_landing_footer.html" %}
+</div>
+{% endblock content %}

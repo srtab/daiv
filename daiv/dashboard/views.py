@@ -33,7 +33,9 @@ class LandingPageView(TemplateView):
     def get_context_data(self, **kwargs):
         return super().get_context_data(
             canonical_url=CANONICAL_ORIGIN + self.request.path,
+            home_url=CANONICAL_ORIGIN + reverse("homepage"),
             og_image_url=urljoin(CANONICAL_ORIGIN, static("dashboard/img/social-preview.png")),
+            logo_url=urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
             quickstart_url=landing.QUICKSTART_URL,
             deployment_url=landing.DEPLOYMENT_URL,
             social_links=landing.SOCIAL_LINKS,
@@ -58,16 +60,12 @@ class HomepageView(LandingPageView):
         "version": __version__,
         "faqs": landing.FAQS,
         "comparisons": COMPARISONS,
-        "logo_url": urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
     }
 
     def get(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             return redirect("dashboard")
         return super().get(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(home_url=CANONICAL_ORIGIN + reverse("homepage"), **kwargs)
 
 
 class ComparisonView(LandingPageView):
@@ -81,7 +79,6 @@ class ComparisonView(LandingPageView):
         return super().get_context_data(
             comparison=comparison,
             checked=CHECKED,
-            home_url=CANONICAL_ORIGIN + reverse("homepage"),
             others=[other for other in COMPARISONS if other is not comparison],
             **kwargs,
         )

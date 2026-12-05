@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import tarfile
 import uuid
 from contextlib import contextmanager
@@ -152,6 +153,19 @@ def sandbox_backend_on(client, session_id: str = "sess-1") -> SandboxFileBackend
 def unacquired_backend(client=None) -> SandboxFileBackend:
     """A ``SandboxFileBackend`` whose session nothing has acquired, as a slash-command turn leaves it."""
     return SandboxFileBackend(SandboxSession(client or FakeSandboxClient(), sandbox_spec()))
+
+
+def json_ld(content: str | bytes) -> dict[str, dict]:
+    """A page's JSON-LD blocks, keyed by their top-level ``@type``."""
+    if isinstance(content, bytes):
+        content = content.decode()
+    blocks = [
+        json.loads(block)
+        for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
+    ]
+    by_type = {block["@type"]: block for block in blocks}
+    assert len(by_type) == len(blocks), "two JSON-LD blocks share a @type"
+    return by_type
 
 
 def recording_backend(*, error: str | None = None) -> CompositeBackend:
