@@ -1,5 +1,4 @@
 import logging
-from dataclasses import replace
 from functools import cached_property
 from typing import Literal
 
@@ -19,7 +18,7 @@ from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
 from core.constants import BOT_LABELS, has_bot_label, has_max_label
-from webhooks.actors import may_mention, may_trigger
+from webhooks.actors import may_comment, may_trigger
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 
@@ -163,9 +162,9 @@ class NoteCallback(GitLabCallback):
 
     def accept_callback(self) -> bool:
         """
-        Check if the webhook is accepted. Only a note that mentions DAIV is checked for who may trigger it, as GitLab
-        has the note: any other note on a merge request is accepted from anyone but DAIV, for the session that owns it
-        to remember.
+        Check if the webhook is accepted, judging the note as GitLab has it. A note that mentions DAIV is checked for
+        who may trigger it; any other note on a merge request is accepted from anyone but DAIV, for the session that
+        owns it to remember.
         """
         if (
             self.object_attributes.noteable_type not in [NoteableType.ISSUE, NoteableType.MERGE_REQUEST]
@@ -174,8 +173,12 @@ class NoteCallback(GitLabCallback):
             or not (self._is_issue_comment or self._is_merge_request_note)
         ):
             return False
-        return not self._mentions_daiv or may_mention(
-            self._repo_config, self.project.path_with_namespace, self._platform_note, self._client.current_user
+        return may_comment(
+            self._repo_config,
+            self.project.path_with_namespace,
+            self._platform_note,
+            self._client.current_user,
+            on_merge_request=self._is_merge_request_note,
         )
 
     async def process_callback(self):
@@ -185,10 +188,10 @@ class NoteCallback(GitLabCallback):
 
         GitLab Note Webhook is called multiple times, one per note/discussion.
         """
+        if (platform_note := self._platform_note) is None:
+            return
         mention = Mention(note_id=self.object_attributes.id, comment_id=self.object_attributes.discussion_id)
         if self.issue and self._is_issue_comment:
-            if (platform_note := self._platform_note) is None:
-                return
             await dispatch_issue_run(
                 client=self._client,
                 repo_id=self.project.path_with_namespace,
@@ -202,7 +205,7 @@ class NoteCallback(GitLabCallback):
             note = Mention(
                 note_id=self.object_attributes.id,
                 comment_id=self.object_attributes.discussion_id,
-                body=self.object_attributes.note,
+                body=platform_note.body,
                 web_url=self.object_attributes.url,
                 on_diff=self.object_attributes.type == NoteType.DIFF_NOTE,
                 location=position.location if (position := self.object_attributes.position) else None,
@@ -213,11 +216,9 @@ class NoteCallback(GitLabCallback):
                     repo_id=self.project.path_with_namespace,
                     merge_request_iid=self.merge_request.iid,
                     title=self.merge_request.title,
-                    author=_author(self.user),
+                    author=_author(platform_note.author),
                     comment=note,
                 )
-                return
-            if (platform_note := self._platform_note) is None:
                 return
             await dispatch_mr_comment_run(
                 client=self._client,
@@ -227,14 +228,14 @@ class NoteCallback(GitLabCallback):
                 title=self.merge_request.title,
                 use_max=has_max_label(self.merge_request.label_names),
                 author=_author(platform_note.author),
-                mention=replace(note, body=platform_note.body),
+                mention=note,
             )
 
     @cached_property
     def _platform_note(self) -> PlatformNote | None:
         """
-        The note as GitLab has it, read by the payload's ids: its author and text, not the payload's, decide a mention.
-        ``None`` when GitLab has no such note.
+        The note as GitLab has it, read by the payload's ids: its author and text, not the payload's, are what DAIV
+        acts on. ``None`` when GitLab has no such note.
         """
         repo_id, note_id = self.project.path_with_namespace, self.object_attributes.id
         try:
@@ -250,6 +251,12 @@ class NoteCallback(GitLabCallback):
 
     @cached_property
     def _mentions_daiv(self) -> bool:
+        """Whether the note mentions DAIV as GitLab has it."""
+        note = self._platform_note
+        return note is not None and note_mentions_daiv(note.body, self._client.current_user)
+
+    @cached_property
+    def _payload_mentions_daiv(self) -> bool:
         return note_mentions_daiv(self.object_attributes.note, self._client.current_user)
 
     @cached_property
@@ -277,7 +284,7 @@ class NoteCallback(GitLabCallback):
             and self.object_attributes.action == NoteAction.CREATE
             and self.issue
             and self.issue.state == "opened"
-            and self._mentions_daiv
+            and self._payload_mentions_daiv
         )
 
 

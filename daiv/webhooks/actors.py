@@ -24,13 +24,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.webhooks")
 
 
-def may_mention(config: RepositoryConfig, repo_id: str, note: Note | None, bot: User) -> bool:
-    """Whether ``note``, a comment as the platform has it, may start or wake a run on ``repo_id``: it exists, still
-    mentions DAIV, isn't DAIV's own, and its author may trigger DAIV."""
-    if note is None or note.author.id == bot.id or not note_mentions_daiv(note.body, bot):
-        logger.info("Not triggering DAIV on %s: the platform has no such comment mentioning DAIV", repo_id)
+def may_comment(
+    config: RepositoryConfig, repo_id: str, note: Note | None, bot: User, *, on_merge_request: bool
+) -> bool:
+    """Whether ``note``, a comment as the platform has it, is accepted. It must exist and not be DAIV's own. On a merge
+    request, one that doesn't mention DAIV is accepted from anyone, for a session that owns it to remember; otherwise
+    it must mention DAIV and its author must be allowed to trigger DAIV."""
+    if note is None:
+        logger.info("Ignoring a comment on %s: the platform has no such comment", repo_id)
         return False
-    return may_trigger(config, repo_id, note.author)
+    if note.author.id == bot.id:
+        logger.info("Ignoring a comment on %s: the platform says DAIV wrote it", repo_id)
+        return False
+    if note_mentions_daiv(note.body, bot):
+        return may_trigger(config, repo_id, note.author)
+    if not on_merge_request:
+        logger.info("Not triggering DAIV on %s: the comment doesn't mention DAIV on the platform", repo_id)
+    return on_merge_request
 
 
 def may_trigger(config: RepositoryConfig, repo_id: str, actor: User | None) -> bool:

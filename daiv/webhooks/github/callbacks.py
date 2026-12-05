@@ -1,5 +1,4 @@
 import logging
-from dataclasses import replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
@@ -20,7 +19,7 @@ from codebase.clients.github.client import github_conclusion_to_status
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
 from core.constants import BOT_LABELS, has_bot_label, has_max_label
-from webhooks.actors import may_mention, may_trigger
+from webhooks.actors import may_comment, may_trigger
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 from webhooks.github.models import (  # noqa: TC001
@@ -43,6 +42,10 @@ logger = logging.getLogger("daiv.webhooks")
 
 def _author(user: User | PlatformUser) -> Author:
     return Author(provider=GitPlatform.GITHUB, uid=user.id, username=user.username)
+
+
+def _mentions_daiv(comment: PlatformNote | None, bot: PlatformUser) -> bool:
+    return comment is not None and note_mentions_daiv(comment.body, bot)
 
 
 def _edited_by_another(action: str, sender: User | None, author: User) -> bool:
@@ -90,7 +93,7 @@ class IssueCallback(GitHubCallback):
         Check the payload first, then the repository configuration, then the issue's reactions: each step costs more
         platform calls than the one before, and most issue events stop at the payload.
         """
-        if not (self.issue.state == "open" and self.action in ["opened", "reopened", "labeled"]):
+        if not (self.issue.state == "open" and self.action in ["opened", "labeled"]):
             return False
 
         # For labeled action, verify that a DAIV label was added
@@ -103,7 +106,7 @@ class IssueCallback(GitHubCallback):
                 logger.debug("Label %s is not a DAIV label, ignoring", self.label.name)
                 return False
 
-        # For opened/reopened, check if issue has DAIV label
+        # For opened, check if issue has DAIV label
         elif not has_bot_label(self.issue.label_names):
             return False
 
@@ -139,7 +142,7 @@ class IssueCallback(GitHubCallback):
     @cached_property
     def _actor(self) -> PlatformUser | None:
         """
-        Who asked for the run, as GitHub records it: the author of an issue opened with a DAIV label, else whoever last
+        Who asked for the run, as GitHub records it: the author of an issue opened with a DAIV label, or whoever last
         added one. ``None`` when GitHub can't say.
         """
         repo_id, number = self.repository.full_name, self.issue.number
@@ -164,9 +167,9 @@ class IssueCommentCallback(GitHubCallback):
 
     def accept_callback(self) -> bool:
         """
-        Check if the webhook is accepted. Only a comment that mentions DAIV is checked for who may trigger it, as GitHub
-        has the comment: any other comment on a pull request is accepted from anyone but DAIV, for the session that owns
-        it to remember.
+        Check if the webhook is accepted, judging the comment as GitHub has it. A comment that mentions DAIV is checked
+        for who may trigger it; any other comment on a pull request is accepted from anyone but DAIV, for the session
+        that owns it to remember.
         """
         if (
             self.action not in ["created", "edited"]
@@ -176,8 +179,12 @@ class IssueCommentCallback(GitHubCallback):
             or not (self._is_issue_comment or self._is_merge_request_comment)
         ):
             return False
-        return not self._mentions_daiv or may_mention(
-            self._repo_config, self.repository.full_name, self._platform_comment, self._client.current_user
+        return may_comment(
+            self._repo_config,
+            self.repository.full_name,
+            self._platform_comment,
+            self._client.current_user,
+            on_merge_request=self._is_merge_request_comment,
         )
 
     async def process_callback(self):
@@ -185,10 +192,10 @@ class IssueCommentCallback(GitHubCallback):
         Trigger the task to address the review feedback or issue comment like the plan approval use case, or remember
         a comment on a pull request a session owns.
         """
+        if (platform_comment := self._platform_comment) is None:
+            return
         mention = Mention(note_id=self.comment.id, comment_id=str(self.comment.id))
         if self._is_issue_comment:
-            if (platform_comment := self._platform_comment) is None:
-                return
             await dispatch_issue_run(
                 client=self._client,
                 repo_id=self.repository.full_name,
@@ -202,7 +209,7 @@ class IssueCommentCallback(GitHubCallback):
             comment = Mention(
                 note_id=self.comment.id,
                 comment_id=str(self.comment.id),
-                body=self.comment.body,
+                body=platform_comment.body,
                 web_url=self.comment.html_url,
             )
             if not self._mentions_daiv:
@@ -211,11 +218,9 @@ class IssueCommentCallback(GitHubCallback):
                     repo_id=self.repository.full_name,
                     merge_request_iid=self.issue.number,
                     title=self.issue.title,
-                    author=_author(self.comment.user),
+                    author=_author(platform_comment.author),
                     comment=comment,
                 )
-                return
-            if (platform_comment := self._platform_comment) is None:
                 return
             await dispatch_mr_comment_run(
                 client=self._client,
@@ -225,11 +230,16 @@ class IssueCommentCallback(GitHubCallback):
                 title=self.issue.title,
                 use_max=has_max_label(self.issue.label_names),
                 author=_author(platform_comment.author),
-                mention=replace(comment, body=platform_comment.body),
+                mention=comment,
             )
 
     @cached_property
     def _mentions_daiv(self) -> bool:
+        """Whether the comment mentions DAIV as GitHub has it."""
+        return _mentions_daiv(self._platform_comment, self._client.current_user)
+
+    @cached_property
+    def _payload_mentions_daiv(self) -> bool:
         return note_mentions_daiv(self.comment.body, self._client.current_user)
 
     @cached_property
@@ -263,7 +273,7 @@ class IssueCommentCallback(GitHubCallback):
             and self.issue.is_issue()
             and self.issue.state == "open"
             and self.action in ["created", "edited"]
-            and self._mentions_daiv
+            and self._payload_mentions_daiv
         )
 
 
@@ -288,13 +298,18 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             or _edited_by_another(self.action, self.sender, self.comment.user)
         ):
             return False
-        return not self._mentions_daiv or may_mention(
-            self._repo_config, self.repository.full_name, self._platform_comment, self._client.current_user
+        return may_comment(
+            self._repo_config,
+            self.repository.full_name,
+            self._platform_comment,
+            self._client.current_user,
+            on_merge_request=True,
         )
 
     @cached_property
     def _mentions_daiv(self) -> bool:
-        return note_mentions_daiv(self.comment.body, self._client.current_user)
+        """Whether the comment mentions DAIV as GitHub has it."""
+        return _mentions_daiv(self._platform_comment, self._client.current_user)
 
     @cached_property
     def _platform_comment(self) -> PlatformNote | None:
@@ -304,10 +319,12 @@ class PullRequestReviewCommentCallback(GitHubCallback):
         )
 
     async def process_callback(self):
+        if (platform_comment := self._platform_comment) is None:
+            return
         comment = Mention(
             note_id=self.comment.id,
             comment_id=str(self.comment.in_reply_to_id or self.comment.id),
-            body=self.comment.body,
+            body=platform_comment.body,
             web_url=self.comment.html_url,
             on_diff=True,
             location=self.comment.location,
@@ -318,11 +335,9 @@ class PullRequestReviewCommentCallback(GitHubCallback):
                 repo_id=self.repository.full_name,
                 merge_request_iid=self.pull_request.number,
                 title=self.pull_request.title,
-                author=_author(self.comment.user),
+                author=_author(platform_comment.author),
                 comment=comment,
             )
-            return
-        if (platform_comment := self._platform_comment) is None:
             return
         await dispatch_mr_comment_run(
             client=self._client,
@@ -332,7 +347,7 @@ class PullRequestReviewCommentCallback(GitHubCallback):
             title=self.pull_request.title,
             use_max=has_max_label([label.name for label in self.pull_request.labels]),
             author=_author(platform_comment.author),
-            mention=replace(comment, body=platform_comment.body),
+            mention=comment,
         )
 
 
