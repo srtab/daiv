@@ -69,6 +69,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 
@@ -138,12 +139,17 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
-SECURE_HSTS_PRELOAD = True
+SECURE_HSTS_PRELOAD = False
 SECURE_HSTS_SECONDS = 31536000
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 # Use CSRF in session instead of cookie: https://docs.djangoproject.com/en/dev/ref/csrf/
 CSRF_USE_SESSIONS = True
 X_FRAME_OPTIONS = "DENY"
+
+# Reverse proxies in front of DAIV. Set 0 when there are none, or clients pick their rate-limit IP via X-Forwarded-For.
+TRUSTED_PROXY_COUNT = config("DJANGO_TRUSTED_PROXY_COUNT", default=1, cast=int)
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+NINJA_NUM_PROXIES = TRUSTED_PROXY_COUNT
 
 
 # STATIC FILES - https://docs.djangoproject.com/en/dev/ref/settings/#static-files

@@ -104,3 +104,50 @@ def test_register_client_invalid_auth_method(api_client):
     )
 
     assert response.status_code == 422
+
+
+def test_register_client_rejects_too_many_redirect_uris(api_client):
+    response = api_client.post(
+        "/api/oauth/register",
+        data=json.dumps({"redirect_uris": [f"http://localhost/callback/{i}" for i in range(11)]}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+
+
+def test_register_client_rejects_an_overlong_redirect_uri(api_client):
+    response = api_client.post(
+        "/api/oauth/register",
+        data=json.dumps({"redirect_uris": ["http://localhost/" + "a" * 2048]}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.django_db
+def test_register_client_accepts_the_largest_allowed_redirect_uris(api_client):
+    uris = [f"http://localhost/{i}/" + "a" * (2048 - len(f"http://localhost/{i}/")) for i in range(10)]
+
+    response = api_client.post(
+        "/api/oauth/register", data=json.dumps({"redirect_uris": uris}), content_type="application/json"
+    )
+
+    assert response.status_code == 201
+
+
+@pytest.mark.django_db
+def test_register_client_throttle_ignores_spoofed_forwarded_for_entries(api_client):
+    def register(spoofed: str):
+        return api_client.post(
+            "/api/oauth/register",
+            data=json.dumps({"redirect_uris": ["http://localhost/callback"]}),
+            content_type="application/json",
+            HTTP_X_FORWARDED_FOR=f"{spoofed}, 203.0.113.9",
+        )
+
+    for i in range(5):
+        assert register(f"10.0.0.{i}").status_code == 201
+
+    assert register("10.0.0.99").status_code == 429

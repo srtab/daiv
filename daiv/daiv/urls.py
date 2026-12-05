@@ -7,11 +7,18 @@ from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
 from dashboard.views import ComparisonView, HomepageView, SkillUsageView
 from mcp_api.oauth import oauth_metadata
 from notifications.views import UserChannelsView
+from oauth2_provider import views as oauth2_views
 from skills import urls as skills_urls
 
 from core.views import HealthCheckView, VersionView
 from daiv.api import api
 from daiv.llms import llms_txt
+
+oauth2_patterns = [
+    path("authorize/", oauth2_views.AuthorizationView.as_view(), name="authorize"),
+    path("token/", oauth2_views.TokenView.as_view(), name="token"),
+    path("revoke_token/", oauth2_views.RevokeTokenView.as_view(), name="revoke-token"),
+]
 
 # The skill page's Models and Usage tabs join the skills namespace here: their views live in apps above skills.
 skills_patterns = [
@@ -41,7 +48,7 @@ urlpatterns = [
     path("dashboard/mcp-servers/", include("mcp_connectors.urls", namespace="mcp_connectors")),
     path("codebase/", include("codebase.urls")),
     path("api/", api.urls),
-    path("oauth/", include("oauth2_provider.urls", namespace="oauth2_provider")),
+    path("oauth/", include((oauth2_patterns, "oauth2_provider"))),
     path(".well-known/oauth-authorization-server", oauth_metadata, name="oauth_metadata"),
     path("-/alive/", HealthCheckView.as_view(), name="health_check"),
     path("-/version/", VersionView.as_view(), name="version"),
