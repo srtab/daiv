@@ -147,9 +147,7 @@ CSRF_USE_SESSIONS = True
 X_FRAME_OPTIONS = "DENY"
 
 # Reverse proxies in front of DAIV. Set 0 when there are none, or clients pick their rate-limit IP via X-Forwarded-For.
-TRUSTED_PROXY_COUNT = config("DJANGO_TRUSTED_PROXY_COUNT", default=1, cast=int)
-ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
-NINJA_NUM_PROXIES = TRUSTED_PROXY_COUNT
+ALLAUTH_TRUSTED_PROXY_COUNT = NINJA_NUM_PROXIES = config("DJANGO_TRUSTED_PROXY_COUNT", default=1, cast=int)
 
 
 # STATIC FILES - https://docs.djangoproject.com/en/dev/ref/settings/#static-files

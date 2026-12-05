@@ -16,18 +16,6 @@ def user(db):
 
 
 @pytest.fixture
-def oauth_app(db):
-    from oauth2_provider.models import Application
-
-    return Application.objects.create(
-        name="test-app",
-        client_type=Application.CLIENT_PUBLIC,
-        authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
-        redirect_uris="http://localhost/callback",
-    )
-
-
-@pytest.fixture
 def access_token(user, oauth_app):
     from oauth2_provider.models import AccessToken
 

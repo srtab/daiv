@@ -106,31 +106,18 @@ def test_register_client_invalid_auth_method(api_client):
     assert response.status_code == 422
 
 
-def test_register_client_rejects_too_many_redirect_uris(api_client):
+@pytest.mark.parametrize(
+    "redirect_uris",
+    [
+        [f"http://localhost/callback/{i}" for i in range(11)],
+        ["http://localhost/" + "a" * 2048],
+        ["http://localhost/a http://localhost/b"],
+    ],
+    ids=["too_many", "overlong", "whitespace"],
+)
+def test_register_client_rejects_redirect_uris_past_the_caps(api_client, redirect_uris):
     response = api_client.post(
-        "/api/oauth/register",
-        data=json.dumps({"redirect_uris": [f"http://localhost/callback/{i}" for i in range(11)]}),
-        content_type="application/json",
-    )
-
-    assert response.status_code == 422
-
-
-def test_register_client_rejects_an_overlong_redirect_uri(api_client):
-    response = api_client.post(
-        "/api/oauth/register",
-        data=json.dumps({"redirect_uris": ["http://localhost/" + "a" * 2048]}),
-        content_type="application/json",
-    )
-
-    assert response.status_code == 422
-
-
-def test_register_client_rejects_whitespace_inside_a_redirect_uri(api_client):
-    response = api_client.post(
-        "/api/oauth/register",
-        data=json.dumps({"redirect_uris": ["http://localhost/a http://localhost/b"]}),
-        content_type="application/json",
+        "/api/oauth/register", data=json.dumps({"redirect_uris": redirect_uris}), content_type="application/json"
     )
 
     assert response.status_code == 422

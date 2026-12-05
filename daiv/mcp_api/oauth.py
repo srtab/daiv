@@ -17,6 +17,8 @@ class AuthorizationView(BaseAuthorizationView):
     """
 
     def redirect(self, redirect_to, application):
+        if not oauth2_settings.COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS:
+            return super().redirect(redirect_to, application)
         issuer = oauth2_settings.oauth2_authorization_server_issuer(self.request)
         parts = urlsplit(redirect_to)
         query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "iss"]
@@ -41,7 +43,7 @@ def oauth_metadata(request: HttpRequest) -> JsonResponse:
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "authorization_response_iss_parameter_supported": True,
+        "authorization_response_iss_parameter_supported": oauth2_settings.COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS,
         "token_endpoint_auth_methods_supported": ["none", "client_secret_post"],
         "scopes_supported": ["mcp"],
     })
