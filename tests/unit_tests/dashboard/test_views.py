@@ -42,7 +42,7 @@ from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
-from daiv import __version__
+from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob
 from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
 from tests.unit_tests.sessions.conftest import grant_read_access
@@ -1265,3 +1265,34 @@ class TestSpendExport:
         _response, rows = self._csv(member_client, scope="all")
 
         assert [row["repo_id"] for row in rows] == ["acme/api"]
+
+
+@pytest.mark.django_db
+class TestErrorPages:
+    @pytest.fixture(autouse=True)
+    def _debug_off(self, settings):
+        settings.DEBUG = False
+
+    def test_an_unknown_address_gets_the_landing_404_page(self):
+        response = Client().get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert "404.html" in [t.name for t in response.templates]
+        page = BeautifulSoup(response.content, "html.parser")
+        assert page.select_one('meta[name="robots"]')["content"] == "noindex"
+        assert {reverse("homepage"), DOCS_URL, reverse("blog:index")} <= {a["href"] for a in page.select("main a")}
+        footer = page.select_one("footer.landing-footer")
+        assert all(footer.find("a", href=link.url) for link in landing.SOCIAL_LINKS)
+
+    def test_a_signed_in_user_is_sent_back_to_the_dashboard(self, member_client):
+        response = member_client.get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("dashboard"))
+
+    def test_a_server_error_gets_the_landing_500_page(self):
+        with patch("dashboard.views.HomepageView.get", side_effect=RuntimeError):
+            response = Client(raise_request_exception=False).get(reverse("homepage"))
+
+        assert response.status_code == 500
+        assert "Something went wrong</h1>" in response.content.decode()

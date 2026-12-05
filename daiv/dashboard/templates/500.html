@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Server error — DAIV{% endblock %}
+
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+{% comment %}Django renders this page without the request or context processors: no user,
+build_info or blog_has_posts here, so the landing nav and footer partials can't be used.{% endcomment %}
+<div class="flex min-h-full flex-col">
+<header class="border-b border-border">
+    <div class="landing-container py-4">
+        <a href="{% url 'homepage' %}" class="flex w-fit items-center">
+            <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-7">
+        </a>
+    </div>
+</header>
+
+<main class="flex-1">
+<section class="landing-page">
+    <div class="landing-container">
+        <p class="landing-eyebrow">500</p>
+        <h1 class="landing-heading">Something went wrong</h1>
+        <p class="landing-lede">DAIV hit an error it could not recover from. Try again in a moment.</p>
+
+        <div class="mt-12 flex flex-col gap-3 sm:flex-row sm:gap-4">
+            <a href="{% url 'homepage' %}" class="landing-button landing-button--primary">Back to the homepage</a>
+        </div>
+    </div>
+</section>
+</main>
+</div>
+{% endblock content %}

@@ -3,10 +3,11 @@ from urllib.parse import urljoin
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse, StreamingHttpResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.views.decorators.csrf import requires_csrf_token
 from django.views.generic import TemplateView, View
 
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
@@ -75,6 +76,12 @@ class ComparisonView(LandingPageView):
             others=[other for other in COMPARISONS if other is not comparison],
             **kwargs,
         )
+
+
+@requires_csrf_token
+def page_not_found(request, exception):
+    """Django's default 404 handler, plus the social links the landing footer lists."""
+    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS}, status=404)
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):
