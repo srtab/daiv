@@ -662,7 +662,8 @@ text on a `surface-3` chip:
 ```
 
 Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`. A bare dot is
-`.status-dot` with the same tones.
+`.status-dot` with the same tones. A dot that marks something other than a status takes a plain fill:
+`bg-accent` for something waiting on the user, `bg-text-muted` for unread updates.
 
 ### Notices
 
@@ -813,7 +814,7 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   `:root[data-sidebar="rail"]`, which also sets `--app-sidebar-width` to 4rem so the sheet
   inset follows. Anything the rail must hide carries `sidebar__collapsible` — the lists'
   whole scroller does — and anything only the rail shows carries `sidebar__rail-only`: the
-  dot that stands in for the unread count, and the New chat, Search, Sessions (dotted while
+  dot that stands in for the Notifications badge, and the New chat, Search, Sessions (dotted while
   anything runs) and Scheduled icons that stand in for the lists and their headings. The elements it
   re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__footer-link` /
   `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
@@ -839,8 +840,10 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   sign-out. It opens upward over the full sidebar and the sheet, and beside the rail
   (`sidebar__account-menu`). The chip takes the active state on any of those pages: they
   share the one `account` section in `SECTION_URL_NAMES`.
-- **Notifications.** A nav item with the unread count from the `nav` store; the rail shows
-  a dot instead, and the mobile top bar's menu button carries the same dot.
+- **Notifications.** A nav item whose teal badge counts what Needs you lists (`needsYou` in
+  the `nav` store). When nothing needs you but updates are unread, a `bg-text-muted` dot
+  labelled "Unread updates" takes the badge's place. The rail shows one dot instead, teal or
+  muted the same way, and the mobile top bar's menu button carries the same dot.
 
 ### Session sidebar
 
