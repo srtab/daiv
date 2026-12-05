@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Page not found — DAIV{% endblock %}
+
+{% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="flex min-h-full flex-col">
+{% include "dashboard/_landing_nav.html" %}
+
+<main id="main-content" class="flex-1">
+<section class="landing-page">
+    <div class="landing-container">
+        <p class="landing-eyebrow">404</p>
+        <h1 class="landing-heading">Page not found</h1>
+        <p class="landing-lede">Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved.</p>
+
+        <div class="mt-12 flex flex-col gap-3 sm:flex-row sm:gap-4">
+            {% if user.is_authenticated %}
+            <a href="{% url 'dashboard' %}" class="landing-button landing-button--primary">Back to the dashboard</a>
+            {% else %}
+            <a href="{% url 'homepage' %}" class="landing-button landing-button--primary">Back to the homepage</a>
+            {% endif %}
+            <a href="{{ build_info.docs_url }}" rel="noopener noreferrer" class="landing-button landing-button--secondary">Read the documentation</a>
+            {% if blog_has_posts %}<a href="{% url 'blog:index' %}" class="landing-button landing-button--secondary">Read the blog</a>{% endif %}
+        </div>
+    </div>
+</section>
+</main>
+
+{% include "dashboard/_landing_footer.html" %}
+</div>
+{% endblock content %}

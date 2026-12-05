@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Show a DAIV page, with links back to the homepage, the documentation and the blog, for an address that does not exist or a server error, instead of Django's plain one; both are kept out of search results ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
 
@@ -40,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix every signed-out visit to a public page, such as the homepage, the comparisons, the blog or a missing page, saving a 30-day session in Redis and setting a session cookie ([#1918](https://github.com/srtab/daiv/pull/1918))
+- Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends; deployments that copied it should remove its `add_header Strict-Transport-Security` line, which leaves DAIV's one-year `max-age` as the only one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide publishing port 8000 on every interface, which let clients skip Nginx and set `X-Forwarded-Proto`: Compose now binds it to `127.0.0.1` and Swarm asks for a firewall rule. Deployments that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))
 - Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
