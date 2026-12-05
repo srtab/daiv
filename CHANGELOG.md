@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep an error toast until it is closed; other toasts pause while hovered or focused, every toast has a close button, and screen readers announce them ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Open a session page and start a run sooner: a conversation is rebuilt from its Redis checkpoint in a few round trips instead of about seven per step since its last snapshot, and a branch's merge request is cached for an hour instead of a minute, still cleared by its webhooks ([#1906](https://github.com/srtab/daiv/pull/1906))
 - Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, so it goes down on its own as you answer, retry or archive anywhere; the notifications page opens on a **Needs you** tab, with the history under **Updates**, and Home's **Needs you** adds paused sessions and lists findings only of jobs you started ([#1903](https://github.com/srtab/daiv/pull/1903))
+- Show only images served by DAIV itself in a session's agent messages, and only embedded images, audio and video in HTML artifacts, so a message or report can no longer make your browser send data to another site; an image from elsewhere is left out
 
 ### Added
 

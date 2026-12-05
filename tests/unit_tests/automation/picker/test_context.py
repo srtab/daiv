@@ -6,6 +6,8 @@ later tasks. These tests only cover the Python helper that produces context vars
 """
 
 import json
+import re
+from html.parser import HTMLParser
 
 import pytest
 
@@ -426,3 +428,39 @@ def test_pill_variant_is_the_default(providers):
     )
     assert "agent-pill--locked" in html
     assert "model-label" not in html
+
+
+class _XDataCollector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.x_data: list[str] = []
+        self.stray_tags: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "x-data" in attrs:
+            self.x_data.append(attrs["x-data"])
+        if tag == "b":
+            self.stray_tags.append(tag)
+
+
+def test_provider_label_cannot_break_out_of_the_picker_attribute(providers):
+    """An admin-set display name is rendered into every user's picker, inside a single-quoted ``x-data``."""
+    from django.template.loader import render_to_string
+
+    label = """O'Router "x" <b>bold</b>"""
+    Provider.objects.filter(slug="openrouter").update(display_name=label)
+    ctx = agent_picker_context()
+
+    html = render_to_string("automation/_agent_picker.html", {"providers": ctx["agent_picker_providers"]})
+
+    assert label not in html
+    assert "<b>" not in html
+    parser = _XDataCollector()
+    parser.feed(html)
+    assert parser.stray_tags == []
+    assert len(parser.x_data) == 1
+    match = re.search(r"providers: (\[.*\]),\s*catalogUrl:", parser.x_data[0], re.S)
+    assert match is not None
+    labels = {p["slug"]: p["label"] for p in json.loads(match.group(1))}
+    assert labels["openrouter"] == label

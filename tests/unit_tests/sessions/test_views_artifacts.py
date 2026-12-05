@@ -242,6 +242,8 @@ def test_raw_always_sends_the_sandbox_policy(member_client, member_user, filenam
     assert csp.startswith("sandbox allow-scripts allow-popups;")
     assert "frame-ancestors 'self'" in csp
     assert "connect-src 'none'" in csp
+    assert "img-src data: blob:;" in csp
+    assert "media-src data: blob:;" in csp
     assert resp["X-Content-Type-Options"] == "nosniff"
     assert resp["X-Frame-Options"] == "SAMEORIGIN"
     assert resp["Referrer-Policy"] == "no-referrer"
