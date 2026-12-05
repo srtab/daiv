@@ -13,6 +13,8 @@ import socket
 from ipaddress import ip_address
 from typing import TYPE_CHECKING
 
+import anyio
+
 if TYPE_CHECKING:
     import pytest
 
@@ -117,6 +119,7 @@ class FakeNetwork:
         self.connections: list[FakeConnection] = []
         self._responses: list[bytes] = []
         self._refused: set[str] = set()
+        self._black_holes: set[str] = set()
 
     def respond(self, status: int = 200, headers: dict[str, str] | None = None, body: bytes = b"ok") -> None:
         """Queue the response for the next connection; once the queue is empty connections answer ``200 ok``."""
@@ -125,9 +128,16 @@ class FakeNetwork:
     def refuse(self, host: str) -> None:
         self._refused.add(host)
 
+    def black_hole(self, host: str) -> None:
+        """Connections to ``host`` hang until their timeout runs out."""
+        self._black_holes.add(host)
+
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         if host in self._refused:
             raise ConnectionRefusedError(f"connection to {host} refused")
+        if host in self._black_holes:
+            await anyio.sleep(timeout if timeout is not None else 3600)
+            raise TimeoutError(f"connection to {host} timed out")
         connection = FakeConnection(host, port, self._responses.pop(0) if self._responses else http_response())
         self.connections.append(connection)
         return connection
@@ -139,6 +149,9 @@ class FakeNetwork:
         pass
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> FakeNetwork:
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.lower(), raising=False)
         monkeypatch.setattr("httpcore._async.connection_pool.AutoBackend", lambda: self)
         monkeypatch.setattr("httpcore2._async.connection_pool.AutoBackend", lambda: self)
         return self

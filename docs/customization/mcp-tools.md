@@ -165,7 +165,7 @@ Every member, admins included, can add personal MCP servers from the **MCP Serve
 
 **Header values are always literal.** A personal server's headers cannot be an `env_ref`, so a member cannot probe the DAIV host's environment through their own configuration.
 
-**Public addresses only.** A personal server's host must resolve to public addresses only, never a private, loopback, link-local or Docker service address. DAIV checks when you save the server, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. Run an internal MCP server as a global server instead, which an admin adds. DAIV connects to a personal server directly, without the `HTTP(S)_PROXY` environment variables.
+**Public addresses only.** A personal server's host must resolve to public addresses only, never a private, loopback, link-local or Docker service address, and must not be a name reserved for local use, such as `localhost`, `.local` or `.internal`. DAIV checks when you save the server, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. When the `HTTP(S)_PROXY` environment variables send a request through a proxy, the proxy resolves the host, so DAIV checks it before each request instead. Run an internal MCP server as a global server instead, which an admin adds.
 
 **Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP Servers** page flags it with a **Shadowed** badge.
 

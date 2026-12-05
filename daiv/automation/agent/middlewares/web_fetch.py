@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import copy
 import hashlib
 import logging
 import re
-import socket
 import zlib
 from typing import TYPE_CHECKING, Annotated, NamedTuple
 from urllib.parse import unquote, urldefrag, urljoin, urlparse, urlunparse
@@ -22,7 +20,7 @@ from langchain_core.tools import tool
 from automation.agent.base import get_model
 from automation.conf import settings as automation_env_settings
 from core.site_settings import site_settings
-from core.ssrf import BlockedAddressError, aresolve_public, public_only_transport
+from core.ssrf import BlockedAddressError, public_only_client_options
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
@@ -152,6 +150,8 @@ async def _fetch_url_text(
     # Handle redirects manually so we can detect cross-host redirects.
     if location := _redirect_location(response):
         redirect_url = _upgrade_http_to_https(urljoin(url, location))
+        if redirect_url == url:
+            raise ValueError(f"{url} redirects to plain HTTP, which web_fetch does not follow")
         if urlparse(redirect_url).netloc != urlparse(url).netloc:
             raise _CrossHostRedirectError(redirect_url)
 
@@ -185,25 +185,11 @@ async def _get(
     """
     from httpx import AsyncClient, AsyncHTTPTransport
 
-    if proxy_url:
-        await _check_proxied_target(url)
-        client = AsyncClient(proxy=proxy_url)
-    else:
-        client = AsyncClient(transport=public_only_transport(AsyncHTTPTransport))
+    client = AsyncClient(**public_only_client_options(AsyncHTTPTransport, proxy=proxy_url))
     async with client, client.stream("GET", url, headers=headers, timeout=timeout_seconds) as response:
         is_page = response.status_code < 400 and not _redirect_location(response)
         body = await _read_capped(response, url) if is_page else b""
     return response, body
-
-
-async def _check_proxied_target(url: str) -> None:
-    """
-    The proxy resolves the name itself, so only refuse what resolves to a non-public address here.
-
-    A name the local resolver cannot answer is left to the proxy, whose own DNS may be the only one that can.
-    """
-    with contextlib.suppress(socket.gaierror):
-        await aresolve_public(urlparse(url).hostname or "")
 
 
 def _redirect_location(response: Response) -> str | None:
@@ -224,6 +210,7 @@ async def _read_capped(response: Response, url: str) -> bytes:
     if encoding not in {"identity", "gzip", "x-gzip", "deflate"}:
         raise ValueError(f"Response from {url} uses an unsupported content encoding: {encoding}")
     decompressor = None if encoding == "identity" else zlib.decompressobj(zlib.MAX_WBITS | 32)
+    raw_deflate = False
     body = bytearray()
     try:
         async for data in response.aiter_raw():
@@ -232,7 +219,14 @@ async def _read_capped(response: Response, url: str) -> bytes:
                     body += data
                     data = b""
                 else:
-                    body += decompressor.decompress(data, _MAX_RESPONSE_BYTES + 1 - len(body))
+                    try:
+                        body += decompressor.decompress(data, _MAX_RESPONSE_BYTES + 1 - len(body))
+                    except zlib.error:
+                        if encoding != "deflate" or body or raw_deflate:
+                            raise
+                        # Some servers send "deflate" without its zlib header, as httpx's own decoder allows.
+                        decompressor, raw_deflate = zlib.decompressobj(-zlib.MAX_WBITS), True
+                        continue
                     data = decompressor.unconsumed_tail
                 if len(body) > _MAX_RESPONSE_BYTES:
                     raise too_large

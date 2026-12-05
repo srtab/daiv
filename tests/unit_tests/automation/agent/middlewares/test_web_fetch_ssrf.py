@@ -1,6 +1,7 @@
 import gzip
 import os
 import tracemalloc
+import zlib
 
 import pytest
 from pytest_httpx import IteratorStream
@@ -84,6 +85,45 @@ async def test_same_host_http_redirect_is_upgraded_to_https(httpx_mock):
     final_url, _content_type, body = await _fetch("https://site.test/")
 
     assert (final_url, body) == ("https://site.test/new", "ok")
+
+
+async def test_same_host_redirect_to_plain_http_is_reported_instead_of_looping(httpx_mock):
+    httpx_mock.add_response(
+        url="https://legacy.test/doc", status_code=301, headers={"location": "http://legacy.test/doc"}
+    )
+
+    with pytest.raises(ValueError, match="redirects to plain HTTP"):
+        await _fetch("https://legacy.test/doc")
+
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("host", ["admin.localhost", "printer.local", "metadata.google.internal"])
+async def test_proxied_fetch_refuses_a_name_reserved_for_local_use(fake_dns, httpx_mock, host):
+    with pytest.raises(ValueError, match=BLOCKED):
+        await _fetch(f"http://{host}:8080/", proxy_url=PROXY)
+
+    assert httpx_mock.get_requests() == []
+
+
+async def test_environment_proxy_carries_a_direct_fetch(monkeypatch, fake_dns, fake_network):
+    monkeypatch.setenv("HTTP_PROXY", "http://egress.test:3128")
+    fake_dns.add("public.test", PUBLIC)
+
+    _final_url, _content_type, body = await _fetch("http://public.test/")
+
+    assert body == "ok"
+    assert [connection.host for connection in fake_network.connections] == ["egress.test"]
+
+
+async def test_environment_proxy_does_not_carry_an_internal_target(monkeypatch, fake_dns, fake_network):
+    monkeypatch.setenv("HTTP_PROXY", "http://egress.test:3128")
+    fake_dns.add("internal.test", "10.0.0.5")
+
+    with pytest.raises(ValueError, match=BLOCKED):
+        await _fetch("http://internal.test/")
+
+    assert fake_network.connections == []
 
 
 async def test_proxied_fetch_checks_the_target_before_sending(fake_dns, httpx_mock):
@@ -170,6 +210,19 @@ async def test_requests_only_encodings_it_can_decode_within_the_cap(fake_dns, fa
 async def test_gzip_response_is_decoded(fake_dns, fake_network):
     fake_dns.add("site.test", PUBLIC)
     fake_network.respond(headers={"Content-Encoding": "gzip"}, body=gzip.compress(b"hello"))
+
+    _final_url, _content_type, body = await _fetch("https://site.test/")
+
+    assert body == "hello"
+
+
+@pytest.mark.parametrize("wbits", [zlib.MAX_WBITS, -zlib.MAX_WBITS], ids=["zlib-wrapped", "raw"])
+async def test_deflate_response_is_decoded(fake_dns, fake_network, wbits):
+    compressor = zlib.compressobj(wbits=wbits)
+    fake_dns.add("site.test", PUBLIC)
+    fake_network.respond(
+        headers={"Content-Encoding": "deflate"}, body=compressor.compress(b"hello") + compressor.flush()
+    )
 
     _final_url, _content_type, body = await _fetch("https://site.test/")
 

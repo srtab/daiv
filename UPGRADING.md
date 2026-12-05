@@ -3,6 +3,19 @@
 This guide lists what you must do to upgrade across a release with breaking changes. Each
 section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
+## Upgrade from 3.0.0
+
+DAIV now refuses outbound requests that members or the agent point at DAIV's own network.
+
+### Before you upgrade
+
+1. Move personal MCP servers on internal hosts to global servers. A personal server whose host
+   is a name reserved for local use, such as `.local` or `.internal`, or resolves to a private,
+   loopback, link-local or other non-public address, stops loading in runs and fails **Test
+   connection** and **Refresh tools**. An admin can add the same endpoint as a global server.
+2. Stop relying on `web_fetch` for intranet pages. It refuses the same hosts, auth headers
+   configured for them included, and no setting allows them.
+
 ## Upgrade from 2.0.0
 
 DAIV now runs every agent run in the sandbox, adds a web dashboard with sign-in, and moves

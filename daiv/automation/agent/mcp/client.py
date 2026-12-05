@@ -14,7 +14,7 @@ from langchain_core.tools import StructuredTool, ToolException
 from langgraph.errors import GraphBubbleUp
 from mcp.shared.exceptions import MCPError
 
-from core.ssrf import public_only_transport
+from core.ssrf import public_only_client_options
 
 from .errors import SOFT_FAILURES, classify, status_message
 
@@ -101,15 +101,15 @@ def build_client(
         auth: httpx2.Auth | None = None,
         **kwargs,
     ) -> httpx2.AsyncClient:
-        client_transport = http_transport
-        if client_transport is None and public_only:
-            client_transport = public_only_transport(httpx2.AsyncHTTPTransport)
+        routing: dict[str, Any] = {"transport": http_transport}
+        if http_transport is None and public_only:
+            routing = public_only_client_options(httpx2.AsyncHTTPTransport)
         return httpx2.AsyncClient(
             headers=headers,
             timeout=timeout or _DEFAULT_TIMEOUT,
             auth=auth,
-            transport=client_transport,
             event_hooks={"response": [_record_call_status]},
+            **routing,
             **kwargs,
         )
 

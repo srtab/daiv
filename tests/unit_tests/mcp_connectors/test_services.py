@@ -974,3 +974,17 @@ async def test_test_connection_refuses_a_public_only_server_that_resolves_intern
     assert result["ok"] is False
     assert "non-public address" in result["error"]
     assert fake_network.connections == []
+
+
+async def test_test_connection_sends_a_public_only_probe_through_the_environment_proxy(
+    monkeypatch, fake_dns, fake_network
+):
+    from mcp_connectors.services import test_connection
+
+    monkeypatch.setenv("HTTP_PROXY", "http://egress.test:3128")
+    fake_dns.add("public.test", "93.184.216.34")
+
+    await test_connection({"transport": "http", "url": "http://public.test/mcp", "headers": [], "public_only": True})
+
+    assert fake_network.connections
+    assert {connection.host for connection in fake_network.connections} == {"egress.test"}
