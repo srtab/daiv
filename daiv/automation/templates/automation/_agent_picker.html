@@ -127,7 +127,7 @@ The caller is responsible for loading ``automation/js/agent-picker.js`` (deferre
 </span>
 {% else %}
 <div x-data='agentPicker({
-        providers: {{ providers|safe }},
+        providers: {{ providers }},
         catalogUrl: "{% url 'api:agent_models' %}",
         initialAgentModel: "{{ initial_agent_model|default:''|escapejs }}",
         initialThinkingLevel: "{{ initial_thinking_level|default:''|escapejs }}",

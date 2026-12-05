@@ -6,8 +6,10 @@ later tasks. These tests only cover the Python helper that produces context vars
 """
 
 import json
+import re
 
 import pytest
+from bs4 import BeautifulSoup
 
 from automation.picker.context import agent_picker_context
 from core.models import Provider, ProviderType
@@ -426,3 +428,20 @@ def test_pill_variant_is_the_default(providers):
     )
     assert "agent-pill--locked" in html
     assert "model-label" not in html
+
+
+def test_provider_label_cannot_break_out_of_the_picker_attribute(providers):
+    """An admin-set display name is rendered into every user's picker, inside a single-quoted ``x-data``."""
+    from django.template.loader import render_to_string
+
+    label = """O'Router "x" <b>bold</b>"""
+    Provider.objects.filter(slug="openrouter").update(display_name=label)
+    ctx = agent_picker_context()
+
+    html = render_to_string("automation/_agent_picker.html", {"providers": ctx["agent_picker_providers"]})
+
+    (picker,) = BeautifulSoup(html, "html.parser").select("[x-data]")
+    match = re.search(r"providers: (\[.*\]),\s*catalogUrl:", picker["x-data"], re.S)
+    assert match is not None
+    labels = {p["slug"]: p["label"] for p in json.loads(match.group(1))}
+    assert labels["openrouter"] == label

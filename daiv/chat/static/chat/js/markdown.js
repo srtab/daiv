@@ -25,12 +25,47 @@
       .map((p) => `<p>${escapeHtml(p).replaceAll("\n", "<br>")}</p>`)
       .join("");
 
-  const sanitize = (html) =>
-    window.DOMPurify.sanitize(html, {
+  const isLocalResource = (value) => {
+    try {
+      const url = new URL(value, window.location.href);
+      return url.protocol === "data:" || url.protocol === "blob:" || url.origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  };
+
+  // Agent output is untrusted: a resource it points at another origin is fetched by every viewer's browser.
+  const confineResources = (node) => {
+    const offOrigin = (attr) => node.hasAttribute(attr) && !isLocalResource(node.getAttribute(attr));
+
+    if (offOrigin("src") || offOrigin("poster")) {
+      node.remove();
+      return;
+    }
+    if (offOrigin("background")) {
+      node.removeAttribute("background");
+    }
+    if ((node.tagName === "A" || node.tagName === "AREA") && node.hasAttribute("target")) {
+      node.setAttribute("rel", "noopener noreferrer");
+    }
+  };
+
+  let hooksInstalled = false;
+
+  const sanitize = (html) => {
+    if (!hooksInstalled) {
+      window.DOMPurify.addHook("afterSanitizeAttributes", confineResources);
+      hooksInstalled = true;
+    }
+
+    return window.DOMPurify.sanitize(html, {
       USE_PROFILES: { html: true },
       ADD_ATTR: ["target", "rel", "class"],
       FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
+      // Both can name an external URL the hook cannot vet in one attribute check.
+      FORBID_ATTR: ["style", "srcset"],
     });
+  };
 
   const highlightAll = (html) => {
     const tmpl = document.createElement("template");
