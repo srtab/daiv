@@ -18,7 +18,7 @@ from sessions.models import EventState, Run, RunStatus, Session, SessionArchive,
 from sessions.queue import ENQUEUE_FAILED_PREFIX
 
 from core import worker_liveness
-from tests.unit_tests.sessions.conftest import create_archive, make_task_result
+from tests.unit_tests.sessions.conftest import checkpoint_tuple, create_archive, make_task_result
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
 
@@ -437,9 +437,7 @@ class TestArchiveSessionsCommand:
     def test_it_archives_live_threads_and_skips_sessions_already_archived(self):
         live, expired, archived = (_make_session() for _ in range(3))
         create_archive(archived.thread_id, 0, [HumanMessage(content="old", id="o1")])
-        checkpoints = {
-            live.thread_id: SimpleNamespace(checkpoint={"channel_values": {"messages": [HumanMessage("hi", id="h1")]}})
-        }
+        checkpoints = {live.thread_id: checkpoint_tuple({"messages": [HumanMessage("hi", id="h1")]})}
         checkpointer = SimpleNamespace(
             aget_tuple=AsyncMock(side_effect=lambda config: checkpoints.get(config["configurable"]["thread_id"]))
         )
@@ -460,7 +458,7 @@ class TestArchiveSessionsCommand:
 
     def test_it_fails_naming_the_sessions_it_could_not_archive(self):
         failing, live = _make_session(), _make_session()
-        checkpoint = SimpleNamespace(checkpoint={"channel_values": {"messages": [HumanMessage("hi", id="h1")]}})
+        checkpoint = checkpoint_tuple({"messages": [HumanMessage("hi", id="h1")]})
 
         def _read(config):
             if config["configurable"]["thread_id"] == failing.thread_id:

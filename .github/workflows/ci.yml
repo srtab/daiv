@@ -69,6 +69,17 @@ jobs:
     runs-on: ubuntu-latest
     needs: lint
 
+    services:
+      redis:
+        image: redis:8.6-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
       - name: Install libomp-dev
         run: sudo apt-get install -y libomp-dev
@@ -96,3 +107,5 @@ jobs:
 
       - name: Run Unittests
         run: make test
+        env:
+          DAIV_TEST_REDIS_URL: redis://localhost:6379/0
