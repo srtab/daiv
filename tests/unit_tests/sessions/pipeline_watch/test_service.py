@@ -170,6 +170,27 @@ class TestVerdicts:
         assert (await _event()).wake is True
 
 
+class TestNeedsYouPoke:
+    async def test_a_passing_pipeline_pokes_the_merge_request_owner(self, watch, member_user):
+        await _owned(owner=member_user)
+        watch.platform.pipeline = make_pipeline("success")
+
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
+            await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+            await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        publish.assert_called_once_with(member_user.pk)
+
+    async def test_a_failing_pipeline_does_not_poke(self, watch, member_user):
+        await _owned(owner=member_user)
+        watch.platform.pipeline = make_pipeline("failed")
+
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
+            await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        publish.assert_not_called()
+
+
 class TestCiSubjects:
     """A GitLab pipeline covers the whole commit, so the merge request has one CI subject; GitHub runs one workflow
     run per workflow on a commit, and each workflow is a subject of its own."""

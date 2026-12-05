@@ -11,7 +11,7 @@
 
 {% block content %}
 <div x-data="{ mobileNavOpen: false }"
-     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0 }}, running_runs: {{ nav_running_jobs|default:0 }}, own_running_runs: {{ nav_own_running_jobs|default:0 }} } })"
+     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0 }}, needs_you_count: {{ needs_you_count|default:0 }}, running_runs: {{ nav_running_jobs|default:0 }}, own_running_runs: {{ nav_own_running_jobs|default:0 }} } })"
      @keydown.escape.window="mobileNavOpen = false"
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">
@@ -46,8 +46,10 @@
               class="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border text-text-muted transition-colors hover:text-text"
               aria-label="{% translate 'Open navigation' %}">
         {% icon "bars-3" "h-5 w-5" %}
-        <span x-show="$store.nav.unread > 0" x-cloak aria-hidden="true"
+        <span x-show="$store.nav.needsYou > 0" x-cloak aria-hidden="true"
               class="status-dot absolute top-2 right-2 bg-accent"></span>
+        <span x-show="$store.nav.needsYou === 0 && $store.nav.unread > 0" x-cloak aria-hidden="true"
+              class="status-dot absolute top-2 right-2 bg-text-muted"></span>
       </button>
       <a href="{% url 'dashboard' %}" class="brand-wordmark flex items-center gap-2.5">
         <span class="brand-mark">{% icon "daiv-mark" "h-3.5 w-3.5" %}</span>

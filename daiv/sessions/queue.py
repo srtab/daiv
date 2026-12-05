@@ -164,7 +164,7 @@ def _claim_queued(run: Run) -> bool:
     with transaction.atomic():
         if Run.objects.filter(pk=run.pk, status=RunStatus.QUEUED).update(status=RunStatus.READY) != 1:
             return False
-        session_changed(run.session_id)
+        session_changed(run.session_id, needs_you=True)
         if run.waits_for_id is not None:
             _rebase_on_waited_branch(run)
     run.refresh_from_db()

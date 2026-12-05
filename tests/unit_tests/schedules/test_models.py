@@ -377,6 +377,9 @@ class TestScheduledJobDispatchFailure:
         assert (job.failing_since, job.dispatch_error, job.dispatch_error_repo_ids) == (None, "", [])
         assert set(fields) == {"failing_since", "dispatch_error", "dispatch_error_repo_ids"}
 
+    def test_clearing_without_a_streak_mutates_nothing(self):
+        assert self._job().clear_dispatch_failure() == []
+
     @pytest.mark.parametrize(
         ("error", "repo_ids", "expected"),
         [

@@ -27,6 +27,7 @@ from automation.picker.context import agent_picker_context
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import ScheduledJob, ScheduleTemplate
+from schedules.signals import schedule_viewed
 
 logger = logging.getLogger("daiv.schedules")
 
@@ -159,6 +160,11 @@ class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     template_name = "schedules/schedule_form.html"
     success_url = reverse_lazy("schedule_list")
     success_message = "Schedule '%(name)s' updated."
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        schedule_viewed.send_robust(sender=ScheduledJob, schedule=self.object, user=request.user)
+        return response
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()

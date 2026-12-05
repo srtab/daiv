@@ -568,3 +568,13 @@ msgstr "Isto desaparece no próximo pedido bem-sucedido ao fornecedor, quando gu
 
 msgid "Open provider settings"
 msgstr "Abrir definições do fornecedor"
+
+#, python-format
+msgid "Page %(number)s of %(total)s"
+msgstr "Página %(number)s de %(total)s"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Seguinte"

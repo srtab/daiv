@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -59,6 +60,30 @@ class TestNotification:
         n.mark_as_read()
         n.refresh_from_db()
         assert n.read_at == original
+
+    def test_mark_as_unread(self, member_user, notification, django_capture_on_commit_callbacks):
+        notification.mark_as_read()
+        with (
+            patch("core.ui_events.publisher.notifications_changed") as publish,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            notification.mark_as_unread()
+
+        notification.refresh_from_db()
+        assert notification.read_at is None
+        publish.assert_called_once_with(member_user.pk)
+
+    def test_mark_as_unread_on_an_unread_one_does_nothing(self, notification, django_capture_on_commit_callbacks):
+        modified = notification.modified
+        with (
+            patch("core.ui_events.publisher.notifications_changed") as publish,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            notification.mark_as_unread()
+
+        notification.refresh_from_db()
+        assert notification.modified == modified
+        publish.assert_not_called()
 
     def test_mark_all_read_for_returns_count_and_preserves_already_read(self, member_user):
         unread = [

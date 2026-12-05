@@ -1,20 +1,18 @@
 """What the Home page shows the signed-in user: Needs you, recent sessions, Your week and Ways to use DAIV."""
 
-from datetime import datetime, timedelta
 from functools import reduce
 from operator import or_
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
-from django.db.models import Case, Count, IntegerField, OuterRef, Q, QuerySet, Value, When
+from django.db.models import Count, Q, QuerySet
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from notifications.choices import EnvelopeStatus
-from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, Outcome
+from notifications.needs_you import NeedsYou
+from notifications.outcomes import CANT_RUN
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
 from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
-from sessions.pipeline_watch.store import gave_up
 
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
@@ -22,29 +20,13 @@ from core.conf import settings as core_settings
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_MAX_LABEL
 from dashboard import insights
 from dashboard.tasks import bot_username
-from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
     from accounts.models import User
 
 
-INBOX_LIMIT = 8
-# Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
-# failure 14 days after it finished; a question leaves only at INBOX_MAX_AGE, a schedule when it can run again.
-INBOX_FINDINGS_WINDOW = timedelta(days=7)
-INBOX_FAILED_WINDOW = timedelta(days=14)
-INBOX_MAX_AGE = timedelta(days=90)
+NEEDS_YOU_LIMIT = 8
 MR_LIST_LIMIT = 3
-
-# Not EnvelopeStatus.worst_first(): a question blocks a run and takes seconds to answer, so it leads the inbox.
-_INBOX_RANKS: tuple[tuple[str, ...], ...] = (
-    (EnvelopeStatus.NEEDS_INPUT,),
-    (EnvelopeStatus.FAILED, CI_STILL_FAILING.key, CANT_RUN.key),
-    (EnvelopeStatus.FOUND_ISSUES,),
-    (EnvelopeStatus.NEEDS_ATTENTION,),
-)
-_SEVERITY: dict[str, int] = {key: rank for rank, keys in enumerate(_INBOX_RANKS) for key in keys}
-_OUTCOMES_BY_KEY = {outcome.key: outcome for outcome in (*ENVELOPE_OUTCOMES.values(), CI_STILL_FAILING, CANT_RUN)}
 
 SLASH_COMMANDS = [
     ("/help", _("List the commands and skills available here")),
@@ -68,90 +50,14 @@ WEEK_OUTCOMES = [
 ]
 
 
-class InboxItem(NamedTuple):
-    outcome: Outcome
-    title: str
-    detail: str
-    url: str
-    at: datetime | None
-
-    @property
-    def severity(self) -> int:
-        return _SEVERITY[self.outcome.key]
-
-
 def my_sessions_url(**params: str) -> str:
     return insights.session_list_url(params, scope=SCOPE_MINE)
 
 
-def _inbox_rules(now: datetime) -> list[tuple[Q, Outcome]]:
-    """Each way a run of yours can leave you something to do, in inbox order, so the first match is the one shown."""
-    since = now - INBOX_FINDINGS_WINDOW
-    failed_since = now - INBOX_FAILED_WINDOW
-    rules = [
-        (Q(status=RunStatus.WAITING_INPUT), ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT]),
-        (
-            Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True, retried=False)
-            & (Q(finished_at__gte=failed_since) | Q(finished_at__isnull=True, created_at__gte=failed_since)),
-            ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED],
-        ),
-        (Q(gave_up(OuterRef("session"), since=since)), CI_STILL_FAILING),
-        *(
-            (Q(envelope__status=status, finished_at__gte=since), ENVELOPE_OUTCOMES[status])
-            for status in (EnvelopeStatus.FOUND_ISSUES, EnvelopeStatus.NEEDS_ATTENTION)
-        ),
-    ]
-    return sorted(rules, key=lambda rule: _SEVERITY[rule[1].key])
-
-
-def _runs_needing(user: User) -> list[dict]:
-    """The user's runs that are the newest in their session and left them something to do, in inbox order."""
-    now = timezone.now()
-    rules = _inbox_rules(now)
-    return list(
-        Run.objects
-        .started_by(user)
-        .filter(session__archived_at__isnull=True, session__last_active_at__gte=now - INBOX_MAX_AGE)
-        .latest_in_session()
-        .with_retried(user)
-        .annotate(
-            inbox_outcome=Case(*(When(q, then=Value(outcome.key)) for q, outcome in rules), default=None),
-            inbox_rank=Case(
-                *(When(q, then=Value(_SEVERITY[outcome.key])) for q, outcome in rules), output_field=IntegerField()
-            ),
-        )
-        .filter(inbox_outcome__isnull=False)
-        .order_by("inbox_rank", "-session__last_active_at")
-        .values("inbox_outcome", "session_id", "session__title", "session__repo_id", "session__last_active_at")
-    )
-
-
-def inbox(user: User) -> dict:
-    """Needs you: what is waiting on ``user``, questions first, with links to the full lists behind it."""
-    runs = _runs_needing(user)
-    schedules = list(ScheduledJob.objects.filter(user=user).failing().order_by("-failing_since"))
-    items = [
-        InboxItem(
-            outcome=_OUTCOMES_BY_KEY[run["inbox_outcome"]],
-            title=run["session__title"] or run["session__repo_id"],
-            detail=run["session__repo_id"] if run["session__title"] else "",
-            url=reverse("session_detail", kwargs={"thread_id": run["session_id"]}),
-            at=run["session__last_active_at"],
-        )
-        for run in runs[:INBOX_LIMIT]
-    ] + [
-        InboxItem(
-            outcome=CANT_RUN,
-            title=schedule.name,
-            detail=schedule.dispatch_error_message,
-            url=reverse("schedule_update", kwargs={"pk": schedule.pk}),
-            at=schedule.failing_since,
-        )
-        for schedule in schedules[:INBOX_LIMIT]
-    ]
-    items.sort(key=lambda item: (item.severity, -(item.at.timestamp() if item.at else 0)))
-
-    outcomes = {run["inbox_outcome"] for run in runs}
+def needs_you_panel(user: User) -> dict:
+    """Needs you on Home: the first items, how many there are, and links to the full lists behind them."""
+    items = NeedsYou(user).items()
+    outcomes = {item.outcome.key for item in items}
     see_all_links = [
         {"label": label, "url": my_sessions_url(status=status)}
         for label, status, key in (
@@ -160,9 +66,9 @@ def inbox(user: User) -> dict:
         )
         if key in outcomes
     ]
-    if schedules:
+    if CANT_RUN.key in outcomes:
         see_all_links.append({"label": _("Your schedules"), "url": reverse("schedule_list")})
-    return {"items": items[:INBOX_LIMIT], "total": len(runs) + len(schedules), "see_all": see_all_links}
+    return {"items": items[:NEEDS_YOU_LIMIT], "total": len(items), "see_all": see_all_links}
 
 
 def has_started_runs(user: User) -> bool:

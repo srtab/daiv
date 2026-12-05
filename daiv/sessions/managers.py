@@ -387,7 +387,7 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         if not self._unfinished(run, where).update(status=status, **fields):
             return False
         self._apply(run, status, fields)
-        self._announce_status_moved(run)
+        self._announce_status_moved(run, needs_you=True)
         self._emit_run_finished(run, skip_dispatch=skip_dispatch, never_started=never_started)
         return True
 
@@ -510,15 +510,16 @@ class RunManager(models.Manager.from_queryset(RunQuerySet)):
         return True
 
     @staticmethod
-    def _announce_status_moved(run: Run) -> None:
-        """Refresh the nav badge and poke ``run``'s session page once the status write commits."""
+    def _announce_status_moved(run: Run, *, needs_you: bool = False) -> None:
+        """Refresh the nav badge and poke ``run``'s session page once the status write commits; ``needs_you`` for a
+        finish, as the moves a sync writes (READY to RUNNING) leave Needs you as it was."""
         transaction.on_commit(ui_events.publisher.runs_changed)
-        session_changed(run.session_id)
+        session_changed(run.session_id, needs_you=needs_you)
 
     def _announce_finished(self, run: Run, **flags: bool) -> None:
         try:
             ui_events.publisher.runs_changed()
-            publish_session_changed(run.session_id)
+            publish_session_changed(run.session_id, needs_you=True)
             self._emit_run_finished(run, **flags)
         finally:
             # Runs in an executor thread no request lifecycle closes, so its pooled connection would be held forever.

@@ -60,15 +60,16 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 ## Home
 
-**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**), then **Found issues**, then **Needs attention**; newest first within each.
+**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**), then **Found issues**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item, and the number next to **Notifications** in the sidebar counts them.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
 - **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it.
-- **Found issues** and **Needs attention**: your session's latest run was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see.
+- **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
+- **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
 
-A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session with no activity for 90 days leaves the list.
+A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 

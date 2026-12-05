@@ -41,6 +41,7 @@ ENVELOPE_OUTCOMES: dict[str, Outcome] = {
 }
 CI_STILL_FAILING = Outcome("ci-still-failing", _("CI still failing"), "arrow-path", "fail")
 CANT_RUN = Outcome("cant-run", _("Can't run"), "pause", "fail")
+PAUSED = Outcome("paused", _("Paused"), "pause", "fail")
 
 _BATCH_COUNT_KEYS = {
     EnvelopeStatus.FAILED: "failed_count",

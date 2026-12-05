@@ -101,21 +101,23 @@ def publish_nav_runs_changed(sender: type, instance: Any, created: bool, **kwarg
     while a missed one leaves a stale badge until the connection's next resync. A
     create is exact instead: the status is in hand, and every other run creation
     (``READY``/``QUEUED`` from the webhook, API, MCP, schedule and batch paths) is a
-    row no reader's count can include. A run's finish and a sync's non-terminal write skip this
-    signal: ``RunManager.finish`` and ``RunManager.update_unfinished`` refresh the badge themselves.
+    row no reader's running count can include. Any new run still pokes Needs you: it becomes its session's
+    latest, which takes the run before it out of Needs you. A run's finish and a sync's non-terminal write skip
+    this signal: ``RunManager.finish`` and ``RunManager.update_unfinished`` refresh the badge themselves.
     """
     update_fields = kwargs.get("update_fields")
     if not created and update_fields is not None and "status" not in update_fields:
         return
     if not created or instance.status == RunStatus.RUNNING:
         transaction.on_commit(ui_events.publisher.runs_changed)
-    session_changed(instance.session_id)
+    session_changed(instance.session_id, needs_you=True)
 
 
 @receiver(post_delete, sender=Run, dispatch_uid="sessions.poke_session_on_run_delete")
 def poke_session_on_run_delete(sender: type, instance: Any, **kwargs: Any) -> None:
-    """Poke the page of the session a deleted run left: a withdrawn turn or a dropped next run no longer shows."""
-    session_changed(instance.session_id)
+    """Poke the page of the session a deleted run left, and the Needs you of its people: a withdrawn turn or a dropped
+    next run no longer shows, and the run before it is the session's latest again."""
+    session_changed(instance.session_id, needs_you=True)
 
 
 def _sync_run_for_task(task_result_id: Any) -> None:

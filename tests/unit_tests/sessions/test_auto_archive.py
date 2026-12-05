@@ -1,5 +1,6 @@
 from unittest.mock import Mock, patch
 
+from django.test import TestCase
 from django.utils import timezone
 
 import pytest
@@ -204,4 +205,28 @@ class TestMergeArchive:
         with patch("sessions.auto_archive.session_changed", new=Mock()) as poke:
             await MergeArchive("group/repo", 7).aarchive()
 
-        poke.assert_called_once_with("s")
+        poke.assert_called_once_with("s", needs_you=True)
+
+
+@pytest.mark.django_db
+class TestArchiveRecount:
+    def test_auto_archive_recounts_the_owners_needs_you(self, member_user):
+        Session.objects.create(thread_id="idle", origin=SessionOrigin.CHAT, repo_id="group/repo", user=member_user)
+
+        with (
+            patch("core.ui_events.publisher.session_changed"),
+            patch("core.ui_events.publisher.notifications_changed") as recount,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            assert MergeArchive._archive_idle(["idle"]) == ["idle"]
+
+        recount.assert_called_once_with(member_user.pk)
+
+    def test_archiving_nothing_does_not_recount(self):
+        with (
+            patch("core.ui_events.publisher.notifications_changed") as recount,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            assert MergeArchive._archive_idle(["missing"]) == []
+
+        recount.assert_not_called()

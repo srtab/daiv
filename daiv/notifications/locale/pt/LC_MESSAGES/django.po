@@ -334,9 +334,6 @@ msgstr "Tudo"
 msgid "Unread"
 msgstr "Não lidas"
 
-msgid "Read"
-msgstr "Lidas"
-
 msgid "Telegram"
 msgstr "Telegram"
 
@@ -404,3 +401,31 @@ msgstr "Não voltará a receber esta mensagem, a menos que o agendamento recuper
 
 msgid "Can't run"
 msgstr "Não pode ser executado"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+msgid "Needs you"
+msgstr "Precisa de si"
+
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "Unread updates"
+msgstr "Atualizações por ler"
+
+msgid "Nothing needs you right now"
+msgstr "Nada precisa de si neste momento"
+
+msgid "See unread updates"
+msgstr "Ver atualizações por ler"
+
+msgid "No unread updates."
+msgstr "Não há atualizações por ler."
+
+#, python-format
+msgid "%(since)s ago"
+msgstr "há %(since)s"
+
+msgid "Mark unread"
+msgstr "Marcar como não lida"

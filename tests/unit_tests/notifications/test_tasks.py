@@ -1,7 +1,7 @@
 import logging
 import uuid
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from django.core.cache import cache
 from django.db import IntegrityError
@@ -684,6 +684,49 @@ async def test_ac5_failed_run_is_failed_status_no_llm_call():
     assert envelope.count == 0
     # Summary is the first non-empty line of error_message, stated plainly (never a finding).
     assert envelope.summary == "Traceback: boom"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("trigger_type", "status", "pokes"),
+    [
+        (SessionOrigin.UI_JOB, "found-issues", True),
+        (SessionOrigin.UI_JOB, "needs-attention", True),
+        (SessionOrigin.UI_JOB, "all-clear", False),
+        (SessionOrigin.SCHEDULE, "found-issues", False),
+    ],
+)
+async def test_classifying_pokes_the_starter_only_when_needs_you_can_list_the_run(trigger_type, status, pokes):
+    run = await _make_scheduled_run(with_schedule=False)
+    starter = await User.objects.acreate(username=f"starter-{uuid.uuid4()}", email=f"{uuid.uuid4()}@t.com")
+    await Run.objects.filter(pk=run.pk).aupdate(user=starter, trigger_type=trigger_type)
+    actionable = [ActionableDraft(kind="bug", label="Bug", ref="a.py")] if status == "found-issues" else []
+    classification = RunClassification(status=status, summary="Done.", actionable=actionable)
+
+    with (
+        patch("notifications.classification.llm._build_structured_llm", return_value=_llm_returning(classification)),
+        patch("notifications.tasks._notify_classified"),
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+    ):
+        await classify_run_task.func(str(run.pk))
+
+    assert publish.call_args_list == ([call(starter.pk)] if pokes else [])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_classifying_a_failed_run_does_not_poke():
+    """Its status already put it in Needs you, and that status change poked."""
+    run = await _make_scheduled_run(status=RunStatus.FAILED, error_message="boom", with_schedule=False)
+    starter = await User.objects.acreate(username=f"starter-{uuid.uuid4()}", email=f"{uuid.uuid4()}@t.com")
+    await Run.objects.filter(pk=run.pk).aupdate(user=starter, trigger_type=SessionOrigin.UI_JOB)
+
+    with (
+        patch("notifications.tasks._notify_classified"),
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+    ):
+        await classify_run_task.func(str(run.pk))
+
+    publish.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)

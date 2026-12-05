@@ -1,5 +1,5 @@
 /**
- * Live counters for the dashboard shell — unread notifications, running runs.
+ * Live counters for the dashboard shell — what needs you, unread notifications, running runs.
  *
  * One SSE connection per tab. Nothing here replaces DOM — the badges bind to this
  * store — so an open menu survives every update.
@@ -29,6 +29,7 @@
 document.addEventListener("alpine:init", () => {
   Alpine.store("nav", {
     unread: 0,
+    needsYou: 0,
     running: 0,
     _url: "",
     _source: null,
@@ -121,6 +122,7 @@ document.addEventListener("alpine:init", () => {
     _applyState(state) {
       if (!state) return;
       if (typeof state.unread_count === "number") this.unread = state.unread_count;
+      if (typeof state.needs_you_count === "number") this.needsYou = state.needs_you_count;
       if (typeof state.running_runs === "number") this.running = state.running_runs;
       if (typeof state.own_running_runs === "number") this._ownRunning = state.own_running_runs;
       if (typeof state.own_latest_running_start === "string") this._ownLatestStart = state.own_latest_running_start;
