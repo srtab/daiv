@@ -1,16 +1,22 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import logging
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING, Literal
+
+import gitlab.v4.cli
 
 from automation.agent.middlewares.git_platform.cli import (
     AllowCommands,
     CliInvocation,
+    Flag,
+    FlagTable,
     PlatformCli,
     check_subcommand,
+    parse_flags,
     run_cli,
 )
 from codebase.base import GitPlatform
@@ -97,7 +103,7 @@ GITLAB_CLI_ALLOW_COMMANDS: AllowCommands = {
     "project-environment": {"list", "get"},
     "project-package": {"list", "get"},
     "project-snippet": {"list", "get", "create", "update", "content"},
-    "project-snippet-discussion": {"list", "get", "create", "update"},
+    "project-snippet-discussion": {"list", "get", "create"},
     "project-snippet-discussion-note": {"list", "get", "create", "update"},
     "project-snippet-note": {"list", "get", "create", "update"},
     "project-snippet-note-award-emoji": {"list", "get", "create", "delete"},
@@ -105,17 +111,67 @@ GITLAB_CLI_ALLOW_COMMANDS: AllowCommands = {
 }
 
 
-def _gitlab_has_disallowed_cli_flags(args: list[str]) -> bool:
-    for arg in args:
-        if arg in {"--output", "--verbose", "-v", "--fancy"}:
-            return True
-        if arg.startswith("--project-id="):
-            return True
-        if arg.startswith("-v") and arg != "-v":
-            return True
-        if arg.startswith("--fancy") and arg != "--fancy":
-            return True
-    return False
+_EXCLUDED_FLAGS = frozenset({"--project-id", "--sudo", "--to-project-id", "--target-project-id"})
+
+
+def _not_a_file_reference(value: str) -> str | None:
+    if value.startswith("@") and not value.startswith("@@"):
+        return (
+            "error: python-gitlab reads a value starting with '@' from the file it names, so no value can start "
+            "with '@'. To start the text with a literal '@', write '@@'."
+        )
+    return None
+
+
+def _subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action.choices
+    return {}
+
+
+@cache
+def gitlab_flag_tables() -> dict[tuple[str, str], FlagTable]:
+    """The flags python-gitlab declares for each allowed command, keyed by ``(resource, action)``.
+
+    Left out: the project, which the tool sets (``--project-id``, and ``--id`` on ``project``), the flags naming
+    another project, and ``--sudo``, which acts as another user. python-gitlab's global flags (config file, server
+    URL, token, output) belong to no command, so no table has them.
+    """
+    resources = _subcommands(gitlab.v4.cli.extend_parser(argparse.ArgumentParser()))
+    tables: dict[tuple[str, str], FlagTable] = {}
+    for resource, actions in GITLAB_CLI_ALLOW_COMMANDS.items():
+        parsers = _subcommands(resources[resource]) if resource in resources else {}
+        excluded = (_EXCLUDED_FLAGS | {"--id"}) if resource == "project" else _EXCLUDED_FLAGS
+        for action in actions & parsers.keys():
+            table: dict[str, Flag] = {}
+            for argument in parsers[action]._actions:
+                if excluded.intersection(argument.option_strings):
+                    continue
+                takes_value = argument.nargs != 0
+                check = _not_a_file_reference if takes_value else None
+                longest = max(argument.option_strings, key=len, default="")
+                for spelling in argument.option_strings:
+                    name = spelling if spelling.startswith("--") else longest
+                    table[spelling] = Flag(name=name, takes_value=takes_value, check=check)
+            tables[(resource, action)] = table
+    return tables
+
+
+def _check_gitlab_arguments(resource: str, action: str, args: list[str]) -> list[str] | str:
+    command = f"{resource} {action}"
+    table = gitlab_flag_tables().get((resource, action))
+    if table is None:
+        return f"error: The action '{action}' for subcommand '{resource}' is not available."
+    parsed = parse_flags(args, table, command)
+    if isinstance(parsed, str):
+        return parsed
+    if parsed.positionals:
+        return (
+            f"error: '{command}' takes no positional arguments, got '{parsed.positionals[0]}'. "
+            "Pass every value through its flag."
+        )
+    return parsed.canonical_flags()
 
 
 GITLAB_CLI = PlatformCli(
@@ -125,8 +181,7 @@ GITLAB_CLI = PlatformCli(
     usage="<object> <action> <arguments>",
     example="project-issue get --iid 123",
     allow_commands=GITLAB_CLI_ALLOW_COMMANDS,
-    has_disallowed_flags=_gitlab_has_disallowed_cli_flags,
-    disallowed_flags_error="error: The project ID and output format are automatically set.",
+    check_arguments=_check_gitlab_arguments,
 )
 
 
@@ -169,6 +224,7 @@ async def _create_gitlab_inline_discussion(args: list[str], runtime: ToolRuntime
         return "error: --body is required for inline discussion creation"
     if not position_str:
         return "error: --position is required for inline discussion creation"
+    body = body.removeprefix("@") if body.startswith("@@") else body
 
     try:
         mr_iid = int(mr_iid_str)

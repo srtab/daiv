@@ -836,6 +836,28 @@ class TestGitHubClient:
         )
         github_client._integration.get_access_token.assert_not_called()
 
+    def test_the_cli_token_keeps_the_installation_permissions_for_one_repository(self, github_client):
+        """The host-side ``gh`` tool works on issues, pull requests and runs, not just contents."""
+        github_client.client_installation.id = 67890
+        github_client._integration.requester.requestJsonAndCheck.return_value = ({}, {"token": "ghs-cli"})
+        repository = Repository(
+            pk=42,
+            slug="owner/repo",
+            name="repo",
+            clone_url="https://github.com/owner/repo.git",
+            html_url="https://github.com/owner/repo",
+            default_branch="main",
+            git_platform=GitPlatform.GITHUB,
+        )
+
+        assert github_client.mint_repository_token(repository) == "ghs-cli"
+        github_client._integration.requester.requestJsonAndCheck.assert_called_once_with(
+            "POST",
+            "/app/installations/67890/access_tokens",
+            headers={"Accept": Consts.mediaTypeIntegrationPreview},
+            input={"repository_ids": [42]},
+        )
+
     def test_github_load_repo_raises_clone_ref_not_found_when_branch_gone(self, github_client):
         repository = Repository(
             pk=1,
