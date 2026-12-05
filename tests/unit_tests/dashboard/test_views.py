@@ -8,6 +8,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -1290,9 +1291,21 @@ class TestErrorPages:
         assert response.status_code == 404
         assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("dashboard"))
 
-    def test_a_server_error_gets_the_landing_500_page(self):
-        with patch("dashboard.views.HomepageView.get", side_effect=RuntimeError):
-            response = Client(raise_request_exception=False).get(reverse("homepage"))
+    def test_a_database_error_reading_the_user_renders_the_page_signed_out(self, member_client):
+        with patch("django.contrib.auth.get_user", side_effect=OperationalError):
+            response = member_client.get("/this-does-not-exist")
+
+        assert response.status_code == 404
+        assert BeautifulSoup(response.content, "html.parser").select_one("main").find("a", href=reverse("homepage"))
+
+    def test_the_500_page_renders_when_static_files_cannot(self, settings, tmp_path):
+        settings.STATIC_ROOT = tmp_path
+        settings.STORAGES = {
+            **settings.STORAGES,
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+        }
+
+        response = Client(raise_request_exception=False).get(reverse("homepage"))
 
         assert response.status_code == 500
         assert "Something went wrong</h1>" in response.content.decode()

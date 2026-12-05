@@ -1,7 +1,10 @@
 import csv
+import logging
 from urllib.parse import urljoin
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.models import AnonymousUser
+from django.db import DatabaseError
 from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
@@ -23,6 +26,8 @@ from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+
+logger = logging.getLogger("daiv.dashboard")
 
 
 class LandingPageView(TemplateView):
@@ -80,8 +85,14 @@ class ComparisonView(LandingPageView):
 
 @requires_csrf_token
 def page_not_found(request, exception):
-    """Django's default 404 handler, plus the social links the landing footer lists."""
-    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS}, status=404)
+    """Django's default 404 handler, plus the footer's social links; signed out when the user can't be read."""
+    context = {"social_links": landing.SOCIAL_LINKS}
+    try:
+        return render(request, "404.html", context, status=404)
+    except DatabaseError:
+        logger.warning("The 404 page could not read the signed-in user, so it renders signed out", exc_info=True)
+        request.user = AnonymousUser()
+        return render(request, "404.html", context, status=404)
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):
