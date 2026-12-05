@@ -8,6 +8,7 @@ import pytest
 from bs4 import BeautifulSoup
 from notifications.choices import DeliveryStatus, EventType
 from notifications.models import Notification, NotificationDelivery
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 UPDATES = "/dashboard/notifications/?tab=updates"
@@ -161,7 +162,7 @@ class TestNotificationListView:
     def test_the_needs_you_tab_counts_the_items_it_lists(self, member_client, member_user):
         _failed_job(member_user)
 
-        with patch("notifications.context_processors.needs_you_count") as recount:
+        with patch.object(NeedsYou, "count") as recount:
             content = member_client.get("/dashboard/notifications/").content.decode()
 
         recount.assert_not_called()

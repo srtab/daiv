@@ -20,7 +20,7 @@ that same reconnect is also the recovery path.
 
 The snapshot is computed by the same helpers that render the first page load
 (``dashboard.context_processors.running_snapshot``,
-``notifications.context_processors.query_unread_count``, ``notifications.needs_you.needs_you_count``),
+``notifications.context_processors.query_unread_count``, ``notifications.needs_you.NeedsYou.count``),
 so the seeded values and the streamed ones can't drift apart. The page render reaches the first through
 ``query_running_snapshot``; the stream hoists that helper's queryset out of the loop.
 """
@@ -36,7 +36,7 @@ from django.db import Error as DatabaseError
 from ninja import Router
 from ninja.security import django_auth
 from notifications.context_processors import query_unread_count
-from notifications.needs_you import needs_you_count
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, Session
 
 from core.sse import (
@@ -95,7 +95,7 @@ def _snapshot(user: User, visible, *, carry: dict[str, Any] | None = None) -> di
     """
     try:
         if carry is None:
-            carry = {"unread_count": query_unread_count(user), "needs_you_count": needs_you_count(user)}
+            carry = {"unread_count": query_unread_count(user), "needs_you_count": NeedsYou(user).count()}
         return {**carry, **running_snapshot(visible, user)}
     except DatabaseError as err:
         logger.warning("nav: recount failed for user pk=%s: %s", user.pk, err)

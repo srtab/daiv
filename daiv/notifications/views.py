@@ -22,7 +22,7 @@ from notifications.channels.telegram import TelegramChannel
 from notifications.choices import ChannelType
 from notifications.forms import RocketChatBindingForm
 from notifications.models import Notification, UserChannelBinding
-from notifications.needs_you import needs_you_items
+from notifications.needs_you import NeedsYou
 from notifications.outcomes import attach_outcomes
 from notifications.telegram.tokens import mint_token
 from notifications.telegram_bindings import binding_state_for_pk
@@ -113,7 +113,7 @@ class NotificationListView(LoginRequiredMixin, ListView):
         ctx["tab"] = self.tab
         ctx["unread_only"] = self.unread_only
         if self.tab == TAB_NEEDS_YOU:
-            ctx["needs_you"] = needs_you_items(self.request.user)
+            ctx["needs_you"] = NeedsYou(self.request.user).items()
             ctx["needs_you_count"] = len(ctx["needs_you"])
         attach_outcomes(ctx["notifications"])
         return ctx

@@ -3,20 +3,20 @@
     <div class="mb-3 flex items-baseline justify-between gap-3">
         <h2 id="needs-you-heading" class="flex items-baseline gap-2 text-[15px] font-semibold tracking-tight text-text">
             {% translate "Needs you" %}
-            {% if inbox.total %}<span class="font-mono text-[13px] tabular-nums text-text-faint">{{ inbox.total }}</span>{% endif %}
+            {% if needs_you.total %}<span class="font-mono text-[13px] tabular-nums text-text-faint">{{ needs_you.total }}</span>{% endif %}
         </h2>
-        {% if inbox.total > inbox.items|length %}
+        {% if needs_you.total > needs_you.items|length %}
         <span class="font-mono text-[12px] text-text-faint">
-            {% blocktranslate with shown=inbox.items|length total=inbox.total %}{{ shown }} of {{ total }}, worst first{% endblocktranslate %}
+            {% blocktranslate with shown=needs_you.items|length total=needs_you.total %}{{ shown }} of {{ total }}, worst first{% endblocktranslate %}
         </span>
         {% endif %}
     </div>
 
-    {% if inbox.items %}
-    {% include "notifications/_needs_you_items.html" with items=inbox.items %}
-    {% if inbox.see_all %}
+    {% if needs_you.items %}
+    {% include "notifications/_needs_you_items.html" with items=needs_you.items %}
+    {% if needs_you.see_all %}
     <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1">
-        {% for link in inbox.see_all %}
+        {% for link in needs_you.see_all %}
         <a href="{{ link.url }}" class="text-sm text-text-muted transition-colors hover:text-text">{{ link.label }} &rarr;</a>
         {% endfor %}
     </div>

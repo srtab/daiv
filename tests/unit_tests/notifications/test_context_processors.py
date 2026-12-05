@@ -7,6 +7,7 @@ from django.test import RequestFactory
 import pytest
 from notifications.context_processors import unread_notification_count
 from notifications.models import Notification
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 
@@ -53,7 +54,7 @@ class TestUnreadNotificationCount:
         Notification.objects.create(recipient=member_user, event_type="e", subject="s", body="b", link_url="/")
         request = rf.get("/")
         request.user = member_user
-        with patch("notifications.context_processors.needs_you_count", side_effect=OperationalError("gone")):
+        with patch.object(NeedsYou, "count", side_effect=OperationalError("gone")):
             result = unread_notification_count(request)
             assert result == {"unread_count": 1, "needs_you_count": 0}
 

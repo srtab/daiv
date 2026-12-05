@@ -22,7 +22,7 @@ from asgiref.sync import sync_to_async
 from dashboard.api.views import _nav_frames
 from notifications.context_processors import query_unread_count
 from notifications.models import Notification
-from notifications.needs_you import needs_you_count
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import User
@@ -350,7 +350,7 @@ class TestNavFrames:
         """Every run on the instance pokes the broadcast channel, and none of them can move these two counts."""
         with (
             patch("dashboard.api.views.query_unread_count", wraps=query_unread_count) as unread,
-            patch("dashboard.api.views.needs_you_count", wraps=needs_you_count) as needs_you,
+            patch.object(NeedsYou, "count", autospec=True, side_effect=NeedsYou.count) as needs_you,
         ):
             await read_frames(member_user, FakeStream([burst]), count=3)
         assert (unread.call_count, needs_you.call_count) == (recounts, recounts)
@@ -394,7 +394,7 @@ class TestNavFrames:
         assert "recount failed" in caplog.text
 
     async def test_a_needs_you_recount_that_failed_leaves_the_badges_alone(self, member_user, caplog):
-        with patch("dashboard.api.views.needs_you_count", side_effect=DatabaseError("connection lost")):
+        with patch.object(NeedsYou, "count", side_effect=DatabaseError("connection lost")):
             frames = await read_frames(member_user, FakeStream([True]), count=3)
         assert snapshots(frames) == []
         assert "recount failed" in caplog.text

@@ -7,7 +7,7 @@ from django.db import Error as DatabaseError
 from django.utils.functional import SimpleLazyObject
 
 from notifications.models import Notification
-from notifications.needs_you import needs_you_count
+from notifications.needs_you import NeedsYou
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -49,5 +49,5 @@ def unread_notification_count(request) -> dict[str, Any]:
 
     return {
         "unread_count": _lazy(query_unread_count, "unread notification"),
-        "needs_you_count": _lazy(needs_you_count, "Needs-you"),
+        "needs_you_count": _lazy(lambda user: NeedsYou(user).count(), "Needs-you"),
     }

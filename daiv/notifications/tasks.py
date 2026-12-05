@@ -164,7 +164,7 @@ async def classify_run_task(run_id: str) -> None:
     from sessions.spend_recording import BackgroundSpend
 
     from notifications.classification.llm import classify_response_text
-    from notifications.needs_you import lists_envelope
+    from notifications.needs_you import NeedsYou
 
     run = (
         await Run.objects
@@ -198,7 +198,7 @@ async def classify_run_task(run_id: str) -> None:
         # synchronous ORM, so they run in the shared sync executor rather than on the event loop.
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)
         # After notifying, so the notification's own poke and this one reach the reader as one burst.
-        if lists_envelope(run.trigger_type, status):
+        if NeedsYou.lists_envelope(run.trigger_type, status):
             await aneeds_you_changed(run.user_id)
 
     if run.status == RunStatus.FAILED and (label := Leg.not_run_label(run)) is not None:

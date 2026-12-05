@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from notifications.choices import EnvelopeStatus
-from notifications.needs_you import needs_you_items
+from notifications.needs_you import NeedsYou
 from notifications.outcomes import CANT_RUN
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
 from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from accounts.models import User
 
 
-INBOX_LIMIT = 8
+NEEDS_YOU_LIMIT = 8
 MR_LIST_LIMIT = 3
 
 SLASH_COMMANDS = [
@@ -54,9 +54,9 @@ def my_sessions_url(**params: str) -> str:
     return insights.session_list_url(params, scope=SCOPE_MINE)
 
 
-def inbox(user: User) -> dict:
+def needs_you_panel(user: User) -> dict:
     """Needs you on Home: the first items, how many there are, and links to the full lists behind them."""
-    items = needs_you_items(user)
+    items = NeedsYou(user).items()
     outcomes = {item.outcome.key for item in items}
     see_all_links = [
         {"label": label, "url": my_sessions_url(status=status)}
@@ -68,7 +68,7 @@ def inbox(user: User) -> dict:
     ]
     if CANT_RUN.key in outcomes:
         see_all_links.append({"label": _("Your schedules"), "url": reverse("schedule_list")})
-    return {"items": items[:INBOX_LIMIT], "total": len(items), "see_all": see_all_links}
+    return {"items": items[:NEEDS_YOU_LIMIT], "total": len(items), "see_all": see_all_links}
 
 
 def has_started_runs(user: User) -> bool:
