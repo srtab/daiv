@@ -231,7 +231,7 @@ class GitChangePublisher:
 
         snapshot = await git_manager.status_snapshot(
             base_branch=base_branch,
-            mr_source_branch=merge_request.source_branch if merge_request is not None and fork is None else None,
+            mr_source_branch=merge_request.working_branch if merge_request is not None else None,
             merge_head=pending_merge.head if pending_merge is not None else None,
             scope=scope,
         )

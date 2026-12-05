@@ -234,7 +234,6 @@ class TestSubmittingAJob:
         assert outcome.ref == "main"
 
     async def test_a_mention_naming_no_branch_on_a_merge_request_from_a_fork_runs_on_its_target_branch(self, client):
-        await cache.aclear()
         client.get_merge_request.return_value = _merge_request(from_fork=True)
 
         await MergeRequestRuns(client, "group/repo", 7).astart(

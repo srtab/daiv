@@ -595,13 +595,9 @@ class GitManager:
         """
         return self._sha_from(("rev-parse", "HEAD"), await self._git("rev-parse", "HEAD"))
 
-    async def fetch_ref(self, ref: str) -> bool:
-        """Fetch the remote's ``ref`` under the same name here, replacing what it held; ``HEAD`` stays. ``False`` when
-        git failed, a missing ref included."""
-        result = await self._git("fetch", "origin", f"+{ref}:{ref}", check=False)
-        if result.exit_code != 0:
-            logger.warning("Could not fetch %s (exit %s): %s", ref, result.exit_code, result.output.strip())
-        return result.exit_code == 0
+    async def fetch_ref(self, ref: str) -> None:
+        """Fetch the remote's ``ref`` under the same name here, replacing what it held; ``HEAD`` stays."""
+        await self._git("fetch", "origin", f"+{ref}:{ref}")
 
     async def has_path(self, path: str) -> bool:
         """Whether the repo-relative ``path`` is in ``HEAD``'s tree. Raises ``GitCommandError`` when git cannot say."""

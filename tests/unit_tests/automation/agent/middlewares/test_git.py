@@ -160,6 +160,25 @@ class TestPublishResult:
         assert update["published"] is True
 
 
+async def _render_git_prompt(middleware: GitMiddleware, runtime=None) -> str:
+    runtime = runtime or _build_runtime_for_prompt(scope=Scope.GLOBAL)
+    captured = {}
+
+    async def fake_handler(req):
+        captured["system_prompt"] = req.system_prompt
+        return MagicMock()
+
+    request = MagicMock()
+    request.runtime = runtime
+    request.state = {}
+    request.system_prompt = ""
+    request.override = lambda **kw: MagicMock(system_prompt=kw["system_prompt"])
+
+    with patch.object(runtime.context.repo, "current_ref", "feature-x"):
+        await middleware.awrap_model_call(request, fake_handler)
+    return captured["system_prompt"]
+
+
 class TestMergeRequestFromAFork:
     @staticmethod
     def _changed_workspace() -> FakeWorkspace:
@@ -228,14 +247,14 @@ class TestMergeRequestFromAFork:
         [(GitPlatform.GITLAB, "refs/merge-requests/7/head"), (GitPlatform.GITHUB, "refs/pull/7/head")],
     )
     async def test_a_turn_starts_by_fetching_the_merge_requests_changes(self, platform, head_ref):
-        workspace = FakeWorkspace()
+        workspace = FakeWorkspace(bash=Mock())
 
         await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent({}, self._fork_runtime(platform))
 
         workspace.git.fetch_ref.assert_awaited_once_with(head_ref)
 
     async def test_a_failed_fetch_of_its_changes_still_starts_the_turn(self):
-        workspace = FakeWorkspace()
+        workspace = FakeWorkspace(bash=Mock())
         workspace.git.fetch_ref.side_effect = httpx.ConnectError("sandbox unreachable")
 
         result = await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent(
@@ -245,16 +264,31 @@ class TestMergeRequestFromAFork:
         assert result["merge_request"].from_fork is True
 
     @pytest.mark.parametrize(
-        ("merge_request", "ready"), [(_mr(), True), (_mr(from_fork=True), False)], ids=["same-repository", "not-ready"]
+        ("merge_request", "ready", "bash"),
+        [(_mr(), True, Mock()), (_mr(from_fork=True), False, Mock()), (_mr(from_fork=True), True, None)],
+        ids=["same-repository", "not-ready", "no-shell"],
     )
-    async def test_nothing_is_fetched_for_another_merge_request_or_before_the_workspace_is_ready(
-        self, merge_request, ready
+    async def test_nothing_is_fetched_for_another_merge_request_or_a_workspace_without_a_shell(
+        self, merge_request, ready, bash
     ):
-        workspace = FakeWorkspace(is_ready=ready)
+        workspace = FakeWorkspace(is_ready=ready, bash=bash)
         runtime = self._fork_runtime(GitPlatform.GITLAB)
         runtime.context.merge_request = merge_request
 
         await GitMiddleware(settings=SETTINGS, workspace=workspace).abefore_agent({}, runtime)
+
+        workspace.git.fetch_ref.assert_not_awaited()
+
+    async def test_a_checkpointed_merge_request_from_a_fork_the_checkout_left_is_not_fetched(self):
+        """The prompt doesn't name it either: the run is no longer on it."""
+        workspace = FakeWorkspace(bash=Mock())
+        runtime = self._fork_runtime(GitPlatform.GITLAB)
+        runtime.context.scope = Scope.GLOBAL
+        runtime.context.merge_request = None
+        mw = GitMiddleware(settings=SETTINGS, workspace=workspace)
+
+        with patch.object(GitMiddleware, "_alookup_open_mr", new=AsyncMock(return_value=None)):
+            await mw.abefore_agent({"merge_request": _mr(branch="patch-1", from_fork=True)}, runtime)
 
         workspace.git.fetch_ref.assert_not_awaited()
 
@@ -284,20 +318,7 @@ class TestMergeRequestFromAFork:
         runtime.context.extra_repos = extra_repos
         runtime.context.merge_request = merge_request
         runtime.context.git_platform = platform
-        runtime.context.repo.current_ref = "main"
-        captured = {}
-
-        async def fake_handler(req):
-            captured["system_prompt"] = req.system_prompt
-            return MagicMock()
-
-        request = MagicMock()
-        request.runtime = runtime
-        request.state = {}
-        request.system_prompt = ""
-        request.override = lambda **kw: MagicMock(system_prompt=kw["system_prompt"])
-        await GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()).awrap_model_call(request, fake_handler)
-        return captured["system_prompt"]
+        return await _render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()), runtime)
 
 
 class TestGitMiddleware:
@@ -977,27 +998,9 @@ class TestGitMiddleware:
 
         assert "merge request #" not in captured["system_prompt"]
 
-    async def _render_git_prompt(self, middleware, runtime=None) -> str:
-        runtime = runtime or _build_runtime_for_prompt(scope=Scope.GLOBAL)
-        captured = {}
-
-        async def fake_handler(req):
-            captured["system_prompt"] = req.system_prompt
-            return MagicMock()
-
-        request = MagicMock()
-        request.runtime = runtime
-        request.state = {}
-        request.system_prompt = ""
-        request.override = lambda **kw: MagicMock(system_prompt=kw["system_prompt"])
-
-        with patch.object(runtime.context.repo, "current_ref", "feature-x"):
-            await middleware.awrap_model_call(request, fake_handler)
-        return captured["system_prompt"]
-
     async def test_prompt_states_committing_is_automatic(self):
         """The git prompt tells the agent committing/pushing is handled by the harness."""
-        prompt = await self._render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()))
+        prompt = await _render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()))
 
         assert "Committing and pushing is automatic" in prompt
 
@@ -1012,7 +1015,7 @@ class TestGitMiddleware:
             ),
         )
 
-        prompt = await self._render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()), runtime)
+        prompt = await _render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()), runtime)
 
         assert "## Other repositories in this session" in prompt
         assert "opened as their own merge request" in prompt
@@ -1020,7 +1023,7 @@ class TestGitMiddleware:
         assert "git -C <path>" in prompt
 
     async def test_single_repo_prompt_has_no_other_repositories_section(self):
-        prompt = await self._render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()))
+        prompt = await _render_git_prompt(GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace()))
 
         assert "Other repositories in this session" not in prompt
 

@@ -136,19 +136,6 @@ class TestReviewAfterRunMatrix:
 
         run.build_spec.assert_awaited_once_with("env-1")
         assert run.context_kwargs["ref"] == "feature"
-
-    @pytest.mark.django_db(transaction=True)
-    async def test_a_merge_request_from_a_fork_runs_on_its_target_branch(self, mention):
-        """This repository's branch named like the fork's is not the merge request's code, and may not exist."""
-        session = await _review_session(str(uuid.uuid4()))
-        agent = addressor_agent(return_value={"messages": [AIMessage(content="done")]})
-        merge_request = _merge_request(source_branch="feature", from_fork=True)
-
-        with addressor_run(agent, ctx=addressor_ctx()) as run:
-            await _address(merge_request=merge_request, thread_id=session.thread_id)
-
-        assert run.context_kwargs["ref"] == "main"
-        assert run.context_kwargs["merge_request"] is merge_request
         assert run.context_kwargs["merge_request"] is merge_request
         assert run.context_kwargs["fallback_ref_on_missing"] is False
         assert (await Session.objects.aget(thread_id=session.thread_id)).ref == "feature"
@@ -157,6 +144,15 @@ class TestReviewAfterRunMatrix:
         run.recover.assert_not_awaited()
         [reply] = mention.create_merge_request_comment.call_args_list
         assert reply.args[2] == "done"
+
+    async def test_a_merge_request_from_a_fork_runs_on_its_target_branch(self, mention):
+        """This repository's branch named like the fork's is not the merge request's code, and may not exist."""
+        agent = addressor_agent(return_value={"messages": [AIMessage(content="done")]})
+
+        with addressor_run(agent, ctx=addressor_ctx()) as run:
+            await _address(merge_request=_merge_request(source_branch="feature", from_fork=True))
+
+        assert run.context_kwargs["ref"] == "main"
 
     async def test_the_reply_carries_the_protected_branch_footer(self, mention):
         agent = addressor_agent(

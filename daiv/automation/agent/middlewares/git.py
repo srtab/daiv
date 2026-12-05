@@ -23,7 +23,7 @@ from automation.agent.git_state import (
     RepoPublish,
     checkpointed_merge_request,
     effective_merge_request,
-    on_fork_merge_request,
+    lenient_effective_merge_request,
 )
 from automation.agent.publish_errors import publish_error_kind
 from automation.agent.publishers import (
@@ -527,8 +527,18 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             # ``address_issue_task``), so a cleared checkpoint re-discovers that MR here.
             merge_request = await self._alookup_open_mr(runtime.context) or merge_request
 
-        if merge_request is not None and merge_request.from_fork and self._workspace.is_ready:
-            await self._afetch_fork_changes(runtime.context.git_platform, merge_request)
+        prompt_mr = effective_merge_request(
+            context_mr=runtime.context.merge_request,
+            state_mr=merge_request,
+            current_ref=runtime.context.repo.current_ref,
+        )
+        if (
+            prompt_mr is not None
+            and prompt_mr.from_fork
+            and self._workspace.bash is not None
+            and self._workspace.is_ready
+        ):
+            await self._afetch_fork_changes(runtime.context.git_platform, prompt_mr)
 
         update: dict[str, Any] = {
             "merge_request": merge_request,
@@ -544,7 +554,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         Best-effort: the prompt also says how to fetch it."""
         ref = _merge_request_head_ref(git_platform, merge_request)
         try:
-            await (await self._workspace.authenticated_git()).fetch_ref(ref)
+            await self._workspace.git.fetch_ref(ref)
         except GitCommandError, httpx.HTTPError, SandboxGitProtocolError:
             logger.warning(
                 "Could not fetch %s of merge request !%s", ref, merge_request.merge_request_id, exc_info=True
@@ -799,11 +809,12 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         ctx = runtime.context
         multi_repo = bool(ctx.extra_repos)
         # The publisher refuses each repository's publish on a fork's run; skipping the others keeps one reply.
-        on_fork = on_fork_merge_request(state, context_mr=ctx.merge_request, current_ref=ctx.repo.current_ref)
-        main_submodules, main_record = (
-            ([], {})
-            if on_fork
-            else await apublish_submodules(
+        run_mr = lenient_effective_merge_request(state, context_mr=ctx.merge_request, current_ref=ctx.repo.current_ref)
+        on_fork = run_mr is not None and run_mr.from_fork
+        main_submodules: list[RepoPublish] = []
+        main_record: dict[str, str] = {}
+        if not on_fork:
+            main_submodules, main_record = await apublish_submodules(
                 ctx,
                 self._workspace,
                 ctx.repo,
@@ -811,7 +822,6 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 session_links=self._session_links,
                 skip_ci=self.skip_ci,
             )
-        )
         tolerant = multi_repo or any(publish.published for publish in main_submodules)
         if tolerant:
             update["main_publish_error"] = None

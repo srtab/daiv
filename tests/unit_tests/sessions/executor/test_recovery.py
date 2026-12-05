@@ -12,7 +12,6 @@ from sessions.executor.recovery import recover_draft
 
 from automation.agent.events import repo_publish_payload
 from automation.agent.git_state import RepoPublish
-from automation.agent.publishers import ForkMergeRequestError
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
 from codebase.base import MergeRequest, User
@@ -39,7 +38,7 @@ _DRAFT_MR = MergeRequest(
 )
 
 
-def _mr(*, source_branch: str) -> MergeRequest:
+def _mr(*, source_branch: str, from_fork: bool = False) -> MergeRequest:
     return MergeRequest(
         repo_id="owner/repo",
         merge_request_id=449,
@@ -48,14 +47,15 @@ def _mr(*, source_branch: str) -> MergeRequest:
         title="t",
         description="d",
         author=_AUTHOR,
+        from_fork=from_fork,
     )
 
 
-def _ctx(*, sandbox=None, current_ref: str = "daiv/issue-10") -> Mock:
+def _ctx(*, sandbox=None, current_ref: str = "daiv/issue-10", merge_request: MergeRequest | None = None) -> Mock:
     ctx = Mock()
     ctx.repository = Mock(slug="owner/repo")
     ctx.sandbox = sandbox
-    ctx.merge_request = None
+    ctx.merge_request = merge_request
     ctx.repo.current_ref = current_ref
     ctx.repo.submodules = ()
     ctx.config.checkout = Checkout()
@@ -71,12 +71,14 @@ def _agent(values: dict) -> Mock:
     return agent
 
 
-async def _publish(*, checkpointed_mr, current_ref: str, workspace=None, session_links=None) -> Mock:
+async def _publish(
+    *, checkpointed_mr, current_ref: str, context_mr: MergeRequest | None = None, workspace=None, session_links=None
+) -> Mock:
     """Recover over a checkpoint naming ``checkpointed_mr``; return the publisher class mock."""
     with patch("automation.agent.publishers.GitChangePublisher") as pub_cls:
         pub_cls.return_value.publish = AsyncMock(return_value=Mock(merge_request=None))
         await recover_draft(
-            _ctx(current_ref=current_ref),
+            _ctx(current_ref=current_ref, merge_request=context_mr),
             _agent({"merge_request": checkpointed_mr, "session_id": None}),
             {},
             thread_id="t-1",
@@ -119,6 +121,21 @@ class TestPublishTarget:
         assert "revived as dict" in caplog.text
         assert "draft recovery failed" not in caplog.text
 
+    async def test_a_checkpoint_that_cannot_be_read_recovers_no_main_draft(self, caplog):
+        agent = _agent({})
+        agent.aget_state.side_effect = RuntimeError("checkpointer unreachable")
+
+        with (
+            patch("automation.agent.publishers.GitChangePublisher") as pub_cls,
+            caplog.at_level("ERROR", logger="daiv.sessions"),
+        ):
+            await recover_draft(
+                _ctx(), agent, {}, thread_id="t-1", workspace=FakeWorkspace(), settings=SETTINGS, session_links=None
+            )
+
+        pub_cls.assert_not_called()
+        assert "could not read its checkpoint" in caplog.text
+
     async def test_it_publishes_through_the_workspace_the_agent_worked_in(self):
         workspace = FakeWorkspace()
 
@@ -141,68 +158,22 @@ class TestPublishTarget:
 
 class TestMergeRequestFromAFork:
     async def test_a_run_on_a_fork_recovers_nothing(self):
-        ctx = _ctx(current_ref="main")
-        ctx.merge_request = _mr(source_branch="main").model_copy(update={"from_fork": True})
+        pub_cls = await _publish(
+            checkpointed_mr=None, current_ref="main", context_mr=_mr(source_branch="main", from_fork=True)
+        )
 
-        with patch("automation.agent.publishers.GitChangePublisher") as pub_cls:
-            published = await recover_draft(
-                ctx,
-                _agent({"merge_request": None, "session_id": None}),
-                {},
-                thread_id="t-1",
-                workspace=FakeWorkspace(),
-                settings=SETTINGS,
-                session_links=None,
-            )
-
-        assert published is None
         pub_cls.assert_not_called()
 
     async def test_a_checkpointed_merge_request_from_a_fork_on_the_checkout_recovers_nothing(self, caplog):
-        fork_mr = _mr(source_branch="main").model_copy(update={"from_fork": True})
-
         with (
             patch("automation.agent.publishers.apublish_submodules", new=AsyncMock(return_value=([], {}))) as subs,
-            patch("automation.agent.publishers.GitChangePublisher") as pub_cls,
             caplog.at_level("INFO", logger="daiv.sessions"),
         ):
-            published = await recover_draft(
-                _ctx(current_ref="main"),
-                _agent({"merge_request": fork_mr, "session_id": None}),
-                {},
-                thread_id="t-1",
-                workspace=FakeWorkspace(),
-                settings=SETTINGS,
-                session_links=None,
-            )
+            pub_cls = await _publish(checkpointed_mr=_mr(source_branch="main", from_fork=True), current_ref="main")
 
-        assert published is None
         subs.assert_not_awaited()
         pub_cls.assert_not_called()
         assert "its merge request comes from a fork" in caplog.text
-        assert "draft recovery failed" not in caplog.text
-
-    async def test_a_publish_refused_for_a_fork_is_a_refusal_not_a_failure(self, caplog):
-        fork_mr = _mr(source_branch="main").model_copy(update={"from_fork": True})
-
-        with (
-            patch("automation.agent.publishers.GitChangePublisher") as pub_cls,
-            caplog.at_level("INFO", logger="daiv.sessions"),
-        ):
-            pub_cls.return_value.publish = AsyncMock(side_effect=ForkMergeRequestError(fork_mr))
-            published = await recover_draft(
-                _ctx(current_ref="main"),
-                _agent({"merge_request": None, "session_id": None}),
-                {},
-                thread_id="t-1",
-                workspace=FakeWorkspace(),
-                settings=SETTINGS,
-                session_links=None,
-            )
-
-        assert published is None
-        assert "no draft recovered for thread_id=t-1" in caplog.text
-        assert "draft recovery failed" not in caplog.text
 
 
 class TestSandboxMode:
