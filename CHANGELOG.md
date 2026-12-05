@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix the deployment guide publishing the app's port 8000 on every interface, where a client that skips Nginx can set `X-Forwarded-Proto`: the Compose example now publishes it on `127.0.0.1`, and the Swarm example asks for a firewall rule, since Swarm ignores the IP. A deployment that copied either example should do the same
+- Fix the deployment guide publishing the app's port 8000 on every interface, where a client that skips Nginx can set `X-Forwarded-Proto`: the Compose example now publishes it on `127.0.0.1`, and the Swarm example asks for a firewall rule, since Swarm ignores the IP. A deployment that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))
 - Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
 - Fix the Insights spend page showing a second scrollbar that scrolled the whole app away, leaving an empty band below it ([#1873](https://github.com/srtab/daiv/pull/1873))
