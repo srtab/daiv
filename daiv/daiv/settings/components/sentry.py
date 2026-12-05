@@ -30,6 +30,7 @@ def _traces_sampler(sampling_context: dict) -> float:
 if SENTRY_DSN:
     import sentry_sdk
     from sentry_sdk.integrations.anthropic import AnthropicIntegration
+    from sentry_sdk.integrations.django import DjangoIntegration
     from sentry_sdk.integrations.google_genai import GoogleGenAIIntegration
     from sentry_sdk.integrations.langchain import LangchainIntegration
     from sentry_sdk.integrations.langgraph import LanggraphIntegration
@@ -42,6 +43,8 @@ if SENTRY_DSN:
         ignore_errors=[DisallowedHost, KeyboardInterrupt],
         integrations=[
             LoggingIntegration(level=logging.INFO if SENTRY_ENABLE_LOGS else None, event_level=logging.ERROR),
+            # Cache spans swap cache methods for plain functions, which Django's aget_many/aset_many reject.
+            DjangoIntegration(cache_spans=False),
             AnthropicIntegration(),
             GoogleGenAIIntegration(),
             LangchainIntegration(),
