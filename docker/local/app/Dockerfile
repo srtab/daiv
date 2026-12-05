@@ -1,8 +1,6 @@
-ARG TAILWIND_VERSION="v4.2.2"
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-FROM debian:bookworm-slim
-
-ARG TAILWIND_VERSION
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 LABEL maintainer="srtabs@gmail.com"
 
@@ -50,10 +48,10 @@ RUN apt-get update \
     && addgroup --gid 1000 --system app \
     && adduser --home /home/app --uid 1000 --system --ingroup app app
 
+COPY --from=uv /uv /uvx /bin/
+
 USER app
 WORKDIR /home/app/src
-
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
 ENV PYTHONPATH="/home/app/src/daiv"
 ENV PYTHONUNBUFFERED=1
@@ -67,9 +65,7 @@ RUN uv sync \
     && mkdir -p /home/app/data
 
 # Install Tailwind CSS standalone CLI (v4)
-RUN ARCH=$(dpkg --print-architecture | sed 's/amd64/x64/' | sed 's/arm64/arm64/') \
-    && curl -sfLO "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${ARCH}" \
-    && chmod +x "tailwindcss-linux-${ARCH}" \
-    && mv "tailwindcss-linux-${ARCH}" /home/app/.local/bin/tailwindcss
+RUN --mount=type=bind,source=docker/install-tailwind,target=/tmp/install-tailwind \
+    sh /tmp/install-tailwind /home/app/.local/bin/tailwindcss
 
 COPY --chown=app:app docker/local/app/start-* /home/app/docker/

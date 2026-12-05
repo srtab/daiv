@@ -95,7 +95,7 @@ We expect all contributors to be respectful and constructive. Please ensure that
 
 6. **Try it** — create an issue labelled `daiv`. DAIV will respond with a plan.
 
-For GitHub, use GitHub.com or a GitHub Enterprise instance: set `CODEBASE_CLIENT=github` in `docker/local/app/config.env` and configure the GitHub App credentials. To receive webhook deliveries locally, start the `github` profile — it runs a [smee](https://smee.io/) client that forwards GitHub events to the local app.
+For GitHub, use GitHub.com or a GitHub Enterprise instance: set `CODEBASE_CLIENT=github` in `docker/local/app/config.env` and configure the GitHub App credentials. To receive webhook deliveries locally, create your own channel at <https://smee.io/new>, set it as the GitHub App's webhook URL and as `SMEE_URL` in `.env` at the repository root, then start the `github` profile: it runs a [smee](https://smee.io/) client that forwards GitHub events to the local app. Keep the channel to yourself, since anyone who knows it can read the deliveries.
 
 Deploying DAIV for real use is a different path — see the [Deployment guide](https://docs.daivagent.com/latest/getting-started/deployment/).
 
