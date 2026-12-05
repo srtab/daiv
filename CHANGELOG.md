@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends; deployments that copied it should remove its `add_header Strict-Transport-Security` line
 - Fix the deployment guide publishing port 8000 on every interface, which let clients skip Nginx and set `X-Forwarded-Proto`: Compose now binds it to `127.0.0.1` and Swarm asks for a firewall rule. Deployments that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))
 - Fix the "Jump to latest" button sliding in diagonally from off-centre, and a toast shown in a page's first five seconds disappearing with the page's own messages ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Fix a run that pushed to a draft GitLab merge request failing with "at least one parameter must be provided" after the push, and draft merge requests on GitLab being opened as ready: the draft state is now set through the `Draft:` title prefix ([#1872](https://github.com/srtab/daiv/pull/1872))
