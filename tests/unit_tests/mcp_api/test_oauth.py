@@ -42,3 +42,9 @@ def test_oauth_metadata_contains_correct_endpoints(rf):
     assert data["token_endpoint"].endswith("/oauth/token/")
     assert data["registration_endpoint"].endswith("/api/oauth/register")
     assert data["revocation_endpoint"].endswith("/oauth/revoke_token/")
+
+
+def test_oauth_metadata_advertises_the_authorization_response_issuer(rf):
+    data = json.loads(oauth_metadata(rf.get("/.well-known/oauth-authorization-server")).content)
+
+    assert data["authorization_response_iss_parameter_supported"] is True
