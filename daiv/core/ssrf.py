@@ -16,47 +16,37 @@ from __future__ import annotations
 
 import contextlib
 import socket
-from functools import partial
+from functools import cache, partial
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.to_thread
-import httpcore
-import httpcore2
-import httpx
-import httpx._utils
-import httpx2
-import httpx2._utils
+
+if TYPE_CHECKING:
+    import httpx
+    import httpx2
 
 _NAT64 = ip_network("64:ff9b::/96")
 _LOCAL_USE_SUFFIXES = ("localhost", "local", "localdomain", "internal", "home.arpa")
-_CONNECT_ERRORS = (
-    OSError,
-    httpcore.ConnectError,
-    httpcore.ConnectTimeout,
-    httpcore2.ConnectError,
-    httpcore2.ConnectTimeout,
-)
 
 
 class BlockedAddressError(OSError):
-    """``host`` is, or resolves to, ``address``, which is not public; ``address`` is ``None`` for a local-use name."""
+    """``host`` is a local-use name, or is or resolves to an address that is not public."""
 
-    def __init__(self, host: str, address: IPv4Address | IPv6Address | None) -> None:
+    def __init__(self, host: str) -> None:
         self.host = host
-        self.address = address
         # The address stays out of the message: members see it, and it would map internal DNS for them.
         super().__init__(f"Requests to non-public addresses are blocked: {host}")
 
 
 def is_public_ip(ip: IPv4Address | IPv6Address) -> bool:
-    """Whether ``ip`` is globally routable unicast; an IPv4 address embedded in IPv6 is judged as itself."""
-    if isinstance(ip, IPv6Address):
-        if ip.ipv4_mapped is not None:
-            ip = ip.ipv4_mapped
-        elif ip in _NAT64:
-            ip = IPv4Address(int(ip) & 0xFFFFFFFF)
+    """Whether ``ip`` is globally routable unicast; an IPv4 address embedded in IPv6 is judged as itself.
+
+    ``ipaddress`` already judges an IPv4-mapped address by its IPv4 address, but calls all of NAT64 reserved.
+    """
+    if isinstance(ip, IPv6Address) and ip in _NAT64:
+        ip = IPv4Address(int(ip) & 0xFFFFFFFF)
     if isinstance(ip, IPv6Address) and ip.is_site_local:
         return False
     return ip.is_global and not (ip.is_multicast or ip.is_reserved)
@@ -69,7 +59,7 @@ def resolve_public(host: str) -> list[str]:
     """
     name = host.rstrip(".").lower()
     if any(name == suffix or name.endswith(f".{suffix}") for suffix in _LOCAL_USE_SUFFIXES):
-        raise BlockedAddressError(host, None)
+        raise BlockedAddressError(host)
     try:
         addresses = [ip_address(host.rstrip("."))]
     except ValueError:
@@ -80,7 +70,7 @@ def resolve_public(host: str) -> list[str]:
         addresses = [ip_address(info[4][0]) for info in infos]
     for address in addresses:
         if not is_public_ip(address):
-            raise BlockedAddressError(host, address)
+            raise BlockedAddressError(host)
     return list(dict.fromkeys(str(address) for address in addresses))
 
 
@@ -109,13 +99,21 @@ class _PublicOnlyBackend:
         connect = partial(
             self._inner.connect_tcp, port=port, local_address=local_address, socket_options=socket_options
         )
-        for attempts_left, address in zip(range(len(fallbacks) + 1, 1, -1), fallbacks, strict=True):
-            with contextlib.suppress(*_CONNECT_ERRORS):
-                return await connect(address, timeout=_share_of(deadline, attempts_left))
+        for index, address in enumerate(fallbacks):
+            with contextlib.suppress(*_connect_errors()):
+                return await connect(address, timeout=_share_of(deadline, len(fallbacks) + 1 - index))
         return await connect(last, timeout=_share_of(deadline, 1))
 
     async def sleep(self, seconds: float) -> None:
         await self._inner.sleep(seconds)
+
+
+@cache
+def _connect_errors() -> tuple[type[Exception], ...]:
+    import httpcore
+    import httpcore2
+
+    return (OSError, httpcore.ConnectError, httpcore.ConnectTimeout, httpcore2.ConnectError, httpcore2.ConnectTimeout)
 
 
 def _share_of(deadline: float | None, attempts_left: int) -> float | None:
@@ -167,6 +165,9 @@ def public_only_client_options[T: (httpx.AsyncHTTPTransport, httpx2.AsyncHTTPTra
     With ``proxy`` every request goes through it. Without, the environment's proxy routes are kept, as httpx would
     apply them, and every request they leave direct is pinned with :func:`public_only_transport`.
     """
+    import httpx._utils
+    import httpx2._utils
+
     if proxy:
         return {"transport": _CheckedProxyTransport(transport_cls(proxy=proxy))}
     utils: Any = httpx2._utils if issubclass(transport_cls, httpx2.AsyncHTTPTransport) else httpx._utils

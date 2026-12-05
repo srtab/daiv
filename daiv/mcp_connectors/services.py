@@ -187,13 +187,14 @@ def _build_client(payload: dict[str, Any]) -> StatusTrackingClient:
     """Build a transient client from a form-shaped payload.
 
     ``payload`` is ``{"transport": "http"|"sse", "url": str, "headers": [{"name", "mode", "value"}, ...]}``,
-    plus an optional ``"public_only": bool`` (see ``build_client``).
+    plus an optional ``"public_only": bool``, on when absent (see ``build_client``).
     ``mode=env_ref`` values are resolved against ``os.environ``; missing ones are dropped (see
     ``_resolve_header_entries``).
     """
     url = payload.get("url")
     headers = _resolve_header_entries(payload.get("headers"), server_name=url or "test-connection")
-    return build_client(payload.get("transport"), url, headers or None, public_only=bool(payload.get("public_only")))
+    public_only = bool(payload.get("public_only", True))
+    return build_client(payload.get("transport"), url, headers or None, public_only=public_only)
 
 
 async def test_connection(payload: dict[str, Any]) -> dict[str, Any]:

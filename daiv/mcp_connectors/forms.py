@@ -151,7 +151,7 @@ class MCPServerForm(forms.ModelForm):
         """A personal server must be public; the client checks again on every connection, as DNS can change.
         A name that does not resolve yet is left to that check."""
         url = self.cleaned_data["url"]
-        if self.scope == MCPServer.Visibility.USER:
+        if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
             try:
                 resolve_public(urlsplit(url).hostname or "")
             except BlockedAddressError as exc:

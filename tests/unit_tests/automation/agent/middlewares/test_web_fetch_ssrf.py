@@ -29,6 +29,9 @@ async def _fetch(url: str, *, proxy_url: str | None = None):
         "https://[::1]/admin",
         "http://169.254.169.254/latest/meta-data/",
         "https://10.0.0.1/internal",
+        "https://admin.localhost/",
+        "https://metadata.google.internal/",
+        "https://service.local/",
     ],
 )
 async def test_fetch_url_text_refuses_internal_address_spellings(url):
@@ -37,14 +40,7 @@ async def test_fetch_url_text_refuses_internal_address_spellings(url):
 
 
 @pytest.mark.parametrize(
-    ("host", "address"),
-    [
-        ("db", "172.18.0.2"),
-        ("redis", "172.18.0.3"),
-        ("sandbox", "172.18.0.4"),
-        ("metadata.google.internal", "169.254.169.254"),
-        ("service.local", "192.168.1.20"),
-    ],
+    ("host", "address"), [("db", "172.18.0.2"), ("redis", "172.18.0.3"), ("sandbox", "172.18.0.4")]
 )
 async def test_fetch_url_text_refuses_names_that_resolve_internally(fake_dns, fake_network, host, address):
     fake_dns.add(host, address)
@@ -98,14 +94,6 @@ async def test_same_host_redirect_to_plain_http_is_reported_instead_of_looping(h
     assert len(httpx_mock.get_requests()) == 1
 
 
-@pytest.mark.parametrize("host", ["admin.localhost", "printer.local", "metadata.google.internal"])
-async def test_proxied_fetch_refuses_a_name_reserved_for_local_use(fake_dns, httpx_mock, host):
-    with pytest.raises(ValueError, match=BLOCKED):
-        await _fetch(f"http://{host}:8080/", proxy_url=PROXY)
-
-    assert httpx_mock.get_requests() == []
-
-
 async def test_environment_proxy_carries_a_direct_fetch(monkeypatch, fake_dns, fake_network):
     monkeypatch.setenv("HTTP_PROXY", "http://egress.test:3128")
     fake_dns.add("public.test", PUBLIC)
@@ -126,18 +114,14 @@ async def test_environment_proxy_does_not_carry_an_internal_target(monkeypatch, 
     assert fake_network.connections == []
 
 
-async def test_proxied_fetch_checks_the_target_before_sending(fake_dns, httpx_mock):
+@pytest.mark.parametrize(
+    "host", ["internal.test", "127.0.0.1.", "admin.localhost", "printer.local", "metadata.google.internal"]
+)
+async def test_proxied_fetch_checks_the_target_before_sending(fake_dns, httpx_mock, host):
     fake_dns.add("internal.test", "10.0.0.5")
 
     with pytest.raises(ValueError, match=BLOCKED):
-        await _fetch("https://internal.test/", proxy_url=PROXY)
-
-    assert httpx_mock.get_requests() == []
-
-
-async def test_proxied_fetch_refuses_a_loopback_literal_with_a_trailing_dot(httpx_mock):
-    with pytest.raises(ValueError, match=BLOCKED):
-        await _fetch("https://127.0.0.1./", proxy_url=PROXY)
+        await _fetch(f"http://{host}:8080/", proxy_url=PROXY)
 
     assert httpx_mock.get_requests() == []
 
@@ -153,7 +137,6 @@ async def test_proxied_fetch_reaches_a_public_target(fake_dns, httpx_mock):
 
 
 async def test_proxied_fetch_leaves_a_name_only_the_proxy_can_resolve_to_the_proxy(fake_dns, httpx_mock):
-    fake_dns.unresolvable("public.test")
     httpx_mock.add_response(url="https://public.test/", text="ok")
 
     _final_url, _content_type, body = await _fetch("https://public.test/", proxy_url=PROXY)

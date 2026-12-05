@@ -193,9 +193,7 @@ async def _get(
 
 
 def _redirect_location(response: Response) -> str | None:
-    if 300 <= response.status_code < 400:
-        return response.headers.get("location") or None
-    return None
+    return (response.headers.get("location") or None) if response.is_redirect else None
 
 
 async def _read_capped(response: Response, url: str) -> bytes:
@@ -209,25 +207,27 @@ async def _read_capped(response: Response, url: str) -> bytes:
     encoding = response.headers.get("content-encoding", "identity").strip().lower()
     if encoding not in {"identity", "gzip", "x-gzip", "deflate"}:
         raise ValueError(f"Response from {url} uses an unsupported content encoding: {encoding}")
-    decompressor = None if encoding == "identity" else zlib.decompressobj(zlib.MAX_WBITS | 32)
-    raw_deflate = False
     body = bytearray()
+    if encoding == "identity":
+        async for data in response.aiter_raw():
+            body += data
+            if len(body) > _MAX_RESPONSE_BYTES:
+                raise too_large
+        return bytes(body)
+    decompressor = zlib.decompressobj(zlib.MAX_WBITS | 32)
+    raw_deflate = False
     try:
         async for data in response.aiter_raw():
             while data:
-                if decompressor is None:
-                    body += data
-                    data = b""
-                else:
-                    try:
-                        body += decompressor.decompress(data, _MAX_RESPONSE_BYTES + 1 - len(body))
-                    except zlib.error:
-                        if encoding != "deflate" or body or raw_deflate:
-                            raise
-                        # Some servers send "deflate" without its zlib header, as httpx's own decoder allows.
-                        decompressor, raw_deflate = zlib.decompressobj(-zlib.MAX_WBITS), True
-                        continue
-                    data = decompressor.unconsumed_tail
+                try:
+                    body += decompressor.decompress(data, _MAX_RESPONSE_BYTES + 1 - len(body))
+                except zlib.error:
+                    if encoding != "deflate" or body or raw_deflate:
+                        raise
+                    # Some servers send "deflate" without its zlib header, as httpx's own decoder allows.
+                    decompressor, raw_deflate = zlib.decompressobj(-zlib.MAX_WBITS), True
+                    continue
+                data = decompressor.unconsumed_tail
                 if len(body) > _MAX_RESPONSE_BYTES:
                     raise too_large
     except zlib.error as e:

@@ -24,28 +24,20 @@ _REAL_GETADDRINFO = socket.getaddrinfo
 class FakeDNS:
     def __init__(self) -> None:
         self._answers: dict[str, list[list[str]]] = {}
-        self._unresolvable: set[str] = set()
         self.lookups: list[str] = []
 
     def add(self, name: str, *answers: str | list[str]) -> None:
         """Answer ``name`` with ``answers`` in turn, one per lookup, repeating the last: two answers model rebinding."""
         self._answers[name] = [[answer] if isinstance(answer, str) else answer for answer in answers]
 
-    def unresolvable(self, name: str) -> None:
-        self._unresolvable.add(name)
-
     def getaddrinfo(self, host, port, family=0, type=0, proto=0, flags=0):  # noqa: A002
         name = host.decode() if isinstance(host, bytes) else host
         name.encode("idna")
-        if name in self._unresolvable:
-            self.lookups.append(name)
-            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-        if name not in self._answers:
-            if _resolves_locally(name):
-                return _REAL_GETADDRINFO(host, port, family, type, proto, flags)
-            self._unresolvable.add(name)
-            return self.getaddrinfo(host, port, family, type, proto, flags)
+        if name not in self._answers and _resolves_locally(name):
+            return _REAL_GETADDRINFO(host, port, family, type, proto, flags)
         self.lookups.append(name)
+        if name not in self._answers:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
         rounds = self._answers[name]
         addresses = rounds.pop(0) if len(rounds) > 1 else rounds[0]
         return [_addrinfo(address, port) for address in addresses]

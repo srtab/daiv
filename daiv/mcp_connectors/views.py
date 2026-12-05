@@ -265,6 +265,7 @@ class MCPServerEditView(LoginRequiredMixin, View):
                 "formset": formset,
                 "mode": "edit",
                 "object": obj,
+                "scope": obj.scope,
                 "cancel_url": _list_url_for(obj),
                 "builtin": obj.is_builtin(),
                 "headers_locked": headers_locked,

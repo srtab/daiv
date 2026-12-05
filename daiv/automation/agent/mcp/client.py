@@ -86,12 +86,13 @@ def build_client(
     url: str,
     headers: dict[str, str] | None,
     *,
-    public_only: bool = False,
+    public_only: bool = True,
     http_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> StatusTrackingClient:
     """Build a plain client (no elicitation/sampling handlers) whose HTTP failures are recorded.
 
-    ``public_only`` connects only to public addresses, checked on every connection (``core.ssrf``).
+    ``public_only`` (on unless a caller turns it off) connects only to public addresses, checked on every connection
+    (``core.ssrf``).
     ``http_transport`` is the test seam (e.g. ``httpx2.ASGITransport``); ``None`` in production.
     """
 

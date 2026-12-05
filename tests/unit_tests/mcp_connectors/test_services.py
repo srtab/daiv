@@ -290,7 +290,12 @@ async def test_test_connection_reports_unreachable_host_as_warning(caplog):
     from mcp_connectors.services import test_connection
 
     with caplog.at_level("WARNING", logger="daiv.mcp_connectors"):
-        result = await test_connection({"transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": []})
+        result = await test_connection({
+            "transport": "http",
+            "url": "http://127.0.0.1:1/mcp",
+            "headers": [],
+            "public_only": False,
+        })
 
     assert result["ok"] is False
     assert result["error"].startswith("ConnectError:")
@@ -988,3 +993,12 @@ async def test_test_connection_sends_a_public_only_probe_through_the_environment
 
     assert fake_network.connections
     assert {connection.host for connection in fake_network.connections} == {"egress.test"}
+
+
+async def test_test_connection_restricts_a_probe_that_does_not_say_otherwise(fake_network):
+    from mcp_connectors.services import test_connection
+
+    result = await test_connection({"transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": []})
+
+    assert "non-public address" in result["error"]
+    assert fake_network.connections == []

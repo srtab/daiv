@@ -655,24 +655,12 @@ def test_segmented_control_checks_the_field_default_on_a_create_form():
     assert "checked" not in _radio_for(html, "disabled")
 
 
-def _server_data(url: str) -> dict:
-    return {
-        "name": "demo",
-        "description": "",
-        "transport": "http",
-        "url": url,
-        "status": "active",
-        "tool_filter_mode": "none",
-        "tool_filter_items": "",
-    }
-
-
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "url", ["http://169.254.169.254/mcp", "http://127.1:8000/mcp", "http://[::ffff:10.0.0.1]/mcp", "http://localhost/"]
 )
 def test_personal_server_on_an_internal_address_is_refused(member_user, url):
-    form = MCPServerForm(data=_server_data(url), user=member_user, scope=MCPServer.Visibility.USER)
+    form = MCPServerForm(data=_data(url=url), user=member_user, scope=MCPServer.Visibility.USER)
 
     assert not form.is_valid()
     assert "public address" in form.errors["url"][0]
@@ -682,7 +670,7 @@ def test_personal_server_on_an_internal_address_is_refused(member_user, url):
 def test_personal_server_whose_name_resolves_internally_is_refused(member_user, fake_dns):
     fake_dns.add("mcp_rt", "172.18.0.9")
 
-    form = MCPServerForm(data=_server_data("http://mcp_rt:8000/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+    form = MCPServerForm(data=_data(url="http://mcp_rt:8000/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
 
     assert not form.is_valid()
     assert "mcp_rt" in form.errors["url"][0]
@@ -694,7 +682,7 @@ def test_personal_server_on_a_public_address_is_accepted(member_user, fake_dns):
     fake_dns.add("mcp.example.com", "93.184.216.34")
 
     form = MCPServerForm(
-        data=_server_data("https://mcp.example.com/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+        data=_data(url="https://mcp.example.com/mcp"), user=member_user, scope=MCPServer.Visibility.USER
     )
 
     assert form.is_valid(), form.errors
@@ -702,10 +690,8 @@ def test_personal_server_on_a_public_address_is_accepted(member_user, fake_dns):
 
 @pytest.mark.django_db
 def test_personal_server_whose_name_does_not_resolve_yet_is_left_to_connection_time(member_user, fake_dns):
-    fake_dns.unresolvable("soon.example.com")
-
     form = MCPServerForm(
-        data=_server_data("https://soon.example.com/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+        data=_data(url="https://soon.example.com/mcp"), user=member_user, scope=MCPServer.Visibility.USER
     )
 
     assert form.is_valid(), form.errors
@@ -715,7 +701,7 @@ def test_personal_server_whose_name_does_not_resolve_yet_is_left_to_connection_t
 def test_global_server_may_use_an_internal_address(fake_dns):
     fake_dns.add("mcp_rt", "172.18.0.9")
 
-    form = MCPServerForm(data=_server_data("http://mcp_rt:8000/mcp"), scope=MCPServer.Visibility.GLOBAL)
+    form = MCPServerForm(data=_data(url="http://mcp_rt:8000/mcp"), scope=MCPServer.Visibility.GLOBAL)
 
     assert form.is_valid(), form.errors
 
@@ -723,11 +709,11 @@ def test_global_server_may_use_an_internal_address(fake_dns):
 @pytest.mark.django_db
 def test_editing_a_personal_server_rechecks_its_address(member_user, fake_dns):
     server = MCPServer.objects.create(
-        name="demo", scope=MCPServer.Visibility.USER, user=member_user, transport="http", url="https://old.test/mcp"
+        name="srv", scope=MCPServer.Visibility.USER, user=member_user, transport="http", url="https://old.test/mcp"
     )
     fake_dns.add("new.test", "10.0.0.7")
 
-    form = MCPServerForm(data=_server_data("https://new.test/mcp"), instance=server, user=member_user)
+    form = MCPServerForm(data=_data(url="https://new.test/mcp"), instance=server, user=member_user)
 
     assert not form.is_valid()
     assert "url" in form.errors
@@ -736,6 +722,18 @@ def test_editing_a_personal_server_rechecks_its_address(member_user, fake_dns):
 @pytest.mark.django_db
 @pytest.mark.parametrize("url", ["https://a..b/mcp", "https://" + "x" * 64 + ".com/mcp"])
 def test_personal_server_with_an_unencodable_host_is_left_to_connection_time(member_user, url):
-    form = MCPServerForm(data=_server_data(url), user=member_user, scope=MCPServer.Visibility.USER)
+    form = MCPServerForm(data=_data(url=url), user=member_user, scope=MCPServer.Visibility.USER)
 
     assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+def test_editing_a_personal_server_without_changing_its_address_skips_the_lookup(member_user, fake_dns):
+    server = MCPServer.objects.create(
+        name="srv", scope=MCPServer.Visibility.USER, user=member_user, transport="http", url="https://x.test/mcp"
+    )
+
+    form = MCPServerForm(data=_data(description="renamed"), instance=server, user=member_user)
+
+    assert form.is_valid(), form.errors
+    assert fake_dns.lookups == []
