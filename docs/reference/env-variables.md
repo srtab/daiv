@@ -20,8 +20,11 @@ In the tables, :material-lock: marks a sensitive variable (an API key, password 
 | :material-asterisk: `DJANGO_SECRET_KEY`  :material-lock:     | Secret key for Django                              | *(none)*               | `super-secret-key`             |
 | `DJANGO_ALLOWED_HOSTS`  | Comma-separated list of allowed hosts               | `*`                    | `example.com,localhost`        |
 | `DJANGO_SESSION_COOKIE_NAME` | Name of the session cookie; give each instance on one host its own | `__Secure-sessionid` | `__Secure-sessionid-1` |
+| `DJANGO_TRUSTED_PROXY_COUNT` | Number of reverse proxies in front of DAIV that add to `X-Forwarded-For` | `1` | `0` |
 
 `DJANGO_ALLOWED_HOSTS` limits the hosts that can reach DAIV. The default `*` allows any host, so list the host DAIV runs on to restrict it.
+
+`DJANGO_TRUSTED_PROXY_COUNT` tells DAIV which `X-Forwarded-For` entry holds the client's address, for the sign-in and OAuth client registration rate limits. The default `1` matches one proxy, such as the [Nginx setup](../getting-started/deployment.md#put-daiv-behind-nginx). Set it to `0` when clients reach DAIV directly, or clients can pick the address they are limited by. With too low a count, every client behind the extra proxies shares one limit; with too high a count, sign-in fails.
 
 !!! warning
     Do not turn on `DJANGO_DEBUG` in production. It exposes sensitive information and breaks the security of the application.

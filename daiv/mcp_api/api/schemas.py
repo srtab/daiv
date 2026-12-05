@@ -1,13 +1,13 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
 from ninja import Field, Schema
-from pydantic import SerializerFunctionWrapHandler, field_validator, model_serializer
+from pydantic import SerializerFunctionWrapHandler, StringConstraints, field_validator, model_serializer
 
 
 class ClientRegistrationRequest(Schema):
     client_name: str = Field(default="MCP Client", min_length=1, max_length=255)
-    redirect_uris: list[str] = Field(min_length=1)
+    redirect_uris: list[Annotated[str, StringConstraints(max_length=2048)]] = Field(min_length=1, max_length=10)
     token_endpoint_auth_method: Literal["none", "client_secret_post"] = "none"  # noqa: S105
 
     @field_validator("redirect_uris")
