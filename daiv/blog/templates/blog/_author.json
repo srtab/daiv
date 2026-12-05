@@ -1,1 +1,0 @@
-{"@type": "Person", "@id": "{{ canonical_origin|escapejs }}/#person-{{ author|slugify }}", "name": "{{ author|escapejs }}"}

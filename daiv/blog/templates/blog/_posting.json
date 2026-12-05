@@ -1,0 +1,13 @@
+{
+  {% if standalone %}"@context": "https://schema.org",{% endif %}
+  "@type": "BlogPosting",
+  "headline": "{{ post.title|escapejs }}",
+  "description": "{{ post.description|escapejs }}",
+  "datePublished": "{{ post.date|date:'Y-m-d' }}",
+  "dateModified": "{{ post.modified|date:'Y-m-d' }}",
+  "url": "{{ post.canonical_url|escapejs }}",
+  {% if standalone %}"mainEntityOfPage": {"@type": "WebPage", "@id": "{{ post.canonical_url|escapejs }}"},
+  "publisher": {% include "blog/_publisher.json" %},{% endif %}
+  {% if post.image %}"image": "{{ post.absolute_image_url|escapejs }}",{% endif %}
+  "author": {"@type": "Person", "@id": "{{ home_url|escapejs }}#person-{{ post.author|slugify }}", "name": "{{ post.author|escapejs }}"}
+}

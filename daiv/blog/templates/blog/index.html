@@ -15,34 +15,18 @@
 {
   "@context": "https://schema.org",
   "@type": "Blog",
-  "@id": "{{ canonical_url|escapejs }}#blog",
+  "@id": "{{ blog_url|escapejs }}#blog",
   "name": "The DAIV blog",
   "description": "{{ blog_description|escapejs }}",
-  "url": "{{ canonical_url|escapejs }}",
+  "url": "{{ blog_url|escapejs }}",
   "publisher": {% include "blog/_publisher.json" %},
   "blogPost": [{% for post, status in posts %}
-    {
-      "@type": "BlogPosting",
-      "headline": "{{ post.title|escapejs }}",
-      "description": "{{ post.meta_description|escapejs }}",
-      "datePublished": "{{ post.date|date:'Y-m-d' }}",
-      "dateModified": "{{ post.modified|date:'Y-m-d' }}",
-      "url": "{{ post.canonical_url|escapejs }}",
-      {% if post.image %}"image": "{{ post.absolute_image_url|escapejs }}",{% endif %}
-      "author": {% include "blog/_author.json" with author=post.author %}
-    }{% if not forloop.last %},{% endif %}{% endfor %}
+    {% include "blog/_posting.json" %}{% if not forloop.last %},{% endif %}{% endfor %}
   ]
 }
 </script>
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BreadcrumbList",
-  "itemListElement": [
-    {"@type": "ListItem", "position": 1, "name": "Home", "item": "{{ canonical_origin|escapejs }}{% url 'homepage' %}"},
-    {"@type": "ListItem", "position": 2, "name": "Blog", "item": "{{ canonical_url|escapejs }}"}
-  ]
-}
+{% include "blog/_breadcrumbs.json" %}
 </script>
 {% endblock head_extra %}
 

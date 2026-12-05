@@ -1,5 +1,8 @@
+from urllib.parse import urljoin
+
 from django.conf import settings
 from django.http import Http404
+from django.urls import reverse
 
 from dashboard import landing
 from dashboard.views import LandingPageView
@@ -18,7 +21,12 @@ def _status(post: posts.Post) -> str | None:
 
 class _BlogPageView(LandingPageView):
     def get_context_data(self, **kwargs):
-        return super().get_context_data(canonical_origin=CANONICAL_ORIGIN, **kwargs)
+        return super().get_context_data(
+            home_url=CANONICAL_ORIGIN + reverse("homepage"),
+            blog_url=CANONICAL_ORIGIN + reverse("blog:index"),
+            logo_url=urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
+            **kwargs,
+        )
 
 
 class BlogIndexView(_BlogPageView):

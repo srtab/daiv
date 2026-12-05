@@ -2,7 +2,7 @@ import struct
 
 import pytest
 from blog import rendering
-from blog.rendering import image_size, render_body, static_path
+from blog.rendering import ImageSize, render_body, static_path
 
 BASE = "https://daivagent.com/blog/egress/"
 
@@ -100,14 +100,14 @@ def _jpeg(width: int, height: int, *, app_segments: int = 1) -> bytes:
 )
 def test_image_size_reads_the_intrinsic_size(tmp_path, name, data):
     (tmp_path / name).write_bytes(data)
-    assert image_size(tmp_path / name) == (640, 400)
+    assert ImageSize.of(tmp_path / name) == (640, 400)
 
 
 @pytest.mark.parametrize(("name", "data"), [("a.png", b"not an image"), ("a.svg", b"<svg"), ("gone.png", None)])
 def test_image_size_is_none_for_an_unreadable_file(tmp_path, name, data):
     if data is not None:
         (tmp_path / name).write_bytes(data)
-    assert image_size(tmp_path / name) is None
+    assert ImageSize.of(tmp_path / name) is None
 
 
 def test_images_get_their_file_size_and_all_but_the_first_load_lazily(tmp_path, monkeypatch):

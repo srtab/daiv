@@ -37,100 +37,83 @@ def static_path(slug: str, src: str) -> str:
     return path
 
 
-def _in_post_folder(src: str) -> bool:
-    return bool(src) and not urlsplit(src).scheme and not src.startswith(("/", "#"))
+class ImageSize:
+    """Reads the intrinsic width and height of a PNG, GIF, JPEG, WebP or SVG file from its header."""
 
+    @classmethod
+    def of(cls, path: Path) -> tuple[int, int] | None:
+        """The file's width and height; `None` when it is missing or unreadable.
 
-def image_size(path: Path) -> tuple[int, int] | None:
-    """The intrinsic width and height of a PNG, GIF, JPEG, WebP or SVG file; `None` when it is missing or unreadable.
-
-    Reads the file's first 64 KB, and a JPEG's segment headers after that.
-    """
-    try:
-        with path.open("rb") as file:
-            head = file.read(_HEADER_BYTES)
-            if path.suffix.lower() == ".svg":
-                return _svg_size(head)
-            if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
-                return struct.unpack(">II", head[16:24])
-            if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
-                return struct.unpack("<HH", head[6:10])
-            if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
-                return _webp_size(head)
-            if head.startswith(b"\xff\xd8"):
-                return _jpeg_size(file)
-    except OSError:
-        return None
-    return None
-
-
-def _webp_size(data: bytes) -> tuple[int, int] | None:
-    match data[12:16]:
-        case b"VP8 ":
-            width, height = struct.unpack("<HH", data[26:30])
-            return width & 0x3FFF, height & 0x3FFF
-        case b"VP8L":
-            bits = int.from_bytes(data[21:25], "little")
-            return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
-        case b"VP8X":
-            return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
-    return None
-
-
-def _jpeg_size(file: BinaryIO) -> tuple[int, int] | None:
-    offset = 2
-    while True:
-        file.seek(offset)
-        segment = file.read(9)
-        if len(segment) < 9 or segment[0] != 0xFF:
-            return None
-        if segment[1] == 0xFF:
-            offset += 1
-        elif segment[1] in _JPEG_SOF:
-            height, width = struct.unpack(">HH", segment[5:9])
-            return width, height
-        else:
-            offset += 2 + struct.unpack(">H", segment[2:4])[0]
-
-
-def _svg_size(data: bytes) -> tuple[int, int] | None:
-    tag = _SVG_TAG.search(data)
-    if tag is None:
-        return None
-    attributes = {name.decode(): value.decode("utf-8", "replace") for name, value in _SVG_ATTRIBUTE.findall(tag[0])}
-    candidates = [(attributes.get("width", ""), attributes.get("height", ""))]
-    view_box = attributes.get("viewBox", "").replace(",", " ").split()
-    if len(view_box) == 4:
-        candidates.append((view_box[2], view_box[3]))
-    for width, height in candidates:
+        Reads the file's first 64 KB, and a JPEG's segment headers after that.
+        """
         try:
-            return round(float(width.removesuffix("px"))), round(float(height.removesuffix("px")))
-        except ValueError:
-            continue
-    return None
+            with path.open("rb") as file:
+                head = file.read(_HEADER_BYTES)
+                if path.suffix.lower() == ".svg":
+                    return cls._svg(head)
+                if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
+                    return struct.unpack(">II", head[16:24])
+                if head[:6] in (b"GIF87a", b"GIF89a") and len(head) >= 10:
+                    return struct.unpack("<HH", head[6:10])
+                if head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:
+                    return cls._webp(head)
+                if head.startswith(b"\xff\xd8"):
+                    return cls._jpeg(file)
+        except OSError:
+            return None
+        return None
+
+    @staticmethod
+    def _webp(head: bytes) -> tuple[int, int] | None:
+        match head[12:16]:
+            case b"VP8 ":
+                width, height = struct.unpack("<HH", head[26:30])
+                return width & 0x3FFF, height & 0x3FFF
+            case b"VP8L":
+                bits = int.from_bytes(head[21:25], "little")
+                return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+            case b"VP8X":
+                return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+        return None
+
+    @staticmethod
+    def _jpeg(file: BinaryIO) -> tuple[int, int] | None:
+        offset = 2
+        while True:
+            file.seek(offset)
+            segment = file.read(9)
+            if len(segment) < 9 or segment[0] != 0xFF:
+                return None
+            if segment[1] == 0xFF:
+                offset += 1
+            elif segment[1] in _JPEG_SOF:
+                height, width = struct.unpack(">HH", segment[5:9])
+                return width, height
+            else:
+                offset += 2 + struct.unpack(">H", segment[2:4])[0]
+
+    @staticmethod
+    def _svg(head: bytes) -> tuple[int, int] | None:
+        tag = _SVG_TAG.search(head)
+        if tag is None:
+            return None
+        attributes = {name.decode(): value.decode("utf-8", "replace") for name, value in _SVG_ATTRIBUTE.findall(tag[0])}
+        candidates = [(attributes.get("width", ""), attributes.get("height", ""))]
+        view_box = attributes.get("viewBox", "").replace(",", " ").split()
+        if len(view_box) == 4:
+            candidates.append((view_box[2], view_box[3]))
+        for width, height in candidates:
+            try:
+                return round(float(width.removesuffix("px"))), round(float(height.removesuffix("px")))
+            except ValueError:
+                continue
+        return None
 
 
-class _ImageAttributes(Treeprocessor):
-    """Gives each image its file's intrinsic size, so the page reserves its space, and lazy-loads all but the first."""
+class _BodyRewriter(Treeprocessor):
+    """Points each post-folder image at its static file with the file's size, lazy-loads all images but the first,
+    and, for the feed, resolves every relative URL against `base_url`."""
 
-    def __init__(self, md: Markdown, *, slug: str):
-        super().__init__(md)
-        self.slug = slug
-
-    @override
-    def run(self, root: Element) -> None:
-        for index, img in enumerate(root.iter("img")):
-            src = img.get("src", "")
-            if _in_post_folder(src) and not {"width", "height"} & img.attrib.keys():
-                size = image_size(STATIC_DIR / static_path(self.slug, src))
-                if size is not None:
-                    img.set("width", str(size[0]))
-                    img.set("height", str(size[1]))
-            if index > 0:
-                img.set("loading", img.get("loading", "lazy"))
-
-
-class _UrlRewriter(Treeprocessor):
     def __init__(self, md: Markdown, *, slug: str, base_url: str | None):
         super().__init__(md)
         self.slug = slug
@@ -138,10 +121,16 @@ class _UrlRewriter(Treeprocessor):
 
     @override
     def run(self, root: Element) -> None:
-        for img in root.iter("img"):
+        for index, img in enumerate(root.iter("img")):
             src = img.get("src", "")
-            if _in_post_folder(src):
-                img.set("src", static(static_path(self.slug, src)))
+            if src and not urlsplit(src).scheme and not src.startswith(("/", "#")):
+                path = static_path(self.slug, src)
+                if not {"width", "height"} & img.attrib.keys() and (size := ImageSize.of(STATIC_DIR / path)):
+                    img.set("width", str(size[0]))
+                    img.set("height", str(size[1]))
+                img.set("src", static(path))
+            if index > 0:
+                img.attrib.setdefault("loading", "lazy")
         if self.base_url is None:
             return
         for tag, attr in (("img", "src"), ("a", "href")):
@@ -159,8 +148,7 @@ class _UrlExtension(Extension):
 
     @override
     def extendMarkdown(self, md: Markdown) -> None:
-        md.treeprocessors.register(_ImageAttributes(md, slug=self.slug), "blog_images", 2)
-        md.treeprocessors.register(_UrlRewriter(md, slug=self.slug, base_url=self.base_url), "blog_urls", 1)
+        md.treeprocessors.register(_BodyRewriter(md, slug=self.slug, base_url=self.base_url), "blog_body", 1)
 
 
 def render_body(text: str, *, slug: str, base_url: str) -> tuple[str, str]:
