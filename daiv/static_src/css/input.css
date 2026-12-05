@@ -5575,11 +5575,10 @@ html {
 
 @layer components {
   .skip-link {
-    @apply sr-only;
+    @apply fixed top-3 left-4 z-50;
   }
-  .skip-link:focus {
-    @apply not-sr-only fixed top-3 left-4 z-50 rounded-lg border border-border bg-surface-2 px-3.5 py-1.5
-      text-[14px] font-medium text-text;
+  .skip-link:not(:focus) {
+    @apply sr-only;
   }
   .landing-header {
     @apply sticky top-0 z-40 border-b border-border bg-ground/80 backdrop-blur-md;
@@ -5663,9 +5662,9 @@ html {
 
   /* Underlined at rest: teal on `text-muted` is under 3:1, so colour alone can't mark a link in a sentence. */
   .landing-inline-link,
-  .landing-faq__answer a {
-    @apply text-accent underline decoration-accent/40 underline-offset-2 hover:text-accent-bright
-      hover:decoration-current;
+  .landing-faq__answer a,
+  .landing-prose a {
+    @apply text-accent underline underline-offset-2 hover:text-accent-bright;
   }
 
   .landing-demo {
@@ -5817,9 +5816,6 @@ html {
   }
   .landing-prose li > p {
     @apply my-2;
-  }
-  .landing-prose a {
-    @apply text-accent underline underline-offset-2 hover:text-accent-bright;
   }
   .landing-prose strong {
     @apply font-semibold text-text-strong;

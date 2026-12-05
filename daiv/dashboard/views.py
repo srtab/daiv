@@ -53,6 +53,7 @@ class HomepageView(LandingPageView):
         "version": __version__,
         "faqs": landing.FAQS,
         "comparisons": COMPARISONS,
+        "logo_url": urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
     }
 
     def get(self, request, *args, **kwargs):
@@ -61,11 +62,7 @@ class HomepageView(LandingPageView):
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(
-            home_url=CANONICAL_ORIGIN + reverse("homepage"),
-            logo_url=urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
-            **kwargs,
-        )
+        return super().get_context_data(home_url=CANONICAL_ORIGIN + reverse("homepage"), **kwargs)
 
 
 class ComparisonView(LandingPageView):
