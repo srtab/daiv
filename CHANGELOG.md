@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together
+- Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
 
 ### Changed
 
-- Serve only the OAuth authorize, token and revoke endpoints that MCP clients use: the `/oauth/applications/` pages, the authorized-token list, token introspection and the device-code flow are gone, and the token endpoint refuses the password grant and the `plain` PKCE method
+- Serve only the OAuth authorize, token and revoke endpoints that MCP clients use: the `/oauth/applications/` pages, the authorized-token list, token introspection and the device-code flow are gone, and the token endpoint refuses the password grant and the `plain` PKCE method ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Bump direct, dev and transitive dependencies to their latest versions; `ag-ui-protocol` stays below 1.0 ([#1884](https://github.com/srtab/daiv/pull/1884))
 - Answer a mention on a diff line or file of any merge request, telling the agent which file and line it is on ([#1869](https://github.com/srtab/daiv/pull/1869))
 - Keep a draft merge or pull request that someone else opened as a draft when DAIV pushes to it; DAIV marks ready only the drafts it opened ([#1872](https://github.com/srtab/daiv/pull/1872))
