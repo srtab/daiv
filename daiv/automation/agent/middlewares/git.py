@@ -3,8 +3,6 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast
 
-import httpx
-from git import GitCommandError
 from langchain.agents import AgentState
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain.agents.middleware.types import PrivateStateAttr
@@ -40,8 +38,8 @@ from automation.agent.publishers import (
 from automation.agent.sibling_links import RelatedMergeRequest, aensure_related_links
 from automation.agent.synthetic import PUBLISH_FAILURES_KIND, synthetic_ai_message
 from automation.agent.utils import final_assistant_text, streamed_assistant_message
-from automation.agent.workspace.git_manager import KeptOut, KeptOutSubmodule, PublishScope
-from automation.agent.workspace.git_runners import SandboxGitProtocolError
+from automation.agent.verification.outcome import VerificationReport
+from automation.agent.workspace.git_manager import GIT_ERRORS, KeptOut, KeptOutSubmodule, PublishScope
 from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.checkout import CheckoutReport, PublishBlock, SkipReason, SubmoduleNote
 
@@ -555,7 +553,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         ref = _merge_request_head_ref(git_platform, merge_request)
         try:
             await self._workspace.git.fetch_ref(ref)
-        except GitCommandError, httpx.HTTPError, SandboxGitProtocolError:
+        except GIT_ERRORS:
             logger.warning(
                 "Could not fetch %s of merge request !%s", ref, merge_request.merge_request_id, exc_info=True
             )
@@ -574,7 +572,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         """
         try:
             dirty_files = await self._workspace.git.get_changed_files()
-        except GitCommandError, httpx.HTTPError, SandboxGitProtocolError:
+        except GIT_ERRORS:
             logger.exception("Pre-run dirty-tree check failed; cannot verify the workspace is clean")
             return []
 
@@ -786,7 +784,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         if self.capture_patch:
             try:
                 update["model_patch"] = await self._workspace.git.get_diff()
-            except GitCommandError, httpx.HTTPError, SandboxGitProtocolError:
+            except GIT_ERRORS:
                 # Not publishing (eval harnesses): the patch IS the run's artifact — fail loudly
                 # rather than record an empty patch indistinguishable from "agent made no changes".
                 if not self.auto_commit_changes:
@@ -827,6 +825,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             update["main_publish_error"] = None
 
         publisher = GitChangePublisher(ctx, self._workspace, settings=self._settings, session_links=self._session_links)
+        verification = state.get("verification")
         outcome: PublishOutcome | None = None
         notice: str | None = None
         main_payload: dict[str, Any] | None = None
@@ -835,6 +834,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 merge_request=self._publish_target(state, runtime),
                 skip_ci=self.skip_ci,
                 agent_summary=None if multi_repo else agent_summary,
+                verification=verification,
                 scope=PublishScope.from_config(ctx.config.checkout, record=main_record),
             )
         except ForkMergeRequestError as exc:
@@ -894,9 +894,12 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 ctx, main_merge_request or checkpointed_merge_request(state, strict=False), repo_publishes
             )
         conflicts, failures = _sibling_notices(ctx, repo_publishes)
+        report = None
+        if verification is not None and outcome is not None and outcome.published and not outcome.created_merge_request:
+            report = VerificationReport(verification, new_merge_request=False).markdown()
         kept_out_notices = self._kept_out_notices(ctx, outcome, repo_publishes)
         messages = []
-        if visible_text := "\n\n".join(filter(None, [notice, *conflicts, *kept_out_notices])):
+        if visible_text := "\n\n".join(filter(None, [notice, *conflicts, *kept_out_notices, report])):
             messages.append(await streamed_assistant_message(visible_text))
         if failures:
             messages.append(synthetic_ai_message(failures, kind=PUBLISH_FAILURES_KIND))
@@ -905,6 +908,8 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         if outcome is None:
             return update
 
+        if verification is not None:
+            update["verification"] = verification
         if outcome.diff_stats is not None:
             update["diff_stats"] = outcome.diff_stats.model_dump()
         if outcome.published:
