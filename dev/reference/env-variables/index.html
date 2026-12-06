@@ -1626,6 +1626,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#internal-networks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Internal networks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#context-file-suggestion" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2325,6 +2336,17 @@
   
     <nav class="md-nav" aria-label="Agent tools">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#internal-networks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Internal networks
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#context-file-suggestion" class="md-nav__link">
@@ -3462,6 +3484,31 @@
 </table>
 <h2 id="agent-tools">Agent tools</h2>
 <p>These variables configure the tools the agent calls.</p>
+<h3 id="internal-networks">Internal networks</h3>
+<p><code>web_fetch</code> and personal MCP servers reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks in the <strong>Internal networks</strong> group of <a href="../site-configuration/#setting-groups">Site configuration</a>, one per line, or in this variable, which then locks that field.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+<th style="text-align: center;">Default</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DAIV_ALLOWED_INTERNAL_NETWORKS</code></td>
+<td>JSON array of internal networks, in CIDR notation, that <code>web_fetch</code> and personal MCP servers may reach besides public addresses. A single address is a network of one</td>
+<td style="text-align: center;"><em>(none)</em></td>
+<td><code>'["10.20.0.0/16", "192.168.40.0/24"]'</code></td>
+</tr>
+</tbody>
+</table>
+<p>DAIV judges the addresses a host resolves to, not its name. Without a proxy it connects to the address it checked, so a DNS answer that changes later cannot move a connection outside the listed networks. Once a network is listed, names reserved for local use, such as <code>.internal</code> or <code>.local</code>, are looked up and judged by their addresses too. Loopback, link-local (the cloud metadata address <code>169.254.169.254</code> included), unspecified and multicast addresses stay refused even inside a listed network. An IPv4-mapped or NAT64 network, such as <code>::ffff:10.20.0.0/112</code>, counts as the IPv4 network it carries, <code>10.20.0.0/16</code>. An empty value allows no network. So does a value that is not a JSON array of networks, or that holds a network with host bits set, such as <code>10.0.0.1/8</code>, and DAIV logs it as an error; the configuration page refuses such an entry when you save it.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A listed network is open to everyone who uses DAIV. Anyone who can put text in front of the agent, such as an issue, a comment or a fetched page, can have <code>web_fetch</code> request it, and any member can point a personal MCP server at it. List only networks whose services every member may reach, and never the Docker network DAIV's own database, Redis and sandbox run on.</p>
+</div>
 <h3 id="context-file-suggestion">Context file suggestion</h3>
 <table>
 <thead>
@@ -3532,7 +3579,8 @@
 </table>
 <p>To use SearXNG, see <a href="../site-configuration/#set-up-searxng">Set up SearXNG</a>.</p>
 <h3 id="web-fetch">Web fetch</h3>
-<p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors.</p>
+<p>The native <code>web_fetch</code> tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A <code>#fragment</code> on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.</p>
+<p><code>web_fetch</code> runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as <code>localhost</code>, <code>.local</code> or <code>.internal</code>. Only the <a href="#internal-networks">internal networks</a> an admin allows let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, <code>AUTOMATION_WEB_FETCH_PROXY_URL</code> or the <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code> and <code>ALL_PROXY</code> environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in <code>NO_PROXY</code> is fetched directly, as without one.</p>
 <table>
 <thead>
 <tr>
@@ -4048,7 +4096,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 00:31:18 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 19:38:49 UTC">December 6, 2026</span>
   </span>
 
     
