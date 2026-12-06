@@ -39,8 +39,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("daiv.core")
 
-_IPV4_MAPPED = IPv6Network("::ffff:0:0/96")
-_NAT64 = IPv6Network("64:ff9b::/96")
+_IPV4_EMBEDDINGS = (IPv6Network("::ffff:0:0/96"), IPv6Network("64:ff9b::/96"))
 _LOCAL_USE_SUFFIXES = ("localhost", "local", "localdomain", "internal", "home.arpa")
 _BOUNDED_LOOKUPS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ssrf-lookup")
 
@@ -49,7 +48,7 @@ def parse_network(entry: str) -> IPv4Network | IPv6Network:
     """``entry``, in CIDR notation, as a network; an IPv4-mapped or NAT64 one is the IPv4 network it carries, as
     :class:`PublicResolver` judges the addresses in it as IPv4."""
     network = ip_network(entry)
-    if isinstance(network, IPv6Network) and any(network.subnet_of(prefix) for prefix in (_IPV4_MAPPED, _NAT64)):
+    if isinstance(network, IPv6Network) and any(network.subnet_of(prefix) for prefix in _IPV4_EMBEDDINGS):
         return IPv4Network((int(network.network_address) & 0xFFFFFFFF, network.prefixlen - 96))
     return network
 
@@ -138,11 +137,8 @@ class PublicResolver:
     def _embedded_ipv4(ip: IPv4Address | IPv6Address) -> IPv4Address | IPv6Address:
         """The IPv4 address an IPv4-mapped or NAT64 address carries, else ``ip``: ``ipaddress`` calls all of NAT64
         reserved, and an IPv6 address is never in an IPv4 network."""
-        if isinstance(ip, IPv6Address):
-            if ip.ipv4_mapped is not None:
-                return ip.ipv4_mapped
-            if ip in _NAT64:
-                return IPv4Address(int(ip) & 0xFFFFFFFF)
+        if isinstance(ip, IPv6Address) and any(ip in prefix for prefix in _IPV4_EMBEDDINGS):
+            return IPv4Address(int(ip) & 0xFFFFFFFF)
         return ip
 
 

@@ -710,12 +710,14 @@ def _internal_networks_form(data=None, **kwargs):
 
 @pytest.mark.django_db
 def test_site_form_stores_one_network_per_line():
-    form = _internal_networks_form({"allowed_internal_networks": " 10.20.0.0/16\n\n192.168.40.7\nFD00::/8 "})
+    form = _internal_networks_form({
+        "allowed_internal_networks": " 10.20.0.0/16\n\n192.168.40.7\nFD00::/8 \n::ffff:10.30.0.0/112"
+    })
 
     assert form.is_valid(), form.errors
     form.save()
     assert SiteConfiguration.objects.get_instance().allowed_internal_networks == (
-        "10.20.0.0/16\n192.168.40.7/32\nfd00::/8"
+        "10.20.0.0/16\n192.168.40.7/32\nfd00::/8\n10.30.0.0/16"
     )
 
 
@@ -728,15 +730,6 @@ def test_site_form_refuses_a_line_that_is_not_a_network(bad):
     assert form.errors["allowed_internal_networks"] == [
         f"\u201c{bad}\u201d is not a network in CIDR notation, such as 10.20.0.0/16."
     ]
-
-
-@pytest.mark.django_db
-def test_site_form_stores_an_ipv4_mapped_network_as_the_ipv4_network_it_carries():
-    form = _internal_networks_form({"allowed_internal_networks": "::ffff:10.20.0.0/112"})
-
-    assert form.is_valid(), form.errors
-    form.save()
-    assert SiteConfiguration.objects.get_instance().allowed_internal_networks == "10.20.0.0/16"
 
 
 @pytest.mark.django_db

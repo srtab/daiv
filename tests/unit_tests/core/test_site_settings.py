@@ -489,15 +489,11 @@ class TestAllowedInternalNetworks:
         with patch.object(SiteConfiguration, "get_cached", return_value=stored):
             assert ss.allowed_internal_networks == self.NETWORKS
 
-    def test_a_json_array_in_the_environment_overrides_the_stored_networks(self, ss, monkeypatch):
-        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", '["10.20.0.0/16", "fd00::/8"]')
+    @pytest.mark.parametrize("raw", ['["10.20.0.0/16", "fd00::/8"]', '["::ffff:10.20.0.0/112", "fd00::/8"]'])
+    def test_a_json_array_in_the_environment_overrides_the_stored_networks(self, ss, monkeypatch, raw):
+        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", raw)
         stored = SiteConfiguration(allowed_internal_networks="192.168.0.0/16")
         with patch.object(SiteConfiguration, "get_cached", return_value=stored):
-            assert ss.allowed_internal_networks == self.NETWORKS
-
-    def test_an_ipv4_mapped_network_in_the_environment_is_the_ipv4_network_it_carries(self, ss, monkeypatch):
-        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", '["::ffff:10.20.0.0/112", "fd00::/8"]')
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
             assert ss.allowed_internal_networks == self.NETWORKS
 
     def test_an_empty_environment_value_allows_no_networks(self, ss, monkeypatch, caplog):

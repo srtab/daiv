@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import socket
-import threading
 import time
 
 from django import forms
@@ -683,22 +681,13 @@ def test_personal_server_whose_name_resolves_internally_is_refused(member_user, 
 
 
 @pytest.mark.django_db
-def test_personal_server_whose_lookup_hangs_is_refused_once_the_check_times_out(member_user, monkeypatch):
-    release = threading.Event()
-
-    def getaddrinfo(*args, **kwargs):
-        release.wait(5)
-        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+def test_personal_server_whose_lookup_hangs_is_refused_once_the_check_times_out(member_user, monkeypatch, hung_dns):
     monkeypatch.setattr(mcp_forms, "_URL_CHECK_TIMEOUT_SECONDS", 0.1)
     started = time.monotonic()
-    try:
-        form = MCPServerForm(data=_data(url="https://slow.test/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
 
-        assert not form.is_valid()
-    finally:
-        release.set()
+    form = MCPServerForm(data=_data(url="https://slow.test/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert not form.is_valid()
     assert "slow.test" in form.errors["url"][0]
     assert time.monotonic() - started < 2
 

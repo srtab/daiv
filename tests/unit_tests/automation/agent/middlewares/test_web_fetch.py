@@ -122,28 +122,21 @@ async def test_cache_key_for_response():
 
 
 async def test_cache_keys_change_with_the_allowed_internal_networks(allow_internal_networks):
-    before = (
-        web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
-        web_fetch_module._cache_key_for_page("https://wiki.corp/"),
-    )
+    def keys():
+        return (
+            web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
+            web_fetch_module._cache_key_for_page("https://wiki.corp/"),
+        )
+
+    before = keys()
     allow_internal_networks("10.0.0.0/8")
-    allowed = (
-        web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
-        web_fetch_module._cache_key_for_page("https://wiki.corp/"),
-    )
+    allowed = keys()
     allow_internal_networks("192.168.0.0/16", "10.0.0.0/8")
-    widened = (
-        web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
-        web_fetch_module._cache_key_for_page("https://wiki.corp/"),
-    )
+    widened = keys()
     allow_internal_networks("10.0.0.0/8", "192.168.0.0/16")
-    reordered = (
-        web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
-        web_fetch_module._cache_key_for_page("https://wiki.corp/"),
-    )
 
     assert len({before, allowed, widened}) == 3
-    assert reordered == widened
+    assert keys() == widened
 
 
 async def test_get_cached_response():
@@ -975,34 +968,35 @@ async def test_compressed_response_stops_expanding_at_the_size_cap(fake_dns, fak
     assert peak < 4 * 1024 * 1024
 
 
-@pytest.mark.parametrize(
-    ("content_encoding", "refused"), [("zstd", "zstd"), ("br", "br"), ("gzip, gzip", "gzip, gzip")]
-)
-async def test_response_in_an_encoding_it_cannot_bound_is_refused(fake_dns, fake_network, content_encoding, refused):
+@pytest.mark.parametrize("content_encoding", ["zstd", "br", "gzip, gzip"])
+async def test_response_in_an_encoding_it_cannot_bound_is_refused(fake_dns, fake_network, content_encoding):
     fake_dns.add("site.test", PUBLIC)
     fake_network.respond(headers={"Content-Encoding": content_encoding}, body=os.urandom(64))
 
-    with pytest.raises(ValueError, match=f"unsupported content encoding: {refused}$"):
+    with pytest.raises(ValueError, match=f"unsupported content encoding: {content_encoding}$"):
         await _fetch("https://site.test/")
 
 
-@pytest.mark.parametrize("content_encoding", ["", "identity", "UTF-8", "none", "binary"])
-async def test_a_content_encoding_that_names_no_compression_is_ignored(fake_dns, fake_network, content_encoding):
+@pytest.mark.parametrize(
+    ("content_encoding", "body"),
+    [
+        ("", b"hello"),
+        ("identity", b"hello"),
+        ("UTF-8", b"hello"),
+        ("none", b"hello"),
+        ("binary", b"hello"),
+        ("UTF-8, gzip", gzip.compress(b"hello")),
+    ],
+)
+async def test_a_content_encoding_token_that_names_no_compression_is_ignored(
+    fake_dns, fake_network, content_encoding, body
+):
     fake_dns.add("site.test", PUBLIC)
-    fake_network.respond(headers={"Content-Encoding": content_encoding}, body=b"hello")
+    fake_network.respond(headers={"Content-Encoding": content_encoding}, body=body)
 
-    _final_url, _content_type, body = await _fetch("https://site.test/")
+    _final_url, _content_type, page = await _fetch("https://site.test/")
 
-    assert body == "hello"
-
-
-async def test_gzip_beside_a_token_that_names_no_compression_is_decoded(fake_dns, fake_network):
-    fake_dns.add("site.test", PUBLIC)
-    fake_network.respond(headers={"Content-Encoding": "UTF-8, gzip"}, body=gzip.compress(b"hello"))
-
-    _final_url, _content_type, body = await _fetch("https://site.test/")
-
-    assert body == "hello"
+    assert page == "hello"
 
 
 @pytest.mark.parametrize(

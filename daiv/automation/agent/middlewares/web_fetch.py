@@ -215,9 +215,9 @@ class _PageFetcher:
             raise too_large
         codings = (coding.lower() for coding in response.headers.get_list("content-encoding", split_commas=True))
         compressions = [coding for coding in codings if coding in _COMPRESSIONS]
-        if len(compressions) > 1 or not set(compressions) <= _DECODABLE_ENCODINGS:
-            raise ValueError(f"Response from {url} uses an unsupported content encoding: {', '.join(compressions)}")
         encoding = compressions[0] if compressions else "identity"
+        if len(compressions) > 1 or encoding not in {"identity", *_DECODABLE_ENCODINGS}:
+            raise ValueError(f"Response from {url} uses an unsupported content encoding: {', '.join(compressions)}")
         body = bytearray()
         if encoding == "identity":
             async for data in response.aiter_raw():

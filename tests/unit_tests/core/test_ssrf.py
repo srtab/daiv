@@ -1,6 +1,4 @@
 import logging
-import socket
-import threading
 import time
 from ipaddress import ip_address, ip_network
 
@@ -19,19 +17,6 @@ STACKS = [
     pytest.param(httpx.AsyncClient, httpx.AsyncHTTPTransport, id="httpx"),
     pytest.param(httpx2.AsyncClient, httpx2.AsyncHTTPTransport, id="httpx2"),
 ]
-
-
-@pytest.fixture
-def hung_dns(monkeypatch):
-    release = threading.Event()
-
-    def getaddrinfo(*args, **kwargs):
-        release.wait(5)
-        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    yield
-    release.set()
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", PUBLIC, PUBLIC_V6, "64:ff9b::808:808", "::ffff:8.8.8.8"])
