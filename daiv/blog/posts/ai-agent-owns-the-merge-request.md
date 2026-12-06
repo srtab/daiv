@@ -2,6 +2,7 @@
 title: "When an AI agent owns the merge request: inbox, CI watch and mentions"
 date: 2027-02-09
 summary: "After DAIV opens a merge request, its session owns it: CI results and mentions go to one inbox that decides what wakes the agent, with hard caps."
+description: "Once DAIV opens a merge request, its session owns it: CI results and mentions reach one capped inbox that decides what wakes it."
 author: Sandro Rodrigues
 image: session.png
 ---

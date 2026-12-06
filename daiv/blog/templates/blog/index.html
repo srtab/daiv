@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "dashboard/landing_base.html" %}
 
 {% block title %}Blog: experiments, numbers and design notes — DAIV{% endblock %}
 
@@ -8,9 +8,8 @@
 
 {% block og_description %}{{ blog_description }}{% endblock %}
 
-{% block head_extra %}
-{% include "dashboard/_landing_analytics.html" %}
-{% block feed_link %}<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">{% endblock %}
+{% block landing_head %}
+<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -19,7 +18,7 @@
   "name": "The DAIV blog",
   "description": "{{ blog_description|escapejs }}",
   "url": "{{ blog_url|escapejs }}",
-  "publisher": {% include "blog/_publisher.json" %},
+  "publisher": {% include "dashboard/_organization.json" %},
   "blogPost": [{% for post, status in posts %}
     {% include "blog/_posting.json" %}{% if not forloop.last %},{% endif %}{% endfor %}
   ]
@@ -28,12 +27,9 @@
 <script type="application/ld+json">
 {% include "blog/_breadcrumbs.json" %}
 </script>
-{% endblock head_extra %}
+{% endblock landing_head %}
 
-{% block content %}
-{% include "dashboard/_landing_nav.html" %}
-
-<main id="main-content">
+{% block main %}
 <section class="landing-page">
     <div class="landing-container">
         <p class="landing-eyebrow">Blog</p>
@@ -58,7 +54,4 @@
         <p class="landing-note mt-8">Every post is also in the <a href="{% url 'blog:feed' %}" class="landing-inline-link">RSS feed</a>.</p>
     </div>
 </section>
-</main>
-
-{% include "dashboard/_landing_footer.html" %}
-{% endblock content %}
+{% endblock main %}

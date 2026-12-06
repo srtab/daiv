@@ -34,3 +34,21 @@ here fails closed: when the configuration a check needs is missing, the request 
    found. Every new entry point that names a repository checks access before acting.
    _Prevents_: users listing, or running the agent against, repositories they cannot reach on
    the platform.
+7. **Key exchange is hybrid post-quantum.** TLS offers `X25519MLKEM768` first and keeps the
+   classical groups as fallback, in both directions: the images stay on an OpenSSL 3.5+ base,
+   and no code, image or documented configuration pins a classical-only TLS group list or SSH
+   `KexAlgorithms`. _Prevents_: traffic carrying repository code, prompts and credentials
+   being recorded now and decrypted once a quantum computer breaks X25519.
+8. **Stored secrets go through `core.encryption`.** A secret is stored only in an
+   `_<name>_encrypted` column through the encrypted-field descriptors. Each value names its
+   format in a header, an unknown header fails closed, and readers keep a format until
+   `reencrypt_secrets` has rewritten it everywhere. Tests cover the round trip, every format
+   still read, tampering and an unknown header. _Prevents_: secrets left unreadable by a
+   format change, or encrypted by a second scheme no re-encryption reaches.
+9. **Cryptography comes from vetted libraries.** No hand-written primitive, KDF, padding or
+   comparison: the standard library, pyca/cryptography or the platform TLS stack. New code
+   uses AES-256-GCM or ChaCha20-Poly1305, SHA-384 or above for a new security hash (SHA-256
+   where a protocol fixes it, as in webhook HMACs) and `secrets` or `os.urandom` for
+   randomness. MD5, SHA-1, DES, RC4, ECB and TLS below 1.2 serve no security purpose, and
+   RSA, ECDSA or EdDSA in new code needs a reason in review. _Prevents_: home-grown or broken
+   cryptography, and quantum-vulnerable signatures nobody chose on purpose.

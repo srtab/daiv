@@ -218,6 +218,13 @@ documents when the answer changes their rules.
   symbol meaning. Review alone checks rules 1, 2, 3, 5 and 8, where a warning sits relative to
   its step (rule 11) and the text that stands in for a diagram (rule 12).
 
+- **TODO(POST_QUANTUM):** nothing checks that the production image's OpenSSL is 3.5 or later,
+  or that no configuration pins a classical-only group list; security rule 7 rests on review.
+  Three pieces stay classical until others move: git's HTTPS in the image, because Debian
+  builds git against a GnuTLS without ML-KEM; every connection to GitHub, whose servers don't
+  offer it; and the RS256 CI identity tokens GitLab and GitHub issue
+  (`accounts/api/ci_identity.py`), until they offer ML-DSA.
+
 - **TODO(BLOG_ACCURACY):** `test_shipped_posts.py` checks that every post loads and that its
   images and feed URLs resolve. Nothing checks a post's claims against their sources or its
   pinned links. Blog-posts rules 1 to 10 rest on the writer's claim check and the author.

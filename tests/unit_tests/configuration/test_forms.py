@@ -703,3 +703,58 @@ class TestSandboxBrowserFields:
     def test_limits_at_the_minimum_are_accepted(self):
         form = self._form(sandbox_browser_memory_bytes="268435456", sandbox_browser_cpus="0.25")
         assert form.is_valid(), form.errors
+
+
+def _internal_networks_form(data=None, **kwargs):
+    group = next(group for group in SiteConfiguration.get_field_groups() if group.key == "internal_networks")
+    kwargs.setdefault("env_locked_fields", set())
+    return SiteConfigurationForm(
+        data=data, instance=SiteConfiguration.objects.get_instance(), field_defaults={}, group=group, **kwargs
+    )
+
+
+@pytest.mark.django_db
+def test_site_form_stores_one_network_per_line():
+    form = _internal_networks_form({
+        "allowed_internal_networks": " 10.20.0.0/16\n\n192.168.40.7\nFD00::/8 \n::ffff:10.30.0.0/112"
+    })
+
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SiteConfiguration.objects.get_instance().allowed_internal_networks == (
+        "10.20.0.0/16\n192.168.40.7/32\nfd00::/8\n10.30.0.0/16"
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["10.0.0.1/8", "intranet", "10.0.0.0/33"])
+def test_site_form_refuses_a_line_that_is_not_a_network(bad):
+    form = _internal_networks_form({"allowed_internal_networks": f"10.20.0.0/16\n{bad}"})
+
+    assert not form.is_valid()
+    assert form.errors["allowed_internal_networks"] == [
+        f"\u201c{bad}\u201d is not a network in CIDR notation, such as 10.20.0.0/16."
+    ]
+
+
+@pytest.mark.django_db
+def test_site_form_stores_no_networks_as_unset():
+    config = SiteConfiguration.objects.get_instance()
+    config.allowed_internal_networks = "10.20.0.0/16"
+    config.save()
+
+    form = _internal_networks_form({"allowed_internal_networks": " \n"})
+
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SiteConfiguration.objects.get_instance().allowed_internal_networks is None
+
+
+@pytest.mark.django_db
+def test_site_form_shows_networks_the_environment_locks_one_per_line(monkeypatch):
+    monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", '["10.20.0.0/16", "fd00::/8"]')
+
+    form = _internal_networks_form(env_locked_fields={"allowed_internal_networks"})
+
+    assert form.fields["allowed_internal_networks"].disabled
+    assert form["allowed_internal_networks"].value() == "10.20.0.0/16\nfd00::/8"

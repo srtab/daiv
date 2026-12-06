@@ -45,7 +45,7 @@
 <form id="mcp-server-form" method="post"
       class="panel mt-8 space-y-8"
       x-data="mcpTestConnection({
-          testUrl: '{% url 'mcp_connectors:test' %}',
+          testUrl: '{% url 'mcp_connectors:test' %}?scope={{ scope|urlencode }}',
           transport: '{{ form.transport.value|default:'http'|escapejs }}',
           filterMode: '{{ form.tool_filter_mode.value|default:'none'|escapejs }}',
           serverStatus: '{{ form.status.value|default:'active'|escapejs }}',

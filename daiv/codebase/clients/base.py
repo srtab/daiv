@@ -35,7 +35,7 @@ from codebase.conf import settings
 from core.sandbox.egress import PlatformCredential
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Collection, Iterable, Iterator
 
     from git import Repo
     from github import Github
@@ -474,6 +474,10 @@ class RepoClient(abc.ABC):
     @abc.abstractmethod
     def get_issue_note(self, repo_id: str, issue_id: int, note_id: int) -> Note:
         pass
+
+    @abc.abstractmethod
+    def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Collection[str]) -> User | None:
+        """The account that last added one of ``labels`` to the issue, matched ignoring case; ``None`` when none did."""
 
     @abc.abstractmethod
     def create_issue_comment(

@@ -3,6 +3,56 @@
 This guide lists what you must do to upgrade across a release with breaking changes. Each
 section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
+## Upgrade from 3.0.0
+
+Two changes need steps before you upgrade: who can trigger DAIV, and which hosts DAIV may reach.
+
+### Check who can trigger DAIV
+
+Labelling an issue for DAIV or mentioning DAIV now needs write access to the repository, unless
+the repository's `.daiv.yml` lists `allowed_usernames`: GitLab Developer or above, GitHub write,
+maintain or admin.
+
+1. In DAIV's logs, check that the repository access sync logs none of these messages, where
+   `<repository>` is a repository's path:
+   - `Repository access sync: failed to list repositories`
+   - `Repository access sync: failed to sync <repository> (keeping previous rows)`
+   - `Repository access sync: failed to refresh <count> unchanged repositories`
+   - `Repository access sync: <repository> returned no members but had prior rows; keeping previous rows`
+
+   Each means the sync didn't refresh some repositories' roles. DAIV reads roles from this
+   sync, and on a repository whose roles are older than `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` it
+   ignores labels and mentions from everyone `allowed_usernames` doesn't list.
+2. On each repository whose `.daiv.yml` has no `allowed_usernames` and where someone without
+   write access should keep triggering DAIV, add `allowed_usernames` listing everyone who
+   triggers DAIV there:
+   - accounts without write access: GitLab Guests and Reporters, GitHub read-only collaborators
+     and, on a public repository, accounts outside it;
+   - automation with no role in the repository, such as a GitHub App or `github-actions[bot]`
+     adding a bot label, or GitLab's Service Desk bot opening an issue;
+   - everyone with write access who triggers DAIV there, by a label, a mention or a CI job's
+     identity token, because the list replaces the role check and also limits who a CI identity
+     token may start a job for.
+
+See [Access control](https://docs.daivagent.com/latest/customization/repository-config/#access-control).
+
+### Open the internal hosts DAIV must reach
+
+DAIV now refuses outbound requests that members or the agent point at DAIV's own network.
+
+1. Move personal MCP servers on internal hosts to global servers, which an admin adds, or list
+   those hosts' networks in the **Internal networks** site setting. Otherwise a personal server
+   whose host is a name reserved for local use, such as `.local` or `.internal`, or resolves to
+   a private, loopback, link-local or other non-public address stops loading in runs and fails
+   **Test connection** and **Refresh tools**.
+2. List the networks of the intranet hosts `web_fetch` must reach in the **Internal networks**
+   site setting, or in `DAIV_ALLOWED_INTERNAL_NETWORKS`. It refuses every other internal host,
+   auth headers configured for it included. Every member can then reach those networks through
+   `web_fetch` and personal MCP servers, so leave DAIV's own Docker network out.
+3. If the worker reaches the internet only through a proxy, let the worker resolve public host
+   names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
+   the proxy could.
+
 ## Upgrade from 2.0.0
 
 DAIV now runs every agent run in the sandbox, adds a web dashboard with sign-in, and moves

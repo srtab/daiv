@@ -2,7 +2,9 @@ import asyncio
 import io
 import json
 import os
+import socket
 import tarfile
+import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -20,6 +22,7 @@ from django.test import Client
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.protocol import BackendProtocol
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -59,6 +62,8 @@ from core.sandbox.schemas import (
     StartSessionRequest,
 )
 from core.site_settings import SiteSnapshot, site_settings
+from core.ssrf import parse_network
+from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -152,6 +157,15 @@ def sandbox_backend_on(client, session_id: str = "sess-1") -> SandboxFileBackend
 def unacquired_backend(client=None) -> SandboxFileBackend:
     """A ``SandboxFileBackend`` whose session nothing has acquired, as a slash-command turn leaves it."""
     return SandboxFileBackend(SandboxSession(client or FakeSandboxClient(), sandbox_spec()))
+
+
+def json_ld(content: str | bytes) -> dict[str, dict]:
+    """A page's JSON-LD blocks, keyed by their top-level ``@type``."""
+    scripts = BeautifulSoup(content, "html.parser").find_all("script", type="application/ld+json")
+    blocks = [json.loads(script.string) for script in scripts]
+    by_type = {block["@type"]: block for block in blocks}
+    assert len(by_type) == len(blocks), "two JSON-LD blocks share a @type"
+    return by_type
 
 
 def recording_backend(*, error: str | None = None) -> CompositeBackend:
@@ -607,6 +621,42 @@ def _no_repo_access_backstop():
     cache.delete("repo-access:backstop-probe")
     with patch("codebase.authorization._enqueue_sync"):
         yield
+
+
+@pytest.fixture
+def fake_dns(monkeypatch) -> FakeDNS:
+    return FakeDNS().install(monkeypatch)
+
+
+@pytest.fixture
+def fake_network(monkeypatch) -> FakeNetwork:
+    return FakeNetwork().install(monkeypatch)
+
+
+@pytest.fixture
+def hung_dns(monkeypatch):
+    """Every DNS lookup hangs until the test ends, then fails."""
+    release = threading.Event()
+
+    def getaddrinfo(*args, **kwargs):
+        release.wait(5)
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield
+    release.set()
+
+
+@pytest.fixture
+def allow_internal_networks(monkeypatch) -> Callable[..., None]:
+    """Call with networks such as ``"10.0.0.0/8"`` to set the ``allowed_internal_networks`` site setting."""
+
+    def allow(*networks: str) -> None:
+        # setitem, not setattr: setattr reads the current value first, which queries the database.
+        networks_setting = tuple(parse_network(network) for network in networks)
+        monkeypatch.setitem(site_settings.__dict__, "allowed_internal_networks", networks_setting)
+
+    return allow
 
 
 @pytest.fixture

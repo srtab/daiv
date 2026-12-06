@@ -1,5 +1,4 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "dashboard/landing_base.html" %}
 
 {% block title %}DAIV and {{ comparison.name }} compared — DAIV{% endblock %}
 
@@ -9,10 +8,7 @@
 
 {% block og_description %}{{ comparison.summary }}{% endblock %}
 
-{% block head_extra %}
-{# Geist must be ready by first paint: swapping it in re-wraps the heading and shifts the page. #}
-<link rel="preload" href="{% static 'fonts/geist/geist-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
-{% include "dashboard/_landing_analytics.html" %}
+{% block landing_head %}
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -38,12 +34,9 @@
   ]
 }
 </script>
-{% endblock head_extra %}
+{% endblock landing_head %}
 
-{% block content %}
-{% include "dashboard/_landing_nav.html" %}
-
-<main id="main-content">
+{% block main %}
 <section class="landing-page">
     <div class="landing-container">
         <p class="landing-eyebrow">
@@ -102,7 +95,4 @@
         </div>
     </div>
 </section>
-</main>
-
-{% include "dashboard/_landing_footer.html" %}
-{% endblock content %}
+{% endblock main %}

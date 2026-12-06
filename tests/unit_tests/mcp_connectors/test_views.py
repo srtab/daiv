@@ -1603,3 +1603,77 @@ def test_set_status_view_rejects_unknown_status(client, admin_user):
     assert resp.status_code == 400
     s.refresh_from_db()
     assert s.status == MCPServer.Status.ACTIVE
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("client_fixture", "scope", "public_only"),
+    [
+        ("member_client", None, True),
+        ("member_client", "global", True),
+        ("admin_client", None, True),
+        ("admin_client", "user", True),
+        ("admin_client", "global", False),
+    ],
+)
+def test_test_endpoint_pins_every_probe_but_an_admins_global_one(
+    request, monkeypatch, client_fixture, scope, public_only
+):
+    captured = {}
+
+    async def fake_test_connection(payload):
+        captured["payload"] = payload
+        return {"ok": True, "tools": []}
+
+    monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
+    query = f"?scope={scope}" if scope else ""
+    resp = request.getfixturevalue(client_fixture).post(
+        reverse("mcp_connectors:test") + query, data=_create_post_data(url="http://x.test")
+    )
+
+    assert resp.status_code == 200
+    assert captured["payload"]["public_only"] is public_only
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["http://169.254.169.254/latest/meta-data/", "http://127.1:6379/"])
+def test_test_endpoint_refuses_a_members_probe_of_an_internal_address(member_client, fake_network, url):
+    resp = member_client.post(reverse("mcp_connectors:test"), data=_create_post_data(url=url))
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert "must resolve to public addresses only" in body["error"]
+    assert fake_network.connections == []
+
+
+@pytest.mark.django_db
+def test_test_endpoint_does_not_tell_a_member_what_an_internal_name_resolves_to(member_client, fake_dns, fake_network):
+    fake_dns.add("db.corp.example", "10.20.30.40")
+
+    resp = member_client.post(reverse("mcp_connectors:test"), data=_create_post_data(url="http://db.corp.example/mcp"))
+
+    body = resp.json()
+    assert body["ok"] is False
+    assert "10.20.30.40" not in body["error"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("url_name", "scope"), [("mcp_connectors:global_create", "global"), ("mcp_connectors:create", "user")]
+)
+def test_form_tests_the_connection_with_its_scope(admin_client, url_name, scope):
+    resp = admin_client.get(reverse(url_name))
+
+    assert f"testUrl: '{reverse('mcp_connectors:test')}?scope={scope}'" in resp.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scope", ["global", "user"])
+def test_edit_form_tests_the_connection_with_the_servers_scope(admin_client, admin_user, scope):
+    owner = admin_user if scope == "user" else None
+    server = MCPServer.objects.create(name="srv", scope=scope, user=owner, transport="http", url="https://x.test/mcp")
+
+    resp = admin_client.get(reverse("mcp_connectors:edit", args=[server.pk]))
+
+    assert f"testUrl: '{reverse('mcp_connectors:test')}?scope={scope}'" in resp.content.decode()

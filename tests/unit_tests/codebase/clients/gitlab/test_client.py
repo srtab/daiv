@@ -630,6 +630,32 @@ class TestGitLabClient:
         notes.get.assert_called_once_with(12)
         assert (note.id, note.body, note.author.username) == (12, "@daiv please", "bob")
 
+    def test_the_labeler_is_whoever_last_added_one_of_the_labels(self, gitlab_client):
+        mock_project = Mock()
+        gitlab_client.client.projects.get.return_value = mock_project
+        events = mock_project.issues.get.return_value.resourcelabelevents.list
+        events.return_value = [
+            Mock(id=3, action="add", label={"name": "daiv"}, user={"id": 5, "username": "carol", "name": "Carol"}),
+            Mock(id=1, action="add", label={"name": "DAIV"}, user={"id": 2, "username": "bob", "name": "Bob"}),
+            Mock(id=4, action="add", label={"name": "bug"}, user={"id": 6, "username": "dan", "name": "Dan"}),
+            Mock(id=5, action="remove", label={"name": "daiv"}, user={"id": 2, "username": "bob", "name": "Bob"}),
+            Mock(id=6, action="add", label=None, user={"id": 7, "username": "erin", "name": "Erin"}),
+        ]
+
+        labeler = gitlab_client.get_issue_labeler("group/repo", 7, ["daiv", "daiv-max"])
+
+        mock_project.issues.get.assert_called_once_with(7, lazy=True)
+        assert (labeler.id, labeler.username) == (5, "carol")
+
+    def test_an_issue_no_one_added_the_labels_to_has_no_labeler(self, gitlab_client):
+        mock_project = Mock()
+        gitlab_client.client.projects.get.return_value = mock_project
+        mock_project.issues.get.return_value.resourcelabelevents.list.return_value = [
+            Mock(id=1, action="add", label={"name": "bug"}, user={"id": 6, "username": "dan", "name": "Dan"})
+        ]
+
+        assert gitlab_client.get_issue_labeler("group/repo", 7, ["daiv"]) is None
+
     def test_create_merge_request_inline_discussion_sends_position_payload(self, gitlab_client):
         """create_merge_request_inline_discussion must pass body + position dict to discussions.create."""
         mock_project = Mock()

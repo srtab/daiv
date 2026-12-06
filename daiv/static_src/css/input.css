@@ -5574,8 +5574,17 @@ html {
    `animate-fade-up` is a plain class, not a utility, so templates add it themselves. */
 
 @layer components {
-  .landing-nav {
+  .skip-link {
+    @apply fixed top-3 left-4 z-50;
+  }
+  .skip-link:not(:focus) {
+    @apply sr-only;
+  }
+  .landing-header {
     @apply sticky top-0 z-40 border-b border-border bg-ground/80 backdrop-blur-md;
+  }
+  .landing-nav {
+    @apply flex items-center justify-between py-4;
   }
   .landing-container {
     @apply mx-auto max-w-5xl px-4 sm:px-6;
@@ -5651,9 +5660,11 @@ html {
     @apply mt-1.5 text-[14px] text-text-muted;
   }
 
+  /* Underlined at rest: teal on `text-muted` is under 3:1, so colour alone can't mark a link in a sentence. */
   .landing-inline-link,
-  .landing-faq__answer a {
-    @apply text-accent underline-offset-2 hover:text-accent-bright hover:underline;
+  .landing-faq__answer a,
+  .landing-prose a {
+    @apply text-accent underline underline-offset-2 hover:text-accent-bright;
   }
 
   .landing-demo {
@@ -5805,9 +5816,6 @@ html {
   }
   .landing-prose li > p {
     @apply my-2;
-  }
-  .landing-prose a {
-    @apply text-accent underline underline-offset-2 hover:text-accent-bright;
   }
   .landing-prose strong {
     @apply font-semibold text-text-strong;

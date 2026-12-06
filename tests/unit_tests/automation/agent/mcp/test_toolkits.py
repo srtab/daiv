@@ -28,7 +28,7 @@ def gates(monkeypatch):
     """Route toolkit clients to in-process gates by URL; an unrouted URL fails fast (and is skipped)."""
     routes = {}
 
-    def _build_client(transport, url, headers):
+    def _build_client(transport, url, headers, *, public_only=False):
         return client_for(routes[url], transport=transport, url=url, headers=headers)
 
     monkeypatch.setattr("automation.agent.mcp.toolkits.build_client", _build_client)
@@ -285,3 +285,15 @@ async def test_end_to_end_db_tool_filter_is_applied(gates):
     names = {tool.name for tool in tools if tool.name.startswith("acme_")}
     assert "acme_echo" in names
     assert "acme_boom" not in names
+
+
+async def test_a_public_only_server_that_resolves_internally_loads_no_tools(fake_dns, fake_network, caplog):
+    fake_dns.add("internal.test", "10.0.0.5")
+    server = UserMcpServer(type="http", url="http://internal.test/mcp", public_only=True)
+
+    with caplog.at_level("WARNING", logger="daiv.tools"):
+        tools = await _list_server_tools("mine", server)
+
+    assert tools == []
+    assert "must resolve to public addresses only" in caplog.text
+    assert fake_network.connections == []

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "dashboard/landing_base.html" %}
 {% load static %}
 
 {% block title %}{{ post.title }} — DAIV{% endblock %}
@@ -19,23 +19,19 @@
 
 {% block twitter_card %}<meta name="twitter:card" content="{% if post.image %}summary_large_image{% else %}summary{% endif %}">{% endblock %}
 
-{% block head_extra %}
-{% include "dashboard/_landing_analytics.html" %}
+{% block landing_head %}
 <meta name="author" content="{{ post.author }}">
 <link rel="stylesheet" href="{% static 'blog/css/highlight.css' %}">
-{% block feed_link %}<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">{% endblock %}
+<link rel="alternate" type="application/rss+xml" title="DAIV blog" href="{% url 'blog:feed' %}">
 <script type="application/ld+json">
 {% include "blog/_posting.json" with standalone=True %}
 </script>
 <script type="application/ld+json">
 {% include "blog/_breadcrumbs.json" %}
 </script>
-{% endblock head_extra %}
+{% endblock landing_head %}
 
-{% block content %}
-{% include "dashboard/_landing_nav.html" %}
-
-<main id="main-content">
+{% block main %}
 <article class="landing-page">
     <div class="landing-container max-w-3xl">
         <p class="landing-eyebrow">
@@ -55,7 +51,4 @@
         </div>
     </div>
 </article>
-</main>
-
-{% include "dashboard/_landing_footer.html" %}
-{% endblock content %}
+{% endblock main %}

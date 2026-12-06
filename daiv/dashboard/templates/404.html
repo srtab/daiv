@@ -1,14 +1,10 @@
-{% extends "base.html" %}
+{% extends "dashboard/landing_base.html" %}
 
 {% block title %}Page not found — DAIV{% endblock %}
 
 {% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
 
-{% block content %}
-<div class="flex min-h-full flex-col">
-{% include "dashboard/_landing_nav.html" %}
-
-<main id="main-content" class="flex-1">
+{% block main %}
 <section class="landing-page">
     <div class="landing-container">
         <p class="landing-eyebrow">404</p>
@@ -26,8 +22,4 @@
         </div>
     </div>
 </section>
-</main>
-
-{% include "dashboard/_landing_footer.html" %}
-</div>
-{% endblock content %}
+{% endblock main %}

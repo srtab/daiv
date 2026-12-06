@@ -136,6 +136,12 @@ class TestGetContent:
         assert "Memory" in content
         assert 'placeholder="10240"' in content  # memory_max_bytes default
 
+    def test_renders_internal_networks_group(self, client, admin_user, group_url):
+        client.force_login(admin_user)
+        response = client.get(group_url("internal_networks"))
+        assert response.status_code == 200
+        assert 'name="allowed_internal_networks"' in response.content.decode()
+
 
 class TestSectionPicker:
     """The section list as a sheet, at the widths where the sidebar is hidden."""
@@ -231,6 +237,13 @@ class TestPostSave:
 
         config.refresh_from_db()
         assert config.web_search_enabled is False
+
+    def test_save_internal_networks(self, client, admin_user, group_url):
+        client.force_login(admin_user)
+        response = client.post(group_url("internal_networks"), {"allowed_internal_networks": "10.20.0.0/16"})
+        assert response.status_code == 302
+
+        assert SiteConfiguration.objects.get_instance().allowed_internal_networks == "10.20.0.0/16"
 
     def test_member_cannot_post(self, client, member_user, group_url):
         client.force_login(member_user)

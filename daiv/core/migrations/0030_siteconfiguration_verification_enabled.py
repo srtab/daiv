@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0028_task_result_dedup_index")]
+    dependencies = [("core", "0029_site_configuration_allowed_internal_networks")]
 
     operations = [
         migrations.AddField(

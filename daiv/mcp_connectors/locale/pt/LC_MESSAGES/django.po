@@ -35,6 +35,22 @@ msgid "'%(name)s' is a reserved name and cannot be used."
 msgstr "'%(name)s' é um nome reservado e não pode ser utilizado."
 
 #, python-format
+msgid ""
+"Personal MCP servers must use a host that resolves to public or allowed "
+"internal addresses only; %(host)s does not."
+msgstr ""
+"Os servidores MCP pessoais têm de usar um host que resolva apenas para "
+"endereços públicos ou internos permitidos; %(host)s não cumpre isso."
+
+#, python-format
+msgid ""
+"Personal MCP servers must use a host that resolves to public addresses only; "
+"%(host)s does not."
+msgstr ""
+"Os servidores MCP pessoais têm de usar um host que resolva apenas para "
+"endereços públicos; %(host)s não cumpre isso."
+
+#, python-format
 msgid "'%(name)s' is already used by a global MCP server. Choose a different name."
 msgstr "'%(name)s' já está a ser utilizado por um servidor MCP global. Escolha um nome diferente."
 

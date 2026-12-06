@@ -655,7 +655,7 @@ server {
   ssl_certificate_key  /etc/pki/tls/private/ssl.key; # (4)!
 
   ssl_protocols TLSv1.3;
-  ssl_ecdh_curve X25519:prime256v1:secp384r1;
+  ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1; # (5)!
   ssl_prefer_server_ciphers off;
 
   location / {
@@ -684,6 +684,7 @@ server {
 2.   Replace with your domain name (for example `daiv.example.com`).
 3.   Update the SSL certificate path. The location varies by operating system.
 4.   Update the SSL certificate key path. The location varies by operating system.
+5.   `X25519MLKEM768` is a hybrid post-quantum key exchange: browsers that support it get it, and the others fall back to `X25519`. It needs Nginx built against OpenSSL 3.5 or later, which `nginx -V` shows. With an older OpenSSL, Nginx refuses to start with this group list, so drop `X25519MLKEM768:` from it.
 
 DAIV adds the `Strict-Transport-Security` header itself, with a one-year `max-age`, to every response it serves over HTTPS, which it recognises by the `X-Forwarded-Proto` header this configuration sets. So the configuration adds no header of its own: an `add_header` for it in Nginx sends browsers the header twice. Responses that Nginx makes itself, such as a `502` while DAIV restarts, carry no `Strict-Transport-Security` header, and browsers keep the policy an earlier response gave them.
 

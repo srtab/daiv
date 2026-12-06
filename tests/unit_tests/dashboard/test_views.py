@@ -45,6 +45,7 @@ from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob
+from tests.unit_tests.conftest import json_ld
 from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
@@ -66,15 +67,6 @@ def _make_run(user, trigger_type):
     )
 
 
-def _json_ld(content: str, type_: str) -> dict:
-    (block,) = [
-        data
-        for script in BeautifulSoup(content, "html.parser").find_all("script", type="application/ld+json")
-        if (data := json.loads(script.string))["@type"] == type_
-    ]
-    return block
-
-
 @pytest.mark.django_db
 class TestHomepage:
     def test_anonymous_sees_the_homepage(self):
@@ -90,8 +82,7 @@ class TestHomepage:
     def test_faq_json_ld_repeats_the_visible_faq(self):
         content = Client().get(reverse("homepage")).content.decode()
 
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        faq_page = next(data for data in map(json.loads, blocks) if data["@type"] == "FAQPage")
+        faq_page = json_ld(content)["FAQPage"]
         assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq_page["mainEntity"]] == [
             (faq.question, faq.answer) for faq in landing.FAQS
         ]
@@ -104,15 +95,41 @@ class TestHomepage:
         footer = BeautifulSoup(content, "html.parser").select_one("footer.landing-footer")
         for link in landing.SOCIAL_LINKS:
             assert "me" in footer.find("a", href=link.url)["rel"]
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
-        assert app["sameAs"] == ["https://github.com/srtab/daiv", *(link.url for link in landing.SOCIAL_LINKS)]
+        assert json_ld(content)["Organization"]["sameAs"] == [link.url for link in landing.SOCIAL_LINKS]
+
+    def test_json_ld_entities_reference_each_other_by_id(self):
+        content = Client(HTTP_HOST="daiv.internal.example").get(reverse("homepage")).content.decode()
+
+        blocks = json_ld(content)
+        organization = blocks["Organization"]
+        assert (organization["@id"], organization["logo"]["url"]) == (
+            "https://daivagent.com/#organization",
+            "https://daivagent.com/web-app-manifest-512x512.png",
+        )
+        publishers = [blocks[kind]["publisher"] for kind in ("WebSite", "SoftwareApplication")]
+        assert publishers == [{"@id": organization["@id"]}] * 2
+
+    def test_title_and_description_fit_a_search_result(self):
+        soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+
+        assert len(soup.title.string) <= 60
+        assert len(soup.find("meta", attrs={"name": "description"})["content"]) <= 150
+
+    def test_skip_link_lands_on_main(self):
+        soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+
+        skip_link = soup.find("a", class_="skip-link")
+        assert soup.find(id=skip_link["href"].removeprefix("#")).name == "main"
+
+    def test_demo_video_is_described_on_the_page(self):
+        soup = BeautifulSoup(Client().get(reverse("homepage")).content, "html.parser")
+
+        assert soup.find(id=soup.video["aria-describedby"]).get_text(strip=True)
 
     def test_json_ld_and_hero_state_the_definition_on_daivagent_com(self):
         content = Client(HTTP_HOST="daiv.internal.example").get(reverse("homepage")).content.decode()
 
-        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', content, re.DOTALL)
-        app = next(data for data in map(json.loads, blocks) if data["@type"] == "SoftwareApplication")
+        app = json_ld(content)["SoftwareApplication"]
         assert (app["url"], app["description"], app["softwareVersion"]) == (
             "https://daivagent.com/",
             landing.DEFINITION,
@@ -179,7 +196,7 @@ class TestComparison:
         comparison = COMPARISONS[0]
         content = Client().get(reverse("comparison", args=[comparison.slug])).content.decode()
 
-        data = _json_ld(content, "WebPage")
+        data = json_ld(content)["WebPage"]
         assert (data["dateModified"], data["url"]) == (
             f"{CHECKED:%Y-%m-%d}",
             f"https://daivagent.com/compare/{comparison.slug}/",
@@ -199,7 +216,7 @@ class TestComparison:
         comparison = COMPARISONS[0]
         content = Client(HTTP_HOST="daiv.internal.example").get(reverse("comparison", args=[comparison.slug]))
 
-        breadcrumbs = _json_ld(content.content.decode(), "BreadcrumbList")
+        breadcrumbs = json_ld(content.content)["BreadcrumbList"]
         assert [(item["position"], item["name"], item["item"]) for item in breadcrumbs["itemListElement"]] == [
             (1, "Home", "https://daivagent.com/"),
             (2, "Compare", "https://daivagent.com/#compare"),

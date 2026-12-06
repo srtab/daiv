@@ -1,0 +1,21 @@
+# SEOmator gates for the post-deploy audit of https://daivagent.com (.github/workflows/seo.yml).
+# Reference: https://github.com/seo-skills/seo-audit-skill/blob/main/docs/configuration.md
+
+[crawler]
+max_pages = 100
+# The RSS feed is linked from /blog/, but SEOmator audits it as an HTML page.
+exclude = ["/blog/feed/**"]
+
+[ci]
+fail_under = 95
+min_coverage = 100
+
+[rules.override]
+"technical-404-page" = { fail_ci = true }
+"content-description-pixel-width" = { fail_ci = true }
+"cwv-cls" = { fail_ci = true }
+"core-canonical-present" = { fail_ci = true }
+"schema-present" = { fail_ci = true }
+"links-broken-internal" = { fail_ci = true }
+"images-broken" = { fail_ci = true }
+"redirect-broken" = { fail_ci = true }

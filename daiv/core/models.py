@@ -116,7 +116,7 @@ class SingletonManager(models.Manager["SiteConfiguration"]):
 class EncryptedFieldDescriptor:
     """
     Descriptor that transparently encrypts on set and decrypts on get
-    for fields storing Fernet-encrypted values in the database.
+    for fields storing values encrypted by :mod:`core.encryption` in the database.
     """
 
     def __init__(self, field_name: str):
@@ -160,7 +160,7 @@ class EncryptedFieldDescriptor:
 
 class EncryptedJSONFieldDescriptor:
     """
-    Descriptor that transparently JSON-serializes then Fernet-encrypts on set,
+    Descriptor that transparently JSON-serializes then encrypts on set,
     and decrypts then JSON-deserializes on get. Storage column convention is
     ``_<field_name>_encrypted`` (TextField).
 
@@ -500,6 +500,18 @@ class SiteConfiguration(models.Model):
         help_text=_("Maximum page content size (in characters) to analyze in one pass."),
     )
 
+    # -- Internal networks --
+    allowed_internal_networks = models.TextField(
+        _("allowed internal networks"),
+        blank=True,
+        null=True,
+        help_text=_(
+            "Internal networks that web fetch and personal MCP servers may reach besides public addresses, one per "
+            "line in CIDR notation, such as 10.20.0.0/16. Every member can reach them through those tools, so never "
+            "list DAIV's own Docker network. Loopback and link-local addresses stay refused."
+        ),
+    )
+
     # -- Sandbox --
     sandbox_timeout = models.FloatField(
         _("sandbox timeout"),
@@ -726,6 +738,13 @@ class SiteConfiguration(models.Model):
             match=("web_fetch_*",),
             icon="web-fetch",
             toggle_field="web_fetch_enabled",
+            category="Agent tools",
+        ),
+        FieldGroup(
+            key="internal_networks",
+            title=_("Internal networks"),
+            match=("allowed_internal_networks",),
+            icon="lock-closed",
             category="Agent tools",
         ),
         FieldGroup(key="sandbox", title=_("Sandbox"), match=("sandbox_*",), icon="sandbox", category="Runtime"),
