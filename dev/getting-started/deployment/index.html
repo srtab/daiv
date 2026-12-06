@@ -3004,7 +3004,7 @@
 <a id="__codelineno-15-17" name="__codelineno-15-17"></a><span class="w">  </span><span class="kn">ssl_certificate_key</span><span class="w">  </span><span class="s">/etc/pki/tls/private/ssl.key</span><span class="p">;</span><span class="w"> </span><span class="c1"># (4)!</span>
 <a id="__codelineno-15-18" name="__codelineno-15-18"></a>
 <a id="__codelineno-15-19" name="__codelineno-15-19"></a><span class="w">  </span><span class="kn">ssl_protocols</span><span class="w"> </span><span class="s">TLSv1.3</span><span class="p">;</span>
-<a id="__codelineno-15-20" name="__codelineno-15-20"></a><span class="w">  </span><span class="kn">ssl_ecdh_curve</span><span class="w"> </span><span class="s">X25519:prime256v1:secp384r1</span><span class="p">;</span>
+<a id="__codelineno-15-20" name="__codelineno-15-20"></a><span class="w">  </span><span class="kn">ssl_ecdh_curve</span><span class="w"> </span><span class="s">X25519MLKEM768:X25519:prime256v1:secp384r1</span><span class="p">;</span><span class="w"> </span><span class="c1"># (5)!</span>
 <a id="__codelineno-15-21" name="__codelineno-15-21"></a><span class="w">  </span><span class="kn">ssl_prefer_server_ciphers</span><span class="w"> </span><span class="no">off</span><span class="p">;</span>
 <a id="__codelineno-15-22" name="__codelineno-15-22"></a>
 <a id="__codelineno-15-23" name="__codelineno-15-23"></a><span class="w">  </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
@@ -3033,6 +3033,7 @@
 <li>Replace with your domain name (for example <code>daiv.example.com</code>).</li>
 <li>Update the SSL certificate path. The location varies by operating system.</li>
 <li>Update the SSL certificate key path. The location varies by operating system.</li>
+<li><code>X25519MLKEM768</code> is a hybrid post-quantum key exchange: browsers that support it get it, and the others fall back to <code>X25519</code>. It needs Nginx built against OpenSSL 3.5 or later, which <code>nginx -V</code> shows. With an older OpenSSL, Nginx refuses to start with this group list, so drop <code>X25519MLKEM768:</code> from it.</li>
 </ol>
 <p>DAIV adds the <code>Strict-Transport-Security</code> header itself, with a one-year <code>max-age</code>, to every response it serves over HTTPS, which it recognises by the <code>X-Forwarded-Proto</code> header this configuration sets. So the configuration adds no header of its own: an <code>add_header</code> for it in Nginx sends browsers the header twice. Responses that Nginx makes itself, such as a <code>502</code> while DAIV restarts, carry no <code>Strict-Transport-Security</code> header, and browsers keep the policy an earlier response gave them.</p>
 <p>DAIV takes the client's address from the <code>X-Forwarded-For</code> entry this Nginx adds, for its sign-in and OAuth client registration rate limits. If another proxy or load balancer sits in front of Nginx, set <code>DJANGO_TRUSTED_PROXY_COUNT</code> to the number of proxies; see <a href="../../reference/env-variables/#django">Django</a>.</p>
@@ -3066,7 +3067,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 22:49:37 UTC">December 5, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 00:31:13 UTC">December 6, 2026</span>
   </span>
 
     

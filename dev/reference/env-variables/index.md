@@ -168,14 +168,17 @@ Two more variables exist, but leave them unset: each pins a value that DAIV othe
 
 ### External URL and encryption key
 
-| Variable              | Description                                                                                                               | Default                  | Example                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------- |
-| `DAIV_EXTERNAL_URL`   | External URL of the application.                                                                                          | `https://127.0.0.1:8000` | `https://daiv.example.com` |
-| `DAIV_ENCRYPTION_KEY` | Fernet encryption key for secrets stored in the database. If not set, a key is derived from `DJANGO_SECRET_KEY` via HKDF. | *(derived)*              |                            |
+| Variable                    | Description                                                                                                                                     | Default                  | Example                    |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------- |
+| `DAIV_EXTERNAL_URL`         | External URL of the application.                                                                                                                | `https://127.0.0.1:8000` | `https://daiv.example.com` |
+| `DAIV_ENCRYPTION_KEY`       | Key for secrets stored in the database: a raw Fernet key or any passphrase. If not set, the keys are derived from `DJANGO_SECRET_KEY` via HKDF. | *(derived)*              |                            |
+| `DAIV_ENCRYPTION_ALGORITHM` | Algorithm for newly stored secrets: `aes256gcm` or `fernet`.                                                                                    | `aes256gcm`              | `fernet`                   |
 
 DAIV uses `DAIV_EXTERNAL_URL` to define webhooks on the Git platform and as the site domain in authentication emails, so the Git platform must be able to reach it. It is also the OAuth issuer that MCP clients sign in against, so it must be the address they use to reach DAIV.
 
-`DAIV_ENCRYPTION_KEY` protects the secrets DAIV stores in its database: provider API keys, the Tavily web search API key, the OAuth client secret, the sandbox API key, the Rocket.Chat token, the Telegram bot token and webhook secret, web fetch header values, MCP server headers, and sandbox environment variables and egress secrets. DAIV uses a raw Fernet key directly. Any other value is a passphrase, from which DAIV derives a key with HKDF-SHA256. When the variable is unset, DAIV derives the key from `DJANGO_SECRET_KEY`.
+`DAIV_ENCRYPTION_KEY` protects the secrets DAIV stores in its database: provider API keys, the Tavily web search API key, the OAuth client secret, the sandbox API key, the Rocket.Chat token, the Telegram bot token and webhook secret, web fetch header values, MCP server headers, and sandbox environment variables and egress secrets. DAIV encrypts new values with AES-256-GCM, under a key it derives from `DAIV_ENCRYPTION_KEY` with HKDF-SHA384. Values stored before DAIV moved to AES-256-GCM are Fernet tokens and stay readable: DAIV uses a raw Fernet key directly, and derives one with HKDF-SHA256 from any other value. When the variable is unset, DAIV derives both keys from `DJANGO_SECRET_KEY`.
+
+`django-admin reencrypt_secrets` rewrites the stored Fernet values with AES-256-GCM. It skips values already in that format, so you can stop it and run it again, and `--dry-run` only counts them. Set `DAIV_ENCRYPTION_ALGORITHM` to `fernet` before you roll back to a DAIV version that only reads Fernet, and run the command again to rewrite the AES-256-GCM values as Fernet.
 
 Warning
 
