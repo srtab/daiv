@@ -1,6 +1,8 @@
 import logging
 from unittest.mock import Mock
 
+from django.utils import timezone
+
 import pytest
 from github import GithubException
 from gitlab.exceptions import GitlabGetError
@@ -8,6 +10,8 @@ from webhooks.actors import TriggerGate
 
 from codebase.base import Issue, RepoAccessLevel, User
 from codebase.clients import RepoClient
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_LABELS
 from tests.unit_tests.webhooks.conftest import grant, platform_note
@@ -19,6 +23,11 @@ BOT = User(id=1, username="daiv")
 
 def gate(config: RepositoryConfig | None = None, client: RepoClient | None = None) -> TriggerGate:
     return TriggerGate(client or Mock(spec=RepoClient), config or RepositoryConfig(), REPO_ID)
+
+
+def catalogue(repo_id: str) -> None:
+    """Record ``repo_id`` among the repositories DAIV's account reaches, as the access sync would."""
+    RepositoryCatalog.objects.create(provider=codebase_settings.CLIENT.value, slug=repo_id, synced_at=timezone.now())
 
 
 def stub_client() -> Mock:
@@ -65,8 +74,10 @@ class TestWithAnAllowlist:
         assert gate(RepositoryConfig._unreadable()).allows(ALICE) is False
 
 
+@pytest.mark.django_db
 class TestAPlatformFailure:
     def test_a_comment_the_platform_does_not_have_is_a_warning(self, caplog):
+        catalogue(REPO_ID)
         client = Mock(spec=RepoClient)
         client.get_issue_note.side_effect = GitlabGetError("404 Not found", response_code=404)
 
@@ -75,16 +86,18 @@ class TestAPlatformFailure:
 
         assert [r.levelno for r in caplog.records] == [logging.WARNING]
 
-    def test_a_404_on_a_repository_daiv_can_no_longer_read_is_an_error(self, caplog):
-        """The platform answers 404 for what DAIV's account can't see, so the comment may exist."""
+    def test_a_404_on_a_repository_daivs_account_no_longer_reaches_is_an_error(self, caplog):
+        """The platform answers 404 for what DAIV's account can't see, even on a public repository."""
         client = Mock(spec=RepoClient)
         client.get_issue_note.side_effect = GitlabGetError("404 Not found", response_code=404)
-        client.get_repository.side_effect = GitlabGetError("404 Project Not Found", response_code=404)
 
         with caplog.at_level(logging.WARNING, logger="daiv.webhooks"):
             assert gate(client=client).read_comment(1, 2, on_merge_request=False) is None
 
-        assert [r.levelno for r in caplog.records] == [logging.ERROR]
+        [record] = caplog.records
+        assert record.levelno == logging.ERROR
+        assert f"{REPO_ID} isn't among the repositories DAIV's account reaches" in record.getMessage()
+        client.get_repository.assert_not_called()
 
     def test_any_other_failure_reading_a_comment_is_an_error(self, caplog):
         client = Mock(spec=RepoClient)

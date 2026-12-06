@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from codebase.authorization import platform_account_can_write
+from codebase.authorization import is_catalogued, platform_account_can_write
 from codebase.clients.base import PLATFORM_ERRORS, is_not_found
 from codebase.utils import note_mentions_daiv
 from core.constants import BOT_LABELS
@@ -61,17 +61,17 @@ class TriggerGate:
             return None
 
     def _log_unreadable(self, err: Exception, msg: str, *args: object) -> None:
-        """A 404 on a repository DAIV can still read is what a forged or deleted event gets, so a warning. Any other
-        failure, or a 404 because DAIV's account lost access to the repository, drops a real trigger."""
-        forged_or_deleted = is_not_found(err) and self._can_read_repository()
-        logger.log(logging.WARNING if forged_or_deleted else logging.ERROR, msg, *args, exc_info=err)
-
-    def _can_read_repository(self) -> bool:
-        try:
-            self.client.get_repository(self.repo_id)
-        except PLATFORM_ERRORS:
-            return False
-        return True
+        """A 404 on a repository DAIV's account reaches is what a forged or deleted event gets, so a warning. Any other
+        failure drops a real trigger, and so does a 404 because the account lost the repository: the platform answers
+        404 for what it can't see, even on a public repository. The access sync's catalog says which it reaches."""
+        if not is_not_found(err):
+            logger.error(msg, *args, exc_info=err)
+        elif is_catalogued(self.repo_id):
+            logger.warning(msg, *args, exc_info=err)
+        else:
+            logger.error(
+                "%s: %s isn't among the repositories DAIV's account reaches", msg % args, self.repo_id, exc_info=err
+            )
 
     def accepts_comment(self, note: Note | None, *, on_merge_request: bool) -> bool:
         """Whether ``note``, a comment as the platform has it, is accepted. It must exist and not be DAIV's own. On a

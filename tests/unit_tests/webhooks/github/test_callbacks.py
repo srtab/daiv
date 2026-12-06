@@ -989,9 +989,6 @@ class GitHubStub:
     def has_issue_reaction(self, *_a, **_kw):
         return False
 
-    def get_repository(self, repo_id):
-        return None
-
     def get_issue_note(self, repo_id, issue_number, note_id):
         return self._read(self.issue_comments, note_id)
 
