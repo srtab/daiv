@@ -491,6 +491,18 @@ class SiteConfiguration(models.Model):
         help_text=_("Maximum page content size (in characters) to analyze in one pass."),
     )
 
+    # -- Internal networks --
+    allowed_internal_networks = models.TextField(
+        _("allowed internal networks"),
+        blank=True,
+        null=True,
+        help_text=_(
+            "Internal networks that web fetch and personal MCP servers may reach besides public addresses, one per "
+            "line in CIDR notation, such as 10.20.0.0/16. Every member can reach them through those tools, so never "
+            "list DAIV's own Docker network. Loopback and link-local addresses stay refused."
+        ),
+    )
+
     # -- Sandbox --
     sandbox_timeout = models.FloatField(
         _("sandbox timeout"),
@@ -716,6 +728,13 @@ class SiteConfiguration(models.Model):
             match=("web_fetch_*",),
             icon="web-fetch",
             toggle_field="web_fetch_enabled",
+            category="Agent tools",
+        ),
+        FieldGroup(
+            key="internal_networks",
+            title=_("Internal networks"),
+            match=("allowed_internal_networks",),
+            icon="lock-closed",
             category="Agent tools",
         ),
         FieldGroup(key="sandbox", title=_("Sandbox"), match=("sandbox_*",), icon="sandbox", category="Runtime"),

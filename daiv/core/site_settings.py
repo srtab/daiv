@@ -14,6 +14,7 @@ from core.constants import ModelName
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from ipaddress import IPv4Network, IPv6Network
 
     from core.model_choice import ModelChoice
     from core.models import SiteConfiguration
@@ -63,6 +64,38 @@ def _parse_auth_headers_json(raw: str) -> dict[str, dict[str, SecretStr]]:
 
 MODEL_MAP_FIELDS = frozenset({"agent_skill_models", "agent_subagent_models"})
 LEGACY_EXPLORE_MODEL_ENV = "DAIV_AGENT_EXPLORE_MODEL_NAME"
+NETWORK_LIST_FIELDS = frozenset({"allowed_internal_networks"})
+
+
+def _parse_networks(entries: object, source: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    """``entries`` as networks. Anything else is logged and allows no network, so a mistake refuses internal
+    addresses instead of opening the wrong ones."""
+    from core.ssrf import parse_network
+
+    if isinstance(entries, list) and all(isinstance(entry, str) for entry in entries):
+        try:
+            return tuple(parse_network(entry) for entry in entries)
+        except ValueError as exc:
+            reason = str(exc)
+    else:
+        reason = "not a list of strings"
+    logger.error(
+        "%s must list networks in CIDR notation, such as 10.20.0.0/16 (%s); allowing no internal networks.",
+        source,
+        reason,
+    )
+    return ()
+
+
+def _parse_networks_json(raw: str, env_var: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    """Parse a JSON array of networks from ``env_var``; an empty value allows none."""
+    if not raw.strip():
+        return ()
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError:
+        decoded = None
+    return _parse_networks(decoded, env_var)
 
 
 def _parse_model_map_json(raw: str, env_var: str) -> dict[str, ModelChoice]:
@@ -160,6 +193,7 @@ def _build_field_defaults() -> dict[str, Any]:
         "web_fetch_cache_ttl_seconds": 900,
         "web_fetch_timeout_seconds": 15,
         "web_fetch_max_content_chars": 50_000,
+        "allowed_internal_networks": (),
         # Sandbox
         "sandbox_timeout": 600,
         "sandbox_browser_enabled": False,
@@ -243,6 +277,7 @@ class SiteSnapshot:
     web_fetch_cache_ttl_seconds: int
     web_fetch_timeout_seconds: int
     web_fetch_max_content_chars: int
+    allowed_internal_networks: tuple[IPv4Network | IPv6Network, ...]
     sandbox_timeout: float
     sandbox_browser_enabled: bool
     sandbox_browser_memory_bytes: int
@@ -355,6 +390,8 @@ class SiteSettings:
                 return "" if level == THINKING_OFF else level
             if name in MODEL_MAP_FIELDS:
                 return _parse_model_map_json(env_value, self.get_env_var_name(name))
+            if name in NETWORK_LIST_FIELDS:
+                return _parse_networks_json(env_value, self.get_env_var_name(name))
             field = SiteConfiguration._meta.get_field(name)
             return self._parse_env_value(env_value, field)
 
@@ -367,6 +404,9 @@ class SiteSettings:
                     return SecretStr(db_value)
                 if name in MODEL_MAP_FIELDS:
                     return parse_model_choices(db_value, source=f"site {name}")
+                if name in NETWORK_LIST_FIELDS:
+                    lines = [line.strip() for line in db_value.splitlines() if line.strip()]
+                    return _parse_networks(lines, f"The stored {name}")
                 return db_value
 
         # 3. Hardcoded default

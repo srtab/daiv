@@ -2,7 +2,9 @@ import asyncio
 import io
 import json
 import os
+import socket
 import tarfile
+import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -60,6 +62,7 @@ from core.sandbox.schemas import (
     StartSessionRequest,
 )
 from core.site_settings import SiteSnapshot, site_settings
+from core.ssrf import parse_network
 from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
 
 if TYPE_CHECKING:
@@ -628,6 +631,32 @@ def fake_dns(monkeypatch) -> FakeDNS:
 @pytest.fixture
 def fake_network(monkeypatch) -> FakeNetwork:
     return FakeNetwork().install(monkeypatch)
+
+
+@pytest.fixture
+def hung_dns(monkeypatch):
+    """Every DNS lookup hangs until the test ends, then fails."""
+    release = threading.Event()
+
+    def getaddrinfo(*args, **kwargs):
+        release.wait(5)
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield
+    release.set()
+
+
+@pytest.fixture
+def allow_internal_networks(monkeypatch) -> Callable[..., None]:
+    """Call with networks such as ``"10.0.0.0/8"`` to set the ``allowed_internal_networks`` site setting."""
+
+    def allow(*networks: str) -> None:
+        # setitem, not setattr: setattr reads the current value first, which queries the database.
+        networks_setting = tuple(parse_network(network) for network in networks)
+        monkeypatch.setitem(site_settings.__dict__, "allowed_internal_networks", networks_setting)
+
+    return allow
 
 
 @pytest.fixture

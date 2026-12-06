@@ -121,6 +121,24 @@ async def test_cache_key_for_response():
     )
 
 
+async def test_cache_keys_change_with_the_allowed_internal_networks(allow_internal_networks):
+    def keys():
+        return (
+            web_fetch_module._cache_key_for_response(url="https://wiki.corp/", prompt="x"),
+            web_fetch_module._cache_key_for_page("https://wiki.corp/"),
+        )
+
+    before = keys()
+    allow_internal_networks("10.0.0.0/8")
+    allowed = keys()
+    allow_internal_networks("192.168.0.0/16", "10.0.0.0/8")
+    widened = keys()
+    allow_internal_networks("10.0.0.0/8", "192.168.0.0/16")
+
+    assert len({before, allowed, widened}) == 3
+    assert keys() == widened
+
+
 async def test_get_cached_response():
 
     cache.set(web_fetch_module._cache_key_for_response(url="https://example.com", prompt="x"), "ANSWER")
@@ -703,6 +721,26 @@ async def test_fetch_url_text_refuses_names_that_resolve_internally(fake_dns, fa
     assert fake_network.connections == []
 
 
+async def test_fetches_a_page_in_an_allowed_internal_network(fake_dns, fake_network, allow_internal_networks):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.internal", "10.1.2.3")
+
+    _final_url, _content_type, body = await _fetch("https://wiki.corp.internal/")
+
+    assert body == "ok"
+    assert [connection.host for connection in fake_network.connections] == ["10.1.2.3"]
+
+
+async def test_the_refusal_names_allowed_internal_addresses_once_an_internal_network_is_allowed(
+    fake_dns, fake_network, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("db.corp.example", "192.168.1.5")
+
+    with pytest.raises(ValueError, match="its host must resolve to public or allowed internal addresses only"):
+        await _fetch("https://db.corp.example/")
+
+
 async def test_same_host_redirect_after_dns_rebinding_is_refused(fake_dns, fake_network):
     fake_dns.add("rebind.test", PUBLIC, "169.254.169.254")
     fake_network.respond(302, headers={"Location": "/latest/meta-data/"})
@@ -742,6 +780,15 @@ async def test_same_host_redirect_to_plain_http_is_reported_instead_of_looping(h
 
     with pytest.raises(ValueError, match="redirects to plain HTTP"):
         await _fetch("https://legacy.test/doc")
+
+    assert len(httpx_mock.get_requests()) == 1
+
+
+async def test_redirect_to_the_same_url_is_reported_as_one(httpx_mock):
+    httpx_mock.add_response(url="https://site.test/doc", status_code=302, headers={"location": "/doc"})
+
+    with pytest.raises(ValueError, match="redirects to itself"):
+        await _fetch("https://site.test/doc")
 
     assert len(httpx_mock.get_requests()) == 1
 
@@ -921,12 +968,35 @@ async def test_compressed_response_stops_expanding_at_the_size_cap(fake_dns, fak
     assert peak < 4 * 1024 * 1024
 
 
-async def test_response_in_an_encoding_it_cannot_bound_is_refused(fake_dns, fake_network):
+@pytest.mark.parametrize("content_encoding", ["zstd", "br", "gzip, gzip"])
+async def test_response_in_an_encoding_it_cannot_bound_is_refused(fake_dns, fake_network, content_encoding):
     fake_dns.add("site.test", PUBLIC)
-    fake_network.respond(headers={"Content-Encoding": "zstd"}, body=os.urandom(64))
+    fake_network.respond(headers={"Content-Encoding": content_encoding}, body=os.urandom(64))
 
-    with pytest.raises(ValueError, match="unsupported content encoding: zstd"):
+    with pytest.raises(ValueError, match=f"unsupported content encoding: {content_encoding}$"):
         await _fetch("https://site.test/")
+
+
+@pytest.mark.parametrize(
+    ("content_encoding", "body"),
+    [
+        ("", b"hello"),
+        ("identity", b"hello"),
+        ("UTF-8", b"hello"),
+        ("none", b"hello"),
+        ("binary", b"hello"),
+        ("UTF-8, gzip", gzip.compress(b"hello")),
+    ],
+)
+async def test_a_content_encoding_token_that_names_no_compression_is_ignored(
+    fake_dns, fake_network, content_encoding, body
+):
+    fake_dns.add("site.test", PUBLIC)
+    fake_network.respond(headers={"Content-Encoding": content_encoding}, body=body)
+
+    _final_url, _content_type, page = await _fetch("https://site.test/")
+
+    assert page == "hello"
 
 
 @pytest.mark.parametrize(

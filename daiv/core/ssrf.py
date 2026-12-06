@@ -7,6 +7,10 @@ answer is not public, and connects to a vetted address. The URL keeps the name, 
 certificate checks are unchanged, and every new connection is checked again, redirect hops included. Names reserved
 for local use (``localhost``, ``.local``, ``.internal``, ``home.arpa``, ...) are refused without a lookup.
 
+The site setting ``allowed_internal_networks`` adds internal networks to the public ones. Once it lists any, names
+reserved for local use are looked up and judged by their addresses too. Loopback, link-local, unspecified and
+multicast addresses are refused even when a listed network holds them.
+
 A proxy resolves names itself, so a proxied request can only be checked before it is sent, and a name the worker
 cannot resolve is refused rather than left to the proxy; stopping DNS rebinding is then the proxy's job.
 :meth:`PublicOnlyRouting.client_options` keeps the ``HTTP(S)_PROXY``, ``ALL_PROXY`` and ``NO_PROXY`` routes httpx
@@ -17,67 +21,99 @@ from __future__ import annotations
 
 import logging
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache, partial
-from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.to_thread
 
+from core.site_settings import site_settings
+
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     import httpx
     import httpx2
 
 logger = logging.getLogger("daiv.core")
 
-_NAT64 = ip_network("64:ff9b::/96")
+_IPV4_EMBEDDINGS = (IPv6Network("::ffff:0:0/96"), IPv6Network("64:ff9b::/96"))
 _LOCAL_USE_SUFFIXES = ("localhost", "local", "localdomain", "internal", "home.arpa")
+_BOUNDED_LOOKUPS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ssrf-lookup")
+
+
+def parse_network(entry: str) -> IPv4Network | IPv6Network:
+    """``entry``, in CIDR notation, as a network; an IPv4-mapped or NAT64 one is the IPv4 network it carries, as
+    :class:`PublicResolver` judges the addresses in it as IPv4."""
+    network = ip_network(entry)
+    if isinstance(network, IPv6Network) and any(network.subnet_of(prefix) for prefix in _IPV4_EMBEDDINGS):
+        return IPv4Network((int(network.network_address) & 0xFFFFFFFF, network.prefixlen - 96))
+    return network
 
 
 class BlockedAddressError(OSError):
-    """``host`` is a local-use name, does not resolve, or is or resolves to an address that is not public."""
+    """``host`` is a local-use name, does not resolve, or is or resolves to an address DAIV may not reach."""
 
-    def __init__(self, host: str) -> None:
+    def __init__(self, host: str, *, internal_allowed: bool = False) -> None:
         self.host = host
+        self.internal_allowed = internal_allowed
         # One message for every reason: telling them apart would map internal DNS for the members who see it.
-        super().__init__(f"{host} is blocked: it must resolve to public addresses only")
+        super().__init__(f"{host} is blocked: it must resolve to {self.reach}")
+
+    @property
+    def reach(self) -> str:
+        """The addresses the host had to resolve to, ending a sentence such as "it must resolve to ..."."""
+        return "public or allowed internal addresses only" if self.internal_allowed else "public addresses only"
 
 
 class PublicResolver:
-    """Resolves a host to its addresses only when every one of them is public."""
+    """Resolves a host to its addresses only when DAIV may reach every one of them: public addresses, and addresses
+    in the ``allowed_internal_networks`` site setting."""
 
-    @staticmethod
-    def is_public(ip: IPv4Address | IPv6Address) -> bool:
-        """Whether ``ip`` is globally routable unicast; an IPv4 address embedded in IPv6 is judged as itself.
-
-        ``ipaddress`` already judges an IPv4-mapped address by its IPv4 address, but calls all of NAT64 reserved.
-        """
-        if isinstance(ip, IPv6Address) and ip in _NAT64:
-            ip = IPv4Address(int(ip) & 0xFFFFFFFF)
+    @classmethod
+    def is_public(cls, ip: IPv4Address | IPv6Address) -> bool:
+        """Whether ``ip`` is globally routable unicast; an IPv4 address embedded in IPv6 is judged as itself."""
+        ip = cls._embedded_ipv4(ip)
         if isinstance(ip, IPv6Address) and ip.is_site_local:
             return False
         return ip.is_global and not (ip.is_multicast or ip.is_reserved)
 
     @classmethod
-    def resolve(cls, host: str) -> list[str]:
-        """The addresses ``host`` resolves to, in the resolver's order, once every one of them is public.
+    def is_allowed(cls, ip: IPv4Address | IPv6Address, networks: Iterable[IPv4Network | IPv6Network]) -> bool:
+        """Whether ``ip`` is public, or in one of ``networks`` and not loopback, link-local, unspecified or multicast;
+        an IPv4 address embedded in IPv6 is judged as itself."""
+        if cls.is_public(ip):
+            return True
+        ip = cls._embedded_ipv4(ip)
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+            return False
+        return any(ip in network for network in networks)
 
-        Raises :class:`BlockedAddressError` when any is not, or when ``host`` does not resolve.
+    @classmethod
+    def resolve(cls, host: str, *, timeout: float | None = None) -> list[str]:
+        """The addresses ``host`` resolves to, in the resolver's order, once DAIV may reach every one of them.
+
+        Raises :class:`BlockedAddressError` when it may not reach one, or when ``host`` does not resolve, within
+        ``timeout`` when given: the bound for a caller that cannot use :meth:`aresolve`.
         """
+        networks = site_settings.allowed_internal_networks
         name = host.rstrip(".").lower()
-        if any(name == suffix or name.endswith(f".{suffix}") for suffix in _LOCAL_USE_SUFFIXES):
+        local_use = any(name == suffix or name.endswith(f".{suffix}") for suffix in _LOCAL_USE_SUFFIXES)
+        if local_use and not networks:
             raise BlockedAddressError(host)
         try:
             addresses = [ip_address(host.rstrip("."))]
         except ValueError:
             try:
-                infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-            except (socket.gaierror, UnicodeError) as exc:
-                raise BlockedAddressError(host) from exc
+                infos = cls._getaddrinfo(host, timeout)
+            except (socket.gaierror, UnicodeError, TimeoutError) as exc:
+                raise BlockedAddressError(host, internal_allowed=bool(networks)) from exc
             addresses = [ip_address(info[4][0]) for info in infos]
         for address in addresses:
-            if not cls.is_public(address):
-                raise BlockedAddressError(host)
+            if not cls.is_allowed(address, networks):
+                raise BlockedAddressError(host, internal_allowed=bool(networks))
         return list(dict.fromkeys(str(address) for address in addresses))
 
     @classmethod
@@ -85,6 +121,25 @@ class PublicResolver:
         """:meth:`resolve` in a worker thread; ``TimeoutError`` after ``timeout``, and a cancel does not wait."""
         with anyio.fail_after(timeout):
             return await anyio.to_thread.run_sync(partial(cls.resolve, host), abandon_on_cancel=True)
+
+    @staticmethod
+    def _getaddrinfo(host: str, timeout: float | None) -> list[tuple[Any, ...]]:
+        if timeout is None:
+            return socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        lookup = _BOUNDED_LOOKUPS.submit(socket.getaddrinfo, host, None, type=socket.SOCK_STREAM)
+        try:
+            return lookup.result(timeout)
+        except TimeoutError:
+            lookup.cancel()
+            raise
+
+    @staticmethod
+    def _embedded_ipv4(ip: IPv4Address | IPv6Address) -> IPv4Address | IPv6Address:
+        """The IPv4 address an IPv4-mapped or NAT64 address carries, else ``ip``: ``ipaddress`` calls all of NAT64
+        reserved, and an IPv6 address is never in an IPv4 network."""
+        if isinstance(ip, IPv6Address) and any(ip in prefix for prefix in _IPV4_EMBEDDINGS):
+            return IPv4Address(int(ip) & 0xFFFFFFFF)
+        return ip
 
 
 class _PublicOnlyBackend:

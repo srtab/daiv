@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import time
+
 from django import forms
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
 import pytest
+from mcp_connectors import forms as mcp_forms
 from mcp_connectors.forms import MCPServerForm, ToolFilterItemsField
 from mcp_connectors.models import MCPServer
 
@@ -678,6 +681,18 @@ def test_personal_server_whose_name_resolves_internally_is_refused(member_user, 
 
 
 @pytest.mark.django_db
+def test_personal_server_whose_lookup_hangs_is_refused_once_the_check_times_out(member_user, monkeypatch, hung_dns):
+    monkeypatch.setattr(mcp_forms, "_URL_CHECK_TIMEOUT_SECONDS", 0.1)
+    started = time.monotonic()
+
+    form = MCPServerForm(data=_data(url="https://slow.test/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert not form.is_valid()
+    assert "slow.test" in form.errors["url"][0]
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.django_db
 def test_personal_server_on_a_public_address_is_accepted(member_user, fake_dns):
     fake_dns.add("mcp.example.com", "93.184.216.34")
 
@@ -698,6 +713,36 @@ def test_personal_server_whose_name_does_not_resolve_gets_the_answer_an_internal
         errors[host] = form.errors["url"][0].replace(host, "HOST")
 
     assert errors["internal.test"] == errors["unknown.test"]
+
+
+@pytest.mark.django_db
+def test_personal_server_in_an_allowed_internal_network_is_accepted(member_user, fake_dns, allow_internal_networks):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("mcp.corp.example", "10.1.2.3")
+
+    form = MCPServerForm(
+        data=_data(url="https://mcp.corp.example/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+    )
+
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+def test_personal_server_refusal_names_allowed_internal_addresses_once_an_internal_network_is_allowed(
+    member_user, fake_dns, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("mcp.corp.example", "192.168.1.5")
+
+    form = MCPServerForm(
+        data=_data(url="https://mcp.corp.example/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+    )
+
+    assert not form.is_valid()
+    assert form.errors["url"] == [
+        "Personal MCP servers must use a host that resolves to public or allowed internal addresses only; "
+        "mcp.corp.example does not."
+    ]
 
 
 @pytest.mark.django_db

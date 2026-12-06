@@ -275,6 +275,21 @@ msgstr ""
 "Tamanho máximo do conteúdo da página (em caracteres) a analisar numa só "
 "passagem."
 
+msgid "allowed internal networks"
+msgstr "redes internas permitidas"
+
+msgid ""
+"Internal networks that web fetch and personal MCP servers may reach besides "
+"public addresses, one per line in CIDR notation, such as 10.20.0.0/16. Every "
+"member can reach them through those tools, so never list DAIV's own Docker "
+"network. Loopback and link-local addresses stay refused."
+msgstr ""
+"Redes internas que a obtenção web e os servidores MCP pessoais podem alcançar "
+"além dos endereços públicos, uma por linha em notação CIDR, como "
+"10.20.0.0/16. Todos os membros as podem alcançar através dessas ferramentas, "
+"por isso nunca indique a rede Docker do próprio DAIV. Os endereços de "
+"loopback e link-local continuam recusados."
+
 msgid "sandbox timeout"
 msgstr "tempo limite da sandbox"
 
@@ -385,6 +400,9 @@ msgstr "Pesquisa Web"
 
 msgid "Web Fetch"
 msgstr "Obtenção Web"
+
+msgid "Internal networks"
+msgstr "Redes internas"
 
 msgid "Sandbox"
 msgstr "Sandbox"
