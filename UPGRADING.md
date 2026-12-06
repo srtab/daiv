@@ -3,6 +3,24 @@
 This guide lists what you must do to upgrade across a release with breaking changes. Each
 section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
+## Upgrade from 3.0.0
+
+Labelling an issue for DAIV or mentioning DAIV now needs write access to the repository, unless
+the repository's `.daiv.yml` lists `allowed_usernames`: GitLab Developer or above, GitHub write,
+maintain or admin.
+
+1. Check that the repository access sync succeeds. DAIV reads the roles from it, and on a
+   repository whose synced roles are older than `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` it ignores
+   labels and mentions from everyone `allowed_usernames` doesn't list.
+2. On each repository whose `.daiv.yml` has no `allowed_usernames`, list anyone without write
+   access who should keep triggering DAIV: GitLab Guests and Reporters, GitHub read-only
+   collaborators and, on a public repository, accounts outside it. List automation with no role
+   in the repository too, such as a GitHub App or `github-actions[bot]` adding a DAIV label, or
+   GitLab's Service Desk bot opening an issue. A list replaces the role check, so also list
+   everyone with write access who triggers DAIV there.
+
+See [Access control](https://docs.daivagent.com/latest/customization/repository-config/#access-control).
+
 ## Upgrade from 2.0.0
 
 DAIV now runs every agent run in the sandbox, adds a web dashboard with sign-in, and moves
