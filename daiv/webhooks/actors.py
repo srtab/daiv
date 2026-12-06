@@ -99,9 +99,7 @@ class TriggerGate:
         if not self.config.is_user_allowed(actor.username):
             logger.info("Not triggering DAIV on %s: '%s' is not in allowed_usernames", self.repo_id, actor.username)
             return False
-        if self.config.allowed_usernames:
+        if self.config.allowed_usernames or platform_account_can_write(str(actor.id), self.repo_id):
             return True
-        if not platform_account_can_write(str(actor.id), self.repo_id):
-            logger.info("Not triggering DAIV on %s: '%s' has no write access", self.repo_id, actor.username)
-            return False
-        return True
+        logger.info("Not triggering DAIV on %s: '%s' has no write access", self.repo_id, actor.username)
+        return False
