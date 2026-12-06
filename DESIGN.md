@@ -498,6 +498,11 @@ What is particular to it:
   `<main id="main-content">` and the footer; pages fill its `landing_head` and `main` blocks. The nav opens
   with a `.skip-link` to `#main-content`, shown only on focus in the sign-in chip's style (`.landing-signin`),
   and sits in the sticky `<header class="landing-header">`.
+- **Search basics.** Every page in the sitemap has one `<title>` and one `<h1>`, a meta description of
+  at most 130 characters (search snippets are cut near there), a canonical and `og:url` equal to its
+  sitemap URL, `og:title`, `og:description`, `og:image`, `twitter:card` and JSON-LD. Every `<img>` has
+  `width`, `height` and `alt`, and no two pages share a title or a description.
+  `tests/unit_tests/daiv/test_urls.py` checks them.
 - **Demo video.** It is silent, so it has no captions track: an `sr-only` list of what happens, linked
   with `aria-describedby`, stands in for them, as the flow diagram's list does.
 - **Logo.** The nav keeps `accounts/img/logo.svg`, as the sign-in pages do: the violet tile with the white D

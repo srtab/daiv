@@ -1,0 +1,53 @@
+name: SEO audit
+
+# Audits https://daivagent.com with SEOmator once a deploy has gone out, against the gates in
+# .github/seomator.toml. It runs third-party code, so it is its own workflow with no secrets.
+on:
+  workflow_run:
+    workflows: ["Deploy"]
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seo-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Audit daivagent.com
+        env:
+          SEOMATOR_NO_UPDATE_CHECK: "1"
+        run: |
+          set +e
+          npx -y @seomator/seo-audit@8.0.1 audit https://daivagent.com --config .github/seomator.toml \
+            --crawl --render --no-save --format json -o seo-report.json
+          code=$?
+          if [ "$code" -eq 1 ]; then echo "::error::$(jq -r .gate.reason seo-report.json)"; fi
+          if [ "$code" -eq 2 ]; then echo "::error::SEOmator could not run the audit (exit 2)"; fi
+          exit "$code"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seo-report
+          path: seo-report.json
+          if-no-files-found: ignore

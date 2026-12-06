@@ -35,6 +35,7 @@ to a source, the result first, the limits stated.
 | Reader | One specific person: "a platform engineer on self-managed GitLab who can't send code to a cloud agent" |
 | Title | The author's title, kept as given; if it breaks rule 3, a question for the author. With none given, what the post shows, usable as the HN title unedited |
 | Summary | One sentence with the result, ≤ 160 characters, counted with `printf %s '…' \| wc -m` |
+| Description | Only when the summary is over 130 characters: the same claim in ≤ 130, counted the same way |
 | Sentence 1 | The reader's problem, or the result with its number |
 | Sentences 2–3 | What the reader gets, with its specifics ("the numbers for each change, including two I dropped") |
 | DAIV | One sentence, after sentence 3, saying what DAIV is only as far as the result needs |

@@ -18,9 +18,9 @@ silent, `user-docs.md` rules 9, 10 and 12 apply to samples, formatting and image
 - A post is one file, `daiv/blog/posts/<slug>.md`, with YAML front matter: `title`, `date`,
   `summary` and `author` are required; `image`, `draft`, `updated` and `description` optional
   (`daiv/blog/posts.py`). `updated` is the date of the last correction (rule 10) and becomes
-  the structured data's `dateModified`. `description`, at most 150 characters, replaces the
-  summary as the meta description and share text when the summary is wider than a search
-  snippet, which is cut at about 920 px, roughly 130 characters. Its images live in
+  the structured data's `dateModified`. `description`, at most 130 characters, replaces the
+  summary as the meta description and share text, and a summary longer than that needs one: a
+  search snippet is cut at about 920 px, roughly 130 characters. Its images live in
   `daiv/blog/static/blog/<slug>/`, each under 500 KB; the page gives each one its file's width
   and height and lazy-loads all but the first. The `image` is a PNG or JPEG, because share
   previews do not render SVG.
