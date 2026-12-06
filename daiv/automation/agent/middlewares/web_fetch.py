@@ -141,9 +141,8 @@ class _PageFetcher:
             response, body = await self._get(url)
         except BlockedAddressError as e:
             raise ValueError(
-                f"Cannot fetch {url}: its host must resolve to public addresses only. web_fetch runs outside the "
-                "sandbox: reach a service you started in the sandbox with `bash` or the browser tools, if the run has "
-                "them."
+                f"Cannot fetch {url}: its host must resolve to {e.reach}. web_fetch runs outside the sandbox: reach "
+                "a service you started in the sandbox with `bash` or the browser tools, if the run has them."
             ) from e
         except (HTTPError, OSError) as e:
             logger.warning("web_fetch could not fetch %s", url, exc_info=True)

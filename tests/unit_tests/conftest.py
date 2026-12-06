@@ -6,6 +6,7 @@ import tarfile
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from ipaddress import ip_network
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -628,6 +629,18 @@ def fake_dns(monkeypatch) -> FakeDNS:
 @pytest.fixture
 def fake_network(monkeypatch) -> FakeNetwork:
     return FakeNetwork().install(monkeypatch)
+
+
+@pytest.fixture
+def allow_internal_networks(monkeypatch) -> Callable[..., None]:
+    """Call with networks such as ``"10.0.0.0/8"`` to set the ``allowed_internal_networks`` site setting."""
+
+    def allow(*networks: str) -> None:
+        # setitem, not setattr: setattr reads the current value first, which queries the database.
+        networks_setting = tuple(ip_network(network) for network in networks)
+        monkeypatch.setitem(site_settings.__dict__, "allowed_internal_networks", networks_setting)
+
+    return allow
 
 
 @pytest.fixture

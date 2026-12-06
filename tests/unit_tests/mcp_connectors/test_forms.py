@@ -701,6 +701,36 @@ def test_personal_server_whose_name_does_not_resolve_gets_the_answer_an_internal
 
 
 @pytest.mark.django_db
+def test_personal_server_in_an_allowed_internal_network_is_accepted(member_user, fake_dns, allow_internal_networks):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("mcp.corp.example", "10.1.2.3")
+
+    form = MCPServerForm(
+        data=_data(url="https://mcp.corp.example/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+    )
+
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+def test_personal_server_refusal_names_allowed_internal_addresses_once_an_internal_network_is_allowed(
+    member_user, fake_dns, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("mcp.corp.example", "192.168.1.5")
+
+    form = MCPServerForm(
+        data=_data(url="https://mcp.corp.example/mcp"), user=member_user, scope=MCPServer.Visibility.USER
+    )
+
+    assert not form.is_valid()
+    assert form.errors["url"] == [
+        "Personal MCP servers must use a host that resolves to public or allowed internal addresses only; "
+        "mcp.corp.example does not."
+    ]
+
+
+@pytest.mark.django_db
 def test_global_server_may_use_an_internal_address(fake_dns):
     fake_dns.add("mcp_rt", "172.18.0.9")
 

@@ -147,17 +147,24 @@ class MCPServerForm(forms.ModelForm):
         return name
 
     def clean_url(self):
-        """A personal server must resolve to public addresses only; the client checks again on every connection, as
+        """A personal server must resolve to addresses DAIV may reach; the client checks again on every connection, as
         DNS can change."""
         url = self.cleaned_data["url"]
         if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
             try:
                 PublicResolver.resolve(urlsplit(url).hostname or "")
             except BlockedAddressError as exc:
-                raise forms.ValidationError(
-                    _("Personal MCP servers must use a host that resolves to public addresses only; %(host)s does not.")
-                    % {"host": exc.host}
-                ) from exc
+                if exc.internal_allowed:
+                    message = _(
+                        "Personal MCP servers must use a host that resolves to public or allowed internal addresses "
+                        "only; %(host)s does not."
+                    )
+                else:
+                    message = _(
+                        "Personal MCP servers must use a host that resolves to public addresses only; "
+                        "%(host)s does not."
+                    )
+                raise forms.ValidationError(message % {"host": exc.host}) from exc
         return url
 
     def clean(self):

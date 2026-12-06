@@ -9,6 +9,7 @@ import httpx
 import httpx2
 import pytest
 
+from core.models import SiteConfiguration
 from core.ssrf import BlockedAddressError, PublicOnlyRouting, PublicResolver
 
 PUBLIC = "93.184.216.34"
@@ -337,3 +338,112 @@ async def test_a_proxied_request_to_a_name_the_worker_cannot_resolve_is_refused(
             await client.get("http://intranet.corp/")
 
     assert fake_network.connections == []
+
+
+ALLOWED_REACH = "must resolve to public or allowed internal addresses only"
+
+
+def test_a_name_in_an_allowed_internal_network_resolves(fake_dns, allow_internal_networks):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.example", ["10.1.2.3", PUBLIC])
+
+    assert PublicResolver.resolve("wiki.corp.example") == ["10.1.2.3", PUBLIC]
+
+
+@pytest.mark.parametrize("answers", [["192.168.1.5"], ["10.1.2.3", "192.168.1.5"]])
+def test_an_internal_address_outside_the_allowed_networks_is_still_refused(fake_dns, allow_internal_networks, answers):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("db.corp.example", answers)
+
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve("db.corp.example")
+
+
+@pytest.mark.parametrize(
+    ("network", "address"),
+    [
+        ("127.0.0.0/8", "127.0.0.1"),
+        ("169.254.0.0/16", "169.254.169.254"),
+        ("0.0.0.0/0", "0.0.0.0"),  # noqa: S104
+        ("224.0.0.0/4", "224.0.0.1"),
+        ("::/0", "::1"),
+        ("fe80::/10", "fe80::1"),
+        ("169.254.0.0/16", "::ffff:169.254.169.254"),
+    ],
+)
+def test_loopback_link_local_unspecified_and_multicast_addresses_stay_refused_when_listed(
+    allow_internal_networks, network, address
+):
+    allow_internal_networks(network)
+
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve(address)
+
+
+@pytest.mark.parametrize("address", ["::ffff:10.1.2.3", "64:ff9b::a01:203"])
+def test_an_ipv4_address_inside_ipv6_is_matched_against_the_allowed_networks_as_ipv4(allow_internal_networks, address):
+    allow_internal_networks("10.0.0.0/8")
+
+    assert [ip_address(vetted) for vetted in PublicResolver.resolve(address)] == [ip_address(address)]
+
+
+def test_names_reserved_for_local_use_are_looked_up_once_an_internal_network_is_allowed(
+    fake_dns, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.internal", "10.1.2.3")
+    fake_dns.add("printer.local", "192.168.0.9")
+
+    assert PublicResolver.resolve("wiki.corp.internal") == ["10.1.2.3"]
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve("printer.local")
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve("localhost")
+
+
+def test_the_refusal_names_allowed_internal_addresses_once_an_internal_network_is_allowed(
+    fake_dns, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("db.corp.example", "192.168.1.5")
+
+    with pytest.raises(BlockedAddressError, match=ALLOWED_REACH):
+        PublicResolver.resolve("db.corp.example")
+
+
+@pytest.mark.parametrize(("client_cls", "transport_cls"), STACKS)
+async def test_connects_to_an_address_in_an_allowed_internal_network(
+    fake_dns, fake_network, allow_internal_networks, client_cls, transport_cls
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.example", "10.1.2.3")
+
+    async with client_cls(**PublicOnlyRouting(transport_cls).client_options()) as client:
+        response = await client.get("https://wiki.corp.example/")
+
+    assert response.status_code == 200
+    assert [connection.host for connection in fake_network.connections] == ["10.1.2.3"]
+
+
+async def test_an_environment_proxy_carries_a_target_in_an_allowed_internal_network(
+    monkeypatch, fake_dns, fake_network, allow_internal_networks
+):
+    monkeypatch.setenv("HTTP_PROXY", PROXY)
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.example", "10.1.2.3")
+
+    async with httpx.AsyncClient(**PublicOnlyRouting(httpx.AsyncHTTPTransport).client_options()) as client:
+        response = await client.get("http://wiki.corp.example/")
+
+    assert response.status_code == 200
+    assert [connection.host for connection in fake_network.connections] == ["proxy.test"]
+
+
+@pytest.mark.django_db
+def test_networks_saved_in_the_site_configuration_are_allowed(fake_dns):
+    config = SiteConfiguration.objects.get_instance()
+    config.allowed_internal_networks = "10.0.0.0/8"
+    config.save()
+    fake_dns.add("wiki.corp.example", "10.1.2.3")
+
+    assert PublicResolver.resolve("wiki.corp.example") == ["10.1.2.3"]
