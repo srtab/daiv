@@ -5,6 +5,7 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import cache, cached_property
+from ipaddress import ip_network
 from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
 from urllib.parse import urlparse
 
@@ -52,6 +53,37 @@ class _SecretFormField(forms.CharField):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.template_name = "configuration/fields/secret.html"
+
+
+class _NetworkListField(forms.CharField):
+    """Networks in CIDR notation, one per line, cleaned to their canonical spelling; the resolved setting's tuple of
+    networks, shown while an environment variable locks the field, is written the same way."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs["widget"] = forms.Textarea(
+            attrs={"rows": 4, "placeholder": "10.20.0.0/16\n192.168.40.0/24", "spellcheck": "false"}
+        )
+        super().__init__(*args, **kwargs)
+
+    def prepare_value(self, value: Any) -> Any:
+        if isinstance(value, (list, tuple)):
+            return "\n".join(str(network) for network in value)
+        return value
+
+    def clean(self, value: Any) -> str | None:
+        networks = []
+        for line in str(self.prepare_value(value) or "").splitlines():
+            if not (entry := line.strip()):
+                continue
+            try:
+                networks.append(str(ip_network(entry)))
+            except ValueError:
+                raise forms.ValidationError(
+                    _("\u201c%(value)s\u201d is not a network in CIDR notation, such as 10.20.0.0/16."),
+                    code="invalid",
+                    params={"value": entry},
+                ) from None
+        return "\n".join(networks) or None
 
 
 # Model-name fields whose paired effort dots drive a separate thinking_level
@@ -275,6 +307,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "web_fetch_cache_ttl_seconds",
             "web_fetch_timeout_seconds",
             "web_fetch_max_content_chars",
+            "allowed_internal_networks",
             "sandbox_timeout",
             "sandbox_browser_enabled",
             "sandbox_browser_memory_bytes",
@@ -294,6 +327,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_gitlab_url",
             "auth_gitlab_server_url",
         ]
+        field_classes: ClassVar[dict[str, type[forms.Field]]] = {"allowed_internal_networks": _NetworkListField}
 
     def __init__(
         self,

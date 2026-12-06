@@ -7,9 +7,9 @@ answer is not public, and connects to a vetted address. The URL keeps the name, 
 certificate checks are unchanged, and every new connection is checked again, redirect hops included. Names reserved
 for local use (``localhost``, ``.local``, ``.internal``, ``home.arpa``, ...) are refused without a lookup.
 
-``DAIV_ALLOWED_INTERNAL_NETWORKS`` adds internal networks to the public ones. Once it lists any, names reserved for
-local use are looked up and judged by their addresses too. Loopback, link-local, unspecified and multicast addresses
-are refused even when a listed network holds them.
+The site setting ``allowed_internal_networks`` adds internal networks to the public ones. Once it lists any, names
+reserved for local use are looked up and judged by their addresses too. Loopback, link-local, unspecified and
+multicast addresses are refused even when a listed network holds them.
 
 A proxy resolves names itself, so a proxied request can only be checked before it is sent, and a name the worker
 cannot resolve is refused rather than left to the proxy; stopping DNS rebinding is then the proxy's job.
@@ -28,9 +28,12 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import anyio.to_thread
 
-from core.conf import settings
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from ipaddress import IPv4Network, IPv6Network
+
     import httpx
     import httpx2
 
@@ -43,9 +46,9 @@ _LOCAL_USE_SUFFIXES = ("localhost", "local", "localdomain", "internal", "home.ar
 class BlockedAddressError(OSError):
     """``host`` is a local-use name, does not resolve, or is or resolves to an address DAIV may not reach."""
 
-    def __init__(self, host: str) -> None:
+    def __init__(self, host: str, *, internal_allowed: bool = False) -> None:
         self.host = host
-        self.internal_allowed = bool(settings.ALLOWED_INTERNAL_NETWORKS)
+        self.internal_allowed = internal_allowed
         # One message for every reason: telling them apart would map internal DNS for the members who see it.
         super().__init__(f"{host} is blocked: it must resolve to {self.reach}")
 
@@ -57,7 +60,7 @@ class BlockedAddressError(OSError):
 
 class PublicResolver:
     """Resolves a host to its addresses only when DAIV may reach every one of them: public addresses, and addresses
-    in ``DAIV_ALLOWED_INTERNAL_NETWORKS``."""
+    in the ``allowed_internal_networks`` site setting."""
 
     @classmethod
     def is_public(cls, ip: IPv4Address | IPv6Address) -> bool:
@@ -68,15 +71,15 @@ class PublicResolver:
         return ip.is_global and not (ip.is_multicast or ip.is_reserved)
 
     @classmethod
-    def is_allowed(cls, ip: IPv4Address | IPv6Address) -> bool:
-        """Whether ``ip`` is public, or in an allowed internal network and not loopback, link-local, unspecified or
-        multicast; an IPv4 address embedded in IPv6 is judged as itself."""
+    def is_allowed(cls, ip: IPv4Address | IPv6Address, networks: Iterable[IPv4Network | IPv6Network]) -> bool:
+        """Whether ``ip`` is public, or in one of ``networks`` and not loopback, link-local, unspecified or multicast;
+        an IPv4 address embedded in IPv6 is judged as itself."""
         if cls.is_public(ip):
             return True
         ip = cls._embedded_ipv4(ip)
         if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
             return False
-        return any(ip in network for network in settings.ALLOWED_INTERNAL_NETWORKS)
+        return any(ip in network for network in networks)
 
     @classmethod
     def resolve(cls, host: str) -> list[str]:
@@ -84,9 +87,10 @@ class PublicResolver:
 
         Raises :class:`BlockedAddressError` when it may not reach one, or when ``host`` does not resolve.
         """
+        networks = site_settings.allowed_internal_networks
         name = host.rstrip(".").lower()
         local_use = any(name == suffix or name.endswith(f".{suffix}") for suffix in _LOCAL_USE_SUFFIXES)
-        if local_use and not settings.ALLOWED_INTERNAL_NETWORKS:
+        if local_use and not networks:
             raise BlockedAddressError(host)
         try:
             addresses = [ip_address(host.rstrip("."))]
@@ -94,11 +98,11 @@ class PublicResolver:
             try:
                 infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
             except (socket.gaierror, UnicodeError) as exc:
-                raise BlockedAddressError(host) from exc
+                raise BlockedAddressError(host, internal_allowed=bool(networks)) from exc
             addresses = [ip_address(info[4][0]) for info in infos]
         for address in addresses:
-            if not cls.is_allowed(address):
-                raise BlockedAddressError(host)
+            if not cls.is_allowed(address, networks):
+                raise BlockedAddressError(host, internal_allowed=bool(networks))
         return list(dict.fromkeys(str(address) for address in addresses))
 
     @classmethod

@@ -9,6 +9,7 @@ import httpx
 import httpx2
 import pytest
 
+from core.models import SiteConfiguration
 from core.ssrf import BlockedAddressError, PublicOnlyRouting, PublicResolver
 
 PUBLIC = "93.184.216.34"
@@ -436,3 +437,13 @@ async def test_an_environment_proxy_carries_a_target_in_an_allowed_internal_netw
 
     assert response.status_code == 200
     assert [connection.host for connection in fake_network.connections] == ["proxy.test"]
+
+
+@pytest.mark.django_db
+def test_networks_saved_in_the_site_configuration_are_allowed(fake_dns):
+    config = SiteConfiguration.objects.get_instance()
+    config.allowed_internal_networks = "10.0.0.0/8"
+    config.save()
+    fake_dns.add("wiki.corp.example", "10.1.2.3")
+
+    assert PublicResolver.resolve("wiki.corp.example") == ["10.1.2.3"]

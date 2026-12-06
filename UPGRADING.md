@@ -10,14 +10,14 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
 ### Before you upgrade
 
 1. Move personal MCP servers on internal hosts to global servers, which an admin adds, or list
-   those hosts' networks in `DAIV_ALLOWED_INTERNAL_NETWORKS`. Otherwise a personal server whose
-   host is a name reserved for local use, such as `.local` or `.internal`, or resolves to a
-   private, loopback, link-local or other non-public address stops loading in runs and fails
+   those hosts' networks in the **Internal networks** site setting. Otherwise a personal server
+   whose host is a name reserved for local use, such as `.local` or `.internal`, or resolves to
+   a private, loopback, link-local or other non-public address stops loading in runs and fails
    **Test connection** and **Refresh tools**.
-2. List the networks of the intranet hosts `web_fetch` must reach in
-   `DAIV_ALLOWED_INTERNAL_NETWORKS`. It refuses every other internal host, auth headers
-   configured for it included. Every member can then reach those networks through `web_fetch`
-   and personal MCP servers, so leave DAIV's own Docker network out.
+2. List the networks of the intranet hosts `web_fetch` must reach in the **Internal networks**
+   site setting, or in `DAIV_ALLOWED_INTERNAL_NETWORKS`. It refuses every other internal host,
+   auth headers configured for it included. Every member can then reach those networks through
+   `web_fetch` and personal MCP servers, so leave DAIV's own Docker network out.
 3. If the worker reaches the internet only through a proxy, let the worker resolve public host
    names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
    the proxy could.

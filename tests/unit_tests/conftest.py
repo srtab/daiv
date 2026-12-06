@@ -42,7 +42,6 @@ from codebase.base import GitPlatform, MergeRequest, Repository, User
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from codebase.repo_config import RepositoryConfig
-from core.conf import settings as core_settings
 from core.models import (
     PROVIDERS_CACHE_KEY,
     SITE_CONFIGURATION_CACHE_KEY,
@@ -634,10 +633,12 @@ def fake_network(monkeypatch) -> FakeNetwork:
 
 @pytest.fixture
 def allow_internal_networks(monkeypatch) -> Callable[..., None]:
-    """Call with networks such as ``"10.0.0.0/8"`` to set ``DAIV_ALLOWED_INTERNAL_NETWORKS`` for the test."""
+    """Call with networks such as ``"10.0.0.0/8"`` to set the ``allowed_internal_networks`` site setting."""
 
     def allow(*networks: str) -> None:
-        monkeypatch.setattr(core_settings, "ALLOWED_INTERNAL_NETWORKS", tuple(ip_network(n) for n in networks))
+        # setitem, not setattr: setattr reads the current value first, which queries the database.
+        networks_setting = tuple(ip_network(network) for network in networks)
+        monkeypatch.setitem(site_settings.__dict__, "allowed_internal_networks", networks_setting)
 
     return allow
 
