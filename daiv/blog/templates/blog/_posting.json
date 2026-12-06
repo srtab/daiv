@@ -7,7 +7,7 @@
   "dateModified": "{{ post.modified|date:'Y-m-d' }}",
   "url": "{{ post.canonical_url|escapejs }}",
   {% if standalone %}"mainEntityOfPage": {"@type": "WebPage", "@id": "{{ post.canonical_url|escapejs }}"},
-  "publisher": {% include "blog/_publisher.json" %},{% endif %}
+  "publisher": {% include "dashboard/_organization.json" %},{% endif %}
   {% if post.image %}"image": "{{ post.absolute_image_url|escapejs }}",{% endif %}
   "author": {"@type": "Person", "@id": "{{ home_url|escapejs }}#person-{{ post.author|slugify }}", "name": "{{ post.author|escapejs }}"}
 }

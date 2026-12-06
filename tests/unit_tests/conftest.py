@@ -20,6 +20,7 @@ from django.test import Client
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 from deepagents.backends.composite import CompositeBackend
 from deepagents.backends.protocol import BackendProtocol
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -152,6 +153,15 @@ def sandbox_backend_on(client, session_id: str = "sess-1") -> SandboxFileBackend
 def unacquired_backend(client=None) -> SandboxFileBackend:
     """A ``SandboxFileBackend`` whose session nothing has acquired, as a slash-command turn leaves it."""
     return SandboxFileBackend(SandboxSession(client or FakeSandboxClient(), sandbox_spec()))
+
+
+def json_ld(content: str | bytes) -> dict[str, dict]:
+    """A page's JSON-LD blocks, keyed by their top-level ``@type``."""
+    scripts = BeautifulSoup(content, "html.parser").find_all("script", type="application/ld+json")
+    blocks = [json.loads(script.string) for script in scripts]
+    by_type = {block["@type"]: block for block in blocks}
+    assert len(by_type) == len(blocks), "two JSON-LD blocks share a @type"
+    return by_type
 
 
 def recording_backend(*, error: str | None = None) -> CompositeBackend:
