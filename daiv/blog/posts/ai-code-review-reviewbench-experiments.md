@@ -2,6 +2,7 @@
 title: "Cutting AI code review to $0.31 a PR: 7 experiments on ReviewBench, including the ones that failed"
 date: 2027-01-26
 summary: "Seven measured changes to DAIV's AI code review on ReviewBench, from $1.07 to $0.31 a pull request, including the two ideas I dropped."
+description: "Seven measured changes to DAIV's AI code review on ReviewBench, from $1.07 to $0.31 a pull request, and the two ideas I dropped."
 author: Sandro Rodrigues
 image: code-review.png
 ---

@@ -13,7 +13,7 @@ from sessions.pipeline_watch.service import PipelineWatch
 from codebase.base import Note, User
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
-from codebase.models import RepositoryAccess, RepositoryAccessSyncState
+from codebase.models import RepositoryAccess, RepositoryAccessSyncState, RepositoryCatalog
 from codebase.repo_config import RepositoryConfig
 from tests.unit_tests.sessions.conftest import make_pipeline
 
@@ -43,6 +43,11 @@ def grant(uid: int, repo_id: str, level: RepoAccessLevel) -> None:
         access_level=level,
         synced_at=timezone.now(),
     )
+
+
+def catalogue(repo_id: str) -> None:
+    """Record ``repo_id`` among the repositories DAIV's account reaches, as the access sync would."""
+    RepositoryCatalog.objects.create(provider=codebase_settings.CLIENT.value, slug=repo_id, synced_at=timezone.now())
 
 
 def own(repo_id: str, merge_request_iid: int) -> None:

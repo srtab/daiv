@@ -78,13 +78,6 @@ def github_conclusion_to_status(conclusion: str | None) -> str:
     return _GITHUB_CONCLUSION_TO_STATUS.get(conclusion, "canceled")
 
 
-def _require_on(url: str, number: int, comment_id: int) -> None:
-    """Raise ``UnknownObjectException`` unless ``url``, a comment's issue or pull request API URL, names ``number``:
-    GitHub looks a comment up by its id across the whole repository."""
-    if url.rstrip("/").rsplit("/", 1)[-1] != str(number):
-        raise UnknownObjectException(404, {"message": f"Comment {comment_id} is not on #{number}"})
-
-
 class GitHubClient(RepoClient):
     """
     GitHub client to interact with GitHub repositories.
@@ -482,6 +475,13 @@ class GitHubClient(RepoClient):
         issue = repo.create_issue(title=title, body=description, labels=labels or [])
         return issue.number
 
+    @staticmethod
+    def _require_on(url: str, number: int, comment_id: int) -> None:
+        """Raise ``UnknownObjectException`` unless ``url``, a comment's issue or pull request API URL, names
+        ``number``: GitHub looks a comment up by its id across the whole repository."""
+        if url.rstrip("/").rsplit("/", 1)[-1] != str(number):
+            raise UnknownObjectException(404, {"message": f"Comment {comment_id} is not on #{number}"})
+
     def get_issue_note(self, repo_id: str, issue_id: int, note_id: int) -> Note:
         """
         Get a comment on an issue.
@@ -496,7 +496,7 @@ class GitHubClient(RepoClient):
         """
         issue = self.client.get_repo(repo_id, lazy=True).get_issue(issue_id)
         comment = issue.get_comment(note_id)
-        _require_on(comment.issue_url, issue_id, note_id)
+        self._require_on(comment.issue_url, issue_id, note_id)
         return self._serialize_comment(comment, NoteableType.ISSUE)
 
     def get_issue_labeler(self, repo_id: str, issue_id: int, labels: Collection[str]) -> User | None:
@@ -923,13 +923,13 @@ class GitHubClient(RepoClient):
         if on_diff:
             pr = self.client.get_repo(repo_id, lazy=True).get_pull(merge_request_id)
             review_comment = pr.get_review_comment(note_id)
-            _require_on(review_comment.pull_request_url, merge_request_id, note_id)
+            self._require_on(review_comment.pull_request_url, merge_request_id, note_id)
             return self._serialize_comment(review_comment, NoteableType.MERGE_REQUEST, note_type=NoteType.DIFF_NOTE)
         # A comment on the pull request conversation is an issue comment. Going through the issue
         # keeps this to one request: reaching it via ``get_pull`` would fetch the whole PR first.
         issue = self.client.get_repo(repo_id, lazy=True).get_issue(merge_request_id)
         comment = issue.get_comment(note_id)
-        _require_on(comment.issue_url, merge_request_id, note_id)
+        self._require_on(comment.issue_url, merge_request_id, note_id)
         return self._serialize_comment(comment, NoteableType.MERGE_REQUEST)
 
     def create_merge_request_note_emoji(
