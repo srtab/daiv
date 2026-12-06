@@ -15,6 +15,9 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
    connection** and **Refresh tools**. An admin can add the same endpoint as a global server.
 2. Stop relying on `web_fetch` for intranet pages. It refuses the same hosts, auth headers
    configured for them included, and no setting allows them.
+3. If the worker reaches the internet only through a proxy, let the worker resolve public host
+   names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
+   the proxy could.
 
 ## Upgrade from 2.0.0
 

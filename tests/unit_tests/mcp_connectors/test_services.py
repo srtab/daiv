@@ -977,8 +977,22 @@ async def test_test_connection_refuses_a_public_only_server_that_resolves_intern
     })
 
     assert result["ok"] is False
-    assert "non-public address" in result["error"]
+    assert "must resolve to public addresses only" in result["error"]
     assert fake_network.connections == []
+
+
+async def test_test_connection_answers_a_host_that_does_not_resolve_as_it_answers_an_internal_one(
+    fake_dns, fake_network
+):
+    from mcp_connectors.services import test_connection
+
+    fake_dns.add("internal.test", "10.0.0.5")
+    errors = {}
+    for host in ("internal.test", "unknown.test"):
+        result = await test_connection({"transport": "http", "url": f"http://{host}/mcp", "headers": []})
+        errors[host] = result["error"].replace(host, "HOST")
+
+    assert errors["internal.test"] == errors["unknown.test"]
 
 
 async def test_test_connection_sends_a_public_only_probe_through_the_environment_proxy(
@@ -1000,5 +1014,5 @@ async def test_test_connection_restricts_a_probe_that_does_not_say_otherwise(fak
 
     result = await test_connection({"transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": []})
 
-    assert "non-public address" in result["error"]
+    assert "must resolve to public addresses only" in result["error"]
     assert fake_network.connections == []

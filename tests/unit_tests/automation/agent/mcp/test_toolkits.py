@@ -295,5 +295,5 @@ async def test_a_public_only_server_that_resolves_internally_loads_no_tools(fake
         tools = await _list_server_tools("mine", server)
 
     assert tools == []
-    assert "non-public address" in caplog.text
+    assert "must resolve to public addresses only" in caplog.text
     assert fake_network.connections == []

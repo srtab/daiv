@@ -1,3 +1,4 @@
+import logging
 import socket
 import threading
 import time
@@ -8,14 +9,7 @@ import httpx
 import httpx2
 import pytest
 
-from core.ssrf import (
-    BlockedAddressError,
-    aresolve_public,
-    is_public_ip,
-    public_only_client_options,
-    public_only_transport,
-    resolve_public,
-)
+from core.ssrf import BlockedAddressError, PublicOnlyRouting, PublicResolver
 
 PUBLIC = "93.184.216.34"
 PUBLIC_V6 = "2606:2800:220:1:248:1893:25c8:1946"
@@ -41,7 +35,7 @@ def hung_dns(monkeypatch):
 
 @pytest.mark.parametrize("address", ["8.8.8.8", PUBLIC, PUBLIC_V6, "64:ff9b::808:808", "::ffff:8.8.8.8"])
 def test_public_addresses_are_allowed(address):
-    assert is_public_ip(ip_address(address))
+    assert PublicResolver.is_public(ip_address(address))
 
 
 @pytest.mark.parametrize(
@@ -71,7 +65,7 @@ def test_public_addresses_are_allowed(address):
     ],
 )
 def test_non_public_addresses_are_refused(address):
-    assert not is_public_ip(ip_address(address))
+    assert not PublicResolver.is_public(ip_address(address))
 
 
 @pytest.mark.parametrize(
@@ -88,20 +82,20 @@ def test_non_public_addresses_are_refused(address):
         "127.0.0.1.",
     ],
 )
-def test_resolve_public_refuses_loopback_and_metadata_spellings(host):
+def test_resolver_refuses_loopback_and_metadata_spellings(host):
     with pytest.raises(BlockedAddressError):
-        resolve_public(host)
+        PublicResolver.resolve(host)
 
 
 @pytest.mark.parametrize(
     ("host", "address"),
     [("db", "172.18.0.2"), ("redis", "172.18.0.3"), ("sandbox", "172.18.0.4"), ("intranet.corp.example", "10.1.2.3")],
 )
-def test_resolve_public_refuses_names_that_resolve_to_internal_addresses(fake_dns, host, address):
+def test_resolver_refuses_names_that_resolve_to_internal_addresses(fake_dns, host, address):
     fake_dns.add(host, address)
 
     with pytest.raises(BlockedAddressError):
-        resolve_public(host)
+        PublicResolver.resolve(host)
 
 
 @pytest.mark.parametrize(
@@ -115,9 +109,9 @@ def test_resolve_public_refuses_names_that_resolve_to_internal_addresses(fake_dn
         "router.home.arpa",
     ],
 )
-def test_resolve_public_refuses_names_reserved_for_local_use_without_looking_them_up(fake_dns, host):
+def test_resolver_refuses_names_reserved_for_local_use_without_looking_them_up(fake_dns, host):
     with pytest.raises(BlockedAddressError):
-        resolve_public(host)
+        PublicResolver.resolve(host)
 
     assert fake_dns.lookups == []
 
@@ -126,29 +120,40 @@ def test_refusal_message_names_the_host_but_not_the_address(fake_dns):
     fake_dns.add("db.corp.example", "10.20.30.40")
 
     with pytest.raises(BlockedAddressError) as refused:
-        resolve_public("db.corp.example")
+        PublicResolver.resolve("db.corp.example")
 
     assert "db.corp.example" in str(refused.value)
     assert "10.20.30.40" not in str(refused.value)
 
 
 @pytest.mark.parametrize("host", ["a..b", "x" * 64 + ".com"])
-def test_resolve_public_reports_an_unencodable_host_as_unresolvable(host):
-    with pytest.raises(socket.gaierror):
-        resolve_public(host)
+def test_resolver_refuses_an_unencodable_host(host):
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve(host)
 
 
-def test_resolve_public_refuses_when_any_answer_is_internal(fake_dns):
+def test_resolver_refuses_a_name_that_does_not_resolve_as_it_refuses_an_internal_one(fake_dns):
+    fake_dns.add("internal.test", "10.0.0.5")
+
+    with pytest.raises(BlockedAddressError) as internal:
+        PublicResolver.resolve("internal.test")
+    with pytest.raises(BlockedAddressError) as unknown:
+        PublicResolver.resolve("unknown.test")
+
+    assert str(unknown.value).replace("unknown.test", "HOST") == str(internal.value).replace("internal.test", "HOST")
+
+
+def test_resolver_refuses_when_any_answer_is_internal(fake_dns):
     fake_dns.add("mixed.test", [PUBLIC, "10.0.0.5"])
 
     with pytest.raises(BlockedAddressError):
-        resolve_public("mixed.test")
+        PublicResolver.resolve("mixed.test")
 
 
-def test_resolve_public_returns_the_vetted_addresses(fake_dns):
+def test_resolver_returns_the_vetted_addresses(fake_dns):
     fake_dns.add("public.test", [PUBLIC, PUBLIC_V6, PUBLIC])
 
-    assert resolve_public("public.test") == [PUBLIC, PUBLIC_V6]
+    assert PublicResolver.resolve("public.test") == [PUBLIC, PUBLIC_V6]
 
 
 @pytest.mark.parametrize(("client_cls", "transport_cls"), STACKS)
@@ -157,7 +162,7 @@ async def test_connects_to_the_vetted_address_under_the_requested_name(
 ):
     fake_dns.add("public.test", PUBLIC)
 
-    async with client_cls(transport=public_only_transport(transport_cls)) as client:
+    async with client_cls(transport=PublicOnlyRouting(transport_cls).transport()) as client:
         response = await client.get("https://public.test/page")
 
     assert response.status_code == 200
@@ -170,7 +175,7 @@ async def test_connects_to_the_vetted_address_under_the_requested_name(
 async def test_a_second_dns_answer_cannot_swap_the_vetted_address(fake_dns, fake_network):
     fake_dns.add("rebind.test", PUBLIC, "169.254.169.254")
 
-    async with httpx.AsyncClient(transport=public_only_transport(httpx.AsyncHTTPTransport)) as client:
+    async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
         await client.get("https://rebind.test/")
 
     assert [connection.host for connection in fake_network.connections] == [PUBLIC]
@@ -180,7 +185,7 @@ async def test_a_second_dns_answer_cannot_swap_the_vetted_address(fake_dns, fake
 async def test_refuses_a_name_that_resolves_internally_without_connecting(fake_dns, fake_network):
     fake_dns.add("internal.test", "10.0.0.5")
 
-    async with httpx.AsyncClient(transport=public_only_transport(httpx.AsyncHTTPTransport)) as client:
+    async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
         with pytest.raises(BlockedAddressError):
             await client.get("https://internal.test/")
 
@@ -193,7 +198,7 @@ async def test_every_redirect_hop_is_vetted(fake_dns, fake_network):
     fake_network.respond(302, headers={"Location": "http://internal.test/latest/meta-data/"})
 
     async with httpx.AsyncClient(
-        transport=public_only_transport(httpx.AsyncHTTPTransport), follow_redirects=True
+        transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport(), follow_redirects=True
     ) as client:
         with pytest.raises(BlockedAddressError):
             await client.get("https://public.test/")
@@ -205,11 +210,23 @@ async def test_falls_back_to_the_next_vetted_address(fake_dns, fake_network):
     fake_dns.add("dual.test", [PUBLIC_V6, PUBLIC])
     fake_network.refuse(PUBLIC_V6)
 
-    async with httpx.AsyncClient(transport=public_only_transport(httpx.AsyncHTTPTransport)) as client:
+    async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
         response = await client.get("https://dual.test/")
 
     assert response.status_code == 200
     assert [connection.host for connection in fake_network.connections] == [PUBLIC]
+
+
+async def test_a_failed_fallback_address_is_logged(fake_dns, fake_network, caplog):
+    fake_dns.add("dual.test", [PUBLIC_V6, PUBLIC])
+    fake_network.refuse(PUBLIC_V6)
+
+    with caplog.at_level(logging.DEBUG, logger="daiv.core"):
+        async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
+            await client.get("https://dual.test/")
+
+    [record] = [record for record in caplog.records if PUBLIC_V6 in record.getMessage()]
+    assert "dual.test" in record.getMessage()
 
 
 async def test_unreachable_addresses_share_one_connect_timeout(fake_dns, fake_network):
@@ -219,7 +236,7 @@ async def test_unreachable_addresses_share_one_connect_timeout(fake_dns, fake_ne
         fake_network.black_hole(address)
     started = time.monotonic()
 
-    async with httpx.AsyncClient(transport=public_only_transport(httpx.AsyncHTTPTransport)) as client:
+    async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
         with pytest.raises(TimeoutError):
             await client.get("https://multi.test/", timeout=0.6)
 
@@ -231,7 +248,7 @@ async def test_a_hanging_address_leaves_time_for_the_next_one(fake_dns, fake_net
     fake_network.black_hole(PUBLIC_V6)
     started = time.monotonic()
 
-    async with httpx.AsyncClient(transport=public_only_transport(httpx.AsyncHTTPTransport)) as client:
+    async with httpx.AsyncClient(transport=PublicOnlyRouting(httpx.AsyncHTTPTransport).transport()) as client:
         response = await client.get("https://dual.test/", timeout=1)
 
     assert response.status_code == 200
@@ -243,7 +260,7 @@ async def test_a_hanging_address_leaves_time_for_the_next_one(fake_dns, fake_net
 async def test_a_hung_dns_lookup_is_bounded_by_the_connect_timeout(hung_dns, fake_network, proxy):
     started = time.monotonic()
 
-    async with httpx.AsyncClient(**public_only_client_options(httpx.AsyncHTTPTransport, proxy=proxy)) as client:
+    async with httpx.AsyncClient(**PublicOnlyRouting(httpx.AsyncHTTPTransport).client_options(proxy=proxy)) as client:
         with pytest.raises(TimeoutError):
             await client.get("http://slow.test/", timeout=0.2)
 
@@ -255,7 +272,7 @@ async def test_a_hung_dns_lookup_does_not_hold_up_cancellation(hung_dns):
     started = time.monotonic()
 
     with anyio.move_on_after(0.2):
-        await aresolve_public("slow.test")
+        await PublicResolver.aresolve("slow.test")
 
     assert time.monotonic() - started < 2
 
@@ -267,7 +284,7 @@ async def test_an_environment_proxy_still_carries_a_public_target(
     monkeypatch.setenv("HTTP_PROXY", PROXY)
     fake_dns.add("public.test", PUBLIC)
 
-    async with client_cls(**public_only_client_options(transport_cls)) as client:
+    async with client_cls(**PublicOnlyRouting(transport_cls).client_options()) as client:
         response = await client.get("http://public.test/page")
 
     assert response.status_code == 200
@@ -283,7 +300,7 @@ async def test_an_environment_proxy_does_not_carry_an_internal_target(
     monkeypatch.setenv("HTTP_PROXY", PROXY)
     fake_dns.add("internal.test", "10.0.0.5")
 
-    async with client_cls(**public_only_client_options(transport_cls)) as client:
+    async with client_cls(**PublicOnlyRouting(transport_cls).client_options()) as client:
         with pytest.raises(BlockedAddressError):
             await client.get("http://internal.test/")
 
@@ -299,9 +316,24 @@ async def test_a_host_the_environment_exempts_from_the_proxy_is_still_pinned(
     fake_dns.add("internal.test", "10.0.0.5")
     fake_dns.add("public.test", PUBLIC)
 
-    async with client_cls(**public_only_client_options(transport_cls)) as client:
+    async with client_cls(**PublicOnlyRouting(transport_cls).client_options()) as client:
         with pytest.raises(BlockedAddressError):
             await client.get("http://internal.test/")
         await client.get("http://public.test/")
 
     assert [connection.host for connection in fake_network.connections] == [PUBLIC]
+
+
+@pytest.mark.parametrize("route", ["explicit", "environment"])
+@pytest.mark.parametrize(("client_cls", "transport_cls"), STACKS)
+async def test_a_proxied_request_to_a_name_the_worker_cannot_resolve_is_refused(
+    monkeypatch, fake_dns, fake_network, client_cls, transport_cls, route
+):
+    monkeypatch.setenv("HTTP_PROXY", PROXY)
+    proxy = PROXY if route == "explicit" else None
+
+    async with client_cls(**PublicOnlyRouting(transport_cls).client_options(proxy=proxy)) as client:
+        with pytest.raises(BlockedAddressError):
+            await client.get("http://intranet.corp/")
+
+    assert fake_network.connections == []

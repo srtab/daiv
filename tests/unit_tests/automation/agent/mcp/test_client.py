@@ -56,6 +56,23 @@ class TestBuildClient:
 
         assert http_client.timeout == httpx2.Timeout(5.0, read=60.0)
 
+    async def test_connects_only_to_public_addresses_by_default(self, fake_dns, fake_network):
+        fake_dns.add("internal.test", "10.0.0.5")
+
+        with pytest.raises(RuntimeError) as failure:
+            await list_tools(build_client("http", "http://internal.test/mcp", None))
+
+        assert "must resolve to public addresses only" in classify(failure.value).message
+        assert fake_network.connections == []
+
+    async def test_a_caller_can_let_it_reach_an_internal_host(self, fake_dns, fake_network):
+        fake_dns.add("internal.test", "10.0.0.5")
+
+        with pytest.raises(MCPError, match="Unexpected content type"):
+            await list_tools(build_client("http", "http://internal.test/mcp", None, public_only=False))
+
+        assert {connection.host for connection in fake_network.connections} == {"internal.test"}
+
 
 class TestStatusRecorder:
     @pytest.mark.parametrize("status", [405, 503])

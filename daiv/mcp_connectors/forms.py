@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import re
-import socket
 from urllib.parse import urlsplit
 
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from core.ssrf import BlockedAddressError, resolve_public
+from core.ssrf import BlockedAddressError, PublicResolver
 from mcp_connectors.constants import RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
 
@@ -148,18 +147,17 @@ class MCPServerForm(forms.ModelForm):
         return name
 
     def clean_url(self):
-        """A personal server must be public; the client checks again on every connection, as DNS can change.
-        A name that does not resolve yet is left to that check."""
+        """A personal server must resolve to public addresses only; the client checks again on every connection, as
+        DNS can change."""
         url = self.cleaned_data["url"]
         if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
             try:
-                resolve_public(urlsplit(url).hostname or "")
+                PublicResolver.resolve(urlsplit(url).hostname or "")
             except BlockedAddressError as exc:
                 raise forms.ValidationError(
-                    _("Personal MCP servers must use a public address; %(host)s is not one.") % {"host": exc.host}
+                    _("Personal MCP servers must use a host that resolves to public addresses only; %(host)s does not.")
+                    % {"host": exc.host}
                 ) from exc
-            except socket.gaierror:
-                pass
         return url
 
     def clean(self):

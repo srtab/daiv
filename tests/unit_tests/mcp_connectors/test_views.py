@@ -1643,7 +1643,7 @@ def test_test_endpoint_refuses_a_members_probe_of_an_internal_address(member_cli
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is False
-    assert "non-public address" in body["error"]
+    assert "must resolve to public addresses only" in body["error"]
     assert fake_network.connections == []
 
 

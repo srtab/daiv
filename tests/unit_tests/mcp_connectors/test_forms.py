@@ -689,12 +689,15 @@ def test_personal_server_on_a_public_address_is_accepted(member_user, fake_dns):
 
 
 @pytest.mark.django_db
-def test_personal_server_whose_name_does_not_resolve_yet_is_left_to_connection_time(member_user, fake_dns):
-    form = MCPServerForm(
-        data=_data(url="https://soon.example.com/mcp"), user=member_user, scope=MCPServer.Visibility.USER
-    )
+def test_personal_server_whose_name_does_not_resolve_gets_the_answer_an_internal_one_gets(member_user, fake_dns):
+    fake_dns.add("internal.test", "10.0.0.5")
+    errors = {}
+    for host in ("internal.test", "unknown.test"):
+        form = MCPServerForm(data=_data(url=f"https://{host}/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+        assert not form.is_valid()
+        errors[host] = form.errors["url"][0].replace(host, "HOST")
 
-    assert form.is_valid(), form.errors
+    assert errors["internal.test"] == errors["unknown.test"]
 
 
 @pytest.mark.django_db
@@ -721,10 +724,11 @@ def test_editing_a_personal_server_rechecks_its_address(member_user, fake_dns):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("url", ["https://a..b/mcp", "https://" + "x" * 64 + ".com/mcp"])
-def test_personal_server_with_an_unencodable_host_is_left_to_connection_time(member_user, url):
+def test_personal_server_with_an_unencodable_host_is_refused(member_user, url):
     form = MCPServerForm(data=_data(url=url), user=member_user, scope=MCPServer.Visibility.USER)
 
-    assert form.is_valid(), form.errors
+    assert not form.is_valid()
+    assert "public addresses only" in form.errors["url"][0]
 
 
 @pytest.mark.django_db

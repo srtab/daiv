@@ -68,4 +68,6 @@ def _no_network_tool_sync(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _hermetic_dns(fake_dns):
-    """Saving a personal server resolves its host; keep those lookups off the real resolver."""
+    """Saving a personal server resolves its host; the hosts these tests save resolve publicly, off the resolver."""
+    for host in ("x.test", "u.test", "srv.test"):
+        fake_dns.add(host, "93.184.216.34")
