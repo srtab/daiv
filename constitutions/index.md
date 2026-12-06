@@ -16,8 +16,9 @@ relative to `constitutions/`.
    tool, a view or an endpoint.
 5. `patterns/code-organization.md` — whether behaviour is a class's method or a function.
    Adding a module, a function or a helper.
-6. `patterns/security.md` — the sandbox, egress, credentials, inbound authentication and
-   repository access. Touching any of them, adding an entry point, or handling a secret.
+6. `patterns/security.md` — the sandbox, egress, credentials, inbound authentication,
+   repository access and cryptography. Touching any of them, adding an entry point, handling
+   a secret, or choosing an algorithm or a TLS setting.
 7. `patterns/platforms-and-providers.md` — GitLab and GitHub parity, providers, models and
    shared identifiers. Calling the git platform, or choosing or configuring a model.
 8. `patterns/errors.md` — failure results, logging, disclosure and run binding. Adding an

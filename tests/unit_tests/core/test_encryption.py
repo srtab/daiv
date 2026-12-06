@@ -1,9 +1,19 @@
 from unittest.mock import patch
 
 import pytest
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
-from core.encryption import decrypt_value, encrypt_value, get_encryption_key, mask_secret
+from core.conf import settings as core_settings
+from core.encryption import (
+    AES256GCM,
+    FERNET,
+    decrypt_value,
+    encrypt_value,
+    encryption_algorithm,
+    get_encryption_key,
+    get_fernet,
+    mask_secret,
+)
 
 
 class TestEncryptDecryptRoundTrip:
@@ -19,11 +29,42 @@ class TestEncryptDecryptRoundTrip:
         assert a != b
 
     def test_encrypting_same_value_twice_produces_different_tokens(self):
-        """Fernet includes a timestamp, so encrypting the same value twice produces different tokens."""
+        """Each value gets a random nonce, so encrypting the same value twice produces different tokens."""
         a = encrypt_value("same")
         b = encrypt_value("same")
         assert a != b
         assert decrypt_value(a) == decrypt_value(b) == "same"
+
+
+class TestEncryptionFormats:
+    def test_new_values_use_aes256gcm(self):
+        ciphertext = encrypt_value("secret")
+        assert ciphertext.startswith("daiv2.aes256gcm.")
+        assert encryption_algorithm(ciphertext) == AES256GCM
+
+    def test_legacy_fernet_values_still_decrypt(self):
+        legacy = get_fernet().encrypt(b"legacy-secret").decode()
+        assert encryption_algorithm(legacy) == FERNET
+        assert decrypt_value(legacy) == "legacy-secret"
+
+    def test_fernet_setting_writes_fernet(self):
+        with patch.object(core_settings, "ENCRYPTION_ALGORITHM", FERNET):
+            ciphertext = encrypt_value("secret")
+        assert encryption_algorithm(ciphertext) == FERNET
+        assert decrypt_value(ciphertext) == "secret"
+
+    @pytest.mark.parametrize(
+        "mangle",
+        [
+            pytest.param(lambda c: c.replace("daiv2.", "daiv3.", 1), id="unknown-header"),
+            pytest.param(lambda c: c[:-4] + ("AAAA" if c[-4:] != "AAAA" else "BBBB"), id="tampered-body"),
+            pytest.param(lambda c: c.rpartition(".")[0] + ".AAAA", id="truncated-body"),
+            pytest.param(lambda c: c + "!", id="not-base64"),
+        ],
+    )
+    def test_invalid_values_fail_closed(self, mangle):
+        with pytest.raises(InvalidToken):
+            decrypt_value(mangle(encrypt_value("secret")))
 
 
 class TestGetEncryptionKey:

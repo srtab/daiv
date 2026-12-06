@@ -1,17 +1,58 @@
+"""
+Encryption of the secrets DAIV stores in its database.
+
+New values are written as ``daiv2.aes256gcm.<urlsafe-b64(nonce || ciphertext || tag)>``: AES-256-GCM
+with a random 96-bit nonce, the ``daiv2.aes256gcm`` header bound as associated data. Values without
+a header are legacy Fernet tokens (AES-128-CBC + HMAC-SHA256), which stay readable; urlsafe base64
+never contains a dot, so the header can't be mistaken for one. ``DAIV_ENCRYPTION_ALGORITHM=fernet``
+switches writes back to Fernet, and the ``reencrypt_secrets`` command rewrites stored values in the
+configured format.
+
+Both keys come from the same secret, ``DAIV_ENCRYPTION_KEY`` or else ``DJANGO_SECRET_KEY``, through
+separate HKDF derivations, except that a raw Fernet key in ``DAIV_ENCRYPTION_KEY`` is the Fernet key.
+"""
+
 from __future__ import annotations
 
 import base64
 import logging
+import os
 
 from django.conf import settings
 
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.exceptions import InvalidTag
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256, SHA384
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 logger = logging.getLogger("daiv.core")
 
+AES256GCM = "aes256gcm"
+FERNET = "fernet"
+
+_AES256GCM_HEADER = f"daiv2.{AES256GCM}"
+_NONCE_BYTES = 12
+_HKDF_SALT = b"daiv-site-configuration"
+
 _fernet: Fernet | None = None
+_aesgcm: AESGCM | None = None
+
+
+def _secret_material() -> bytes:
+    """
+    Return the secret both keys derive from: ``DAIV_ENCRYPTION_KEY`` when set, else ``DJANGO_SECRET_KEY``.
+    """
+    from core.conf import settings as core_settings
+
+    if core_settings.ENCRYPTION_KEY is not None:
+        raw = core_settings.ENCRYPTION_KEY.get_secret_value()
+        return raw.encode() if isinstance(raw, str) else raw
+
+    secret = settings.SECRET_KEY
+    if not secret:
+        raise RuntimeError("Neither DAIV_ENCRYPTION_KEY nor DJANGO_SECRET_KEY is set.")
+    return secret.encode() if isinstance(secret, str) else secret
 
 
 def get_encryption_key() -> bytes:
@@ -27,33 +68,25 @@ def get_encryption_key() -> bytes:
     """
     from core.conf import settings as core_settings
 
+    material = _secret_material()
     if core_settings.ENCRYPTION_KEY is not None:
-        raw = core_settings.ENCRYPTION_KEY.get_secret_value()
-        key_bytes = raw.encode() if isinstance(raw, str) else raw
         try:
-            Fernet(key_bytes)
-            return key_bytes
+            Fernet(material)
+            return material
         except ValueError:
-            # Not a valid Fernet key — derive one from the passphrase via HKDF
             logger.info("DAIV_ENCRYPTION_KEY is not a raw Fernet key; deriving via HKDF.")
-            return _derive_key(key_bytes)
-
-    # Derive from DJANGO_SECRET_KEY
-    secret = settings.SECRET_KEY
-    if not secret:
-        raise RuntimeError("Neither DAIV_ENCRYPTION_KEY nor DJANGO_SECRET_KEY is set.")
-    return _derive_key(secret.encode() if isinstance(secret, str) else secret)
+    return _derive_key(material)
 
 
 def _derive_key(source: bytes) -> bytes:
     """Derive a Fernet key from arbitrary bytes using HKDF-SHA256."""
-    hkdf = HKDF(algorithm=SHA256(), length=32, salt=b"daiv-site-configuration", info=b"fernet-key")
+    hkdf = HKDF(algorithm=SHA256(), length=32, salt=_HKDF_SALT, info=b"fernet-key")
     return base64.urlsafe_b64encode(hkdf.derive(source))
 
 
 def get_fernet() -> Fernet:
     """
-    Return a cached :class:`Fernet` instance for encrypting/decrypting values.
+    Return a cached :class:`Fernet` instance for reading and writing legacy Fernet tokens.
     """
     global _fernet  # noqa: PLW0603
     if _fernet is None:
@@ -61,33 +94,74 @@ def get_fernet() -> Fernet:
     return _fernet
 
 
+def _get_aesgcm() -> AESGCM:
+    """
+    Return a cached AES-256-GCM cipher keyed by HKDF-SHA384 over the configured secret.
+    """
+    global _aesgcm  # noqa: PLW0603
+    if _aesgcm is None:
+        hkdf = HKDF(algorithm=SHA384(), length=32, salt=_HKDF_SALT, info=b"aes256gcm-key")
+        _aesgcm = AESGCM(hkdf.derive(_secret_material()))
+    return _aesgcm
+
+
+def encryption_algorithm(ciphertext: str) -> str:
+    """
+    Return the algorithm a stored value was encrypted with.
+
+    Raises:
+        InvalidToken: If the value carries a header DAIV doesn't know.
+    """
+    header, dot, _body = ciphertext.rpartition(".")
+    if not dot:
+        return FERNET
+    if header == _AES256GCM_HEADER:
+        return AES256GCM
+    raise InvalidToken
+
+
 def encrypt_value(plaintext: str) -> str:
     """
-    Encrypt a plaintext string.
+    Encrypt a plaintext string with the algorithm ``DAIV_ENCRYPTION_ALGORITHM`` selects.
 
     Args:
         plaintext: The string to encrypt.
 
     Returns:
-        The Fernet token as a UTF-8 string.
+        The ciphertext as a UTF-8 string.
     """
-    return get_fernet().encrypt(plaintext.encode()).decode()
+    from core.conf import settings as core_settings
+
+    if core_settings.ENCRYPTION_ALGORITHM == FERNET:
+        return get_fernet().encrypt(plaintext.encode()).decode()
+
+    nonce = os.urandom(_NONCE_BYTES)
+    sealed = _get_aesgcm().encrypt(nonce, plaintext.encode(), _AES256GCM_HEADER.encode())
+    return f"{_AES256GCM_HEADER}.{base64.urlsafe_b64encode(nonce + sealed).decode()}"
 
 
 def decrypt_value(ciphertext: str) -> str:
     """
-    Decrypt a Fernet token back to plaintext.
+    Decrypt a value written by :func:`encrypt_value`, in either format.
 
     Args:
-        ciphertext: The Fernet token string.
+        ciphertext: The stored ciphertext string.
 
     Returns:
         The decrypted plaintext string.
 
     Raises:
-        InvalidToken: If the token is invalid or corrupted.
+        InvalidToken: If the value is invalid, corrupted, tampered with or carries an unknown header.
     """
-    return get_fernet().decrypt(ciphertext.encode()).decode()
+    if encryption_algorithm(ciphertext) == FERNET:
+        return get_fernet().decrypt(ciphertext.encode()).decode()
+
+    try:
+        raw = base64.b64decode(ciphertext.rpartition(".")[2], altchars=b"-_", validate=True)
+        plaintext = _get_aesgcm().decrypt(raw[:_NONCE_BYTES], raw[_NONCE_BYTES:], _AES256GCM_HEADER.encode())
+    except (InvalidTag, ValueError) as err:
+        raise InvalidToken from err
+    return plaintext.decode()
 
 
 class DecryptionError(Exception):
@@ -112,5 +186,5 @@ def mask_secret(value: str, *, visible_prefix: int = 3, visible_suffix: int = 3)
         A masked string like ``sk-...abc``, or bullet characters for very short values.
     """
     if len(value) <= visible_prefix + visible_suffix + 3:
-        return "\u2022" * min(len(value), 8)
+        return "•" * min(len(value), 8)
     return f"{value[:visible_prefix]}...{value[-visible_suffix:]}"

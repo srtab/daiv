@@ -1,5 +1,6 @@
 import signal
-from unittest.mock import Mock
+from io import StringIO
+from unittest.mock import Mock, patch
 
 from django.conf import settings
 from django.contrib.sites.models import Site
@@ -115,3 +116,66 @@ class TestSetupDefaultSite:
         monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daiv.example.com:8443"))
         call_command("setup_default_site")
         assert "Default site updated: domain=daiv.example.com:8443, name=DAIV" in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+class TestReencryptSecrets:
+    @staticmethod
+    def _fernet_provider(slug: str, api_key: str):
+        from core.encryption import FERNET
+        from core.models import Provider, ProviderType
+
+        provider = Provider(slug=slug, display_name=slug, provider_type=ProviderType.OPENAI)
+        with patch.object(core_settings, "ENCRYPTION_ALGORITHM", FERNET):
+            provider.api_key = api_key
+        provider.save()
+        return provider
+
+    def test_it_rewrites_fernet_values_with_aes256gcm(self):
+        from core.encryption import AES256GCM, encryption_algorithm
+
+        provider = self._fernet_provider("reencrypt", "sk-secret")
+
+        call_command("reencrypt_secrets", stdout=StringIO())
+
+        provider.refresh_from_db()
+        assert encryption_algorithm(provider._api_key_encrypted) == AES256GCM
+        assert provider.api_key == "sk-secret"
+
+    def test_dry_run_writes_nothing(self):
+        provider = self._fernet_provider("reencrypt-dry", "sk-secret")
+        before = provider._api_key_encrypted
+
+        out = StringIO()
+        call_command("reencrypt_secrets", "--dry-run", stdout=out)
+
+        provider.refresh_from_db()
+        assert provider._api_key_encrypted == before
+        assert "Would re-encrypt" in out.getvalue()
+
+    def test_values_already_in_the_target_format_are_kept(self):
+        from core.models import Provider, ProviderType
+
+        provider = Provider.objects.create(slug="reencrypt-new", display_name="n", provider_type=ProviderType.OPENAI)
+        provider.api_key = "sk-secret"
+        provider.save()
+        before = provider._api_key_encrypted
+
+        call_command("reencrypt_secrets", stdout=StringIO())
+
+        provider.refresh_from_db()
+        assert provider._api_key_encrypted == before
+
+    def test_unreadable_values_are_reported_and_left_alone(self):
+        from core.models import Provider, ProviderType
+
+        provider = Provider.objects.create(
+            slug="reencrypt-bad", display_name="b", provider_type=ProviderType.OPENAI, _api_key_encrypted="garbage"
+        )
+
+        err = StringIO()
+        call_command("reencrypt_secrets", stdout=StringIO(), stderr=err)
+
+        provider.refresh_from_db()
+        assert provider._api_key_encrypted == "garbage"
+        assert f"core.Provider._api_key_encrypted pk={provider.pk}" in err.getvalue()
