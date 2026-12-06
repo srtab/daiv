@@ -9,15 +9,19 @@ Labelling an issue for DAIV or mentioning DAIV now needs write access to the rep
 the repository's `.daiv.yml` lists `allowed_usernames`: GitLab Developer or above, GitHub write,
 maintain or admin.
 
-1. Check that the repository access sync succeeds. DAIV reads the roles from it, and on a
-   repository whose synced roles are older than `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` it ignores
-   labels and mentions from everyone `allowed_usernames` doesn't list.
-2. On each repository whose `.daiv.yml` has no `allowed_usernames`, list anyone without write
-   access who should keep triggering DAIV: GitLab Guests and Reporters, GitHub read-only
-   collaborators and, on a public repository, accounts outside it. List automation with no role
-   in the repository too, such as a GitHub App or `github-actions[bot]` adding a DAIV label, or
-   GitLab's Service Desk bot opening an issue. A list replaces the role check, so also list
-   everyone with write access who triggers DAIV there.
+1. In DAIV's logs, check that no line starting `Repository access sync:` is an error or a
+   warning. DAIV reads repository roles from this sync, and on a repository whose roles it
+   hasn't refreshed within `CODEBASE_REPO_ACCESS_HARD_TTL_HOURS` it ignores labels and mentions
+   from everyone `allowed_usernames` doesn't list.
+2. On each repository whose `.daiv.yml` has no `allowed_usernames` and where someone without
+   write access should keep triggering DAIV, add `allowed_usernames` listing everyone who
+   triggers DAIV there:
+   - accounts without write access: GitLab Guests and Reporters, GitHub read-only collaborators
+     and, on a public repository, accounts outside it;
+   - automation with no role in the repository, such as a GitHub App or `github-actions[bot]`
+     adding a bot label, or GitLab's Service Desk bot opening an issue;
+   - everyone with write access who triggers DAIV there, because the list replaces the role
+     check.
 
 See [Access control](https://docs.daivagent.com/latest/customization/repository-config/#access-control).
 
