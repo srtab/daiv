@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import socket
+import threading
+import time
+
 from django import forms
 from django.http import QueryDict
 from django.template.loader import render_to_string
 
 import pytest
+from mcp_connectors import forms as mcp_forms
 from mcp_connectors.forms import MCPServerForm, ToolFilterItemsField
 from mcp_connectors.models import MCPServer
 
@@ -675,6 +680,27 @@ def test_personal_server_whose_name_resolves_internally_is_refused(member_user, 
     assert not form.is_valid()
     assert "mcp_rt" in form.errors["url"][0]
     assert "172.18.0.9" not in form.errors["url"][0]
+
+
+@pytest.mark.django_db
+def test_personal_server_whose_lookup_hangs_is_refused_once_the_check_times_out(member_user, monkeypatch):
+    release = threading.Event()
+
+    def getaddrinfo(*args, **kwargs):
+        release.wait(5)
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(mcp_forms, "_URL_CHECK_TIMEOUT_SECONDS", 0.1)
+    started = time.monotonic()
+    try:
+        form = MCPServerForm(data=_data(url="https://slow.test/mcp"), user=member_user, scope=MCPServer.Visibility.USER)
+
+        assert not form.is_valid()
+    finally:
+        release.set()
+    assert "slow.test" in form.errors["url"][0]
+    assert time.monotonic() - started < 2
 
 
 @pytest.mark.django_db

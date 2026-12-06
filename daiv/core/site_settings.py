@@ -4,7 +4,6 @@ import functools
 import json
 import logging
 from dataclasses import dataclass
-from ipaddress import ip_network
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -71,9 +70,11 @@ NETWORK_LIST_FIELDS = frozenset({"allowed_internal_networks"})
 def _parse_networks(entries: object, source: str) -> tuple[IPv4Network | IPv6Network, ...]:
     """``entries`` as networks. Anything else is logged and allows no network, so a mistake refuses internal
     addresses instead of opening the wrong ones."""
+    from core.ssrf import parse_network
+
     if isinstance(entries, list) and all(isinstance(entry, str) for entry in entries):
         try:
-            return tuple(ip_network(entry) for entry in entries)
+            return tuple(parse_network(entry) for entry in entries)
         except ValueError as exc:
             reason = str(exc)
     else:

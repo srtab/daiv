@@ -112,6 +112,8 @@ _MAX_REDIRECTS = 5
 _MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 # Only zlib can stop mid-chunk at the size cap; httpx's own decoders inflate a whole chunk first.
 _ACCEPT_ENCODING = "gzip, deflate"
+_DECODABLE_ENCODINGS = frozenset({"gzip", "x-gzip", "deflate"})
+_COMPRESSIONS = _DECODABLE_ENCODINGS | {"br", "zstd", "compress", "x-compress"}
 
 
 class _CrossHostRedirectError(Exception):
@@ -150,9 +152,11 @@ class _PageFetcher:
 
         # Handle redirects manually so we can detect cross-host redirects.
         if location := self._redirect_location(response):
-            redirect_url = _upgrade_http_to_https(urljoin(url, location))
+            target = urljoin(url, location)
+            redirect_url = _upgrade_http_to_https(target)
             if redirect_url == url:
-                raise ValueError(f"{url} redirects to plain HTTP, which web_fetch does not follow")
+                reason = "to itself" if target == url else "to plain HTTP, which web_fetch does not follow"
+                raise ValueError(f"{url} redirects {reason}")
             if urlparse(redirect_url).netloc != urlparse(url).netloc:
                 raise _CrossHostRedirectError(redirect_url)
 
@@ -201,14 +205,19 @@ class _PageFetcher:
     async def _read_capped(response: Response, url: str) -> bytes:
         """
         The decoded body, refused once it grows past ``_MAX_RESPONSE_BYTES``, however small it is compressed.
+
+        A ``Content-Encoding`` token that names no compression, such as a misconfigured ``UTF-8``, is ignored, as
+        httpx ignores it; a compression other than one gzip or deflate layer is refused, as it cannot be capped.
         """
         too_large = ValueError(f"Response from {url} is larger than {_MAX_RESPONSE_BYTES} bytes")
         declared = response.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > _MAX_RESPONSE_BYTES:
             raise too_large
-        encoding = response.headers.get("content-encoding", "identity").strip().lower()
-        if encoding not in {"identity", "gzip", "x-gzip", "deflate"}:
-            raise ValueError(f"Response from {url} uses an unsupported content encoding: {encoding}")
+        codings = (coding.lower() for coding in response.headers.get_list("content-encoding", split_commas=True))
+        compressions = [coding for coding in codings if coding in _COMPRESSIONS]
+        if len(compressions) > 1 or not set(compressions) <= _DECODABLE_ENCODINGS:
+            raise ValueError(f"Response from {url} uses an unsupported content encoding: {', '.join(compressions)}")
+        encoding = compressions[0] if compressions else "identity"
         body = bytearray()
         if encoding == "identity":
             async for data in response.aiter_raw():
@@ -238,8 +247,14 @@ class _PageFetcher:
         return bytes(body)
 
 
+def _cache_scope() -> str:
+    """The allowed internal networks, in cache keys, so that narrowing them stops serving pages fetched from them."""
+    networks = ",".join(sorted(str(network) for network in site_settings.allowed_internal_networks))
+    return f"\n{networks}" if networks else ""
+
+
 def _cache_key_for_response(*, url: str, prompt: str) -> str:
-    digest = hashlib.sha256(f"{url}\n{prompt}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{url}\n{prompt}{_cache_scope()}".encode()).hexdigest()
     return f"web_fetch:response:{digest}"
 
 
@@ -254,7 +269,7 @@ def _set_cached_response(*, url: str, prompt: str, response: str) -> None:
 
 
 def _cache_key_for_page(url: str) -> str:
-    return f"web_fetch:page:{hashlib.sha256(url.encode()).hexdigest()}"
+    return f"web_fetch:page:{hashlib.sha256(f'{url}{_cache_scope()}'.encode()).hexdigest()}"
 
 
 class _Page(NamedTuple):

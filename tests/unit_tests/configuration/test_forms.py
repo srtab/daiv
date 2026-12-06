@@ -731,6 +731,15 @@ def test_site_form_refuses_a_line_that_is_not_a_network(bad):
 
 
 @pytest.mark.django_db
+def test_site_form_stores_an_ipv4_mapped_network_as_the_ipv4_network_it_carries():
+    form = _internal_networks_form({"allowed_internal_networks": "::ffff:10.20.0.0/112"})
+
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SiteConfiguration.objects.get_instance().allowed_internal_networks == "10.20.0.0/16"
+
+
+@pytest.mark.django_db
 def test_site_form_stores_no_networks_as_unset():
     config = SiteConfiguration.objects.get_instance()
     config.allowed_internal_networks = "10.20.0.0/16"

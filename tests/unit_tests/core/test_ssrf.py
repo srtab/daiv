@@ -2,7 +2,7 @@ import logging
 import socket
 import threading
 import time
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 
 import anyio
 import httpx
@@ -10,7 +10,7 @@ import httpx2
 import pytest
 
 from core.models import SiteConfiguration
-from core.ssrf import BlockedAddressError, PublicOnlyRouting, PublicResolver
+from core.ssrf import BlockedAddressError, PublicOnlyRouting, PublicResolver, parse_network
 
 PUBLIC = "93.184.216.34"
 PUBLIC_V6 = "2606:2800:220:1:248:1893:25c8:1946"
@@ -142,6 +142,34 @@ def test_resolver_refuses_a_name_that_does_not_resolve_as_it_refuses_an_internal
         PublicResolver.resolve("unknown.test")
 
     assert str(unknown.value).replace("unknown.test", "HOST") == str(internal.value).replace("internal.test", "HOST")
+
+
+def test_a_hung_lookup_does_not_resolve_once_its_timeout_runs_out(hung_dns):
+    started = time.monotonic()
+
+    with pytest.raises(BlockedAddressError):
+        PublicResolver.resolve("slow.test", timeout=0.1)
+
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("entry", "network"),
+    [
+        ("::ffff:10.20.0.0/112", "10.20.0.0/16"),
+        ("64:ff9b::a14:0/112", "10.20.0.0/16"),
+        ("::ffff:10.20.30.40", "10.20.30.40/32"),
+        ("10.20.0.0/16", "10.20.0.0/16"),
+        ("fd00::/8", "fd00::/8"),
+    ],
+)
+def test_parse_network_reads_an_ipv4_mapped_or_nat64_network_as_the_ipv4_network_it_carries(entry, network):
+    assert parse_network(entry) == ip_network(network)
+
+
+@pytest.mark.parametrize("address", ["10.20.1.1", "::ffff:10.20.1.1", "64:ff9b::a14:101"])
+def test_an_ipv4_mapped_allowed_network_admits_its_addresses_however_they_are_spelled(address):
+    assert PublicResolver.is_allowed(ip_address(address), [parse_network("::ffff:10.20.0.0/112")])
 
 
 def test_resolver_refuses_when_any_answer_is_internal(fake_dns):
@@ -440,10 +468,11 @@ async def test_an_environment_proxy_carries_a_target_in_an_allowed_internal_netw
 
 
 @pytest.mark.django_db
-def test_networks_saved_in_the_site_configuration_are_allowed(fake_dns):
+def test_networks_saved_in_the_site_configuration_are_allowed(fake_dns, django_capture_on_commit_callbacks):
     config = SiteConfiguration.objects.get_instance()
     config.allowed_internal_networks = "10.0.0.0/8"
-    config.save()
+    with django_capture_on_commit_callbacks(execute=True):
+        config.save()
     fake_dns.add("wiki.corp.example", "10.1.2.3")
 
     assert PublicResolver.resolve("wiki.corp.example") == ["10.1.2.3"]

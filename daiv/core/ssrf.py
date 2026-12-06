@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import logging
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache, partial
-from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import TYPE_CHECKING, Any
 
 import anyio
@@ -32,15 +33,25 @@ from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from ipaddress import IPv4Network, IPv6Network
 
     import httpx
     import httpx2
 
 logger = logging.getLogger("daiv.core")
 
-_NAT64 = ip_network("64:ff9b::/96")
+_IPV4_MAPPED = IPv6Network("::ffff:0:0/96")
+_NAT64 = IPv6Network("64:ff9b::/96")
 _LOCAL_USE_SUFFIXES = ("localhost", "local", "localdomain", "internal", "home.arpa")
+_BOUNDED_LOOKUPS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ssrf-lookup")
+
+
+def parse_network(entry: str) -> IPv4Network | IPv6Network:
+    """``entry``, in CIDR notation, as a network; an IPv4-mapped or NAT64 one is the IPv4 network it carries, as
+    :class:`PublicResolver` judges the addresses in it as IPv4."""
+    network = ip_network(entry)
+    if isinstance(network, IPv6Network) and any(network.subnet_of(prefix) for prefix in (_IPV4_MAPPED, _NAT64)):
+        return IPv4Network((int(network.network_address) & 0xFFFFFFFF, network.prefixlen - 96))
+    return network
 
 
 class BlockedAddressError(OSError):
@@ -82,10 +93,11 @@ class PublicResolver:
         return any(ip in network for network in networks)
 
     @classmethod
-    def resolve(cls, host: str) -> list[str]:
+    def resolve(cls, host: str, *, timeout: float | None = None) -> list[str]:
         """The addresses ``host`` resolves to, in the resolver's order, once DAIV may reach every one of them.
 
-        Raises :class:`BlockedAddressError` when it may not reach one, or when ``host`` does not resolve.
+        Raises :class:`BlockedAddressError` when it may not reach one, or when ``host`` does not resolve, within
+        ``timeout`` when given: the bound for a caller that cannot use :meth:`aresolve`.
         """
         networks = site_settings.allowed_internal_networks
         name = host.rstrip(".").lower()
@@ -96,8 +108,8 @@ class PublicResolver:
             addresses = [ip_address(host.rstrip("."))]
         except ValueError:
             try:
-                infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-            except (socket.gaierror, UnicodeError) as exc:
+                infos = cls._getaddrinfo(host, timeout)
+            except (socket.gaierror, UnicodeError, TimeoutError) as exc:
                 raise BlockedAddressError(host, internal_allowed=bool(networks)) from exc
             addresses = [ip_address(info[4][0]) for info in infos]
         for address in addresses:
@@ -110,6 +122,17 @@ class PublicResolver:
         """:meth:`resolve` in a worker thread; ``TimeoutError`` after ``timeout``, and a cancel does not wait."""
         with anyio.fail_after(timeout):
             return await anyio.to_thread.run_sync(partial(cls.resolve, host), abandon_on_cancel=True)
+
+    @staticmethod
+    def _getaddrinfo(host: str, timeout: float | None) -> list[tuple[Any, ...]]:
+        if timeout is None:
+            return socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        lookup = _BOUNDED_LOOKUPS.submit(socket.getaddrinfo, host, None, type=socket.SOCK_STREAM)
+        try:
+            return lookup.result(timeout)
+        except TimeoutError:
+            lookup.cancel()
+            raise
 
     @staticmethod
     def _embedded_ipv4(ip: IPv4Address | IPv6Address) -> IPv4Address | IPv6Address:

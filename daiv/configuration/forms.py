@@ -5,7 +5,6 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import cache, cached_property
-from ipaddress import ip_network
 from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
 from urllib.parse import urlparse
 
@@ -26,6 +25,7 @@ from core.models import (
     WebFetchAuthHeader,
 )
 from core.site_settings import MODEL_MAP_FIELDS, site_settings
+from core.ssrf import parse_network
 from core.utils import short_model_name
 
 if TYPE_CHECKING:
@@ -76,7 +76,7 @@ class _NetworkListField(forms.CharField):
             if not (entry := line.strip()):
                 continue
             try:
-                networks.append(str(ip_network(entry)))
+                networks.append(str(parse_network(entry)))
             except ValueError:
                 raise forms.ValidationError(
                     _("\u201c%(value)s\u201d is not a network in CIDR notation, such as 10.20.0.0/16."),

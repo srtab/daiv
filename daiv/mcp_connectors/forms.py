@@ -10,6 +10,8 @@ from core.ssrf import BlockedAddressError, PublicResolver
 from mcp_connectors.constants import RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
 
+_URL_CHECK_TIMEOUT_SECONDS = 5
+
 # RFC 7230 token grammar for header names.
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$")
 
@@ -152,7 +154,7 @@ class MCPServerForm(forms.ModelForm):
         url = self.cleaned_data["url"]
         if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
             try:
-                PublicResolver.resolve(urlsplit(url).hostname or "")
+                PublicResolver.resolve(urlsplit(url).hostname or "", timeout=_URL_CHECK_TIMEOUT_SECONDS)
             except BlockedAddressError as exc:
                 if exc.internal_allowed:
                     message = _(
