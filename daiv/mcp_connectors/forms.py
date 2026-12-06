@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from core.ssrf import BlockedAddressError, PublicResolver
 from mcp_connectors.constants import RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
+
+_URL_CHECK_TIMEOUT_SECONDS = 5
 
 # RFC 7230 token grammar for header names.
 _HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$")
@@ -143,6 +147,27 @@ class MCPServerForm(forms.ModelForm):
         if name in RESERVED_MCP_NAMES:
             raise forms.ValidationError(_("'%(name)s' is a reserved name and cannot be used.") % {"name": name})
         return name
+
+    def clean_url(self):
+        """A personal server must resolve to addresses DAIV may reach; the client checks again on every connection, as
+        DNS can change."""
+        url = self.cleaned_data["url"]
+        if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
+            try:
+                PublicResolver.resolve(urlsplit(url).hostname or "", timeout=_URL_CHECK_TIMEOUT_SECONDS)
+            except BlockedAddressError as exc:
+                if exc.internal_allowed:
+                    message = _(
+                        "Personal MCP servers must use a host that resolves to public or allowed internal addresses "
+                        "only; %(host)s does not."
+                    )
+                else:
+                    message = _(
+                        "Personal MCP servers must use a host that resolves to public addresses only; "
+                        "%(host)s does not."
+                    )
+                raise forms.ValidationError(message % {"host": exc.host}) from exc
+        return url
 
     def clean(self):
         cleaned = super().clean()

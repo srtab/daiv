@@ -1,5 +1,6 @@
 import json
 import logging
+from ipaddress import ip_network
 from unittest.mock import MagicMock, patch
 
 from django.db import models
@@ -9,7 +10,7 @@ from pydantic import SecretStr
 
 from core.model_choice import ModelChoice
 from core.models import SiteConfiguration
-from core.site_settings import SiteSettings
+from core.site_settings import NETWORK_LIST_FIELDS, SiteSettings
 
 
 @pytest.fixture
@@ -269,6 +270,8 @@ class TestMemoryDefaults:
 def _value_from(source: str, name: str, default):
     """A value unlike ``name``'s default, as the database stores it or the environment spells it."""
     field = SiteConfiguration._meta.get_field(name)
+    if name in NETWORK_LIST_FIELDS:
+        return '["10.42.0.0/16"]' if source == "environment" else "10.42.0.0/16"
     if isinstance(field, models.JSONField):
         value = {"code-review": f"{source}-{name}"}
         return json.dumps(value) if source == "environment" else value
@@ -472,3 +475,58 @@ class TestBrowserSettings:
         assert snapshot.sandbox_browser_enabled is True
         assert snapshot.sandbox_browser_memory_bytes == 536_870_912
         assert snapshot.sandbox_browser_cpus == 0.5
+
+
+class TestAllowedInternalNetworks:
+    NETWORKS = (ip_network("10.20.0.0/16"), ip_network("fd00::/8"))
+
+    def test_defaults_to_no_networks(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
+            assert ss.allowed_internal_networks == ()
+
+    def test_reads_one_stored_network_per_line(self, ss):
+        stored = SiteConfiguration(allowed_internal_networks="10.20.0.0/16\nfd00::/8")
+        with patch.object(SiteConfiguration, "get_cached", return_value=stored):
+            assert ss.allowed_internal_networks == self.NETWORKS
+
+    @pytest.mark.parametrize("raw", ['["10.20.0.0/16", "fd00::/8"]', '["::ffff:10.20.0.0/112", "fd00::/8"]'])
+    def test_a_json_array_in_the_environment_overrides_the_stored_networks(self, ss, monkeypatch, raw):
+        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", raw)
+        stored = SiteConfiguration(allowed_internal_networks="192.168.0.0/16")
+        with patch.object(SiteConfiguration, "get_cached", return_value=stored):
+            assert ss.allowed_internal_networks == self.NETWORKS
+
+    def test_an_empty_environment_value_allows_no_networks(self, ss, monkeypatch, caplog):
+        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", "")
+        stored = SiteConfiguration(allowed_internal_networks="192.168.0.0/16")
+        with (
+            patch.object(SiteConfiguration, "get_cached", return_value=stored),
+            caplog.at_level(logging.ERROR, logger="daiv.core"),
+        ):
+            assert ss.allowed_internal_networks == ()
+        assert caplog.records == []
+
+    @pytest.mark.parametrize("raw", ["10.20.0.0/16", '"10.20.0.0/16"', '["10.0.0.1/8"]', '["intranet"]', "[8]"])
+    def test_a_malformed_environment_value_is_logged_and_allows_no_networks(self, ss, monkeypatch, caplog, raw):
+        monkeypatch.setenv("DAIV_ALLOWED_INTERNAL_NETWORKS", raw)
+        stored = SiteConfiguration(allowed_internal_networks="192.168.0.0/16")
+        with (
+            patch.object(SiteConfiguration, "get_cached", return_value=stored),
+            caplog.at_level(logging.ERROR, logger="daiv.core"),
+        ):
+            assert ss.allowed_internal_networks == ()
+        assert "DAIV_ALLOWED_INTERNAL_NETWORKS" in caplog.text
+
+    def test_a_malformed_stored_value_is_logged_and_allows_no_networks(self, ss, caplog):
+        stored = SiteConfiguration(allowed_internal_networks="10.20.0.0/16\nintranet")
+        with (
+            patch.object(SiteConfiguration, "get_cached", return_value=stored),
+            caplog.at_level(logging.ERROR, logger="daiv.core"),
+        ):
+            assert ss.allowed_internal_networks == ()
+        assert "allowed_internal_networks" in caplog.text
+
+    def test_the_snapshot_carries_the_networks(self, ss):
+        stored = SiteConfiguration(allowed_internal_networks="10.20.0.0/16\nfd00::/8")
+        with patch.object(SiteConfiguration, "get_cached", return_value=stored):
+            assert ss.snapshot().allowed_internal_networks == self.NETWORKS

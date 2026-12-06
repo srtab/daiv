@@ -103,7 +103,13 @@ def build_runtime_servers(user_id: int | None = None, overrides: dict | None = N
             tool_filter = None
             if row.tool_filter_mode != MCPServer.FilterMode.NONE and row.tool_filter_items:
                 tool_filter = ToolFilter(mode=row.tool_filter_mode, items=list(row.tool_filter_items))
-            dto = UserMcpServer(type=row.transport, url=row.url, headers=headers or None, tool_filter=tool_filter)
+            dto = UserMcpServer(
+                type=row.transport,
+                url=row.url,
+                headers=headers or None,
+                tool_filter=tool_filter,
+                public_only=row.is_user_scoped,
+            )
         except DecryptionError:
             logger.exception("MCP server '%s' (pk=%s) header decryption failed; skipping", row.name, row.pk)
             continue
@@ -180,13 +186,15 @@ def _resolve_header_entries(entries: list[HeaderEntry] | None, *, server_name: s
 def _build_client(payload: dict[str, Any]) -> StatusTrackingClient:
     """Build a transient client from a form-shaped payload.
 
-    ``payload`` is ``{"transport": "http"|"sse", "url": str, "headers": [{"name", "mode", "value"}, ...]}``.
+    ``payload`` is ``{"transport": "http"|"sse", "url": str, "headers": [{"name", "mode", "value"}, ...]}``,
+    plus an optional ``"public_only": bool``, on when absent (see ``build_client``).
     ``mode=env_ref`` values are resolved against ``os.environ``; missing ones are dropped (see
     ``_resolve_header_entries``).
     """
     url = payload.get("url")
     headers = _resolve_header_entries(payload.get("headers"), server_name=url or "test-connection")
-    return build_client(payload.get("transport"), url, headers or None)
+    public_only = bool(payload.get("public_only", True))
+    return build_client(payload.get("transport"), url, headers or None, public_only=public_only)
 
 
 async def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
@@ -312,7 +320,12 @@ def sync_discovered_tools(server: MCPServer) -> dict[str, Any]:
     Returns ``{"ok": True, "count": n}`` on success or ``{"ok": False, "error":
     str}`` otherwise."""
     try:
-        payload = {"transport": server.transport, "url": server.url, "headers": server.headers or []}
+        payload = {
+            "transport": server.transport,
+            "url": server.url,
+            "headers": server.headers or [],
+            "public_only": server.is_user_scoped,
+        }
     except DecryptionError:
         logger.warning("Cannot sync tools for %r: header decryption failed.", server.name)
         return {"ok": False, "error": "headers cannot be decrypted"}

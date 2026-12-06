@@ -275,3 +275,7 @@ msgstr "(novo)"
 
 msgid "Telegram synchronisation failed; check the server logs."
 msgstr "A sincronização com o Telegram falhou; consulte os registos do servidor."
+
+#, python-format
+msgid "“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."
+msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."

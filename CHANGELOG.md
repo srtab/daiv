@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
 - Show a DAIV page, with links back to the homepage, the documentation and the blog, for an address that does not exist or a server error, instead of Django's plain one; both are kept out of search results ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together ([#1908](https://github.com/srtab/daiv/pull/1908))
 - Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
@@ -44,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a personal server whose host does not resolve, or resolves to a private, loopback, link-local or otherwise non-public address, is refused when it is saved, tested or loaded into a run, so its **Test connection** can no longer probe internal hosts. A personal server already on such an address stops loading; global servers are unchanged ([#1914](https://github.com/srtab/daiv/pull/1914))
+- **Breaking:** Fix `web_fetch` reaching internal services through names that resolve to internal addresses, numeric spellings such as `127.1`, or a DNS answer that changed after the check: it now resolves the host itself and connects only to a vetted public address on every redirect hop, and refuses a response over 10 MiB. It also refuses names reserved for local use, such as `.local` and `.internal`, and a host the worker cannot resolve, even through a proxy, so an intranet host it used to reach, even one with web fetch auth headers, is now refused ([#1914](https://github.com/srtab/daiv/pull/1914))
 - Fix every signed-out visit to a public page, such as the homepage, the comparisons, the blog or a missing page, saving a 30-day session in Redis and setting a session cookie ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide's Nginx configuration sending a second `Strict-Transport-Security` header next to the one DAIV sends; deployments that copied it should remove its `add_header Strict-Transport-Security` line, which leaves DAIV's one-year `max-age` as the only one ([#1918](https://github.com/srtab/daiv/pull/1918))
 - Fix the deployment guide publishing port 8000 on every interface, which let clients skip Nginx and set `X-Forwarded-Proto`: Compose now binds it to `127.0.0.1` and Swarm asks for a firewall rule. Deployments that copied either example should do the same ([#1909](https://github.com/srtab/daiv/pull/1909))

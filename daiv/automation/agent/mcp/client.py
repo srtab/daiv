@@ -14,6 +14,8 @@ from langchain_core.tools import StructuredTool, ToolException
 from langgraph.errors import GraphBubbleUp
 from mcp.shared.exceptions import MCPError
 
+from core.ssrf import PublicOnlyRouting
+
 from .errors import SOFT_FAILURES, classify, status_message
 
 with suppress_langchain_beta_warning():
@@ -80,10 +82,17 @@ class StatusTrackingClient(Client):
 
 
 def build_client(
-    transport: str, url: str, headers: dict[str, str] | None, *, http_transport: httpx2.AsyncBaseTransport | None = None
+    transport: str,
+    url: str,
+    headers: dict[str, str] | None,
+    *,
+    public_only: bool = True,
+    http_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> StatusTrackingClient:
     """Build a plain client (no elicitation/sampling handlers) whose HTTP failures are recorded.
 
+    ``public_only`` (on unless a caller turns it off) connects only to public addresses, checked on every connection
+    (``core.ssrf``).
     ``http_transport`` is the test seam (e.g. ``httpx2.ASGITransport``); ``None`` in production.
     """
 
@@ -93,12 +102,15 @@ def build_client(
         auth: httpx2.Auth | None = None,
         **kwargs,
     ) -> httpx2.AsyncClient:
+        routing: dict[str, Any] = {"transport": http_transport}
+        if http_transport is None and public_only:
+            routing = PublicOnlyRouting(httpx2.AsyncHTTPTransport).client_options()
         return httpx2.AsyncClient(
             headers=headers,
             timeout=timeout or _DEFAULT_TIMEOUT,
             auth=auth,
-            transport=http_transport,
             event_hooks={"response": [_record_call_status]},
+            **routing,
             **kwargs,
         )
 

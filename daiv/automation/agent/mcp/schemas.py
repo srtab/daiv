@@ -41,7 +41,9 @@ class UserMcpServer(BaseModel):
     Produced from the configured MCP server rows (built-in and custom alike) and also used
     to parse the legacy DAIV MCP-servers JSON config (``MCP_SERVERS_CONFIG_FILE``) during
     the one-shot 0002 import migration. That format shares only the ``mcpServers`` top-level
-    key with Claude Code's ``.mcp.json`` — it has no stdio ``command``/``args`` support (``type`` is HTTP/SSE only)."""
+    key with Claude Code's ``.mcp.json`` — it has no stdio ``command``/``args`` support (``type`` is HTTP/SSE only).
+
+    ``public_only`` lets the client connect only to public addresses; only global servers turn it off."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -49,6 +51,7 @@ class UserMcpServer(BaseModel):
     url: str
     headers: dict[str, str] | None = None
     tool_filter: ToolFilter | None = Field(None, alias="toolFilter")
+    public_only: bool = True
 
 
 class UserMcpServersConfig(BaseModel):

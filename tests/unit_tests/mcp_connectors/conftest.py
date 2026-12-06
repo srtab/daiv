@@ -64,3 +64,10 @@ def _no_network_tool_sync(monkeypatch):
     from mcp_connectors import services
 
     monkeypatch.setattr(services, "sync_discovered_tools", lambda server: {"ok": True, "count": 0})
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_dns(fake_dns):
+    """Saving a personal server resolves its host; the hosts these tests save resolve publicly, off the resolver."""
+    for host in ("x.test", "u.test", "srv.test"):
+        fake_dns.add(host, "93.184.216.34")
