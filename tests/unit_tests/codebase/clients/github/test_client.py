@@ -6,7 +6,7 @@ import pytest
 import requests
 from git import GitCommandError
 from github import Consts
-from github.GithubException import GithubException
+from github.GithubException import GithubException, UnknownObjectException
 from github.IssueComment import IssueComment
 from github.NamedUser import NamedUser
 from github.PullRequestComment import PullRequestComment
@@ -34,6 +34,38 @@ class TestGitHubClient:
 
         client = GitHubClient(integration=integration, installation_id=67890)
         yield client
+
+    @staticmethod
+    def _event(event_id: int, kind: str, label: str | None, login: str, uid: int) -> Mock:
+        event = Mock(id=event_id, event=kind, actor=Mock(id=uid, login=login))
+        event.actor.name = login.title()
+        if label is None:
+            event.label = None
+        else:
+            event.label = Mock()
+            event.label.name = label
+        return event
+
+    def test_the_labeler_is_whoever_last_added_one_of_the_labels(self, github_client):
+        repo = github_client.client.get_repo.return_value
+        repo.get_issue.return_value.get_events.return_value.reversed = [
+            self._event(6, "closed", None, "erin", 7),
+            self._event(5, "unlabeled", "daiv", "bob", 2),
+            self._event(4, "labeled", "bug", "dan", 6),
+            self._event(3, "labeled", "daiv", "carol", 5),
+            self._event(1, "labeled", "DAIV", "bob", 2),
+        ]
+
+        labeler = github_client.get_issue_labeler("owner/repo", 7, ["daiv", "daiv-max"])
+
+        repo.get_issue.assert_called_once_with(7)
+        assert (labeler.id, labeler.username) == (5, "carol")
+
+    def test_an_issue_no_one_added_the_labels_to_has_no_labeler(self, github_client):
+        repo = github_client.client.get_repo.return_value
+        repo.get_issue.return_value.get_events.return_value.reversed = [self._event(1, "labeled", "bug", "dan", 6)]
+
+        assert github_client.get_issue_labeler("owner/repo", 7, ["daiv"]) is None
 
     def test_set_repository_webhooks_subscribes_to_review_comments(self, github_client):
         repo = github_client.client.get_repo.return_value
@@ -303,6 +335,7 @@ class TestGitHubClient:
         mock_comment.id = 3645723306
         mock_comment.body = "Test comment"
         mock_comment.user = mock_user
+        mock_comment.issue_url = "https://api.github.com/repos/owner/repo/issues/712"
 
         github_client.client.get_repo.return_value = mock_repo
         mock_repo.get_issue.return_value = mock_issue
@@ -320,7 +353,11 @@ class TestGitHubClient:
         github_client.client.get_repo.return_value = mock_repo
         review_comment = mock_repo.get_pull.return_value.get_review_comment
         review_comment.return_value = Mock(
-            spec=PullRequestComment, id=901, body="@daiv shorten it", user=Mock(id=1, login="alice")
+            spec=PullRequestComment,
+            id=901,
+            body="@daiv shorten it",
+            user=Mock(id=1, login="alice"),
+            pull_request_url="https://api.github.com/repos/owner/repo/pulls/42",
         )
 
         result = github_client.get_merge_request_note("owner/repo", 42, 901, on_diff=True)
@@ -328,6 +365,35 @@ class TestGitHubClient:
         mock_repo.get_issue.assert_not_called()
         review_comment.assert_called_once_with(901)
         assert (result.id, result.body, result.author.username) == (901, "@daiv shorten it", "alice")
+
+    def test_a_comment_from_another_issue_is_not_found_on_this_one(self, github_client):
+        """GitHub looks a comment up by id across the repository, so one from issue #3 must not pass for #7's."""
+        mock_repo = github_client.client.get_repo.return_value = Mock()
+        mock_repo.get_issue.return_value.get_comment.return_value = Mock(
+            spec=IssueComment,
+            id=901,
+            body="@daiv do it",
+            user=Mock(id=1, login="alice"),
+            issue_url="https://api.github.com/repos/owner/repo/issues/3",
+        )
+
+        with pytest.raises(UnknownObjectException):
+            github_client.get_issue_note("owner/repo", 7, 901)
+        with pytest.raises(UnknownObjectException):
+            github_client.get_merge_request_note("owner/repo", 7, 901)
+
+    def test_a_review_comment_from_another_pull_request_is_not_found_on_this_one(self, github_client):
+        mock_repo = github_client.client.get_repo.return_value = Mock()
+        mock_repo.get_pull.return_value.get_review_comment.return_value = Mock(
+            spec=PullRequestComment,
+            id=901,
+            body="@daiv do it",
+            user=Mock(id=1, login="alice"),
+            pull_request_url="https://api.github.com/repos/owner/repo/pulls/3",
+        )
+
+        with pytest.raises(UnknownObjectException):
+            github_client.get_merge_request_note("owner/repo", 7, 901, on_diff=True)
 
     @patch("codebase.clients.github.client.Repo.clone_from")
     def test_load_repo_configures_git_identity_with_app_bot(self, mock_clone_from, github_client, monkeypatch):

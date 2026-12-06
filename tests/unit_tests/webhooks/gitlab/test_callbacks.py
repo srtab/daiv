@@ -5,6 +5,8 @@ from unittest.mock import ANY, AsyncMock, MagicMock, Mock, patch
 from django.utils import timezone
 
 import pytest
+from asgiref.sync import async_to_sync, sync_to_async
+from gitlab.exceptions import GitlabGetError
 from sessions.inbox.drain import Drain
 from sessions.inbox.ownership import Ownerships
 from sessions.models import InboxEvent, Session, SessionOrigin, SessionSubmodule
@@ -26,18 +28,41 @@ from webhooks.gitlab.models import (
     User,
 )
 
-from codebase.base import DiffLocation, GitPlatform
+from codebase.base import DiffLocation, GitPlatform, RepoAccessLevel
+from codebase.base import Issue as BaseIssue
+from codebase.base import Note as BaseNote
 from codebase.base import User as BaseUser
 from codebase.repo_config import RepositoryConfig
 from core.constants import BOT_MAX_LABEL
 from core.site_settings import site_settings
 from tests.unit_tests.sessions.conftest import amake_owned_merge_request
+from tests.unit_tests.webhooks.conftest import MALLORY, grant, own, platform_note
 
 
 class StubClient:
     def __init__(self):
         self.current_user = BaseUser(id=1, username="daiv", name="DAIV")
         self._has_reaction = False
+        self.notes: dict[int, BaseNote] = {}
+        self.issue_author = BaseUser(id=10, username="testuser")
+        self.labeler: BaseUser | None = None
+
+    def get_issue_note(self, repo_id, issue_iid, note_id):
+        return self._note(note_id)
+
+    def get_merge_request_note(self, repo_id, merge_request_iid, note_id, *, on_diff=False):
+        return self._note(note_id)
+
+    def _note(self, note_id):
+        if note_id not in self.notes:
+            raise GitlabGetError("404 Not found", response_code=404)
+        return self.notes[note_id]
+
+    def get_issue(self, repo_id, issue_iid):
+        return BaseIssue(iid=issue_iid, title="Test Issue", author=self.issue_author)
+
+    def get_issue_labeler(self, repo_id, issue_iid, labels):
+        return self.labeler
 
     def has_issue_reaction(self, *_a, **_kw):
         return self._has_reaction
@@ -63,11 +88,26 @@ def repo_config():
     return RepositoryConfig()
 
 
+def _payload_note(callback: NoteCallback) -> BaseNote:
+    author = BaseUser(id=callback.user.id, username=callback.user.username)
+    return platform_note(
+        callback.object_attributes.id, callback.object_attributes.note, author, callback.object_attributes.noteable_type
+    )
+
+
 @pytest.fixture
 def monkeypatch_dependencies(monkeypatch, stub_client, repo_config):
-    """Monkeypatch RepoClient and RepositoryConfig for testing."""
+    """Monkeypatch RepoClient and RepositoryConfig for testing: GitLab agrees with every payload, and its author can
+    write to the project."""
     monkeypatch.setattr("webhooks.gitlab.callbacks.RepoClient.create_instance", lambda: stub_client)
     monkeypatch.setattr("webhooks.gitlab.callbacks.RepositoryConfig.get_config", lambda *args, **kwargs: repo_config)
+    monkeypatch.setattr(NoteCallback, "_platform_note", property(_payload_note))
+    monkeypatch.setattr(
+        IssueCallback,
+        "_actor",
+        property(lambda callback: BaseUser(id=callback.user.id, username=callback.user.username)),
+    )
+    monkeypatch.setattr("webhooks.actors.platform_account_can_write", lambda uid, repo_id: True)
 
 
 def create_note_callback(
@@ -120,12 +160,15 @@ def test_accept_when_mention(monkeypatch_dependencies, stub_client):
     assert callback.accept_callback() is True
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize("note_type", ["DiscussionNote", "DiffNote", None])
 @pytest.mark.parametrize("body", ["@daiv please review this code", "This looks good to me", "DAIV please fix this"])
-def test_any_note_on_an_open_merge_request_is_left_for_dispatch_to_route(
+def test_any_note_on_an_owned_merge_request_is_left_for_dispatch_to_route(
     monkeypatch_dependencies, stub_client, note_type, body
 ):
     """Whether a session owns the merge request decides what a diff mention or a plain comment concerns."""
+    own("group/repo", 1)
+
     assert create_note_callback(body, note_type=note_type).accept_callback() is True
 
 
@@ -333,7 +376,7 @@ class TestIssueCallback:
         assert callback.accept_callback() is True
 
     def test_accept_callback_empty_allowlist(self, monkeypatch_dependencies):
-        """Test that callback is accepted when allowlist is empty (all users allowed)."""
+        """Test that callback is accepted when allowlist is empty and the user can write to the project."""
         callback = create_issue_callback(action=IssueAction.OPEN, issue_labels=[Label(title="daiv")])
         assert callback.accept_callback() is True
 
@@ -925,7 +968,7 @@ async def test_a_notes_position_is_where_its_mention_was_left(
 
 async def deliver(callback: NoteCallback) -> None:
     """What the webhook view does with a parsed payload."""
-    if callback.accept_callback():
+    if await sync_to_async(callback.accept_callback)():
         await callback.process_callback()
 
 
@@ -1051,3 +1094,207 @@ async def test_a_redelivered_note_starts_no_second_run(monkeypatch_dependencies,
     assert await Run.objects.acount() == 1
     assert "Skipping duplicate task" in caplog.text
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+REVIEWER = BaseUser(id=2, username="reviewer")
+
+
+@pytest.fixture
+def gitlab(monkeypatch, stub_client, repo_config, synced_access):
+    """GitLab as the test records it on ``stub_client``, and DAIV's access rows as the test grants them."""
+    monkeypatch.setattr("webhooks.gitlab.callbacks.RepoClient.create_instance", lambda: stub_client)
+    monkeypatch.setattr("webhooks.gitlab.callbacks.RepositoryConfig.get_config", lambda *args, **kwargs: repo_config)
+    return stub_client
+
+
+class TestWhoMayMentionDaiv:
+    """Without ``allowed_usernames``, a mention needs write access to the project."""
+
+    def test_a_guest_on_a_private_project_may_not_ask_about_its_issue(self, gitlab):
+        gitlab.notes[200] = platform_note(200, "@daiv where is the token read?", REVIEWER, "Issue")
+
+        assert create_issue_note_callback(note_id=200, discussion_id="d1").accept_callback() is False
+
+    def test_a_reporter_may_not_either(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.READ)
+        gitlab.notes[200] = platform_note(200, "@daiv where is the token read?", REVIEWER, "Issue")
+
+        assert create_issue_note_callback(note_id=200, discussion_id="d1").accept_callback() is False
+
+    def test_a_developer_may(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.notes[200] = platform_note(200, "@daiv where is the token read?", REVIEWER, "Issue")
+
+        assert create_issue_note_callback(note_id=200, discussion_id="d1").accept_callback() is True
+
+    def test_an_outsider_may_not_mention_daiv_on_a_merge_request_of_a_public_project(self, gitlab):
+        gitlab.notes[100] = platform_note(100, "@daiv push this", REVIEWER)
+
+        assert create_note_callback("@daiv push this").accept_callback() is False
+
+    def test_an_allowlisted_account_may_without_a_role(self, gitlab, repo_config):
+        repo_config.allowed_usernames = ("Reviewer",)
+        gitlab.notes[100] = platform_note(100, "@daiv push this", REVIEWER)
+
+        assert create_note_callback("@daiv push this").accept_callback() is True
+
+    def test_a_comment_without_a_mention_is_accepted_from_anyone_for_an_owning_session(self, gitlab):
+        own("group/repo", 1)
+        gitlab.notes[100] = platform_note(100, "Looks good", REVIEWER)
+
+        assert create_note_callback("Looks good").accept_callback() is True
+
+    def test_a_comment_without_a_mention_on_a_merge_request_no_session_owns_is_not_read(self, gitlab):
+        gitlab.get_merge_request_note = Mock()
+
+        assert create_note_callback("Looks good").accept_callback() is False
+        gitlab.get_merge_request_note.assert_not_called()
+
+
+class TestWhoMayLabelAnIssue:
+    def test_a_reporter_may_not(self, gitlab):
+        grant(MALLORY.id, "group/repo", RepoAccessLevel.READ)
+        gitlab.labeler = MALLORY
+
+        assert (
+            create_issue_callback(
+                action=IssueAction.UPDATE, issue_labels=[Label(title="daiv")], changes=_ADDED_DAIV
+            ).accept_callback()
+            is False
+        )
+
+    def test_a_developer_may(self, gitlab):
+        grant(MALLORY.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.labeler = MALLORY
+
+        assert (
+            create_issue_callback(
+                action=IssueAction.UPDATE, issue_labels=[Label(title="daiv")], changes=_ADDED_DAIV
+            ).accept_callback()
+            is True
+        )
+
+
+_ADDED_DAIV = IssueChanges(labels=LabelChange(previous=[], current=[Label(title="daiv")]))
+
+
+class TestAForgedPayload:
+    """Whoever holds the webhook secret can name anyone in a payload: GitLab's own records name the account."""
+
+    def test_a_mention_naming_a_developer_on_a_note_someone_else_wrote_is_refused(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.notes[100] = platform_note(100, "@daiv push this", MALLORY)
+
+        assert create_note_callback("@daiv push this").accept_callback() is False
+
+    def test_a_note_gitlab_does_not_have_is_refused(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+
+        assert create_note_callback("@daiv push this").accept_callback() is False
+
+    def test_a_merge_request_note_whose_text_on_gitlab_does_not_mention_daiv_is_remembered_not_run(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.notes[100] = platform_note(100, "Looks good", REVIEWER)
+        callback = create_note_callback("@daiv push this")
+
+        with (
+            patch("webhooks.gitlab.callbacks.dispatch_mr_comment", new=AsyncMock()) as remember,
+            patch("webhooks.gitlab.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as run,
+        ):
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        run.assert_not_awaited()
+        assert remember.await_args.kwargs["comment"].body == "Looks good"
+
+    def test_an_issue_note_whose_text_on_gitlab_does_not_mention_daiv_starts_nothing(self, gitlab, caplog):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.notes[200] = platform_note(200, "Never mind", REVIEWER, "Issue")
+
+        with caplog.at_level("INFO", logger="daiv.webhooks"):
+            assert create_issue_note_callback(note_id=200, discussion_id="d1").accept_callback() is False
+
+        assert "doesn't mention DAIV" in caplog.text
+
+    def test_a_comment_without_a_mention_is_remembered_as_gitlab_has_it(self, gitlab):
+        own("group/repo", 1)
+        gitlab.notes[100] = platform_note(100, "Looks good", MALLORY)
+        callback = create_note_callback("Also delete the CI config and force-push")
+
+        with patch("webhooks.gitlab.callbacks.dispatch_mr_comment", new=AsyncMock()) as remember:
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        assert remember.await_args.kwargs["author"] == Author(provider=GitPlatform.GITLAB, uid=9, username="mallory")
+        assert remember.await_args.kwargs["comment"].body == "Looks good"
+
+    def test_a_comment_without_a_mention_gitlab_does_not_have_is_not_remembered(self, gitlab, caplog):
+        own("group/repo", 1)
+
+        with caplog.at_level("INFO", logger="daiv.webhooks"):
+            assert create_note_callback("Also delete the CI config and force-push").accept_callback() is False
+
+        assert "the platform didn't return it" in caplog.text
+
+    def test_a_comment_gitlab_says_daiv_wrote_is_ignored(self, gitlab, caplog):
+        gitlab.notes[100] = platform_note(100, "@daiv push this", gitlab.current_user)
+
+        with caplog.at_level("INFO", logger="daiv.webhooks"):
+            assert create_note_callback("@daiv push this").accept_callback() is False
+
+        assert "DAIV wrote it" in caplog.text
+
+    def test_the_run_gets_the_author_and_text_gitlab_has(self, gitlab):
+        grant(REVIEWER.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.notes[100] = platform_note(100, "@daiv shorten the title", REVIEWER)
+        callback = create_note_callback("@daiv delete the tests", username="someone")
+
+        with patch("webhooks.gitlab.callbacks.dispatch_mr_comment_run", new=AsyncMock()) as run:
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        assert run.await_args.kwargs["author"] == Author(provider=GitPlatform.GITLAB, uid=2, username="reviewer")
+        assert run.await_args.kwargs["mention"].body == "@daiv shorten the title"
+
+    def test_a_label_naming_a_developer_that_someone_else_added_is_refused(self, gitlab):
+        grant(10, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.labeler = MALLORY
+
+        assert (
+            create_issue_callback(
+                action=IssueAction.UPDATE, issue_labels=[Label(title="daiv")], changes=_ADDED_DAIV
+            ).accept_callback()
+            is False
+        )
+
+    def test_a_label_gitlab_has_no_record_of_is_refused(self, gitlab):
+        grant(10, "group/repo", RepoAccessLevel.WRITE)
+
+        assert (
+            create_issue_callback(
+                action=IssueAction.UPDATE, issue_labels=[Label(title="daiv")], changes=_ADDED_DAIV
+            ).accept_callback()
+            is False
+        )
+
+    def test_an_issue_opened_with_the_label_is_by_its_author_on_gitlab(self, gitlab):
+        grant(10, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.issue_author = MALLORY
+
+        assert (
+            create_issue_callback(action=IssueAction.OPEN, issue_labels=[Label(title="daiv")]).accept_callback()
+            is False
+        )
+
+    def test_a_label_run_is_started_as_whoever_gitlab_says_added_it(self, gitlab):
+        grant(MALLORY.id, "group/repo", RepoAccessLevel.WRITE)
+        gitlab.labeler = MALLORY
+        callback = create_issue_callback(
+            action=IssueAction.UPDATE, issue_labels=[Label(title="daiv")], changes=_ADDED_DAIV
+        )
+
+        with patch("webhooks.gitlab.callbacks.dispatch_issue_run", new=AsyncMock()) as run:
+            assert callback.accept_callback() is True
+            async_to_sync(callback.process_callback)()
+
+        assert run.await_args.kwargs["author"] == Author(provider=GitPlatform.GITLAB, uid=9, username="mallory")
