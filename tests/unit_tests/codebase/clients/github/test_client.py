@@ -836,6 +836,43 @@ class TestGitHubClient:
         )
         github_client._integration.get_access_token.assert_not_called()
 
+    def test_the_cli_token_asks_only_for_what_the_installation_grants(self, github_client):
+        github_client.client_installation.id = 67890
+        github_client._integration.get_app_installation.return_value = Mock(
+            permissions={
+                "actions": "read",
+                "administration": "write",
+                "checks": "write",
+                "contents": "write",
+                "issues": "write",
+                "metadata": "read",
+                "workflows": "write",
+            }
+        )
+        github_client._integration.requester.requestJsonAndCheck.return_value = ({}, {"token": "ghs-cli"})
+        repository = Repository(
+            pk=42,
+            slug="owner/repo",
+            name="repo",
+            clone_url="https://github.com/owner/repo.git",
+            html_url="https://github.com/owner/repo",
+            default_branch="main",
+            git_platform=GitPlatform.GITHUB,
+        )
+
+        requested = {"actions": "write", "checks": "read", "contents": "write", "metadata": "read", "statuses": "read"}
+
+        assert github_client.mint_repository_token(repository, requested) == "ghs-cli"
+        github_client._integration.requester.requestJsonAndCheck.assert_called_once_with(
+            "POST",
+            "/app/installations/67890/access_tokens",
+            headers={"Accept": Consts.mediaTypeIntegrationPreview},
+            input={
+                "permissions": {"actions": "read", "checks": "read", "contents": "write", "metadata": "read"},
+                "repository_ids": [42],
+            },
+        )
+
     def test_github_load_repo_raises_clone_ref_not_found_when_branch_gone(self, github_client):
         repository = Repository(
             pk=1,
