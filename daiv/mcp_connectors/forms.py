@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
+from core.ssrf import BlockedAddressError, PublicResolver
 from mcp_connectors.constants import RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
 
@@ -143,6 +145,20 @@ class MCPServerForm(forms.ModelForm):
         if name in RESERVED_MCP_NAMES:
             raise forms.ValidationError(_("'%(name)s' is a reserved name and cannot be used.") % {"name": name})
         return name
+
+    def clean_url(self):
+        """A personal server must resolve to public addresses only; the client checks again on every connection, as
+        DNS can change."""
+        url = self.cleaned_data["url"]
+        if self.scope == MCPServer.Visibility.USER and "url" in self.changed_data:
+            try:
+                PublicResolver.resolve(urlsplit(url).hostname or "")
+            except BlockedAddressError as exc:
+                raise forms.ValidationError(
+                    _("Personal MCP servers must use a host that resolves to public addresses only; %(host)s does not.")
+                    % {"host": exc.host}
+                ) from exc
+        return url
 
     def clean(self):
         cleaned = super().clean()

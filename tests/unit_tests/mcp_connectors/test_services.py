@@ -290,7 +290,12 @@ async def test_test_connection_reports_unreachable_host_as_warning(caplog):
     from mcp_connectors.services import test_connection
 
     with caplog.at_level("WARNING", logger="daiv.mcp_connectors"):
-        result = await test_connection({"transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": []})
+        result = await test_connection({
+            "transport": "http",
+            "url": "http://127.0.0.1:1/mcp",
+            "headers": [],
+            "public_only": False,
+        })
 
     assert result["ok"] is False
     assert result["error"].startswith("ConnectError:")
@@ -927,3 +932,87 @@ def test_sync_persists_the_server_icon(monkeypatch):
     server.refresh_from_db()
     assert server.icon == "https://x.test/i.png"
     assert services.composer_server_rows([server])[0]["icon"] == server.icon
+
+
+@pytest.mark.django_db
+def test_build_runtime_servers_pins_only_personal_servers_to_public_addresses(member_user):
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server("glob", url="http://mcp_rt:8000/mcp")
+    make_server("mine", scope=MCPServer.Visibility.USER, user=member_user, url="https://u.test/mcp")
+
+    servers = dict(build_runtime_servers(user_id=member_user.id))
+
+    assert (servers["glob"].public_only, servers["mine"].public_only) == (False, True)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("scope", "public_only"), [(MCPServer.Visibility.USER, True), (MCPServer.Visibility.GLOBAL, False)]
+)
+def test_sync_discovered_tools_pins_only_a_personal_server(monkeypatch, member_user, scope, public_only):
+    user = member_user if scope == MCPServer.Visibility.USER else None
+    server = make_server("sync-scope", scope=scope, user=user)
+    captured = {}
+
+    async def fake_test_connection(payload):
+        captured["payload"] = payload
+        return {"ok": True, "tools": []}
+
+    monkeypatch.setattr(services, "test_connection", fake_test_connection)
+    services.sync_discovered_tools(server)
+
+    assert captured["payload"]["public_only"] is public_only
+
+
+async def test_test_connection_refuses_a_public_only_server_that_resolves_internally(fake_dns, fake_network):
+    from mcp_connectors.services import test_connection
+
+    fake_dns.add("internal.test", "10.0.0.5")
+
+    result = await test_connection({
+        "transport": "http",
+        "url": "http://internal.test/mcp",
+        "headers": [],
+        "public_only": True,
+    })
+
+    assert result["ok"] is False
+    assert "must resolve to public addresses only" in result["error"]
+    assert fake_network.connections == []
+
+
+async def test_test_connection_answers_a_host_that_does_not_resolve_as_it_answers_an_internal_one(
+    fake_dns, fake_network
+):
+    from mcp_connectors.services import test_connection
+
+    fake_dns.add("internal.test", "10.0.0.5")
+    errors = {}
+    for host in ("internal.test", "unknown.test"):
+        result = await test_connection({"transport": "http", "url": f"http://{host}/mcp", "headers": []})
+        errors[host] = result["error"].replace(host, "HOST")
+
+    assert errors["internal.test"] == errors["unknown.test"]
+
+
+async def test_test_connection_sends_a_public_only_probe_through_the_environment_proxy(
+    monkeypatch, fake_dns, fake_network
+):
+    from mcp_connectors.services import test_connection
+
+    monkeypatch.setenv("HTTP_PROXY", "http://egress.test:3128")
+    fake_dns.add("public.test", "93.184.216.34")
+
+    await test_connection({"transport": "http", "url": "http://public.test/mcp", "headers": [], "public_only": True})
+
+    assert fake_network.connections
+    assert {connection.host for connection in fake_network.connections} == {"egress.test"}
+
+
+async def test_test_connection_restricts_a_probe_that_does_not_say_otherwise(fake_network):
+    from mcp_connectors.services import test_connection
+
+    result = await test_connection({"transport": "http", "url": "http://127.0.0.1:1/mcp", "headers": []})
+
+    assert "must resolve to public addresses only" in result["error"]
+    assert fake_network.connections == []

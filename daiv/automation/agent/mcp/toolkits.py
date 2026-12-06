@@ -28,7 +28,8 @@ async def _list_server_tools(name: str, server: UserMcpServer) -> list[BaseTool]
     """
     try:
         tools = await asyncio.wait_for(
-            list_tools(build_client(server.type, server.url, server.headers)), timeout=settings.TOOL_LOAD_TIMEOUT
+            list_tools(build_client(server.type, server.url, server.headers, public_only=server.public_only)),
+            timeout=settings.TOOL_LOAD_TIMEOUT,
         )
     except Exception as exc:  # never BaseException: CancelledError must propagate
         failure = classify(exc)

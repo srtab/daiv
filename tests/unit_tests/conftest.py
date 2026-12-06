@@ -60,6 +60,7 @@ from core.sandbox.schemas import (
     StartSessionRequest,
 )
 from core.site_settings import SiteSnapshot, site_settings
+from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -617,6 +618,16 @@ def _no_repo_access_backstop():
     cache.delete("repo-access:backstop-probe")
     with patch("codebase.authorization._enqueue_sync"):
         yield
+
+
+@pytest.fixture
+def fake_dns(monkeypatch) -> FakeDNS:
+    return FakeDNS().install(monkeypatch)
+
+
+@pytest.fixture
+def fake_network(monkeypatch) -> FakeNetwork:
+    return FakeNetwork().install(monkeypatch)
 
 
 @pytest.fixture

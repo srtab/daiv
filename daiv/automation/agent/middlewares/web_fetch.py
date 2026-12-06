@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
-import ipaddress
 import logging
 import re
+import zlib
 from typing import TYPE_CHECKING, Annotated, NamedTuple
 from urllib.parse import unquote, urldefrag, urljoin, urlparse, urlunparse
 
@@ -20,12 +20,14 @@ from langchain_core.tools import tool
 from automation.agent.base import get_model
 from automation.conf import settings as automation_env_settings
 from core.site_settings import site_settings
+from core.ssrf import BlockedAddressError, PublicOnlyRouting
 from daiv import USER_AGENT
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Iterator
 
     from bs4 import PageElement
+    from httpx import Response
     from pydantic import SecretStr
 
 logger = logging.getLogger("daiv.tools")
@@ -101,29 +103,15 @@ def _upgrade_http_to_https(url: str) -> str:
     return url
 
 
-def _is_private_or_local(hostname: str) -> bool:
-    """
-    Check if a hostname is a private/local IP address or localhost.
-    """
-    # Check hostname literals first
-    if hostname.lower() in {"localhost", "localhost.localdomain"}:
-        return True
-
-    try:
-        ip = ipaddress.ip_address(hostname)
-        return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
-    except ValueError:
-        # Not a valid IP address, could be a hostname
-        # Check for localhost-like patterns
-        return hostname.lower().endswith(".local") or hostname.lower().endswith(".localhost")
-
-
 def _is_valid_http_url(url: str) -> bool:
     parsed = urlparse(url)
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
 _MAX_REDIRECTS = 5
+_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+# Only zlib can stop mid-chunk at the size cap; httpx's own decoders inflate a whole chunk first.
+_ACCEPT_ENCODING = "gzip, deflate"
 
 
 class _CrossHostRedirectError(Exception):
@@ -132,58 +120,123 @@ class _CrossHostRedirectError(Exception):
         self.url = url
 
 
-async def _fetch_url_text(
-    url: str,
-    *,
-    timeout_seconds: int,
-    proxy_url: str | None,
-    extra_headers: dict[str, str] | None = None,
-    _redirects_left: int = _MAX_REDIRECTS,
-) -> tuple[str, str, str]:
+class _PageFetcher:
     """
-    Returns (final_url, content_type, page_raw).
+    GETs a page over public addresses only (see ``core.ssrf``), following same-host redirects, so neither a redirect
+    nor a DNS answer that changes between hops reaches an internal service, and caps the decoded body.
     """
-    from httpx import AsyncClient, HTTPError
 
-    # SSRF protection: block private/local addresses (checked on every redirect to guard against DNS rebinding).
-    parsed = urlparse(url)
-    hostname = parsed.hostname or ""
-    if _is_private_or_local(hostname):
-        raise ValueError(
-            f"Requests to private/local addresses are blocked: {url}. web_fetch runs outside the sandbox: reach a "
-            "service you started in the sandbox with `bash` or the browser tools, if the run has them."
-        )
+    def __init__(self, *, timeout_seconds: int, proxy_url: str | None, extra_headers: dict[str, str] | None = None):
+        self._timeout_seconds = timeout_seconds
+        self._proxy_url = proxy_url
+        self._headers = {"User-Agent": USER_AGENT, **(extra_headers or {}), "Accept-Encoding": _ACCEPT_ENCODING}
 
-    request_headers = {"User-Agent": USER_AGENT, **(extra_headers or {})}
+    async def fetch(self, url: str, *, redirects_left: int = _MAX_REDIRECTS) -> tuple[str, str, str]:
+        """
+        Returns (final_url, content_type, page_raw).
+        """
+        from httpx import HTTPError
 
-    async with AsyncClient(proxy=proxy_url, follow_redirects=False) as client:
         try:
-            response = await client.get(url, headers=request_headers, timeout=timeout_seconds)
-        except HTTPError as e:
-            raise ValueError(f"Failed to fetch {url}: {e!r}") from e
+            response, body = await self._get(url)
+        except BlockedAddressError as e:
+            raise ValueError(
+                f"Cannot fetch {url}: its host must resolve to public addresses only. web_fetch runs outside the "
+                "sandbox: reach a service you started in the sandbox with `bash` or the browser tools, if the run has "
+                "them."
+            ) from e
+        except (HTTPError, OSError) as e:
+            logger.warning("web_fetch could not fetch %s", url, exc_info=True)
+            raise ValueError(f"Failed to fetch {url}: {self._failure_reason(e)}") from e
 
-    # Handle redirects manually so we can detect cross-host redirects.
-    if 300 <= response.status_code < 400 and response.headers.get("location"):
-        redirect_url = urljoin(url, response.headers["location"])
-        if urlparse(redirect_url).netloc != urlparse(url).netloc:
-            raise _CrossHostRedirectError(redirect_url)
+        # Handle redirects manually so we can detect cross-host redirects.
+        if location := self._redirect_location(response):
+            redirect_url = _upgrade_http_to_https(urljoin(url, location))
+            if redirect_url == url:
+                raise ValueError(f"{url} redirects to plain HTTP, which web_fetch does not follow")
+            if urlparse(redirect_url).netloc != urlparse(url).netloc:
+                raise _CrossHostRedirectError(redirect_url)
 
-        if _redirects_left <= 0:
-            raise ValueError(f"Too many redirects while fetching {url}")
+            if redirects_left <= 0:
+                raise ValueError(f"Too many redirects while fetching {url}")
 
-        # Same-host redirects are fine to follow automatically (e.g., path normalization).
-        return await _fetch_url_text(
-            redirect_url,
-            timeout_seconds=timeout_seconds,
-            proxy_url=proxy_url,
-            extra_headers=extra_headers,
-            _redirects_left=_redirects_left - 1,
+            # Same-host redirects are fine to follow automatically (e.g., path normalization).
+            return await self.fetch(redirect_url, redirects_left=redirects_left - 1)
+
+        if response.status_code >= 400:
+            raise ValueError(f"Failed to fetch {url} - status code {response.status_code}")
+
+        return (
+            str(response.url),
+            response.headers.get("content-type", ""),
+            body.decode(response.encoding or "utf-8", errors="replace"),
         )
 
-    if response.status_code >= 400:
-        raise ValueError(f"Failed to fetch {url} - status code {response.status_code}")
+    async def _get(self, url: str) -> tuple[Response, bytes]:
+        """
+        GET ``url`` without following redirects; the body is read, up to ``_MAX_RESPONSE_BYTES``, only for a page.
+        """
+        from httpx import AsyncClient, AsyncHTTPTransport
 
-    return (str(response.url), response.headers.get("content-type", ""), response.text)
+        client = AsyncClient(**PublicOnlyRouting(AsyncHTTPTransport).client_options(proxy=self._proxy_url))
+        async with client, client.stream("GET", url, headers=self._headers, timeout=self._timeout_seconds) as response:
+            is_page = response.status_code < 400 and not self._redirect_location(response)
+            body = await self._read_capped(response, url) if is_page else b""
+        return response, body
+
+    @staticmethod
+    def _failure_reason(error: Exception) -> str:
+        from httpx import ConnectError, TimeoutException
+
+        if isinstance(error, TimeoutException | TimeoutError):
+            return "the request timed out"
+        if isinstance(error, ConnectError | OSError):
+            return "could not connect to the host"
+        return "the request failed"
+
+    @staticmethod
+    def _redirect_location(response: Response) -> str | None:
+        return (response.headers.get("location") or None) if response.is_redirect else None
+
+    @staticmethod
+    async def _read_capped(response: Response, url: str) -> bytes:
+        """
+        The decoded body, refused once it grows past ``_MAX_RESPONSE_BYTES``, however small it is compressed.
+        """
+        too_large = ValueError(f"Response from {url} is larger than {_MAX_RESPONSE_BYTES} bytes")
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > _MAX_RESPONSE_BYTES:
+            raise too_large
+        encoding = response.headers.get("content-encoding", "identity").strip().lower()
+        if encoding not in {"identity", "gzip", "x-gzip", "deflate"}:
+            raise ValueError(f"Response from {url} uses an unsupported content encoding: {encoding}")
+        body = bytearray()
+        if encoding == "identity":
+            async for data in response.aiter_raw():
+                body += data
+                if len(body) > _MAX_RESPONSE_BYTES:
+                    raise too_large
+            return bytes(body)
+        decompressor = zlib.decompressobj(zlib.MAX_WBITS | 32)
+        raw_deflate = False
+        try:
+            async for data in response.aiter_raw():
+                while data:
+                    try:
+                        body += decompressor.decompress(data, _MAX_RESPONSE_BYTES + 1 - len(body))
+                    except zlib.error:
+                        if encoding != "deflate" or body or raw_deflate:
+                            raise
+                        # Some servers send "deflate" without its zlib header, as httpx's own decoder allows.
+                        decompressor, raw_deflate = zlib.decompressobj(-zlib.MAX_WBITS), True
+                        continue
+                    data = decompressor.unconsumed_tail
+                    if len(body) > _MAX_RESPONSE_BYTES:
+                        raise too_large
+        except zlib.error as e:
+            logger.warning("web_fetch could not decode the %s response from %s", encoding, url, exc_info=True)
+            raise ValueError(f"Failed to decode the {encoding} response from {url}") from e
+        return bytes(body)
 
 
 def _cache_key_for_response(*, url: str, prompt: str) -> str:
@@ -223,12 +276,12 @@ async def _fetch_markdown_for_url(url: str, fragment: str = "") -> _Page:
         content_type, page_raw = cached
     else:
         auth_headers = _get_auth_headers_for_url(url)
-        _final_url, content_type, page_raw = await _fetch_url_text(
-            url,
+        fetcher = _PageFetcher(
             timeout_seconds=site_settings.web_fetch_timeout_seconds,
             proxy_url=automation_env_settings.WEB_FETCH_PROXY_URL,
             extra_headers=auth_headers or None,
         )
+        _final_url, content_type, page_raw = await fetcher.fetch(url)
 
     is_html = "<html" in page_raw[:200].lower() or ("text/html" in content_type) or not content_type
     if not is_html:
