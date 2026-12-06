@@ -47,6 +47,9 @@ class StubClient:
         self.issue_author = BaseUser(id=10, username="testuser")
         self.labeler: BaseUser | None = None
 
+    def get_repository(self, repo_id):
+        return None
+
     def get_issue_note(self, repo_id, issue_iid, note_id):
         return self._note(note_id)
 

@@ -60,10 +60,18 @@ class TriggerGate:
             self._log_unreadable(err, "Could not read who labeled issue %s#%s", self.repo_id, issue_iid)
             return None
 
-    @staticmethod
-    def _log_unreadable(err: Exception, msg: str, *args: object) -> None:
-        """A 404 is what a forged or deleted event gets, so a warning; any other failure drops a real trigger."""
-        logger.log(logging.WARNING if is_not_found(err) else logging.ERROR, msg, *args, exc_info=err)
+    def _log_unreadable(self, err: Exception, msg: str, *args: object) -> None:
+        """A 404 on a repository DAIV can still read is what a forged or deleted event gets, so a warning. Any other
+        failure, or a 404 because DAIV's account lost access to the repository, drops a real trigger."""
+        forged_or_deleted = is_not_found(err) and self._can_read_repository()
+        logger.log(logging.WARNING if forged_or_deleted else logging.ERROR, msg, *args, exc_info=err)
+
+    def _can_read_repository(self) -> bool:
+        try:
+            self.client.get_repository(self.repo_id)
+        except PLATFORM_ERRORS:
+            return False
+        return True
 
     def accepts_comment(self, note: Note | None, *, on_merge_request: bool) -> bool:
         """Whether ``note``, a comment as the platform has it, is accepted. It must exist and not be DAIV's own. On a
