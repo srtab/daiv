@@ -2124,7 +2124,7 @@
 <p>The context file tells DAIV about your repository's structure, conventions and constraints. Generate one with the <code>/init</code> skill; see <a href="../../features/slash-commands/#init">Slash commands and skills</a>. For branch names and commit messages, see <a href="../agent-skills/#set-branch-and-commit-conventions">Set branch and commit conventions</a>.</p>
 <p><code>suggest_context_file</code> and <code>session_link</code> also have site-wide switches in <a href="../../reference/site-configuration/">Site configuration</a>. DAIV applies them only when both the repository and the site allow them, so <code>true</code> here cannot turn on a feature the site turned off.</p>
 <h2 id="access-control">Access control</h2>
-<p>Access control restricts which users can interact with DAIV on this repository. It matters most on public repositories, where you want to stop arbitrary users from triggering DAIV.</p>
+<p>Access control decides who can trigger DAIV on this repository by labelling an issue for it or mentioning it on an issue or a merge request.</p>
 <table>
 <thead>
 <tr>
@@ -2139,7 +2139,7 @@
 <td><code>allowed_usernames</code></td>
 <td><code>list[str]</code></td>
 <td><code>[]</code></td>
-<td>Usernames allowed to interact with DAIV. When empty, all users are allowed.</td>
+<td>Usernames allowed to trigger DAIV, whatever their role. When empty, a label or a mention needs write access to the repository.</td>
 </tr>
 </tbody>
 </table>
@@ -2151,7 +2151,9 @@
 <a id="__codelineno-1-3" name="__codelineno-1-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bob</span>
 <a id="__codelineno-1-4" name="__codelineno-1-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">charlie</span>
 </code></pre></div></td></tr></table></div>
-<p>When the list is empty or omitted, all users can interact with DAIV. When it lists users, only they can trigger DAIV through issues, comments, merge request reviews and <a href="../../features/jobs-api/#ci-identity-tokens">CI identity tokens</a>. Username matching is case-insensitive. When <code>.daiv.yml</code> isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.</p>
+<p>When the list is empty or omitted, only accounts with write access to the repository can label an issue for DAIV or mention it: Developer or above on GitLab, and write, maintain or admin on GitHub. Guests, Reporters, read-only collaborators and accounts outside the repository can't, on a public repository too. DAIV reads these roles from its <a href="../../getting-started/accounts/#repository-access">repository access sync</a>, every 15 minutes by default, so a new member can trigger DAIV once the next sync has run. The same goes for everyone on a repository that was renamed or moved, because the sync records roles under the repository's path.</p>
+<p>When the list names users, only they can trigger DAIV through issues, comments, merge request reviews and <a href="../../features/jobs-api/#ci-identity-tokens">CI identity tokens</a>, whatever their role. To let someone without write access trigger DAIV, list them, along with everyone else who should keep triggering it. The same goes for automation that isn't a member or collaborator of the repository and so has no role there, such as a GitHub App or <code>github-actions[bot]</code> adding the label, or GitLab's Service Desk bot opening an issue. Username matching is case-insensitive. When <code>.daiv.yml</code> isn't UTF-8 text, or it or this list can't be parsed, for example a single name that isn't in a list, no one can trigger DAIV until it is fixed.</p>
+<p>DAIV checks the account the platform names, not the one in the webhook: the author of the comment, the account that last added the DAIV label, or the author of an issue opened with it. A comment or a label the platform has no record of starts nothing. Reopening an issue that has a DAIV label starts nothing either, because whoever reopens it didn't label it.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>The allowlist decides who can <strong>trigger</strong> DAIV, not who it reads. On a merge request a DAIV session owns, a comment that doesn't mention DAIV is remembered from anyone and shown to that session's next run as context (see <a href="../../features/pull-request-assistant/#a-merge-request-daiv-published">Pull request assistant</a>). On a public repository, treat those comments as untrusted input.</p>
@@ -2492,7 +2494,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 12:46:09 UTC">December 5, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 21:05:29 UTC">December 5, 2026</span>
   </span>
 
     
