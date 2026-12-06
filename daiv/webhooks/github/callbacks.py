@@ -19,7 +19,7 @@ from codebase.clients.github.client import github_conclusion_to_status
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
 from core.constants import has_bot_label, has_max_label
-from webhooks.actors import issue_actor, may_comment, may_trigger, read_comment
+from webhooks.actors import TriggerGate
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 from webhooks.github.models import (  # noqa: TC001
@@ -60,6 +60,10 @@ class GitHubCallback(BaseCallback):
     @property
     def _client(self) -> RepoClient:
         return RepoClient.create_instance()
+
+    @cached_property
+    def _trigger_gate(self) -> TriggerGate:
+        return TriggerGate(self._client, self._repo_config, self.repository.full_name)
 
 
 class IssueCallback(GitHubCallback):
@@ -106,7 +110,7 @@ class IssueCallback(GitHubCallback):
             )
             return False
 
-        return may_trigger(self._repo_config, self.repository.full_name, self._actor)
+        return self._trigger_gate.allows(self._actor)
 
     async def process_callback(self):
         if (actor := self._actor) is None:
@@ -122,7 +126,7 @@ class IssueCallback(GitHubCallback):
 
     @cached_property
     def _actor(self) -> PlatformUser | None:
-        return issue_actor(self._client, self.repository.full_name, self.issue.number, opened=self.action == "opened")
+        return self._trigger_gate.issue_actor(self.issue.number, opened=self.action == "opened")
 
 
 class IssueCommentCallback(GitHubCallback):
@@ -155,12 +159,8 @@ class IssueCommentCallback(GitHubCallback):
             and not Ownerships(self.repository.full_name).is_owned(self.issue.number)
         ):
             return False
-        return may_comment(
-            self._repo_config,
-            self.repository.full_name,
-            self._platform_comment,
-            self._client.current_user,
-            on_merge_request=self._is_merge_request_comment,
+        return self._trigger_gate.accepts_comment(
+            self._platform_comment, on_merge_request=self._is_merge_request_comment
         )
 
     async def process_callback(self):
@@ -218,8 +218,9 @@ class IssueCommentCallback(GitHubCallback):
     def _platform_comment(self) -> PlatformNote | None:
         """The comment as GitHub has it, read by the payload's ids: its author and text, not the payload's, are what
         DAIV acts on. ``None`` when GitHub doesn't return it."""
-        read = self._client.get_merge_request_note if self.issue.is_pull_request() else self._client.get_issue_note
-        return read_comment(read, self.repository.full_name, self.issue.number, self.comment.id)
+        return self._trigger_gate.read_comment(
+            self.issue.number, self.comment.id, on_merge_request=self.issue.is_pull_request()
+        )
 
     @property
     def _is_merge_request_comment(self) -> bool:
@@ -271,23 +272,13 @@ class PullRequestReviewCommentCallback(GitHubCallback):
         mentions_daiv = note_mentions_daiv(self.comment.body, self._client.current_user)
         if not mentions_daiv and not Ownerships(self.repository.full_name).is_owned(self.pull_request.number):
             return False
-        return may_comment(
-            self._repo_config,
-            self.repository.full_name,
-            self._platform_comment,
-            self._client.current_user,
-            on_merge_request=True,
-        )
+        return self._trigger_gate.accepts_comment(self._platform_comment, on_merge_request=True)
 
     @cached_property
     def _platform_comment(self) -> PlatformNote | None:
         """The review comment as GitHub has it; ``None`` when GitHub doesn't return it."""
-        return read_comment(
-            self._client.get_merge_request_note,
-            self.repository.full_name,
-            self.pull_request.number,
-            self.comment.id,
-            on_diff=True,
+        return self._trigger_gate.read_comment(
+            self.pull_request.number, self.comment.id, on_merge_request=True, on_diff=True
         )
 
     async def process_callback(self):

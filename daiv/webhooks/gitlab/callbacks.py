@@ -18,7 +18,7 @@ from codebase.clients.gitlab.utils import CHILD_PIPELINE_SOURCE
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import note_mentions_daiv
 from core.constants import has_bot_label, has_max_label
-from webhooks.actors import issue_actor, may_comment, may_trigger, read_comment
+from webhooks.actors import TriggerGate
 from webhooks.callbacks import BaseCallback
 from webhooks.dispatch import Author, Mention, dispatch_issue_run, dispatch_mr_comment, dispatch_mr_comment_run
 
@@ -58,6 +58,10 @@ class GitLabCallback(BaseCallback):
     @property
     def _client(self) -> RepoClient:
         return RepoClient.create_instance()
+
+    @cached_property
+    def _trigger_gate(self) -> TriggerGate:
+        return TriggerGate(self._client, self._repo_config, self.project.path_with_namespace)
 
 
 class IssueCallback(GitLabCallback):
@@ -113,7 +117,7 @@ class IssueCallback(GitLabCallback):
             )
             return False
 
-        return may_trigger(self._repo_config, self.project.path_with_namespace, self._actor)
+        return self._trigger_gate.allows(self._actor)
 
     async def process_callback(self):
         """
@@ -132,11 +136,8 @@ class IssueCallback(GitLabCallback):
 
     @cached_property
     def _actor(self) -> PlatformUser | None:
-        return issue_actor(
-            self._client,
-            self.project.path_with_namespace,
-            self.object_attributes.iid,
-            opened=self.object_attributes.action == IssueAction.OPEN,
+        return self._trigger_gate.issue_actor(
+            self.object_attributes.iid, opened=self.object_attributes.action == IssueAction.OPEN
         )
 
 
@@ -171,13 +172,7 @@ class NoteCallback(GitLabCallback):
             and not Ownerships(self.project.path_with_namespace).is_owned(self.merge_request.iid)
         ):
             return False
-        return may_comment(
-            self._repo_config,
-            self.project.path_with_namespace,
-            self._platform_note,
-            self._client.current_user,
-            on_merge_request=self._is_merge_request_note,
-        )
+        return self._trigger_gate.accepts_comment(self._platform_note, on_merge_request=self._is_merge_request_note)
 
     async def process_callback(self):
         """
@@ -236,15 +231,14 @@ class NoteCallback(GitLabCallback):
         The note as GitLab has it, read by the payload's ids: its author and text, not the payload's, are what DAIV
         acts on. ``None`` when GitLab has no such note.
         """
-        repo_id, note_id = self.project.path_with_namespace, self.object_attributes.id
+        note_id = self.object_attributes.id
         if self.object_attributes.noteable_type == NoteableType.ISSUE and self.issue is not None:
-            return read_comment(self._client.get_issue_note, repo_id, self.issue.iid, note_id)
+            return self._trigger_gate.read_comment(self.issue.iid, note_id, on_merge_request=False)
         if self.merge_request is not None:
-            return read_comment(
-                self._client.get_merge_request_note,
-                repo_id,
+            return self._trigger_gate.read_comment(
                 self.merge_request.iid,
                 note_id,
+                on_merge_request=True,
                 on_diff=self.object_attributes.type == NoteType.DIFF_NOTE,
             )
         return None

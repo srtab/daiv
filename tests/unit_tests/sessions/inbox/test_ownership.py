@@ -221,6 +221,22 @@ class TestJudgedPipeline:
         assert (ownership.last_pipeline_id, ownership.last_pipeline_status) == (200, "failed")
 
 
+class TestIsOwned:
+    async def test_an_open_merge_request_a_session_owns_is_owned(self):
+        await _claim(await _publishing_run(None))
+
+        assert await sync_to_async(Ownerships(REPO).is_owned)(9) is True
+
+    async def test_an_unowned_closed_or_other_repositorys_merge_request_is_not(self):
+        await _claim(await _publishing_run(None))
+        is_owned = sync_to_async(Ownerships(REPO).is_owned)
+
+        assert await is_owned(10) is False
+        assert await sync_to_async(Ownerships("group/other").is_owned)(9) is False
+        await MergeRequestOwnership.objects.aupdate(closed_at=timezone.now())
+        assert await is_owned(9) is False
+
+
 class TestOpenOwnership:
     async def test_it_names_the_owning_session(self):
         run = await _publishing_run(None)
