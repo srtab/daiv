@@ -116,7 +116,7 @@ class SingletonManager(models.Manager["SiteConfiguration"]):
 class EncryptedFieldDescriptor:
     """
     Descriptor that transparently encrypts on set and decrypts on get
-    for fields storing Fernet-encrypted values in the database.
+    for fields storing values encrypted by :mod:`core.encryption` in the database.
     """
 
     def __init__(self, field_name: str):
@@ -160,7 +160,7 @@ class EncryptedFieldDescriptor:
 
 class EncryptedJSONFieldDescriptor:
     """
-    Descriptor that transparently JSON-serializes then Fernet-encrypts on set,
+    Descriptor that transparently JSON-serializes then encrypts on set,
     and decrypts then JSON-deserializes on get. Storage column convention is
     ``_<field_name>_encrypted`` (TextField).
 

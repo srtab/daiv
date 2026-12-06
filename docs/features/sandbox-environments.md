@@ -93,7 +93,7 @@ Each variable has a name and a value. A name is a shell identifier: letters, dig
 !!! warning "The agent can read secret variables"
     **Secret** hides a value only in the dashboard and in API and MCP responses. In the sandbox it is an ordinary environment variable, which the agent and its commands can read (`printenv`) and leak into a file, a commit or a reply. To use a token for HTTP requests without exposing it, add it as a credential on an [allowed host](#allowed-hosts): the egress proxy adds it, and it never enters the sandbox.
 
-DAIV encrypts the values with Fernet before it stores them and decrypts them when a run needs them, using `DAIV_ENCRYPTION_KEY` (see [Environment variables](../reference/env-variables.md#external-url-and-encryption-key)). If the key changes and DAIV can no longer decrypt the stored values, the form refuses to save until you re-enter every secret value. Agent runs continue without the unreadable variables.
+DAIV encrypts the values with AES-256-GCM before it stores them and decrypts them when a run needs them, using `DAIV_ENCRYPTION_KEY` (see [Environment variables](../reference/env-variables.md#external-url-and-encryption-key)). If the key changes and DAIV can no longer decrypt the stored values, the form refuses to save until you re-enter every secret value. Agent runs continue without the unreadable variables.
 
 ## Network access and egress policy
 
@@ -122,7 +122,7 @@ With **Network** **On**, the policy must permit something. DAIV rejects a policy
 
 The proxy always inspects the TLS traffic of every reachable host, which is what lets it add credentials and enforce the method rules. You cannot turn that off.
 
-DAIV encrypts credential values with Fernet before it stores them, and never sends them back to the browser or in an API or MCP response. A saved credential shows the placeholder `🔒 keep existing`, and saving keeps it unless you type a new value. An environment has at most 100 allowed-host rules and 100 credentials, and the encrypted credentials together may not exceed 32 KiB. A credential header name must be a valid HTTP header name, and its value cannot contain a line break.
+DAIV encrypts credential values with AES-256-GCM before it stores them, and never sends them back to the browser or in an API or MCP response. A saved credential shows the placeholder `🔒 keep existing`, and saving keeps it unless you type a new value. An environment has at most 100 allowed-host rules and 100 credentials, and the encrypted credentials together may not exceed 32 KiB. A credential header name must be a valid HTTP header name, and its value cannot contain a line break.
 
 If DAIV cannot decrypt an environment's egress credentials at run time, or its egress configuration is invalid, the run starts with no network access.
 

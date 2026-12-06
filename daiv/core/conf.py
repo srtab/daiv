@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -8,8 +10,15 @@ class CoreSettings(BaseSettings):
     ENCRYPTION_KEY: SecretStr | None = Field(
         default=None,
         description=(
-            "Fernet encryption key for encrypting secrets stored in the database. "
-            "If not set, a key is derived from DJANGO_SECRET_KEY via HKDF."
+            "Key for encrypting secrets stored in the database: a raw Fernet key or any passphrase. "
+            "If not set, the keys are derived from DJANGO_SECRET_KEY via HKDF."
+        ),
+    )
+    ENCRYPTION_ALGORITHM: Literal["aes256gcm", "fernet"] = Field(
+        default="aes256gcm",
+        description=(
+            "Algorithm for newly stored secrets. Values stored with either algorithm stay readable; "
+            "'fernet' is for rolling back to a DAIV version that can't read AES-256-GCM values."
         ),
     )
 
