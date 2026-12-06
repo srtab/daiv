@@ -2,6 +2,7 @@
 title: "Agent memory the model never gets to rewrite"
 date: 2027-02-23
 summary: "In DAIV's repository memory the model proposes named changes, code applies them to append-only rows, and code renders what later runs read."
+description: "In DAIV's repository memory the model proposes changes; code applies them to append-only rows and renders what later runs read."
 author: Sandro Rodrigues
 image: memory-flow.png
 ---

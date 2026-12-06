@@ -37,6 +37,16 @@ def test_summary_or_description_over_its_length_limit_is_rejected(write_post, ke
         posts.load_posts(posts.POSTS_DIR)
 
 
+def test_summary_too_long_for_a_snippet_needs_a_description(write_post):
+    long_summary = "x" * (posts.MAX_LENGTHS["description"] + 1)
+    write_post(summary=long_summary)
+    with pytest.raises(posts.PostError, match=r"egress\.md.*'description'"):
+        posts.load_posts(posts.POSTS_DIR)
+
+    write_post(summary=long_summary, description="Short.")
+    assert posts.load_posts(posts.POSTS_DIR)[0].description == "Short."
+
+
 def test_posts_are_newest_first(write_post):
     write_post(slug="old", date=date(2026, 12, 1))
     write_post(slug="new", date=date(2026, 12, 10))

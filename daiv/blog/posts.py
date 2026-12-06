@@ -26,7 +26,7 @@ _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)^---$\n?(.*)\Z", re.DOTALL | re.MULTILINE)
 _REQUIRED: dict[str, type] = {"title": str, "date": date, "summary": str, "author": str}
 _OPTIONAL: dict[str, type] = {"image": str, "draft": bool, "updated": date, "description": str}
-MAX_LENGTHS = {"summary": 160, "description": 150}
+MAX_LENGTHS = {"summary": 160, "description": 130}
 
 
 class PostError(ValueError):
@@ -102,6 +102,11 @@ def _validate(name: str, meta: dict) -> None:
             raise PostError(f"{name}: {key!r} must not be empty")
         if key in MAX_LENGTHS and len(value) > MAX_LENGTHS[key]:
             raise PostError(f"{name}: {key!r} must be at most {MAX_LENGTHS[key]} characters")
+    if "description" not in meta and len(meta["summary"]) > MAX_LENGTHS["description"]:
+        raise PostError(
+            f"{name}: the summary is longer than {MAX_LENGTHS['description']} characters, "
+            "so set a 'description' that fits a search snippet"
+        )
 
 
 def parse_post(path: Path) -> Post:

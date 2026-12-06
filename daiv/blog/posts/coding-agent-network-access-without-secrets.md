@@ -2,7 +2,7 @@
 title: "Giving a coding agent network access without giving it your secrets"
 date: 2026-12-08
 summary: "A coding agent's sandbox reaches the internet only through a proxy that enforces a host list and adds credentials on the way out, so the agent never holds them."
-description: "The sandbox reaches the internet only through a proxy that enforces a host list and adds credentials, so the agent never holds them."
+description: "The sandbox reaches the internet only through a proxy that enforces a host list and adds credentials; the agent never holds them."
 author: Sandro Rodrigues
 image: egress-policy.png
 ---
