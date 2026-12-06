@@ -703,6 +703,26 @@ async def test_fetch_url_text_refuses_names_that_resolve_internally(fake_dns, fa
     assert fake_network.connections == []
 
 
+async def test_fetches_a_page_in_an_allowed_internal_network(fake_dns, fake_network, allow_internal_networks):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("wiki.corp.internal", "10.1.2.3")
+
+    _final_url, _content_type, body = await _fetch("https://wiki.corp.internal/")
+
+    assert body == "ok"
+    assert [connection.host for connection in fake_network.connections] == ["10.1.2.3"]
+
+
+async def test_the_refusal_names_allowed_internal_addresses_once_an_internal_network_is_allowed(
+    fake_dns, fake_network, allow_internal_networks
+):
+    allow_internal_networks("10.0.0.0/8")
+    fake_dns.add("db.corp.example", "192.168.1.5")
+
+    with pytest.raises(ValueError, match="its host must resolve to public or allowed internal addresses only"):
+        await _fetch("https://db.corp.example/")
+
+
 async def test_same_host_redirect_after_dns_rebinding_is_refused(fake_dns, fake_network):
     fake_dns.add("rebind.test", PUBLIC, "169.254.169.254")
     fake_network.respond(302, headers={"Location": "/latest/meta-data/"})

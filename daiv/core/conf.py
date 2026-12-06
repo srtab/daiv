@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, IPvAnyNetwork, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,14 @@ class CoreSettings(BaseSettings):
         default=None,
         description=(
             "The audience (`aud`) a CI identity token must carry to submit jobs. Defaults to DAIV_EXTERNAL_URL."
+        ),
+    )
+
+    ALLOWED_INTERNAL_NETWORKS: tuple[IPvAnyNetwork, ...] = Field(
+        default=(),
+        description=(
+            "Internal networks that web_fetch and personal MCP servers may reach, besides public addresses. "
+            "Loopback, link-local, unspecified and multicast addresses stay refused even when listed."
         ),
     )
 

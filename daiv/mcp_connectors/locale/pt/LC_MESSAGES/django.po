@@ -36,6 +36,14 @@ msgstr "'%(name)s' é um nome reservado e não pode ser utilizado."
 
 #, python-format
 msgid ""
+"Personal MCP servers must use a host that resolves to public or allowed "
+"internal addresses only; %(host)s does not."
+msgstr ""
+"Os servidores MCP pessoais têm de usar um host que resolva apenas para "
+"endereços públicos ou internos permitidos; %(host)s não cumpre isso."
+
+#, python-format
+msgid ""
 "Personal MCP servers must use a host that resolves to public addresses only; "
 "%(host)s does not."
 msgstr ""

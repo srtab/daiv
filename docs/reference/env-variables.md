@@ -289,6 +289,19 @@ DAIV reads each key from a Docker secret named after the variable in lowercase, 
 
 These variables configure the tools the agent calls.
 
+### Internal networks
+
+`web_fetch` and personal MCP servers reach public addresses only, so that members and the agent cannot reach DAIV's own network through them. To let them reach intranet hosts, list those hosts' networks.
+
+| Variable                        | Description                                                    | Default        | Example |
+|---------------------------------|----------------------------------------------------------------|:--------------:|---------|
+| `DAIV_ALLOWED_INTERNAL_NETWORKS` | JSON array of internal networks, in CIDR notation, that `web_fetch` and personal MCP servers may reach besides public addresses. A single address is a network of one. *env-only* | *(none)* | `'["10.20.0.0/16", "192.168.40.0/24"]'` |
+
+DAIV judges the addresses a host resolves to, not its name. Without a proxy it connects to the address it checked, so a DNS answer that changes later cannot move a connection outside the listed networks. Once a network is listed, names reserved for local use, such as `.internal` or `.local`, are looked up and judged by their addresses too. Loopback, link-local (the cloud metadata address `169.254.169.254` included), unspecified and multicast addresses stay refused even inside a listed network. A value that is not a JSON array of networks, an empty value, or a network with host bits set, such as `10.0.0.1/8`, fails to parse and DAIV does not start.
+
+!!! warning
+    A listed network is open to everyone who uses DAIV. Anyone who can put text in front of the agent, such as an issue, a comment or a fetched page, can have `web_fetch` request it, and any member can point a personal MCP server at it. List only networks whose services every member may reach, and never the Docker network DAIV's own database, Redis and sandbox run on.
+
 ### Context file suggestion
 
 | Variable                        | Description                                                    | Default        | Example |
@@ -312,7 +325,7 @@ To use SearXNG, see [Set up SearXNG](site-configuration.md#set-up-searxng).
 
 The native `web_fetch` tool fetches a URL, converts HTML to markdown, and has a small model answer a prompt about the page. A `#fragment` on an HTML page's URL limits it to the section that anchor names. A page over the maximum content size is rejected with a list of its section anchors. A response over 10 MiB, counted after decompression, or compressed with anything but gzip or deflate is refused.
 
-`web_fetch` runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as `localhost`, `.local` or `.internal`. No setting lets it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, `AUTOMATION_WEB_FETCH_PROXY_URL` or the `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in `NO_PROXY` is fetched directly, as without one.
+`web_fetch` runs on the worker, outside the sandbox, so it refuses any host that does not resolve or that is or resolves to a private, loopback, link-local or otherwise non-public address, and names reserved for local use, such as `localhost`, `.local` or `.internal`. Only the networks listed in [`DAIV_ALLOWED_INTERNAL_NETWORKS`](#internal-networks) let it reach an internal host. Without a proxy it resolves the host itself and connects to the address it checked, on every redirect hop. Through a proxy, `AUTOMATION_WEB_FETCH_PROXY_URL` or the `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` environment variables, the proxy resolves the host: DAIV resolves it first and refuses it on the same terms, even when only the proxy could resolve it, but only the proxy's own rules can stop a DNS answer that changes between that check and the request. When only the environment variables set a proxy, a host listed in `NO_PROXY` is fetched directly, as without one.
 
 | Variable                        | Description                                                    | Default        | Example |
 |---------------------------------|----------------------------------------------------------------|:--------------:|---------|
