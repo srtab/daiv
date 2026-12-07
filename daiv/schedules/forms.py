@@ -3,13 +3,25 @@ from django import forms
 from sessions.forms import AgentRunFieldsMixin, RepoListField
 
 from accounts.models import User
-from schedules.models import ScheduledJob, ScheduleTemplate
+from schedules.models import WEEKDAY_CHOICES, ScheduledJob, ScheduleTemplate
 from schedules.services import clear_irrelevant_frequency_fields as _clear_irrelevant_frequency_fields
 from schedules.services import compute_next_run_or_raise
 
 
+class DaysOfWeekField(forms.TypedMultipleChoiceField):
+    """The Weekly day chips: cron weekdays, sorted and unique."""
+
+    def __init__(self, **kwargs):
+        super().__init__(choices=WEEKDAY_CHOICES, coerce=int, required=False, **kwargs)
+
+    def clean(self, value):
+        return sorted(set(super().clean(value)))
+
+
 class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
     """Form for creating a new schedule. Excludes ``is_enabled`` since new schedules are always enabled."""
+
+    days_of_week = DaysOfWeekField()
 
     class Meta:
         model = ScheduledJob
@@ -22,6 +34,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
             "frequency",
             "cron_expression",
             "time",
+            "days_of_week",
             "run_at",
             "agent_model",
             "agent_thinking_level",
@@ -71,6 +84,7 @@ class ScheduleTemplateForm(forms.ModelForm):
     """Admin form for creating/editing schedule templates."""
 
     repos = RepoListField(required=False)
+    days_of_week = DaysOfWeekField()
 
     class Meta:
         model = ScheduleTemplate
@@ -82,6 +96,7 @@ class ScheduleTemplateForm(forms.ModelForm):
             "frequency",
             "cron_expression",
             "time",
+            "days_of_week",
             "agent_model",
             "agent_thinking_level",
             "muted",

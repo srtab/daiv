@@ -53,6 +53,7 @@ class TestTemplateAdminGating:
                 "frequency": Frequency.WEEKLY,
                 "cron_expression": "",
                 "time": "09:00",
+                "days_of_week": ["1"],
                 "intent": "watch-find",
             },
         )

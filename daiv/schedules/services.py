@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 
 
 def clear_irrelevant_frequency_fields(cleaned_data: dict) -> dict:
-    """Drop stale ``cron_expression`` / ``time`` / ``run_at`` for the chosen frequency so
-    leftover values from another frequency don't trip ``_validate_frequency_fields``."""
+    """Drop stale ``cron_expression`` / ``time`` / ``days_of_week`` / ``run_at`` for the chosen
+    frequency so leftover values from another frequency don't trip ``_validate_frequency_fields``."""
     frequency = cleaned_data.get("frequency")
+    if frequency != Frequency.WEEKLY:
+        cleaned_data["days_of_week"] = []
     if frequency != Frequency.CUSTOM:
         cleaned_data["cron_expression"] = ""
     if frequency in (Frequency.HOURLY, Frequency.CUSTOM, Frequency.ONCE):
