@@ -62,7 +62,7 @@ Parameters:
                         class="workspace-row__action">{% icon "arrow-up" "h-3.5 w-3.5" %}</button>
                 {% endif %}
                 <button type="button"
-                        @click.stop="openBranchPicker(index)"
+                        @click.stop="openBranchPicker(index, $event.currentTarget)"
                         :aria-label="'{{ change_branch_template|escapejs }}'.replace('__LABEL__', repo.slug)"
                         class="workspace-row__branch">
                     {% icon "branch" "h-3.5 w-3.5" %}
@@ -203,6 +203,8 @@ Parameters:
          @click.outside="closePopover()"
          @keydown.escape.window="closePopover()"
          data-surface
+         :class="{ 'picker-popover--anchored': branchAnchor }"
+         :style="branchAnchor ? { '--picker-anchor-top': branchAnchor.top + 'px', '--picker-anchor-right': branchAnchor.right + 'px' } : {}"
          class="picker-popover picker-popover--inset">
         {% include "core/_sheet_head.html" with title=_("Branch") close_expr="closePopover()" %}
         <input type="search" name="q" autofocus autocomplete="off"

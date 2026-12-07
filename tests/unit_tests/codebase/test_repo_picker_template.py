@@ -109,3 +109,13 @@ def test_escape_goes_through_the_layered_handler():
     html = render_to_string("codebase/_repo_picker.html", CONTEXT | {"max_repos": 20})
 
     assert '@keydown.escape.window="escapeRepoPopover()"' in html
+
+
+def test_a_card_row_anchors_the_branch_picker_to_its_own_button():
+    html = render_to_string("codebase/_repo_picker.html", CONTEXT | {"variant": "card", "max_repos": 5})
+    page = BeautifulSoup(html, "html.parser")
+    branch = page.find("button", class_="workspace-row__branch")
+    popover = page.find("div", class_="picker-popover", attrs={"x-show": "popover === 'branch'"})
+
+    assert branch["@click.stop"] == "openBranchPicker(index, $event.currentTarget)"
+    assert "branchAnchor" in popover.get(":style", "")

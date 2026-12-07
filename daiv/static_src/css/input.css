@@ -5167,6 +5167,14 @@ html {
   }
   .picker-popover--wide { width: 340px; }
   .picker-popover--inset { left: 12px; }
+  /* Under the button that opened it, right edges aligned; the bottom sheet below 1100px ignores it. */
+  @media (width >= 1100px) {
+    .picker-popover--anchored {
+      top: var(--picker-anchor-top);
+      left: auto;
+      right: var(--picker-anchor-right);
+    }
+  }
 
   /* A picker's head exists only in its sheet form, which covers the trigger that would
      otherwise dismiss it; the sheets in the composer are always sheets, so theirs is
