@@ -14,12 +14,12 @@ You need access to the repositories you want to run against. A schedule runs wit
 
 1. In the sidebar, select **Manage schedules**, the list icon beside **Scheduled**.
 2. Select **Create schedule**.
-3. Enter a **Name**, for example `Weekly dep audit`.
-4. In the prompt box, describe what the agent does in each run.
-5. Select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
-6. Choose a **Frequency**, then fill the field it shows (see [Frequency options](#frequency-options)).
+3. At the top of the page, where it reads **Name this schedule**, enter a name, for example `Weekly dep audit`.
+4. In the **Workspace** card, select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
+5. In the prompt box under it, describe what the agent does in each run.
+6. In the **Schedule** card, choose how it **Repeats**, then fill the field it shows (see [Frequency options](#frequency-options)). **Next runs** previews the next three times it will run.
 7. Optionally set the other fields in [Schedule fields](#schedule-fields).
-8. Select **Create schedule**.
+8. In the bar at the bottom of the form, select **Create schedule**.
 
 The schedule is active as soon as you save it. To pause it, see [Manage schedules](#manage-schedules).
 
@@ -27,19 +27,20 @@ The schedule is active as soon as you save it. To pause it, see [Manage schedule
 
 | Field | Description |
 |-------|-------------|
-| **Name** | A short label for the schedule. |
-| Prompt box | What the agent does. It has the same form as a [jobs API](jobs-api.md) prompt. |
-| Repositories | One to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository. |
-| Agent picker | The model and thinking level the runs use. The picker starts on the instance's default model, and the schedule stores the model it shows. A run tries that model first, then the repository's `models.agent` model as a fallback. A schedule created over MCP without `agent_model` has no stored model and uses the repository's model, else the system default; see [`schedule_job` parameters](mcp-endpoint.md#schedule_job-parameters). |
-| Environment picker | The named [sandbox](sandbox.md) environment the runs use. It defaults to **Auto**, which resolves an environment for each repository. |
-| **Frequency** | How often the schedule runs; see [Frequency options](#frequency-options). |
-| **Time** | The time of day for **Daily**, **Weekdays** and **Weekly** schedules. |
-| **Cron Expression** | The five-field cron expression for a **Custom** schedule. |
+| **Name** | A short label for the schedule, edited in place at the top of its page. |
+| Prompt box | What the agent does. It has the same form as a [jobs API](jobs-api.md) prompt. Press Ctrl+Enter, or ⌘+Enter on a Mac, to save. |
+| Repositories | In the **Workspace** card: one to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository. |
+| Model | The model and thinking level the runs use, shown at the right of the prompt box. The picker starts on the instance's default model, and the schedule stores the model it shows. A run tries that model first, then the repository's `models.agent` model as a fallback. A schedule created over MCP without `agent_model` has no stored model and uses the repository's model, else the system default; see [`schedule_job` parameters](mcp-endpoint.md#schedule_job-parameters). |
+| MCP servers | The [MCP servers](../customization/mcp-tools.md) the runs load, behind **+** in the prompt box. The selection starts on the **Active** servers, and a dot on **+** shows that it differs from them. |
+| **Environment** | In the **Workspace** card: the named [sandbox](sandbox.md) environment the runs use. It defaults to **Auto**, which resolves an environment for each repository. |
+| **Repeats** | How often the schedule runs; see [Frequency options](#frequency-options). |
+| **At** | The time of day for **Daily**, **Weekdays** and **Weekly** schedules. |
+| **On** | The days a **Weekly** schedule runs, from Monday to Sunday. At least one day stays on, and a new schedule starts on Monday. |
+| **Cron expression** | The five-field cron expression for a **Custom** schedule. |
 | **Date & time** | The moment a **Once** schedule fires. |
-| **Intent** | What the schedule is for: **Watch & find**, **Do & change** or **Report**. The default is **Watch & find**. |
+| **What a run is for** | The schedule's intent: **Watch & find**, **Do & change** or **Report**. The default is **Watch & find**. |
 | **Mute notifications** | Silences all notifications for this schedule's runs, in-app and external. Off by default. The owner still gets the [Schedule can't run](#when-a-schedule-cant-run) notice. |
 | **Subscribers** | Other DAIV users who get the finish notifications; see [Subscribers](#subscribers). |
-| **Enabled** | On the edit page only. When off, the schedule does not run until you turn it on again. |
 
 Schedule times are read in the instance's fixed time zone, and a schedule has no time zone of its own; see [Time zone](#time-zone).
 
@@ -50,7 +51,7 @@ Schedule times are read in the instance's fixed time zone, and a schedule has no
 | **Hourly** | `0 * * * *` | Runs at the top of every hour. |
 | **Daily** | `{mm} {HH} * * *` | Runs once a day at the time you set. |
 | **Weekdays** | `{mm} {HH} * * 1-5` | Runs Monday through Friday at the time you set. |
-| **Weekly** | `{mm} {HH} * * 1` | Runs every Monday at the time you set. |
+| **Weekly** | `{mm} {HH} * * {days}` | Runs on the days you pick under **On**, at the time you set. Monday and Thursday at 09:00 is `0 9 * * 1,4`. |
 | **Custom** | Your expression | Any valid five-field cron expression: minute, hour, day of month, month, day of week. For example `0 */6 * * *` runs every 6 hours, and `0 9 1-7 * 1` runs on the first Monday of the month. |
 | **Once** | None | Runs a single time at the **Date & time** you set. |
 
@@ -99,14 +100,30 @@ Schedules that can't run come first, then running ones, then active ones by next
 
 From a row you can:
 
-- Select the row to open the edit page, where you change the schedule, including its **Enabled** setting. The row of a one-off schedule that has run opens its sessions instead.
+- Select the row to open the schedule's page; see [The schedule page](#the-schedule-page).
 - Select **Run now** to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the [Sessions](sessions.md) list filtered to the batch when it spans several repositories.
 - Select **Pause** or **Resume**. The list reorders and its counts update.
-- In the menu, select **Edit**, **Duplicate**, **View runs** or **Delete**. **Duplicate** creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. **View runs** opens the **Sessions** list filtered to the schedule's sessions. **Delete** is described in [Delete a schedule](#delete-a-schedule).
+- In the menu, select **Edit** (**Open** for a one-off schedule that has run), **Duplicate**, **View runs** or **Delete**. **Duplicate** creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. **View runs** opens the **Sessions** list filtered to the schedule's sessions. **Delete** is described in [Delete a schedule](#delete-a-schedule).
 
-A one-off schedule that has run offers no **Run now**, **Pause** or **Edit**.
+A one-off schedule that has run offers no **Run now** or **Pause**, and its page is read-only.
 
 Non-admin users see only their own schedules. Admins see everyone's, and the first avatar on each row shows whose it is.
+
+### The schedule page
+
+Selecting a schedule opens its page. The top of the page holds its name, which you can edit in place, its state, and its actions: **Run now**, **Pause** or **Resume**, and a menu (**⋯**) with **Duplicate**, **View runs** and **Delete**. A one-off schedule that has run offers only **Duplicate**. **Pause** and **Resume** keep any edits you have not saved yet.
+
+**Run now** runs the schedule as it was last saved, so it is unavailable while the page has unsaved changes. Save them first. If the run cannot start, you come back to the page with the reason.
+
+On the left, the form holds what the schedule does: the **Workspace** card, the prompt box, the **Schedule** card and the **Outcome & notifications** card; see [Schedule fields](#schedule-fields). The **Schedule** card sums up the frequency and the time with its time zone, such as `Every Mon, Thu` and `09:00 WET`. A bar at the bottom of the form shows **Unsaved changes** while you have edits; select **Save changes** to keep them or **Discard** to drop them.
+
+On the right, the page shows how the schedule is doing:
+
+- **Next runs**: the next three times it runs, and a countdown to the first. It updates as you edit the **Schedule** card, before you save, and shows what is wrong when the settings are invalid. A paused schedule shows the times dimmed: it won't run until you resume it.
+- **Recent runs**: its last 14 runs as bars, as on the list, then the newest five, each opening its session or batch, and **View all runs**, which opens the **Sessions** list filtered to the schedule.
+- **About**: its owner, when it was created, how many times it has run, counting **Run now**, and the template it was made from.
+
+On a narrow screen the page is one column: **Next runs**, the form, then **Recent runs** and **About**.
 
 ### Run history
 
@@ -121,16 +138,16 @@ The bars show only sessions you can open, so a batch an admin started on your sc
 !!! warning
     Deleting a schedule removes it permanently and cannot be undone. A run that is already running completes, but DAIV starts no new runs. The sessions the schedule produced remain, but its subscribers lose access to them.
 
-1. In the schedule's actions menu, select **Delete**, or select **Delete schedule** on its edit page.
+1. In the schedule's menu (**⋯**), on its row or at the top of its page, select **Delete**.
 2. On the confirmation page, select **Delete schedule**.
 
 ## When a schedule can't run
 
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
-- The schedule's row reads **Can't run** and shows the reason, and the edit page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
+- The schedule's row reads **Can't run** and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
 - The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access.
-- A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time and enable it to try again.
+- A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select **Resume** to try again.
 
 The failing state clears at the next scheduled run that starts, or when you change the schedule's repositories. **Run now** does not clear it.
 
@@ -146,7 +163,7 @@ Only the owner or an admin can change a schedule's subscribers.
 
 To add a subscriber:
 
-1. Open the schedule's form and find **Subscribers**.
+1. Open the schedule's page and find **Subscribers** in the **Outcome & notifications** card.
 2. Select **Add subscriber** and search for a user by username, email or name.
 3. Select a result to add the user.
 4. Select **Save changes**.
@@ -174,9 +191,9 @@ A schedule template is a reusable starting point for a schedule. It carries the 
 
 You need at least one template; an admin creates them. Then:
 
-1. Open the template gallery from the **Schedules** page, with **From template** or, on an empty list, **Start from template**. In the create form, use **Browse templates**.
+1. Open the template gallery from the **Schedules** page, with **From template** or, on an empty list, **Start from template**. On the create page, use **Browse templates** at the top.
 2. Search for a template. Each card shows its name, frequency, default repositories and description, and you can expand it for the full detail.
-3. Select **Use** on the template you want. If the create form has unsaved changes, DAIV asks `Discard your current changes and apply this template?` so you do not lose work.
+3. Select **Use** on the template you want. If the create page has unsaved changes, DAIV asks `Discard your current changes and apply this template?` so you do not lose work.
 4. Adjust the pre-filled fields, then select **Create schedule**.
 
 ### Create a schedule template
