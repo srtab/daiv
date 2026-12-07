@@ -1642,3 +1642,80 @@ class TestScheduleListView:
 
         assert len(response.context["rows"]) == 10
         assert len(ten) == len(one)
+
+
+@pytest.mark.django_db
+class TestScheduleListStrip:
+    def test_each_row_has_fourteen_slots(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL)
+
+        assert len(_schedule_row(member_client, schedule).select(".run-strip__bar")) == 14
+
+    def test_a_one_run_bar_opens_its_session(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        _, [session] = make_firing(schedule, RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(
+            run=session.runs.get(), status=EnvelopeStatus.FOUND_ISSUES, summary="Two new errors in the handler."
+        )
+
+        [link] = _schedule_row(member_client, schedule).select(".run-strip__link")
+        card = link.select_one('[role="tooltip"]').get_text(" ", strip=True)
+
+        assert link["href"] == reverse("session_detail", kwargs={"thread_id": session.thread_id})
+        assert "Found issues" in card
+        assert "daiv/test" in card
+        assert "Two new errors in the handler." in card
+        assert "Click to open this session" in card
+
+    def test_a_multi_repository_bar_opens_its_batch(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        batch_id, _ = make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, RunStatus.SUCCESSFUL)
+
+        [link] = _schedule_row(member_client, schedule).select(".run-strip__link")
+        card = link.select_one('[role="tooltip"]')
+
+        assert link["href"] == reverse("session_list") + f"?batch={batch_id}&archived=all"
+        assert "3 repositories" in card.get_text(" ", strip=True)
+        assert [item.get_text(" ", strip=True) for item in card.select("li")] == ["Failed 1", "Done 2"]
+        assert "Click to open these 3 sessions" in card.get_text(" ", strip=True)
+
+    def test_bars_stay_out_of_the_tab_order(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=60)
+        make_firing(schedule, RunStatus.FAILED)
+
+        links = _schedule_row(member_client, schedule).select(".run-strip__link")
+
+        assert len(links) == 2
+        assert all(link["tabindex"] == "-1" and link["aria-hidden"] == "true" for link in links)
+
+    def test_the_strip_names_its_runs(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.FAILED, minutes_ago=60)
+        _, [session] = make_firing(schedule, RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(run=session.runs.get(), status=EnvelopeStatus.ALL_CLEAR)
+
+        strip = _schedule_row(member_client, schedule).select_one(".run-strip")
+
+        assert strip["role"] == "img"
+        assert strip["aria-label"] == "Last 2 runs: 1 failed, 1 all clear"
+
+    def test_the_legend_lists_done_only_when_shown(self, member_client, member_user):
+        def legend():
+            soup = BeautifulSoup(member_client.get(reverse("schedule_list")).content, "html.parser")
+            return soup.select_one("#schedule-list .run-strip__legend").get_text(" ", strip=True)
+
+        _, [session] = make_firing(make_schedule(member_user, name="classified"), RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(run=session.runs.get(), status=EnvelopeStatus.ALL_CLEAR)
+        assert "Done" not in legend()
+
+        make_firing(make_schedule(member_user, name="unclassified"), RunStatus.SUCCESSFUL)
+        assert "Done" in legend()
+
+    def test_a_paused_row_dims_its_bars(self, member_client, member_user):
+        paused = make_schedule(member_user, name="paused", is_enabled=False)
+        active = make_schedule(member_user, name="active")
+
+        assert "run-strip--paused" in _schedule_row(member_client, paused).select_one(".run-strip")["class"]
+        assert "run-strip--paused" not in _schedule_row(member_client, active).select_one(".run-strip")["class"]

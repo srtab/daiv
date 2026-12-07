@@ -65,6 +65,9 @@
             <span class="run-strip__key"><span class="run-strip__swatch run-strip__bar--found"></span>{% translate "Found issues or needs input" %}</span>
             <span class="run-strip__key"><span class="run-strip__swatch run-strip__bar--attn"></span>{% translate "Needs attention or running" %}</span>
             <span class="run-strip__key"><span class="run-strip__swatch run-strip__bar--fail"></span>{% translate "Failed" %}</span>
+            {% if shows_done %}
+            <span class="run-strip__key"><span class="run-strip__swatch run-strip__bar--done"></span>{% translate "Done" %}</span>
+            {% endif %}
             <span class="run-strip__key"><span class="run-strip__swatch run-strip__bar--empty"></span>{% translate "No run" %}</span>
         </div>
     </section>

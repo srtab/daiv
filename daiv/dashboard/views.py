@@ -24,7 +24,7 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
-from dashboard.schedule_list import ScheduleBoard, countdown_formats
+from dashboard.schedule_list import DONE, ScheduleBoard, countdown_formats
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
 from schedules.models import ScheduleTemplate
@@ -283,9 +283,11 @@ class ScheduleListView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        rows = self.board.rows(list(context["schedules"]))
         return {
             **context,
-            "rows": self.board.rows(list(context["schedules"])),
+            "rows": rows,
+            "shows_done": any(firing and firing.outcome.key == DONE.key for row in rows for firing in row.firings),
             "counts": self.board.counts(),
             "countdown_formats": countdown_formats(),
             "schedule_templates": ScheduleTemplate.picker_payload(),

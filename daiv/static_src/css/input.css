@@ -5941,8 +5941,23 @@ html {
   /* A schedule's last runs, oldest to newest: one bar per firing, its tone the firing's outcome. A paused schedule
      dims its bars, never the strip, whose opacity would fade the bars' hover cards too. */
   .run-strip { @apply relative z-10 flex items-center; }
-  .run-strip__slot { @apply relative flex h-6 w-[9px] items-center justify-center; }
-  .run-strip__bar { @apply h-4 w-1.5 rounded-[2px]; }
+  /* A link column wider than its bar, so the bar is easier to hit. Bars stay out of the Tab order: 14 a row would
+     be hundreds of stops, so keyboard users reach the runs through the row's menu. */
+  .run-strip__slot,
+  .run-strip__link { @apply relative flex h-6 w-[9px] items-center justify-center; }
+  .run-strip__bar { @apply h-4 w-1.5 rounded-[2px] transition-transform duration-(--motion-fast); }
+  .run-strip__link:hover .run-strip__bar { @apply scale-y-125; }
+  /* The hover card: `.chart-card`'s surface, opened below its bar and centred so the panel's edges never clip it. */
+  .run-strip__card { @apply top-full left-1/2 z-30 mt-2 hidden -translate-x-1/2; }
+  .run-strip__link:hover .run-strip__card { @apply block; }
+  .run-strip__card-time { @apply text-[13px] font-semibold text-text-strong; }
+  .run-strip__card-outcome { @apply mt-1.5 flex items-center gap-2 text-[12px] text-text; }
+  .run-strip__card-repos { @apply mt-2 font-mono text-[11px] text-text-muted; }
+  .run-strip__card-summary { @apply mt-1 line-clamp-2 text-[12px] text-text-muted; }
+  .run-strip__card-breakdown { @apply mt-1 flex flex-col gap-1; }
+  .run-strip__card-count { @apply flex items-center gap-2 text-[12px] text-text; }
+  .run-strip__card-footer { @apply mt-2.5 border-t border-border pt-2 text-[11px] text-text-muted; }
+  .run-strip__tone { @apply inline-block h-2 w-2 shrink-0 rounded-[2px]; }
   .run-strip--paused .run-strip__bar { opacity: 0.5; }
   .run-strip__bar--clear { @apply bg-status-clear; }
   .run-strip__bar--found { @apply bg-status-found; }
