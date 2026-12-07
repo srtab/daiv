@@ -824,6 +824,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#run-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#delete-a-schedule" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1787,6 +1798,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#run-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#delete-a-schedule" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2080,7 +2102,7 @@
 </tr>
 </tbody>
 </table>
-<p>A <strong>Once</strong> schedule runs one time, then retires: DAIV disables it, gives it no next run, and shows it as a read-only <strong>Fired</strong> card. You cannot re-enable a fired one-off schedule; use <strong>Duplicate</strong> to run it again (see <a href="#manage-schedules">Manage schedules</a>).</p>
+<p>A <strong>Once</strong> schedule runs one time, then retires: DAIV disables it, gives it no next run, and its row reads <strong>Ran</strong> and the date it ran. You cannot re-enable a one-off schedule that has run; use <strong>Duplicate</strong> to run it again (see <a href="#manage-schedules">Manage schedules</a>).</p>
 <h2 id="how-scheduled-runs-start">How scheduled runs start</h2>
 <p>Every minute, DAIV checks for enabled schedules that are due. For each one it:</p>
 <ol>
@@ -2094,16 +2116,60 @@
 <h2 id="time-zone">Time zone</h2>
 <p>DAIV reads schedule times in the <code>Europe/Lisbon</code> time zone, and a schedule has no time zone of its own. A daily schedule set to 09:00 fires at 09:00 <code>Europe/Lisbon</code> all year, across daylight saving changes. The zone is fixed in the settings; see <a href="../../reference/env-variables/#time-zone">Time zone</a>.</p>
 <h2 id="manage-schedules">Manage schedules</h2>
-<p>On the <strong>Scheduled Jobs</strong> page, each schedule has an actions menu:</p>
+<p>The <strong>Scheduled Jobs</strong> page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run and paused; a running schedule also counts as active.</p>
+<p>Each row shows, from left to right:</p>
 <ul>
-<li><strong>Pause</strong> or <strong>Resume</strong> the schedule, without opening the edit page.</li>
-<li><strong>Run now</strong> to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the <a href="../sessions/">Sessions</a> list filtered to the batch when it spans several repositories.</li>
-<li><strong>Duplicate</strong> the schedule to create a new one pre-filled from it. It is the only way to run a fired one-off schedule again.</li>
-<li><strong>Delete</strong> the schedule; see <a href="#delete-a-schedule">Delete a schedule</a>.</li>
+<li>An icon for the schedule's intent: a magnifying glass for <strong>Watch &amp; find</strong>, brackets for <strong>Do &amp; change</strong> and a document for <strong>Report</strong>.</li>
+<li>Its name, its frequency and its repository, or its first repository and how many more. A schedule that can't run adds the reason; see <a href="#when-a-schedule-cant-run">When a schedule can't run</a>.</li>
+<li>The avatars of its owner and up to three subscribers, then how many more subscribe.</li>
+<li>Its last 14 runs; see <a href="#run-history">Run history</a>.</li>
+<li>When it runs next, or its state.</li>
+<li><strong>Run now</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and a menu (<strong>⋯</strong>).</li>
 </ul>
-<p>A fired one-off schedule offers only <strong>Duplicate</strong> and <strong>Delete</strong>. To change a schedule, including its <strong>Enabled</strong> setting, select its card to open the edit page.</p>
-<p>Each schedule card shows its name, its status (<strong>Active</strong>, <strong>Failing</strong>, <strong>Paused</strong> or <strong>Fired</strong>), its frequency, its target repository (or "<em>N</em> repositories" when it has several), its next and last run times, its run count and its owner's avatar. Selecting the run count opens the <strong>Sessions</strong> list filtered to that schedule's sessions.</p>
-<p>Non-admin users see only their own schedules. Admins see everyone's, and the owner avatar on each card shows whose it is.</p>
+<table>
+<thead>
+<tr>
+<th>The row reads</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A countdown, such as <code>in 2 h 14 m</code></td>
+<td>The schedule is active. The countdown refreshes every minute, and holding the pointer over it shows the date and time of the next run. It reads <code>due now</code> once that time has come and the run has not started.</td>
+</tr>
+<tr>
+<td><strong>Running</strong></td>
+<td>A run the schedule started is queued or running. <strong>Run now</strong> is unavailable until it ends.</td>
+</tr>
+<tr>
+<td><strong>Can't run</strong></td>
+<td>The schedule failed to start its last run; see <a href="#when-a-schedule-cant-run">When a schedule can't run</a>.</td>
+</tr>
+<tr>
+<td><strong>Paused</strong></td>
+<td>The schedule is paused.</td>
+</tr>
+<tr>
+<td><strong>Ran</strong> and a date, such as <strong>Ran Dec 3</strong></td>
+<td>A <strong>Once</strong> schedule that has run.</td>
+</tr>
+</tbody>
+</table>
+<p>Schedules that can't run come first, then running ones, then active ones by next run, soonest first, then paused ones, and last the one-off schedules that have run.</p>
+<p>From a row you can:</p>
+<ul>
+<li>Select the row to open the edit page, where you change the schedule, including its <strong>Enabled</strong> setting. The row of a one-off schedule that has run opens its sessions instead.</li>
+<li>Select <strong>Run now</strong> to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the <a href="../sessions/">Sessions</a> list filtered to the batch when it spans several repositories.</li>
+<li>Select <strong>Pause</strong> or <strong>Resume</strong>. The list reorders and its counts update.</li>
+<li>In the menu, select <strong>Edit</strong>, <strong>Duplicate</strong>, <strong>View runs</strong> or <strong>Delete</strong>. <strong>Duplicate</strong> creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. <strong>View runs</strong> opens the <strong>Sessions</strong> list filtered to the schedule's sessions. <strong>Delete</strong> is described in <a href="#delete-a-schedule">Delete a schedule</a>.</li>
+</ul>
+<p>A one-off schedule that has run offers no <strong>Run now</strong>, <strong>Pause</strong> or <strong>Edit</strong>.</p>
+<p>Non-admin users see only their own schedules. Admins see everyone's, and the first avatar on each row shows whose it is.</p>
+<h3 id="run-history">Run history</h3>
+<p>Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with <strong>Run now</strong>, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads <strong>Done</strong> in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.</p>
+<p>Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the <strong>Sessions</strong> list filtered to the batch when it covered several repositories.</p>
+<p>The bars show only sessions you can open, so a batch an admin started on your schedule may not appear. The bars are not in the Tab order. With a keyboard, open the menu and select <strong>View runs</strong>; a screen reader announces the strip's outcomes as one summary, such as "Last 14 runs: 11 all clear, 2 found issues, 1 failed".</p>
 <h3 id="delete-a-schedule">Delete a schedule</h3>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
@@ -2116,7 +2182,7 @@
 <h2 id="when-a-schedule-cant-run">When a schedule can't run</h2>
 <p>A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:</p>
 <ul>
-<li>The schedule card shows <strong>Failing</strong> with the reason, and the edit page explains how to fix it. A paused schedule reads <strong>Paused</strong> but keeps the reason.</li>
+<li>The schedule's row reads <strong>Can't run</strong> and shows the reason, and the edit page explains how to fix it. A paused schedule reads <strong>Paused</strong> but keeps the reason.</li>
 <li>The owner gets one <strong>Schedule can't run</strong> <a href="../notifications/">notification</a> per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access.</li>
 <li>A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time and enable it to try again.</li>
 </ul>
@@ -2217,7 +2283,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 27, 2026 01:23:46 UTC">November 27, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:15:13 UTC">December 7, 2026</span>
   </span>
 
     
