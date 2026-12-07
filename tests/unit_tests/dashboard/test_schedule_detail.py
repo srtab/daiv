@@ -182,3 +182,160 @@ def test_opening_the_page_reads_its_schedule_notices(member_client, member_user)
         member_client.get(_detail(schedule))
 
     sent.assert_called_once()
+
+
+def _page(client, url):
+    from bs4 import BeautifulSoup
+
+    response = client.get(url)
+    assert response.status_code == 200
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def test_page_has_the_composer_and_workspace(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    form = page.select_one("form#schedule-form")
+    assert form.select_one(".workspace-card input[name=repos]") is not None
+    assert form.select_one(".workspace-card input[name=sandbox_environment]") is not None
+    assert form.select_one(".chat-composer textarea[name=prompt]") is not None
+    assert form.select_one(".chat-composer__model [x-data^=agentPicker]") is not None
+    mcp_servers = form.select_one(".chat-composer input[name=mcp_servers]")
+    assert isinstance(json.loads(mcp_servers["value"]), list)
+    assert mcp_servers[":value"] == "JSON.stringify(mcpSelected)"
+    assert page.select_one(".workspace-tag") is None
+
+
+def test_the_name_is_a_heading_input_of_the_form(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user, name="Nightly audit")))
+
+    name = page.select_one("input.schedule-head__name")
+    assert name["form"] == "schedule-form"
+    assert name["name"] == "name"
+    assert name["value"] == "Nightly audit"
+
+
+def test_weekly_renders_checked_day_chips(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user, frequency=Frequency.WEEKLY, days_of_week=[1, 4])))
+
+    chips = page.select("label.segmented-nav__item > input[name=days_of_week]")
+    assert [chip["value"] for chip in chips] == ["1", "2", "3", "4", "5", "6", "0"]
+    assert [chip["value"] for chip in chips if chip.has_attr("checked")] == ["1", "4"]
+
+
+def test_no_enabled_checkbox_in_form(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    assert page.select_one("input[name=is_enabled]") is None
+
+
+def test_cadence_inputs_preview_the_next_runs(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    cadence = page.select_one("#schedule-cadence")
+    assert cadence["hx-get"] == reverse("schedule_next_runs")
+    assert cadence["hx-include"] == "#schedule-cadence, #next-runs"
+    assert cadence["hx-target"] == "#next-runs"
+    assert cadence.select_one("input[name=time]") is not None
+
+
+def test_a_paused_preview_stays_dimmed(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user, is_enabled=False)))
+
+    assert page.select_one("#next-runs input[name=paused]")["value"] == "1"
+    assert page.select_one("#schedule-badge").get_text(strip=True) == "Paused"
+
+
+def test_the_status_region_refreshes_without_touching_the_form(member_client, member_user):
+    schedule = make_schedule(member_user)
+    page = _page(member_client, _detail(schedule))
+
+    status = page.select_one("#schedule-status")
+    assert status["hx-trigger"] == "schedules-changed from:body"
+    assert status["hx-select"] == "#schedule-status"
+    assert status["hx-select-oob"] == "#schedule-badge, #next-runs"
+    assert status.select_one("input[name=name]") is None
+    assert status.select_one(f"[hx-post='{reverse('schedule_toggle', args=[schedule.pk])}']") is not None
+
+
+def test_run_now_comes_back_here_and_waits_for_a_save(member_client, member_user):
+    schedule = make_schedule(member_user)
+    page = _page(member_client, _detail(schedule))
+
+    run_now = page.select_one(f"form[action='{reverse('schedule_run_now', args=[schedule.pk])}']")
+    assert run_now.select_one("input[name=next]")["value"] == _detail(schedule)
+    assert run_now.select_one("button")[":disabled"] == "dirty"
+
+
+def test_recent_runs_list_the_newest_five_firings(member_client, member_user):
+    schedule = make_schedule(member_user)
+    for n in range(7):
+        make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=60 - n)
+
+    page = _page(member_client, _detail(schedule))
+
+    assert len(page.select(".recent-runs__item")) == 5
+    assert page.select_one(".recent-runs__all")["href"] == f"{reverse('session_list')}?schedule={schedule.pk}"
+
+
+def test_a_schedule_without_firings_has_no_recent_runs(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    assert page.select_one(".recent-runs") is None
+
+
+def test_about_shows_the_firings_count(member_client, member_user):
+    schedule = make_schedule(member_user)
+    make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, minutes_ago=60)
+    make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=30)
+
+    page = _page(member_client, _detail(schedule))
+
+    terms = page.select(".schedule-about dt")
+    about = {dt.get_text(strip=True): dt.find_next_sibling("dd").get_text(strip=True) for dt in terms}
+    assert about["Firings"] == "2"
+    assert about["Owner"].endswith("You")
+
+
+def test_a_fired_one_off_is_read_only(member_client, member_user):
+    fired = make_schedule(
+        member_user,
+        frequency=Frequency.ONCE,
+        time=None,
+        run_at=timezone.now() - timedelta(days=2),
+        last_run_at=timezone.now() - timedelta(days=2),
+        is_enabled=False,
+        run_count=1,
+    )
+
+    page = _page(member_client, _detail(fired))
+
+    assert page.select_one("form#schedule-form > fieldset[disabled]") is not None
+    assert page.select_one(".save-bar") is None
+    assert page.select_one(f"form[action='{reverse('schedule_run_now', args=[fired.pk])}']") is None
+    assert page.select_one(f".schedule-head form[action='{reverse('schedule_duplicate', args=[fired.pk])}']")
+
+
+def test_a_fired_one_off_shows_when_it_ran_rather_than_paused(member_client, member_user):
+    fired = make_schedule(
+        member_user,
+        frequency=Frequency.ONCE,
+        time=None,
+        run_at=timezone.now() - timedelta(days=2),
+        last_run_at=timezone.now() - timedelta(days=2),
+        is_enabled=False,
+        run_count=1,
+    )
+
+    next_runs = _page(member_client, _detail(fired)).select_one("#next-runs")
+
+    assert "next-runs--paused" not in next_runs["class"]
+    assert next_runs.select_one("input[name=paused]") is None
+    assert next_runs.select_one(".next-runs__note").get_text(strip=True).startswith("Ran ")
+
+
+def test_weekly_days_start_on_monday_when_none_are_saved(member_client):
+    page = _page(member_client, reverse("schedule_create"))
+
+    checked = page.select("input[name=days_of_week][checked]")
+    assert [chip["value"] for chip in checked] == ["1"]

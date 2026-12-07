@@ -11,10 +11,11 @@
         <time class="next-runs__countdown" data-countdown datetime="{{ next_runs.0.at|date:'c' }}">{{ countdown_text }}</time>
         {% endif %}
     </div>
-    {% if error %}
-    <p class="field-error next-runs__note">{{ error }}</p>
-    {% elif ran %}
+    {% if paused %}<input type="hidden" name="paused" value="1">{% endif %}
+    {% if ran %}
     <p class="next-runs__note">{{ ran }}</p>
+    {% elif error %}
+    <p class="field-error next-runs__note">{{ error }}</p>
     {% elif next_runs %}
     <ol class="next-runs__list">
         {% for run in next_runs %}

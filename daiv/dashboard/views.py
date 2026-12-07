@@ -320,5 +320,5 @@ class ScheduleDetailView(ScheduleUpdateView):
             is_fired=is_fired,
         )
         if is_fired:
-            context.update(next_runs=[], countdown_text="", error="", ran=row.slot_text)
+            context.update(next_runs=[], countdown_text="", error="", ran=row.slot_text, paused=False)
         return context

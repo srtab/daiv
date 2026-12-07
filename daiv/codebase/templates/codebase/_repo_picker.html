@@ -27,6 +27,7 @@ Parameters:
 - variant (default "")          — "card" renders one `.workspace-row` per repo (MAIN tag or "Make main",
                                   branch button, remove) plus an "Add repository" button. Any other value
                                   keeps the default rendering.
+- show_main (default True)      — card variant: the MAIN tag and "Make main"; False where order means nothing
 
 `prompt-box.js` must be loaded for the Alpine state to bind.
 {% endcomment %}
@@ -51,6 +52,7 @@ Parameters:
             <div class="workspace-row" :class="conflictIndex === index ? 'workspace-row--conflict' : ''">
                 {% icon "repo" "h-4 w-4 workspace-row__icon" %}
                 <span class="workspace-row__slug" x-text="repo.slug" :title="repo.slug"></span>
+                {% if show_main|default_if_none:True %}
                 <span x-show="repos.length > 1 && index === 0" x-cloak class="workspace-tag">{% translate "Main" %}</span>
                 <button type="button"
                         x-show="index > 0" x-cloak
@@ -58,6 +60,7 @@ Parameters:
                         :aria-label="'{{ make_main_template|escapejs }}'.replace('__LABEL__', repo.slug)"
                         title="{% translate 'Make main' %}"
                         class="workspace-row__action">{% icon "arrow-up" "h-3.5 w-3.5" %}</button>
+                {% endif %}
                 <button type="button"
                         @click.stop="openBranchPicker(index)"
                         :aria-label="'{{ change_branch_template|escapejs }}'.replace('__LABEL__', repo.slug)"

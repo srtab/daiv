@@ -44,6 +44,16 @@ class TestScheduleCreateView:
         assert response.status_code == 200
         assert 'name="muted"' in response.content.decode()
 
+    def test_create_page_has_no_recent_runs(self, member_client):
+        from bs4 import BeautifulSoup
+
+        page = BeautifulSoup(member_client.get(reverse("schedule_create")).content, "html.parser")
+
+        assert page.select_one("#next-runs") is not None
+        assert page.select_one(".recent-runs") is None
+        assert page.select_one(".schedule-about") is None
+        assert page.select_one(".save-bar button[type=submit]").get_text(strip=True) == "Create schedule"
+
 
 @pytest.mark.django_db
 class TestScheduleToggleView:

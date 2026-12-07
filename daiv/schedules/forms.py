@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -8,13 +10,39 @@ from sessions.forms import AgentRunFieldsMixin, RepoListField
 
 from accounts.models import User
 from schedules.cadence import countdown, summary_chips, upcoming_runs
-from schedules.models import WEEKDAY_CHOICES, Frequency, ScheduledJob, ScheduleTemplate, _validate_frequency_fields
+from schedules.models import (
+    WEEKDAY_CHOICES,
+    Frequency,
+    ScheduledJob,
+    ScheduleTemplate,
+    _validate_frequency_fields,
+    weekday_abbr,
+)
 from schedules.services import clear_irrelevant_frequency_fields as _clear_irrelevant_frequency_fields
 from schedules.services import compute_next_run_or_raise
 
 
+class DayChip(NamedTuple):
+    value: int
+    abbr: str
+    name: str
+    checked: bool
+
+
+class DaysOfWeekBoundField(forms.BoundField):
+    @property
+    def chips(self) -> list[DayChip]:
+        """One chip per weekday, Monday first; a form not yet submitted starts on Monday when no day is saved."""
+        on = {str(day) for day in self.value() or []}
+        if not on and not self.form.is_bound:
+            on = {"1"}
+        return [DayChip(value, weekday_abbr(value), str(name), str(value) in on) for value, name in WEEKDAY_CHOICES]
+
+
 class DaysOfWeekField(forms.TypedMultipleChoiceField):
     """The Weekly day chips: cron weekdays, sorted and unique."""
+
+    bound_field_class = DaysOfWeekBoundField
 
     def __init__(self, **kwargs):
         super().__init__(choices=WEEKDAY_CHOICES, coerce=int, required=False, **kwargs)
