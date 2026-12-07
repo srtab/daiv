@@ -2081,7 +2081,7 @@
 </table>
 <p><a href="../env-variables/">Environment variables</a> lists every variable with its default, and marks the ones that are env-only.</p>
 <h2 id="secrets">Secrets</h2>
-<p>DAIV stores the secret fields on this page encrypted in the database: the <strong>Web Search API key</strong>, <strong>Sandbox API key</strong>, <strong>Auth Client Secret</strong>, <strong>Rocketchat Auth Token</strong>, <strong>Telegram Bot Token</strong>, each provider's <strong>API key</strong> and the per-domain web fetch header values. <a href="../env-variables/#external-url-and-encryption-key">External URL and encryption key</a> lists everything DAIV encrypts. The page never shows a stored secret again: it shows a masked hint. Leave a secret field blank to keep the stored value, or select <strong>Clear</strong> to remove it. The key comes from <code>DAIV_ENCRYPTION_KEY</code>.</p>
+<p>DAIV stores the secret fields on this page encrypted in the database: the <strong>Web Search API key</strong>, <strong>Sandbox API key</strong>, <strong>Auth Client Secret</strong>, <strong>Rocketchat Auth Token</strong>, <strong>Telegram Bot Token</strong>, each provider's <strong>API key</strong> and the per-domain web fetch header values. <a href="../env-variables/#external-url-and-encryption-key">External URL and encryption key</a> lists everything DAIV encrypts. The page never shows a stored secret again: it shows a masked hint. Type a new value over a stored secret to replace it, leave the field blank to keep it, or select <strong>Clear</strong> to remove it. The key comes from <code>DAIV_ENCRYPTION_KEY</code>.</p>
 <h2 id="providers">Providers</h2>
 <p>The <strong>Providers</strong> group holds the LLM providers DAIV can call. Every model field in the other groups draws its models from the providers you enable here, and a model is written as <code>&lt;slug&gt;:&lt;model-name&gt;</code>; <a href="../../getting-started/llm-providers/">LLM providers</a> explains how a model spec picks its provider.</p>
 <p>DAIV creates four built-in providers the first time it runs: <code>anthropic</code>, <code>openai</code>, <code>google_genai</code> and <code>openrouter</code>, listed under <strong>Built-in</strong>. Their slug and provider type are locked, and you cannot delete them, but you can set their API keys and base URLs and turn them on or off. A built-in provider whose key was not seeded starts disabled; see <a href="../env-variables/#llm-providers">the LLM provider variables</a> for how the keys are seeded. You add any other provider under <strong>Custom</strong>, for example a vLLM, llama.cpp or LiteLLM server or an internal gateway.</p>
@@ -2260,7 +2260,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:30:43 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 14:23:14 UTC">December 7, 2026</span>
   </span>
 
     
