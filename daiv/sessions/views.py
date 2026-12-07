@@ -919,7 +919,7 @@ class AgentRunCreateView(LoginRequiredMixin, BreadcrumbMixin, FormView):
         except RepoAccessError as err:
             # Access can be revoked between form.clean() and submit; surface it on the field
             # rather than as a generic failure.
-            form.add_error("repos", str(err))
+            form.add_error("repos", err.named())
             return self.form_invalid(form)
         except Exception:
             logger.exception(

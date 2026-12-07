@@ -16,7 +16,7 @@ from mcp_connectors.services import deduped_pool_rows
 from sandbox_envs.models import SandboxEnvironment
 
 from core.models import ThinkingLevelChoices
-from sessions.admission import AdmissionError, assert_repo_access, check_agent_override
+from sessions.admission import AdmissionError, RepoAccessError, assert_repo_access, check_agent_override
 from sessions.validators import validate_repo_list
 
 
@@ -135,8 +135,8 @@ class AgentRunFieldsMixin(forms.Form):
         if self.user is not None and repos:
             try:
                 assert_repo_access(self.user, [entry["repo_id"] for entry in repos])
-            except AdmissionError as err:
-                self.add_error("repos", str(err))
+            except RepoAccessError as err:
+                self.add_error("repos", err.named())
 
         # Absent leaves the stored selection alone, matching the chat endpoint
         # (``chat/api/views.py``); an empty list is a real answer and still diffs.

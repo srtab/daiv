@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils.translation import ngettext
+
 from asgiref.sync import sync_to_async
 from mcp_connectors.selection import build_selection_pool, overrides_from_switches
 from sandbox_envs.selection import aresolve_repo_envs, resolve_env_for_user
@@ -55,6 +57,14 @@ class RepoAccessError(AdmissionError):
     def __init__(self, repo_ids: list[str]):
         self.repo_ids = repo_ids
         super().__init__(REPO_ACCESS_DENIED_MESSAGE)
+
+    def named(self) -> str:
+        """The message naming ``repo_ids``, for a caller who chose them: it still doesn't tell which exist."""
+        return ngettext(
+            "Repository not found or not accessible: %(repos)s.",
+            "Repositories not found or not accessible: %(repos)s.",
+            len(self.repo_ids),
+        ) % {"repos": ", ".join(self.repo_ids)}
 
 
 class UnknownEnvironmentError(AdmissionError):

@@ -258,7 +258,7 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                 mcp_overrides=schedule.mcp_overrides,
             )
         except RepoAccessError as err:
-            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {err}")
+            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {err.named()}")
             return redirect(back)
         except Exception:
             logger.exception("Failed to enqueue run-now for schedule pk=%d (%s)", schedule.pk, schedule.name)

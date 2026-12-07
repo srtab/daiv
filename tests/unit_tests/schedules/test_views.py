@@ -311,7 +311,7 @@ class TestScheduleRunNowView:
         """An owner who lost repo access clicks Run now → dedicated deny branch: redirect to
         schedule_list with the deny message and, crucially, no Run row (the check fires
         before run creation, so this must not fall through to the generic handler)."""
-        from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
+        from codebase.authorization import RepositoryAccessDenied
 
         with mock.patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["owner/repo"])):
             response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]), follow=True)
@@ -321,7 +321,7 @@ class TestScheduleRunNowView:
         assert not Run.objects.filter(session__scheduled_job=schedule).exists()
         content = response.content.decode()
         assert "was not triggered" in content
-        assert REPO_ACCESS_DENIED_MESSAGE in content
+        assert "Repository not found or not accessible: owner/repo." in content
 
     def test_run_now_persists_explicit_env_on_run(self, member_client, member_user, schedule):
         """Schedule with an explicit env → run-now stamps that env on the generated Run."""
