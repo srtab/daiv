@@ -5,7 +5,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 import pytest
-from dashboard.schedule_list import STRIP_LENGTH, ScheduleBoard, ScheduleCounts
+from dashboard.schedule_list import _COUNT_PHRASES, _RANK, STRIP_LENGTH, ScheduleBoard, ScheduleCounts
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
 from sessions.models import RunStatus, SessionOrigin
@@ -247,6 +247,9 @@ class TestStates:
 
         assert _row(member_user, schedule).strip_label == "Last 2 runs: 1 failed, 1 all clear"
         assert _row(member_user, idle).strip_label == "No runs yet"
+
+    def test_every_strip_outcome_has_a_count_phrase(self):
+        assert set(_COUNT_PHRASES) == set(_RANK)
 
     def test_strip_label_pluralises_each_count(self, member_user):
         schedule = make_schedule(member_user)

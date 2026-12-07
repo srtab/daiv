@@ -13,6 +13,7 @@ from operator import attrgetter, itemgetter, or_
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db.models import Case, Count, Exists, F, OuterRef, Q, QuerySet, Subquery, When
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import dateformat, timezone
 from django.utils.http import urlencode
@@ -52,12 +53,13 @@ _WORST_FIRST = (
     ENVELOPE_OUTCOMES[EnvelopeStatus.ALL_CLEAR],
 )
 _RANK = {outcome.key: rank for rank, outcome in enumerate(_WORST_FIRST)}
+_STATES = ("failing", "running", "active", "paused", "fired")
 _STATE_RANK = Case(
-    When(FAILING, then=0),
-    When(FIRED_ONE_OFF, then=4),
-    When(running=True, then=1),
-    When(is_enabled=False, then=3),
-    default=2,
+    When(FAILING, then=_STATES.index("failing")),
+    When(FIRED_ONE_OFF, then=_STATES.index("fired")),
+    When(running=True, then=_STATES.index("running")),
+    When(is_enabled=False, then=_STATES.index("paused")),
+    default=_STATES.index("active"),
 )
 _COUNT_PHRASES = {
     RUNNING.key: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
@@ -213,7 +215,7 @@ class ScheduleBoard:
         newest firings; they are picked from those alone, so the cost stays flat as history grows, then read whole.
         """
         visible = Session.objects.visible_to(self.user)
-        keys = [key for keys in self._newest_firings(schedules, visible).values() for key in keys]
+        keys = self._newest_firings(schedules, visible)
         if not keys:
             return {}
         runs = (
@@ -251,13 +253,13 @@ class ScheduleBoard:
                     for key, members in batches.items()
                 ),
                 key=attrgetter("fired_at"),
-            )[-STRIP_LENGTH:]
+            )
             for schedule_id, batches in grouped.items()
         }
 
-    def _newest_firings(self, schedules: Sequence[ScheduledJob], visible: QuerySet[Session]) -> dict[int, list[Any]]:
-        """Each schedule's newest ``STRIP_LENGTH`` firings among its ``_NEWEST_SESSIONS`` newest sessions, by key: the
-        firing's ``batch_id``, or a legacy run's pk.
+    def _newest_firings(self, schedules: Sequence[ScheduledJob], visible: QuerySet[Session]) -> list[Any]:
+        """The keys of each schedule's newest ``STRIP_LENGTH`` firings among its ``_NEWEST_SESSIONS`` newest sessions:
+        a firing's ``batch_id``, or a legacy run's pk.
 
         Each session's first schedule run is a lookup of its own, not a join, which Postgres would serve by reading
         every run.
@@ -267,18 +269,14 @@ class ScheduleBoard:
             visible
             .filter(reduce(or_, (self._newest_sessions_of(schedule) for schedule in schedules)))
             .order_by()
-            .annotate(first_batch=Subquery(first.values("batch_id")[:1]), first_run=Subquery(first.values("pk")[:1]))
-            .values_list("scheduled_job_id", "first_batch", "first_run", "created_at")
+            .annotate(firing=Subquery(first.annotate(key=Coalesce("batch_id", "pk")).values("key")[:1]))
+            .values_list("scheduled_job_id", "firing", "created_at")
         )
         fired: dict[int, dict[Any, datetime]] = defaultdict(dict)
-        for schedule_id, batch_id, run_id, created_at in rows:
-            if run_id is not None:
-                key = batch_id or run_id
+        for schedule_id, key, created_at in rows:
+            if key is not None:
                 fired[schedule_id][key] = min(created_at, fired[schedule_id].get(key, created_at))
-        return {
-            schedule_id: sorted(batches, key=batches.__getitem__)[-STRIP_LENGTH:]
-            for schedule_id, batches in fired.items()
-        }
+        return [key for batches in fired.values() for key in sorted(batches, key=batches.__getitem__)[-STRIP_LENGTH:]]
 
     @staticmethod
     def _newest_sessions_of(schedule: ScheduledJob) -> Q:
@@ -300,16 +298,7 @@ class ScheduleBoard:
 
     @staticmethod
     def _state(schedule: ScheduledJob) -> str:
-        """The row's state, in ``_STATE_RANK``'s precedence so the row reads the group it sorts into."""
-        if schedule.is_failing:
-            return "failing"
-        if schedule.is_fired_one_off:
-            return "fired"
-        if schedule.running:  # ty: ignore[missing-attribute]
-            return "running"
-        if not schedule.is_enabled:
-            return "paused"
-        return "active"
+        return _STATES[schedule.state_rank]  # ty: ignore[missing-attribute]
 
     def _slot(self, schedule: ScheduledJob, state: str) -> tuple[str, str]:
         """The slot's text and its tooltip."""
