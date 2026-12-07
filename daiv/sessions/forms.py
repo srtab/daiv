@@ -11,7 +11,8 @@ from __future__ import annotations
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from mcp_connectors.selection import build_selection_pool, diff_selection, effective_selection, parse_server_names
+from mcp_connectors.selection import diff_selection, effective_selection, parse_server_names, pool_from_rows
+from mcp_connectors.services import deduped_pool_rows
 from sandbox_envs.models import SandboxEnvironment
 
 from core.models import ThinkingLevelChoices
@@ -111,7 +112,8 @@ class AgentRunFieldsMixin(forms.Form):
         # Pool is scoped to the run/schedule OWNER, not the editing admin, so an admin
         # editing a member's schedule sees the member's USER-scoped servers.
         self.mcp_owner = owner or user
-        self.mcp_pool = build_selection_pool(getattr(self.mcp_owner, "pk", None))
+        self.mcp_rows = deduped_pool_rows(getattr(self.mcp_owner, "pk", None))
+        self.mcp_pool = pool_from_rows(self.mcp_rows)
         # ``mcp_overrides`` is for the instance-less forms (a copied schedule prefills from its
         # source); ``ModelForm`` subclasses fall back to the row being edited. Resolved once and
         # unconditionally: ``clean()`` reads it too, and a bound form has to agree with an unbound one.

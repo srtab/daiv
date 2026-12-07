@@ -353,7 +353,8 @@
   let publishedBlocks = [];
   let publishedGroupKey = null;
   let publishedDrawer = null;
-  return {
+  const labels = { ...DEFAULT_LABELS, ...(config.labels || {}) };
+  const component = {
     endpoint: config.endpoint,
     streamEndpoint: config.streamEndpoint || "",
     cancelEndpoint: config.cancelEndpoint || "",
@@ -460,20 +461,7 @@
     // Which composer surface is open: "" | "options" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
     // Translated fragments the JS composes counts out of; the server owns the wording.
-    _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
-    // Tools group. The catalog is every server this user could load; the selection is a
-    // subset of the *available* ones. A never-touched thread carries no stored selection,
-    // which means "all of them" — and keeps meaning that as servers are added later.
-    mcpCatalog: loadMcpCatalog(),
-    mcpSelected: [],
-    mcpExpanded: false,
-    mcpQuery: "",
-    // Frozen row order for as long as the list stays open, so a row the user just toggled
-    // never slides out from under their finger. Recomputed on each expand.
-    mcpOrder: [],
-    // Whether the user changed the selection in this page session. Only then does submit()
-    // send one — otherwise an untouched thread keeps its NULL and picks up new servers.
-    _mcpTouched: false,
+    _labels: labels,
     // "/" autocomplete: slash commands + global skills, server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
@@ -539,84 +527,6 @@
     toggleSheet(name) {
       if (this.sheet === name) this.closeSheet();
       else this.openSheet(name);
-    },
-
-    // ---------- Tools (MCP servers) -----------------------------------
-
-    // One ordered list for every row the sheet draws — switchable first, then enabled,
-    // then by name. Order is computed once per expand and held in ``mcpOrder`` so toggling
-    // never reshuffles the list; search filters that order rather than replacing it.
-    // Unavailable servers sort last and render inert, but stay listed: dropping them here
-    // would drop them from the next selection this page posts, and keep them out of the
-    // thread long after the outage was fixed.
-    get mcpVisible() {
-      const byName = new Map(this.mcpCatalog.map((s) => [s.name, s]));
-      const ordered = this.mcpOrder.map((n) => byName.get(n)).filter(Boolean);
-      const q = this.mcpQuery.trim().toLowerCase();
-      return q ? ordered.filter((s) => s.name.toLowerCase().includes(q)) : ordered;
-    },
-
-    // Drives the badge dot on the options trigger. The env can't change mid-thread, so a
-    // selection that deviates from the pool defaults is the only thing the dot can ever be
-    // reporting — the same deviation the server stores as ``Session.mcp_overrides``.
-    get mcpDirty() {
-      const defaults = this._defaultMcpNames();
-      return this.mcpSelected.length !== defaults.length
-        || defaults.some((name) => !this.isMcpOn(name));
-    },
-
-    _defaultMcpNames() {
-      return this.mcpCatalog.filter((s) => s.is_default).map((s) => s.name);
-    },
-
-    isMcpOn(name) {
-      return this.mcpSelected.includes(name);
-    },
-
-    toggleMcp(name) {
-      // A broken server (undecryptable headers, a missing env-var reference) loads zero
-      // tools whatever the switch says, so its row is inert rather than silently useless.
-      if (!this.mcpCatalog.some((s) => s.name === name && s.available)) return;
-      this.mcpSelected = this.isMcpOn(name)
-        ? this.mcpSelected.filter((n) => n !== name)
-        : [...this.mcpSelected, name];
-      this._mcpTouched = true;
-    },
-
-    selectNoMcp() {
-      this.mcpSelected = [];
-      this._mcpTouched = true;
-    },
-
-    // Back to the pool defaults — the ``active`` servers, not every server in the list.
-    // An ``on-demand`` server is loadable but opt-in, so reset turns it back off; the
-    // server stores the resulting empty diff, which keeps tracking the admin's defaults.
-    resetMcp() {
-      this.mcpSelected = this._defaultMcpNames();
-      this._mcpTouched = true;
-    },
-
-    toggleMcpList() {
-      this.mcpExpanded = !this.mcpExpanded;
-      if (this.mcpExpanded) this._freezeMcpOrder();
-    },
-
-    _freezeMcpOrder() {
-      this.mcpOrder = [...this.mcpCatalog]
-        .sort((a, b) => {
-          const availDelta = Number(b.available) - Number(a.available);
-          const onDelta = Number(this.isMcpOn(b.name)) - Number(this.isMcpOn(a.name));
-          return availDelta || onDelta || a.name.localeCompare(b.name);
-        })
-        .map((s) => s.name);
-    },
-
-    // "31 tools · filtered to 6" — the effect of MCPServer.tool_filter_mode, not a
-    // second copy of the control.
-    mcpToolsLabel(server) {
-      if (!server.synced) return this._labels.notSynced;
-      const base = `${server.tools} ${server.tools === 1 ? this._labels.tool : this._labels.tools}`;
-      return server.filtered ? `${base} · ${this._labels.filteredTo} ${server.exposed}` : base;
     },
 
     // ---------- "/" autocomplete --------------------------------------
@@ -797,18 +707,6 @@
       // Seed + 60s ticker (the `now` field explains why reassignment re-renders labels).
       this.now = Date.now();
       this._nowTimer = setInterval(() => { this.now = Date.now(); }, 60000);
-
-      // The server already resolved the thread's stored overrides against the live pool,
-      // so this is the effective selection, not a raw list to re-interpret. It is still
-      // intersected with the catalog — and with the whole pool rather than just the
-      // servers that are healthy right now, since a broken one dropped here would be
-      // dropped from the next selection this page posts and would stay out of the thread
-      // long after the outage was fixed.
-      const stored = loadMcpSelection();
-      this.mcpSelected = stored
-        ? this.mcpCatalog.filter((s) => stored.includes(s.name)).map((s) => s.name)
-        : this._defaultMcpNames();
-      this._freezeMcpOrder();
 
       // The one derivation of the transcript. It subscribes to everything `latestTodos`, `filesTouched`,
       // `latestArtifactsById` and `runBlocks` read — every segment's type, name and payload — so a pushed
@@ -2182,6 +2080,10 @@
       });
     },
   };
+  return window.mergeAlpine(
+    component,
+    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection(), labels }),
+  );
   };
 
   // Measured once: user text never changes and the keyed x-for keeps each node across a fetch's `turns` swap. Both the
