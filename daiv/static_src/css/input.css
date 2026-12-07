@@ -6012,7 +6012,7 @@ html {
   .schedule-page__next { grid-area: next; }
   .schedule-page__recent { grid-area: recent; }
   .schedule-page__about { grid-area: about; }
-  .schedule-page__prompt { min-height: 4.5lh; }
+  .schedule-page__prompt { margin-right: 12px; }
 
   .schedule-card { @apply p-5; }
   .schedule-card__head { @apply flex flex-wrap items-center justify-between gap-3; }

@@ -280,7 +280,11 @@
                         <div class="schedule-card__row">
                             {% include "schedules/_subscriber_picker.html" %}
                             <label class="schedule-card__toggle">
-                                <input type="checkbox" name="muted" value="true" {% if form.muted.value %}checked{% endif %}>
+                                <span class="toggle-switch">
+                                    <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
+                                           {% if form.muted.value %}checked{% endif %}>
+                                    <span class="toggle-switch__track"></span>
+                                </span>
                                 <span>{% translate "Mute notifications" %}</span>
                             </label>
                         </div>

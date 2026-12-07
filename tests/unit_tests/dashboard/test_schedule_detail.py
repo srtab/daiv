@@ -229,6 +229,14 @@ def test_no_enabled_checkbox_in_form(member_client, member_user):
     assert page.select_one("input[name=is_enabled]") is None
 
 
+def test_mute_is_a_switch(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user, muted=True)))
+
+    mute = page.select_one(".toggle-switch > input.toggle-switch__input[name=muted]")
+    assert mute["role"] == "switch"
+    assert mute.has_attr("checked")
+
+
 def test_cadence_inputs_preview_the_next_runs(member_client, member_user):
     page = _page(member_client, _detail(make_schedule(member_user)))
 
