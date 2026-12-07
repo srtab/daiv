@@ -203,6 +203,9 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
 
     def post(self, request, pk):
         schedule = get_object_or_404(self.get_queryset(), pk=pk)
+        if schedule.is_fired_one_off:
+            messages.error(request, f"Schedule '{schedule.name}' already ran once. Duplicate it to run it again.")
+            return redirect("schedule_list")
         repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in schedule.repos]
         # Resolve against the schedule owner, not request.user, so admin "Run now" picks the
         # owner's USER envs — same semantics as the cron dispatcher.

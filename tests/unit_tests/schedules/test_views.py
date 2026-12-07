@@ -259,6 +259,16 @@ class TestScheduleRunNowView:
         assert len(runs) == 2
         assert len({r.batch_id for r in runs}) == 1
 
+    def test_refuses_a_fired_one_off(self, member_client, schedule):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+
+        with mock.patch("schedules.views.submit_batch_runs") as m_submit:
+            response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]))
+
+        assert response.status_code == 302
+        assert response.url == reverse("schedule_list")
+        m_submit.assert_not_called()
+
     def test_works_on_disabled_schedule(self, member_client, schedule):
         schedule.is_enabled = False
         schedule.next_run_at = None

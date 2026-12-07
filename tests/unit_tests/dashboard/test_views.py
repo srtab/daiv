@@ -1591,6 +1591,16 @@ class TestScheduleListView:
         assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
         assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
 
+    def test_a_running_fired_one_off_offers_no_run_or_toggle(self, member_client, member_user):
+        fired = make_schedule(member_user, frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+        make_firing(fired, RunStatus.RUNNING)
+
+        row = _schedule_row(member_client, fired)
+
+        assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
+        assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
+        assert row.select_one(".schedule-row__link")["href"] == reverse("session_list") + f"?schedule={fired.pk}"
+
     def test_a_paused_failing_row_keeps_its_reason(self, member_client, member_user):
         schedule = make_schedule(member_user, is_enabled=False)
         schedule.record_dispatch_failure(DispatchError.UNEXPECTED, at=timezone.now())

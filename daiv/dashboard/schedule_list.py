@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import dateformat, timezone
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy, ngettext
+from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy
 
 from notifications.choices import EnvelopeStatus
 from notifications.outcomes import ENVELOPE_OUTCOMES, Outcome
@@ -54,11 +54,20 @@ _WORST_FIRST = (
 _RANK = {outcome.key: rank for rank, outcome in enumerate(_WORST_FIRST)}
 _STATE_RANK = Case(
     When(FAILING, then=0),
-    When(running=True, then=1),
     When(FIRED_ONE_OFF, then=4),
+    When(running=True, then=1),
     When(is_enabled=False, then=3),
     default=2,
 )
+_COUNT_PHRASES = {
+    RUNNING.key: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
+    DONE.key: ngettext_lazy("%(count)d done", "%(count)d done", "count"),
+    EnvelopeStatus.FAILED: ngettext_lazy("%(count)d failed", "%(count)d failed", "count"),
+    EnvelopeStatus.NEEDS_INPUT: ngettext_lazy("%(count)d needs input", "%(count)d need input", "count"),
+    EnvelopeStatus.FOUND_ISSUES: ngettext_lazy("%(count)d found issues", "%(count)d found issues", "count"),
+    EnvelopeStatus.NEEDS_ATTENTION: ngettext_lazy("%(count)d needs attention", "%(count)d need attention", "count"),
+    EnvelopeStatus.ALL_CLEAR: ngettext_lazy("%(count)d all clear", "%(count)d all clear", "count"),
+}
 
 
 def run_outcome(status: str, envelope_status: str | None) -> Outcome:
@@ -201,13 +210,19 @@ class ScheduleBoard:
         """Each schedule's newest ``STRIP_LENGTH`` firings, oldest first, from the sessions the viewer may see.
 
         A firing starts one session per repository, so each schedule's ``_NEWEST_SESSIONS`` newest sessions reach its
-        newest firings; reading only those keeps the cost flat as history grows.
+        newest firings; they are picked from those alone, so the cost stays flat as history grows, then read whole.
         """
-        bounds = reduce(or_, (self._newest_sessions_of(schedule) for schedule in schedules))
-        sessions = Session.objects.visible_to(self.user).filter(bounds).values("pk")
+        visible = Session.objects.visible_to(self.user)
+        keys = [key for keys in self._newest_firings(schedules, visible).values() for key in keys]
+        if not keys:
+            return {}
         runs = (
             Run.objects
-            .filter(session_id__in=sessions, trigger_type=SessionOrigin.SCHEDULE)
+            .filter(
+                Q(batch_id__in=keys) | Q(pk__in=keys, batch_id__isnull=True),
+                session__in=visible,
+                trigger_type=SessionOrigin.SCHEDULE,
+            )
             .order_by()
             .values_list(
                 "pk",
@@ -240,6 +255,31 @@ class ScheduleBoard:
             for schedule_id, batches in grouped.items()
         }
 
+    def _newest_firings(self, schedules: Sequence[ScheduledJob], visible: QuerySet[Session]) -> dict[int, list[Any]]:
+        """Each schedule's newest ``STRIP_LENGTH`` firings among its ``_NEWEST_SESSIONS`` newest sessions, by key: the
+        firing's ``batch_id``, or a legacy run's pk.
+
+        Each session's first schedule run is a lookup of its own, not a join, which Postgres would serve by reading
+        every run.
+        """
+        first = Run.objects.filter(session=OuterRef("pk"), trigger_type=SessionOrigin.SCHEDULE).order_by("created_at")
+        rows = (
+            visible
+            .filter(reduce(or_, (self._newest_sessions_of(schedule) for schedule in schedules)))
+            .order_by()
+            .annotate(first_batch=Subquery(first.values("batch_id")[:1]), first_run=Subquery(first.values("pk")[:1]))
+            .values_list("scheduled_job_id", "first_batch", "first_run", "created_at")
+        )
+        fired: dict[int, dict[Any, datetime]] = defaultdict(dict)
+        for schedule_id, batch_id, run_id, created_at in rows:
+            if run_id is not None:
+                key = batch_id or run_id
+                fired[schedule_id][key] = min(created_at, fired[schedule_id].get(key, created_at))
+        return {
+            schedule_id: sorted(batches, key=batches.__getitem__)[-STRIP_LENGTH:]
+            for schedule_id, batches in fired.items()
+        }
+
     @staticmethod
     def _newest_sessions_of(schedule: ScheduledJob) -> Q:
         newest = Q(scheduled_job_id=schedule.pk)
@@ -260,12 +300,13 @@ class ScheduleBoard:
 
     @staticmethod
     def _state(schedule: ScheduledJob) -> str:
-        if schedule.running:  # ty: ignore[missing-attribute]
-            return "running"
+        """The row's state, in ``_STATE_RANK``'s precedence so the row reads the group it sorts into."""
         if schedule.is_failing:
             return "failing"
         if schedule.is_fired_one_off:
             return "fired"
+        if schedule.running:  # ty: ignore[missing-attribute]
+            return "running"
         if not schedule.is_enabled:
             return "paused"
         return "active"
@@ -296,9 +337,8 @@ class ScheduleBoard:
         if not firings:
             return _("No runs yet")
         counts = Counter(firing.outcome.key for firing in firings)
-        outcomes = {firing.outcome.key: firing.outcome for firing in firings}
         parts = ", ".join(
-            f"{counts[key]} {str(outcomes[key].label).lower()}"
+            _COUNT_PHRASES[key] % {"count": counts[key]}
             for key in sorted(_worst_first(counts), key=lambda key: -counts[key])
         )
         return ngettext("Last %(count)d run: %(parts)s", "Last %(count)d runs: %(parts)s", len(firings)) % {

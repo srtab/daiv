@@ -129,6 +129,18 @@ class TestFirings:
         assert [firing.outcome.key for firing in _firings(row)] == ["done"]
         assert row.state != "running"
 
+    def test_a_firing_cut_by_the_session_bound_is_read_whole(self, member_user, monkeypatch):
+        monkeypatch.setattr("dashboard.schedule_list._NEWEST_SESSIONS", 2)
+        schedule = make_schedule(member_user)
+        batch_id, _ = make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.SUCCESSFUL)
+        straggler = make_session(member_user, minutes_ago=120, scheduled_job=schedule, origin=SessionOrigin.SCHEDULE)
+        make_run(straggler, RunStatus.FAILED, minutes_ago=120, batch_id=batch_id)
+
+        [firing] = _firings(_row(member_user, schedule))
+
+        assert len(firing.runs) == 3
+        assert firing.outcome.key == "failed"
+
     def test_legacy_runs_without_a_batch_are_their_own_firings(self, member_user):
         schedule = make_schedule(member_user)
         for minutes_ago in (60, 0):
@@ -236,6 +248,13 @@ class TestStates:
         assert _row(member_user, schedule).strip_label == "Last 2 runs: 1 failed, 1 all clear"
         assert _row(member_user, idle).strip_label == "No runs yet"
 
+    def test_strip_label_pluralises_each_count(self, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.WAITING_INPUT, minutes_ago=60)
+        make_firing(schedule, RunStatus.WAITING_INPUT)
+
+        assert _row(member_user, schedule).strip_label == "Last 2 runs: 2 need input"
+
 
 @pytest.fixture
 def six_schedules(member_user):
@@ -261,6 +280,21 @@ class TestOrderAndCounts:
         assert ScheduleBoard(member_user, now=NOW).counts() == ScheduleCounts(
             total=6, running=1, active=3, failing=1, paused=1
         )
+
+    def test_failing_and_fired_win_over_running_in_state_and_order(self, member_user):
+        fired = make_schedule(member_user, name="fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+        running = make_schedule(member_user, name="running", next_run_at=NOW + timedelta(hours=1))
+        failing = make_schedule(member_user, name="failing", failing_since=NOW)
+        for schedule in (fired, running, failing):
+            make_firing(schedule, RunStatus.RUNNING)
+
+        rows = _rows(member_user, now=NOW)
+
+        assert [(row.schedule.name, row.state) for row in rows] == [
+            ("failing", "failing"),
+            ("running", "running"),
+            ("fired", "fired"),
+        ]
 
     def test_counts_cover_only_the_viewers_schedules(self, member_user, admin_user):
         make_schedule(member_user)
