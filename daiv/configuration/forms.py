@@ -539,6 +539,8 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def clean(self) -> dict[str, Any]:
         cleaned_data = super().clean()
+        for name in self.cleared_secrets & cleaned_data.keys():
+            cleaned_data[name] = ""
         self._validate_model_api_keys(cleaned_data)
         self._validate_web_search_api_key(cleaned_data)
         self._validate_searxng_url(cleaned_data)
@@ -625,10 +627,10 @@ class SiteConfigurationForm(forms.ModelForm):
         """Check if an API key is available via env var, form submission, or existing DB value."""
         if field_name in self.env_locked_fields:
             return True
-        if field_name in self.cleared_secrets:
-            return False
         if cleaned_data.get(field_name):
             return True
+        if field_name in self.cleared_secrets:
+            return False
         return bool(self.instance and self.instance.get_secret_hint(field_name))
 
     # ------------------------------------------------------------------
