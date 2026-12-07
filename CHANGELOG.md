@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-### Added
-
-- Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
-- Show a DAIV page, with links back to the homepage, the documentation and the blog, for an address that does not exist or a server error, instead of Django's plain one; both are kept out of search results ([#1918](https://github.com/srtab/daiv/pull/1918))
-- Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together ([#1908](https://github.com/srtab/daiv/pull/1908))
-- Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
-
 ### Changed
 
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV there by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them: GitLab Guests and Reporters, GitHub read-only collaborators and, on public repositories, outsiders can no longer start runs. Reopening a labelled GitHub issue no longer starts a run. DAIV also takes the account and text from the platform's own record of the comment or label instead of the webhook, so a forged webhook can't start a run as someone else or put words in another account's comment ([#1916](https://github.com/srtab/daiv/pull/1916))
@@ -39,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
+- Show a DAIV page, with links back to the homepage, the documentation and the blog, for an address that does not exist or a server error, instead of Django's plain one; both are kept out of search results ([#1918](https://github.com/srtab/daiv/pull/1918))
+- Set how many reverse proxies sit in front of DAIV with `DJANGO_TRUSTED_PROXY_COUNT` (default `1`), so the sign-in and OAuth client registration rate limits count each client on its own instead of every client behind the proxy together ([#1908](https://github.com/srtab/daiv/pull/1908))
+- Check out a repository's submodules and Git LFS content when its `.daiv.yml` turns them on, and publish changes inside submodules as their own merge requests, which the repository's merge request then records ([#1876](https://github.com/srtab/daiv/pull/1876))
 - Show a running `/code-review` on the commit it reviews, as a `daiv/code-review` commit status in the merge request's pipeline on GitLab or a check run on GitHub, queued, in progress, then how it ended, and on GitLab as a 👀 reaction on the merge request while the review is queued or running; turn both off with `pull_request_assistant.review_status`, and grant the GitHub App the **Checks** permission ([#1887](https://github.com/srtab/daiv/pull/1887), [#1896](https://github.com/srtab/daiv/pull/1896))
 - Publish the MCP endpoint to the official MCP Registry as `com.daivagent/daiv`, so a client that installs servers from the registry adds DAIV from your instance's hostname ([#1889](https://github.com/srtab/daiv/pull/1889))
 - Mark a notification read when you open the session, batch or schedule it is about, and mark a read notification unread again from **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
