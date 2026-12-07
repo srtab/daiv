@@ -1,0 +1,42 @@
+{% load i18n %}
+<div role="img"
+     class="run-strip{% if row.state == 'paused' %} run-strip--paused{% endif %}"
+     aria-label="{{ row.strip_label }}">
+    {% for firing in row.firings %}
+    {% if firing %}
+    <a href="{{ firing.url }}" tabindex="-1" aria-hidden="true" class="run-strip__link">
+        <span class="run-strip__bar run-strip__bar--{{ firing.outcome.tone }}"></span>
+        <div role="tooltip" class="chart-card run-strip__card">
+            <p class="run-strip__card-time">{{ firing.fired_at|date:"D, M j, H:i" }}</p>
+            <p class="run-strip__card-outcome">
+                <span class="run-strip__tone run-strip__bar--{{ firing.outcome.tone }}"></span>{{ firing.outcome.label }}
+            </p>
+            {% if firing.runs|length == 1 %}
+            {% with run=firing.runs.0 %}
+            <p class="run-strip__card-repos">{{ run.repo_id }}</p>
+            {% if run.summary %}<p class="run-strip__card-summary">{{ run.summary }}</p>{% endif %}
+            {% endwith %}
+            {% else %}
+            <p class="run-strip__card-repos">
+                {% blocktranslate count counter=firing.runs|length %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}
+            </p>
+            <ul class="run-strip__card-breakdown">
+                {% for outcome, count in firing.breakdown %}
+                <li class="run-strip__card-count">
+                    <span class="run-strip__tone run-strip__bar--{{ outcome.tone }}"></span>
+                    <span class="min-w-0 flex-1">{{ outcome.label }}</span>
+                    <span class="font-mono">{{ count }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            <p class="run-strip__card-footer">
+                {% blocktranslate count counter=firing.runs|length %}Click to open this session{% plural %}Click to open these {{ counter }} sessions{% endblocktranslate %}
+            </p>
+        </div>
+    </a>
+    {% else %}
+    <span class="run-strip__slot"><span class="run-strip__bar run-strip__bar--empty"></span></span>
+    {% endif %}
+    {% endfor %}
+</div>

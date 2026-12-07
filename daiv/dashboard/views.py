@@ -1,5 +1,6 @@
 import csv
 import logging
+from functools import cached_property
 from urllib.parse import urljoin
 
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -10,7 +11,7 @@ from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.http import urlencode
-from django.views.generic import TemplateView, View
+from django.views.generic import ListView, TemplateView, View
 
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
 from sessions.spend_ledger import COLUMNS, SpendLedger
@@ -23,8 +24,10 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
+from dashboard.schedule_list import DONE, ScheduleBoard, countdown_formats
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+from schedules.models import ScheduleTemplate
 
 logger = logging.getLogger("daiv.dashboard")
 
@@ -262,3 +265,30 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
         lists = Sidebar(self.request.user, viewing=query.get("viewing", "")).lists(limit=limit)
         # The page's section, not this endpoint's: the rows highlight the section the sidebar is on.
         return super().get_context_data(nav_sidebar=lists, nav_active_section=query.get("section", ""), **kwargs)
+
+
+class ScheduleListView(LoginRequiredMixin, ListView):
+    """The schedules page. It lives here, not in ``schedules``, because each row's strip reads run envelopes."""
+
+    template_name = "dashboard/schedule_list.html"
+    context_object_name = "schedules"
+    paginate_by = 25
+
+    @cached_property
+    def board(self) -> ScheduleBoard:
+        return ScheduleBoard(self.request.user)
+
+    def get_queryset(self):
+        return self.board.queryset()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        rows = self.board.rows(list(context["schedules"]))
+        return {
+            **context,
+            "rows": rows,
+            "shows_done": any(firing and firing.outcome.key == DONE.key for row in rows for firing in row.firings),
+            "counts": self.board.counts(),
+            "countdown_formats": countdown_formats(),
+            "schedule_templates": ScheduleTemplate.picker_payload(),
+        }

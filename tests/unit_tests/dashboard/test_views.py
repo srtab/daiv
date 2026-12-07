@@ -1,22 +1,25 @@
 import csv
+import html
 import io
 import json
 import re
 import uuid
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.db import OperationalError
+from django.db import OperationalError, connection
 from django.test import Client
-from django.urls import reverse
+from django.test.utils import CaptureQueriesContext
+from django.urls import resolve, reverse
 from django.utils import timezone
 
 import pytest
 from asgiref.sync import async_to_sync
 from bs4 import BeautifulSoup
 from dashboard import landing
+from dashboard import views as dashboard_views
 from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
@@ -44,9 +47,9 @@ from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
-from schedules.models import DispatchError, Frequency, ScheduledJob
+from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.conftest import json_ld
-from tests.unit_tests.dashboard.factories import spend_record, spend_run, spend_session
+from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -1387,3 +1390,352 @@ class TestCsrfHeader:
 
         token = BeautifulSoup(content, "html.parser").body["hx-headers"]
         assert json.loads(token)["X-CSRFToken"]
+
+
+@pytest.mark.django_db
+class TestScheduleListViewTemplateContext:
+    """The schedule list view exposes the same template payload for the gallery."""
+
+    def test_includes_templates_when_present(self, member_client, admin_user):
+        ScheduleTemplate.objects.create(
+            name="Nightly scan",
+            description="Runs nightly.",
+            prompt="Scan.",
+            frequency=Frequency.HOURLY,
+            created_by=admin_user,
+        )
+        response = member_client.get(reverse("schedule_list"))
+        assert response.status_code == 200
+        [row] = response.context["schedule_templates"]
+        assert row["name"] == "Nightly scan"
+        assert row["frequency_summary"] == "Every hour"
+
+    def test_empty_when_no_templates(self, member_client):
+        response = member_client.get(reverse("schedule_list"))
+        assert response.status_code == 200
+        assert response.context["schedule_templates"] == []
+
+    def test_orders_templates_by_usage_count_then_name(self, member_client, member_user, admin_user):
+        popular = ScheduleTemplate.objects.create(
+            name="Popular", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
+        )
+        ScheduleTemplate.objects.create(name="Zebra", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
+        ScheduleTemplate.objects.create(name="Alpha", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
+        ScheduledJob.objects.create(
+            user=member_user,
+            name="From popular",
+            prompt="p",
+            repos=[{"repo_id": "x/y", "ref": ""}],
+            frequency="hourly",
+            source_template=popular,
+        )
+        response = member_client.get(reverse("schedule_list"))
+        names = [row["name"] for row in response.context["schedule_templates"]]
+        assert names == ["Popular", "Alpha", "Zebra"]
+
+    def test_tied_usage_counts_break_alphabetically(self, member_client, member_user, admin_user):
+        # Locks the secondary ``name`` sort: a refactor to ``order_by("-usage_count")``
+        # alone would silently regress without this assertion.
+        beta = ScheduleTemplate.objects.create(
+            name="Beta", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
+        )
+        alpha = ScheduleTemplate.objects.create(
+            name="Alpha", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
+        )
+        for tpl in (alpha, beta):
+            ScheduledJob.objects.create(
+                user=member_user,
+                name=f"From {tpl.name}",
+                prompt="p",
+                repos=[{"repo_id": "x/y", "ref": ""}],
+                frequency="hourly",
+                source_template=tpl,
+            )
+        response = member_client.get(reverse("schedule_list"))
+        names = [row["name"] for row in response.context["schedule_templates"]]
+        assert names == ["Alpha", "Beta"]
+
+    def test_picker_payload_is_single_query(self, member_client, admin_user, django_assert_num_queries):
+        # PICKER_FIELDS must cover every field ``to_picker_dict()`` reads, or ``.only(...)``
+        # triggers a deferred-field SELECT per row. Pins the contract called out at
+        # ``schedules/models.py`` PICKER_FIELDS to catch silent regressions.
+        for name in ("A", "B", "C"):
+            ScheduleTemplate.objects.create(name=name, prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
+        with django_assert_num_queries(1):
+            payload = ScheduleTemplate.picker_payload()
+        assert len(payload) == 3
+
+
+@pytest.mark.django_db
+class TestScheduleListViewGalleryWiring:
+    """The schedule list page renders the gallery trigger and empty-state CTA."""
+
+    @pytest.fixture
+    def tpl(self, admin_user):
+        return ScheduleTemplate.objects.create(
+            name="Nightly scan",
+            description="Runs nightly.",
+            prompt="Scan.",
+            frequency=Frequency.DAILY,
+            time=time(2, 0),
+            created_by=admin_user,
+        )
+
+    def test_header_button_and_gallery_present_when_templates_exist(self, member_client, tpl):
+        response = member_client.get(reverse("schedule_list"))
+        body = response.content.decode()
+        assert "From template" in body
+        assert "schedule-templates-data" in body
+
+    def test_header_button_absent_when_no_templates(self, member_client):
+        response = member_client.get(reverse("schedule_list"))
+        body = response.content.decode()
+        assert "From template" not in body
+        assert "schedule-templates-data" not in body
+
+    def test_empty_state_shows_template_cta_when_templates_exist(self, member_client, tpl):
+        response = member_client.get(reverse("schedule_list"))
+        body = response.content.decode()
+        assert "No scheduled jobs yet" in body
+        assert "Start from template" in body
+
+    def test_empty_state_without_templates_keeps_only_create_button(self, member_client):
+        response = member_client.get(reverse("schedule_list"))
+        body = response.content.decode()
+        assert "No scheduled jobs yet" in body
+        assert "Start from template" not in body
+
+    def test_gallery_apply_url_matches_prefill_contract(self, member_client, tpl):
+        # Pins the gallery <-> prefill contract: the drawer's "Use this template"
+        # anchor must navigate to the URL that ScheduleCreateView's ?template=<id>
+        # prefill path accepts. Renamed params or routes would break both sides
+        # silently without this assertion.
+        response = member_client.get(reverse("schedule_list"))
+        body = response.content.decode()
+        assert f"{reverse('schedule_create')}?template=${{tpl.id}}" in body
+
+
+def _schedule_rows(client, url=None):
+    soup = BeautifulSoup(client.get(url or reverse("schedule_list")).content, "html.parser")
+    return soup.select("#schedule-list .schedule-row")
+
+
+def _schedule_row(client, schedule):
+    return next(row for row in _schedule_rows(client) if row["id"] == f"schedule-{schedule.pk}")
+
+
+@pytest.mark.django_db
+class TestScheduleListView:
+    def test_the_url_is_unchanged_and_served_by_dashboard(self):
+        assert reverse("schedule_list") == "/dashboard/schedules/"
+        assert resolve("/dashboard/schedules/").func.view_class is dashboard_views.ScheduleListView
+
+    def test_the_list_shows_a_failing_schedule_with_its_reason(self, member_client, member_user):
+        schedule = make_schedule(member_user, repos=[{"repo_id": "owner/repo", "ref": ""}])
+        schedule.record_dispatch_failure(
+            DispatchError.REPO_ACCESS_DENIED, at=datetime(2026, 10, 1, 8, 30, tzinfo=UTC), repo_ids=["owner/repo"]
+        )
+        schedule.save()
+
+        page = html.unescape(member_client.get(reverse("schedule_list")).content.decode())
+
+        assert "Can't run" in page
+        assert "Couldn't confirm the owner's write access to owner/repo" in page
+
+    def test_rows_follow_the_board_order(self, member_client, member_user):
+        make_schedule(member_user, name="Paused one", is_enabled=False)
+        make_schedule(member_user, name="Active one", next_run_at=timezone.now() + timedelta(hours=1))
+        make_schedule(member_user, name="Failing one", failing_since=timezone.now())
+
+        names = [row.select_one(".schedule-row__name").get_text(strip=True) for row in _schedule_rows(member_client)]
+
+        assert names == ["Failing one", "Active one", "Paused one"]
+
+    def test_count_line_hides_zero_buckets(self, member_client, member_user):
+        make_schedule(member_user, next_run_at=timezone.now() + timedelta(hours=1))
+
+        soup = BeautifulSoup(member_client.get(reverse("schedule_list")).content, "html.parser")
+        summary = soup.select_one("#schedule-list .list-summary").get_text(" ", strip=True)
+
+        assert "1 active" in summary
+        assert "paused" not in summary
+        assert "running" not in summary
+
+    def test_a_row_opens_its_edit_page(self, member_client, member_user):
+        active = make_schedule(member_user, name="active")
+        fired = make_schedule(member_user, name="fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+
+        assert _schedule_row(member_client, active).select_one(".schedule-row__link")["href"] == reverse(
+            "schedule_update", args=[active.pk]
+        )
+        assert (
+            _schedule_row(member_client, fired).select_one(".schedule-row__link")["href"]
+            == reverse("session_list") + f"?schedule={fired.pk}"
+        )
+
+    def test_a_running_row_disables_run_now(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.RUNNING)
+
+        row = _schedule_row(member_client, schedule)
+        button = row.select_one(f'form[action="{reverse("schedule_run_now", args=[schedule.pk])}"] button')
+
+        assert button.has_attr("disabled")
+        assert row.select_one(".schedule-row__next").get_text(strip=True) == "Running"
+
+    def test_a_fired_one_off_offers_no_run_or_toggle(self, member_client, member_user):
+        fired = make_schedule(member_user, frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+
+        row = _schedule_row(member_client, fired)
+
+        assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
+        assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
+
+    def test_the_menu_links_the_schedules_runs_without_a_count(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL)
+
+        link = _schedule_row(member_client, schedule).select_one(
+            f'.card__menu-panel a[href="{reverse("session_list")}?schedule={schedule.pk}"]'
+        )
+
+        assert link.get_text(strip=True) == "View runs"
+
+    def test_a_running_fired_one_off_offers_no_run_or_toggle(self, member_client, member_user):
+        fired = make_schedule(member_user, frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+        make_firing(fired, RunStatus.RUNNING)
+
+        row = _schedule_row(member_client, fired)
+
+        assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
+        assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
+        assert row.select_one(".schedule-row__link")["href"] == reverse("session_list") + f"?schedule={fired.pk}"
+
+    def test_a_paused_failing_row_keeps_its_reason(self, member_client, member_user):
+        schedule = make_schedule(member_user, is_enabled=False)
+        schedule.record_dispatch_failure(DispatchError.UNEXPECTED, at=timezone.now())
+        schedule.save()
+
+        row = _schedule_row(member_client, schedule)
+
+        assert row.select_one(".schedule-row__next").get_text(strip=True) == "Paused"
+        assert schedule.dispatch_error_message in row.select_one(".schedule-row__error").get_text()
+
+    def test_the_toggle_reloads_the_panel(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+
+        soup = BeautifulSoup(member_client.get(reverse("schedule_list") + "?page=1").content, "html.parser")
+        panel = soup.select_one("section#schedule-list")
+        toggle = panel.select_one(f'[hx-post="{reverse("schedule_toggle", args=[schedule.pk])}"]')
+
+        assert panel["hx-trigger"] == "schedules-changed from:body"
+        assert panel["hx-select"] == "#schedule-list"
+        assert panel["hx-get"] == reverse("schedule_list") + "?page=1"
+        assert toggle["hx-swap"] == "none"
+        assert toggle["aria-pressed"] == "false"
+
+    def test_the_countdown_is_a_time_element(self, member_client, member_user):
+        next_run_at = timezone.now() + timedelta(minutes=42, seconds=30)
+        schedule = make_schedule(member_user, next_run_at=next_run_at)
+
+        countdown = _schedule_row(member_client, schedule).select_one("time[data-countdown]")
+
+        assert countdown.get_text(strip=True) == "in 42 m"
+        assert datetime.fromisoformat(countdown["datetime"]) == next_run_at
+
+    def test_page_query_count_is_flat(self, member_client, member_user, admin_user):
+        def schedule_with_runs(name):
+            schedule = make_schedule(member_user, name=name)
+            schedule.subscribers.add(admin_user)
+            make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, minutes_ago=60)
+            make_firing(schedule, RunStatus.RUNNING)
+
+        schedule_with_runs("first")
+        member_client.get(reverse("schedule_list"))
+        with CaptureQueriesContext(connection) as one:
+            member_client.get(reverse("schedule_list"))
+
+        for n in range(9):
+            schedule_with_runs(f"more {n}")
+        with CaptureQueriesContext(connection) as ten:
+            response = member_client.get(reverse("schedule_list"))
+
+        assert len(response.context["rows"]) == 10
+        assert len(ten) == len(one)
+
+
+@pytest.mark.django_db
+class TestScheduleListStrip:
+    def test_each_row_has_fourteen_slots(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL)
+
+        assert len(_schedule_row(member_client, schedule).select(".run-strip__bar")) == 14
+
+    def test_a_one_run_bar_opens_its_session(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        _, [session] = make_firing(schedule, RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(
+            run=session.runs.get(), status=EnvelopeStatus.FOUND_ISSUES, summary="Two new errors in the handler."
+        )
+
+        [link] = _schedule_row(member_client, schedule).select(".run-strip__link")
+        card = link.select_one('[role="tooltip"]').get_text(" ", strip=True)
+
+        assert link["href"] == reverse("session_detail", kwargs={"thread_id": session.thread_id})
+        assert "Found issues" in card
+        assert "daiv/test" in card
+        assert "Two new errors in the handler." in card
+        assert "Click to open this session" in card
+
+    def test_a_multi_repository_bar_opens_its_batch(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        batch_id, _ = make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, RunStatus.SUCCESSFUL)
+
+        [link] = _schedule_row(member_client, schedule).select(".run-strip__link")
+        card = link.select_one('[role="tooltip"]')
+
+        assert link["href"] == reverse("session_list") + f"?batch={batch_id}&archived=all"
+        assert "3 repositories" in card.get_text(" ", strip=True)
+        assert [item.get_text(" ", strip=True) for item in card.select("li")] == ["Failed 1", "Done 2"]
+        assert "Click to open these 3 sessions" in card.get_text(" ", strip=True)
+
+    def test_bars_stay_out_of_the_tab_order(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=60)
+        make_firing(schedule, RunStatus.FAILED)
+
+        links = _schedule_row(member_client, schedule).select(".run-strip__link")
+
+        assert len(links) == 2
+        assert all(link["tabindex"] == "-1" and link["aria-hidden"] == "true" for link in links)
+
+    def test_the_strip_names_its_runs(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.FAILED, minutes_ago=60)
+        _, [session] = make_firing(schedule, RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(run=session.runs.get(), status=EnvelopeStatus.ALL_CLEAR)
+
+        strip = _schedule_row(member_client, schedule).select_one(".run-strip")
+
+        assert strip["role"] == "img"
+        assert strip["aria-label"] == "Last 2 runs: 1 failed, 1 all clear"
+
+    def test_the_legend_lists_done_only_when_shown(self, member_client, member_user):
+        def legend():
+            soup = BeautifulSoup(member_client.get(reverse("schedule_list")).content, "html.parser")
+            return soup.select_one("#schedule-list .run-strip__legend").get_text(" ", strip=True)
+
+        _, [session] = make_firing(make_schedule(member_user, name="classified"), RunStatus.SUCCESSFUL)
+        RunEnvelope.objects.create(run=session.runs.get(), status=EnvelopeStatus.ALL_CLEAR)
+        assert "Done" not in legend()
+
+        make_firing(make_schedule(member_user, name="unclassified"), RunStatus.SUCCESSFUL)
+        assert "Done" in legend()
+
+    def test_a_paused_row_dims_its_bars(self, member_client, member_user):
+        paused = make_schedule(member_user, name="paused", is_enabled=False)
+        active = make_schedule(member_user, name="active")
+
+        assert "run-strip--paused" in _schedule_row(member_client, paused).select_one(".run-strip")["class"]
+        assert "run-strip--paused" not in _schedule_row(member_client, active).select_one(".run-strip")["class"]

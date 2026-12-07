@@ -6,10 +6,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
-from django.db.models import Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views import View
@@ -59,32 +57,6 @@ def _subscriber_initial_json(schedule) -> str:
         for u in schedule.subscribers.all()
     ]
     return json.dumps(rows)
-
-
-def _template_picker_payload() -> list[dict]:
-    """Build the gallery drawer's JSON payload, most-used templates first."""
-    qs = (
-        ScheduleTemplate.objects
-        .only(*ScheduleTemplate.PICKER_FIELDS)
-        .annotate(usage_count=Count("schedules"))
-        .order_by("-usage_count", "name")
-    )
-    return [t.to_picker_dict() for t in qs]
-
-
-class ScheduleListView(_ScheduleOwnerMixin, LoginRequiredMixin, ListView):
-    model = ScheduledJob
-    template_name = "schedules/schedule_list.html"
-    context_object_name = "schedules"
-    paginate_by = 25
-
-    def get_queryset(self):
-        return ScheduledJob.objects.by_owner(self.request.user).select_related("user").prefetch_related("subscribers")
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["schedule_templates"] = _template_picker_payload()
-        return context
 
 
 def _int_or_none(raw: str | None) -> int | None:
@@ -140,7 +112,7 @@ class ScheduleCreateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = "[]"
-        context["schedule_templates"] = _template_picker_payload()
+        context["schedule_templates"] = ScheduleTemplate.picker_payload()
         context["selected_template_id"] = str(self._template.pk) if self._template is not None else ""
         context.update(env_picker_context(context["form"]))
         context.update(agent_picker_context(context["form"]))
@@ -188,17 +160,15 @@ class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
 
 
 class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
+    """Pause or resume a schedule. The answer has no body: the list reloads itself on ``schedules-changed``."""
+
     http_method_names = ["post"]
 
-    def _render_error_response(self, request, schedule) -> HttpResponse:
-        """Render the current schedule row and signal HTMX to roll back the toggle attempt."""
-        schedule.refresh_from_db()
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        response = HttpResponse(html, content_type="text/html")
-        response["HX-Reswap"] = "outerHTML"
-        response["HX-Trigger"] = "schedule-toggle-error"
+    @staticmethod
+    def _signal(event: str) -> HttpResponse:
+        response = HttpResponse()
+        response["HX-Reswap"] = "none"
+        response["HX-Trigger"] = event
         return response
 
     def post(self, request, pk):
@@ -212,7 +182,7 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
                 try:
                     schedule.compute_next_run()
                 except ValueError, TypeError:
@@ -221,14 +191,11 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
             else:
                 schedule.next_run_at = None
             schedule.save(update_fields=["is_enabled", "next_run_at", "modified"])
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        return HttpResponse(html, content_type="text/html")
+        return self._signal("schedules-changed")
 
 
 class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
@@ -236,6 +203,9 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
 
     def post(self, request, pk):
         schedule = get_object_or_404(self.get_queryset(), pk=pk)
+        if schedule.is_fired_one_off:
+            messages.error(request, f"Schedule '{schedule.name}' already ran once. Duplicate it to run it again.")
+            return redirect("schedule_list")
         repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in schedule.repos]
         # Resolve against the schedule owner, not request.user, so admin "Run now" picks the
         # owner's USER envs — same semantics as the cron dispatcher.
