@@ -1,9 +1,13 @@
+from __future__ import annotations
+
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from sessions.forms import AgentRunFieldsMixin, RepoListField
 
 from accounts.models import User
+from schedules.cadence import countdown, summary_chips, upcoming_runs
 from schedules.models import WEEKDAY_CHOICES, Frequency, ScheduledJob, ScheduleTemplate, _validate_frequency_fields
 from schedules.services import clear_irrelevant_frequency_fields as _clear_irrelevant_frequency_fields
 from schedules.services import compute_next_run_or_raise
@@ -69,10 +73,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
 
 
 class ScheduledJobUpdateForm(ScheduledJobCreateForm):
-    """Form for editing an existing schedule. Adds ``is_enabled`` toggle."""
-
-    class Meta(ScheduledJobCreateForm.Meta):
-        fields = [*ScheduledJobCreateForm.Meta.fields, "is_enabled"]
+    """Form for editing an existing schedule. Pause and resume are their own action, so saving never changes them."""
 
     def save(self, commit: bool = True) -> ScheduledJob:
         # The recorded failure was for the old repositories; the next scheduled run re-checks the new ones.
@@ -133,6 +134,26 @@ class CadenceForm(forms.Form):
                 self.add_error(None, err)
         return cleaned_data
 
+    @classmethod
+    def from_form(cls, form: forms.BaseForm) -> CadenceForm:
+        """The cadence ``form`` shows: what was posted, else its initial values."""
+        return cls({name: form[name].value() for name in cls.base_fields})
+
     def schedule(self) -> ScheduledJob:
         """An unsaved schedule with only the cadence set."""
         return ScheduledJob(**{field: self.cleaned_data.get(field) for field in self.fields})
+
+    def preview(self) -> dict:
+        """The Next runs card and the summary chips for this cadence, or its first error."""
+        if not self.is_valid():
+            error = next(iter(self.errors.values()))[0]
+            return {"next_runs": [], "countdown_text": "", "summary": None, "error": error}
+        now = timezone.now()
+        schedule = self.schedule()
+        next_runs = upcoming_runs(schedule, now=now)
+        return {
+            "next_runs": next_runs,
+            "countdown_text": countdown(next_runs[0].at - now) if next_runs else "",
+            "summary": summary_chips(schedule, now=now),
+            "error": "",
+        }

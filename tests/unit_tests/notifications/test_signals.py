@@ -368,7 +368,7 @@ class TestScheduleVisit:
         failure = _notify(member_user, *notification_source_for_schedule_failure(schedule))
         elsewhere = _notify(member_user, *notification_source_for_schedule_failure(_schedule(member_user)))
 
-        response = member_client.get(reverse("schedule_update", kwargs={"pk": schedule.pk}))
+        response = member_client.get(reverse("schedule_detail", kwargs={"pk": schedule.pk}))
 
         assert response.status_code == 200
         assert _unread(failure, elsewhere) == [False, True]

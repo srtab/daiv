@@ -138,21 +138,6 @@
 
             {% include "mcp_connectors/_mcp_picker.html" %}
 
-            {% if object %}
-            <!-- Enabled (edit only) -->
-            <div class="mt-6 space-y-4 border-t border-border pt-6">
-                <label class="flex cursor-pointer items-center gap-3">
-                    <input type="hidden" name="is_enabled" value="false">
-                    <input type="checkbox" name="is_enabled" value="true" {% if form.is_enabled.value %}checked{% endif %}>
-                    <span class="field-label">Enabled</span>
-                </label>
-                {% if form.is_enabled.errors %}
-                <p class="field-error">{{ form.is_enabled.errors.0 }}</p>
-                {% endif %}
-                <p class="field-help">Disabled schedules will not run until re-enabled.</p>
-            </div>
-            {% endif %}
-
             <!-- Actions -->
             <div class="mt-8 flex items-center gap-3">
                 <button type="submit" class="btn-accent">

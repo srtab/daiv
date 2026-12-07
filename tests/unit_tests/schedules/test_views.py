@@ -415,7 +415,7 @@ class TestScheduleUpdateViewSubscribers:
     def test_update_form_prefills_selected_subscribers(self, member_client, schedule):
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x")  # noqa: S106
         schedule.subscribers.add(alice)
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         html = response.content.decode()
         assert "alice" in html
 
@@ -429,7 +429,7 @@ class TestScheduleUpdateViewSubscribers:
 
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x", name="Alice Doe")  # noqa: S106
         schedule.subscribers.add(alice)
-        page = member_client.get(reverse("schedule_update", args=[schedule.pk])).content.decode()
+        page = member_client.get(reverse("schedule_detail", args=[schedule.pk])).content.decode()
         # `x-data="subscriberPicker({ initial: [...] })"` — JSON's double quotes
         # get HTML-escaped to `&quot;` inside the attribute, so unescape first.
         match = re.search(r"subscriberPicker\(\{\s*initial:\s*(\[.*?\])\s*\}\)", _html.unescape(page))
@@ -462,7 +462,7 @@ class TestScheduleUpdateViewSubscribers:
             "is_enabled": "true",
             "subscribers": [str(alice.pk)],
         }
-        response = member_client.post(reverse("schedule_update", args=[schedule.pk]), data=payload)
+        response = member_client.post(reverse("schedule_detail", args=[schedule.pk]), data=payload)
         assert response.status_code in (302, 200), response.content.decode()[:400]
         schedule.refresh_from_db()
         assert list(schedule.subscribers.all()) == [alice]
@@ -778,7 +778,7 @@ class TestScheduleViewsEnvContext:
             time="03:00:00",
         )
 
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert response.status_code == 200
         assert "sandbox_envs" in response.context
         envs = list(response.context["sandbox_envs"])
@@ -801,7 +801,7 @@ class TestScheduleViewsEnvContext:
             sandbox_environment=env,
         )
 
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert response.status_code == 200
         assert response.context["selected_sandbox_env_id"] == str(env.id)
 
@@ -821,7 +821,7 @@ class TestScheduleFailingState:
         return _html.unescape(render_to_string("schedules/_dispatch_failure_banner.html", {"schedule": schedule}))
 
     def test_edit_page_shows_the_banner_only_while_failing(self, member_client, schedule):
-        url = reverse("schedule_update", args=[schedule.pk])
+        url = reverse("schedule_detail", args=[schedule.pk])
         assert 'role="alert"' not in member_client.get(url).content.decode()
 
         self._fail(schedule)
@@ -902,3 +902,41 @@ class TestScheduleNextRunsView:
         response = client.get(reverse("schedule_next_runs"), {"frequency": "hourly"})
 
         assert response.status_code == 302
+
+
+@pytest.mark.django_db
+class TestScheduleRunNowNext:
+    def _deny(self, client, schedule, next_url):
+        from codebase.authorization import RepositoryAccessDenied
+
+        with mock.patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["owner/repo"])):
+            return client.post(reverse("schedule_run_now", args=[schedule.pk]), {"next": next_url})
+
+    def test_an_error_returns_to_next(self, member_client, schedule):
+        detail = reverse("schedule_detail", args=[schedule.pk])
+
+        response = self._deny(member_client, schedule, detail)
+
+        assert response.url == detail
+
+    def test_an_unsafe_next_falls_back_to_the_list(self, member_client, schedule):
+        response = self._deny(member_client, schedule, "https://evil.test/")
+
+        assert response.url == reverse("schedule_list")
+
+    def test_a_fired_one_off_returns_to_next(self, member_client, schedule):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+        detail = reverse("schedule_detail", args=[schedule.pk])
+
+        response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]), {"next": detail})
+
+        assert response.url == detail
+
+
+@pytest.mark.django_db
+def test_delete_page_links_back_to_the_detail_page(member_client, schedule):
+    response = member_client.get(reverse("schedule_delete", args=[schedule.pk]))
+
+    detail = reverse("schedule_detail", args=[schedule.pk])
+    assert response.context["breadcrumbs"][1]["url"] == detail
+    assert f'href="{detail}"' in response.content.decode()

@@ -4,15 +4,9 @@
      class="schedule-row{% if row.state == 'paused' or row.state == 'fired' %} schedule-row--muted{% endif %}"
      x-data="{ open: false }"
      :class="{ 'schedule-row--raised': open }">
-    {% if row.state == "fired" %}
-    <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}"
+    <a href="{% url 'schedule_detail' schedule.pk %}"
        class="schedule-row__link"
-       aria-label="{% blocktranslate with name=schedule.name %}View runs for {{ name }}{% endblocktranslate %}"></a>
-    {% else %}
-    <a href="{% url 'schedule_update' schedule.pk %}"
-       class="schedule-row__link"
-       aria-label="{% blocktranslate with name=schedule.name %}Edit {{ name }}{% endblocktranslate %}"></a>
-    {% endif %}
+       aria-label="{% blocktranslate with name=schedule.name %}Open {{ name }}{% endblocktranslate %}"></a>
 
     <div class="schedule-row__main">
         <span class="schedule-row__tile" title="{{ schedule.get_intent_display }}">
@@ -95,12 +89,15 @@
                 {% icon "ellipsis-horizontal" "h-4 w-4" %}
             </button>
             <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
-                {% if row.state != "fired" %}
-                <a href="{% url 'schedule_update' schedule.pk %}" class="card__menu-item">
+                <a href="{% url 'schedule_detail' schedule.pk %}" class="card__menu-item">
+                    {% if row.state == "fired" %}
+                    {% icon "arrow-top-right-on-square" "h-4 w-4 shrink-0" %}
+                    {% translate "Open" %}
+                    {% else %}
                     {% icon "pencil" "h-4 w-4 shrink-0" %}
                     {% translate "Edit" %}
+                    {% endif %}
                 </a>
-                {% endif %}
                 {% include "schedules/_schedule_duplicate_action.html" %}
                 <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}" class="card__menu-item">
                     {% icon "list-bullet" "h-4 w-4 shrink-0" %}

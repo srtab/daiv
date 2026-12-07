@@ -176,6 +176,14 @@ class ScheduleBoard:
         firings = self._firings(schedules) if schedules else {}
         return [self._row(schedule, firings.get(schedule.pk, [])) for schedule in schedules]
 
+    def firings_count(self, schedule: ScheduledJob) -> int:
+        """Every firing of ``schedule`` the viewer may see, cron and Run now alike, unlike ``run_count``."""
+        return Run.objects.filter(
+            session__in=Session.objects.visible_to(self.user),
+            session__scheduled_job=schedule,
+            trigger_type=SessionOrigin.SCHEDULE,
+        ).aggregate(count=Count(Coalesce("batch_id", "pk"), distinct=True))["count"]
+
     @staticmethod
     def _running() -> Exists:
         return Exists(

@@ -134,7 +134,7 @@ class TestScheduleCreatePrefill:
             frequency=Frequency.DAILY,
             time=time(9, 0),
         )
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert "Start from template" not in response.content.decode()
 
     def test_custom_frequency_template_prefills_cron(self, member_client, admin_user):
@@ -319,7 +319,7 @@ class TestScheduleFormGalleryWiring:
         )
         schedule.compute_next_run()
         schedule.save()
-        response = member_client.get(reverse("schedule_update", kwargs={"pk": schedule.pk}))
+        response = member_client.get(reverse("schedule_detail", kwargs={"pk": schedule.pk}))
         body = response.content.decode()
         assert "schedule-templates-data" not in body
         assert "Browse templates" not in body

@@ -103,10 +103,10 @@ class TestRecipients:
 
 
 class TestPayload:
-    def test_it_links_to_the_schedule_edit_page(self, failing_schedule):
+    def test_it_links_to_the_schedule_page(self, failing_schedule):
         emit_schedule_dispatch_failed(failing_schedule.pk)
 
-        assert Notification.objects.get().link_url == reverse("schedule_update", args=[failing_schedule.pk])
+        assert Notification.objects.get().link_url == reverse("schedule_detail", args=[failing_schedule.pk])
 
     def test_access_denial_names_the_repo_and_says_it_tries_again(self, failing_schedule):
         emit_schedule_dispatch_failed(failing_schedule.pk)
