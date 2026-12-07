@@ -625,10 +625,10 @@ class SiteConfigurationForm(forms.ModelForm):
         """Check if an API key is available via env var, form submission, or existing DB value."""
         if field_name in self.env_locked_fields:
             return True
-        if cleaned_data.get(field_name):
-            return True
         if field_name in self.cleared_secrets:
             return False
+        if cleaned_data.get(field_name):
+            return True
         return bool(self.instance and self.instance.get_secret_hint(field_name))
 
     # ------------------------------------------------------------------

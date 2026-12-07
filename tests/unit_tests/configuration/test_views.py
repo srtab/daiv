@@ -700,6 +700,50 @@ class TestAuthCredentialValidation:
         assert not form.is_valid()
         assert "auth_client_secret" in form.errors
 
+    def test_clearing_secret_with_a_typed_value_rejected(self, db):
+        config = SiteConfiguration.objects.get_instance()
+        config.auth_client_id = "existing-id"
+        config.auth_client_secret = "existing-secret"  # noqa: S105
+        config.save()
+
+        form = self._make_form(
+            {"auth_client_id": "existing-id", "auth_client_secret": "new-secret"},
+            instance=config,
+            cleared_secrets={"auth_client_secret"},
+        )
+        assert not form.is_valid()
+        assert "auth_client_secret" in form.errors
+
+
+class TestReplaceStoredSecret:
+    @pytest.fixture
+    def stored_credentials(self, db):
+        config = SiteConfiguration.objects.get_instance()
+        config.auth_client_id = "old-id"
+        config.auth_client_secret = "old-secret-value"  # noqa: S105
+        config.save()
+        return config
+
+    def test_stored_secret_input_stays_editable(self, client, admin_user, group_url, stored_credentials):
+        client.force_login(admin_user)
+        soup = BeautifulSoup(client.get(group_url("authentication")).content, "html.parser")
+
+        secret_input = soup.find("input", attrs={"name": "auth_client_secret"})
+        assert secret_input is not None
+        assert not secret_input.has_attr("disabled")
+        assert stored_credentials.get_secret_hint("auth_client_secret") in soup.get_text()
+
+    def test_replaces_client_id_and_secret_together(self, client, admin_user, group_url, stored_credentials):
+        client.force_login(admin_user)
+        response = client.post(
+            group_url("authentication"), {"auth_client_id": "new-id", "auth_client_secret": "new-secret-value"}
+        )
+        assert response.status_code == 302
+
+        stored_credentials.refresh_from_db()
+        assert stored_credentials.auth_client_id == "new-id"
+        assert stored_credentials.auth_client_secret == "new-secret-value"  # noqa: S105
+
 
 class TestSiteConfigurationFormScoping:
     """When constructed with a ``group=`` kwarg, the form must only expose that group's fields."""
