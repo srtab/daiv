@@ -4,6 +4,7 @@
 {% block head_extra %}
 {% if umami %}
 <script defer src="{{ umami.script_url }}" data-website-id="{{ umami.website_id }}" data-do-not-track="true"></script>
+<script type="module" src="{% static 'dashboard/js/analytics.js' %}"></script>
 {% endif %}
 {% block landing_head %}{% endblock %}
 {% endblock head_extra %}
