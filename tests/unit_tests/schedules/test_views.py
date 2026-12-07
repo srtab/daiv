@@ -599,10 +599,8 @@ class TestScheduleListViewTemplateContext:
         # ``schedules/models.py`` PICKER_FIELDS to catch silent regressions.
         for name in ("A", "B", "C"):
             ScheduleTemplate.objects.create(name=name, prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
-        from schedules.views import _template_picker_payload
-
         with django_assert_num_queries(1):
-            payload = _template_picker_payload()
+            payload = ScheduleTemplate.picker_payload()
         assert len(payload) == 3
 
 

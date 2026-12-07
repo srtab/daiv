@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Self
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils import timezone
+from django.utils import dateformat, timezone
 from django.utils.translation import gettext_lazy as _
 
 from croniter import croniter
@@ -125,12 +125,53 @@ def _validate_frequency_fields(
         raise ValidationError({"run_at": _("Date and time only applies to one-off schedules.")})
 
 
+class _SummaryMixin:
+    """The one-line cadence and repository summaries the template picker and the schedule list show."""
+
+    frequency: str
+    cron_expression: str
+    time: dt_time | None
+    repos: list[dict]
+
+    @property
+    def frequency_summary(self) -> str:
+        if self.frequency == Frequency.HOURLY:
+            return str(_("Every hour"))
+        if self.frequency == Frequency.CUSTOM:
+            return str(_("Custom: %(cron)s") % {"cron": self.cron_expression})
+        if self.frequency == Frequency.ONCE:
+            run_at = getattr(self, "run_at", None)
+            if run_at is None:
+                return str(_("Once (pick a date)"))
+            return str(_("Once: %(when)s") % {"when": dateformat.format(timezone.localtime(run_at), "M j, H:i")})
+        label = Frequency(self.frequency).label
+        if self.time is not None:
+            return str(_("%(label)s at %(time)s") % {"label": label, "time": self.time.strftime("%H:%M")})
+        return str(label)
+
+    @property
+    def repos_summary(self) -> str:
+        """The first repository and how many more follow ("Any repo" when empty)."""
+        if not self.repos:
+            return str(_("Any repo"))
+        first = self.repos[0]
+        label = first["repo_id"]
+        if first.get("ref"):
+            label = f"{label} @ {first['ref']}"
+        extra = len(self.repos) - 1
+        if extra:
+            return str(_("%(label)s +%(extra)d more") % {"label": label, "extra": extra})
+        return label
+
+
+FAILING = models.Q(failing_since__isnull=False) & (models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE))
+FIRED_ONE_OFF = models.Q(frequency=Frequency.ONCE, run_count__gt=0)
+
+
 class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
     def failing(self) -> models.QuerySet[ScheduledJob]:
         """Schedules :attr:`ScheduledJob.is_failing` holds for."""
-        return self.filter(failing_since__isnull=False).filter(
-            models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE)
-        )
+        return self.filter(FAILING)
 
     def followed_by(self, user: User) -> Self:
         """Schedules ``user`` owns or subscribes to, each once however many subscribers it has."""
@@ -152,7 +193,7 @@ class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):
         return self.filter(user=user)
 
 
-class ScheduledJob(TimeStampedModel):
+class ScheduledJob(_SummaryMixin, TimeStampedModel):
     """A user-defined schedule that runs the DAIV agent on 1-20 repositories.
 
     Target repositories are stored in ``repos`` as ``[{"repo_id": str, "ref": str}, ...]``.
@@ -398,7 +439,7 @@ class ScheduledJob(TimeStampedModel):
         self.next_run_at = next_local.astimezone(UTC)
 
 
-class ScheduleTemplate(TimeStampedModel):
+class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
     """An admin-curated blueprint users can start a scheduled job from.
 
     Templates are decoupled from schedules: values are copied at create time,
@@ -485,33 +526,16 @@ class ScheduleTemplate(TimeStampedModel):
     def to_schedule_kwargs(self) -> dict:
         return {f: getattr(self, f) for f in self.SCHEDULE_FIELDS}
 
-    @property
-    def frequency_summary(self) -> str:
-        """Human-readable one-line cadence for the picker preview."""
-        label = self.get_frequency_display()
-        if self.frequency == Frequency.HOURLY:
-            return str(_("Every hour"))
-        if self.frequency == Frequency.CUSTOM:
-            return str(_("Custom: %(cron)s") % {"cron": self.cron_expression})
-        if self.frequency == Frequency.ONCE:
-            return str(_("Once (pick a date)"))
-        if self.time is not None:
-            return str(_("%(label)s at %(time)s") % {"label": label, "time": self.time.strftime("%H:%M")})
-        return str(label)
-
-    @property
-    def repos_summary(self) -> str:
-        """One-line summary of default repos for the picker preview ("Any repo" when empty)."""
-        if not self.repos:
-            return str(_("Any repo"))
-        first = self.repos[0]
-        label = first["repo_id"]
-        if first.get("ref"):
-            label = f"{label} @ {first['ref']}"
-        extra = len(self.repos) - 1
-        if extra:
-            return str(_("%(label)s +%(extra)d more") % {"label": label, "extra": extra})
-        return label
+    @classmethod
+    def picker_payload(cls) -> list[dict]:
+        """The gallery drawer's JSON payload, most-used templates first."""
+        templates = (
+            cls.objects
+            .only(*cls.PICKER_FIELDS)
+            .annotate(usage_count=models.Count("schedules"))
+            .order_by("-usage_count", "name")
+        )
+        return [template.to_picker_dict() for template in templates]
 
     def to_picker_dict(self) -> dict:
         """Serialize into the JSON shape the gallery drawer consumes.

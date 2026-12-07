@@ -6,7 +6,6 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
-from django.db.models import Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -61,17 +60,6 @@ def _subscriber_initial_json(schedule) -> str:
     return json.dumps(rows)
 
 
-def _template_picker_payload() -> list[dict]:
-    """Build the gallery drawer's JSON payload, most-used templates first."""
-    qs = (
-        ScheduleTemplate.objects
-        .only(*ScheduleTemplate.PICKER_FIELDS)
-        .annotate(usage_count=Count("schedules"))
-        .order_by("-usage_count", "name")
-    )
-    return [t.to_picker_dict() for t in qs]
-
-
 class ScheduleListView(_ScheduleOwnerMixin, LoginRequiredMixin, ListView):
     model = ScheduledJob
     template_name = "schedules/schedule_list.html"
@@ -83,7 +71,7 @@ class ScheduleListView(_ScheduleOwnerMixin, LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["schedule_templates"] = _template_picker_payload()
+        context["schedule_templates"] = ScheduleTemplate.picker_payload()
         return context
 
 
@@ -140,7 +128,7 @@ class ScheduleCreateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = "[]"
-        context["schedule_templates"] = _template_picker_payload()
+        context["schedule_templates"] = ScheduleTemplate.picker_payload()
         context["selected_template_id"] = str(self._template.pk) if self._template is not None else ""
         context.update(env_picker_context(context["form"]))
         context.update(agent_picker_context(context["form"]))

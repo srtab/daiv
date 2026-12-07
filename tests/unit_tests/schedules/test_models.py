@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -6,7 +6,7 @@ from django.utils import timezone
 
 import pytest
 
-from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
+from schedules.models import FIRED_ONE_OFF, DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 
 
 @pytest.mark.django_db
@@ -442,3 +442,40 @@ def test_failing_selects_the_schedules_is_failing_holds_for(member_user):
     job("healthy")
 
     assert set(ScheduledJob.objects.failing()) == {retired, older}
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"frequency": Frequency.HOURLY}, "Every hour"),
+        ({"frequency": Frequency.WEEKDAYS, "time": time(9, 0)}, "Weekdays at 09:00"),
+        ({"frequency": Frequency.CUSTOM, "cron_expression": "0 17 * * 5"}, "Custom: 0 17 * * 5"),
+        ({"frequency": Frequency.ONCE, "run_at": datetime(2026, 12, 3, 14, 0, tzinfo=UTC)}, "Once: Dec 3, 14:00"),
+    ],
+)
+def test_job_frequency_summary(settings, fields, expected):
+    settings.TIME_ZONE = "UTC"
+
+    assert ScheduledJob(**fields).frequency_summary == expected
+
+
+def test_job_repos_summary_counts_the_rest():
+    job = ScheduledJob(
+        repos=[{"repo_id": "srtab/daiv", "ref": ""}, {"repo_id": "a/b", "ref": ""}, {"repo_id": "c/d", "ref": ""}]
+    )
+
+    assert job.repos_summary == "srtab/daiv +2 more"
+
+
+@pytest.mark.django_db
+def test_fired_one_off_selects_the_schedules_is_fired_one_off_holds_for(member_user):
+    def job(name, **fields):
+        return ScheduledJob.objects.create(
+            user=member_user, name=name, prompt="p", repos=[{"repo_id": "a/b", "ref": ""}], **fields
+        )
+
+    fired = job("fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+    job("pending", frequency=Frequency.ONCE, run_at=timezone.now() + timedelta(days=1))
+    job("recurring", frequency=Frequency.HOURLY, run_count=3)
+
+    assert list(ScheduledJob.objects.filter(FIRED_ONE_OFF)) == [fired]
