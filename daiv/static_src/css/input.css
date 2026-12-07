@@ -5901,9 +5901,64 @@ html {
 /* -- Schedules and the background-run form ------------------------------- */
 
 @layer components {
-  .card--failing {
-    border-color: var(--edge-fail);
+  /* A row of the schedule list. The row is one link (`__link`, under everything); its controls and strip sit above
+     it. A hovered row, or one whose menu is open (`--raised`), is lifted so its hover card and menu overlap the rows
+     below it rather than slide under them. */
+  .schedule-row {
+    @apply relative flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-5 py-3.5 transition-colors
+      duration-(--motion-fast) last:border-b-0 hover:z-30 hover:bg-surface-3;
   }
+  .schedule-row--raised { @apply z-20; }
+  .schedule-row__link { @apply absolute inset-0; }
+  .schedule-row__main { @apply flex min-w-0 grow basis-64 items-center gap-3; }
+  .schedule-row__tile {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-ground text-text-muted;
+  }
+  .schedule-row__name { @apply truncate text-[14px] font-medium text-text-strong; }
+  .schedule-row__meta { @apply truncate font-mono text-[12px] text-text-faint; }
+  .schedule-row__error { @apply mt-1 flex items-start gap-1.5 text-[12px] text-status-fail; }
+  .schedule-row--muted .schedule-row__tile { @apply text-text-faint; }
+  .schedule-row--muted .schedule-row__name { @apply text-text-muted; }
+  .schedule-row__status { @apply flex shrink-0 items-center gap-x-5; }
+  /* Fixed widths so every row's strip and slot start at the same x. */
+  .schedule-row__people { @apply flex w-16 shrink-0 items-center justify-end; }
+  .schedule-row__next {
+    @apply flex w-28 shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-text-muted;
+  }
+  .schedule-row__next--fail { @apply text-status-fail; }
+  .schedule-row__actions { @apply relative z-10 ml-auto flex shrink-0 items-center gap-1.5; }
+  .schedule-row__run { @apply disabled:cursor-not-allowed disabled:opacity-50; }
+
+  /* The schedule list's header line: how many schedules, and how many are in each state. */
+  .list-summary {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3;
+  }
+  .list-summary__counts {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] tabular-nums text-text-muted;
+  }
+  .list-summary__count { @apply inline-flex items-center gap-1.5; }
+
+  /* A schedule's last runs, oldest to newest: one bar per firing, its tone the firing's outcome. A paused schedule
+     dims its bars, never the strip, whose opacity would fade the bars' hover cards too. */
+  .run-strip { @apply relative z-10 flex items-center; }
+  .run-strip__slot { @apply relative flex h-6 w-[9px] items-center justify-center; }
+  .run-strip__bar { @apply h-4 w-1.5 rounded-[2px]; }
+  .run-strip--paused .run-strip__bar { opacity: 0.5; }
+  .run-strip__bar--clear { @apply bg-status-clear; }
+  .run-strip__bar--found { @apply bg-status-found; }
+  .run-strip__bar--attn { @apply bg-status-attn; }
+  .run-strip__bar--fail { @apply bg-status-fail; }
+  .run-strip__bar--done { @apply bg-text-muted; }
+  .run-strip__bar--running {
+    @apply bg-status-attn;
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  .run-strip__bar--empty { background-color: color-mix(in srgb, var(--color-text-faint) 22%, transparent); }
+  .run-strip__legend {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-2.5 text-[11px] text-text-faint;
+  }
+  .run-strip__key { @apply inline-flex items-center gap-1.5; }
+  .run-strip__swatch { @apply h-2.5 w-1.5 rounded-[2px]; }
 
   /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
   .run-prompt {

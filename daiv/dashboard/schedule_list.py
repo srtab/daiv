@@ -68,18 +68,29 @@ def run_outcome(status: str, envelope_status: str | None) -> Outcome:
     return _STATUS_OUTCOMES.get(status, RUNNING)
 
 
+def countdown_formats() -> dict[str, str]:
+    """The countdown's wordings, shared with ``schedule-countdown.js``, which rewrites it once a minute."""
+    return {
+        "due": _("due now"),
+        "days": _("in %(days)d d %(hours)d h"),
+        "hours": _("in %(hours)d h %(minutes)d m"),
+        "minutes": _("in %(minutes)d m"),
+    }
+
+
 def countdown(delta: timedelta) -> str:
     """``delta`` as the slot reads it, each unit floored; ``due now`` once it is under a minute or has passed."""
+    formats = countdown_formats()
     minutes = int(delta.total_seconds() // 60)
     if minutes < 1:
-        return _("due now")
+        return formats["due"]
     days, minutes = divmod(minutes, 24 * 60)
     hours, minutes = divmod(minutes, 60)
     if days:
-        return _("in %(days)d d %(hours)d h") % {"days": days, "hours": hours}
+        return formats["days"] % {"days": days, "hours": hours}
     if hours:
-        return _("in %(hours)d h %(minutes)d m") % {"hours": hours, "minutes": minutes}
-    return _("in %(minutes)d m") % {"minutes": minutes}
+        return formats["hours"] % {"hours": hours, "minutes": minutes}
+    return formats["minutes"] % {"minutes": minutes}
 
 
 def _worst_first(outcomes: Counter[str]) -> list[str]:

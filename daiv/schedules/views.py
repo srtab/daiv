@@ -8,7 +8,6 @@ from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views import View
@@ -58,21 +57,6 @@ def _subscriber_initial_json(schedule) -> str:
         for u in schedule.subscribers.all()
     ]
     return json.dumps(rows)
-
-
-class ScheduleListView(_ScheduleOwnerMixin, LoginRequiredMixin, ListView):
-    model = ScheduledJob
-    template_name = "schedules/schedule_list.html"
-    context_object_name = "schedules"
-    paginate_by = 25
-
-    def get_queryset(self):
-        return ScheduledJob.objects.by_owner(self.request.user).select_related("user").prefetch_related("subscribers")
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["schedule_templates"] = ScheduleTemplate.picker_payload()
-        return context
 
 
 def _int_or_none(raw: str | None) -> int | None:
@@ -176,17 +160,15 @@ class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
 
 
 class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
+    """Pause or resume a schedule. The answer has no body: the list reloads itself on ``schedules-changed``."""
+
     http_method_names = ["post"]
 
-    def _render_error_response(self, request, schedule) -> HttpResponse:
-        """Render the current schedule row and signal HTMX to roll back the toggle attempt."""
-        schedule.refresh_from_db()
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        response = HttpResponse(html, content_type="text/html")
-        response["HX-Reswap"] = "outerHTML"
-        response["HX-Trigger"] = "schedule-toggle-error"
+    @staticmethod
+    def _signal(event: str) -> HttpResponse:
+        response = HttpResponse()
+        response["HX-Reswap"] = "none"
+        response["HX-Trigger"] = event
         return response
 
     def post(self, request, pk):
@@ -200,7 +182,7 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
                 try:
                     schedule.compute_next_run()
                 except ValueError, TypeError:
@@ -209,14 +191,11 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
             else:
                 schedule.next_run_at = None
             schedule.save(update_fields=["is_enabled", "next_run_at", "modified"])
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        return HttpResponse(html, content_type="text/html")
+        return self._signal("schedules-changed")
 
 
 class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):

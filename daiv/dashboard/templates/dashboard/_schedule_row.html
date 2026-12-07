@@ -1,0 +1,114 @@
+{% load i18n icon_tags %}
+{% with schedule=row.schedule %}
+<div id="schedule-{{ schedule.pk }}"
+     class="schedule-row{% if row.state == 'paused' or row.state == 'fired' %} schedule-row--muted{% endif %}"
+     x-data="{ open: false }"
+     :class="{ 'schedule-row--raised': open }">
+    {% if row.state == "fired" %}
+    <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}"
+       class="schedule-row__link"
+       aria-label="{% blocktranslate with name=schedule.name %}View runs for {{ name }}{% endblocktranslate %}"></a>
+    {% else %}
+    <a href="{% url 'schedule_update' schedule.pk %}"
+       class="schedule-row__link"
+       aria-label="{% blocktranslate with name=schedule.name %}Edit {{ name }}{% endblocktranslate %}"></a>
+    {% endif %}
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile" title="{{ schedule.get_intent_display }}">
+            {% if schedule.intent == "do-change" %}
+            {% icon "code-bracket" "h-4 w-4" %}
+            {% elif schedule.intent == "report" %}
+            {% icon "document-text" "h-4 w-4" %}
+            {% else %}
+            {% icon "magnifying-glass" "h-4 w-4" %}
+            {% endif %}
+        </span>
+        <div class="min-w-0">
+            <p class="schedule-row__name">{{ schedule.name }}</p>
+            <p class="schedule-row__meta">{{ schedule.frequency_summary }} &middot; {{ schedule.repos_summary }}</p>
+            {% if schedule.failing_since %}
+            <p class="schedule-row__error">
+                {% icon "exclamation-triangle" "mt-px h-3.5 w-3.5 shrink-0" %}
+                <span class="min-w-0 break-words">{{ schedule.dispatch_error_message }}</span>
+            </p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="schedule-row__people">
+            {% include "accounts/_avatar.html" with user=schedule.user group=schedule.subscribers.all label="Owner" %}
+        </div>
+        {% include "dashboard/_run_strip.html" %}
+        <div class="schedule-row__next{% if row.state == 'failing' %} schedule-row__next--fail{% endif %}"
+             {% if row.slot_title %}title="{{ row.slot_title }}"{% endif %}>
+            {% if row.state == "running" %}
+            <span class="status-dot status-dot-running"></span>
+            {% elif row.state == "failing" %}
+            <span class="status-dot status-dot-failed"></span>
+            {% elif row.state == "active" %}
+            <span class="status-dot status-dot-success"></span>
+            {% else %}
+            <span class="status-dot status-dot-pending"></span>
+            {% endif %}
+            {% if row.state == "active" and schedule.next_run_at %}
+            <time data-countdown datetime="{{ schedule.next_run_at|date:'c' }}">{{ row.slot_text }}</time>
+            {% else %}
+            <span>{{ row.slot_text }}</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="schedule-row__actions">
+        {% if row.state == "fired" %}
+        <span class="btn-secondary btn-sm invisible" aria-hidden="true">{% translate "Run now" %}</span>
+        <span class="btn-icon invisible" aria-hidden="true">{% icon "pause" "h-4 w-4" %}</span>
+        {% else %}
+        <form method="post" action="{% url 'schedule_run_now' schedule.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary btn-sm schedule-row__run"{% if row.state == "running" %} disabled{% endif %}>
+                {% translate "Run now" %}
+            </button>
+        </form>
+        <button type="button"
+                class="btn-icon"
+                hx-post="{% url 'schedule_toggle' schedule.pk %}"
+                hx-swap="none"
+                hx-disabled-elt="this"
+                aria-label="{% translate 'Pause' %}"
+                aria-pressed="{{ schedule.is_enabled|yesno:'false,true' }}"
+                title="{% if schedule.is_enabled %}{% translate 'Pause' %}{% else %}{% translate 'Resume' %}{% endif %}">
+            {% if schedule.is_enabled %}
+            {% icon "pause" "h-4 w-4" %}
+            {% else %}
+            {% icon "play" "h-4 w-4" %}
+            {% endif %}
+        </button>
+        {% endif %}
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% translate 'More actions' %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                {% if row.state != "fired" %}
+                <a href="{% url 'schedule_update' schedule.pk %}" class="card__menu-item">
+                    {% icon "pencil" "h-4 w-4 shrink-0" %}
+                    {% translate "Edit" %}
+                </a>
+                {% endif %}
+                {% include "schedules/_schedule_duplicate_action.html" %}
+                <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}" class="card__menu-item">
+                    {% icon "list-bullet" "h-4 w-4 shrink-0" %}
+                    {% blocktranslate count counter=schedule.run_count %}View {{ counter }} run{% plural %}View {{ counter }} runs{% endblocktranslate %}
+                </a>
+                {% include "schedules/_schedule_delete_action.html" %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endwith %}

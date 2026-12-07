@@ -1,0 +1,9 @@
+<div role="img"
+     class="run-strip{% if row.state == 'paused' %} run-strip--paused{% endif %}"
+     aria-label="{{ row.strip_label }}">
+    {% for firing in row.firings %}
+    <span class="run-strip__slot">
+        <span class="run-strip__bar run-strip__bar--{% if firing %}{{ firing.outcome.tone }}{% else %}empty{% endif %}"></span>
+    </span>
+    {% endfor %}
+</div>
