@@ -62,8 +62,8 @@
 
     <div class="schedule-row__actions">
         {% if row.state == "fired" %}
-        <span class="btn-secondary btn-sm invisible" aria-hidden="true">{% translate "Run now" %}</span>
-        <span class="btn-icon invisible" aria-hidden="true">{% icon "pause" "h-4 w-4" %}</span>
+        <span class="btn-secondary btn-sm schedule-row__run invisible" aria-hidden="true">{% translate "Run now" %}</span>
+        <span class="btn-icon schedule-row__toggle invisible" aria-hidden="true">{% icon "pause" "h-4 w-4" %}</span>
         {% else %}
         <form method="post" action="{% url 'schedule_run_now' schedule.pk %}">
             {% csrf_token %}
@@ -72,7 +72,7 @@
             </button>
         </form>
         <button type="button"
-                class="btn-icon"
+                class="btn-icon schedule-row__toggle"
                 hx-post="{% url 'schedule_toggle' schedule.pk %}"
                 hx-swap="none"
                 hx-disabled-elt="this"
@@ -104,7 +104,7 @@
                 {% include "schedules/_schedule_duplicate_action.html" %}
                 <a href="{% url 'session_list' %}?schedule={{ schedule.pk }}" class="card__menu-item">
                     {% icon "list-bullet" "h-4 w-4 shrink-0" %}
-                    {% blocktranslate count counter=schedule.run_count %}View {{ counter }} run{% plural %}View {{ counter }} runs{% endblocktranslate %}
+                    {% translate "View runs" %}
                 </a>
                 {% include "schedules/_schedule_delete_action.html" %}
             </div>

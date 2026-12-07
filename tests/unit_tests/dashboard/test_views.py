@@ -1591,6 +1591,16 @@ class TestScheduleListView:
         assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
         assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
 
+    def test_the_menu_links_the_schedules_runs_without_a_count(self, member_client, member_user):
+        schedule = make_schedule(member_user)
+        make_firing(schedule, RunStatus.SUCCESSFUL)
+
+        link = _schedule_row(member_client, schedule).select_one(
+            f'.card__menu-panel a[href="{reverse("session_list")}?schedule={schedule.pk}"]'
+        )
+
+        assert link.get_text(strip=True) == "View runs"
+
     def test_a_running_fired_one_off_offers_no_run_or_toggle(self, member_client, member_user):
         fired = make_schedule(member_user, frequency=Frequency.ONCE, is_enabled=False, run_count=1)
         make_firing(fired, RunStatus.RUNNING)

@@ -911,8 +911,8 @@ html {
 
 
   .btn-icon {
-    @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition duration-(--motion-fast)
-           hover:bg-surface-3 hover:text-text-strong;
+    @apply inline-flex items-center justify-center rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted
+           transition duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong;
   }
 
   .mcp-tool-list__scroll {
@@ -5903,12 +5903,12 @@ html {
 @layer components {
   /* A row of the schedule list. The row is one link (`__link`, under everything); its controls and strip sit above
      it. A hovered row, or one whose menu is open (`--raised`), is lifted so its hover card and menu overlap the rows
-     below it rather than slide under them. */
+     below it rather than slide under them; an open menu stays above a hovered row too. */
   .schedule-row {
     @apply relative flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-5 py-3.5 transition-colors
       duration-(--motion-fast) last:border-b-0 hover:z-30 hover:bg-surface-3;
   }
-  .schedule-row--raised { @apply z-20; }
+  .schedule-row--raised { @apply z-40; }
   .schedule-row__link { @apply absolute inset-0; }
   .schedule-row__main { @apply flex min-w-0 grow basis-64 items-center gap-3; }
   .schedule-row__tile {
@@ -5927,7 +5927,8 @@ html {
   }
   .schedule-row__next--fail { @apply text-status-fail; }
   .schedule-row__actions { @apply relative z-10 ml-auto flex shrink-0 items-center gap-1.5; }
-  .schedule-row__run { @apply disabled:cursor-not-allowed disabled:opacity-50; }
+  .schedule-row__run { @apply h-8 py-0 disabled:cursor-not-allowed disabled:opacity-50; }
+  .schedule-row__toggle { @apply size-8 p-0; }
 
   /* The schedule list's header line: how many schedules, and how many are in each state. */
   .list-summary {
