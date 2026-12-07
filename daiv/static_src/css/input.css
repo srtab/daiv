@@ -6069,12 +6069,10 @@ html {
   .recent-runs__all { @apply block border-t border-border px-5 py-2.5 text-[13px]; }
 
   .schedule-about { @apply p-5; }
-  .schedule-about__list { @apply mt-3 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-[13px]; }
-  .schedule-about__list dt { @apply text-text-faint; }
-  .schedule-about__list dd { @apply min-w-0 text-text-muted; }
-  .schedule-about__owner { @apply flex items-center gap-2; }
-  .schedule-about__list .schedule-about__owner { @apply text-text; }
-  .schedule-about__value { @apply font-mono text-[12px] tabular-nums; }
+  .schedule-about__list { @apply mt-3 space-y-2.5 text-[13px] text-text-muted; }
+  .schedule-about__item { @apply flex items-center gap-2.5; }
+  .schedule-about__icon { @apply flex h-4 w-4 shrink-0 items-center justify-center text-text-faint; }
+  .schedule-about__text { @apply min-w-0; }
 
   /* The form's actions, held over the form while it runs past the window. `bottom-0` leaves the 16px of the page's
      `main_padding_bottom`, which sticky counts. */

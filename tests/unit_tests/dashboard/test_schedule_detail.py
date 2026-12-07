@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from django.test import Client
@@ -10,7 +10,7 @@ import pytest
 from sessions.models import RunStatus, SessionOrigin
 
 from accounts.models import User
-from schedules.models import Frequency, ScheduledJob
+from schedules.models import Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
 
 pytestmark = pytest.mark.django_db
@@ -340,17 +340,62 @@ def test_a_schedule_without_firings_has_no_recent_runs(member_client, member_use
     assert page.select_one(".recent-runs") is None
 
 
-def test_about_shows_the_firings_count(member_client, member_user):
+def _about(page) -> list[str]:
+    return [text.get_text(" ", strip=True) for text in page.select(".schedule-about__item .schedule-about__text")]
+
+
+def _created_on_dec_7(schedule):
+    ScheduledJob.objects.filter(pk=schedule.pk).update(created=datetime(2026, 12, 7, 10, tzinfo=UTC))
+
+
+def test_about_says_you_created_it_and_when(member_client, member_user):
     schedule = make_schedule(member_user)
-    make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, minutes_ago=60)
-    make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=30)
+    _created_on_dec_7(schedule)
 
-    page = _page(member_client, _detail(schedule))
+    assert _about(_page(member_client, _detail(schedule)))[0] == "Created by you on Dec 7, 2026"
 
-    terms = page.select(".schedule-about dt")
-    about = {dt.get_text(strip=True): dt.find_next_sibling("dd").get_text(strip=True) for dt in terms}
-    assert about["Firings"] == "2"
-    assert about["Owner"].endswith("You")
+
+def test_about_names_whoever_else_created_it(admin_client, member_user):
+    schedule = make_schedule(member_user)
+    _created_on_dec_7(schedule)
+
+    owner = member_user.name or member_user.username
+    assert _about(_page(admin_client, _detail(schedule)))[0] == f"Created by {owner} on Dec 7, 2026"
+
+
+@pytest.mark.parametrize(("firings", "text"), [(0, "Hasn’t run yet"), (1, "Ran once"), (2, "Ran 2 times")])
+def test_about_says_how_many_times_it_ran(member_client, member_user, firings, text):
+    schedule = make_schedule(member_user)
+    for n in range(firings):
+        make_firing(schedule, RunStatus.SUCCESSFUL, RunStatus.FAILED, minutes_ago=60 - n)
+
+    assert _about(_page(member_client, _detail(schedule)))[1] == text
+
+
+def test_about_names_the_template_it_came_from(member_client, member_user):
+    template = ScheduleTemplate.objects.create(name="Weekly triage", prompt="p", frequency=Frequency.DAILY)
+    schedule = make_schedule(member_user, source_template=template)
+
+    assert _about(_page(member_client, _detail(schedule)))[2] == "From the “Weekly triage” template"
+
+
+def test_about_has_no_template_row_for_a_schedule_made_from_scratch(member_client, member_user):
+    assert len(_about(_page(member_client, _detail(make_schedule(member_user))))) == 2
+
+
+def test_every_about_row_leads_with_an_icon(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    items = page.select(".schedule-about__item")
+    assert items
+    for item in items:
+        assert item.find().get("aria-hidden") == "true"
+
+
+def test_the_header_leaves_who_created_it_to_about(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    assert "created by" not in page.select_one(".schedule-head__meta").get_text().lower()
 
 
 def test_a_fired_one_off_is_read_only(member_client, member_user):

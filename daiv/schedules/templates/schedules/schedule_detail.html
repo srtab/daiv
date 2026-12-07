@@ -76,8 +76,6 @@
                     <p class="schedule-head__meta">
                         {{ object.get_intent_display }}
                         &middot; {% blocktranslate count counter=object.repos|length %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}
-                        &middot; {% if object.user == request.user %}{% translate "created by you" %}{% else %}{% blocktranslate with owner=object.user.name|default:object.user.username %}created by {{ owner }}{% endblocktranslate %}{% endif %}
-                        &middot; {{ object.created|date:"M j" }}
                     </p>
                     {% endif %}
                     {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
@@ -336,23 +334,42 @@
         {% if object %}
         <section class="panel schedule-about schedule-page__about" aria-labelledby="schedule-about-title">
             <h2 id="schedule-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
-            <dl class="schedule-about__list">
-                <dt>{% translate "Owner" %}</dt>
-                <dd class="schedule-about__owner">
+            <ul class="schedule-about__list">
+                <li class="schedule-about__item">
                     {% user_initials object.user as owner_initials %}
                     {% user_color_index object.user as owner_color %}
                     <span class="avatar avatar--sm avatar--c{{ owner_color }}" aria-hidden="true">{{ owner_initials }}</span>
-                    {% if object.user == request.user %}{% translate "You" %}{% else %}{{ object.user.name|default:object.user.username }}{% endif %}
-                </dd>
-                <dt>{% translate "Created" %}</dt>
-                <dd class="schedule-about__value">{{ object.created|date:"M j, Y" }}</dd>
-                <dt>{% translate "Firings" %}</dt>
-                <dd class="schedule-about__value">{{ firings_count }}</dd>
+                    <span class="schedule-about__text">
+                        {% with created=object.created|date:"M j, Y" %}
+                        {% if object.user == request.user %}
+                        {% blocktranslate %}Created by you on {{ created }}{% endblocktranslate %}
+                        {% else %}
+                        {% blocktranslate with owner=object.user.name|default:object.user.username %}Created by {{ owner }} on {{ created }}{% endblocktranslate %}
+                        {% endif %}
+                        {% endwith %}
+                    </span>
+                </li>
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "play" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">
+                        {% if not firings_count %}
+                        {% translate "Hasn’t run yet" %}
+                        {% elif firings_count == 1 %}
+                        {% translate "Ran once" %}
+                        {% else %}
+                        {% blocktranslate count counter=firings_count %}Ran {{ counter }} time{% plural %}Ran {{ counter }} times{% endblocktranslate %}
+                        {% endif %}
+                    </span>
+                </li>
                 {% if object.source_template %}
-                <dt>{% translate "Template" %}</dt>
-                <dd class="truncate">{{ object.source_template.name }}</dd>
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "squares-2x2" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text truncate">
+                        {% blocktranslate with template=object.source_template.name %}From the “{{ template }}” template{% endblocktranslate %}
+                    </span>
+                </li>
                 {% endif %}
-            </dl>
+            </ul>
         </section>
         {% endif %}
     </div>

@@ -121,7 +121,7 @@ On the right, the page shows how the schedule is doing:
 
 - **Next runs**: the next three times it runs, and a countdown to the first. It updates as you edit the **Schedule** card, before you save, and shows what is wrong when the settings are invalid. A paused schedule shows the times dimmed: it won't run until you resume it.
 - **Recent runs**: its last 14 runs as bars, as on the list, then the newest five, each opening its session or batch, and **View all runs**, which opens the **Sessions** list filtered to the schedule.
-- **About**: its owner, when it was created, how many times it has run, counting **Run now**, and the template it was made from.
+- **About**: who created it and when, how many times it has run, counting **Run now**, and the template it came from, if any.
 
 On a narrow screen the page is one column: **Next runs**, the form, then **Recent runs** and **About**.
 
