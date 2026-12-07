@@ -179,11 +179,13 @@
                             <span class="workspace-card__hint">{% translate "one run per repository · up to 20" %}</span>
                         </header>
                         {% include "codebase/_repo_picker.html" with variant="card" show_main=False field_name="repos" max_repos=20 initial_repos=form.repos.value|default:"[]" %}
+                        {% for error in form.repos.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
                         <div class="workspace-card__divider"></div>
                         <div class="workspace-card__field" role="group" aria-labelledby="schedule-env-label">
                             <span id="schedule-env-label" class="workspace-card__label">{% translate "Environment" %}</span>
                             {% include "sandbox_envs/_env_picker.html" with variant="field" envs=sandbox_envs selected_id=selected_sandbox_env_id field_name="sandbox_environment" %}
                         </div>
+                        {% for error in form.sandbox_environment.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
                     </section>
 
                     <div class="chat-composer mt-3">
@@ -228,11 +230,9 @@
                         <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
                     </div>
                     <p class="field-help px-1">{% translate "The prompt runs once per repository, every time the schedule fires." %}</p>
-                    {% if form.prompt.errors or form.repos.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors or form.sandbox_environment.errors %}
+                    {% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors %}
                     <ul class="mt-2 space-y-1 px-1 text-[13px] text-status-fail">
                         {% for error in form.prompt.errors %}<li>{{ error }}</li>{% endfor %}
-                        {% for error in form.repos.errors %}<li>{{ error }}</li>{% endfor %}
-                        {% for error in form.sandbox_environment.errors %}<li>{{ error }}</li>{% endfor %}
                         {% for error in form.agent_model.errors %}<li>{{ error }}</li>{% endfor %}
                         {% for error in form.agent_thinking_level.errors %}<li>{{ error }}</li>{% endfor %}
                         {% for error in form.mcp_servers.errors %}<li>{{ error }}</li>{% endfor %}

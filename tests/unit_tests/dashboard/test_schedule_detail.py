@@ -184,12 +184,28 @@ def test_opening_the_page_reads_its_schedule_notices(member_client, member_user)
     sent.assert_called_once()
 
 
-def _page(client, url):
+def _page(client, url, data=None):
     from bs4 import BeautifulSoup
 
-    response = client.get(url)
+    response = client.get(url) if data is None else client.post(url, data=data)
     assert response.status_code == 200
     return BeautifulSoup(response.content, "html.parser")
+
+
+def test_a_repository_error_shows_in_the_workspace_card(member_client, member_user):
+    schedule = make_schedule(member_user)
+
+    page = _page(member_client, _detail(schedule), _form_data(schedule, repos="[]"))
+
+    assert page.select_one(".workspace-card .field-error") is not None
+
+
+def test_a_cadence_error_shows_under_its_field(member_client, member_user):
+    schedule = make_schedule(member_user)
+
+    page = _page(member_client, _detail(schedule), _form_data(schedule, frequency="weekly", time="", days_of_week="2"))
+
+    assert page.select_one("#id_time").parent.select_one(".field-error") is not None
 
 
 def test_page_has_the_composer_and_workspace(member_client, member_user):

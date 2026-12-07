@@ -2061,6 +2061,10 @@ html {
     padding: 6px 10px;
   }
 
+  .workspace-card__error {
+    padding: 0 10px;
+  }
+
   .workspace-card__label {
     @apply font-mono;
     font-size: 11px;

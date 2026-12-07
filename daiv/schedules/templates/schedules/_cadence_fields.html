@@ -35,11 +35,13 @@
                 {% endif %}
                 {% endfor %}
             </div>
+            {% for error in form.frequency.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
 
         <div x-show="showTime" x-cloak>
             <label for="id_time" class="field-label">{% translate "At" %}</label>
             <input type="time" name="time" id="id_time" value="{{ form.time.value|time:'H:i' }}" class="schedule-cadence__input">
+            {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
 
         {% if with_run_at %}
@@ -47,6 +49,7 @@
             <label for="id_run_at" class="field-label">{% translate "Date & time" %}</label>
             <input type="datetime-local" name="run_at" id="id_run_at" value="{{ form.run_at.value|date:'Y-m-d\TH:i' }}" :min="nowMin"
                    class="schedule-cadence__input">
+            {% for error in form.run_at.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
         {% endif %}
 
@@ -54,6 +57,7 @@
             <label for="id_cron_expression" class="field-label">{% translate "Cron expression" %}</label>
             <input type="text" name="cron_expression" id="id_cron_expression" value="{{ form.cron_expression.value|default:'' }}"
                    maxlength="100" placeholder="0 9 * * 1-5" class="schedule-cadence__input">
+            {% for error in form.cron_expression.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
             <p class="field-help font-mono">minute hour dom month dow</p>
         </div>
     </div>
@@ -72,13 +76,9 @@
             </label>
             {% endfor %}
         </div>
+        {% for error in form.days_of_week.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
     </div>
 
-    {% for error in form.frequency.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    {% if with_run_at %}{% for error in form.run_at.errors %}<p class="field-error">{{ error }}</p>{% endfor %}{% endif %}
-    {% for error in form.cron_expression.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    {% for error in form.days_of_week.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
     <p class="field-help mt-3">
         {% blocktranslate with zone=current_tz %}Times are in the instance’s time zone, {{ zone }}.{% endblocktranslate %}
     </p>
