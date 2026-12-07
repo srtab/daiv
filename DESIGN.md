@@ -665,6 +665,23 @@ that Tab reaches.
 - A link is `.link` (accent, accent-bright on hover); a secondary action is `.btn-surface`, as
   tall as a filter control.
 
+### Run strip
+
+A schedule's last runs on the schedule list (`dashboard/_run_strip.html`, `.run-strip*` in `input.css`): 14 bars,
+oldest on the left, each one firing of the schedule (one run per repository, sharing a batch). A schedule with fewer
+firings is padded on the left with empty slots.
+
+- **Tones.** `.run-strip__bar--<tone>`, keyed by the outcome's tone: `clear`, `found` (found issues or needs
+  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `done` (`text-muted`, a run
+  finished before it was classified) and `empty` (`text-faint` at 22%). The colour encodes the outcome only.
+- **Hover card.** `.chart-card.run-strip__card`, opened by CSS `:hover` below the bar and centred: the firing's time,
+  its outcome with a tone square, then the repository and the run's summary, or the repository count and one line per
+  outcome, worst first. Its footer says what a click opens, so clickability never rides on colour. The hovered row is
+  raised so its card sits above the rows below; the panel has no `overflow-hidden`.
+- **Keyboard.** Bars are links with `tabindex="-1"` and `aria-hidden`; the strip is `role="img"` with a summary
+  label. Keyboard users reach the runs through the row's ⋯ menu.
+- **Paused.** A paused row dims its bars, never the strip or the row: opacity there would fade the hover cards too.
+
 ### Badges / Pills
 
 A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as

@@ -54,7 +54,7 @@ Schedule times are read in the instance's fixed time zone, and a schedule has no
 | **Custom** | Your expression | Any valid five-field cron expression: minute, hour, day of month, month, day of week. For example `0 */6 * * *` runs every 6 hours, and `0 9 1-7 * 1` runs on the first Monday of the month. |
 | **Once** | None | Runs a single time at the **Date & time** you set. |
 
-A **Once** schedule runs one time, then retires: DAIV disables it, gives it no next run, and shows it as a read-only **Fired** card. You cannot re-enable a fired one-off schedule; use **Duplicate** to run it again (see [Manage schedules](#manage-schedules)).
+A **Once** schedule runs one time, then retires: DAIV disables it, gives it no next run, and its row reads **Ran** and the date it ran. You cannot re-enable a one-off schedule that has run; use **Duplicate** to run it again (see [Manage schedules](#manage-schedules)).
 
 ## How scheduled runs start
 
@@ -76,18 +76,45 @@ DAIV reads schedule times in the `Europe/Lisbon` time zone, and a schedule has n
 
 ## Manage schedules
 
-On the **Scheduled Jobs** page, each schedule has an actions menu:
+The **Scheduled Jobs** page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run and paused; a running schedule also counts as active.
 
-- **Pause** or **Resume** the schedule, without opening the edit page.
-- **Run now** to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the [Sessions](sessions.md) list filtered to the batch when it spans several repositories.
-- **Duplicate** the schedule to create a new one pre-filled from it. It is the only way to run a fired one-off schedule again.
-- **Delete** the schedule; see [Delete a schedule](#delete-a-schedule).
+Each row shows, from left to right:
 
-A fired one-off schedule offers only **Duplicate** and **Delete**. To change a schedule, including its **Enabled** setting, select its card to open the edit page.
+- An icon for the schedule's intent: a magnifying glass for **Watch & find**, brackets for **Do & change** and a document for **Report**.
+- Its name, its frequency and its repository, or its first repository and how many more. A schedule that can't run adds the reason; see [When a schedule can't run](#when-a-schedule-cant-run).
+- The avatars of its owner and up to three subscribers, then how many more subscribe.
+- Its last 14 runs; see [Run history](#run-history).
+- When it runs next, or its state.
+- **Run now**, **Pause** or **Resume**, and a menu (**⋯**).
 
-Each schedule card shows its name, its status (**Active**, **Failing**, **Paused** or **Fired**), its frequency, its target repository (or "*N* repositories" when it has several), its next and last run times, its run count and its owner's avatar. Selecting the run count opens the **Sessions** list filtered to that schedule's sessions.
+| The row reads | When |
+|---|---|
+| A countdown, such as `in 2 h 14 m` | The schedule is active. The countdown refreshes every minute, and holding the pointer over it shows the date and time of the next run. It reads `due now` once that time has come and the run has not started. |
+| **Running** | A run the schedule started is queued or running. **Run now** is unavailable until it ends. |
+| **Can't run** | The schedule failed to start its last run; see [When a schedule can't run](#when-a-schedule-cant-run). |
+| **Paused** | The schedule is paused. |
+| **Ran** and a date, such as **Ran Dec 3** | A **Once** schedule that has run. |
 
-Non-admin users see only their own schedules. Admins see everyone's, and the owner avatar on each card shows whose it is.
+Schedules that can't run come first, then running ones, then active ones by next run, soonest first, then paused ones, and last the one-off schedules that have run.
+
+From a row you can:
+
+- Select the row to open the edit page, where you change the schedule, including its **Enabled** setting. The row of a one-off schedule that has run opens its sessions instead.
+- Select **Run now** to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the [Sessions](sessions.md) list filtered to the batch when it spans several repositories.
+- Select **Pause** or **Resume**. The list reorders and its counts update.
+- In the menu, select **Edit**, **Duplicate**, **View runs** or **Delete**. **Duplicate** creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. **View runs** opens the **Sessions** list filtered to the schedule's sessions. **Delete** is described in [Delete a schedule](#delete-a-schedule).
+
+A one-off schedule that has run offers no **Run now**, **Pause** or **Edit**.
+
+Non-admin users see only their own schedules. Admins see everyone's, and the first avatar on each row shows whose it is.
+
+### Run history
+
+Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads **Done** in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.
+
+Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the **Sessions** list filtered to the batch when it covered several repositories.
+
+The bars show only sessions you can open, so a batch an admin started on your schedule may not appear. The bars are not in the Tab order. With a keyboard, open the menu and select **View runs**; a screen reader announces the strip's outcomes as one summary, such as "Last 14 runs: 11 all clear, 2 found issues, 1 failed".
 
 ### Delete a schedule
 
@@ -101,7 +128,7 @@ Non-admin users see only their own schedules. Admins see everyone's, and the own
 
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
-- The schedule card shows **Failing** with the reason, and the edit page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
+- The schedule's row reads **Can't run** and shows the reason, and the edit page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
 - The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access.
 - A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time and enable it to try again.
 
