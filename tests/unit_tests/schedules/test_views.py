@@ -851,3 +851,54 @@ class TestScheduleFailingState:
         assert "An unexpected error stopped the last run from starting." in banner
         assert "write access" not in banner
         assert "It's paused, so it won't try again until it's enabled." in banner
+
+
+@pytest.mark.django_db
+class TestScheduleNextRunsView:
+    @staticmethod
+    def _get(client, **params):
+        from bs4 import BeautifulSoup
+
+        response = client.get(reverse("schedule_next_runs"), params)
+        assert response.status_code == 200
+        return BeautifulSoup(response.content, "html.parser")
+
+    def test_returns_three_runs(self, member_client):
+        page = self._get(member_client, frequency="daily", time="09:00")
+
+        assert len(page.select(".next-runs__row")) == 3
+        assert page.select_one("[data-countdown]") is not None
+
+    def test_summarises_the_cadence_out_of_band(self, member_client):
+        page = self._get(member_client, frequency="weekly", time="09:00", days_of_week=["4", "1"])
+
+        summary = page.select_one("#cadence-summary")
+        assert summary["hx-swap-oob"] == "true"
+        assert "Every Mon, Thu" in summary.get_text()
+
+    def test_once_shows_one_run(self, member_client):
+        page = self._get(member_client, frequency="once", run_at="2099-01-01T09:00")
+
+        assert len(page.select(".next-runs__row")) == 1
+
+    def test_invalid_cron_shows_the_error(self, member_client):
+        page = self._get(member_client, frequency="custom", cron_expression="0 9 *")
+
+        assert "Invalid cron expression" in page.select_one(".field-error").get_text()
+        assert page.select(".next-runs__row") == []
+
+    def test_weekly_without_days_shows_the_error(self, member_client):
+        page = self._get(member_client, frequency="weekly", time="09:00")
+
+        assert page.select_one(".field-error").get_text(strip=True) == "Pick at least one day."
+
+    def test_paused_dims_the_runs(self, member_client):
+        page = self._get(member_client, frequency="daily", time="09:00", paused="1")
+
+        assert "next-runs--paused" in page.select_one("#next-runs")["class"]
+        assert "Won’t run until you resume it." in page.get_text()
+
+    def test_requires_login(self, client):
+        response = client.get(reverse("schedule_next_runs"), {"frequency": "hourly"})
+
+        assert response.status_code == 302

@@ -1,9 +1,10 @@
 from django import forms
+from django.core.exceptions import ValidationError
 
 from sessions.forms import AgentRunFieldsMixin, RepoListField
 
 from accounts.models import User
-from schedules.models import WEEKDAY_CHOICES, ScheduledJob, ScheduleTemplate
+from schedules.models import WEEKDAY_CHOICES, Frequency, ScheduledJob, ScheduleTemplate, _validate_frequency_fields
 from schedules.services import clear_irrelevant_frequency_fields as _clear_irrelevant_frequency_fields
 from schedules.services import compute_next_run_or_raise
 
@@ -105,3 +106,33 @@ class ScheduleTemplateForm(forms.ModelForm):
 
     def clean(self):
         return _clear_irrelevant_frequency_fields(super().clean())
+
+
+class CadenceForm(forms.Form):
+    """The Schedule card's fields alone, for the next-runs preview of an unsaved edit."""
+
+    frequency = forms.ChoiceField(choices=Frequency.choices)
+    time = forms.TimeField(required=False)
+    days_of_week = DaysOfWeekField()
+    cron_expression = forms.CharField(required=False, max_length=100)
+    run_at = forms.DateTimeField(required=False)
+
+    def clean(self):
+        cleaned_data = _clear_irrelevant_frequency_fields(super().clean())
+        if "frequency" in cleaned_data:
+            try:
+                _validate_frequency_fields(
+                    frequency=cleaned_data["frequency"],
+                    cron_expression=cleaned_data.get("cron_expression", ""),
+                    time=cleaned_data.get("time"),
+                    days_of_week=cleaned_data.get("days_of_week", []),
+                    run_at=cleaned_data.get("run_at"),
+                    require_run_at=True,
+                )
+            except ValidationError as err:
+                self.add_error(None, err)
+        return cleaned_data
+
+    def schedule(self) -> ScheduledJob:
+        """An unsaved schedule with only the cadence set."""
+        return ScheduledJob(**{field: self.cleaned_data.get(field) for field in self.fields})

@@ -7,8 +7,9 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
@@ -23,7 +24,8 @@ from sessions.services import RepoTarget, submit_batch_runs
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import agent_picker_context
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
-from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
+from schedules.cadence import countdown, summary_chips, upcoming_runs
+from schedules.forms import CadenceForm, ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import ScheduledJob, ScheduleTemplate
 from schedules.signals import schedule_viewed
 
@@ -244,6 +246,28 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
         if result.runs:
             return redirect(reverse("session_list") + f"?batch={result.batch_id}")
         return redirect("schedule_list")
+
+
+class ScheduleNextRunsView(LoginRequiredMixin, View):
+    """The Next runs card for the Schedule card's unsaved values, and its summary chips out of band."""
+
+    http_method_names = ["get"]
+
+    def get(self, request):
+        form = CadenceForm(request.GET)
+        context = {"paused": request.GET.get("paused") == "1", "oob": True}
+        if form.is_valid():
+            now = timezone.now()
+            schedule = form.schedule()
+            next_runs = upcoming_runs(schedule, now=now)
+            context.update(
+                next_runs=next_runs,
+                countdown_text=countdown(next_runs[0].at - now) if next_runs else "",
+                summary=summary_chips(schedule, now=now),
+            )
+        else:
+            context["error"] = next(iter(form.errors.values()))[0]
+        return render(request, "schedules/_next_runs_preview.html", context)
 
 
 class ScheduleUnsubscribeView(LoginRequiredMixin, View):

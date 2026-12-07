@@ -4,6 +4,7 @@ from schedules.views import (
     ScheduleCreateView,
     ScheduleDeleteView,
     ScheduleDuplicateView,
+    ScheduleNextRunsView,
     ScheduleRunNowView,
     ScheduleTemplateCreateView,
     ScheduleTemplateDeleteView,
@@ -16,6 +17,7 @@ from schedules.views import (
 
 urlpatterns = [
     path("create/", ScheduleCreateView.as_view(), name="schedule_create"),
+    path("next-runs/", ScheduleNextRunsView.as_view(), name="schedule_next_runs"),
     path("templates/", ScheduleTemplateListView.as_view(), name="schedule_template_list"),
     path("templates/create/", ScheduleTemplateCreateView.as_view(), name="schedule_template_create"),
     path("templates/<int:pk>/edit/", ScheduleTemplateUpdateView.as_view(), name="schedule_template_update"),

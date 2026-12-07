@@ -1,0 +1,7 @@
+{% load icon_tags %}
+<div id="cadence-summary" class="schedule-cadence__summary" aria-live="polite"{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if summary %}
+    <span class="meta-pill">{% icon "arrow-path" "h-3.5 w-3.5 text-text-faint" %}{{ summary.0 }}</span>
+    {% if summary.1 %}<span class="meta-pill font-mono">{% icon "clock" "h-3.5 w-3.5 text-text-faint" %}{{ summary.1 }}</span>{% endif %}
+    {% endif %}
+</div>

@@ -24,9 +24,10 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
-from dashboard.schedule_list import DONE, ScheduleBoard, countdown_formats
+from dashboard.schedule_list import DONE, ScheduleBoard
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+from schedules.cadence import countdown_formats
 from schedules.models import ScheduleTemplate
 
 logger = logging.getLogger("daiv.dashboard")

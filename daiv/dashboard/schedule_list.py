@@ -26,11 +26,12 @@ from sessions.filters import ARCHIVED_INCLUDED
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 from sessions.validators import MAX_REPOS_PER_BATCH
 
+from schedules.cadence import countdown
 from schedules.models import FAILING, FIRED_ONE_OFF, ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
     from accounts.models import User
 
@@ -77,31 +78,6 @@ def run_outcome(status: str, envelope_status: str | None) -> Outcome:
     if envelope_status in ENVELOPE_OUTCOMES:
         return ENVELOPE_OUTCOMES[envelope_status]
     return _STATUS_OUTCOMES.get(status, RUNNING)
-
-
-def countdown_formats() -> dict[str, str]:
-    """The countdown's wordings, shared with ``schedule-countdown.js``, which rewrites it once a minute."""
-    return {
-        "due": _("due now"),
-        "days": _("in %(days)d d %(hours)d h"),
-        "hours": _("in %(hours)d h %(minutes)d m"),
-        "minutes": _("in %(minutes)d m"),
-    }
-
-
-def countdown(delta: timedelta) -> str:
-    """``delta`` as the slot reads it, each unit floored; ``due now`` once it is under a minute or has passed."""
-    formats = countdown_formats()
-    minutes = int(delta.total_seconds() // 60)
-    if minutes < 1:
-        return formats["due"]
-    days, minutes = divmod(minutes, 24 * 60)
-    hours, minutes = divmod(minutes, 60)
-    if days:
-        return formats["days"] % {"days": days, "hours": hours}
-    if hours:
-        return formats["hours"] % {"hours": hours, "minutes": minutes}
-    return formats["minutes"] % {"minutes": minutes}
 
 
 def _worst_first(outcomes: Counter[str]) -> list[str]:
