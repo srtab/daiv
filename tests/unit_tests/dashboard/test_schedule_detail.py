@@ -192,6 +192,12 @@ def _page(client, url, data=None):
     return BeautifulSoup(response.content, "html.parser")
 
 
+def test_the_workspace_card_is_the_chats_frame(member_client, member_user):
+    response = member_client.get(_detail(make_schedule(member_user)))
+
+    assert "core/_workspace_card.html" in [template.name for template in response.templates]
+
+
 def test_a_repository_error_shows_in_the_workspace_card(member_client, member_user):
     schedule = make_schedule(member_user)
 

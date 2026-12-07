@@ -1,0 +1,20 @@
+{% extends "core/_workspace_card.html" %}
+{% load i18n %}
+{# A schedule's repositories, one run each and in no order, and its environment, with their errors. #}
+
+{% block card_class %} mt-0{% endblock %}
+
+{% block hint %}{% translate "one run per repository · up to 20" %}{% endblock %}
+
+{% block repositories %}
+  {% include "codebase/_repo_picker.html" with variant="card" show_main=False field_name="repos" max_repos=20 initial_repos=form.repos.value|default:"[]" %}
+  {% for error in form.repos.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
+{% endblock repositories %}
+
+{% block environment %}
+  {% include "sandbox_envs/_env_picker.html" with variant="field" envs=sandbox_envs selected_id=selected_sandbox_env_id field_name="sandbox_environment" %}
+{% endblock environment %}
+
+{% block environment_errors %}
+  {% for error in form.sandbox_environment.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
+{% endblock environment_errors %}

@@ -465,7 +465,8 @@ adds the overlay link and the ⋯ menu.
 
 ### Workspace card
 
-The new-chat page's setup card (`chat/_workspace_card.html`, classes `.workspace-card*` in `input.css`):
+The new-chat page's setup card, also the schedule page's (`core/_workspace_card.html`, filled by
+`chat/_workspace_card.html` and `schedules/_workspace_card.html`; classes `.workspace-card*` in `input.css`):
 a titled card holding the repository list (`codebase/_repo_picker.html`, `variant="card"`) and, below a
 divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). It is static markup
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or

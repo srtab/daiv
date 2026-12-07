@@ -2017,7 +2017,7 @@ html {
   }
   button.repo-chip__remove:hover { color: var(--color-text); }
 
-  /* Workspace card — `chat/_workspace_card.html`: a new chat's repositories and environment. */
+  /* Workspace card — `core/_workspace_card.html`: a new chat's or a schedule's repositories and environment. */
   .workspace-card {
     margin-top: 12px;
     padding: 14px 10px 8px;

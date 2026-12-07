@@ -138,6 +138,15 @@ class _Ancestors(ElementStack):
 
 
 @pytest.mark.django_db
+def test_the_new_chat_workspace_card_is_the_shared_frame(member_client):
+    empty_thread = HydratedThread([], False, None, None, None)
+    with patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=empty_thread)):
+        response = member_client.get(reverse("session_new_chat"))
+
+    assert "core/_workspace_card.html" in [template.name for template in response.templates]
+
+
+@pytest.mark.django_db
 def test_session_new_chat_shows_the_workspace_card(member_client):
     card = str(
         BeautifulSoup(render_new_chat(member_client), "html.parser").select_one('[data-testid="workspace-card"]')

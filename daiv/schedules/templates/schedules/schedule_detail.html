@@ -173,20 +173,7 @@
             {% csrf_token %}
             <fieldset class="schedule-page__fields"{% if is_fired %} disabled{% endif %}>
                 <section aria-label="{% translate 'Task' %}">
-                    <section class="workspace-card mt-0" aria-labelledby="schedule-workspace-title">
-                        <header class="workspace-card__head">
-                            <h2 id="schedule-workspace-title" class="workspace-card__title">{% translate "Workspace" %}</h2>
-                            <span class="workspace-card__hint">{% translate "one run per repository · up to 20" %}</span>
-                        </header>
-                        {% include "codebase/_repo_picker.html" with variant="card" show_main=False field_name="repos" max_repos=20 initial_repos=form.repos.value|default:"[]" %}
-                        {% for error in form.repos.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
-                        <div class="workspace-card__divider"></div>
-                        <div class="workspace-card__field" role="group" aria-labelledby="schedule-env-label">
-                            <span id="schedule-env-label" class="workspace-card__label">{% translate "Environment" %}</span>
-                            {% include "sandbox_envs/_env_picker.html" with variant="field" envs=sandbox_envs selected_id=selected_sandbox_env_id field_name="sandbox_environment" %}
-                        </div>
-                        {% for error in form.sandbox_environment.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
-                    </section>
+                    {% include "schedules/_workspace_card.html" %}
 
                     <div class="chat-composer mt-3">
                         <div class="chat-composer__tools">
