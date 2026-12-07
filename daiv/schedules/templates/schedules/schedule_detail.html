@@ -5,6 +5,8 @@
 
 {% block container_width %}max-w-6xl{% endblock %}
 
+{% block main_padding_bottom %}pb-4{% endblock %}
+
 {% block alpine_plugins %}
 <script defer src="{% static 'sessions/js/prompt-box.js' %}"></script>
 <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
@@ -103,8 +105,9 @@
             <form method="post" action="{% url 'schedule_run_now' object.pk %}">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.path }}">
-                <button type="submit" class="btn-secondary schedule-head__run"
-                        {% if row.state == "running" %}disabled title="{% translate 'Running' %}"{% else %}:disabled="dirty" :title="dirty ? '{{ save_first|escapejs }}' : ''"{% endif %}>
+                <button type="submit"
+                        class="{% if row.state == "running" or form.is_bound %}btn-secondary{% else %}btn-accent{% endif %} schedule-head__run"
+                        {% if row.state == "running" %}disabled title="{% translate 'Running' %}"{% else %}:class="{ 'btn-accent': !dirty, 'btn-secondary': dirty }" :disabled="dirty" :title="dirty ? '{{ save_first|escapejs }}' : ''"{% endif %}>
                     {% icon "play" "h-4 w-4" %}{% translate "Run now" %}
                 </button>
             </form>
@@ -294,7 +297,7 @@
             </fieldset>
 
             {% if not is_fired %}
-            <div class="save-bar">
+            <div class="save-bar"{% if object %} x-show="dirty" x-cloak{% endif %}>
                 <span class="save-bar__status" x-show="dirty" x-cloak><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
                 <div class="save-bar__actions">
                     {% if object %}

@@ -594,7 +594,7 @@
   }
 }
 
-a, button, [role="button"] {
+a, button:not(:disabled), [role="button"] {
   cursor: pointer;
 }
 
@@ -5992,12 +5992,15 @@ html {
   }
   .schedule-head__badge { @apply inline-flex shrink-0 items-center gap-1.5; }
   .schedule-head__meta { @apply mt-1 font-mono text-[12px] text-text-faint; }
-  .schedule-head__run { @apply inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50; }
+  .schedule-head__run {
+    @apply inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-surface-2
+      disabled:hover:text-text-muted;
+  }
 
   /* Two columns from `lg:`: the form, and beside it what the schedule is doing. In one column the next runs come
      before the form, and its history after it. */
   .schedule-page {
-    @apply mt-8 grid items-start gap-6;
+    @apply mt-8 grid items-start gap-6 pb-6;
     grid-template-areas: "next" "form" "recent" "about";
   }
   @media (width >= theme(--breakpoint-lg)) {
@@ -6069,10 +6072,13 @@ html {
   .schedule-about__list .schedule-about__owner { @apply text-text; }
   .schedule-about__value { @apply font-mono text-[12px] tabular-nums; }
 
-  /* The form's actions, held at the bottom of the viewport while the form runs past it. */
+  /* The form's actions, held over the form while it runs past the window. `bottom-0` leaves the 16px of the page's
+     `main_padding_bottom`, which sticky counts. */
   .save-bar {
-    @apply sticky bottom-4 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface-2
-      py-2.5 pr-2.5 pl-5;
+    @apply sticky bottom-0 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border bg-surface-3 py-2.5 pr-2.5 pl-5
+      shadow-overlay;
+    border-color: var(--edge-strong);
+    animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
   }
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }

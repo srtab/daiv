@@ -275,6 +275,32 @@ def test_run_now_comes_back_here_and_waits_for_a_save(member_client, member_user
     assert run_now.select_one("button")[":disabled"] == "dirty"
 
 
+def test_run_now_is_the_primary_action_until_an_edit(member_client, member_user):
+    schedule = make_schedule(member_user)
+    page = _page(member_client, _detail(schedule))
+
+    button = page.select_one(f"form[action='{reverse('schedule_run_now', args=[schedule.pk])}'] button")
+    assert "btn-accent" in button["class"]
+    assert button[":class"] == "{ 'btn-accent': !dirty, 'btn-secondary': dirty }"
+
+
+def test_a_running_schedule_cannot_be_run_again(member_client, member_user):
+    schedule = make_schedule(member_user)
+    make_firing(schedule, RunStatus.RUNNING)
+    page = _page(member_client, _detail(schedule))
+
+    button = page.select_one(f"form[action='{reverse('schedule_run_now', args=[schedule.pk])}'] button")
+    assert button.has_attr("disabled")
+    assert "btn-secondary" in button["class"]
+    assert "btn-accent" not in button["class"]
+
+
+def test_the_save_bar_shows_only_with_unsaved_changes(member_client, member_user):
+    page = _page(member_client, _detail(make_schedule(member_user)))
+
+    assert page.select_one(".save-bar")["x-show"] == "dirty"
+
+
 def test_recent_runs_list_the_newest_five_firings(member_client, member_user):
     schedule = make_schedule(member_user)
     for n in range(7):

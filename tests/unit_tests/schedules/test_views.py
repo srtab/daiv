@@ -53,6 +53,7 @@ class TestScheduleCreateView:
         assert page.select_one(".recent-runs") is None
         assert page.select_one(".schedule-about") is None
         assert page.select_one(".save-bar button[type=submit]").get_text(strip=True) == "Create schedule"
+        assert not page.select_one(".save-bar").has_attr("x-show")
 
 
 @pytest.mark.django_db
