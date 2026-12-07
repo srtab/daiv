@@ -270,6 +270,7 @@ def test_sitemap_lists_urls_at_daivagent_com_on_any_host():
 
 UMAMI_WEBSITE_ID = uuid.UUID("0b6bd0c4-5d6c-4f2e-9a43-1d2e3f4a5b6c")
 UMAMI_TAG = f'data-website-id="{UMAMI_WEBSITE_ID}"'
+UMAMI_EVENTS_SCRIPT = "dashboard/js/analytics.js"
 COMPARISON = ("comparison", [COMPARISONS[0].slug])
 
 
@@ -284,7 +285,10 @@ class TestUmamiAnalytics:
         monkeypatch.delenv("DAIV_UMAMI_WEBSITE_ID", raising=False)
         monkeypatch.setattr(dashboard_settings, "UMAMI_WEBSITE_ID", DashboardSettings().UMAMI_WEBSITE_ID)
 
-        assert "data-website-id" not in Client().get(reverse("homepage")).content.decode()
+        content = Client().get(reverse("homepage")).content.decode()
+
+        assert "data-website-id" not in content
+        assert UMAMI_EVENTS_SCRIPT not in content
 
     @pytest.mark.usefixtures("umami")
     @pytest.mark.parametrize(("name", "args"), [("homepage", []), COMPARISON])
@@ -292,14 +296,17 @@ class TestUmamiAnalytics:
         content = Client().get(reverse(name, args=args)).content.decode()
 
         assert f'<script defer src="https://stats.example.com/script.js" {UMAMI_TAG}' in content
+        assert UMAMI_EVENTS_SCRIPT in content
 
     @pytest.mark.usefixtures("umami")
     @pytest.mark.parametrize(("name", "args"), [COMPARISON, ("dashboard", [])])
     def test_signed_in_users_are_never_tracked(self, member_client, name, args):
         response = member_client.get(reverse(name, args=args))
+        content = response.content.decode()
 
         assert response.status_code == 200
-        assert UMAMI_TAG not in response.content.decode()
+        assert UMAMI_TAG not in content
+        assert UMAMI_EVENTS_SCRIPT not in content
 
 
 @pytest.mark.django_db

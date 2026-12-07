@@ -191,10 +191,12 @@ DAIV uses `DAIV_EXTERNAL_URL` to define webhooks on the Git platform and as the 
 
 | Variable                | Description                        | Default        | Example         |
 |-------------------------|------------------------------------|:--------------:|-----------------|
-| `DAIV_UMAMI_WEBSITE_ID` | [Umami](https://umami.is/) website ID. When set, the public homepage and `/compare/` pages load Umami's tracker for signed-out visitors. | *(none)* | `0b6bd0c4-5d6c-4f2e-9a43-1d2e3f4a5b6c` |
+| `DAIV_UMAMI_WEBSITE_ID` | [Umami](https://umami.is/) website ID. When set, the public homepage, `/compare/` and `/blog/` pages load Umami's tracker for signed-out visitors. | *(none)* | `0b6bd0c4-5d6c-4f2e-9a43-1d2e3f4a5b6c` |
 | `DAIV_UMAMI_SCRIPT_URL` | URL of Umami's tracker script; set it to use a self-hosted Umami. | `https://cloud.umami.is/script.js` | `https://stats.example.com/script.js` |
 
 Analytics is off unless you set `DAIV_UMAMI_WEBSITE_ID`, so DAIV sends no visitor data by default. When it is set, the tracker uses no cookies, honours the browser's Do Not Track setting, and never loads for signed-in users or on dashboard pages.
+
+Besides pageviews, it records these events: `outbound-link` (a click on a link to another site, with its `url`), `demo-video-play`, `demo-video-halfway` and `demo-video-ended` (the homepage demo), and `faq-open` (the `question` of an FAQ answer opened).
 
 ---
 
