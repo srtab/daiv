@@ -15,19 +15,15 @@ const video = document.querySelector(".landing-demo__media");
 if (video) {
     video.addEventListener("play", () => track("demo-video-play"), { once: true });
     video.addEventListener("timeupdate", function halfway() {
-        if (!(video.currentTime >= video.duration / 2)) return;
+        if (Number.isNaN(video.duration) || video.currentTime < video.duration / 2) return;
         video.removeEventListener("timeupdate", halfway);
         track("demo-video-halfway");
     });
     video.addEventListener("ended", () => track("demo-video-ended"), { once: true });
 }
 
-document.addEventListener(
-    "toggle",
-    (event) => {
-        const item = event.target;
-        if (!item.open || !item.matches(".landing-faq__item")) return;
-        track("faq-open", { question: item.querySelector("summary").textContent.trim() });
-    },
-    true,
-);
+for (const item of document.querySelectorAll(".landing-faq__item")) {
+    item.addEventListener("toggle", () => {
+        if (item.open) track("faq-open", { question: item.querySelector("summary").textContent.trim() });
+    });
+}

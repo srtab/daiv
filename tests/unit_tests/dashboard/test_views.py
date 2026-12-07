@@ -302,10 +302,11 @@ class TestUmamiAnalytics:
     @pytest.mark.parametrize(("name", "args"), [COMPARISON, ("dashboard", [])])
     def test_signed_in_users_are_never_tracked(self, member_client, name, args):
         response = member_client.get(reverse(name, args=args))
+        content = response.content.decode()
 
         assert response.status_code == 200
-        assert UMAMI_TAG not in response.content.decode()
-        assert UMAMI_EVENTS_SCRIPT not in response.content.decode()
+        assert UMAMI_TAG not in content
+        assert UMAMI_EVENTS_SCRIPT not in content
 
 
 @pytest.mark.django_db
