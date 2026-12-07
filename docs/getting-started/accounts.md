@@ -93,6 +93,16 @@ To create the app on GitHub:
 7. Copy the **Client ID**.
 8. Select **Generate a new client secret**, and copy the secret.
 
+To sign in through a GitHub App instead, such as the one DAIV uses for your repositories, give it the callback and the email permission that sign-in needs:
+
+1. On GitHub, open **Developer settings** → **GitHub Apps** and select **Edit** next to the app.
+2. In **Callback URL**, add your DAIV URL followed by `/accounts/github/login/callback/`.
+3. Under **Permissions & events** → **Account permissions**, set **Email addresses** to **Read-only**, and select **Save changes**.
+4. On the **General** page, copy the **Client ID**.
+5. Select **Generate a new client secret**, and copy the secret.
+
+Without **Email addresses**, GitHub refuses DAIV's request for the user's email addresses, and every sign-in ends on **Authentication failed**. Users who authorized the app before you added the permission approve it on GitHub at their next sign-in.
+
 To create the app on GitLab:
 
 1. Open **Admin Area** → **Applications** or **User Settings** → **Applications**.

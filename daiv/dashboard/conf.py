@@ -10,7 +10,7 @@ class DashboardSettings(BaseSettings):
     UMAMI_WEBSITE_ID: UUID | None = Field(
         default=None,
         description=(
-            "Umami website ID. When set, the public homepage and comparison pages load Umami's cookieless "
+            "Umami website ID. When set, the public homepage, comparison and blog pages load Umami's cookieless "
             "tracker for signed-out visitors. Unset, no page loads it."
         ),
     )

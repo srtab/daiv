@@ -97,7 +97,9 @@ def test_a_channel_no_longer_archived_is_dropped_on_read():
     assert decode_values(row["state_type"], row["state"]) == {"messages": _turns("h1")}
 
 
-@pytest.mark.parametrize("messages", [[], [HumanMessage(content="no id")]], ids=["no-messages", "first-without-id"])
+@pytest.mark.parametrize(
+    "messages", [[], [HumanMessage(content="no id", id=None)]], ids=["no-messages", "first-without-id"]
+)
 def test_a_row_needs_messages_whose_first_has_an_id(messages):
     with pytest.raises(ValueError, match="needs messages"):
         archive_row({"messages": messages})

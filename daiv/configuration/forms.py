@@ -540,6 +540,8 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def clean(self) -> dict[str, Any]:
         cleaned_data = super().clean()
+        for name in self.cleared_secrets & cleaned_data.keys():
+            cleaned_data[name] = ""
         self._validate_model_api_keys(cleaned_data)
         self._validate_web_search_api_key(cleaned_data)
         self._validate_searxng_url(cleaned_data)
