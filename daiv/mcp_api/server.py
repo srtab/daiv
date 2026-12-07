@@ -885,9 +885,15 @@ async def schedule_job(
             description="1-20 repositories the schedule runs against, each with the same `prompt`.",
         ),
     ],
-    frequency: Annotated[Frequency, Field(description="hourly | daily | weekdays | weekly (Mondays) | custom | once.")],
+    frequency: Annotated[
+        Frequency, Field(description="hourly | daily | weekdays | weekly (on days_of_week) | custom | once.")
+    ],
     time: Annotated[
         str | None, Field(description="Time of day 'HH:MM' (24-hour). Required for daily/weekdays/weekly.")
+    ] = None,
+    days_of_week: Annotated[
+        list[int] | None,
+        Field(description="Weekly only: days to run, 0 = Sunday … 6 = Saturday. Defaults to [1] (Monday)."),
     ] = None,
     cron_expression: Annotated[
         str | None, Field(description="Five-field cron expression. Required for the 'custom' frequency.")
@@ -936,7 +942,7 @@ async def schedule_job(
 ) -> dict:
     """Create a recurring (or one-off) scheduled agent run owned by the caller.
 
-    Returns ``{id, name, frequency, next_run_at, is_enabled, repos, intent}`` or ``{"error": ...}``.
+    Returns ``{id, name, frequency, days_of_week, next_run_at, is_enabled, repos, intent}`` or ``{"error": ...}``.
     """
     mcp_user, auth_error = await _resolve_mcp_user()
     if auth_error is not None:
@@ -981,6 +987,7 @@ async def schedule_job(
             repos=repo_dicts,
             frequency=frequency,
             time=parsed_time,
+            days_of_week=[1] if days_of_week is None else days_of_week,
             cron_expression=cron_expression or "",
             run_at=parsed_run_at,
             agent_model=agent_model or "",
@@ -1000,6 +1007,7 @@ async def schedule_job(
         "id": str(schedule.id),
         "name": schedule.name,
         "frequency": str(schedule.frequency),
+        "days_of_week": schedule.days_of_week,
         "next_run_at": schedule.next_run_at.isoformat() if schedule.next_run_at else None,
         "is_enabled": schedule.is_enabled,
         "repos": schedule.repos,
@@ -1016,6 +1024,7 @@ def _serialize_scheduled_job(schedule: ScheduledJob) -> dict:
         "frequency": str(schedule.frequency),
         "cron_expression": schedule.cron_expression or None,
         "time": schedule.time.strftime("%H:%M") if schedule.time else None,
+        "days_of_week": schedule.days_of_week,
         "run_at": schedule.run_at.isoformat() if schedule.run_at else None,
         "next_run_at": schedule.next_run_at.isoformat() if schedule.next_run_at else None,
         "last_run_at": schedule.last_run_at.isoformat() if schedule.last_run_at else None,
