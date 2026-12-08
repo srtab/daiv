@@ -14,17 +14,18 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
-from mcp_connectors.selection import form_mcp_sheet_context, mcp_picker_context
+from mcp_connectors.selection import form_mcp_sheet_context
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError
 from sessions.models import SessionOrigin
 from sessions.services import RepoTarget, submit_batch_runs
+from sessions.validators import MAX_REPOS_PER_BATCH
 
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import agent_picker_context
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
-from schedules.cadence import countdown_formats
+from schedules.cadence import cadence_preview, countdown_formats
 from schedules.forms import CadenceForm, ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import ScheduledJob, ScheduleTemplate
 from schedules.signals import schedule_viewed
@@ -78,14 +79,21 @@ class _SchedulePageMixin(ContextMixin):
         form = context["form"]
         context.update(env_picker_context(form))
         context.update(agent_picker_context(form))
-        context.update(mcp_picker_context(form))
         context.update(form_mcp_sheet_context(form))
-        context.update(CadenceForm.from_form(form).preview())
+        context.update(self._cadence_preview(form))
         context["countdown_formats"] = countdown_formats()
-        context["paused"] = self.object is not None and not self.object.is_enabled
-        if not form.is_bound:
-            context["error"] = ""
+        context["max_repos"] = MAX_REPOS_PER_BATCH
+        context["paused"] = self.object is not None and self.object.is_paused
         return context
+
+    def _cadence_preview(self, form) -> dict:
+        """A stored schedule previews itself; ``CadenceForm`` checks only what the user is entering."""
+        if self.object is not None and not form.is_bound:
+            return cadence_preview(self.object)
+        preview = CadenceForm.from_form(form).preview()
+        if not form.is_bound:
+            preview["error"] = ""
+        return preview
 
 
 def _int_or_none(raw: str | None) -> int | None:

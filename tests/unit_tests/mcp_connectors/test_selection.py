@@ -183,12 +183,4 @@ def test_form_mcp_sheet_context_uses_the_owner_pool(member_user, admin_user):
 
     assert [row["name"] for row in context["mcp_server_rows"]] == ["owners"]
     assert context["mcp_servers_selected"] == ["owners"]
-
-
-def test_form_mcp_sheet_context_is_empty_without_the_field():
-    from mcp_connectors.selection import form_mcp_sheet_context
-
-    class _StubForm:
-        fields: dict = {}
-
-    assert form_mcp_sheet_context(_StubForm()) == {"mcp_server_rows": [], "mcp_servers_selected": []}
+    assert context["mcp_selected_json"] == '["owners"]'

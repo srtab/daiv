@@ -55,7 +55,7 @@ stops depending on how many servers exist.
                     :class="'env-popover__scope-tag--' + (server.scope === 'global' ? 'global' : 'user')"
                     x-text="server.scope === 'global' ? '{% translate "global" %}' : '{% translate "mine" %}'"></span>
             </span>
-            <span class="sheet-row__meta" x-show="server.available" x-text="mcpToolsLabel(server)"></span>
+            <span class="sheet-row__meta" x-show="server.available" x-text="server.tools_label"></span>
             <span class="sheet-row__meta" x-show="!server.available">{% translate "needs authorization — unavailable this run" %}</span>
           </span>
         </label>

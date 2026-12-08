@@ -10,12 +10,11 @@
   const TRANSIENT = new Set(["csrfmiddlewaretoken", "q", "exclude", "__repo_required_guard"]);
 
   document.addEventListener("alpine:init", () => {
-    Alpine.data("schedulePage", ({ dirty = false, catalog = [], selected = null, labels = {} } = {}) =>
+    Alpine.data("schedulePage", ({ dirty = false, catalog = [], selected = null } = {}) =>
       window.mergeAlpine(
         {
           dirty,
           sheet: "",
-          _edited: dirty,
           _baseline: undefined,
 
           init() {
@@ -24,7 +23,8 @@
               window.__scheduleFormDirty = value;
             });
             this._announceOpen = surfaceGroup.join(() => this.closeSheet());
-            this._trackEdits();
+            // A re-rendered rejected save holds edits the server never stored: it stays dirty.
+            if (!this.dirty) this._trackEdits();
           },
 
           _trackEdits() {
@@ -46,7 +46,7 @@
 
           _checkDirty() {
             if (this._baseline === undefined) return;
-            this.dirty = this._edited || this._serialize() !== this._baseline;
+            this.dirty = this._serialize() !== this._baseline;
           },
 
           toggleSheet(name) {
@@ -62,7 +62,7 @@
             this.sheet = "";
           },
         },
-        window.mcpSelection({ catalog, selected, labels }),
+        window.mcpSelection({ catalog, selected }),
       ),
     );
   });

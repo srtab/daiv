@@ -560,3 +560,16 @@ def test_days_of_week_migration_sets_monday_on_weekly_rows(member_user):
     daily.refresh_from_db()
     template.refresh_from_db()
     assert (weekly.days_of_week, daily.days_of_week, template.days_of_week) == ([1], [], [1])
+
+
+@pytest.mark.parametrize(
+    ("fields", "paused"),
+    [
+        ({"is_enabled": False}, True),
+        ({"is_enabled": True}, False),
+        ({"is_enabled": False, "frequency": Frequency.ONCE, "run_count": 1}, False),
+        ({"is_enabled": False, "frequency": Frequency.ONCE, "failing_since": datetime(2026, 12, 1, tzinfo=UTC)}, False),
+    ],
+)
+def test_is_paused_leaves_out_fired_and_failing_one_offs(fields, paused):
+    assert ScheduledJob(**({"frequency": Frequency.DAILY} | fields)).is_paused is paused

@@ -22,33 +22,19 @@
      hx-sync="this:replace"
      {% endif %}>
     <div class="schedule-cadence__row">
-        <div role="radiogroup" aria-labelledby="schedule-cadence-repeats">
-            <span id="schedule-cadence-repeats" class="field-label">{% translate "Repeats" %}</span>
-            <div class="segmented-nav mt-2">
-                {% for value, label in form.frequency.field.choices %}
-                {% if value %}
-                <label class="segmented-nav__item">
-                    <input type="radio" name="{{ form.frequency.html_name }}" value="{{ value }}" x-model="frequency" class="sr-only"
-                           {% if form.frequency.value|stringformat:"s" == value|stringformat:"s" %}checked{% endif %}>
-                    {{ label }}
-                </label>
-                {% endif %}
-                {% endfor %}
-            </div>
-            {% for error in form.frequency.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-        </div>
+        {% translate "Repeats" as repeats_label %}
+        {% include "core/_segmented_field.html" with field=form.frequency model="frequency" label=repeats_label %}
 
         <div x-show="showTime" x-cloak>
             <label for="id_time" class="field-label">{% translate "At" %}</label>
-            <input type="time" name="time" id="id_time" value="{% if form.is_bound %}{{ form.time.value|default:'' }}{% else %}{{ form.time.value|time:'H:i' }}{% endif %}" class="schedule-cadence__input">
+            {{ form.time }}
             {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
 
         {% if with_run_at %}
         <div x-show="frequency === 'once'" x-cloak>
             <label for="id_run_at" class="field-label">{% translate "Date & time" %}</label>
-            <input type="datetime-local" name="run_at" id="id_run_at" value="{% if form.is_bound %}{{ form.run_at.value|default:'' }}{% else %}{{ form.run_at.value|date:'Y-m-d\TH:i' }}{% endif %}" :min="nowMin"
-                   class="schedule-cadence__input">
+            {{ form.run_at }}
             {% for error in form.run_at.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
         {% endif %}

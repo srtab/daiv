@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import dateformat, timezone
-from django.utils.dates import WEEKDAYS_ABBR
+from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
 from django.utils.translation import gettext_lazy as _
 
 from croniter import croniter
@@ -35,27 +35,20 @@ class Frequency(models.TextChoices):
 
 RUN_AT_GRACE = timedelta(seconds=60)
 
-WEEKDAY_CHOICES: list[tuple[int, str]] = [
-    (1, _("Monday")),
-    (2, _("Tuesday")),
-    (3, _("Wednesday")),
-    (4, _("Thursday")),
-    (5, _("Friday")),
-    (6, _("Saturday")),
-    (0, _("Sunday")),
-]
+
+def _week_position(day: int) -> int:
+    """Cron weekday ``day`` (0 = Sunday) as Python numbers it, Monday = 0."""
+    return (day - 1) % 7
+
+
+WEEKDAY_CHOICES: list[tuple[int, str]] = [(day, WEEKDAYS[_week_position(day)]) for day in (1, 2, 3, 4, 5, 6, 0)]
 ALL_WEEKDAYS = frozenset(range(7))
 WORKING_WEEKDAYS = frozenset(range(1, 6))
 
 
 def weekday_abbr(day: int) -> str:
     """The short name of cron weekday ``day`` (0 = Sunday)."""
-    return str(WEEKDAYS_ABBR[(day - 1) % 7])
-
-
-def weekdays_in_week_order(days: Sequence[int]) -> list[int]:
-    """``days`` ordered Monday first, as the day chips and summaries list them."""
-    return sorted(days, key=lambda day: (day - 1) % 7)
+    return str(WEEKDAYS_ABBR[_week_position(day)])
 
 
 class Intent(models.TextChoices):
@@ -181,20 +174,29 @@ class _SummaryMixin:
             if run_at is None:
                 return str(_("Once (pick a date)"))
             return str(_("Once: %(when)s") % {"when": dateformat.format(timezone.localtime(run_at), "M j, H:i")})
-        label = Frequency(self.frequency).label
         if self.time is None:
-            return str(label)
+            return str(Frequency(self.frequency).label)
         at = self.time.strftime("%H:%M")
-        if self.frequency == Frequency.WEEKLY and self.days_of_week:
+        frequency = self.effective_frequency
+        if frequency == Frequency.WEEKLY and self.days_of_week:
+            return str(_("Weekly on %(days)s at %(time)s") % {"days": self.day_names, "time": at})
+        return str(_("%(label)s at %(time)s") % {"label": frequency.label, "time": at})
+
+    @property
+    def effective_frequency(self) -> Frequency:
+        """``frequency``, with a Weekly on every day or on Monday to Friday read as Daily or Weekdays."""
+        if self.frequency == Frequency.WEEKLY:
             days = frozenset(self.days_of_week)
             if days == ALL_WEEKDAYS:
-                label = Frequency.DAILY.label
-            elif days == WORKING_WEEKDAYS:
-                label = Frequency.WEEKDAYS.label
-            else:
-                names = ", ".join(weekday_abbr(day) for day in weekdays_in_week_order(self.days_of_week))
-                return str(_("Weekly on %(days)s at %(time)s") % {"days": names, "time": at})
-        return str(_("%(label)s at %(time)s") % {"label": label, "time": at})
+                return Frequency.DAILY
+            if days == WORKING_WEEKDAYS:
+                return Frequency.WEEKDAYS
+        return Frequency(self.frequency)
+
+    @property
+    def day_names(self) -> str:
+        """The Weekly days' short names, Monday first."""
+        return ", ".join(weekday_abbr(day) for day in sorted(self.days_of_week, key=_week_position))
 
     @property
     def repos_summary(self) -> str:
@@ -213,6 +215,7 @@ class _SummaryMixin:
 
 FAILING = models.Q(failing_since__isnull=False) & (models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE))
 FIRED_ONE_OFF = models.Q(frequency=Frequency.ONCE, run_count__gt=0)
+PAUSED = models.Q(is_enabled=False) & ~FAILING & ~FIRED_ONE_OFF
 
 
 class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
@@ -363,6 +366,11 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         A failed one-off retires itself rather than being paused, so it still counts.
         """
         return self.failing_since is not None and (self.is_enabled or self.frequency == Frequency.ONCE)
+
+    @property
+    def is_paused(self) -> bool:
+        """Off by the owner's hand, as ``PAUSED`` filters: a failing or fired one-off is off for its own reasons."""
+        return not self.is_enabled and not self.is_failing and not self.is_fired_one_off
 
     def advance_after_dispatch(self, after: datetime) -> list[str]:
         """Transition next-run state after a dispatch, returning the mutated field names.

@@ -4,10 +4,10 @@
 
 {% block card_class %} mt-0{% endblock %}
 
-{% block hint %}{% translate "one run per repository · up to 20" %}{% endblock %}
+{% block hint %}{% blocktranslate with max=max_repos %}one run per repository · up to {{ max }}{% endblocktranslate %}{% endblock %}
 
 {% block repositories %}
-  {% include "codebase/_repo_picker.html" with variant="card" show_main=False field_name="repos" max_repos=20 initial_repos=form.repos.value|default:"[]" %}
+  {% include "codebase/_repo_picker.html" with variant="card" show_main=False field_name="repos" max_repos=max_repos initial_repos=form.repos.value|default:"[]" %}
   {% for error in form.repos.errors %}<p class="field-error workspace-card__error">{{ error }}</p>{% endfor %}
 {% endblock repositories %}
 

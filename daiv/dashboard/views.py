@@ -306,7 +306,7 @@ class ScheduleDetailView(ScheduleUpdateView):
         return ScheduleBoard(self.request.user)
 
     def get_queryset(self):
-        return self.board.queryset()
+        return self.board.queryset().select_related("source_template")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -320,5 +320,5 @@ class ScheduleDetailView(ScheduleUpdateView):
             is_fired=is_fired,
         )
         if is_fired:
-            context.update(next_runs=[], countdown_text="", error="", ran=row.slot_text, paused=False)
+            context["ran"] = row.slot_text
         return context

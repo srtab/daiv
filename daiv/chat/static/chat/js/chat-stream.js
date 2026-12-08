@@ -161,10 +161,6 @@
     stopped: "Stopped",
     stoppedAt: "Stopped at: {step}",
     filesChanged: "Files changed",
-    tool: "tool",
-    tools: "tools",
-    filteredTo: "filtered to",
-    notSynced: "not synced yet",
     // Context meter + spend. BRACE placeholders only, and no literal "%" in a msgid —
     // the sign travels inside a placeholder value ({percent} arrives as "42%").
     ariaContext: "Context: {percent} of {window} used",
@@ -353,7 +349,6 @@
   let publishedBlocks = [];
   let publishedGroupKey = null;
   let publishedDrawer = null;
-  const labels = { ...DEFAULT_LABELS, ...(config.labels || {}) };
   const component = {
     endpoint: config.endpoint,
     streamEndpoint: config.streamEndpoint || "",
@@ -461,7 +456,7 @@
     // Which composer surface is open: "" | "options" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
     // Translated fragments the JS composes counts out of; the server owns the wording.
-    _labels: labels,
+    _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
     // "/" autocomplete: slash commands + global skills, server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
@@ -2082,7 +2077,7 @@
   };
   return window.mergeAlpine(
     component,
-    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection(), labels }),
+    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection() }),
   );
   };
 

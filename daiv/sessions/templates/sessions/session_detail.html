@@ -88,10 +88,6 @@
   {% translate "Stopped" as stopped_label %}
   {% translate "Stopped at: {step}" as stopped_at_label %}
   {% translate "Files changed" as files_changed_label %}
-  {% translate "tool" as tool_word %}
-  {% translate "tools" as tools_word %}
-  {% translate "filtered to" as filtered_to_word %}
-  {% translate "not synced yet" as not_synced_word %}
   {% translate "Context: {percent} of {window} used" as aria_context %}
   {% translate "Context: {count} tokens used" as aria_context_no_window %}
   {% translate "Plenty of room" as headroom_ok %}
@@ -141,10 +137,6 @@
            stopped: "{{ stopped_label|escapejs }}",
            stoppedAt: "{{ stopped_at_label|escapejs }}",
            filesChanged: "{{ files_changed_label|escapejs }}",
-           tool: "{{ tool_word|escapejs }}",
-           tools: "{{ tools_word|escapejs }}",
-           filteredTo: "{{ filtered_to_word|escapejs }}",
-           notSynced: "{{ not_synced_word|escapejs }}",
            ariaContext: "{{ aria_context|escapejs }}",
            ariaContextNoWindow: "{{ aria_context_no_window|escapejs }}",
            headroomOk: "{{ headroom_ok|escapejs }}",

@@ -54,11 +54,3 @@ page.toggleMcp("jira");
 process.stdout.write(JSON.stringify({ own: page.own, selected: page.mcpSelected, dirty: page.mcpDirty }));
 """
     assert _run(body, catalog=CATALOG) == {"own": 1, "selected": ["sentry", "grafana"], "dirty": True}
-
-
-def test_tools_label_uses_the_given_wording():
-    body = """
-const state = mcpSelection({ catalog: [], selected: null, labels: { tools: "ferramentas" } });
-process.stdout.write(JSON.stringify(state.mcpToolsLabel({ synced: true, tools: 3, filtered: false })));
-"""
-    assert _run(body) == "3 ferramentas"

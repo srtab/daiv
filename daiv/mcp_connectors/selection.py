@@ -163,12 +163,13 @@ def mcp_picker_context(form) -> dict:
 
 
 def form_mcp_sheet_context(form) -> dict:
-    """Context for ``_mcp_sheet_tools.html`` on a run or schedule form: the owner's pool and its selection."""
+    """Context for ``_mcp_sheet_tools.html`` on a schedule form: the owner's pool and its selection, which the
+    form's hidden ``mcp_servers`` input also carries as JSON."""
     from mcp_connectors.services import composer_server_rows
 
-    if "mcp_servers" not in form.fields:
-        return {"mcp_server_rows": [], "mcp_servers_selected": []}
+    selected = list(form["mcp_servers"].value() or [])
     return {
         "mcp_server_rows": composer_server_rows(form.mcp_rows),
-        "mcp_servers_selected": list(form["mcp_servers"].value() or []),
+        "mcp_servers_selected": selected,
+        "mcp_selected_json": json.dumps(selected),
     }

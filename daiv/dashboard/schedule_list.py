@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from functools import reduce
+from functools import cached_property, reduce
 from operator import attrgetter, itemgetter, or_
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,7 +27,7 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from schedules.cadence import countdown
-from schedules.models import FAILING, FIRED_ONE_OFF, ScheduledJob
+from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,6 +55,7 @@ _WORST_FIRST = (
 )
 _RANK = {outcome.key: rank for rank, outcome in enumerate(_WORST_FIRST)}
 _STATES = ("failing", "running", "active", "paused", "fired")
+_STATE_TONES = {"failing": "failed", "running": "running", "active": "success"}
 _STATE_RANK = Case(
     When(FAILING, then=_STATES.index("failing")),
     When(FIRED_ONE_OFF, then=_STATES.index("fired")),
@@ -126,6 +127,11 @@ class BoardRow:
     slot_title: str
     strip_label: str
 
+    @property
+    def tone(self) -> str:
+        """The ``status-dot-*`` / ``status-badge-*`` variant of the row's state."""
+        return _STATE_TONES.get(self.state, "pending")
+
 
 @dataclass(frozen=True, slots=True)
 class ScheduleCounts:
@@ -142,6 +148,11 @@ class ScheduleBoard:
     def __init__(self, user: User, *, now: datetime | None = None) -> None:
         self.user = user
         self.now = now or timezone.now()
+
+    @cached_property
+    def _visible_sessions(self) -> QuerySet[Session]:
+        """Resolved once: building it reads the viewer's platform identity."""
+        return Session.objects.visible_to(self.user)
 
     def queryset(self) -> QuerySet[ScheduledJob]:
         """Can't run first, then running, active by next run, paused, and fired one-offs; newest first within each."""
@@ -167,7 +178,7 @@ class ScheduleBoard:
                 running=Count("pk", filter=Q(self._running())),
                 active=Count("pk", filter=Q(is_enabled=True) & ~FAILING),
                 failing=Count("pk", filter=FAILING),
-                paused=Count("pk", filter=Q(is_enabled=False) & ~FAILING & ~FIRED_ONE_OFF),
+                paused=Count("pk", filter=PAUSED),
             )
         )
 
@@ -179,9 +190,7 @@ class ScheduleBoard:
     def firings_count(self, schedule: ScheduledJob) -> int:
         """Every firing of ``schedule`` the viewer may see, cron and Run now alike, unlike ``run_count``."""
         return Run.objects.filter(
-            session__in=Session.objects.visible_to(self.user),
-            session__scheduled_job=schedule,
-            trigger_type=SessionOrigin.SCHEDULE,
+            session__in=self._visible_sessions, session__scheduled_job=schedule, trigger_type=SessionOrigin.SCHEDULE
         ).aggregate(count=Count(Coalesce("batch_id", "pk"), distinct=True))["count"]
 
     @staticmethod
@@ -198,7 +207,7 @@ class ScheduleBoard:
         A firing starts one session per repository, so each schedule's ``_NEWEST_SESSIONS`` newest sessions reach its
         newest firings; they are picked from those alone, so the cost stays flat as history grows, then read whole.
         """
-        visible = Session.objects.visible_to(self.user)
+        visible = self._visible_sessions
         keys = self._newest_firings(schedules, visible)
         if not keys:
             return {}

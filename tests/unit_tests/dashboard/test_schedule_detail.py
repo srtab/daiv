@@ -20,6 +20,19 @@ def _detail(schedule) -> str:
     return reverse("schedule_detail", args=[schedule.pk])
 
 
+def _fired(user):
+    two_days_ago = timezone.now() - timedelta(days=2)
+    return make_schedule(
+        user,
+        frequency=Frequency.ONCE,
+        time=None,
+        run_at=two_days_ago,
+        last_run_at=two_days_ago,
+        is_enabled=False,
+        run_count=1,
+    )
+
+
 def _form_data(schedule, **overrides) -> dict:
     data = {
         "name": schedule.name,
@@ -170,15 +183,7 @@ def test_a_paused_schedule_previews_dimmed_runs(member_client, member_user):
 
 
 def test_a_fired_one_off_has_nothing_to_come(member_client, member_user):
-    fired = make_schedule(
-        member_user,
-        frequency=Frequency.ONCE,
-        time=None,
-        run_at=timezone.now() - timedelta(days=2),
-        last_run_at=timezone.now() - timedelta(days=2),
-        is_enabled=False,
-        run_count=1,
-    )
+    fired = _fired(member_user)
 
     context = member_client.get(_detail(fired)).context
 
@@ -197,6 +202,42 @@ def test_an_unedited_one_off_past_its_time_shows_no_error(member_client, member_
 
     assert context["is_fired"] is False
     assert (context["next_runs"], context["error"]) == ([], "")
+
+
+def test_a_fired_one_off_refuses_an_edit(member_client, member_user):
+    fired = _fired(member_user)
+
+    response = member_client.post(_detail(fired), data=_form_data(fired, frequency="daily", time="09:00"))
+
+    assert response.status_code == 200
+    assert response.context["form"].non_field_errors() == [
+        "This schedule already ran once. Duplicate it to run it again."
+    ]
+    fired.refresh_from_db()
+    assert fired.frequency == Frequency.ONCE
+
+
+def test_a_fired_one_off_keeps_its_cadence_chips(member_client, member_user):
+    summary = member_client.get(_detail(_fired(member_user))).context["summary"]
+
+    assert summary[0] == "Once"
+    assert summary[1]
+
+
+def test_a_one_off_that_could_not_start_is_not_paused(member_client, member_user):
+    failed = make_schedule(
+        member_user,
+        frequency=Frequency.ONCE,
+        time=None,
+        run_at=timezone.now() - timedelta(hours=1),
+        is_enabled=False,
+        failing_since=timezone.now(),
+    )
+
+    context = member_client.get(_detail(failed)).context
+
+    assert context["row"].state == "failing"
+    assert context["paused"] is False
 
 
 def test_opening_the_page_reads_its_schedule_notices(member_client, member_user):
@@ -453,15 +494,7 @@ def test_the_header_leaves_who_created_it_to_about(member_client, member_user):
 
 
 def test_a_fired_one_off_is_read_only(member_client, member_user):
-    fired = make_schedule(
-        member_user,
-        frequency=Frequency.ONCE,
-        time=None,
-        run_at=timezone.now() - timedelta(days=2),
-        last_run_at=timezone.now() - timedelta(days=2),
-        is_enabled=False,
-        run_count=1,
-    )
+    fired = _fired(member_user)
 
     page = _page(member_client, _detail(fired))
 
@@ -472,15 +505,7 @@ def test_a_fired_one_off_is_read_only(member_client, member_user):
 
 
 def test_a_fired_one_off_shows_when_it_ran_rather_than_paused(member_client, member_user):
-    fired = make_schedule(
-        member_user,
-        frequency=Frequency.ONCE,
-        time=None,
-        run_at=timezone.now() - timedelta(days=2),
-        last_run_at=timezone.now() - timedelta(days=2),
-        is_enabled=False,
-        run_count=1,
-    )
+    fired = _fired(member_user)
 
     next_runs = _page(member_client, _detail(fired)).select_one("#next-runs")
 

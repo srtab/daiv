@@ -3,15 +3,13 @@
  * Each page merges it into its own Alpine component with `mergeAlpine`, which keeps its getters live.
  */
 (() => {
-  const DEFAULT_LABELS = { tool: "tool", tools: "tools", filteredTo: "filtered to", notSynced: "not synced yet" };
-
   window.mergeAlpine = (target, ...sources) => {
     for (const source of sources) Object.defineProperties(target, Object.getOwnPropertyDescriptors(source));
     return target;
   };
 
   // `catalog`: every server the user could load, `is_default` on the `active` ones. `selected: null` means the defaults.
-  window.mcpSelection = ({ catalog = [], selected = null, labels = {} } = {}) => {
+  window.mcpSelection = ({ catalog = [], selected = null } = {}) => {
     const rows = Array.isArray(catalog) ? catalog : [];
     const state = {
       mcpCatalog: rows,
@@ -22,7 +20,6 @@
       mcpOrder: [],
       // Only a selection changed on this page is sent; an untouched one keeps tracking the defaults.
       _mcpTouched: false,
-      _mcpLabels: { ...DEFAULT_LABELS, ...labels },
 
       // Unavailable servers sort last and render inert, but stay listed: dropping them would drop them from the
       // next selection this page posts.
@@ -80,14 +77,6 @@
             return availDelta || onDelta || a.name.localeCompare(b.name);
           })
           .map((s) => s.name);
-      },
-
-      // "31 tools · filtered to 6": the effect of MCPServer.tool_filter_mode, not a second copy of the control.
-      mcpToolsLabel(server) {
-        const labels = this._mcpLabels;
-        if (!server.synced) return labels.notSynced;
-        const base = `${server.tools} ${server.tools === 1 ? labels.tool : labels.tools}`;
-        return server.filtered ? `${base} · ${labels.filteredTo} ${server.exposed}` : base;
       },
     };
     // Intersected with the whole catalog, not only healthy servers, so an outage doesn't drop a server for good.

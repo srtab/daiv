@@ -1,7 +1,7 @@
-{% comment %}Radio-pill segmented control bound to an Alpine var. Params:
-   `field` (a bound form field with choices) and `model` (the x-model var name).{% endcomment %}
-<div>
-    <label class="field-label">{{ field.label }}</label>
+{% comment %}Radio-pill segmented control bound to an Alpine var. Params: `field` (a bound form field with
+   choices), `model` (the x-model var name) and `label` (optional, the field's label by default).{% endcomment %}
+<div role="radiogroup" aria-labelledby="{{ field.auto_id }}_label">
+    <span id="{{ field.auto_id }}_label" class="field-label">{{ label|default:field.label }}</span>
     <div class="segmented-nav mt-2">
         {% for value, label in field.field.choices %}
         {% if value %}

@@ -4,12 +4,12 @@ from typing import NamedTuple
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from sessions.forms import AgentRunFieldsMixin, RepoListField
 
 from accounts.models import User
-from schedules.cadence import countdown, summary_chips, upcoming_runs
+from schedules.cadence import cadence_preview
 from schedules.models import (
     WEEKDAY_CHOICES,
     Frequency,
@@ -20,6 +20,11 @@ from schedules.models import (
 )
 from schedules.services import clear_irrelevant_frequency_fields as _clear_irrelevant_frequency_fields
 from schedules.services import compute_next_run_or_raise
+
+TIME_INPUT = forms.TimeInput(format="%H:%M", attrs={"type": "time", "class": "schedule-cadence__input"})
+RUN_AT_INPUT = forms.DateTimeInput(
+    format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local", "class": "schedule-cadence__input", ":min": "nowMin"}
+)
 
 
 class DayChip(NamedTuple):
@@ -76,7 +81,11 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
             "subscribers",
             "sandbox_environment",
         ]
-        widgets = {"subscribers": forms.SelectMultiple(attrs={"class": "hidden"})}
+        widgets = {
+            "subscribers": forms.SelectMultiple(attrs={"class": "hidden"}),
+            "time": TIME_INPUT,
+            "run_at": RUN_AT_INPUT,
+        }
 
     def __init__(self, *args, owner=None, **kwargs):
         super().__init__(*args, owner=owner, **kwargs)
@@ -102,6 +111,12 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
 
 class ScheduledJobUpdateForm(ScheduledJobCreateForm):
     """Form for editing an existing schedule. Pause and resume are their own action, so saving never changes them."""
+
+    def clean(self):
+        # ``self.instance`` still holds the stored values here: the posted ones land on it after ``clean()``.
+        if self.instance.is_fired_one_off:
+            raise ValidationError(_("This schedule already ran once. Duplicate it to run it again."))
+        return super().clean()
 
     def save(self, commit: bool = True) -> ScheduledJob:
         # The recorded failure was for the old repositories; the next scheduled run re-checks the new ones.
@@ -132,6 +147,7 @@ class ScheduleTemplateForm(forms.ModelForm):
             "muted",
             "intent",
         ]
+        widgets = {"time": TIME_INPUT}
 
     def clean(self):
         return _clear_irrelevant_frequency_fields(super().clean())
@@ -176,12 +192,4 @@ class CadenceForm(forms.Form):
         if not self.is_valid():
             error = next(iter(self.errors.values()))[0]
             return {"next_runs": [], "countdown_text": "", "summary": None, "error": error}
-        now = timezone.now()
-        schedule = self.schedule()
-        next_runs = upcoming_runs(schedule, now=now)
-        return {
-            "next_runs": next_runs,
-            "countdown_text": countdown(next_runs[0].at - now) if next_runs else "",
-            "summary": summary_chips(schedule, now=now),
-            "error": "",
-        }
+        return cadence_preview(self.schedule())

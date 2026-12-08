@@ -12,14 +12,7 @@ from django.utils.translation import ngettext
 
 from croniter import croniter
 
-from schedules.models import (
-    ALL_WEEKDAYS,
-    RUN_AT_GRACE,
-    WORKING_WEEKDAYS,
-    Frequency,
-    weekday_abbr,
-    weekdays_in_week_order,
-)
+from schedules.models import RUN_AT_GRACE, Frequency
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -84,8 +77,23 @@ def upcoming_runs(schedule: ScheduledJob, *, count: int = 3, now: datetime | Non
     return runs
 
 
-def summary_chips(schedule: ScheduledJob, *, now: datetime | None = None) -> tuple[str, str]:
-    """The Schedule card's two chips: the cadence in words and the time it runs at, with its time zone."""
+def cadence_preview(schedule: ScheduledJob, *, now: datetime | None = None) -> dict:
+    """The Next runs card and the summary chips for ``schedule``'s cadence."""
+    now = now or timezone.now()
+    next_runs = upcoming_runs(schedule, now=now)
+    return {
+        "next_runs": next_runs,
+        "countdown_text": countdown(next_runs[0].at - now) if next_runs else "",
+        "summary": summary_chips(schedule, now=now, next_runs=next_runs),
+        "error": "",
+    }
+
+
+def summary_chips(
+    schedule: ScheduledJob, *, now: datetime | None = None, next_runs: list[NextRun] | None = None
+) -> tuple[str, str]:
+    """The Schedule card's two chips: the cadence in words and the time it runs at, with the time zone of
+    its first run (``next_runs``, computed when not given)."""
     now = now or timezone.now()
     if schedule.frequency == Frequency.HOURLY:
         return _("Every hour"), ""
@@ -96,22 +104,18 @@ def summary_chips(schedule: ScheduledJob, *, now: datetime | None = None) -> tup
             return _("Once"), ""
         local = timezone.localtime(schedule.run_at)
         return _("Once"), f"{dateformat.format(local, 'M j, H:i')} {local.tzname()}"
-    return _cadence_words(schedule), _time_with_zone(schedule, now)
+    if schedule.time is None:
+        return _cadence_words(schedule), ""
+    if next_runs is None:
+        next_runs = upcoming_runs(schedule, count=1, now=now)
+    zone = next_runs[0].at.tzname() if next_runs else timezone.localtime(now).tzname()
+    return _cadence_words(schedule), f"{schedule.time:%H:%M} {zone}"
 
 
 def _cadence_words(schedule: ScheduledJob) -> str:
-    days = frozenset(schedule.days_of_week) if schedule.frequency == Frequency.WEEKLY else frozenset()
-    if schedule.frequency == Frequency.DAILY or days == ALL_WEEKDAYS:
+    frequency = schedule.effective_frequency
+    if frequency == Frequency.DAILY:
         return _("Every day")
-    if schedule.frequency == Frequency.WEEKDAYS or days == WORKING_WEEKDAYS:
+    if frequency == Frequency.WEEKDAYS:
         return _("Every weekday")
-    names = ", ".join(weekday_abbr(day) for day in weekdays_in_week_order(schedule.days_of_week))
-    return _("Every %(days)s") % {"days": names}
-
-
-def _time_with_zone(schedule: ScheduledJob, now: datetime) -> str:
-    if schedule.time is None:
-        return ""
-    runs = upcoming_runs(schedule, count=1, now=now)
-    zone = runs[0].at.tzname() if runs else timezone.localtime(now).tzname()
-    return f"{schedule.time:%H:%M} {zone}"
+    return _("Every %(days)s") % {"days": schedule.day_names}

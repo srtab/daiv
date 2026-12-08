@@ -10,13 +10,7 @@
 
     <div class="schedule-row__main">
         <span class="schedule-row__tile" title="{{ schedule.get_intent_display }}">
-            {% if schedule.intent == "do-change" %}
-            {% icon "code-bracket" "h-4 w-4" %}
-            {% elif schedule.intent == "report" %}
-            {% icon "document-text" "h-4 w-4" %}
-            {% else %}
-            {% icon "magnifying-glass" "h-4 w-4" %}
-            {% endif %}
+            {% include "schedules/_intent_icon.html" with intent=schedule.intent size="h-4 w-4" %}
         </span>
         <div class="min-w-0">
             <p class="schedule-row__name">{{ schedule.name }}</p>
@@ -37,15 +31,7 @@
         {% include "dashboard/_run_strip.html" %}
         <div class="schedule-row__next{% if row.state == 'failing' %} schedule-row__next--fail{% endif %}"
              {% if row.slot_title %}title="{{ row.slot_title }}"{% endif %}>
-            {% if row.state == "running" %}
-            <span class="status-dot status-dot-running"></span>
-            {% elif row.state == "failing" %}
-            <span class="status-dot status-dot-failed"></span>
-            {% elif row.state == "active" %}
-            <span class="status-dot status-dot-success"></span>
-            {% else %}
-            <span class="status-dot status-dot-pending"></span>
-            {% endif %}
+            <span class="status-dot status-dot-{{ row.tone }}"></span>
             {% if row.state == "active" and schedule.next_run_at %}
             <time data-countdown datetime="{{ schedule.next_run_at|date:'c' }}">{{ row.slot_text }}</time>
             {% else %}

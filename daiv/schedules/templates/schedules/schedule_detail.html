@@ -23,10 +23,6 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-{% translate "tool" as tool_word %}
-{% translate "tools" as tools_word %}
-{% translate "filtered to" as filtered_to_word %}
-{% translate "not synced yet" as not_synced_word %}
 {% translate "Save your changes first" as save_first %}
 {{ mcp_server_rows|json_script:"schedule-mcp-servers" }}
 {{ mcp_servers_selected|json_script:"schedule-mcp-selected" }}
@@ -36,7 +32,6 @@
          dirty: {{ form.is_bound|yesno:'true,false' }},
          catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
          selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
-         labels: { tool: '{{ tool_word|escapejs }}', tools: '{{ tools_word|escapejs }}', filteredTo: '{{ filtered_to_word|escapejs }}', notSynced: '{{ not_synced_word|escapejs }}' },
      })"
      @keydown.escape.window="closeSheet()">
 
@@ -44,13 +39,7 @@
         <div class="page-header__title">
             <div class="schedule-head__identity">
                 <span class="schedule-head__tile" title="{% if object %}{{ object.get_intent_display }}{% endif %}">
-                    {% if form.intent.value == "do-change" %}
-                    {% icon "code-bracket" "h-5 w-5" %}
-                    {% elif form.intent.value == "report" %}
-                    {% icon "document-text" "h-5 w-5" %}
-                    {% else %}
-                    {% icon "magnifying-glass" "h-5 w-5" %}
-                    {% endif %}
+                    {% include "schedules/_intent_icon.html" with intent=form.intent.value size="h-5 w-5" %}
                 </span>
                 <div class="min-w-0 grow">
                     <div class="schedule-head__line">
@@ -59,17 +48,7 @@
                                maxlength="200" required placeholder="{% translate 'Name this schedule' %}"
                                class="schedule-head__name"{% if is_fired %} disabled{% endif %}>
                         {% if object %}
-                        {% if row.state == "running" %}
-                        <span id="schedule-badge" class="status-badge status-badge-running schedule-head__badge"><span class="status-dot status-dot-running"></span>{% translate "Running" %}</span>
-                        {% elif row.state == "failing" %}
-                        <span id="schedule-badge" class="status-badge status-badge-failed schedule-head__badge"><span class="status-dot status-dot-failed"></span>{% translate "Can't run" %}</span>
-                        {% elif row.state == "paused" %}
-                        <span id="schedule-badge" class="status-badge status-badge-pending schedule-head__badge"><span class="status-dot status-dot-pending"></span>{% translate "Paused" %}</span>
-                        {% elif row.state == "fired" %}
-                        <span id="schedule-badge" class="status-badge status-badge-pending schedule-head__badge"><span class="status-dot status-dot-pending"></span>{{ row.slot_text }}</span>
-                        {% else %}
-                        <span id="schedule-badge" class="status-badge status-badge-success schedule-head__badge"><span class="status-dot status-dot-success"></span>{% translate "Active" %}</span>
-                        {% endif %}
+                        <span id="schedule-badge" class="status-badge status-badge-{{ row.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ row.tone }}"></span>{% if row.state == "active" %}{% translate "Active" %}{% else %}{{ row.slot_text }}{% endif %}</span>
                         {% endif %}
                     </div>
                     {% if object %}
@@ -248,13 +227,7 @@
                             <label class="segmented-nav__item segmented-nav__item--icon">
                                 <input type="radio" name="{{ form.intent.html_name }}" value="{{ value }}" x-model="intent" class="sr-only"
                                        {% if form.intent.value|default:"watch-find" == value %}checked{% endif %}>
-                                {% if value == "do-change" %}
-                                {% icon "code-bracket" "h-3.5 w-3.5" %}
-                                {% elif value == "report" %}
-                                {% icon "document-text" "h-3.5 w-3.5" %}
-                                {% else %}
-                                {% icon "magnifying-glass" "h-3.5 w-3.5" %}
-                                {% endif %}
+                                {% include "schedules/_intent_icon.html" with intent=value size="h-3.5 w-3.5" %}
                                 {{ label }}
                             </label>
                             {% endif %}

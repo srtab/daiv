@@ -842,6 +842,19 @@ def test_composer_rows_report_the_tool_filter_effect():
     assert row["is_default"] is True
 
 
+@pytest.mark.parametrize(
+    ("fields", "label"),
+    [
+        ({"tools": 1, "exposed": 1, "filtered": False, "synced": True}, "1 tool"),
+        ({"tools": 31, "exposed": 31, "filtered": False, "synced": True}, "31 tools"),
+        ({"tools": 31, "exposed": 6, "filtered": True, "synced": True}, "31 tools · filtered to 6"),
+        ({"tools": 0, "exposed": 0, "filtered": False, "synced": False}, "not synced yet"),
+    ],
+)
+def test_composer_rows_word_their_tool_count(fields, label):
+    assert services._tools_label(**fields) == label
+
+
 @pytest.mark.django_db
 def test_composer_rows_list_on_demand_servers_as_non_default():
     """An on-demand server the sheet never showed is a server nobody could opt into."""
