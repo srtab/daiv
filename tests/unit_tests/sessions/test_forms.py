@@ -13,7 +13,7 @@ from mcp_connectors.models import MCPServer
 from sessions.forms import AgentRunCreateForm, MCPSelectionField, RepoListField
 
 from automation.agent.validators import AgentOverrideError
-from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
+from codebase.authorization import RepositoryAccessDenied
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 pytestmark = pytest.mark.django_db
@@ -104,8 +104,19 @@ def test_clean_reports_a_rejected_override_and_a_denied_repo_together(member_use
         form = AgentRunCreateForm(data=_form_data(agent_model="nopesuch:model-x"), user=member_user)
         assert not form.is_valid()
 
-    assert form.errors["repos"] == [REPO_ACCESS_DENIED_MESSAGE]
+    assert form.errors["repos"] == ["Repository not found or not accessible: a/b."]
     assert "Unknown provider prefix 'nopesuch'" in form.errors["agent_model"][0]
+
+
+def test_the_repo_error_names_every_denied_repository(member_user):
+    with (
+        patch("automation.agent.validators.ensure_agent_model_available", return_value=None),
+        patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["a/b", "c/d"])),
+    ):
+        form = AgentRunCreateForm(data=_form_data(), user=member_user)
+        assert not form.is_valid()
+
+    assert form.errors["repos"] == ["Repositories not found or not accessible: a/b, c/d."]
 
 
 def test_agent_run_form_has_no_notify_field(member_user):

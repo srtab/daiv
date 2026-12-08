@@ -192,3 +192,10 @@ async def test_alist_scheduled_jobs_enabled_only_excludes_disabled():
 
     assert {s.name for s in all_jobs} == {"on", "off"}
     assert {s.name for s in only_enabled} == {"on"}
+
+
+def test_clear_irrelevant_drops_days_unless_weekly():
+    from schedules.services import clear_irrelevant_frequency_fields
+
+    assert clear_irrelevant_frequency_fields({"frequency": "daily", "days_of_week": [1]})["days_of_week"] == []
+    assert clear_irrelevant_frequency_fields({"frequency": "weekly", "days_of_week": [1]})["days_of_week"] == [1]

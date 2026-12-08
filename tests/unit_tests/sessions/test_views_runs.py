@@ -107,7 +107,7 @@ def test_post_submit_failure_rerenders_form_with_error(member_client):
 
 @pytest.mark.django_db
 def test_post_access_revoked_before_submit_errors_on_repos(member_client):
-    from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
+    from codebase.authorization import RepositoryAccessDenied
 
     with (
         patch("sessions.views.resolve_repo_envs", side_effect=lambda *, user, repos, explicit_env_id: repos),
@@ -116,7 +116,7 @@ def test_post_access_revoked_before_submit_errors_on_repos(member_client):
         resp = member_client.post(NEW_RUN_URL, _post_data())
 
     assert resp.status_code == 200
-    assert resp.context["form"].errors["repos"] == [REPO_ACCESS_DENIED_MESSAGE]
+    assert resp.context["form"].errors["repos"] == ["Repository not found or not accessible: acme/repo."]
     assert not Run.objects.exists()
 
 

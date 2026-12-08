@@ -1,0 +1,71 @@
+{% load i18n tz %}
+{% comment %}When a schedule runs: Repeats, then its time, date or cron, and the day chips for Weekly. Params: `form`;
+`with_run_at` (Once's date & time; the template form has none); `preview` (re-render `#next-runs` on every edit).{% endcomment %}
+{% get_current_timezone as current_tz %}
+<div id="schedule-cadence"
+     class="schedule-cadence"
+     x-data="{
+         frequency: '{{ form.frequency.value|default:'daily' }}',
+         get showTime() { return ['daily', 'weekdays', 'weekly'].includes(this.frequency){% if not with_run_at %} || this.frequency === 'once'{% endif %} },
+         get nowMin() {
+             const d = new Date(Date.now() + 60 * 1000);
+             const pad = (n) => String(n).padStart(2, '0');
+             return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+         },
+     }"
+     {% if preview %}
+     hx-get="{% url 'schedule_next_runs' %}"
+     hx-include="#schedule-cadence, #next-runs"
+     hx-target="#next-runs"
+     hx-swap="outerHTML"
+     hx-trigger="change delay:300ms, input delay:500ms"
+     hx-sync="this:replace"
+     {% endif %}>
+    <div class="schedule-cadence__row">
+        {% translate "Repeats" as repeats_label %}
+        {% include "core/_segmented_field.html" with field=form.frequency model="frequency" label=repeats_label %}
+
+        <div x-show="showTime" x-cloak>
+            <label for="id_time" class="field-label">{% translate "At" %}</label>
+            {{ form.time }}
+            {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        </div>
+
+        {% if with_run_at %}
+        <div x-show="frequency === 'once'" x-cloak>
+            <label for="id_run_at" class="field-label">{% translate "Date & time" %}</label>
+            {{ form.run_at }}
+            {% for error in form.run_at.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div x-show="frequency === 'custom'" x-cloak>
+            <label for="id_cron_expression" class="field-label">{% translate "Cron expression" %}</label>
+            <input type="text" name="cron_expression" id="id_cron_expression" value="{{ form.cron_expression.value|default:'' }}"
+                   maxlength="100" placeholder="0 9 * * 1-5" class="schedule-cadence__input">
+            {% for error in form.cron_expression.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            <p class="field-help font-mono">minute hour dom month dow</p>
+        </div>
+    </div>
+
+    <div x-show="frequency === 'weekly'" x-cloak class="mt-4" role="group" aria-labelledby="schedule-cadence-days">
+        <span id="schedule-cadence-days" class="field-label">{% translate "On" %}</span>
+        <div class="segmented-nav mt-2">
+            {% for day in form.days_of_week.chips %}
+            <label class="segmented-nav__item schedule-cadence__day">
+                {% comment %}The last day on stays on: Weekly needs one.{% endcomment %}
+                <input type="checkbox" name="{{ form.days_of_week.html_name }}" value="{{ day.value }}" class="sr-only"
+                       @change="$el.checked || $el.closest('[role=group]').querySelector(':checked') || ($el.checked = true)"
+                       {% if day.checked %}checked{% endif %}>
+                <span aria-hidden="true">{{ day.abbr }}</span>
+                <span class="sr-only">{{ day.name }}</span>
+            </label>
+            {% endfor %}
+        </div>
+        {% for error in form.days_of_week.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+
+    <p class="field-help mt-3">
+        {% blocktranslate with zone=current_tz %}Times are in the instance’s time zone, {{ zone }}.{% endblocktranslate %}
+    </p>
+</div>

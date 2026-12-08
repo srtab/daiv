@@ -105,7 +105,7 @@ class NeedsYou:
                 outcome=CANT_RUN,
                 title=schedule.name,
                 detail=schedule.dispatch_error_message,
-                url=reverse("schedule_update", kwargs={"pk": schedule.pk}),
+                url=reverse("schedule_detail", kwargs={"pk": schedule.pk}),
                 at=schedule.failing_since,
             )
             for schedule in self._failing_schedules()

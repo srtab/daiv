@@ -53,6 +53,7 @@ class TestTemplateAdminGating:
                 "frequency": Frequency.WEEKLY,
                 "cron_expression": "",
                 "time": "09:00",
+                "days_of_week": ["1"],
                 "intent": "watch-find",
             },
         )
@@ -133,7 +134,7 @@ class TestScheduleCreatePrefill:
             frequency=Frequency.DAILY,
             time=time(9, 0),
         )
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert "Start from template" not in response.content.decode()
 
     def test_custom_frequency_template_prefills_cron(self, member_client, admin_user):
@@ -210,6 +211,28 @@ class TestScheduleTemplateFormConditionalClean:
         assert response.status_code == 302
         tpl = ScheduleTemplate.objects.get(name="Hourly tpl")
         assert tpl.time is None
+
+
+@pytest.mark.django_db
+class TestTemplateFormDayChips:
+    def test_template_form_has_day_chips(self, admin_client, admin_user):
+        from bs4 import BeautifulSoup
+
+        tpl = ScheduleTemplate.objects.create(
+            name="Twice a week",
+            prompt="p",
+            frequency=Frequency.WEEKLY,
+            time=time(2, 0),
+            days_of_week=[2, 5],
+            created_by=admin_user,
+        )
+        response = admin_client.get(reverse("schedule_template_update", kwargs={"pk": tpl.pk}))
+        page = BeautifulSoup(response.content, "html.parser")
+
+        chips = page.select("label.segmented-nav__item > input[name=days_of_week]")
+        assert len(chips) == 7
+        assert [chip["value"] for chip in chips if chip.has_attr("checked")] == ["2", "5"]
+        assert page.select_one("input[name=run_at]") is None
 
 
 @pytest.mark.django_db
@@ -318,7 +341,7 @@ class TestScheduleFormGalleryWiring:
         )
         schedule.compute_next_run()
         schedule.save()
-        response = member_client.get(reverse("schedule_update", kwargs={"pk": schedule.pk}))
+        response = member_client.get(reverse("schedule_detail", kwargs={"pk": schedule.pk}))
         body = response.content.decode()
         assert "schedule-templates-data" not in body
         assert "Browse templates" not in body

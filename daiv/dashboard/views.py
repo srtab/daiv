@@ -24,12 +24,16 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
-from dashboard.schedule_list import DONE, ScheduleBoard, countdown_formats
+from dashboard.schedule_list import DONE, ScheduleBoard
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
+from schedules.cadence import countdown_formats
 from schedules.models import ScheduleTemplate
+from schedules.views import ScheduleUpdateView
 
 logger = logging.getLogger("daiv.dashboard")
+
+RECENT_FIRINGS = 5
 
 
 class LandingPageView(TemplateView):
@@ -292,3 +296,29 @@ class ScheduleListView(LoginRequiredMixin, ListView):
             "countdown_formats": countdown_formats(),
             "schedule_templates": ScheduleTemplate.picker_payload(),
         }
+
+
+class ScheduleDetailView(ScheduleUpdateView):
+    """A schedule's page: its form, and its state and runs as the schedule list shows them."""
+
+    @cached_property
+    def board(self) -> ScheduleBoard:
+        return ScheduleBoard(self.request.user)
+
+    def get_queryset(self):
+        return self.board.queryset().select_related("source_template")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        schedule = self.object
+        [row] = self.board.rows([schedule])
+        is_fired = row.state == "fired"
+        context.update(
+            row=row,
+            recent_firings=[firing for firing in reversed(row.firings) if firing is not None][:RECENT_FIRINGS],
+            firings_count=self.board.firings_count(schedule),
+            is_fired=is_fired,
+        )
+        if is_fired:
+            context["ran"] = row.slot_text
+        return context

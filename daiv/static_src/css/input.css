@@ -594,7 +594,7 @@
   }
 }
 
-a, button, [role="button"] {
+a, button:not(:disabled), [role="button"] {
   cursor: pointer;
 }
 
@@ -2017,7 +2017,7 @@ html {
   }
   button.repo-chip__remove:hover { color: var(--color-text); }
 
-  /* Workspace card — `chat/_workspace_card.html`: a new chat's repositories and environment. */
+  /* Workspace card — `core/_workspace_card.html`: a new chat's or a schedule's repositories and environment. */
   .workspace-card {
     margin-top: 12px;
     padding: 14px 10px 8px;
@@ -2059,6 +2059,10 @@ html {
     align-items: center;
     gap: 8px;
     padding: 6px 10px;
+  }
+
+  .workspace-card__error {
+    padding: 0 10px;
   }
 
   .workspace-card__label {
@@ -5163,6 +5167,14 @@ html {
   }
   .picker-popover--wide { width: 340px; }
   .picker-popover--inset { left: 12px; }
+  /* Under the button that opened it, right edges aligned; the bottom sheet below 1100px ignores it. */
+  @media (width >= 1100px) {
+    .picker-popover--anchored {
+      top: var(--picker-anchor-top);
+      left: auto;
+      right: var(--picker-anchor-right);
+    }
+  }
 
   /* A picker's head exists only in its sheet form, which covers the trigger that would
      otherwise dismiss it; the sheets in the composer are always sheets, so theirs is
@@ -5975,6 +5987,112 @@ html {
   }
   .run-strip__key { @apply inline-flex items-center gap-1.5; }
   .run-strip__swatch { @apply h-2.5 w-1.5 rounded-[2px]; }
+
+  /* The schedule page's header: the intent tile, the name as an input set like the page title, its status, a meta
+     line. The input keeps no box until it is hovered or focused, so it reads as the heading. */
+  .schedule-head__identity { @apply flex items-start gap-3.5; }
+  .schedule-head__tile {
+    @apply mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2
+      text-text-muted;
+  }
+  .schedule-head__line { @apply flex flex-wrap items-center gap-x-3 gap-y-1; }
+  .schedule-head__name {
+    @apply -mx-1.5 h-auto w-auto max-w-full min-w-[12ch] rounded-lg border-transparent bg-transparent px-1.5 py-0
+      text-2xl font-bold field-sizing-content tracking-tight text-text-strong shadow-none transition-colors
+      placeholder:font-normal placeholder:text-text-faint hover:bg-surface-2 focus:bg-surface-2
+      disabled:bg-transparent;
+  }
+  .schedule-head__badge { @apply inline-flex shrink-0 items-center gap-1.5; }
+  .schedule-head__meta { @apply mt-1 font-mono text-[12px] text-text-faint; }
+  .schedule-head__run {
+    @apply inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-surface-2
+      disabled:hover:text-text-muted;
+  }
+
+  /* Two columns from `lg:`: the form, and beside it what the schedule is doing. In one column the next runs come
+     before the form, and its history after it. */
+  .schedule-page {
+    @apply mt-8 grid items-start gap-6 pb-6;
+    grid-template-areas: "next" "form" "recent" "about";
+  }
+  @media (width >= theme(--breakpoint-lg)) {
+    .schedule-page {
+      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas: "form next" "form recent" "form about";
+    }
+  }
+  .schedule-page__form { @apply min-w-0; grid-area: form; }
+  .schedule-page__fields { @apply min-w-0 space-y-6; }
+  .schedule-page__next { grid-area: next; }
+  .schedule-page__recent { grid-area: recent; }
+  .schedule-page__about { grid-area: about; }
+  .schedule-page__prompt { margin-right: 12px; }
+
+  .schedule-card { @apply p-5; }
+  .schedule-card__head { @apply flex flex-wrap items-center justify-between gap-3; }
+  .schedule-card__title { @apply text-[15px] font-semibold tracking-tight text-text-strong; }
+  .schedule-card__divider { @apply mt-6 border-t border-border; }
+  .schedule-card__row { @apply flex flex-wrap items-start justify-between gap-x-6; }
+  .schedule-card__toggle { @apply mt-6 flex cursor-pointer items-center gap-2.5 text-[14px] text-text; }
+
+  .schedule-cadence__row { @apply flex flex-wrap items-start gap-3; }
+  .schedule-cadence__input { @apply mt-2 h-[42px] w-auto py-0 font-mono; }
+  .schedule-cadence__day { @apply w-14 text-center; }
+  .schedule-cadence__summary { @apply flex flex-wrap items-center gap-1.5; }
+  .schedule-cadence__summary .meta-pill { @apply px-2.5 py-1 text-[12px]; }
+
+  /* A schedule's next firings: a date tile, the day and time, how far off it is. The first tile is lifted, never
+     tinted: teal would read as clickable. A paused schedule dims the rows it would run. */
+  .next-runs { @apply p-0; }
+  .next-runs__head { @apply flex items-center justify-between gap-3 px-5 pt-4 pb-2; }
+  .next-runs__countdown { @apply font-mono text-[12px] tabular-nums text-text-muted; }
+  .next-runs__list { @apply divide-y divide-border; }
+  .next-runs--paused .next-runs__list { opacity: 0.5; }
+  .next-runs__row { @apply flex items-center gap-3 px-5 py-2.5; }
+  .next-runs__tile {
+    @apply flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-ground
+      font-mono leading-none;
+  }
+  .next-runs__tile--first { @apply bg-surface-3; }
+  .next-runs__month { @apply text-[9px] uppercase tracking-wider text-text-faint; }
+  .next-runs__day { @apply mt-0.5 text-[14px] font-semibold text-text-muted; }
+  .next-runs__tile--first .next-runs__day { @apply text-text-strong; }
+  .next-runs__date { @apply text-[14px] text-text; }
+  .next-runs__time { @apply font-mono text-[12px] text-text-faint; }
+  .next-runs__relative { @apply text-[12px] text-text-muted; }
+  .next-runs__note { @apply border-t border-border px-5 py-3 text-[13px] text-text-muted; }
+  .next-runs__head + .next-runs__note { @apply border-t-0 pt-1; }
+
+  /* A schedule's newest firings, each a link to its session or its batch. */
+  .recent-runs { @apply p-0; }
+  .recent-runs__head { @apply flex items-center justify-between gap-3 px-5 pt-3.5 pb-2.5; }
+  .recent-runs__list { @apply divide-y divide-border border-t border-border; }
+  .recent-runs__item { @apply block px-5 py-2.5 transition-colors hover:bg-surface-3; }
+  .recent-runs__line { @apply flex items-center gap-2; }
+  .recent-runs__outcome { @apply grow text-[13px] text-text; }
+  .recent-runs__when { @apply font-mono text-[12px] tabular-nums text-text-faint; }
+  .recent-runs__detail { @apply mt-0.5 block truncate pl-4 text-[12px] text-text-muted; }
+  .recent-runs__repo { @apply font-mono text-text-faint; }
+  .recent-runs__all { @apply block border-t border-border px-5 py-2.5 text-[13px]; }
+
+  .schedule-about { @apply p-5; }
+  .schedule-about__list { @apply mt-3 space-y-2.5 text-[13px] text-text-muted; }
+  .schedule-about__item { @apply flex items-center gap-2.5; }
+  .schedule-about__icon { @apply flex h-4 w-4 shrink-0 items-center justify-center text-text-faint; }
+  .schedule-about__text { @apply min-w-0; }
+
+  /* The form's actions, held over the form while it runs past the window. `bottom-0` leaves the 16px of the page's
+     `main_padding_bottom`, which sticky counts. */
+  .save-bar {
+    @apply sticky bottom-0 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border bg-surface-3 py-2.5 pr-2.5 pl-5
+      shadow-overlay;
+    border-color: var(--edge-strong);
+    animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
+  }
+  .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
+  .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
+  .save-bar__actions { @apply ml-auto flex items-center gap-2; }
 
   /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
   .run-prompt {

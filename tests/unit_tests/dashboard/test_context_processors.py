@@ -155,6 +155,12 @@ class TestResolveActiveSection:
         request.nav_view_name = "mcp_connectors:global_list"
         assert _resolve_active_section(request) == "mcp_servers_global"
 
+    @pytest.mark.parametrize("view_name", ["schedule_detail", "schedule_next_runs"])
+    def test_schedules_section_covers_the_detail_page(self, view_name):
+        request = RequestFactory().get("/")
+        request.resolver_match = type("Match", (), {"view_name": view_name})()
+        assert _resolve_active_section(request) == "schedules"
+
     @pytest.mark.parametrize("view_name", ["artifact_list", "session_artifact_detail", "session_artifact_raw"])
     def test_artifacts_section_covers_list_detail_and_raw(self, view_name):
         request = RequestFactory().get("/")

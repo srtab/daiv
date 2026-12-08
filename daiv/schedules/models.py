@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import dateformat, timezone
+from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
 from django.utils.translation import gettext_lazy as _
 
 from croniter import croniter
@@ -30,6 +31,24 @@ class Frequency(models.TextChoices):
     WEEKLY = "weekly", _("Weekly")
     CUSTOM = "custom", _("Custom")
     ONCE = "once", _("Once")
+
+
+RUN_AT_GRACE = timedelta(seconds=60)
+
+
+def _week_position(day: int) -> int:
+    """Cron weekday ``day`` (0 = Sunday) as Python numbers it, Monday = 0."""
+    return (day - 1) % 7
+
+
+WEEKDAY_CHOICES: list[tuple[int, str]] = [(day, WEEKDAYS[_week_position(day)]) for day in (1, 2, 3, 4, 5, 6, 0)]
+ALL_WEEKDAYS = frozenset(range(7))
+WORKING_WEEKDAYS = frozenset(range(1, 6))
+
+
+def weekday_abbr(day: int) -> str:
+    """The short name of cron weekday ``day`` (0 = Sunday)."""
+    return str(WEEKDAYS_ABBR[_week_position(day)])
 
 
 class Intent(models.TextChoices):
@@ -67,6 +86,7 @@ _TEMPLATE_SHARED_FIELDS = (
     "frequency",
     "cron_expression",
     "time",
+    "days_of_week",
     "agent_model",
     "agent_thinking_level",
     "muted",
@@ -95,6 +115,7 @@ def _validate_frequency_fields(
     cron_expression: str,
     time: dt_time | None,
     require_run_at: bool,
+    days_of_week: list[int],
     run_at: datetime | None = None,
 ) -> None:
     """Keep ``ScheduledJob`` and ``ScheduleTemplate`` clean-time rules in lockstep so values
@@ -115,11 +136,19 @@ def _validate_frequency_fields(
             })
     if frequency in (Frequency.DAILY, Frequency.WEEKDAYS, Frequency.WEEKLY) and not time:
         raise ValidationError({"time": _("Time is required for this frequency.")})
+    if (
+        not isinstance(days_of_week, list)
+        or len(set(days_of_week)) != len(days_of_week)
+        or any(type(day) is not int or not 0 <= day <= 6 for day in days_of_week)
+    ):
+        raise ValidationError({"days_of_week": _("Days must be distinct weekdays, 0 (Sunday) to 6 (Saturday).")})
+    if frequency == Frequency.WEEKLY and not days_of_week:
+        raise ValidationError({"days_of_week": _("Pick at least one day.")})
     if frequency == Frequency.ONCE:
         if require_run_at:
             if run_at is None:
                 raise ValidationError({"run_at": _("Date and time is required for a one-off schedule.")})
-            if run_at <= timezone.now() - timedelta(seconds=60):
+            if run_at <= timezone.now() - RUN_AT_GRACE:
                 raise ValidationError({"run_at": _("The scheduled time must be in the future.")})
     elif run_at is not None:
         raise ValidationError({"run_at": _("Date and time only applies to one-off schedules.")})
@@ -131,6 +160,7 @@ class _SummaryMixin:
     frequency: str
     cron_expression: str
     time: dt_time | None
+    days_of_week: list[int]
     repos: list[dict]
 
     @property
@@ -144,10 +174,29 @@ class _SummaryMixin:
             if run_at is None:
                 return str(_("Once (pick a date)"))
             return str(_("Once: %(when)s") % {"when": dateformat.format(timezone.localtime(run_at), "M j, H:i")})
-        label = Frequency(self.frequency).label
-        if self.time is not None:
-            return str(_("%(label)s at %(time)s") % {"label": label, "time": self.time.strftime("%H:%M")})
-        return str(label)
+        if self.time is None:
+            return str(Frequency(self.frequency).label)
+        at = self.time.strftime("%H:%M")
+        frequency = self.effective_frequency
+        if frequency == Frequency.WEEKLY and self.days_of_week:
+            return str(_("Weekly on %(days)s at %(time)s") % {"days": self.day_names, "time": at})
+        return str(_("%(label)s at %(time)s") % {"label": frequency.label, "time": at})
+
+    @property
+    def effective_frequency(self) -> Frequency:
+        """``frequency``, with a Weekly on every day or on Monday to Friday read as Daily or Weekdays."""
+        if self.frequency == Frequency.WEEKLY:
+            days = frozenset(self.days_of_week)
+            if days == ALL_WEEKDAYS:
+                return Frequency.DAILY
+            if days == WORKING_WEEKDAYS:
+                return Frequency.WEEKDAYS
+        return Frequency(self.frequency)
+
+    @property
+    def day_names(self) -> str:
+        """The Weekly days' short names, Monday first."""
+        return ", ".join(weekday_abbr(day) for day in sorted(self.days_of_week, key=_week_position))
 
     @property
     def repos_summary(self) -> str:
@@ -166,6 +215,7 @@ class _SummaryMixin:
 
 FAILING = models.Q(failing_since__isnull=False) & (models.Q(is_enabled=True) | models.Q(frequency=Frequency.ONCE))
 FIRED_ONE_OFF = models.Q(frequency=Frequency.ONCE, run_count__gt=0)
+PAUSED = models.Q(is_enabled=False) & ~FAILING & ~FIRED_ONE_OFF
 
 
 class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
@@ -221,6 +271,12 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
     )
     time = models.TimeField(
         _("time"), null=True, blank=True, help_text=_("Time of day (used for Daily, Weekdays, and Weekly frequencies).")
+    )
+    days_of_week = models.JSONField(
+        _("days of week"),
+        default=list,
+        blank=True,
+        help_text=_("Weekly only: cron weekdays to run on, 0 (Sunday) to 6 (Saturday)."),
     )
     run_at = models.DateTimeField(
         _("run at"), null=True, blank=True, help_text=_("Specific date and time for one-off schedules.")
@@ -311,6 +367,11 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         """
         return self.failing_since is not None and (self.is_enabled or self.frequency == Frequency.ONCE)
 
+    @property
+    def is_paused(self) -> bool:
+        """Off by the owner's hand, as ``PAUSED`` filters: a failing or fired one-off is off for its own reasons."""
+        return not self.is_enabled and not self.is_failing and not self.is_fired_one_off
+
     def advance_after_dispatch(self, after: datetime) -> list[str]:
         """Transition next-run state after a dispatch, returning the mutated field names.
 
@@ -382,9 +443,11 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
             frequency=self.frequency,
             cron_expression=self.cron_expression,
             time=self.time,
+            days_of_week=self.days_of_week,
             run_at=self.run_at,
             require_run_at=True,
         )
+        self.days_of_week = sorted(self.days_of_week)
 
     def get_effective_cron(self) -> str:
         """Return the five-field cron expression for this schedule."""
@@ -409,7 +472,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         if self.frequency == Frequency.WEEKDAYS:
             return f"{minute} {hour} * * 1-5"
         if self.frequency == Frequency.WEEKLY:
-            return f"{minute} {hour} * * 1"
+            return f"{minute} {hour} * * {','.join(map(str, self.days_of_week))}"
 
         raise ValueError(f"Unknown frequency: {self.frequency}")
 
@@ -425,7 +488,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         if self.frequency == Frequency.ONCE:
             if self.run_at is None:
                 raise ValueError("ONCE frequency requires a run_at value")
-            if self.run_at <= timezone.now() - timedelta(seconds=60):
+            if self.run_at <= timezone.now() - RUN_AT_GRACE:
                 raise ValueError("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)")
             self.next_run_at = self.run_at
             return
@@ -458,6 +521,7 @@ class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
         "frequency",
         "cron_expression",
         "time",
+        "days_of_week",
         "agent_model",
         "agent_thinking_level",
     )
@@ -476,6 +540,7 @@ class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
     frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)
     cron_expression = models.CharField(_("cron expression"), max_length=100, blank=True, default="")
     time = models.TimeField(_("time"), null=True, blank=True)
+    days_of_week = models.JSONField(_("days of week"), default=list, blank=True)
     agent_model = models.CharField(_("agent model"), max_length=255, blank=True, default="")
     agent_thinking_level = models.CharField(
         _("agent thinking level"), max_length=20, blank=True, default="", choices=ThinkingLevelChoices.choices
@@ -520,8 +585,13 @@ class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
         super().clean()
         self.repos = _coerce_repos(self.repos, allow_empty=True)
         _validate_frequency_fields(
-            frequency=self.frequency, cron_expression=self.cron_expression, time=self.time, require_run_at=False
+            frequency=self.frequency,
+            cron_expression=self.cron_expression,
+            time=self.time,
+            days_of_week=self.days_of_week,
+            require_run_at=False,
         )
+        self.days_of_week = sorted(self.days_of_week)
 
     def to_schedule_kwargs(self) -> dict:
         return {f: getattr(self, f) for f in self.SCHEDULE_FIELDS}

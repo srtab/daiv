@@ -450,7 +450,7 @@ class TestNeedsYouPanel:
 
         (item,) = _needs_you(member_client)["items"]
 
-        assert item.url == reverse("schedule_update", kwargs={"pk": schedule.pk})
+        assert item.url == reverse("schedule_detail", kwargs={"pk": schedule.pk})
         assert item.title == "Nightly audit"
         assert item.detail == schedule.dispatch_error_message
 
@@ -1561,17 +1561,22 @@ class TestScheduleListView:
         assert "paused" not in summary
         assert "running" not in summary
 
-    def test_a_row_opens_its_edit_page(self, member_client, member_user):
+    def test_a_row_opens_its_detail_page(self, member_client, member_user):
         active = make_schedule(member_user, name="active")
         fired = make_schedule(member_user, name="fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)
 
-        assert _schedule_row(member_client, active).select_one(".schedule-row__link")["href"] == reverse(
-            "schedule_update", args=[active.pk]
+        for schedule in (active, fired):
+            link = _schedule_row(member_client, schedule).select_one(".schedule-row__link")
+            assert link["href"] == reverse("schedule_detail", args=[schedule.pk])
+
+    def test_a_fired_one_off_menu_opens_it(self, member_client, member_user):
+        fired = make_schedule(member_user, frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+
+        item = _schedule_row(member_client, fired).select_one(
+            f'.card__menu-panel a[href="{reverse("schedule_detail", args=[fired.pk])}"]'
         )
-        assert (
-            _schedule_row(member_client, fired).select_one(".schedule-row__link")["href"]
-            == reverse("session_list") + f"?schedule={fired.pk}"
-        )
+
+        assert item.get_text(strip=True) == "Open"
 
     def test_a_running_row_disables_run_now(self, member_client, member_user):
         schedule = make_schedule(member_user)
@@ -1609,7 +1614,7 @@ class TestScheduleListView:
 
         assert row.select_one(f'form[action="{reverse("schedule_run_now", args=[fired.pk])}"]') is None
         assert row.select_one(f'[hx-post="{reverse("schedule_toggle", args=[fired.pk])}"]') is None
-        assert row.select_one(".schedule-row__link")["href"] == reverse("session_list") + f"?schedule={fired.pk}"
+        assert row.select_one(".schedule-row__link")["href"] == reverse("schedule_detail", args=[fired.pk])
 
     def test_a_paused_failing_row_keeps_its_reason(self, member_client, member_user):
         schedule = make_schedule(member_user, is_enabled=False)

@@ -32,6 +32,8 @@ _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
         "schedule_list",
         "schedule_create",
         "schedule_update",
+        "schedule_detail",
+        "schedule_next_runs",
         "schedule_delete",
         "schedule_toggle",
         "schedule_run_now",
