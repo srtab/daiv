@@ -824,6 +824,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-schedule-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The schedule page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#run-history" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1798,6 +1809,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-schedule-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The schedule page
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#run-history" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1988,12 +2010,12 @@
 <ol>
 <li>In the sidebar, select <strong>Manage schedules</strong>, the list icon beside <strong>Scheduled</strong>.</li>
 <li>Select <strong>Create schedule</strong>.</li>
-<li>Enter a <strong>Name</strong>, for example <code>Weekly dep audit</code>.</li>
-<li>In the prompt box, describe what the agent does in each run.</li>
-<li>Select <strong>Add repository</strong> and choose one to 20 repositories. Narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) or <strong>Topic</strong>, then pick repositories one by one or use <strong>Select all</strong> to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.</li>
-<li>Choose a <strong>Frequency</strong>, then fill the field it shows (see <a href="#frequency-options">Frequency options</a>).</li>
+<li>At the top of the page, where it reads <strong>Name this schedule</strong>, enter a name, for example <code>Weekly dep audit</code>.</li>
+<li>In the <strong>Workspace</strong> card, select <strong>Add repository</strong> and choose one to 20 repositories. Narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) or <strong>Topic</strong>, then pick repositories one by one or use <strong>Select all</strong> to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.</li>
+<li>In the prompt box under it, describe what the agent does in each run.</li>
+<li>In the <strong>Schedule</strong> card, choose how it <strong>Repeats</strong>, then fill the field it shows (see <a href="#frequency-options">Frequency options</a>). <strong>Next runs</strong> previews the next three times it will run.</li>
 <li>Optionally set the other fields in <a href="#schedule-fields">Schedule fields</a>.</li>
-<li>Select <strong>Create schedule</strong>.</li>
+<li>In the bar at the bottom of the form, select <strong>Create schedule</strong>.</li>
 </ol>
 <p>The schedule is active as soon as you save it. To pause it, see <a href="#manage-schedules">Manage schedules</a>.</p>
 <h3 id="schedule-fields">Schedule fields</h3>
@@ -2007,34 +2029,42 @@
 <tbody>
 <tr>
 <td><strong>Name</strong></td>
-<td>A short label for the schedule.</td>
+<td>A short label for the schedule, edited in place at the top of its page.</td>
 </tr>
 <tr>
 <td>Prompt box</td>
-<td>What the agent does. It has the same form as a <a href="../jobs-api/">jobs API</a> prompt.</td>
+<td>What the agent does. It has the same form as a <a href="../jobs-api/">jobs API</a> prompt. Press Ctrl+Enter, or ⌘+Enter on a Mac, to save.</td>
 </tr>
 <tr>
 <td>Repositories</td>
-<td>One to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository.</td>
+<td>In the <strong>Workspace</strong> card: one to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository.</td>
 </tr>
 <tr>
-<td>Agent picker</td>
-<td>The model and thinking level the runs use. The picker starts on the instance's default model, and the schedule stores the model it shows. A run tries that model first, then the repository's <code>models.agent</code> model as a fallback. A schedule created over MCP without <code>agent_model</code> has no stored model and uses the repository's model, else the system default; see <a href="../mcp-endpoint/#schedule_job-parameters"><code>schedule_job</code> parameters</a>.</td>
+<td>Model</td>
+<td>The model and thinking level the runs use, shown at the right of the prompt box. The picker starts on the instance's default model, and the schedule stores the model it shows. A run tries that model first, then the repository's <code>models.agent</code> model as a fallback. A schedule created over MCP without <code>agent_model</code> has no stored model and uses the repository's model, else the system default; see <a href="../mcp-endpoint/#schedule_job-parameters"><code>schedule_job</code> parameters</a>.</td>
 </tr>
 <tr>
-<td>Environment picker</td>
-<td>The named <a href="../sandbox/">sandbox</a> environment the runs use. It defaults to <strong>Auto</strong>, which resolves an environment for each repository.</td>
+<td>MCP servers</td>
+<td>The <a href="../../customization/mcp-tools/">MCP servers</a> the runs load, behind <strong>+</strong> in the prompt box. The selection starts on the <strong>Active</strong> servers, and a dot on <strong>+</strong> shows that it differs from them.</td>
 </tr>
 <tr>
-<td><strong>Frequency</strong></td>
+<td><strong>Environment</strong></td>
+<td>In the <strong>Workspace</strong> card: the named <a href="../sandbox/">sandbox</a> environment the runs use. It defaults to <strong>Auto</strong>, which resolves an environment for each repository.</td>
+</tr>
+<tr>
+<td><strong>Repeats</strong></td>
 <td>How often the schedule runs; see <a href="#frequency-options">Frequency options</a>.</td>
 </tr>
 <tr>
-<td><strong>Time</strong></td>
+<td><strong>At</strong></td>
 <td>The time of day for <strong>Daily</strong>, <strong>Weekdays</strong> and <strong>Weekly</strong> schedules.</td>
 </tr>
 <tr>
-<td><strong>Cron Expression</strong></td>
+<td><strong>On</strong></td>
+<td>The days a <strong>Weekly</strong> schedule runs, from Monday to Sunday. At least one day stays on, and a new schedule starts on Monday.</td>
+</tr>
+<tr>
+<td><strong>Cron expression</strong></td>
 <td>The five-field cron expression for a <strong>Custom</strong> schedule.</td>
 </tr>
 <tr>
@@ -2042,8 +2072,8 @@
 <td>The moment a <strong>Once</strong> schedule fires.</td>
 </tr>
 <tr>
-<td><strong>Intent</strong></td>
-<td>What the schedule is for: <strong>Watch &amp; find</strong>, <strong>Do &amp; change</strong> or <strong>Report</strong>. The default is <strong>Watch &amp; find</strong>.</td>
+<td><strong>What a run is for</strong></td>
+<td>The schedule's intent: <strong>Watch &amp; find</strong>, <strong>Do &amp; change</strong> or <strong>Report</strong>. The default is <strong>Watch &amp; find</strong>.</td>
 </tr>
 <tr>
 <td><strong>Mute notifications</strong></td>
@@ -2052,10 +2082,6 @@
 <tr>
 <td><strong>Subscribers</strong></td>
 <td>Other DAIV users who get the finish notifications; see <a href="#subscribers">Subscribers</a>.</td>
-</tr>
-<tr>
-<td><strong>Enabled</strong></td>
-<td>On the edit page only. When off, the schedule does not run until you turn it on again.</td>
 </tr>
 </tbody>
 </table>
@@ -2087,8 +2113,8 @@
 </tr>
 <tr>
 <td><strong>Weekly</strong></td>
-<td><code>{mm} {HH} * * 1</code></td>
-<td>Runs every Monday at the time you set.</td>
+<td><code>{mm} {HH} * * {days}</code></td>
+<td>Runs on the days you pick under <strong>On</strong>, at the time you set. Monday and Thursday at 09:00 is <code>0 9 * * 1,4</code>.</td>
 </tr>
 <tr>
 <td><strong>Custom</strong></td>
@@ -2159,13 +2185,24 @@
 <p>Schedules that can't run come first, then running ones, then active ones by next run, soonest first, then paused ones, and last the one-off schedules that have run.</p>
 <p>From a row you can:</p>
 <ul>
-<li>Select the row to open the edit page, where you change the schedule, including its <strong>Enabled</strong> setting. The row of a one-off schedule that has run opens its sessions instead.</li>
+<li>Select the row to open the schedule's page; see <a href="#the-schedule-page">The schedule page</a>.</li>
 <li>Select <strong>Run now</strong> to start a batch immediately instead of waiting for the next scheduled time. You land on the resulting session, or on the <a href="../sessions/">Sessions</a> list filtered to the batch when it spans several repositories.</li>
 <li>Select <strong>Pause</strong> or <strong>Resume</strong>. The list reorders and its counts update.</li>
-<li>In the menu, select <strong>Edit</strong>, <strong>Duplicate</strong>, <strong>View runs</strong> or <strong>Delete</strong>. <strong>Duplicate</strong> creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. <strong>View runs</strong> opens the <strong>Sessions</strong> list filtered to the schedule's sessions. <strong>Delete</strong> is described in <a href="#delete-a-schedule">Delete a schedule</a>.</li>
+<li>In the menu, select <strong>Edit</strong> (<strong>Open</strong> for a one-off schedule that has run), <strong>Duplicate</strong>, <strong>View runs</strong> or <strong>Delete</strong>. <strong>Duplicate</strong> creates a schedule pre-filled from this one, and is the only way to run a one-off schedule again. <strong>View runs</strong> opens the <strong>Sessions</strong> list filtered to the schedule's sessions. <strong>Delete</strong> is described in <a href="#delete-a-schedule">Delete a schedule</a>.</li>
 </ul>
-<p>A one-off schedule that has run offers no <strong>Run now</strong>, <strong>Pause</strong> or <strong>Edit</strong>.</p>
+<p>A one-off schedule that has run offers no <strong>Run now</strong> or <strong>Pause</strong>, and its page is read-only.</p>
 <p>Non-admin users see only their own schedules. Admins see everyone's, and the first avatar on each row shows whose it is.</p>
+<h3 id="the-schedule-page">The schedule page</h3>
+<p>Selecting a schedule opens its page. The top of the page holds its name, which you can edit in place, its state, and its actions: <strong>Run now</strong>, <strong>Pause</strong> or <strong>Resume</strong>, and a menu (<strong>⋯</strong>) with <strong>Duplicate</strong>, <strong>View runs</strong> and <strong>Delete</strong>. A one-off schedule that has run offers only <strong>Duplicate</strong>. <strong>Pause</strong> and <strong>Resume</strong> keep any edits you have not saved yet.</p>
+<p><strong>Run now</strong> runs the schedule as it was last saved, so it is unavailable while the page has unsaved changes. Save them first. If the run cannot start, you come back to the page with the reason.</p>
+<p>On the left, the form holds what the schedule does: the <strong>Workspace</strong> card, the prompt box, the <strong>Schedule</strong> card and the <strong>Outcome &amp; notifications</strong> card; see <a href="#schedule-fields">Schedule fields</a>. The <strong>Schedule</strong> card sums up the frequency and the time with its time zone, such as <code>Every Mon, Thu</code> and <code>09:00 WET</code>. A bar at the bottom of the form shows <strong>Unsaved changes</strong> while you have edits; select <strong>Save changes</strong> to keep them or <strong>Discard</strong> to drop them.</p>
+<p>On the right, the page shows how the schedule is doing:</p>
+<ul>
+<li><strong>Next runs</strong>: the next three times it runs, and a countdown to the first. It updates as you edit the <strong>Schedule</strong> card, before you save, and shows what is wrong when the settings are invalid. A paused schedule shows the times dimmed: it won't run until you resume it.</li>
+<li><strong>Recent runs</strong>: its last 14 runs as bars, as on the list, then the newest five, each opening its session or batch, and <strong>View all runs</strong>, which opens the <strong>Sessions</strong> list filtered to the schedule.</li>
+<li><strong>About</strong>: who created it and when, how many times it has run, counting <strong>Run now</strong>, and the template it came from, if any.</li>
+</ul>
+<p>On a narrow screen the page is one column: <strong>Next runs</strong>, the form, then <strong>Recent runs</strong> and <strong>About</strong>.</p>
 <h3 id="run-history">Run history</h3>
 <p>Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with <strong>Run now</strong>, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads <strong>Done</strong> in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.</p>
 <p>Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the <strong>Sessions</strong> list filtered to the batch when it covered several repositories.</p>
@@ -2176,15 +2213,15 @@
 <p>Deleting a schedule removes it permanently and cannot be undone. A run that is already running completes, but DAIV starts no new runs. The sessions the schedule produced remain, but its subscribers lose access to them.</p>
 </div>
 <ol>
-<li>In the schedule's actions menu, select <strong>Delete</strong>, or select <strong>Delete schedule</strong> on its edit page.</li>
+<li>In the schedule's menu (<strong>⋯</strong>), on its row or at the top of its page, select <strong>Delete</strong>.</li>
 <li>On the confirmation page, select <strong>Delete schedule</strong>.</li>
 </ol>
 <h2 id="when-a-schedule-cant-run">When a schedule can't run</h2>
 <p>A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:</p>
 <ul>
-<li>The schedule's row reads <strong>Can't run</strong> and shows the reason, and the edit page explains how to fix it. A paused schedule reads <strong>Paused</strong> but keeps the reason.</li>
+<li>The schedule's row reads <strong>Can't run</strong> and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads <strong>Paused</strong> but keeps the reason.</li>
 <li>The owner gets one <strong>Schedule can't run</strong> <a href="../notifications/">notification</a> per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access.</li>
-<li>A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time and enable it to try again.</li>
+<li>A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select <strong>Resume</strong> to try again.</li>
 </ul>
 <p>The failing state clears at the next scheduled run that starts, or when you change the schedule's repositories. <strong>Run now</strong> does not clear it.</p>
 <h2 id="subscribers">Subscribers</h2>
@@ -2197,7 +2234,7 @@
 <p>Only the owner or an admin can change a schedule's subscribers.</p>
 <p>To add a subscriber:</p>
 <ol>
-<li>Open the schedule's form and find <strong>Subscribers</strong>.</li>
+<li>Open the schedule's page and find <strong>Subscribers</strong> in the <strong>Outcome &amp; notifications</strong> card.</li>
 <li>Select <strong>Add subscriber</strong> and search for a user by username, email or name.</li>
 <li>Select a result to add the user.</li>
 <li>Select <strong>Save changes</strong>.</li>
@@ -2242,9 +2279,9 @@
 <h3 id="start-a-schedule-from-a-template">Start a schedule from a template</h3>
 <p>You need at least one template; an admin creates them. Then:</p>
 <ol>
-<li>Open the template gallery from the <strong>Schedules</strong> page, with <strong>From template</strong> or, on an empty list, <strong>Start from template</strong>. In the create form, use <strong>Browse templates</strong>.</li>
+<li>Open the template gallery from the <strong>Schedules</strong> page, with <strong>From template</strong> or, on an empty list, <strong>Start from template</strong>. On the create page, use <strong>Browse templates</strong> at the top.</li>
 <li>Search for a template. Each card shows its name, frequency, default repositories and description, and you can expand it for the full detail.</li>
-<li>Select <strong>Use</strong> on the template you want. If the create form has unsaved changes, DAIV asks <code>Discard your current changes and apply this template?</code> so you do not lose work.</li>
+<li>Select <strong>Use</strong> on the template you want. If the create page has unsaved changes, DAIV asks <code>Discard your current changes and apply this template?</code> so you do not lose work.</li>
 <li>Adjust the pre-filled fields, then select <strong>Create schedule</strong>.</li>
 </ol>
 <h3 id="create-a-schedule-template">Create a schedule template</h3>
@@ -2283,7 +2320,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 18:15:13 UTC">December 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 22:15:19 UTC">December 7, 2026</span>
   </span>
 
     

@@ -138,12 +138,13 @@ DAIV writes the merge or pull request description only when it first creates the
 
 `schedule_job` takes `name`, `prompt`, a `repos` list of 1–20 `{repo_id, ref}` entries, and a `frequency` with its companion field. It refuses any other key in a `repos` entry, a per-repository `prompt` included. The optional `agent_model`, `agent_thinking_level`, `environment`, `mcp_overrides` and `muted` work as on `submit_job`.
 
-| `frequency`                   | Companion field                                                                                                                                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `daily`, `weekdays`, `weekly` | `time`, as `HH:MM` in 24-hour form. `weekly` runs on Mondays.                                                                                                                                                                     |
-| `custom`                      | `cron_expression`, a five-field cron expression.                                                                                                                                                                                  |
-| `once`                        | `run_at`, an ISO 8601 date and time in the future. DAIV tolerates about 60 seconds in the past. A value without an offset is read in the server's [time zone](https://docs.daivagent.com/dev/reference/env-variables/#time-zone). |
-| `hourly`                      | None.                                                                                                                                                                                                                             |
+| `frequency`         | Companion field                                                                                                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `daily`, `weekdays` | `time`, as `HH:MM` in 24-hour form.                                                                                                                                                                                               |
+| `weekly`            | `time`, plus `days_of_week`, a list of days from 0 (Sunday) to 6 (Saturday). It defaults to Monday.                                                                                                                               |
+| `custom`            | `cron_expression`, a five-field cron expression.                                                                                                                                                                                  |
+| `once`              | `run_at`, an ISO 8601 date and time in the future. DAIV tolerates about 60 seconds in the past. A value without an offset is read in the server's [time zone](https://docs.daivagent.com/dev/reference/env-variables/#time-zone). |
+| `hourly`            | None.                                                                                                                                                                                                                             |
 
 New schedules are always enabled. The response includes the schedule `id` and the computed `next_run_at`. To edit, disable or delete a schedule, use the dashboard.
 
