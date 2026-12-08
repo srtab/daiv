@@ -48,13 +48,26 @@ def test_detail_url_is_under_the_schedule_list():
     assert reverse("schedule_detail", args=[7]) == "/dashboard/schedules/7/"
 
 
-def test_edit_url_redirects_permanently(member_client, member_user):
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_edit_url_redirects_keeping_the_request(member_client, member_user, method):
     schedule = make_schedule(member_user)
 
-    response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+    response = getattr(member_client, method)(reverse("schedule_update", args=[schedule.pk]))
 
-    assert response.status_code == 301
+    assert response.status_code == 307
     assert response.url == _detail(schedule)
+
+
+def test_a_save_from_an_old_edit_page_still_lands(member_client, member_user):
+    schedule = make_schedule(member_user)
+
+    response = member_client.post(
+        reverse("schedule_update", args=[schedule.pk]), data=_form_data(schedule, name="Renamed"), follow=True
+    )
+
+    assert response.redirect_chain[0] == (_detail(schedule), 307)
+    schedule.refresh_from_db()
+    assert schedule.name == "Renamed"
 
 
 def test_other_user_gets_404(member_user):
@@ -175,6 +188,17 @@ def test_a_fired_one_off_has_nothing_to_come(member_client, member_user):
     assert context["ran"].startswith("Ran ")
 
 
+def test_an_unedited_one_off_past_its_time_shows_no_error(member_client, member_user):
+    stale = make_schedule(
+        member_user, frequency=Frequency.ONCE, time=None, run_at=timezone.now() - timedelta(hours=1), is_enabled=False
+    )
+
+    context = member_client.get(_detail(stale)).context
+
+    assert context["is_fired"] is False
+    assert (context["next_runs"], context["error"]) == ([], "")
+
+
 def test_opening_the_page_reads_its_schedule_notices(member_client, member_user):
     schedule = make_schedule(member_user)
 
@@ -212,6 +236,28 @@ def test_a_cadence_error_shows_under_its_field(member_client, member_user):
     page = _page(member_client, _detail(schedule), _form_data(schedule, frequency="weekly", time="", days_of_week="2"))
 
     assert page.select_one("#id_time").parent.select_one(".field-error") is not None
+
+
+def test_a_failed_save_keeps_the_posted_time_and_date(member_client, member_user):
+    schedule = make_schedule(member_user)
+
+    page = _page(
+        member_client, _detail(schedule), _form_data(schedule, prompt="", time="10:30", run_at="2027-01-05T08:15")
+    )
+
+    assert page.select_one("#id_time")["value"] == "10:30"
+    assert page.select_one("#id_run_at")["value"] == "2027-01-05T08:15"
+
+
+def test_a_failed_save_keeps_the_stored_schedule_around_the_form(member_client, member_user):
+    schedule = make_schedule(member_user, name="Nightly audit")
+
+    response = member_client.post(_detail(schedule), data=_form_data(schedule, name="", prompt=""))
+
+    assert response.status_code == 200
+    assert response.context["object"].name == "Nightly audit"
+    assert response.context["breadcrumbs"][-1]["label"] == '"Nightly audit"'
+    assert response.context["form"]["name"].value() == ""
 
 
 def test_page_has_the_composer_and_workspace(member_client, member_user):
@@ -295,6 +341,14 @@ def test_run_now_comes_back_here_and_waits_for_a_save(member_client, member_user
     run_now = page.select_one(f"form[action='{reverse('schedule_run_now', args=[schedule.pk])}']")
     assert run_now.select_one("input[name=next]")["value"] == _detail(schedule)
     assert run_now.select_one("button")[":disabled"] == "dirty"
+
+
+def test_pause_waits_for_a_save(member_client, member_user):
+    schedule = make_schedule(member_user)
+    page = _page(member_client, _detail(schedule))
+
+    toggle = page.select_one(f"[hx-post='{reverse('schedule_toggle', args=[schedule.pk])}']")
+    assert toggle[":disabled"] == "dirty"
 
 
 def test_run_now_is_the_primary_action_until_an_edit(member_client, member_user):

@@ -83,7 +83,7 @@ class _SchedulePageMixin(ContextMixin):
         context.update(CadenceForm.from_form(form).preview())
         context["countdown_formats"] = countdown_formats()
         context["paused"] = self.object is not None and not self.object.is_enabled
-        if self.object is None and not form.is_bound:
+        if not form.is_bound:
             context["error"] = ""
         return context
 
@@ -179,6 +179,11 @@ class ScheduleUpdateView(
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = _subscriber_initial_json(self.object)
         return context
+
+    def form_invalid(self, form):
+        """The form wrote the rejected values onto ``self.object``: the page around it shows the stored ones."""
+        self.object = self.get_object()
+        return super().form_invalid(form)
 
     def get_success_url(self):
         return reverse("schedule_detail", args=[self.object.pk])
@@ -370,6 +375,13 @@ class ScheduleTemplateUpdateView(BreadcrumbMixin, AdminRequiredMixin, SuccessMes
             {"label": "Templates", "url": reverse("schedule_template_list")},
             {"label": f'"{self.object.name}"', "url": None},
         ]
+
+
+class ScheduleEditRedirectView(View):
+    """The old edit URL. A 307, so an edit page still open on it posts its form to the schedule's page."""
+
+    def dispatch(self, request, *args, pk: int, **kwargs):
+        return redirect("schedule_detail", pk=pk, preserve_request=True)
 
 
 class ScheduleDuplicateView(_ScheduleOwnerMixin, LoginRequiredMixin, View):

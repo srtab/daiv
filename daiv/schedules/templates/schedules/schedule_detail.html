@@ -114,6 +114,8 @@
                     hx-post="{% url 'schedule_toggle' object.pk %}"
                     hx-swap="none"
                     hx-disabled-elt="this"
+                    :disabled="dirty"
+                    :title="dirty ? '{{ save_first|escapejs }}' : ''"
                     aria-pressed="{{ object.is_enabled|yesno:'false,true' }}">
                 {% if object.is_enabled %}
                 {% icon "pause" "h-4 w-4" %}{% translate "Pause" %}

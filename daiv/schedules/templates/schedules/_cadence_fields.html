@@ -40,14 +40,14 @@
 
         <div x-show="showTime" x-cloak>
             <label for="id_time" class="field-label">{% translate "At" %}</label>
-            <input type="time" name="time" id="id_time" value="{{ form.time.value|time:'H:i' }}" class="schedule-cadence__input">
+            <input type="time" name="time" id="id_time" value="{% if form.is_bound %}{{ form.time.value|default:'' }}{% else %}{{ form.time.value|time:'H:i' }}{% endif %}" class="schedule-cadence__input">
             {% for error in form.time.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>
 
         {% if with_run_at %}
         <div x-show="frequency === 'once'" x-cloak>
             <label for="id_run_at" class="field-label">{% translate "Date & time" %}</label>
-            <input type="datetime-local" name="run_at" id="id_run_at" value="{{ form.run_at.value|date:'Y-m-d\TH:i' }}" :min="nowMin"
+            <input type="datetime-local" name="run_at" id="id_run_at" value="{% if form.is_bound %}{{ form.run_at.value|default:'' }}{% else %}{{ form.run_at.value|date:'Y-m-d\TH:i' }}{% endif %}" :min="nowMin"
                    class="schedule-cadence__input">
             {% for error in form.run_at.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         </div>

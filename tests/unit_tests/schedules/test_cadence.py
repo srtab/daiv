@@ -57,6 +57,12 @@ def test_upcoming_once_in_the_past_is_empty():
     assert upcoming_runs(schedule, now=MONDAY_10AM) == []
 
 
+def test_upcoming_once_just_past_is_still_due_as_a_save_accepts_it():
+    schedule = ScheduledJob(frequency=Frequency.ONCE, run_at=MONDAY_10AM)
+
+    assert [run.at for run in upcoming_runs(schedule, now=MONDAY_10AM + timedelta(seconds=30))] == [MONDAY_10AM]
+
+
 def test_upcoming_ignores_is_enabled():
     schedule = ScheduledJob(frequency=Frequency.DAILY, time=time(9), is_enabled=False)
 

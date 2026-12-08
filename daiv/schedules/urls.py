@@ -1,10 +1,10 @@
 from django.urls import path
-from django.views.generic import RedirectView
 
 from schedules.views import (
     ScheduleCreateView,
     ScheduleDeleteView,
     ScheduleDuplicateView,
+    ScheduleEditRedirectView,
     ScheduleNextRunsView,
     ScheduleRunNowView,
     ScheduleTemplateCreateView,
@@ -22,9 +22,7 @@ urlpatterns = [
     path("templates/create/", ScheduleTemplateCreateView.as_view(), name="schedule_template_create"),
     path("templates/<int:pk>/edit/", ScheduleTemplateUpdateView.as_view(), name="schedule_template_update"),
     path("templates/<int:pk>/delete/", ScheduleTemplateDeleteView.as_view(), name="schedule_template_delete"),
-    path(
-        "<int:pk>/edit/", RedirectView.as_view(pattern_name="schedule_detail", permanent=True), name="schedule_update"
-    ),
+    path("<int:pk>/edit/", ScheduleEditRedirectView.as_view(), name="schedule_update"),
     path("<int:pk>/delete/", ScheduleDeleteView.as_view(), name="schedule_delete"),
     path("<int:pk>/toggle/", ScheduleToggleView.as_view(), name="schedule_toggle"),
     path("<int:pk>/run/", ScheduleRunNowView.as_view(), name="schedule_run_now"),

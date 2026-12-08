@@ -12,7 +12,14 @@ from django.utils.translation import ngettext
 
 from croniter import croniter
 
-from schedules.models import ALL_WEEKDAYS, WORKING_WEEKDAYS, Frequency, weekday_abbr, weekdays_in_week_order
+from schedules.models import (
+    ALL_WEEKDAYS,
+    RUN_AT_GRACE,
+    WORKING_WEEKDAYS,
+    Frequency,
+    weekday_abbr,
+    weekdays_in_week_order,
+)
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -65,7 +72,7 @@ def upcoming_runs(schedule: ScheduledJob, *, count: int = 3, now: datetime | Non
     """The schedule's next ``count`` firings after ``now``, in local time, paused or not."""
     now = now or timezone.now()
     if schedule.frequency == Frequency.ONCE:
-        if schedule.run_at is None or schedule.run_at <= now:
+        if schedule.run_at is None or schedule.run_at <= now - RUN_AT_GRACE:
             return []
         at = timezone.localtime(schedule.run_at)
         return [NextRun(at=at, relative=relative_day(at, now))]

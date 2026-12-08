@@ -33,6 +33,8 @@ class Frequency(models.TextChoices):
     ONCE = "once", _("Once")
 
 
+RUN_AT_GRACE = timedelta(seconds=60)
+
 WEEKDAY_CHOICES: list[tuple[int, str]] = [
     (1, _("Monday")),
     (2, _("Tuesday")),
@@ -153,7 +155,7 @@ def _validate_frequency_fields(
         if require_run_at:
             if run_at is None:
                 raise ValidationError({"run_at": _("Date and time is required for a one-off schedule.")})
-            if run_at <= timezone.now() - timedelta(seconds=60):
+            if run_at <= timezone.now() - RUN_AT_GRACE:
                 raise ValidationError({"run_at": _("The scheduled time must be in the future.")})
     elif run_at is not None:
         raise ValidationError({"run_at": _("Date and time only applies to one-off schedules.")})
@@ -478,7 +480,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         if self.frequency == Frequency.ONCE:
             if self.run_at is None:
                 raise ValueError("ONCE frequency requires a run_at value")
-            if self.run_at <= timezone.now() - timedelta(seconds=60):
+            if self.run_at <= timezone.now() - RUN_AT_GRACE:
                 raise ValueError("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)")
             self.next_run_at = self.run_at
             return
