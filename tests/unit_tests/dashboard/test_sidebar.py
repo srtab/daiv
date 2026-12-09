@@ -835,13 +835,10 @@ class TestNewChat:
 
         assert bar.select_one('[data-testid="topbar-new-chat"]')["href"] == reverse("session_new_chat")
 
-    def test_background_runs_start_from_the_sessions_page(self, member_client):
+    def test_the_sessions_page_starts_a_new_session_in_the_composer(self, member_client):
         soup = _soup(member_client, "session_list")
-        sidebar = soup.select_one('[data-testid="app-sidebar"]')
 
-        assert not sidebar.select(f'a[href="{reverse("runs:agent_run_new")}"]')
-        assert not sidebar.select(f'a[href="{reverse("session_new")}"]')
-        assert soup.select_one("main").select_one(f'a[href="{reverse("session_new")}"]')
+        assert soup.select_one("main").select_one(f'a[href="{reverse("session_new_chat")}"]')
 
 
 @pytest.mark.django_db

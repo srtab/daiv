@@ -1,7 +1,8 @@
 from django.urls import path
-
-from sessions.views import AgentRunCreateView
+from django.views.generic import RedirectView
 
 app_name = "runs"
 
-urlpatterns = [path("new/", AgentRunCreateView.as_view(), name="agent_run_new")]
+urlpatterns = [
+    path("new/", RedirectView.as_view(pattern_name="session_new_chat", permanent=True), name="agent_run_new")
+]

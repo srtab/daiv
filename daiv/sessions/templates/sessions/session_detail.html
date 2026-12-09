@@ -196,7 +196,7 @@
         <div class="notice notice--found mb-4 flex-wrap items-center">
           {% icon "exclamation-triangle" "notice__icon mt-0" %}
           <span class="min-w-0 flex-1">{% translate "This session's state has expired. Start a new session to continue." %}</span>
-          <a href="{% url 'session_new' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
+          <a href="{% url 'session_new_chat' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
         </div>
       {% endif %}
 

@@ -16,17 +16,7 @@ logger = logging.getLogger("daiv.dashboard")
 _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
     "dashboard": {"dashboard"},
     "insights": {"insights", "insights_spend"},
-    "sessions": {
-        "session_list",
-        "session_new",
-        "session_new_chat",
-        "session_detail",
-        "session_stream",
-        "session_run_download_md",
-        # ``runs`` namespace (include(..., namespace="runs")) — match.view_name is prefixed,
-        # so the bare name would never highlight the sidebar on the "Start a run" page.
-        "runs:agent_run_new",
-    },
+    "sessions": {"session_list", "session_new_chat", "session_detail", "session_stream", "session_run_download_md"},
     "artifacts": {"artifact_list", "session_artifact_detail", "session_artifact_raw"},
     "schedules": {
         "schedule_list",

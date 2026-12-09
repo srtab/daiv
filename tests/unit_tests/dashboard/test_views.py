@@ -647,7 +647,8 @@ class TestWaysToUse:
         assert f"claude mcp add daiv --transport http {_mcp_url()}" in content
         assert reverse("api_keys") in content
         assert reverse("session_new_chat") in content
-        assert reverse("runs:agent_run_new") in content
+        assert reverse("runs:agent_run_new") not in content
+        assert "hand off a task to one or many repositories" in content
 
     def test_github_instance(self, member_client):
         with patch.object(codebase_settings, "CLIENT", GitPlatform.GITHUB):

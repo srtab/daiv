@@ -11,9 +11,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.contrib import messages as messages_module
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied, SuspiciousOperation
 from django.db.models import Count, F, Max, Q
 from django.http import Http404, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
@@ -25,15 +23,13 @@ from django.utils.translation import pgettext_lazy
 from django.views import View
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.vary import vary_on_headers
-from django.views.generic import DetailView, FormView, TemplateView
+from django.views.generic import DetailView
 from django.views.generic.detail import SingleObjectMixin
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
-from mcp_connectors.selection import composer_mcp_context, mcp_picker_context
+from mcp_connectors.selection import composer_mcp_context
 from sandbox_envs.models import SandboxEnvironment
-from sandbox_envs.selection import resolve_repo_envs
-from sandbox_envs.services import env_picker_context
 
 from automation.picker.context import agent_picker_context
 from codebase.base import MAX_REPOS_PER_BATCH
@@ -42,7 +38,6 @@ from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
 from core.ui_events import redis_connections
 from core.utils import is_htmx
-from sessions.admission import RepoAccessError
 from sessions.artifacts import ArtifactKind, guess_content_type, open_artifact_file
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
@@ -67,11 +62,9 @@ from sessions.filters import (
     resolve_archived,
     resolve_scope,
 )
-from sessions.forms import AgentRunCreateForm
 from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask, ToolResultMedia
 from sessions.multi_repo import max_session_repositories
 from sessions.page_state import aload_session_state
-from sessions.services import RepoTarget, submit_batch_runs
 from sessions.signal_defs import batch_viewed, session_viewed
 from sessions.spend import build_session_spend
 from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
@@ -550,19 +543,6 @@ class SessionMergeRequestRedirectView(LoginRequiredMixin, View):
         return redirect(f"{reverse('session_list')}?{query}")
 
 
-class SessionNewView(LoginRequiredMixin, BreadcrumbMixin, TemplateView):
-    """Choose Chat ('work with the agent') or Background run ('hand off a task').
-
-    The shell's New split button links both destinations directly; this page is where the
-    Sessions list's New button and the empty states land, so the choice is explained there.
-    """
-
-    template_name = "sessions/session_new.html"
-
-    def get_breadcrumbs(self):
-        return [{"label": "Sessions", "url": reverse("session_list")}, {"label": "New", "url": None}]
-
-
 class SessionDetailView(LoginRequiredMixin, DetailView):
     """Renders the session transcript page, or the empty state for the ``session_new_chat`` route."""
 
@@ -878,68 +858,3 @@ class ArtifactListView(LoginRequiredMixin, FilterView):
             )
         ]
         return context
-
-
-class AgentRunCreateView(LoginRequiredMixin, BreadcrumbMixin, FormView):
-    """Serve the "Start a run" page and submit new UI-initiated agent runs.
-
-    ``GET /runs/new/`` renders a blank form. ``POST`` enqueues ``run_job_task`` and creates a Run, redirecting to the
-    session detail page.
-    """
-
-    template_name = "sessions/agent_run_form.html"
-    form_class = AgentRunCreateForm
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(env_picker_context(ctx["form"]))
-        ctx.update(agent_picker_context(ctx["form"]))
-        ctx.update(mcp_picker_context(ctx["form"]))
-        return ctx
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["user"] = self.request.user
-        return kwargs
-
-    def form_valid(self, form):
-        repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in form.cleaned_data["repos"]]
-        env = form.cleaned_data.get("sandbox_environment")
-        repos = resolve_repo_envs(user=self.request.user, repos=repos, explicit_env_id=str(env.id) if env else None)
-        try:
-            result = submit_batch_runs(
-                user=self.request.user,
-                prompt=form.cleaned_data["prompt"],
-                repos=repos,
-                agent_model=form.cleaned_data["agent_model"],
-                agent_thinking_level=form.cleaned_data["agent_thinking_level"],
-                trigger_type=SessionOrigin.UI_JOB,
-                mcp_overrides=form.cleaned_data.get("mcp_overrides", {}),
-            )
-        except Http404, PermissionDenied, SuspiciousOperation:
-            raise
-        except RepoAccessError as err:
-            # Access can be revoked between form.clean() and submit; surface it on the field
-            # rather than as a generic failure.
-            form.add_error("repos", err.named())
-            return self.form_invalid(form)
-        except Exception:
-            logger.exception(
-                "Failed to submit background run",
-                extra={"user_pk": self.request.user.pk, "repos": form.cleaned_data.get("repos")},
-            )
-            form.add_error(None, _("Failed to submit the run. Please try again in a moment."))
-            return self.form_invalid(form)
-
-        if result.failed:
-            failed_ids = ", ".join(f.repo_id for f in result.failed)
-            messages_module.warning(
-                self.request, _("Some repositories failed to submit: %(ids)s") % {"ids": failed_ids}
-            )
-
-        # Always land on the batch-scoped sessions list — the "hand off" model:
-        # fire the run, see it queued/running in the list, walk away.
-        return redirect(reverse("session_list") + f"?batch={result.batch_id}")
-
-    def get_breadcrumbs(self):
-        return [{"label": "Sessions", "url": reverse("session_list")}, {"label": "Start a run", "url": None}]

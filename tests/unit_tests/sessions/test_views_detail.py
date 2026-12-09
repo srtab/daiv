@@ -80,15 +80,16 @@ def _hydration(messages):
 
 
 # ---------------------------------------------------------------------------
-# session_new (chooser) + session_new_chat (empty state)
+# session_new_chat (empty state) and the pages it replaced
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_session_new_requires_login(client):
-    resp = client.get(reverse("session_new"))
-    assert resp.status_code == 302
-    assert "login" in resp["Location"].lower()
+def test_old_new_pages_redirect_to_the_composer(member_client):
+    for name in ("session_new", "runs:agent_run_new"):
+        resp = member_client.get(reverse(name))
+        assert resp.status_code == 301
+        assert resp["Location"] == reverse("session_new_chat")
 
 
 @pytest.mark.django_db
@@ -219,17 +220,6 @@ def test_a_session_page_has_no_workspace_card(member_client, member_user):
 
     assert 'data-testid="workspace-card"' not in html
     assert "chat-hero" not in html
-
-
-@pytest.mark.django_db
-def test_session_new_renders_chooser_with_both_paths(member_client):
-    resp = member_client.get(reverse("session_new"))
-    assert resp.status_code == 200
-    content = resp.content.decode()
-    # The chooser links to both destinations — the guidance lives at the fork.
-    assert reverse("session_new_chat") in content
-    assert reverse("runs:agent_run_new") in content
-    assert "Background run" in content
 
 
 # ---------------------------------------------------------------------------

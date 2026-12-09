@@ -145,7 +145,3 @@ class AgentRunFieldsMixin(forms.Form):
             diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
         )
         return cleaned
-
-
-class AgentRunCreateForm(AgentRunFieldsMixin, forms.Form):
-    """Validate 'Start a run' submissions. Orchestration lives in ``sessions.services``."""

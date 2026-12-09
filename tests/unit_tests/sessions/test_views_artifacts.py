@@ -429,7 +429,7 @@ class TestArtifactListView:
     def test_empty_state_first_use_offers_a_new_session(self, member_client, member_user):
         resp = member_client.get(reverse("artifact_list"), HTTP_HX_REQUEST="true")
 
-        assert f'href="{reverse("session_new")}"' in resp.content.decode()
+        assert f'href="{reverse("session_new_chat")}"' in resp.content.decode()
 
     def test_groups_rows_under_date_headers_and_dates_older_rows(self, member_client, member_user):
         run = _create_run(_create_session(user=member_user))
