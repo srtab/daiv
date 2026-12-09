@@ -361,6 +361,12 @@ msgstr ""
 "Limite de frequência para submissões de tarefas por utilizador autenticado "
 "(ex.: '20/hour')."
 
+msgid "max repositories per session"
+msgstr "máximo de repositórios por sessão"
+
+msgid "How many repositories one shared session can hold, the main one included."
+msgstr "Quantos repositórios uma sessão partilhada pode conter, incluindo o principal."
+
 msgid "enable Rocket Chat"
 msgstr "ativar Rocket Chat"
 

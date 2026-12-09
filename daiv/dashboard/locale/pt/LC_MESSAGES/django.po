@@ -563,8 +563,8 @@ msgstr "Os outros clientes usam <code class=\"break-all font-mono text-[12px] te
 msgid "Right here"
 msgstr "Aqui mesmo"
 
-msgid "Chat to work with the agent turn by turn, or start a background run to hand off a task on one or more repositories."
-msgstr "Converse para trabalhar com o agente turno a turno, ou inicie uma execução em segundo plano para delegar uma tarefa num ou mais repositórios."
+msgid "Chat to work with the agent turn by turn, or hand off a task to one or many repositories and get notified when it's done."
+msgstr "Converse para trabalhar com o agente turno a turno, ou delegue uma tarefa a um ou vários repositórios e seja notificado quando terminar."
 
 msgid "New background run"
 msgstr "Nova execução em segundo plano"
