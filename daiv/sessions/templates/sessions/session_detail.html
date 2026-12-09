@@ -100,6 +100,8 @@
   {% translate "output" as output_word %}
   {% translate "Waiting in queue" as waiting_word %}
   {% translate "Auto · {name}" as auto_resolved_label %}
+  {% translate "A chat holds up to {max} repositories. Remove {count} to chat." as chat_over_label %}
+  {% translate "{repo} is listed twice. A chat holds each repository once." as chat_duplicate_label %}
 
   <div x-data='chat({
          endpoint: "{% url 'api:completions' %}",
@@ -130,7 +132,17 @@
          initialEnvLabel: "{% if selected_sandbox_env %}{{ selected_sandbox_env.name|escapejs }}{% else %}{{ locked_env_fallback|escapejs }}{% endif %}",
          envAutoLabel: "{{ locked_env_fallback|escapejs }}",
          envResolveUrl: "{% url 'api:chat_auto_environment' %}",
+         {% if not session %}
+         batchEndpoint: "{% url 'api:chat_batches' %}",
+         sessionsUrl: "{% url 'session_list' %}",
+         maxChatRepos: {{ max_chat_repos }},
+         maxHandoffRepos: {{ max_handoff_repos }},
+         {% endif %}
          labels: {
+           {% if not session %}
+           chatOver: "{{ chat_over_label|escapejs }}",
+           chatDuplicate: "{{ chat_duplicate_label|escapejs }}",
+           {% endif %}
            file: "{{ file_word|escapejs }}",
            files: "{{ files_word|escapejs }}",
            allDone: "{{ all_done_label|escapejs }}",

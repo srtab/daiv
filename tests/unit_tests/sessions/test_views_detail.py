@@ -159,6 +159,39 @@ def test_session_new_chat_shows_the_workspace_card(member_client):
 
 
 @pytest.mark.django_db
+def test_the_new_chat_card_has_a_mode_row_with_both_caps(member_client):
+    soup = BeautifulSoup(render_new_chat(member_client), "html.parser")
+    card = soup.select_one('[data-testid="workspace-card"]')
+
+    radios = card.select('input[type="radio"][name="workspace_mode"]')
+    assert [(radio["value"], radio.has_attr("checked")) for radio in radios] == [("chat", True), ("handoff", False)]
+    assert "up to 5 repositories" in str(card) and "up to 20 repositories" in str(card)
+    assert '@daiv:workspace-limits.window="applyLimits($event.detail)"' in str(card)
+    page = str(soup)
+    assert "maxChatRepos: 5" in page and "maxHandoffRepos: 20" in page
+    assert f'batchEndpoint: "{reverse("api:chat_batches")}"' in page
+    assert f'sessionsUrl: "{reverse("session_list")}"' in page
+
+
+@pytest.mark.django_db
+def test_the_chat_cap_follows_the_setting(member_client):
+    with patch("sessions.views.max_session_repositories", return_value=3):
+        card = str(
+            BeautifulSoup(render_new_chat(member_client), "html.parser").select_one('[data-testid="workspace-card"]')
+        )
+
+    assert "up to 3 repositories" in card and "maxRepos: 3" in card
+
+
+@pytest.mark.django_db
+def test_a_session_page_has_no_mode_row(member_client, member_user):
+    html = _get_detail(member_client, _create_session(user=member_user)).content.decode()
+
+    assert 'name="workspace_mode"' not in html
+    assert "maxChatRepos" not in html
+
+
+@pytest.mark.django_db
 def test_the_workspace_card_is_in_the_page_at_load_not_inserted_by_alpine(member_client):
     """HTMX wires the repo popover's search input only in its page-load sweep, and never sees
     nodes Alpine inserts later, so neither the card nor the hero around it may be an ``x-if``."""

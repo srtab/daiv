@@ -468,7 +468,14 @@ adds the overlay link and the ⋯ menu.
 The new-chat page's setup card, also the schedule page's (`core/_workspace_card.html`, filled by
 `chat/_workspace_card.html` and `schedules/_workspace_card.html`; classes `.workspace-card*` in `input.css`):
 a titled card holding the repository list (`codebase/_repo_picker.html`, `variant="card"`) and, below a
-divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). It is static markup
+divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). The new-chat card
+opens with a **Mode** field above the list: a `.segmented-nav` of **Chat** and **Hand off** radios, then a
+`.workspace-card__help` line saying what the mode does. The mode sets the list's cap, shown in the hint
+("up to N repositories"), and whether order means anything: Chat takes up to the site's shared-session
+limit, each repository once, with a **Main** tag; Hand off takes up to 20 and drops the tag. Switching
+never trims the list: Chat is disabled while the list doesn't fit, and the help line, in the
+`--warn` colour, says what to remove. At the cap, a `.workspace-card__note` under **Add repository**
+says so. The send button shows a bolt while Send hands off. It is static markup
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or
 transform, so the popovers it hosts are not trapped in a stacking context. On phones a row's branch button
 wraps under the repository name.

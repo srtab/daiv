@@ -480,6 +480,11 @@
       if (this.draftRepoId !== previousMain) this._resolveAutoEnv(this.draftRepoId);
     },
 
+    // Whether Send hands the draft off: a new session in Hand off mode, or one whose first chat turn was refused.
+    get sendsHandOff() {
+      return (!this.thread || this.firstTurnRefused) && this.workspaceMode === "handoff";
+    },
+
     get workspaceCap() {
       return this.workspaceMode === "chat" ? config.maxChatRepos : config.maxHandoffRepos;
     },
@@ -1508,7 +1513,7 @@
         || this.$root?.querySelector?.('input[name="agent_thinking_level"]')?.value
         || "";
 
-      if ((!this.thread || this.firstTurnRefused) && this.workspaceMode === "handoff") {
+      if (this.sendsHandOff) {
         return this._handOff(message, { agentModel, agentThinkingLevel });
       }
 

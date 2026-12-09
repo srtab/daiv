@@ -2065,6 +2065,30 @@ html {
     padding: 0 10px;
   }
 
+  .workspace-card__mode {
+    justify-self: start;
+  }
+
+  /* What the chosen mode does, under the Mode pills. */
+  .workspace-card__help {
+    grid-column: 2;
+    margin-top: -2px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+  }
+
+  .workspace-card__help--warn {
+    color: var(--color-status-found);
+  }
+
+  /* Under Add repository once the list is at the mode's cap. */
+  .workspace-card__note {
+    padding: 2px 10px 6px 34px;
+    font-size: 12px;
+    color: var(--color-text-faint);
+  }
+
   .workspace-card__label {
     @apply font-mono;
     font-size: 11px;
