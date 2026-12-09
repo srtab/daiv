@@ -366,7 +366,6 @@ _RESET_CHANNELS = {
     "active_skill_mode",
     "active_skill_model",
     "active_skill_thinking_level",
-    "code_changes",
     "github_token",
     "github_token_expires_at",
     "jump_to",

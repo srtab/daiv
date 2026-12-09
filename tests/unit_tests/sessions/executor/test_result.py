@@ -192,7 +192,7 @@ class TestParseAgentResultUsageFields:
 class TestBuildAgentResult:
     def test_a_merge_request_that_did_not_revive_is_dropped_loudly(self, caplog):
         envelope = {"lc": 2, "type": "constructor", "id": ["codebase.base", "MergeRequest"], "kwargs": {}}
-        snapshot = SimpleNamespace(values={"merge_request": envelope, "code_changes": True})
+        snapshot = SimpleNamespace(values={"merge_request": envelope, "published": True})
 
         with caplog.at_level("ERROR"):
             result = build_agent_result(response="done", snapshot=snapshot, main_repo_id="g/main")
@@ -282,14 +282,22 @@ def test_web_url_stays_the_main_repositorys_when_only_siblings_opened_one():
         (_publish("g/mod", 7), True),
         ({**_publish("g/mod"), "published": True}, True),
         (_publish("g/mod"), False),
+        ({**_publish("g/mod", 7), "published": False}, False),
         (_publish("g/mod", 7, error="Publishing to g/mod failed (X)"), False),
     ],
-    ids=["mr", "pushed-without-mr", "unchanged", "failed"],
+    ids=["mr", "pushed-without-mr", "unchanged", "already-on-its-mr", "failed"],
 )
 def test_code_changes_counts_a_sibling_that_published(publish, expected):
-    snapshot = SimpleNamespace(values={"code_changes": False, "repo_publishes": [publish]})
+    snapshot = SimpleNamespace(values={"published": False, "repo_publishes": [publish]})
 
     assert build_agent_result(response="r", snapshot=snapshot, main_repo_id="g/main")["code_changes"] is expected
+
+
+@pytest.mark.parametrize("published", [True, False], ids=["pushed-to-its-mr", "already-on-its-mr"])
+def test_code_changes_counts_only_what_the_run_published(published):
+    snapshot = SimpleNamespace(values={"merge_request": _mr("g/main", 1), "published": published})
+
+    assert build_agent_result(response="r", snapshot=snapshot, main_repo_id="g/main")["code_changes"] is published
 
 
 def test_parse_legacy_result_has_empty_lists():

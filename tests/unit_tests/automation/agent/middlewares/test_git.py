@@ -225,7 +225,6 @@ class TestMergeRequestFromAFork:
         [reply] = result["messages"]
         assert f"this {noun} comes from a fork" in reply.content
         assert "published" not in result
-        assert "code_changes" not in result
         dispatched.assert_awaited_once_with(
             PUBLISH_RESULT_EVENT, publish_result_payload(status="not_published", repository="a/b")
         )
@@ -350,8 +349,8 @@ class TestGitMiddleware:
         assert "published" not in result
 
     async def test_aafter_agent_maps_published_outcome_to_state(self):
-        """A published outcome maps onto the streamed ``merge_request`` field plus the private
-        ``code_changes`` / ``protected_branch_fallback_source`` flags."""
+        """A published outcome maps onto the streamed ``merge_request`` field plus the
+        ``published`` flag and the private ``protected_branch_fallback_source`` flag."""
         mw = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
         runtime = MagicMock()
         runtime.context.scope = Scope.GLOBAL
@@ -360,7 +359,7 @@ class TestGitMiddleware:
             pub.publish = AsyncMock(return_value=PublishOutcome(merge_request=_mr(), published=True))
             result = await mw.aafter_agent({"session_id": "s", "merge_request": None}, runtime)
         assert result["merge_request"].merge_request_id == 7
-        assert result["code_changes"] is True
+        assert result["published"] is True
         assert result["protected_branch_fallback_source"] is None
 
     @pytest.mark.parametrize("session_links", [AsyncMock(), None], ids=["linked", "unlinked"])
@@ -438,8 +437,8 @@ class TestGitMiddleware:
             result = await mw.aafter_agent({"session_id": "s", "merge_request": None}, runtime)
         assert result == expected
 
-    async def test_aafter_agent_records_code_changes_on_pending_mr_degrade(self):
-        """The branch-visibility degrade (published + no MR) must flip ``code_changes`` so a pushed
+    async def test_aafter_agent_records_the_push_on_pending_mr_degrade(self):
+        """The branch-visibility degrade (published + no MR) must still record ``published`` so a pushed
         branch is not persisted as an indistinguishable no-op."""
         mw = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
         runtime = MagicMock()
@@ -448,7 +447,7 @@ class TestGitMiddleware:
         with patch("automation.agent.middlewares.git.GitChangePublisher") as pub_cls:
             pub_cls.return_value.publish = AsyncMock(return_value=PublishOutcome(merge_request=None, published=True))
             result = await mw.aafter_agent({"session_id": "s", "merge_request": None}, runtime)
-        assert result == {"code_changes": True, "published": True}
+        assert result == {"published": True}
 
     async def test_aafter_agent_confirms_existing_mr_without_fallback_key(self):
         """A clean tree already on its MR: publish returns the MR with ``published=False``, so
@@ -467,7 +466,7 @@ class TestGitMiddleware:
             )
             result = await middleware.aafter_agent({"merge_request": state_mr}, runtime)
 
-        assert result == {"merge_request": state_mr, "code_changes": True}
+        assert result == {"merge_request": state_mr}
 
     @pytest.mark.parametrize(
         ("scope", "state_branch", "current_ref", "keeps_mr", "levels"),
@@ -539,9 +538,8 @@ class TestGitMiddleware:
         assert result["published"] is True
 
     async def test_aafter_agent_does_not_mark_a_no_op_turn_as_published(self):
-        """``code_changes`` stays true for a clean tree already on its MR — the dashboard and MCP
-        count the run's work — so it cannot also mean "this turn pushed". A fix run is *always*
-        already on its MR, which made the watch's no-diff give-up unreachable.
+        """A clean tree already on its MR keeps the MR in state but did not push. A fix run is *always*
+        already on its MR, so marking it published would make the watch's no-diff give-up unreachable.
         """
         mw = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
         runtime = _make_runtime(scope=Scope.GLOBAL)
@@ -551,7 +549,7 @@ class TestGitMiddleware:
                 return_value=PublishOutcome(merge_request=state_mr, published=False)
             )
             result = await mw.aafter_agent({"merge_request": state_mr}, runtime)
-        assert result["code_changes"] is True
+        assert result["merge_request"] is state_mr
         assert result.get("published") is not True
 
     async def test_abefore_agent_clears_published_each_turn(self):
@@ -605,7 +603,7 @@ class TestGitMiddleware:
         with patch("automation.agent.middlewares.git.GitChangePublisher") as pub_cls:
             result = await mw.aafter_agent({"merge_request": None}, runtime)
 
-        assert result == {"code_changes": False, "published": False, "repo_publishes": [], "main_publish_error": None}
+        assert result == {"published": False, "repo_publishes": [], "main_publish_error": None}
         pub_cls.assert_not_called()
 
     async def test_a_short_circuited_turn_clears_the_previous_turns_publish_results(self):
@@ -614,14 +612,13 @@ class TestGitMiddleware:
         mw = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace(is_ready=False), auto_commit_changes=True)
         previous = {
             "published": True,
-            "code_changes": True,
             "repo_publishes": [{"repo_id": "g/mod", "published": True}],
             "main_publish_error": "Publishing to g/app failed (RuntimeError)",
         }
 
         result = await mw.aafter_agent({"merge_request": None, **previous}, _make_runtime(scope=Scope.GLOBAL))
 
-        assert result == {"code_changes": False, "published": False, "repo_publishes": [], "main_publish_error": None}
+        assert result == {"published": False, "repo_publishes": [], "main_publish_error": None}
 
     async def test_aafter_agent_skips_patch_capture_when_the_workspace_is_not_ready(self):
         """The capture-patch branch runs git too, so the not-ready short-circuit must skip it — before the publish
@@ -631,7 +628,7 @@ class TestGitMiddleware:
 
         result = await mw.aafter_agent({"merge_request": None}, _make_runtime(scope=Scope.GLOBAL))
 
-        assert result == {"code_changes": False, "published": False, "repo_publishes": [], "main_publish_error": None}
+        assert result == {"published": False, "repo_publishes": [], "main_publish_error": None}
         assert workspace.git.mock_calls == []
 
     async def test_aafter_agent_skips_when_auto_commit_disabled(self):
@@ -664,7 +661,6 @@ class TestGitMiddleware:
         # a prior checkpointed turn cannot bleed into this run's reply rendering.
         assert result == {
             "merge_request": existing_mr,
-            "code_changes": False,
             "published": False,
             "protected_branch_fallback_source": None,
             "repo_publishes": [],
@@ -918,7 +914,7 @@ class TestGitMiddleware:
 
         assert result is not None
         assert result["merge_request"] is new_mr
-        assert result["code_changes"] is True
+        assert result["published"] is True
         assert result["protected_branch_fallback_source"] == "feature"
 
     async def test_awrap_model_call_uses_state_mr_when_context_mr_missing(self):
@@ -1149,7 +1145,7 @@ class TestGitMiddleware:
         assert order == ["capture", "publish"]
         assert result["model_patch"] == "patch\n"
         assert result["merge_request"].merge_request_id == 7
-        assert result["code_changes"] is True
+        assert result["published"] is True
 
     async def test_aafter_agent_propagates_capture_failure_when_not_publishing(self):
         """Eval path (auto_commit off): the patch IS the run's artifact — a capture failure must
