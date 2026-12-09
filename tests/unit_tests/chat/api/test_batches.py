@@ -1,17 +1,16 @@
 import uuid
-from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
 import pytest
+from ninja.testing import TestAsyncClient
 from sessions.admission import AdmissionError, RepoAccessError
 from sessions.models import SessionOrigin
 from sessions.services import BatchSubmitFailure, BatchSubmitResult
 
-if TYPE_CHECKING:
-    from ninja.testing import TestAsyncClient
+from daiv.api import api
 
 TWO = [{"repo_id": "a/b", "ref": "main"}, {"repo_id": "a/c", "ref": ""}]
 
@@ -22,6 +21,11 @@ def _headers(raw_key: str) -> dict:
 
 def _result(*outcomes) -> BatchSubmitResult:
     return BatchSubmitResult(batch_id=uuid.uuid4(), outcomes=list(outcomes))
+
+
+@pytest.fixture
+def client():
+    return TestAsyncClient(api)
 
 
 @pytest.fixture

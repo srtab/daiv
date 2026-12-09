@@ -6,10 +6,8 @@ import asyncio
 from unittest.mock import patch
 
 import pytest
-from ninja.testing import TestAsyncClient
 
 from accounts.models import APIKey, User
-from daiv.api import api
 
 
 @pytest.fixture
@@ -30,11 +28,6 @@ def captured_runs():
 
     with patch("chat.api.runner.supervisor.spawn", side_effect=_spawn):
         yield tasks
-
-
-@pytest.fixture
-def client():
-    return TestAsyncClient(api)
 
 
 @pytest.fixture

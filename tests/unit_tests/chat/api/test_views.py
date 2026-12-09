@@ -1,22 +1,25 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
-from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.utils import timezone
 
 import pytest
+from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
 from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import User
+from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
-if TYPE_CHECKING:
-    from ninja.testing import TestAsyncClient
+
+@pytest.fixture
+def client():
+    return TestAsyncClient(api)
 
 
 def _auth_headers(raw_key: str, **extra) -> dict:
