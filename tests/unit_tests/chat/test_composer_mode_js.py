@@ -1,0 +1,228 @@
+from tests.unit_tests.chat.chat_stream_driver import run_chat_stream
+from tests.unit_tests.jsdriver import requires_node
+
+pytestmark = requires_node
+
+TWO = [{"repo_id": "g/a", "ref": "main"}, {"repo_id": "g/b", "ref": ""}]
+GLOBALS = "history: { replaceState: () => {} }, setTimeout,"
+
+SETUP = """
+const chat = registry.chat({
+  endpoint: "/api/chat",
+  batchEndpoint: "/api/chat/batches",
+  sessionsUrl: "/dashboard/sessions/",
+  csrfToken: "t",
+  maxChatRepos: 5,
+  maxHandoffRepos: 20,
+  labels: {
+    chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
+    chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
+  },
+});
+Object.assign(chat, { scrollToBottom: () => {}, autosize: () => {}, $nextTick: () => {}, _streamRun: async () => "x" });
+const limits = () => dispatched.filter((e) => e.type === "daiv:workspace-limits").map((e) => e.detail);
+const assigned = [];
+sandbox.window.location.assign = (url) => assigned.push(url);
+"""
+
+
+def test_switching_mode_publishes_the_modes_limits():
+    out = run_chat_stream(
+        SETUP
+        + """
+chat.setWorkspaceMode("handoff");
+const cap = chat.workspaceCap;
+chat.setWorkspaceMode("chat");
+process.stdout.write(JSON.stringify({ limits: limits(), cap, back: chat.workspaceCap }));
+""",
+        {},
+        extra_globals=GLOBALS,
+    )
+
+    assert out["limits"] == [
+        {"maxRepos": 20, "uniqueRepos": False, "showMain": False},
+        {"maxRepos": 5, "uniqueRepos": True, "showMain": True},
+    ]
+    assert out["cap"] == 20
+    assert out["back"] == 5
+
+
+SWITCH_BACK = (
+    SETUP
+    + """
+chat.setWorkspaceMode("handoff");
+chat.applyRepoSelection(payload.repos);
+const reason = chat.chatBlockedReason;
+chat.setWorkspaceMode("chat");
+process.stdout.write(JSON.stringify({ reason, mode: chat.workspaceMode, limits: limits().length }));
+"""
+)
+
+
+def test_chat_is_refused_over_the_limit_with_how_many_to_remove():
+    repos = [{"repo_id": f"g/r{i}", "ref": "main"} for i in range(8)]
+
+    out = run_chat_stream(SWITCH_BACK, {"repos": repos}, extra_globals=GLOBALS)
+
+    assert out == {"reason": "A chat holds up to 5 repositories. Remove 3 to chat.", "mode": "handoff", "limits": 1}
+
+
+def test_chat_is_refused_when_a_repository_is_listed_twice():
+    repos = [{"repo_id": "g/a", "ref": "main"}, {"repo_id": "g/a", "ref": "dev"}]
+
+    out = run_chat_stream(SWITCH_BACK, {"repos": repos}, extra_globals=GLOBALS)
+
+    assert out == {"reason": "g/a is listed twice. A chat holds each repository once.", "mode": "handoff", "limits": 1}
+
+
+def test_a_list_that_fits_switches_back_to_chat():
+    out = run_chat_stream(SWITCH_BACK, {"repos": TWO}, extra_globals=GLOBALS)
+
+    assert out == {"reason": "", "mode": "chat", "limits": 2}
+
+
+HAND_OFF = (
+    SETUP
+    + """
+const sent = [];
+let release;
+sandbox.fetch = (url, init) => {
+  sent.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+  return new Promise((resolve) => {
+    release = () => resolve({
+      ok: payload.status < 400,
+      status: payload.status,
+      json: async () => payload.response,
+      clone() { return this; },
+    });
+  });
+};
+chat.setWorkspaceMode("handoff");
+chat.applyRepoSelection(payload.repos);
+chat.applyAgentSelection({ model: "anthropic:claude-sonnet-5-5", thinking_level: "high" });
+chat.selectedSandboxEnvId = payload.env || "";
+if (payload.touchMcp) {
+  chat.mcpCatalog = [{ name: "github", available: true, is_default: false }];
+  chat.toggleMcp("github");
+}
+chat.draftMessage = "do it";
+const first = chat.submit();
+const busy = { handingOff: chat.handingOff, canSend: chat.canSend() };
+const second = chat.submit();
+release();
+await Promise.all([first, second]);
+process.stdout.write(JSON.stringify({
+  sent, assigned, busy, thread: chat.thread, turns: chat.turns.length,
+  error: chat.handOffError, draft: chat.draftMessage, handingOff: chat.handingOff,
+}));
+"""
+)
+
+
+def test_a_hand_off_posts_the_batch_and_opens_its_sessions():
+    out = run_chat_stream(
+        HAND_OFF, {"repos": TWO, "env": "e-1", "status": 202, "response": {"batch_id": "b-1"}}, extra_globals=GLOBALS
+    )
+
+    assert len(out["sent"]) == 1
+    request = out["sent"][0]
+    assert request["url"] == "/api/chat/batches"
+    assert request["headers"]["X-CSRFToken"] == "t"
+    assert request["body"] == {
+        "prompt": "do it",
+        "repos": TWO,
+        "agent_model": "anthropic:claude-sonnet-5-5",
+        "agent_thinking_level": "high",
+        "sandbox_environment_id": "e-1",
+    }
+    assert out["assigned"] == ["/dashboard/sessions/?batch=b-1"]
+    assert out["thread"] is None
+    assert out["turns"] == 0
+
+
+def test_a_touched_tools_selection_is_sent_with_the_hand_off():
+    out = run_chat_stream(
+        HAND_OFF,
+        {"repos": TWO, "touchMcp": True, "status": 202, "response": {"batch_id": "b-1"}},
+        extra_globals=GLOBALS,
+    )
+
+    assert out["sent"][0]["body"]["mcp_servers"] == ["github"]
+    assert "sandbox_environment_id" not in out["sent"][0]["body"]
+
+
+def test_a_second_send_during_a_hand_off_is_ignored():
+    out = run_chat_stream(
+        HAND_OFF, {"repos": TWO, "status": 202, "response": {"batch_id": "b-1"}}, extra_globals=GLOBALS
+    )
+
+    assert len(out["sent"]) == 1
+    assert out["busy"] == {"handingOff": True, "canSend": False}
+
+
+def test_a_refused_hand_off_keeps_the_prompt_and_shows_the_error():
+    out = run_chat_stream(
+        HAND_OFF, {"repos": TWO, "status": 400, "response": {"detail": "nope"}}, extra_globals=GLOBALS
+    )
+
+    assert out["error"] == "nope"
+    assert out["draft"] == "do it"
+    assert out["handingOff"] is False
+    assert out["assigned"] == []
+
+
+def test_an_inaccessible_repository_shows_the_servers_reason():
+    out = run_chat_stream(
+        HAND_OFF,
+        {"repos": TWO, "status": 404, "response": {"detail": "Repository not found or not accessible."}},
+        extra_globals=GLOBALS,
+    )
+
+    assert out["error"] == "Repository not found or not accessible."
+
+
+def test_a_chat_first_turn_is_unchanged():
+    out = run_chat_stream(
+        SETUP
+        + """
+const urls = [];
+sandbox.fetch = async (url) => { urls.push(url); throw new Error("stop"); };
+chat.applyRepoSelection(payload.repos);
+await chat.submit("hi").catch(() => {});
+process.stdout.write(JSON.stringify({ urls, thread: !!chat.thread }));
+""",
+        {"repos": TWO},
+        extra_globals=GLOBALS,
+    )
+
+    assert out == {"urls": ["/api/chat"], "thread": True}
+
+
+def test_a_hand_off_after_a_refused_first_chat_turn_posts_the_batch():
+    out = run_chat_stream(
+        SETUP
+        + """
+Object.assign(chat, { _pushRunStatus: () => {}, _finishTurn: () => { chat.streaming = false; } });
+const urls = [];
+sandbox.fetch = async (url) => {
+  urls.push(url);
+  const ok = url.endsWith("/batches");
+  return { ok, status: ok ? 202 : 400, json: async () => (ok ? { batch_id: "b-1" } : { detail: "no" }),
+           clone() { return this; } };
+};
+chat.applyRepoSelection(payload.repos);
+await chat.submit("hi");
+const refused = chat.firstTurnRefused;
+chat.setWorkspaceMode("handoff");
+await chat.submit("hi again");
+process.stdout.write(JSON.stringify({ urls, refused, assigned }));
+""",
+        {"repos": TWO},
+        extra_globals=GLOBALS,
+    )
+
+    assert out == {
+        "urls": ["/api/chat", "/api/chat/batches"],
+        "refused": True,
+        "assigned": ["/dashboard/sessions/?batch=b-1"],
+    }

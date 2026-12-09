@@ -175,6 +175,8 @@
     output: "output",
     waiting: "Waiting in queue",
     autoResolved: "Auto · {name}",
+    chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
+    chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
   };
 
   const formatBraces = (template, values) => window.TranscriptLabels.fill(template, values);
@@ -400,6 +402,10 @@
     },
     // A new chat's first turn was refused: the Workspace card shows again and the next send re-reads it.
     firstTurnRefused: false,
+    // A new session's mode: "chat" runs one live session; "handoff" starts one background session per repository.
+    workspaceMode: "chat",
+    handingOff: false,
+    handOffError: "",
     streaming: false,
     resuming: !!config.activeRunId,
     // Whether the session has a run in flight, streamed here or not; turns fetches and own runs keep it current.
@@ -472,6 +478,31 @@
       const previousMain = this.draftRepoId;
       this.draftRepos = repos || [];
       if (this.draftRepoId !== previousMain) this._resolveAutoEnv(this.draftRepoId);
+    },
+
+    get workspaceCap() {
+      return this.workspaceMode === "chat" ? config.maxChatRepos : config.maxHandoffRepos;
+    },
+
+    // Why the current list can't go back to Chat, or "": switching never trims the list, the user does.
+    get chatBlockedReason() {
+      const extra = this.draftRepos.length - config.maxChatRepos;
+      if (extra > 0) return formatBraces(this._labels.chatOver, { max: config.maxChatRepos, count: extra });
+      const seen = new Set();
+      for (const { repo_id: repo } of this.draftRepos) {
+        if (seen.has(repo)) return formatBraces(this._labels.chatDuplicate, { repo });
+        seen.add(repo);
+      }
+      return "";
+    },
+
+    setWorkspaceMode(mode) {
+      if (mode === this.workspaceMode || (mode === "chat" && this.chatBlockedReason)) return;
+      this.workspaceMode = mode;
+      const chat = mode === "chat";
+      window.dispatchEvent(new CustomEvent("daiv:workspace-limits", {
+        detail: { maxRepos: this.workspaceCap, uniqueRepos: chat, showMain: chat },
+      }));
     },
 
     async _resolveAutoEnv(repoId) {
@@ -1448,7 +1479,7 @@
     // ---------- User actions ------------------------------------------
 
     canSend(text = this.draftMessage) {
-      if (!text.trim() || this.archived || this.queueing) return false;
+      if (!text.trim() || this.archived || this.queueing || this.handingOff) return false;
       if (this.thread && !this.firstTurnRefused) return true;
       return !!(this.draftRepoId && this.draftRef);
     },
@@ -1476,6 +1507,10 @@
       const agentThinkingLevel = this._agentThinkingLevel
         || this.$root?.querySelector?.('input[name="agent_thinking_level"]')?.value
         || "";
+
+      if ((!this.thread || this.firstTurnRefused) && this.workspaceMode === "handoff") {
+        return this._handOff(message, { agentModel, agentThinkingLevel });
+      }
 
       if (!this.thread) {
         const threadId = uuid();
@@ -1555,6 +1590,40 @@
       } finally {
         if (reason !== "queued" && reason !== "handed-over") this._finishTurn(assistantTurn, reason);
       }
+    },
+
+    // The sessions list opens on the batch; until then the draft stays, so a refusal loses nothing.
+    async _handOff(message, { agentModel, agentThinkingLevel }) {
+      this.handingOff = true;
+      this.handOffError = "";
+      const body = {
+        prompt: message,
+        repos: this.draftRepos,
+        agent_model: agentModel,
+        agent_thinking_level: agentThinkingLevel,
+      };
+      if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
+      if (this._mcpTouched) body.mcp_servers = [...this.mcpSelected];
+      try {
+        const resp = await fetch(config.batchEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json", "X-CSRFToken": this.csrfToken },
+          body: JSON.stringify(body),
+          credentials: "include",
+        });
+        if (resp.ok) {
+          const { batch_id: batchId } = await resp.json();
+          window.location.assign(`${config.sessionsUrl}?batch=${encodeURIComponent(batchId)}`);
+          return;
+        }
+        // The chat's own wording for a 404 or 409 is about a conversation; a hand-off has none.
+        const detail = await resp.clone().json().then((data) => data?.detail, () => null);
+        this.handOffError = typeof detail === "string" && detail ? detail : await formatHttpError(resp);
+      } catch (err) {
+        console.error("chat: failed to hand off", err);
+        this.handOffError = "Connection lost — please retry.";
+      }
+      this.handingOff = false;
     },
 
     // Only user turns: a streamed assistant turn's client-minted id slips past ag_ui_langgraph's id dedupe, so
