@@ -89,7 +89,7 @@ process.stdout.write(JSON.stringify({
   scrollTop: refs.repoPickerList.scrollTop, requests, changes, observations, filterRequests,
   selectAllRow: picker.selectAllRow, selectAllNote: picker.selectAllNote, selectAllData: picker.selectAllData,
   language: picker.language, topic: picker.topic, filterMenu: picker.filterMenu,
-  focused, branchAnchor: picker.branchAnchor,
+  focused, branchAnchor: picker.branchAnchor, maxRepos: picker.maxRepos, showMain: picker.showMain,
 }));
 """
 
@@ -213,6 +213,49 @@ def test_reaching_the_limit_keeps_the_picker_open_and_blocks_further_additions()
     assert state["repos"] == [{"slug": "acme/api", "ref": "main"}, {"slug": "acme/web", "ref": "main"}]
     assert len(state["changes"]) == 2
     assert state["observations"] == [False]
+
+
+def test_applying_a_higher_limit_reopens_adding_and_hides_main():
+    state = drive(
+        [
+            ["observe", "canSelectRepo", "acme/extra", "main"],
+            ["applyLimits", {"maxRepos": 20, "uniqueRepos": False, "showMain": False}],
+            ["observe", "canSelectRepo", "acme/extra", "main"],
+        ],
+        maxRepos=2,
+        initialRepos=[{"repo_id": "acme/api", "ref": "main"}, {"repo_id": "acme/web", "ref": "main"}],
+    )
+
+    assert state["observations"] == [False, True]
+    assert state["maxRepos"] == 20
+    assert state["showMain"] is False
+
+
+def test_unique_repositories_follow_the_applied_limits():
+    initial = [{"repo_id": "acme/api", "ref": "main"}]
+    relaxed = drive(
+        [
+            ["applyLimits", {"maxRepos": 20, "uniqueRepos": False, "showMain": False}],
+            ["openRepoPicker"],
+            ["setRepo", "acme/api", "dev"],
+        ],
+        uniqueRepos=True,
+        initialRepos=initial,
+    )
+    refused = drive(
+        [
+            ["applyLimits", {"maxRepos": 5, "uniqueRepos": True, "showMain": True}],
+            ["openRepoPicker"],
+            ["setRepo", "acme/api", "dev"],
+        ],
+        uniqueRepos=False,
+        initialRepos=initial,
+    )
+
+    assert relaxed["repos"] == [{"slug": "acme/api", "ref": "main"}, {"slug": "acme/api", "ref": "dev"}]
+    assert refused["repos"] == [{"slug": "acme/api", "ref": "main"}]
+    assert refused["conflictIndex"] == 0
+    assert refused["showMain"] is True
 
 
 def test_single_repository_choice_still_closes_the_picker():

@@ -21,6 +21,7 @@ document.addEventListener("alpine:init", () => {
         initialUseMax = false,
         maxRepos = 1,
         uniqueRepos = false,
+        showMain = true,
         repoPickerUrl = "",
         branchPickerTemplate = "",
         conflictMessageTemplate = "Repository already in the list: __LABEL__.",
@@ -35,6 +36,7 @@ document.addEventListener("alpine:init", () => {
         useMax: initialUseMax,
         maxRepos,
         uniqueRepos,
+        showMain,
         repoPickerUrl,
         branchPickerTemplate,
         conflictMessageTemplate,
@@ -102,6 +104,13 @@ document.addEventListener("alpine:init", () => {
                 this._repoNeedsRefresh = true;
                 target.replaceWith(pickerError.row(target));
             }
+        },
+
+        // Never trims ``repos``: the caller refuses a switch whose limits the current list doesn't fit.
+        applyLimits({ maxRepos, uniqueRepos, showMain }) {
+            this.maxRepos = maxRepos;
+            this.uniqueRepos = uniqueRepos;
+            this.showMain = showMain;
         },
 
         _emitChange() {
