@@ -85,8 +85,10 @@ def build_agent_result(
 ) -> AgentResult:
     """Build a standardized :class:`AgentResult` from the agent's persisted state.
 
-    ``code_changes`` is a PrivateStateAttr, so it's omitted from ainvoke output and read from the checkpoint
-    ``snapshot`` instead; ``None`` means that read failed, which yields a result without code changes or MR.
+    The publish flags are omitted from ainvoke output, so they're read from the checkpoint ``snapshot`` instead;
+    ``None`` means that read failed, which yields a result without code changes or MR. ``code_changes`` comes from
+    this turn's ``published``, not the state's ``code_changes``, which stays true for a clean tree already on its
+    merge request: a review that pushed nothing must not count as changed code.
     """
     if snapshot is None:
         return AgentResult(
@@ -110,8 +112,7 @@ def build_agent_result(
     publish_errors = [{"repo_id": repo_id, "error": error} for repo_id, error in errors if error]
     return AgentResult(
         response=response,
-        code_changes=bool(snapshot.values.get("code_changes"))
-        or any(not rp.error and (rp.published or rp.merge_request is not None) for rp in publishes),
+        code_changes=bool(snapshot.values.get("published")) or any(not rp.error and rp.published for rp in publishes),
         merge_request_id=mr.merge_request_id if mr else None,
         merge_request_web_url=mr.web_url if mr else None,
         merge_requests=merge_requests,
