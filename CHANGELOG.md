@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add pre-publish verification: DAIV runs the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before it publishes, sends failures back to the agent for up to 2 fix rounds, and adds a **Verification** report to the merge request; turn it off with `DAIV_VERIFICATION_ENABLED` or `before_publish: []` ([#1699](https://github.com/srtab/daiv/pull/1699))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and which FAQ answers visitors open ([#1929](https://github.com/srtab/daiv/pull/1929))
 - Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
 - Show a DAIV page, with links back to the homepage, the documentation and the blog, for an address that does not exist or a server error, instead of Django's plain one; both are kept out of search results ([#1918](https://github.com/srtab/daiv/pull/1918))

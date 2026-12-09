@@ -1,5 +1,7 @@
 {% autoescape off %}{{ description }}
-
+{% if verification_report %}
+{{ verification_report }}
+{% endif %}
 ---
 {% if references_block %}
 {{ references_block }}
