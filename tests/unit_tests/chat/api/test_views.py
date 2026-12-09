@@ -1,37 +1,22 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.utils import timezone
 
 import pytest
-from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
 from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
-from accounts.models import APIKey, User
-from daiv.api import api
+from accounts.models import User
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
-
-@pytest.fixture
-def client():
-    return TestAsyncClient(api)
-
-
-@pytest.fixture
-async def authed():
-    """Return (APIKey, raw_key, user) for authenticated tests."""
-    user = await User.objects.acreate_user(
-        username="chatuser",
-        email="chat@example.com",
-        password="testpass123",  # noqa: S106
-    )
-    key_obj, raw = await APIKey.objects.create_key(user=user, name="Test")
-    return key_obj, raw, user
+if TYPE_CHECKING:
+    from ninja.testing import TestAsyncClient
 
 
 def _auth_headers(raw_key: str, **extra) -> dict:

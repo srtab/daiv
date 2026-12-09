@@ -3,7 +3,9 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Annotated
 
+from django.contrib import messages
 from django.http import Http404, HttpRequest
+from django.utils.translation import gettext as _
 
 from ag_ui.core import RunAgentInput  # noqa: TC002
 from ag_ui.core.events import CustomEvent, EventType, RunFinishedEvent, RunStartedEvent
@@ -22,10 +24,11 @@ from sessions.inbox.complete import RunEnd
 from sessions.inbox.next_runs import NextRuns
 from sessions.inbox.post import Inbox
 from sessions.live import relay
-from sessions.models import EventKind, Run, RunStatus, Session
-from sessions.multi_repo import SharedSessionError, validate_shared_repos
+from sessions.models import EventKind, Run, RunStatus, Session, SessionOrigin
+from sessions.multi_repo import SharedSessionError, asubmit_jobs, validate_shared_repos
 from sessions.services import RepoTarget
 from sessions.spend import build_session_spend
+from sessions.validators import validate_repo_list
 
 from accounts.api.security import AuthBearer
 from automation.agent.validators import AgentOverrideError, ensure_agent_model_available, validate_agent_override
@@ -217,17 +220,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     except AgentOverrideError as err:
         raise HttpError(400, str(err)) from err
 
-    # Absent key = "no selection sent", which leaves the thread's stored one alone;
-    # a present one is diffed against the owner's live pool.
-    raw_selection = forwarded.get("mcp_servers")
-    submitted_overrides = None
-    if raw_selection is not None:
-        try:
-            names = parse_server_names(raw_selection)
-        except ValueError as err:
-            raise HttpError(400, str(err)) from err
-        pool = await sync_to_async(build_selection_pool)(user.pk)
-        submitted_overrides = diff_selection(set(names), pool)
+    submitted_overrides = await _aselection_overrides(user, forwarded.get("mcp_servers"))
 
     env_header = request.headers.get(HEADER_SANDBOX_ENV)
     try:
@@ -401,6 +394,86 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
         # ``Last-Event-ID`` header to resume a run longer than the cap.
         return sse_response(_run_event_frames(thread_id, run_id, "0-0"))
     return {"run_id": run_id, "thread_id": thread_id}
+
+
+async def _aselection_overrides(user, raw: object) -> dict[str, bool] | None:
+    """The MCP overrides a submitted server selection means: ``None`` when none was sent, which keeps the stored or
+    default ones, else the selection diffed against the owner's live pool."""
+    if raw is None:
+        return None
+    try:
+        names = parse_server_names(raw)
+    except ValueError as err:
+        raise HttpError(400, str(err)) from err
+    pool = await sync_to_async(build_selection_pool)(user.pk)
+    return diff_selection(set(names), pool)
+
+
+class HandOffIn(Schema):
+    prompt: str = Field(min_length=1)
+    repos: list[dict]
+    agent_model: str = ""
+    agent_thinking_level: str = ""
+    sandbox_environment_id: str | None = None
+    mcp_servers: list[str] | None = None
+
+
+class HandOffFailure(Schema):
+    repo_id: str
+    ref: str
+    error: str
+
+
+class HandOffOut(Schema):
+    batch_id: str
+    failed: list[HandOffFailure]
+
+
+@chat_router.post(
+    "/batches",
+    response={202: HandOffOut, 400: dict, 404: dict, 503: dict},
+    throttle=[JobsRateThrottle()],
+    url_name="chat_batches",
+)
+async def create_hand_off(request: HttpRequest, payload: HandOffIn):
+    """Hand ``prompt`` off to one background session per repository, as the composer's **Hand off** does; the
+    sessions are Background Runs, submitted like jobs. A partial failure also leaves a warning for the sessions list
+    the page opens next."""
+    try:
+        repos = [RepoTarget(entry["repo_id"], entry["ref"]) for entry in validate_repo_list(payload.repos)]
+    except ValueError as err:
+        return 400, {"detail": str(err)}
+    user = request.auth  # ty: ignore[missing-attribute]
+    try:
+        result = await asubmit_jobs(
+            user=user,
+            repos=repos,
+            shared=False,
+            thread_id=None,
+            prompt=payload.prompt,
+            agent_model=payload.agent_model or None,
+            agent_thinking_level=payload.agent_thinking_level or None,
+            environment=payload.sandbox_environment_id or None,
+            muted=None,
+            trigger_type=SessionOrigin.UI_JOB,
+            references=None,
+            mcp_overrides=await _aselection_overrides(user, payload.mcp_servers),
+        )
+    except AdmissionError as err:
+        if isinstance(err, RepoAccessError):
+            # Opaque 404: don't confirm the repo's existence to unauthorized callers.
+            raise HttpError(404, str(err)) from err
+        return 400, {"detail": str(err)}
+
+    failed_ids = ", ".join(failure.repo_id for failure in result.failed)
+    if not result.runs:
+        return 503, {"detail": f"No repository could be submitted: {failed_ids}"}
+    if result.failed:
+        messages.warning(
+            request, _("Some repositories failed to submit: %(ids)s") % {"ids": failed_ids}, fail_silently=True
+        )
+    failed = [HandOffFailure(repo_id=f.repo_id, ref=f.ref, error=f.error) for f in result.failed]
+    return 202, HandOffOut(batch_id=str(result.batch_id), failed=failed)
 
 
 class ForwardedRepo(BaseModel):
