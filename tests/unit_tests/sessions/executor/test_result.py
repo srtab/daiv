@@ -192,7 +192,7 @@ class TestParseAgentResultUsageFields:
 class TestBuildAgentResult:
     def test_a_merge_request_that_did_not_revive_is_dropped_loudly(self, caplog):
         envelope = {"lc": 2, "type": "constructor", "id": ["codebase.base", "MergeRequest"], "kwargs": {}}
-        snapshot = SimpleNamespace(values={"merge_request": envelope, "code_changes": True, "published": True})
+        snapshot = SimpleNamespace(values={"merge_request": envelope, "published": True})
 
         with caplog.at_level("ERROR"):
             result = build_agent_result(response="done", snapshot=snapshot, main_repo_id="g/main")
@@ -293,19 +293,11 @@ def test_code_changes_counts_a_sibling_that_published(publish, expected):
     assert build_agent_result(response="r", snapshot=snapshot, main_repo_id="g/main")["code_changes"] is expected
 
 
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        ({"merge_request": _mr("g/main", 1), "code_changes": True, "published": False}, False),
-        ({"merge_request": _mr("g/main", 1), "code_changes": True, "published": True}, True),
-        ({"code_changes": True, "published": True}, True),
-    ],
-    ids=["already-on-its-mr", "pushed-to-its-mr", "pushed-without-mr"],
-)
-def test_code_changes_counts_only_what_the_run_published(values, expected):
-    snapshot = SimpleNamespace(values=values)
+@pytest.mark.parametrize("published", [True, False], ids=["pushed-to-its-mr", "already-on-its-mr"])
+def test_code_changes_counts_only_what_the_run_published(published):
+    snapshot = SimpleNamespace(values={"merge_request": _mr("g/main", 1), "published": published})
 
-    assert build_agent_result(response="r", snapshot=snapshot, main_repo_id="g/main")["code_changes"] is expected
+    assert build_agent_result(response="r", snapshot=snapshot, main_repo_id="g/main")["code_changes"] is published
 
 
 def test_parse_legacy_result_has_empty_lists():

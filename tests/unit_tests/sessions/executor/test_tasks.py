@@ -986,8 +986,7 @@ async def test_it_claims_off_the_published_flag():
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_clean_tree_on_its_mr_claims_nothing():
-    """``code_changes`` is true here, ``published`` is not: a run that pushed nothing moves no ownership and records
-    no DAIV commit."""
-    claimed = await _drive({"merge_request": MR, "code_changes": True, "published": False}, run_id="run-1")
+    """A run that pushed nothing moves no ownership and records no DAIV commit, even with its MR in state."""
+    claimed = await _drive({"merge_request": MR, "published": False}, run_id="run-1")
 
     assert claimed == []

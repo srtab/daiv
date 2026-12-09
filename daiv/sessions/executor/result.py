@@ -85,10 +85,8 @@ def build_agent_result(
 ) -> AgentResult:
     """Build a standardized :class:`AgentResult` from the agent's persisted state.
 
-    The publish flags are omitted from ainvoke output, so they're read from the checkpoint ``snapshot`` instead;
-    ``None`` means that read failed, which yields a result without code changes or MR. ``code_changes`` comes from
-    this turn's ``published``, not the state's ``code_changes``, which stays true for a clean tree already on its
-    merge request: a review that pushed nothing must not count as changed code.
+    The publish results are read from the checkpoint ``snapshot``; ``None`` means that read failed, which yields a
+    result without code changes or MR.
     """
     if snapshot is None:
         return AgentResult(
