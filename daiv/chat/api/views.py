@@ -10,7 +10,7 @@ from django.utils.translation import gettext as _
 from ag_ui.core import RunAgentInput  # noqa: TC002
 from ag_ui.core.events import CustomEvent, EventType, RunFinishedEvent, RunStartedEvent
 from asgiref.sync import sync_to_async
-from mcp_connectors.selection import build_selection_pool, diff_selection, parse_server_names
+from mcp_connectors.selection import PoolEntry, build_selection_pool, diff_selection, parse_server_names
 from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
@@ -220,7 +220,8 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     except AgentOverrideError as err:
         raise HttpError(400, str(err)) from err
 
-    submitted_overrides = await _aselection_overrides(user, forwarded.get("mcp_servers"))
+    selection = await _aselection(user, forwarded.get("mcp_servers"))
+    submitted_overrides = diff_selection(*selection) if selection is not None else None
 
     env_header = request.headers.get(HEADER_SANDBOX_ENV)
     try:
@@ -396,17 +397,16 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     return {"run_id": run_id, "thread_id": thread_id}
 
 
-async def _aselection_overrides(user, raw: object) -> dict[str, bool] | None:
-    """The MCP overrides a submitted server selection means: ``None`` when none was sent, which keeps the stored or
-    default ones, else the selection diffed against the owner's live pool."""
+async def _aselection(user, raw: object) -> tuple[set[str], list[PoolEntry]] | None:
+    """A submitted server selection and the owner's live pool, or ``None`` when none was sent, which keeps the stored
+    or default servers."""
     if raw is None:
         return None
     try:
         names = parse_server_names(raw)
     except ValueError as err:
         raise HttpError(400, str(err)) from err
-    pool = await sync_to_async(build_selection_pool)(user.pk)
-    return diff_selection(set(names), pool)
+    return set(names), await sync_to_async(build_selection_pool)(user.pk)
 
 
 class HandOffIn(Schema):
@@ -444,6 +444,9 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
     except ValueError as err:
         return 400, {"detail": str(err)}
     user = request.auth  # ty: ignore[missing-attribute]
+    # Admission takes one on/off switch per server, not the stored "on"/"off" diff.
+    selection = await _aselection(user, payload.mcp_servers)
+    switches = {entry.name: entry.name in selection[0] for entry in selection[1]} if selection is not None else None
     try:
         result = await asubmit_jobs(
             user=user,
@@ -457,7 +460,7 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
             muted=None,
             trigger_type=SessionOrigin.UI_JOB,
             references=None,
-            mcp_overrides=await _aselection_overrides(user, payload.mcp_servers),
+            mcp_overrides=switches,
         )
     except AdmissionError as err:
         if isinstance(err, RepoAccessError):

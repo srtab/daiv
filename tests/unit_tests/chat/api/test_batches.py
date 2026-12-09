@@ -2,15 +2,20 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.contrib.messages import get_messages
+from django.test import RequestFactory
 from django.urls import reverse
 
 import pytest
+from asgiref.sync import sync_to_async
+from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
-from sessions.admission import AdmissionError, RepoAccessError
+from sessions.admission import AdmissionError, RepoAccessError, aresolve_mcp_overrides
 from sessions.models import SessionOrigin
 from sessions.services import BatchSubmitFailure, BatchSubmitResult
 
+from chat.api.views import HandOffIn, create_hand_off
 from daiv.api import api
+from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 TWO = [{"repo_id": "a/b", "ref": "main"}, {"repo_id": "a/c", "ref": ""}]
 
@@ -98,18 +103,22 @@ async def test_an_untouched_mcp_selection_sends_no_overrides(client, authed, sub
     assert submit.await_args.kwargs["mcp_overrides"] is None
 
 
+@pytest.mark.parametrize(
+    ("selected", "stored"),
+    [
+        pytest.param(["extra"], {"sentry": "off", "extra": "on"}, id="default-off-on-demand-on"),
+        pytest.param([], {"sentry": "off"}, id="all-off"),
+        pytest.param(["sentry"], {}, id="the-defaults"),
+    ],
+)
 @pytest.mark.django_db(transaction=True)
-async def test_a_touched_mcp_selection_is_diffed_against_the_pool(client, authed, submit):
-    _, raw, _ = authed
+async def test_a_touched_tools_selection_reaches_admission_as_switches(client, authed, submit, selected, stored):
+    _, raw, user = authed
+    await sync_to_async(only_servers)(("sentry", MCPServer.Status.ACTIVE), ("extra", MCPServer.Status.ON_DEMAND))
 
-    with (
-        patch("chat.api.views.build_selection_pool", return_value=MagicMock()),
-        patch("chat.api.views.diff_selection", return_value={"sentry": False}) as diff,
-    ):
-        await _post(client, raw, mcp_servers=["github"])
+    await _post(client, raw, mcp_servers=selected)
 
-    assert diff.call_args.args[0] == {"github"}
-    assert submit.await_args.kwargs["mcp_overrides"] == {"sentry": False}
+    assert await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"]) == stored
 
 
 @pytest.mark.parametrize(
@@ -190,3 +199,17 @@ def test_a_partial_failure_warns_the_signed_in_user(member_client):
 
     assert response.status_code == 202
     assert [str(m) for m in get_messages(response.wsgi_request)] == ["Some repositories failed to submit: a/c"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_partial_failure_answers_a_request_without_message_storage(authed):
+    _, _, user = authed
+    request = RequestFactory().post("/api/chat/batches")
+    request.auth = user
+    result = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
+
+    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(return_value=result)):
+        status, body = await create_hand_off(request, HandOffIn(prompt="do it", repos=TWO))
+
+    assert status == 202
+    assert [failure.repo_id for failure in body.failed] == ["a/c"]

@@ -257,6 +257,22 @@ async def test_access_checked_for_every_repo(member_user, enqueue):
     assert await Run.objects.acount() == 0
 
 
+async def test_a_jobs_continuation_keeps_its_full_list_after_the_limit_is_lowered(member_user, enqueue):
+    thread_id = await _new_session(member_user)
+    await Run.objects.filter(session_id=thread_id).aupdate(status=RunStatus.SUCCESSFUL)
+    full_list = [RepoTarget("g/app"), RepoTarget("g/mod"), RepoTarget("g/lib")]
+
+    with (
+        patch("sessions.multi_repo.site_settings", MagicMock(jobs_max_session_repositories=2)),
+        patch("sessions.admission.assert_can_run"),
+        patch("automation.agent.validators.ensure_agent_model_available"),
+    ):
+        result = await _submit_jobs(member_user, full_list, shared=True, thread_id=thread_id)
+
+    (run,) = result.runs
+    assert run.session_id == thread_id
+
+
 async def test_continuation_rechecks_access_on_every_stored_repo(member_user, enqueue):
     thread_id = await _new_session(member_user)
     await Run.objects.filter(session_id=thread_id).aupdate(status=RunStatus.SUCCESSFUL)
