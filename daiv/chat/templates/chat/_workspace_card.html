@@ -2,10 +2,10 @@
 {% load i18n %}
 {# A new chat's repositories (the main one first) and environment, set before the first turn. #}
 
-{% block hint %}{% blocktranslate count max=max_session_repos %}up to {{ max }} repository{% plural %}up to {{ max }} repositories{% endblocktranslate %}{% endblock %}
+{% block hint %}{% blocktranslate count max=max_chat_repos %}up to {{ max }} repository{% plural %}up to {{ max }} repositories{% endblocktranslate %}{% endblock %}
 
 {% block repositories %}
-  {% include "codebase/_repo_picker.html" with variant="card" max_repos=max_session_repos unique_repos=True field_name="" required=False on_change_event="daiv:chat-repo-changed" %}
+  {% include "codebase/_repo_picker.html" with variant="card" max_repos=max_chat_repos unique_repos=True field_name="" required=False on_change_event="daiv:chat-repo-changed" %}
 {% endblock repositories %}
 
 {% block environment %}

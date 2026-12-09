@@ -36,6 +36,7 @@ from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 
 from automation.picker.context import agent_picker_context
+from codebase.base import MAX_REPOS_PER_BATCH
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
@@ -68,7 +69,7 @@ from sessions.filters import (
 )
 from sessions.forms import AgentRunCreateForm
 from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask, ToolResultMedia
-from sessions.multi_repo import MAX_REPOS_PER_SESSION
+from sessions.multi_repo import max_session_repositories
 from sessions.page_state import aload_session_state
 from sessions.services import RepoTarget, submit_batch_runs
 from sessions.signal_defs import batch_viewed, session_viewed
@@ -596,7 +597,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             SandboxEnvironment.objects.visible_to(self.request.user).filter(pk=env_id).first() if env_id else None
         )
         if session is None:
-            ctx["max_session_repos"] = MAX_REPOS_PER_SESSION
+            ctx["max_chat_repos"] = max_session_repositories()
+            ctx["max_handoff_repos"] = MAX_REPOS_PER_BATCH
             ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
 
         ctx.update(
