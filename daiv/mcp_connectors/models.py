@@ -66,6 +66,14 @@ class MCPServerQuerySet(models.QuerySet):
             raise Http404("Not found")
         return server
 
+    def viewable_get(self, user, pk):
+        """Fetch ``pk`` for READING. GLOBAL → any signed-in user; USER → owner or
+        admin (``Http404`` otherwise)."""
+        server = get_object_or_404(self, pk=pk)
+        if server.is_user_scoped and server.user_id != user.id and not user.is_admin:
+            raise Http404("Not found")
+        return server
+
 
 class MCPServer(TimeStampedModel):
     """An outbound MCP server connection. Source of truth for the MCP servers
@@ -219,3 +227,16 @@ class MCPServer(TimeStampedModel):
         the list page flags them 'Shadowed'. ``global_names`` is the set of existing
         global-server names."""
         return self.is_user_scoped and self.name in global_names
+
+    def editable_by(self, user) -> bool:
+        if self.is_user_scoped:
+            return self.user_id == user.id
+        return bool(user.is_admin)
+
+    def manageable_by(self, user) -> bool:
+        if self.is_user_scoped:
+            return self.user_id == user.id or bool(user.is_admin)
+        return bool(user.is_admin)
+
+    def details_visible_to(self, user) -> bool:
+        return bool(user.is_admin) or (self.is_user_scoped and self.user_id == user.id)
