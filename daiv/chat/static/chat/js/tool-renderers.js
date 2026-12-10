@@ -1117,8 +1117,10 @@
   // `u` makes patterns JS would read differently from RE2 (`\K`, `[[:alpha:]]`) throw instead of mismatching.
   const patternRE = (pattern) => {
     if (!pattern || backtracksBadly(String(pattern))) return null;
+    const source = String(pattern);
+    const insensitive = source.startsWith("(?i)");
     try {
-      return new RegExp(pattern, "gu");
+      return new RegExp(insensitive ? source.slice(4) : source, insensitive ? "giu" : "gu");
     } catch {
       return null;
     }
