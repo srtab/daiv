@@ -146,22 +146,6 @@ def composer_mcp_context(user, overrides: dict | None = None) -> dict:
     }
 
 
-def mcp_picker_context(form) -> dict:
-    """Context for ``_mcp_picker.html``. Empty when the form has no ``mcp_servers`` field.
-    Reads the pool the form computed in ``__init__`` (``form.mcp_pool``) and the field's
-    current effective selection."""
-    has_field = "mcp_servers" in form.fields
-    pool = getattr(form, "mcp_pool", []) if has_field else []
-    selected = list(form["mcp_servers"].value() or []) if has_field else []
-    return {
-        "mcp_pool_global": [e for e in pool if e.scope == MCPServer.Visibility.GLOBAL],
-        "mcp_pool_user": [e for e in pool if e.scope == MCPServer.Visibility.USER],
-        # Autoescaping turns the quotes into `&quot;` inside the attribute, which the
-        # browser hands back as valid JSON.
-        "mcp_selected_json": json.dumps(selected),
-    }
-
-
 def form_mcp_sheet_context(form) -> dict:
     """Context for ``_mcp_sheet_tools.html`` on a schedule form: the owner's pool and its selection, which the
     form's hidden ``mcp_servers`` input also carries as JSON."""

@@ -108,7 +108,7 @@ async def test_an_untouched_mcp_selection_sends_no_overrides(client, authed, sub
     [
         pytest.param(["extra"], {"sentry": "off", "extra": "on"}, id="default-off-on-demand-on"),
         pytest.param([], {"sentry": "off"}, id="all-off"),
-        pytest.param(["sentry"], {}, id="the-defaults"),
+        pytest.param(["sentry"], None, id="the-defaults"),
     ],
 )
 @pytest.mark.django_db(transaction=True)
@@ -141,75 +141,109 @@ async def test_malformed_repos_are_refused(client, authed, submit, repos):
     submit.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        pytest.param(RepoAccessError(["a/b"]), 404, id="inaccessible-repository"),
+        pytest.param(AdmissionError("no such environment"), 400, id="refused"),
+    ],
+)
 @pytest.mark.django_db(transaction=True)
-async def test_an_inaccessible_repository_is_an_opaque_404(client, authed):
+async def test_an_admission_refusal_maps_to_its_status(client, authed, submit, error, status):
     _, raw, _ = authed
+    submit.side_effect = error
 
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(side_effect=RepoAccessError(["a/b"]))):
-        response = await _post(client, raw)
+    response = await _post(client, raw)
 
-    assert response.status_code == 404
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_an_admission_error_is_a_400_with_its_message(client, authed):
-    _, raw, _ = authed
-
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(side_effect=AdmissionError("no such environment"))):
-        response = await _post(client, raw)
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == "no such environment"
+    assert response.status_code == status
+    assert response.json()["detail"] == str(error)
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_partial_failure_returns_the_failures(client, authed):
+async def test_a_partial_failure_returns_the_failures(client, authed, submit):
     _, raw, _ = authed
-    result = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
+    submit.return_value = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
 
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(return_value=result)):
-        response = await _post(client, raw)
+    response = await _post(client, raw)
 
     assert response.status_code == 202
-    assert response.json()["failed"] == [{"repo_id": "a/c", "ref": "", "error": "boom"}]
+    assert response.json()["failed"] == [{"repo_id": "a/c", "ref": "", "error": "boom", "task_enqueued": False}]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_every_repository_failing_is_a_503(client, authed):
+async def test_every_repository_failing_is_a_503(client, authed, submit):
     _, raw, _ = authed
-    result = _result(
+    submit.return_value = _result(
         BatchSubmitFailure(repo_id="a/b", ref="main", error="x"), BatchSubmitFailure(repo_id="a/c", ref="", error="y")
     )
 
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(return_value=result)):
-        response = await _post(client, raw)
+    response = await _post(client, raw)
 
     assert response.status_code == 503
     assert response.json()["detail"] == "No repository could be submitted: a/b, a/c"
 
 
-@pytest.mark.django_db
-def test_a_partial_failure_warns_the_signed_in_user(member_client):
-    result = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
+@pytest.mark.django_db(transaction=True)
+async def test_a_failure_whose_task_still_runs_is_not_a_503(client, authed, submit):
+    _, raw, _ = authed
+    submit.return_value = _result(BatchSubmitFailure(repo_id="a/b", ref="main", error="x", task_enqueued=True))
 
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(return_value=result)):
-        response = member_client.post(
-            reverse("api:chat_batches"), {"prompt": "do it", "repos": TWO}, content_type="application/json"
-        )
+    response = await _post(client, raw, repos=TWO[:1])
+
+    assert response.status_code == 202
+    assert response.json()["failed"] == [{"repo_id": "a/b", "ref": "main", "error": "x", "task_enqueued": True}]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_unexpected_submit_error_is_logged_and_a_503(client, authed, submit, caplog):
+    _, raw, user = authed
+    submit.side_effect = RuntimeError("db down")
+
+    response = await _post(client, raw)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Failed to submit the run. Please try again in a moment."
+    record = next(r for r in caplog.records if r.getMessage() == "Failed to submit hand-off")
+    assert (record.user_pk, record.repos) == (user.pk, ["a/b", "a/c"])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_blank_prompt_is_refused(client, authed, submit):
+    _, raw, _ = authed
+
+    response = await _post(client, raw, prompt="  \n ")
+
+    assert response.status_code in (400, 422)
+    submit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        pytest.param(MagicMock(), id="one-started"),
+        pytest.param(BatchSubmitFailure(repo_id="a/b", ref="main", error="x", task_enqueued=True), id="one-still-runs"),
+    ],
+)
+@pytest.mark.django_db
+def test_a_partial_failure_warns_the_signed_in_user_of_the_lost_repositories(member_client, submit, first):
+    submit.return_value = _result(first, BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
+
+    response = member_client.post(
+        reverse("api:chat_batches"), {"prompt": "do it", "repos": TWO}, content_type="application/json"
+    )
 
     assert response.status_code == 202
     assert [str(m) for m in get_messages(response.wsgi_request)] == ["Some repositories failed to submit: a/c"]
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_partial_failure_answers_a_request_without_message_storage(authed):
+async def test_a_partial_failure_answers_a_request_without_message_storage(authed, submit):
     _, _, user = authed
     request = RequestFactory().post("/api/chat/batches")
     request.auth = user
-    result = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
+    submit.return_value = _result(MagicMock(), BatchSubmitFailure(repo_id="a/c", ref="", error="boom"))
 
-    with patch("chat.api.views.asubmit_jobs", new=AsyncMock(return_value=result)):
-        status, body = await create_hand_off(request, HandOffIn(prompt="do it", repos=TWO))
+    status, body = await create_hand_off(request, HandOffIn(prompt="do it", repos=TWO))
 
     assert status == 202
     assert [failure.repo_id for failure in body.failed] == ["a/c"]

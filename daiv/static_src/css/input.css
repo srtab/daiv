@@ -1011,12 +1011,9 @@ html {
 /* -- Shared page and form parts ------------------------------------------ */
 
 @layer components {
-  /* The standard static card; a linked card adds hover with `panel--link`. */
+  /* The standard static card. */
   .panel {
     @apply rounded-2xl border border-border bg-surface-2 p-6;
-  }
-  .panel--link {
-    @apply transition-colors duration-200 hover:bg-surface-3;
   }
 
   /* The one-line description under a page's `<h1>`. */

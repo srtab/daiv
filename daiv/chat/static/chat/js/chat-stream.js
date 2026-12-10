@@ -111,12 +111,12 @@
     409: "Another run is already in progress for this thread. Wait for it to finish, or try again.",
   };
 
-  const formatHttpError = async (resp) => {
-    const friendly = HTTP_ERROR_MESSAGES[resp.status];
+  const formatHttpError = async (resp, messages = HTTP_ERROR_MESSAGES) => {
+    const friendly = messages[resp.status];
     if (friendly) return friendly;
     try {
       const data = await resp.clone().json();
-      if (data?.detail) return data.detail;
+      if (typeof data?.detail === "string" && data.detail) return data.detail;
     } catch {
       /* fall through */
     }
@@ -177,6 +177,7 @@
     autoResolved: "Auto · {name}",
     chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
     chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
+    autoPerRepo: "Auto · per repository",
   };
 
   const formatBraces = (template, values) => window.TranscriptLabels.fill(template, values);
@@ -403,7 +404,7 @@
     // A new chat's first turn was refused: the Workspace card shows again and the next send re-reads it.
     firstTurnRefused: false,
     // A new session's mode: "chat" runs one live session; "handoff" starts one background session per repository.
-    workspaceMode: "chat",
+    workspaceMode: config.workspaceMode === "handoff" ? "handoff" : "chat",
     handingOff: false,
     handOffError: "",
     streaming: false,
@@ -477,7 +478,7 @@
     applyRepoSelection(repos) {
       const previousMain = this.draftRepoId;
       this.draftRepos = repos || [];
-      if (this.draftRepoId !== previousMain) this._resolveAutoEnv(this.draftRepoId);
+      if (this.draftRepoId !== previousMain && this.workspaceMode === "chat") this._resolveAutoEnv(this.draftRepoId);
     },
 
     // Whether Send hands the draft off: a new session in Hand off mode, or one whose first chat turn was refused.
@@ -501,10 +502,16 @@
       return "";
     },
 
+    // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
+    get workspaceAutoEnvLabel() {
+      return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
+    },
+
     setWorkspaceMode(mode) {
       if (mode === this.workspaceMode || (mode === "chat" && this.chatBlockedReason)) return;
       this.workspaceMode = mode;
       const chat = mode === "chat";
+      if (chat) this._resolveAutoEnv(this.draftRepoId);
       window.dispatchEvent(new CustomEvent("daiv:workspace-limits", {
         detail: { maxRepos: this.workspaceCap, uniqueRepos: chat, showMain: chat },
       }));
@@ -1622,8 +1629,7 @@
           return;
         }
         // The chat's own wording for a 404 or 409 is about a conversation; a hand-off has none.
-        const detail = await resp.clone().json().then((data) => data?.detail, () => null);
-        this.handOffError = typeof detail === "string" && detail ? detail : await formatHttpError(resp);
+        this.handOffError = await formatHttpError(resp, {});
       } catch (err) {
         console.error("chat: failed to hand off", err);
         this.handOffError = "Connection lost — please retry.";

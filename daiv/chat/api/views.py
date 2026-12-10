@@ -10,13 +10,14 @@ from django.utils.translation import gettext as _
 from ag_ui.core import RunAgentInput  # noqa: TC002
 from ag_ui.core.events import CustomEvent, EventType, RunFinishedEvent, RunStartedEvent
 from asgiref.sync import sync_to_async
-from mcp_connectors.selection import PoolEntry, build_selection_pool, diff_selection, parse_server_names
+from mcp_connectors.selection import build_selection_pool, diff_selection, parse_server_names
 from ninja import Router, Schema
 from ninja.errors import HttpError
 from ninja.security import django_auth
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
 from sandbox_envs.selection import aresolve_repo_envs, resolve_env_for_run
 from sessions.admission import AdmissionError, RepoAccessError, aassert_repo_access, aresolve_environment
+from sessions.api.refusals import admission_refusal
 from sessions.executor.lock import SessionLock, session_activity, stale_cutoff
 from sessions.inbox import kinds
 from sessions.inbox.chat_claim import ChatClaim
@@ -220,8 +221,7 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     except AgentOverrideError as err:
         raise HttpError(400, str(err)) from err
 
-    selection = await _aselection(user, forwarded.get("mcp_servers"))
-    submitted_overrides = diff_selection(*selection) if selection is not None else None
+    submitted_overrides = await _amcp_overrides(user, forwarded.get("mcp_servers"))
 
     env_header = request.headers.get(HEADER_SANDBOX_ENV)
     try:
@@ -397,20 +397,20 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
     return {"run_id": run_id, "thread_id": thread_id}
 
 
-async def _aselection(user, raw: object) -> tuple[set[str], list[PoolEntry]] | None:
-    """A submitted server selection and the owner's live pool, or ``None`` when none was sent, which keeps the stored
-    or default servers."""
+async def _amcp_overrides(user, raw: object) -> dict[str, str] | None:
+    """A submitted server selection as its ``"on"``/``"off"`` deviations from the owner's live defaults, or ``None``
+    when none was sent, which keeps the stored or default servers."""
     if raw is None:
         return None
     try:
         names = parse_server_names(raw)
     except ValueError as err:
         raise HttpError(400, str(err)) from err
-    return set(names), await sync_to_async(build_selection_pool)(user.pk)
+    return diff_selection(set(names), await sync_to_async(build_selection_pool)(user.pk))
 
 
 class HandOffIn(Schema):
-    prompt: str = Field(min_length=1)
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     repos: list[dict]
     agent_model: str = ""
     agent_thinking_level: str = ""
@@ -422,6 +422,7 @@ class HandOffFailure(Schema):
     repo_id: str
     ref: str
     error: str
+    task_enqueued: bool
 
 
 class HandOffOut(Schema):
@@ -444,9 +445,8 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
     except ValueError as err:
         return 400, {"detail": str(err)}
     user = request.auth  # ty: ignore[missing-attribute]
-    # Admission takes one on/off switch per server, not the stored "on"/"off" diff.
-    selection = await _aselection(user, payload.mcp_servers)
-    switches = {entry.name: entry.name in selection[0] for entry in selection[1]} if selection is not None else None
+    overrides = await _amcp_overrides(user, payload.mcp_servers)
+    switches = {name: state == "on" for name, state in overrides.items()} if overrides is not None else None
     try:
         result = await asubmit_jobs(
             user=user,
@@ -463,19 +463,26 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
             mcp_overrides=switches,
         )
     except AdmissionError as err:
-        if isinstance(err, RepoAccessError):
-            # Opaque 404: don't confirm the repo's existence to unauthorized callers.
-            raise HttpError(404, str(err)) from err
-        return 400, {"detail": str(err)}
-
-    failed_ids = ", ".join(failure.repo_id for failure in result.failed)
-    if not result.runs:
-        return 503, {"detail": f"No repository could be submitted: {failed_ids}"}
-    if result.failed:
-        messages.warning(
-            request, _("Some repositories failed to submit: %(ids)s") % {"ids": failed_ids}, fail_silently=True
+        return admission_refusal(err)
+    except Exception:
+        logger.exception(
+            "Failed to submit hand-off", extra={"user_pk": user.pk, "repos": [target.repo_id for target in repos]}
         )
-    failed = [HandOffFailure(repo_id=f.repo_id, ref=f.ref, error=f.error) for f in result.failed]
+        return 503, {"detail": _("Failed to submit the run. Please try again in a moment.")}
+
+    # A failure whose task was enqueued still runs, so it is neither refused nor worth a retry.
+    lost = [failure for failure in result.failed if not failure.task_enqueued]
+    lost_ids = ", ".join(failure.repo_id for failure in lost)
+    if len(lost) == len(result.outcomes):
+        return 503, {"detail": f"No repository could be submitted: {lost_ids}"}
+    if lost:
+        messages.warning(
+            request, _("Some repositories failed to submit: %(ids)s") % {"ids": lost_ids}, fail_silently=True
+        )
+    failed = [
+        HandOffFailure(repo_id=f.repo_id, ref=f.ref, error=f.error, task_enqueued=f.task_enqueued)
+        for f in result.failed
+    ]
     return 202, HandOffOut(batch_id=str(result.batch_id), failed=failed)
 
 

@@ -6,8 +6,8 @@ from django.db.models import Q
 from django.http import HttpRequest  # noqa: TC002 - required at runtime by Django
 
 from ninja import Router
-from ninja.errors import HttpError
-from sessions.admission import AdmissionError, RepoAccessError
+from sessions.admission import AdmissionError
+from sessions.api.refusals import admission_refusal
 from sessions.artifacts import aserialize_run_artifacts_for_status
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.models import Run, RunStatus, SessionOrigin
@@ -80,10 +80,7 @@ async def submit_job(request: HttpRequest, payload: JobSubmitRequest):
                 **options,
             )
     except AdmissionError as err:
-        if isinstance(err, RepoAccessError):
-            # Opaque 404: don't confirm the repo's existence to unauthorized callers.
-            raise HttpError(404, str(err)) from err
-        return 400, {"detail": str(err)}
+        return admission_refusal(err)
 
     jobs = [
         JobSubmitJobItem(

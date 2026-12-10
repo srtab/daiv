@@ -577,8 +577,12 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             SandboxEnvironment.objects.visible_to(self.request.user).filter(pk=env_id).first() if env_id else None
         )
         if session is None:
+            chat = self.request.GET.get("mode") != "handoff"
             ctx["max_chat_repos"] = max_session_repositories()
             ctx["max_handoff_repos"] = MAX_REPOS_PER_BATCH
+            ctx["workspace_mode"] = "chat" if chat else "handoff"
+            ctx["workspace_is_chat"] = chat
+            ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else MAX_REPOS_PER_BATCH
             ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
 
         ctx.update(

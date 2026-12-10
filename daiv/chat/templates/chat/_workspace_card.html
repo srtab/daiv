@@ -39,11 +39,11 @@ turn. The mode sets how many repositories the picker takes, through `daiv:worksp
 {% block repositories %}
   {% blocktranslate with max=max_chat_repos handoff=max_handoff_repos asvar chat_full %}A chat holds up to {{ max }} repositories. Hand off to work on up to {{ handoff }}, one session each.{% endblocktranslate %}
   {% blocktranslate with max=max_handoff_repos asvar handoff_full %}A hand-off takes up to {{ max }} repositories.{% endblocktranslate %}
-  {% include "codebase/_repo_picker.html" with variant="card" max_repos=max_chat_repos unique_repos=True field_name="" required=False on_change_event="daiv:chat-repo-changed" limits_event="daiv:workspace-limits" %}
+  {% include "codebase/_repo_picker.html" with variant="card" max_repos=workspace_max_repos unique_repos=workspace_is_chat show_main=workspace_is_chat field_name="" required=False on_change_event="daiv:chat-repo-changed" limits_event="daiv:workspace-limits" %}
   <p class="workspace-card__note" x-show="draftRepos.length >= workspaceCap" x-cloak
      x-text="workspaceMode === 'handoff' ? '{{ handoff_full|escapejs }}' : '{{ chat_full|escapejs }}'"></p>
 {% endblock repositories %}
 
 {% block environment %}
-  {% include "sandbox_envs/_env_picker.html" with variant="field" envs=sandbox_envs selected_id=selected_sandbox_env_id on_change_event="daiv:env-changed" auto_label_expr="autoEnvLabel" %}
+  {% include "sandbox_envs/_env_picker.html" with variant="field" envs=sandbox_envs selected_id=selected_sandbox_env_id on_change_event="daiv:env-changed" auto_label_expr="workspaceAutoEnvLabel" %}
 {% endblock environment %}

@@ -867,8 +867,9 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   not `sidebar__` hooks.
 - **New chat.** The `+` in the Sessions heading starts a chat (`session_new_chat`); the
   rail, which hides that heading, shows its own `+` above Sessions, and the mobile top bar a
-  teal one. A background run (`runs:agent_run_new`) starts from the Sessions list's New
-  button, through the `session_new` chooser, or from Home's Ways to use DAIV.
+  teal one. The Sessions list's New button and Home's Ways to use DAIV open the same page, whose
+  Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
+  URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
   overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
 - **Only the lists scroll.** The `<aside>` and `<nav>` carry no `overflow` — the scroller

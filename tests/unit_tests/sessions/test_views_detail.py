@@ -86,10 +86,19 @@ def _hydration(messages):
 
 @pytest.mark.django_db
 def test_old_new_pages_redirect_to_the_composer(member_client):
-    for name in ("session_new", "runs:agent_run_new"):
+    chat = reverse("session_new_chat")
+    for name, location in (("session_new", chat), ("runs:agent_run_new", f"{chat}?mode=handoff")):
         resp = member_client.get(reverse(name))
         assert resp.status_code == 301
-        assert resp["Location"] == reverse("session_new_chat")
+        assert resp["Location"] == location
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("query", "mode"), [("", "chat"), ("?mode=handoff", "handoff"), ("?mode=bogus", "chat")])
+def test_session_new_chat_preselects_the_mode_the_url_names(member_client, query, mode):
+    resp = member_client.get(reverse("session_new_chat") + query)
+
+    assert resp.context["workspace_mode"] == mode
 
 
 @pytest.mark.django_db
@@ -156,7 +165,7 @@ def test_session_new_chat_shows_the_workspace_card(member_client):
     assert "Workspace" in card and "up to 5 repositories" in card
     assert "maxRepos: 5" in card and "uniqueRepos: true" in card and escapejs("daiv:chat-repo-changed") in card
     assert "Environment" in card and escapejs("daiv:env-changed") in card
-    assert "(autoEnvLabel) || 'Auto'" in card
+    assert "(workspaceAutoEnvLabel) || 'Auto'" in card
 
 
 @pytest.mark.django_db

@@ -8,7 +8,6 @@ from mcp_connectors.selection import (
     default_names,
     diff_selection,
     effective_selection,
-    mcp_picker_context,
     overrides_from_switches,
     parse_server_names,
 )
@@ -133,13 +132,6 @@ def test_build_selection_pool_global_shadows_same_named_user_row(member_user):
     dup_entries = [e for e in pool if e.name == "dup"]
     assert len(dup_entries) == 1
     assert dup_entries[0].scope == "global"
-
-
-def test_mcp_picker_context_empty_when_field_absent():
-    class _StubForm:
-        fields: dict = {}
-
-    assert mcp_picker_context(_StubForm()) == {"mcp_pool_global": [], "mcp_pool_user": [], "mcp_selected_json": "[]"}
 
 
 def test_overrides_from_switches_keeps_only_deviations_from_the_defaults():

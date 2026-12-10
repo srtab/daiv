@@ -89,15 +89,6 @@ box (``_command_menu.html``).
           {% icon "stop" "h-3.5 w-3.5" %}
           <span class="sr-only">{% translate "Stop" %}</span>
         </button>
-        {% if session %}
-        <button type="submit" x-show="!(streaming || resuming) || draftMessage.trim()"
-                :disabled="!canSend()"
-                class="composer-send"
-                title="{% translate 'Send' %}">
-          {% icon "arrow-up" "h-4 w-4" %}
-          <span class="sr-only">{% translate "Send" %}</span>
-        </button>
-        {% else %}
         {% translate "Send" as send_label %}
         {% translate "Hand off" as hand_off_label %}
         <button type="submit" x-show="!(streaming || resuming) || draftMessage.trim()"
@@ -106,10 +97,9 @@ box (``_command_menu.html``).
                 title="{{ send_label }}"
                 :title="sendsHandOff ? '{{ hand_off_label|escapejs }}' : '{{ send_label|escapejs }}'">
           <span x-show="!sendsHandOff">{% icon "arrow-up" "h-4 w-4" %}</span>
-          <span x-show="sendsHandOff" x-cloak>{% icon "bolt" "h-4 w-4" %}</span>
+          {% if not session %}<span x-show="sendsHandOff" x-cloak>{% icon "bolt" "h-4 w-4" %}</span>{% endif %}
           <span class="sr-only" x-text="sendsHandOff ? '{{ hand_off_label|escapejs }}' : '{{ send_label|escapejs }}'">{{ send_label }}</span>
         </button>
-        {% endif %}
       </div>
     </form>
   </div>

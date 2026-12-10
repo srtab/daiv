@@ -14,10 +14,7 @@ const chat = registry.chat({
   csrfToken: "t",
   maxChatRepos: 5,
   maxHandoffRepos: 20,
-  labels: {
-    chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
-    chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
-  },
+  ...payload.config,
 });
 Object.assign(chat, { scrollToBottom: () => {}, autosize: () => {}, $nextTick: () => {}, _streamRun: async () => "x" });
 const limits = () => dispatched.filter((e) => e.type === "daiv:workspace-limits").map((e) => e.detail);
@@ -26,17 +23,19 @@ sandbox.window.location.assign = (url) => assigned.push(url);
 """
 
 
+def _run(script: str, payload: dict | None = None) -> dict:
+    return run_chat_stream(script, payload or {}, extra_globals=GLOBALS)
+
+
 def test_switching_mode_publishes_the_modes_limits():
-    out = run_chat_stream(
+    out = _run(
         SETUP
         + """
 chat.setWorkspaceMode("handoff");
 const cap = chat.workspaceCap;
 chat.setWorkspaceMode("chat");
 process.stdout.write(JSON.stringify({ limits: limits(), cap, back: chat.workspaceCap }));
-""",
-        {},
-        extra_globals=GLOBALS,
+"""
     )
 
     assert out["limits"] == [
@@ -62,7 +61,7 @@ process.stdout.write(JSON.stringify({ reason, mode: chat.workspaceMode, limits: 
 def test_chat_is_refused_over_the_limit_with_how_many_to_remove():
     repos = [{"repo_id": f"g/r{i}", "ref": "main"} for i in range(8)]
 
-    out = run_chat_stream(SWITCH_BACK, {"repos": repos}, extra_globals=GLOBALS)
+    out = _run(SWITCH_BACK, {"repos": repos})
 
     assert out == {"reason": "A chat holds up to 5 repositories. Remove 3 to chat.", "mode": "handoff", "limits": 1}
 
@@ -70,15 +69,38 @@ def test_chat_is_refused_over_the_limit_with_how_many_to_remove():
 def test_chat_is_refused_when_a_repository_is_listed_twice():
     repos = [{"repo_id": "g/a", "ref": "main"}, {"repo_id": "g/a", "ref": "dev"}]
 
-    out = run_chat_stream(SWITCH_BACK, {"repos": repos}, extra_globals=GLOBALS)
+    out = _run(SWITCH_BACK, {"repos": repos})
 
     assert out == {"reason": "g/a is listed twice. A chat holds each repository once.", "mode": "handoff", "limits": 1}
 
 
 def test_a_list_that_fits_switches_back_to_chat():
-    out = run_chat_stream(SWITCH_BACK, {"repos": TWO}, extra_globals=GLOBALS)
+    out = _run(SWITCH_BACK, {"repos": TWO})
 
     assert out == {"reason": "", "mode": "chat", "limits": 2}
+
+
+def test_a_hand_off_url_opens_the_composer_in_hand_off():
+    out = _run(
+        SETUP + "process.stdout.write(JSON.stringify({ mode: chat.workspaceMode, cap: chat.workspaceCap }));",
+        {"config": {"workspaceMode": "handoff"}},
+    )
+
+    assert out == {"mode": "handoff", "cap": 20}
+
+
+def test_hand_off_labels_the_auto_environment_per_repository():
+    out = _run(
+        SETUP
+        + """
+chat.autoEnvLabel = "Auto · python";
+const chatLabel = chat.workspaceAutoEnvLabel;
+chat.setWorkspaceMode("handoff");
+process.stdout.write(JSON.stringify({ chat: chatLabel, handoff: chat.workspaceAutoEnvLabel }));
+"""
+    )
+
+    assert out == {"chat": "Auto · python", "handoff": "Auto · per repository"}
 
 
 HAND_OFF = (
@@ -120,9 +142,7 @@ process.stdout.write(JSON.stringify({
 
 
 def test_a_hand_off_posts_the_batch_and_opens_its_sessions():
-    out = run_chat_stream(
-        HAND_OFF, {"repos": TWO, "env": "e-1", "status": 202, "response": {"batch_id": "b-1"}}, extra_globals=GLOBALS
-    )
+    out = _run(HAND_OFF, {"repos": TWO, "env": "e-1", "status": 202, "response": {"batch_id": "b-1"}})
 
     assert len(out["sent"]) == 1
     request = out["sent"][0]
@@ -141,29 +161,21 @@ def test_a_hand_off_posts_the_batch_and_opens_its_sessions():
 
 
 def test_a_touched_tools_selection_is_sent_with_the_hand_off():
-    out = run_chat_stream(
-        HAND_OFF,
-        {"repos": TWO, "touchMcp": True, "status": 202, "response": {"batch_id": "b-1"}},
-        extra_globals=GLOBALS,
-    )
+    out = _run(HAND_OFF, {"repos": TWO, "touchMcp": True, "status": 202, "response": {"batch_id": "b-1"}})
 
     assert out["sent"][0]["body"]["mcp_servers"] == ["github"]
     assert "sandbox_environment_id" not in out["sent"][0]["body"]
 
 
 def test_a_second_send_during_a_hand_off_is_ignored():
-    out = run_chat_stream(
-        HAND_OFF, {"repos": TWO, "status": 202, "response": {"batch_id": "b-1"}}, extra_globals=GLOBALS
-    )
+    out = _run(HAND_OFF, {"repos": TWO, "status": 202, "response": {"batch_id": "b-1"}})
 
     assert len(out["sent"]) == 1
     assert out["busy"] == {"handingOff": True, "canSend": False}
 
 
 def test_a_refused_hand_off_keeps_the_prompt_and_shows_the_error():
-    out = run_chat_stream(
-        HAND_OFF, {"repos": TWO, "status": 400, "response": {"detail": "nope"}}, extra_globals=GLOBALS
-    )
+    out = _run(HAND_OFF, {"repos": TWO, "status": 400, "response": {"detail": "nope"}})
 
     assert out["error"] == "nope"
     assert out["draft"] == "do it"
@@ -172,17 +184,15 @@ def test_a_refused_hand_off_keeps_the_prompt_and_shows_the_error():
 
 
 def test_an_inaccessible_repository_shows_the_servers_reason():
-    out = run_chat_stream(
-        HAND_OFF,
-        {"repos": TWO, "status": 404, "response": {"detail": "Repository not found or not accessible."}},
-        extra_globals=GLOBALS,
+    out = _run(
+        HAND_OFF, {"repos": TWO, "status": 404, "response": {"detail": "Repository not found or not accessible."}}
     )
 
     assert out["error"] == "Repository not found or not accessible."
 
 
 def test_a_chat_first_turn_is_unchanged():
-    out = run_chat_stream(
+    out = _run(
         SETUP
         + """
 const urls = [];
@@ -192,14 +202,13 @@ await chat.submit("hi").catch(() => {});
 process.stdout.write(JSON.stringify({ urls, thread: !!chat.thread }));
 """,
         {"repos": TWO},
-        extra_globals=GLOBALS,
     )
 
     assert out == {"urls": ["/api/chat"], "thread": True}
 
 
 def test_a_hand_off_after_a_refused_first_chat_turn_posts_the_batch():
-    out = run_chat_stream(
+    out = _run(
         SETUP
         + """
 Object.assign(chat, { _pushRunStatus: () => {}, _finishTurn: () => { chat.streaming = false; } });
@@ -218,7 +227,6 @@ await chat.submit("hi again");
 process.stdout.write(JSON.stringify({ urls, refused, assigned }));
 """,
         {"repos": TWO},
-        extra_globals=GLOBALS,
     )
 
     assert out == {

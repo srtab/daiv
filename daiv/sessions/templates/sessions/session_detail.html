@@ -102,6 +102,7 @@
   {% translate "Auto · {name}" as auto_resolved_label %}
   {% translate "A chat holds up to {max} repositories. Remove {count} to chat." as chat_over_label %}
   {% translate "{repo} is listed twice. A chat holds each repository once." as chat_duplicate_label %}
+  {% translate "Auto · per repository" as auto_per_repo_label %}
 
   <div x-data='chat({
          endpoint: "{% url 'api:completions' %}",
@@ -137,11 +138,13 @@
          sessionsUrl: "{% url 'session_list' %}",
          maxChatRepos: {{ max_chat_repos }},
          maxHandoffRepos: {{ max_handoff_repos }},
+         workspaceMode: "{{ workspace_mode|escapejs }}",
          {% endif %}
          labels: {
            {% if not session %}
            chatOver: "{{ chat_over_label|escapejs }}",
            chatDuplicate: "{{ chat_duplicate_label|escapejs }}",
+           autoPerRepo: "{{ auto_per_repo_label|escapejs }}",
            {% endif %}
            file: "{{ file_word|escapejs }}",
            files: "{{ files_word|escapejs }}",

@@ -566,9 +566,6 @@ msgstr "Aqui mesmo"
 msgid "Chat to work with the agent turn by turn, or hand off a task to one or many repositories and get notified when it's done."
 msgstr "Converse para trabalhar com o agente turno a turno, ou delegue uma tarefa a um ou vários repositórios e seja notificado quando terminar."
 
-msgid "New background run"
-msgstr "Nova execução em segundo plano"
-
 msgid "Your week"
 msgstr "A sua semana"
 

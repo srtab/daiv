@@ -153,6 +153,13 @@ msgid "Spend"
 msgstr "Gastos"
 
 #, fuzzy
+msgid "Failed to submit the run. Please try again in a moment."
+msgstr "Falha ao submeter a execução. Tente novamente dentro de momentos."
+
+#, python-format
+msgid "Some repositories failed to submit: %(ids)s"
+msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
+
 #~| msgid "Session context"
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"
