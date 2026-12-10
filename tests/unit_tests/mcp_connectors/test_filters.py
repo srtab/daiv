@@ -118,10 +118,13 @@ def test_invalid_owner_param_falls_back(admin_user, member_user, owner):
 
 
 @pytest.mark.django_db
-def test_inactive_owner_is_ignored(admin_user):
+def test_inactive_owner_is_ignored(admin_user, member_user):
+    make_server("g1")
+    _personal(admin_user, "mine")
+    _personal(member_user, "theirs")
     inactive = User.objects.create_user(username="gone", email="gone@example.com", is_active=False)
-    _personal(inactive, "theirs")
-    assert _names({"owner": str(inactive.pk)}, admin_user) == ["theirs"]
+    _personal(inactive, "ghost")
+    assert _names({"owner": str(inactive.pk)}, admin_user) == _names({}, admin_user)
 
 
 @pytest.mark.django_db
