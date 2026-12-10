@@ -22,6 +22,14 @@ from tests.unit_tests.sessions.conftest import active_holder, amake_job_session,
 from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_ctx, resolved_to
 
 
+@pytest.fixture(autouse=True)
+def _disk_runs():
+    """Keep every run here off the sandbox: until a flush, the test database holds the GLOBAL default environment
+    that the migrations seed, which turns it on."""
+    with stub_sandbox_spec():
+        yield
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     """run_job_task must use the shared open_checkpointer (AsyncRedisSaver) and thread its
@@ -40,7 +48,6 @@ async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     await amake_job_session("t-123")
 
     with (
-        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent_mock,
@@ -130,7 +137,6 @@ async def test_run_job_task_forwards_overrides():
         return resolved_to("captured", thinking_level=kwargs["run"].agent_thinking_level)
 
     with (
-        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -182,7 +188,6 @@ async def test_run_job_task_persists_resolved_model():
     runtime_ctx.repo.clone_seconds = 0.0
 
     with (
-        stub_sandbox_spec(),
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
@@ -952,7 +957,6 @@ async def _drive(state_values: dict, *, run_id: str | None = None, user_id: int 
     thread_id = await amake_job_session()
 
     with (
-        stub_sandbox_spec(),
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
