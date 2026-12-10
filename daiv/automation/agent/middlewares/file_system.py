@@ -66,13 +66,8 @@ def _with_path_reminder(base: str, *extras: str) -> str:
     return "\n".join((base, *extras, REMINDER_ABSOLUTE_PATHS))
 
 
-# One description for both backends, on purpose. The model's grep description is set once per
-# process — via the harness profile for the main agent (``create_deep_agent`` auto-adds its
-# FilesystemMiddleware from the globally-registered profile, no per-call override) and via
-# ``custom_tool_descriptions`` for subagents — and a run's backend (sandbox RE2 vs. disk Python
-# ``re``) is only known per-run, so the text cannot branch on it without racing concurrent runs.
-# It therefore targets the subset both dialects share: RE2 rejects backreferences and lookaround,
-# and Python ``re`` rejects POSIX bracket classes like ``[[:space:]]``.
+# One description for both backends: it is set per process and the backend per run, so it keeps to what
+# RE2 (sandbox) and Python ``re`` (disk) share: no backreferences, lookaround or ``[[:space:]]``.
 _GREP_DESCRIPTION = r"""Search file contents with a regular expression and return matching files or lines.
 
 The pattern is a REGULAR EXPRESSION (RE2 syntax in sandbox runs; Python `re` on local runs).
@@ -109,7 +104,7 @@ GREP_TOOL_DESCRIPTION = _with_path_reminder(_GREP_DESCRIPTION)
 # since they all share this one ``GrepSchema`` class object. Pinned by
 # tests/.../test_file_system.py::test_grep_arg_schema_describes_regex so a deepagents bump that
 # reworks GrepSchema (or restores the literal wording) fails loudly instead of silently regressing.
-_GREP_PATTERN_ARG_DESCRIPTION = "Regular expression to search for (RE2 syntax)."
+_GREP_PATTERN_ARG_DESCRIPTION = "Regular expression to search for."
 _GREP_PATH_ARG_DESCRIPTION = "Absolute file or directory to search. Defaults to the workspace root."
 
 
