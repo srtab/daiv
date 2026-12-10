@@ -2622,7 +2622,7 @@
 <td><code>shared_session</code></td>
 <td>boolean</td>
 <td>no</td>
-<td>Run all repositories in <code>repos</code> in one session instead of one job each. At most 5 entries. See <a href="#multi-repository-sessions">Multi-repository sessions</a>.</td>
+<td>Run all repositories in <code>repos</code> in one session instead of one job each. At most the <a href="../../reference/env-variables/#jobs-api">session limit</a>, 5 by default. See <a href="#multi-repository-sessions">Multi-repository sessions</a>.</td>
 </tr>
 <tr>
 <td><code>thread_id</code></td>
@@ -2711,7 +2711,7 @@
 <tbody>
 <tr>
 <td><code>400</code></td>
-<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given and no system default model configured (a model set only in <code>.daiv.yml</code> does not count); an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more than 5 entries, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, an archived session, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; or a CI identity token's request for more than one job on its own repository.</td>
+<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given and no system default model configured (a model set only in <code>.daiv.yml</code> does not count); an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more entries than the <a href="../../reference/env-variables/#jobs-api">session limit</a>, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, an archived session, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; or a CI identity token's request for more than one job on its own repository.</td>
 </tr>
 <tr>
 <td><code>401</code></td>
@@ -2751,7 +2751,7 @@
 </code></pre></div></td></tr></table></div>
 <ul>
 <li>You can also start such a session from the dashboard chat, which takes the same list: see <a href="../sessions/#start-a-chat-over-several-repositories">Start a chat over several repositories</a>.</li>
-<li><code>repos</code> takes up to 5 entries, the first being the main one, each repository at most once, and no per-repository <code>prompt</code>: the session runs the one <code>prompt</code>.</li>
+<li><code>repos</code> takes up to the <a href="../../reference/env-variables/#jobs-api">session limit</a>, 5 by default, the first being the main one, each repository at most once, and no per-repository <code>prompt</code>: the session runs the one <code>prompt</code>.</li>
 <li>The response holds one job and one <code>thread_id</code>. The job's <code>repo_id</code> is the first entry, the main repository.</li>
 <li>You need write access to every repository. If one is missing or unknown, the call fails with the usual opaque <code>404</code>.</li>
 <li>The main repository's <code>.daiv.yml</code>, model, sandbox environment, skills, subagents and <a href="../memory/">memory</a> drive the session. DAIV checks it out at <code>/workspace/repo</code> and the others at <code>/workspace/repos/&lt;repository path&gt;</code>. The agent is told about them and reads their <code>AGENTS.md</code>.</li>
@@ -3029,7 +3029,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 12:14:41 UTC">December 5, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 23:35:17 UTC">December 9, 2026</span>
   </span>
 
     

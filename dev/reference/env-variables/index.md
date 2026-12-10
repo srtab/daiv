@@ -414,10 +414,11 @@ These bound every LLM API call, whatever the provider: the main agent, subagents
 
 The [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) runs the agent from your own code.
 
-| Variable                         | Description                                                                                                                                             | Default             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `DAIV_JOBS_THROTTLE_RATE`        | Rate limit for job submissions per authenticated user. Format: `N/sec`, `N/min`, `N/hour`, or `N/day`, or the short forms `N/s`, `N/m`, `N/h` and `N/d` | `20/hour`           |
-| `DAIV_JOBS_CI_IDENTITY_AUDIENCE` | The audience (`aud`) a [CI identity token](https://docs.daivagent.com/dev/features/jobs-api/#ci-identity-tokens) must carry. *env-only*                 | `DAIV_EXTERNAL_URL` |
+| Variable                             | Description                                                                                                                                             | Default             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `DAIV_JOBS_THROTTLE_RATE`            | Rate limit for job submissions per authenticated user. Format: `N/sec`, `N/min`, `N/hour`, or `N/day`, or the short forms `N/s`, `N/m`, `N/h` and `N/d` | `20/hour`           |
+| `DAIV_JOBS_MAX_SESSION_REPOSITORIES` | How many repositories one shared session can hold, the main one included. `2` to `20`                                                                   | `5`                 |
+| `DAIV_JOBS_CI_IDENTITY_AUDIENCE`     | The audience (`aud`) a [CI identity token](https://docs.daivagent.com/dev/features/jobs-api/#ci-identity-tokens) must carry. *env-only*                 | `DAIV_EXTERNAL_URL` |
 
 ### Diff to metadata
 

@@ -20,7 +20,7 @@ A run's record, with its token usage and cost, stays after DAIV deletes its full
 
 A chat is a session whose origin is **Chat**, and each message you send is a run. A webhook event on an issue or merge request creates a session tied to it, and the single agent invocation is its first run.
 
-A session can also span several repositories. A [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions) or MCP request with `shared_session` opens one session over up to 5 repositories, the first being the main one. The agent edits them together, each changed repository gets its own merge request, and the session page lists every repository and merge request. Only admins and users who can read all of its repositories can see such a session.
+A session can also span several repositories. A [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions) or MCP request with `shared_session` opens one session over several repositories, up to 5 by default, the first being the main one. The agent edits them together, each changed repository gets its own merge request, and the session page lists every repository and merge request. Only admins and users who can read all of its repositories can see such a session.
 
 The same holds for the submodules DAIV checked out in a session, when a repository's `.daiv.yml` turns on [submodules](https://docs.daivagent.com/dev/customization/repository-config/#submodules-and-lfs): only admins and users who can read every such submodule's repository can see the session, and the session adds no observations to [repository memory](https://docs.daivagent.com/dev/features/memory/index.md). A submodule DAIV published shows as a repository card of its own, labelled with its path and the repository that records it.
 
@@ -34,7 +34,7 @@ Each session carries the origin that created it:
 | **API Run**           | [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) `POST /api/jobs`                                                                                                                                    | A CI pipeline or script submits a prompt                                   |
 | **MCP Run**           | [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md) `submit_job` tool                                                                                                                           | Claude Code or Cursor delegates a task                                     |
 | **Scheduled Run**     | [Scheduled jobs](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) dispatch                                                                                                                                | A weekly dependency audit fires on Monday                                  |
-| **Background Run**    | The dashboard's [background run](#start-a-background-run) form                                                                                                                                                            | You start a run from the dashboard                                         |
+| **Background Run**    | A [hand-off](#hand-off-a-task) from the dashboard's new-session composer                                                                                                                                                  | You hand a task off to one or more repositories                            |
 | **Issue Webhook**     | A GitLab or GitHub issue event                                                                                                                                                                                            | An issue is labelled `daiv`                                                |
 | **MR/PR Webhook**     | A GitLab or GitHub merge request event                                                                                                                                                                                    | A reviewer mentions `@daiv` on a merge request                             |
 | **Pipeline Webhook**  | A CI result that DAIV's [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/index.md) acts on                                                                                                         | DAIV starts a run to fix a failed pipeline on a merge request it published |
@@ -69,7 +69,7 @@ A session counts once, as the first of these it matches: a question in a session
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
-Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New chat** and **New background run**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
+Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
 
 Team statistics are on **Insights**, linked as **Team insights** at the top of Home.
 
@@ -277,8 +277,8 @@ A revised artifact stays on the run that first published it, on the dashboard an
 
 A chat is the interactive workspace where you work with the agent turn by turn. You need access to at least one repository that DAIV serves.
 
-1. In the sidebar, select **New chat**, the **+** beside **Sessions** (`/dashboard/sessions/new/chat/`).
-1. In the **Workspace** card, select **Add repository**, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with **Language** (a repository counts when that language is at least 10% of its code) and **Topic**. The ref defaults to the repository's default branch.
+1. In the sidebar, select **New chat**, the **+** beside **Sessions** (`/dashboard/sessions/new/chat/`). **New** on **Sessions** and **New session** on **Home** open the same page.
+1. In the **Workspace** card, leave **Mode** on **Chat**, then select **Add repository**, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with **Language** (a repository counts when that language is at least 10% of its code) and **Topic**. The ref defaults to the repository's default branch.
 1. To work from another branch, select the branch button on the repository's row, and pick the branch.
 1. Optional: in **Environment**, pick the [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the agent's commands run in. It stays on **Auto**, resolved for the main repository, until you pick one.
 1. Optional: pick the agent model and thinking effort with the model picker in the message row, next to **Send**.
@@ -290,7 +290,7 @@ The ref is the branch the work is based on. When the agent opens a merge request
 
 ### Start a chat over several repositories
 
-Use this for work that spans repositories, such as a backend change and the client that consumes it. The **Workspace** card takes up to 5 repositories, each listed once, on any branch.
+Use this for work that spans repositories, such as a backend change and the client that consumes it. In **Chat** mode the **Workspace** card takes up to 5 repositories, each listed once, on any branch; its hint shows the limit. An admin sets it, from 2 to 20, in **Configuration** under the **Jobs** group, or with `DAIV_JOBS_MAX_SESSION_REPOSITORIES`. Lowering it never affects a session already open.
 
 1. In the **Workspace** card, add the first repository as in [Start a chat session](#start-a-chat-session). This is the main repository.
 1. Select **Add repository** again, and pick another repository. The picker stays open, so you can pick several in a row; with a search or filter applied, **Select all** adds the matches up to the limit. Select a picked repository again to remove it.
@@ -348,32 +348,32 @@ To decline the whole card, select **Skip** in step 4. The agent carries on with 
 
 The card is interactive only on the session's last turn, and only while no run is in flight. Once answered, it stays visible but inert: the options are disabled, the free-text field and the buttons are hidden, the options your answer picked stay highlighted, even after a reload, and your answer shows as the next message.
 
-For job runs (a dashboard submission, the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or [MCP](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md)) and [scheduled](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) runs, DAIV also sends a [notification](https://docs.daivagent.com/dev/features/notifications/index.md) that lists the questions. Chat runs do not notify, and webhook runs rely on the question comment on the issue or merge request, which mentions you.
+For job runs (a dashboard [hand-off](#hand-off-a-task), the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or [MCP](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md)) and [scheduled](https://docs.daivagent.com/dev/features/scheduled-jobs/index.md) runs, DAIV also sends a [notification](https://docs.daivagent.com/dev/features/notifications/index.md) that lists the questions. Chat runs do not notify, and webhook runs rely on the question comment on the issue or merge request, which mentions you.
 
-## Start a background run
+## Hand off a task
 
-A background run hands a task to the agent without a chat: you describe the task, DAIV runs it, and you are notified when it ends. You need access to at least one repository that DAIV serves.
+A hand-off gives a task to the agent without a chat: you describe the task, DAIV runs it in one background session per repository, in parallel, and you are notified when each ends. You need access to at least one repository that DAIV serves.
 
-1. Go to the start screen of a background run, by any of these routes:
-   - On **Sessions**, select **New**, then the **Background run** card.
-   - On **Home**, select **New background run**.
-1. In the message box of **Start a run**, describe what the agent should do.
-1. Select **Choose repository** and pick one or more repositories. The ref defaults to the repository's default branch, and you can pick another with the branch button on its row.
-1. Optional: set the [fields below the message box](#background-run-fields).
-1. Select **Start run**.
+1. Open the new-session page, as in [Start a chat session](#start-a-chat-session).
+1. In the **Workspace** card, set **Mode** to **Hand off**. The hint now reads `up to 20 repositories`.
+1. Select **Add repository** and pick one or more repositories. The ref defaults to the repository's default branch, and you can pick another with the branch button on its row. The same repository can be listed twice, on two branches.
+1. Optional: set the [hand-off fields](#hand-off-fields).
+1. Describe the task in the message box, and select **Hand off**, the bolt next to the model picker.
 
-You land on the **Sessions** list filtered to the run's batch, where each repository's new session has its own row. Runs started this way have the **Background Run** origin.
+You land on the **Sessions** list filtered to the hand-off's batch, where each repository's new session has its own row. If some repositories fail to submit, a warning there names them. If none can, you stay on the page with your message kept, and the **Workspace** card says why. Sessions started this way have the **Background Run** origin.
 
-### Background run fields
+Switching **Mode** never removes repositories. While the list holds more repositories than a chat takes, or one repository twice, **Chat** is disabled and the card says what to remove.
 
-| Field                      | What it does                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prompt                     | What you want the agent to do                                                                                                                      |
-| Repositories               | 1 to 20 repositories. One prompt across several repositories creates a [batch](#filter-the-list): each repository runs as an independent session   |
-| Ref                        | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch                          |
-| Sandbox environment        | The [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the run executes in. **Auto** lets DAIV choose    |
-| Agent model and **Effort** | The model and thinking level for this run, from the agent picker under the message box. Leave them on **default** to use the repository's defaults |
-| **MCP servers**            | The MCP servers the run can use                                                                                                                    |
+### Hand-off fields
+
+| Field                      | What it does                                                                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prompt                     | What you want the agent to do                                                                                                                                       |
+| Repositories               | 1 to 20 repositories. Several form a [batch](#filter-the-list): each repository runs as an independent session                                                      |
+| Ref                        | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch                                           |
+| Sandbox environment        | The [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the run executes in. **Auto** lets DAIV choose for each repository |
+| Agent model and **Effort** | The model and thinking level for every run, from the model picker in the message row. Left alone, each run uses its repository's defaults                           |
+| **Tools**                  | The MCP servers the runs can use, under the **+** in the message row                                                                                                |
 
 DAIV notifies you on outcomes that need you: found issues, needs attention, needs input and failed. To silence a run, pass `muted` through the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md). For a scheduled run, use the schedule's **Mute notifications** setting.
 
