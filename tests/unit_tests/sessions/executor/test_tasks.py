@@ -40,6 +40,7 @@ async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     await amake_job_session("t-123")
 
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent_mock,
@@ -129,6 +130,7 @@ async def test_run_job_task_forwards_overrides():
         return resolved_to("captured", thinking_level=kwargs["run"].agent_thinking_level)
 
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -180,6 +182,7 @@ async def test_run_job_task_persists_resolved_model():
     runtime_ctx.repo.clone_seconds = 0.0
 
     with (
+        stub_sandbox_spec(),
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
@@ -949,6 +952,7 @@ async def _drive(state_values: dict, *, run_id: str | None = None, user_id: int 
     thread_id = await amake_job_session()
 
     with (
+        stub_sandbox_spec(),
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
