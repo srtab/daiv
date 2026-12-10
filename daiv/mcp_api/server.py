@@ -82,8 +82,9 @@ new commit onto that same branch and updates the existing MR/PR — useful for f
 in-review branch. Otherwise DAIV creates a new branch off `ref` and opens a new MR/PR targeting \
 `ref` itself.
 
-Set `shared_session` to true to open one session over several repositories (at most 5, the first is the main one): \
-the agent sees all of them and DAIV opens one merge request per repository it changes.
+Set `shared_session` to true to open one session over several repositories (at most the instance's limit, 5 by \
+default; the first is the main one): the agent sees all of them and DAIV opens one merge request per repository it \
+changes.
 Set `merge_request` on the only `repos` entry, instead of `ref`, to run the prompt on that open merge request as a \
 mention would: the run works on its branch and its final message is posted on it (e.g. `/code-review`).
 A `thread_id` job sent to a session that is busy joins that session's next run for its branch, \
@@ -227,7 +228,8 @@ async def submit_job(
         Field(
             description=(
                 "Run every repository in one session: the agent sees all of them and opens one merge request per "
-                "repository it changes. The first repository is the main one. At most 5."
+                "repository it changes. The first repository is the main one. At most the instance's limit, 5 by "
+                "default."
             )
         ),
     ] = False,

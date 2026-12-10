@@ -468,7 +468,14 @@ adds the overlay link and the ⋯ menu.
 The new-chat page's setup card, also the schedule page's (`core/_workspace_card.html`, filled by
 `chat/_workspace_card.html` and `schedules/_workspace_card.html`; classes `.workspace-card*` in `input.css`):
 a titled card holding the repository list (`codebase/_repo_picker.html`, `variant="card"`) and, below a
-divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). It is static markup
+divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). The new-chat card
+opens with a **Mode** field above the list: a `.segmented-nav` of **Chat** and **Hand off** radios, then a
+`.workspace-card__help` line saying what the mode does. The mode sets the list's cap, shown in the hint
+("up to N repositories"), and whether order means anything: Chat takes up to the site's shared-session
+limit, each repository once, with a **Main** tag; Hand off takes up to 20 and drops the tag. Switching
+never trims the list: Chat is disabled while the list doesn't fit, and the help line, in the
+`--warn` colour, says what to remove. At the cap, a `.workspace-card__note` under **Add repository**
+says so. The send button shows a bolt while Send hands off. It is static markup
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or
 transform, so the popovers it hosts are not trapped in a stacking context. On phones a row's branch button
 wraps under the repository name.
@@ -860,8 +867,9 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   not `sidebar__` hooks.
 - **New chat.** The `+` in the Sessions heading starts a chat (`session_new_chat`); the
   rail, which hides that heading, shows its own `+` above Sessions, and the mobile top bar a
-  teal one. A background run (`runs:agent_run_new`) starts from the Sessions list's New
-  button, through the `session_new` chooser, or from Home's Ways to use DAIV.
+  teal one. The Sessions list's New button and Home's Ways to use DAIV open the same page, whose
+  Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
+  URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
   overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
 - **Only the lists scroll.** The `<aside>` and `<nav>` carry no `overflow` — the scroller

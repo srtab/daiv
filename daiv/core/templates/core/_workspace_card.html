@@ -1,11 +1,14 @@
 {% load i18n %}
 {% comment %}The Workspace card: repositories, then the environment. A page's own partial extends it and fills `hint`,
-`repositories` and `environment`; `card_class` and `environment_errors` are optional.{% endcomment %}
+`repositories` and `environment`; `card_class`, `mode` (a field above the repositories, with its own divider) and
+`environment_errors` are optional.{% endcomment %}
 <section class="workspace-card{% block card_class %}{% endblock %}" data-testid="workspace-card" aria-labelledby="workspace-card-title">
   <header class="workspace-card__head">
     <h2 id="workspace-card-title" class="workspace-card__title">{% translate "Workspace" %}</h2>
     <span class="workspace-card__hint">{% block hint %}{% endblock %}</span>
   </header>
+
+  {% block mode %}{% endblock %}
 
   {% block repositories %}{% endblock %}
 

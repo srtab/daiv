@@ -6,11 +6,12 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+from django import forms
 from django.core.exceptions import ValidationError
 
 import pytest
 from mcp_connectors.models import MCPServer
-from sessions.forms import AgentRunCreateForm, MCPSelectionField, RepoListField
+from sessions.forms import AgentRunFieldsMixin, MCPSelectionField, RepoListField
 
 from automation.agent.validators import AgentOverrideError
 from codebase.authorization import RepositoryAccessDenied
@@ -77,6 +78,10 @@ def test_mcp_selection_field_prepare_value_degrades_malformed_string_to_empty():
     assert field.prepare_value(None) == []
 
 
+class _RunFieldsForm(AgentRunFieldsMixin, forms.Form):
+    pass
+
+
 def _form_data(**overrides):
     data = {"prompt": "go", "repos": json.dumps([{"repo_id": "a/b", "ref": ""}])}
     data.update(overrides)
@@ -88,20 +93,20 @@ def test_clean_surfaces_agent_model_backstop_error(member_user):
     with patch(
         "automation.agent.validators.ensure_agent_model_available", side_effect=AgentOverrideError("no default model")
     ):
-        form = AgentRunCreateForm(data=_form_data(), user=member_user)
+        form = _RunFieldsForm(data=_form_data(), user=member_user)
         assert not form.is_valid()
         assert "agent_model" in form.errors
 
 
 def test_clean_passes_when_agent_model_available(member_user):
     with patch("automation.agent.validators.ensure_agent_model_available", return_value=None):
-        form = AgentRunCreateForm(data=_form_data(), user=member_user)
+        form = _RunFieldsForm(data=_form_data(), user=member_user)
         assert form.is_valid(), form.errors
 
 
 def test_clean_reports_a_rejected_override_and_a_denied_repo_together(member_user):
     with patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["a/b"])):
-        form = AgentRunCreateForm(data=_form_data(agent_model="nopesuch:model-x"), user=member_user)
+        form = _RunFieldsForm(data=_form_data(agent_model="nopesuch:model-x"), user=member_user)
         assert not form.is_valid()
 
     assert form.errors["repos"] == ["Repository not found or not accessible: a/b."]
@@ -113,17 +118,10 @@ def test_the_repo_error_names_every_denied_repository(member_user):
         patch("automation.agent.validators.ensure_agent_model_available", return_value=None),
         patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["a/b", "c/d"])),
     ):
-        form = AgentRunCreateForm(data=_form_data(), user=member_user)
+        form = _RunFieldsForm(data=_form_data(), user=member_user)
         assert not form.is_valid()
 
     assert form.errors["repos"] == ["Repositories not found or not accessible: a/b, c/d."]
-
-
-def test_agent_run_form_has_no_notify_field(member_user):
-    from sessions.forms import AgentRunCreateForm
-
-    form = AgentRunCreateForm(user=member_user)
-    assert "notify_on" not in form.fields
 
 
 @pytest.mark.parametrize(
@@ -142,7 +140,7 @@ def test_run_form_diffs_only_a_submitted_selection(member_user, submitted, expec
     only_servers(("a", MCPServer.Status.ACTIVE), ("b", MCPServer.Status.ON_DEMAND))
     extra = {} if submitted is None else {"mcp_servers": submitted}
 
-    form = AgentRunCreateForm(data=_form_data(**extra), user=member_user)
+    form = _RunFieldsForm(data=_form_data(**extra), user=member_user)
 
     assert form.is_valid(), form.errors
     assert form.cleaned_data["mcp_overrides"] == expected

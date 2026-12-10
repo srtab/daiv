@@ -600,6 +600,13 @@ class SiteConfiguration(models.Model):
         null=True,
         help_text=_("Rate limit for job submissions per authenticated user (e.g. '20/hour')."),
     )
+    jobs_max_session_repositories = models.PositiveSmallIntegerField(
+        _("max repositories per session"),
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(2), MaxValueValidator(20)],
+        help_text=_("How many repositories one shared session can hold, the main one included."),
+    )
 
     # -- Rocket Chat --
     rocketchat_enabled = models.BooleanField(

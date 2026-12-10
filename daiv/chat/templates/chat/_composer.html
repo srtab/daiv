@@ -37,6 +37,8 @@ box (``_command_menu.html``).
   <div x-show="!archived">
     {% include "chat/_progress_drawer.html" %}
 
+    {% translate "Describe the change, the bug, or what to explore…" as chat_placeholder %}
+    {% translate "Describe the task to hand off…" as handoff_placeholder %}
     <form @submit.prevent="submit()"
           class="chat-composer"
           :class="{ 'chat-composer--sending': (streaming || resuming || waiting) }">
@@ -58,7 +60,8 @@ box (``_command_menu.html``).
                 :aria-expanded="slashMenuOpen"
                 :aria-activedescendant="slashMenuOpen ? 'chat-command-option-' + slashIndex : null"
                 rows="1"
-                placeholder="{% translate 'Describe the change, the bug, or what to explore…' %}"
+                placeholder="{{ chat_placeholder }}"
+                {% if not session %}:placeholder="sendsHandOff ? '{{ handoff_placeholder|escapejs }}' : '{{ chat_placeholder|escapejs }}'"{% endif %}
                 class="chat-composer__textarea scrollbar-thin"></textarea>
 
       <div class="chat-composer__buttons">
@@ -86,12 +89,16 @@ box (``_command_menu.html``).
           {% icon "stop" "h-3.5 w-3.5" %}
           <span class="sr-only">{% translate "Stop" %}</span>
         </button>
+        {% translate "Send" as send_label %}
+        {% translate "Hand off" as hand_off_label %}
         <button type="submit" x-show="!(streaming || resuming) || draftMessage.trim()"
                 :disabled="!canSend()"
                 class="composer-send"
-                title="{% translate 'Send' %}">
-          {% icon "arrow-up" "h-4 w-4" %}
-          <span class="sr-only">{% translate "Send" %}</span>
+                title="{{ send_label }}"
+                :title="sendsHandOff ? '{{ hand_off_label|escapejs }}' : '{{ send_label|escapejs }}'">
+          <span x-show="!sendsHandOff">{% icon "arrow-up" "h-4 w-4" %}</span>
+          {% if not session %}<span x-show="sendsHandOff" x-cloak>{% icon "bolt" "h-4 w-4" %}</span>{% endif %}
+          <span class="sr-only" x-text="sendsHandOff ? '{{ hand_off_label|escapejs }}' : '{{ send_label|escapejs }}'">{{ send_label }}</span>
         </button>
       </div>
     </form>

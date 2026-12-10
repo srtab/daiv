@@ -24,6 +24,7 @@ Parameters:
 - unique_repos (default False)  — one entry per repository: the same repo on another branch is refused
 - with_x_data (default True)    — wrap in `x-data='promptBox(...)'`; set False when a parent already provides scope
 - on_change_event (default "")  — when set, promptBox dispatches this window event with detail={repos} on every chip mutation
+- limits_event (default "")     — a window event whose detail {maxRepos, uniqueRepos, showMain} replaces those limits
 - variant (default "")          — "card" renders one `.workspace-row` per repo (MAIN tag or "Make main",
                                   branch button, remove) plus an "Add repository" button. Any other value
                                   keeps the default rendering.
@@ -37,12 +38,14 @@ Parameters:
         initialRepos: {{ initial_repos|default:"[]" }},
         maxRepos: {{ max_repos|default:1 }},
         uniqueRepos: {{ unique_repos|yesno:"true,false,false" }},
+        showMain: {{ show_main|default_if_none:True|yesno:"true,false" }},
         repoPickerUrl: "{{ repo_picker_url|escapejs }}",
         branchPickerTemplate: "{{ branch_picker_template|escapejs }}",
         conflictMessageTemplate: "{{ conflict_message_template|escapejs }}",
         {% include "codebase/_repo_picker_labels.html" %}
         onChangeEvent: "{{ on_change_event|default:''|escapejs }}"
      })'
+     {% if limits_event %}@{{ limits_event }}.window="applyLimits($event.detail)"{% endif %}
      class="relative">
 {% endif %}
 
@@ -52,15 +55,13 @@ Parameters:
             <div class="workspace-row" :class="conflictIndex === index ? 'workspace-row--conflict' : ''">
                 {% icon "repo" "h-4 w-4 workspace-row__icon" %}
                 <span class="workspace-row__slug" x-text="repo.slug" :title="repo.slug"></span>
-                {% if show_main|default_if_none:True %}
-                <span x-show="repos.length > 1 && index === 0" x-cloak class="workspace-tag">{% translate "Main" %}</span>
+                <span x-show="showMain && repos.length > 1 && index === 0" x-cloak class="workspace-tag">{% translate "Main" %}</span>
                 <button type="button"
-                        x-show="index > 0" x-cloak
+                        x-show="showMain && index > 0" x-cloak
                         @click.stop="makeMain(index)"
                         :aria-label="'{{ make_main_template|escapejs }}'.replace('__LABEL__', repo.slug)"
                         title="{% translate 'Make main' %}"
                         class="workspace-row__action">{% icon "arrow-up" "h-3.5 w-3.5" %}</button>
-                {% endif %}
                 <button type="button"
                         @click.stop="openBranchPicker(index, $event.currentTarget)"
                         :aria-label="'{{ change_branch_template|escapejs }}'.replace('__LABEL__', repo.slug)"

@@ -120,6 +120,17 @@ def test_form_keeps_existing_key_when_blank_on_update():
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(("value", "valid"), [("1", False), ("2", True), ("20", True), ("21", False)])
+def test_site_form_bounds_the_session_repository_limit(value, valid):
+    cfg = SiteConfiguration.objects.get_instance()
+    form = SiteConfigurationForm(
+        instance=cfg, env_locked_fields=set(), field_defaults={}, data={"jobs_max_session_repositories": value}
+    )
+    form.is_valid()
+    assert ("jobs_max_session_repositories" not in form.errors) is valid
+
+
+@pytest.mark.django_db
 def test_site_form_flags_model_with_keyless_provider():
     p = Provider.objects.get(slug="openai")
     p.api_key = None

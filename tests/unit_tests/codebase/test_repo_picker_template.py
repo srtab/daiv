@@ -45,8 +45,7 @@ def test_the_card_variant_renders_rows_with_make_main_and_remove():
 def test_the_card_variant_can_hide_the_main_repository():
     html = render_to_string("codebase/_repo_picker.html", CONTEXT | {"variant": "card", "show_main": False})
 
-    assert "makeMain(index)" not in html
-    assert "workspace-tag" not in html
+    assert "showMain: false" in html
     assert "remove(index)" in html
 
 

@@ -55,7 +55,7 @@ class MCPSelectionField(forms.JSONField):
     non-list-of-str and returns ``None`` for an absent value, which ``clean()`` reads as "leave the
     stored selection alone" — collapsing it to ``[]`` would let an unpopulated input (Alpine
     blocked, a scripted POST, a surface that doesn't render the picker) disable every server.
-    ``prepare_value`` returns the list itself, not a JSON string: ``mcp_picker_context`` reads
+    ``prepare_value`` returns the list itself, not a JSON string: ``form_mcp_sheet_context`` reads
     ``BoundField.value()`` and expects a list."""
 
     widget = forms.HiddenInput
@@ -145,7 +145,3 @@ class AgentRunFieldsMixin(forms.Form):
             diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
         )
         return cleaned
-
-
-class AgentRunCreateForm(AgentRunFieldsMixin, forms.Form):
-    """Validate 'Start a run' submissions. Orchestration lives in ``sessions.services``."""

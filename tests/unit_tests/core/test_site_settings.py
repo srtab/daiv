@@ -33,6 +33,10 @@ class TestDefaults:
             assert ss.web_search_searxng_url is None
             assert ss.web_search_searxng_timeout_seconds == 15
 
+    def test_a_shared_session_holds_five_repositories_by_default(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=None)):
+            assert ss.jobs_max_session_repositories == 5
+
     def test_returns_default_for_string(self, ss):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(web_search_engine=None)):
             assert ss.web_search_engine == "duckduckgo"
@@ -67,6 +71,11 @@ class TestEnvOverride:
         monkeypatch.setenv("DAIV_SANDBOX_TIMEOUT", "30.5")
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(sandbox_timeout=600)):
             assert ss.sandbox_timeout == 30.5
+
+    def test_env_override_session_repository_limit(self, ss, monkeypatch):
+        monkeypatch.setenv("DAIV_JOBS_MAX_SESSION_REPOSITORIES", "7")
+        with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=3)):
+            assert ss.jobs_max_session_repositories == 7
 
     def test_env_override_small_int(self, ss, monkeypatch):
         monkeypatch.setenv("DAIV_PIPELINE_WATCH_MAX_ATTEMPTS", "2")
