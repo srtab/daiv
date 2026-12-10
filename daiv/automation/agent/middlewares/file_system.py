@@ -69,29 +69,28 @@ def _with_path_reminder(base: str, *extras: str) -> str:
 # One description for both backends, on purpose. The model's grep description is set once per
 # process — via the harness profile for the main agent (``create_deep_agent`` auto-adds its
 # FilesystemMiddleware from the globally-registered profile, no per-call override) and via
-# ``custom_tool_descriptions`` for subagents — and a run's backend (sandbox ERE vs. disk Python
+# ``custom_tool_descriptions`` for subagents — and a run's backend (sandbox RE2 vs. disk Python
 # ``re``) is only known per-run, so the text cannot branch on it without racing concurrent runs.
-# It therefore targets the subset both dialects share: the sandbox runs ``grep -E`` on busybox/musl
-# images where Perl-style escapes and lookaround don't work, while Python ``re`` (the disk backend)
-# rejects POSIX bracket classes like ``[[:space:]]`` — so the description sticks to anchors,
-# alternation, ``[...]`` ranges and escaping, which behave identically on both.
+# It therefore targets the subset both dialects share: RE2 rejects backreferences and lookaround,
+# and Python ``re`` rejects POSIX bracket classes like ``[[:space:]]``.
 _GREP_DESCRIPTION = r"""Search file contents with a regular expression and return matching files or lines.
 
-The pattern is a REGULAR EXPRESSION (POSIX extended / ERE in sandbox runs; Python `re` on local runs).
+The pattern is a REGULAR EXPRESSION (RE2 syntax in sandbox runs; Python `re` on local runs).
 Common constructs work: alternation `foo|bar`, anchors `^def `/`;$`, character classes `[A-Z]`,
-quantifiers `+ * ? {2,3}`, and groups `(...)`. To match a regex metacharacter literally, escape it
+`\d` `\w` `\s`, word boundaries `\b`, quantifiers `+ * ? {2,3}`, lazy `*?`, groups `(...)`, and a
+leading `(?i)` for case-insensitive matching. To match a regex metacharacter literally, escape it
 with a backslash, e.g. `def __init__\(self\)` or `value\.attr`.
 
-Avoid non-portable constructs: Perl-style escapes (`\d` `\w` `\s` `\b`), lookaround `(?=...)`, and
-backreferences are NOT valid POSIX ERE and will match differently (often nothing) on sandbox runs —
-use `[0-9]`, `[A-Za-z0-9_]`, a literal space, and explicit alternation instead.
+Backreferences (`\1`), lookahead and lookbehind (`(?=...)`, `(?<!...)`), and repeat counts over 1000
+are not supported: sandbox runs reject them with an invalid-pattern error.
 
 `output_mode` defaults to `files_with_matches`, which returns FILE PATHS ONLY — no code. To read the
 matching lines (tracing a value, checking how a symbol is used, confirming a call site) you must pass
 `output_mode="content"`. Reaching for a broader pattern will not turn paths into lines; only the mode does.
 
 Examples:
-- Show the matching lines: `grep(pattern="raise [A-Za-z]+Error", output_mode="content")`
+- Show the matching lines: `grep(pattern="raise \w+Error", output_mode="content")`
+- Whole word only: `grep(pattern="\bget_user\b", output_mode="content")`
 - Locate which files match, without their contents: `grep(pattern="TODO")`
 - Anchored alternation in Python files: `grep(pattern="^def |^class ", glob="*.py", output_mode="content")`
 - Match metacharacters literally (escape them): `grep(pattern="value\.attr", output_mode="content")`
@@ -110,7 +109,7 @@ GREP_TOOL_DESCRIPTION = _with_path_reminder(_GREP_DESCRIPTION)
 # since they all share this one ``GrepSchema`` class object. Pinned by
 # tests/.../test_file_system.py::test_grep_arg_schema_describes_regex so a deepagents bump that
 # reworks GrepSchema (or restores the literal wording) fails loudly instead of silently regressing.
-_GREP_PATTERN_ARG_DESCRIPTION = "Regular expression to search for (POSIX extended / ERE syntax)."
+_GREP_PATTERN_ARG_DESCRIPTION = "Regular expression to search for (RE2 syntax)."
 _GREP_PATH_ARG_DESCRIPTION = "Absolute file or directory to search. Defaults to the workspace root."
 
 

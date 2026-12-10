@@ -1080,7 +1080,7 @@
   const UNBOUNDED_RE = /[*+]|\{\d+,\}/y;
   const UNBOUNDED_LIMIT = 3;
 
-  // JS backtracks exponentially (ERE does not) on a repeated group holding a quantifier or an alternation, as in
+  // JS backtracks exponentially (RE2 does not) on a repeated group holding a quantifier or an alternation, as in
   // `(\w+\s?)+` or `(a|aa)*`, and polynomially on several unbounded quantifiers, as in `\s*\s*\s*y`.
   const backtracksBadly = (pattern) => {
     const quantified = [false];
@@ -1114,7 +1114,7 @@
     return false;
   };
 
-  // `u` makes patterns JS would read differently from ERE (`\K`, `[[:alpha:]]`) throw instead of mismatching.
+  // `u` makes patterns JS would read differently from RE2 (`\K`, `[[:alpha:]]`) throw instead of mismatching.
   const patternRE = (pattern) => {
     if (!pattern || backtracksBadly(String(pattern))) return null;
     try {

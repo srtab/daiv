@@ -76,7 +76,7 @@ class DAIVFilesystemBackend(FilesystemBackend):
         max_count: int | None = None,
         context_lines: int = 0,
     ) -> GrepResult:
-        """Regex grep (convergence with the sandbox's ERE search and Claude Code).
+        """Regex grep (convergence with the sandbox's RE2 search and Claude Code).
 
         Validates the pattern with Python ``re`` up front so an invalid regex is a clean,
         model-fixable error rather than a silent zero-match (the inherited backend greps literally
