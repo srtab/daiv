@@ -3,8 +3,8 @@
 Asserts daiv's wire schemas match a JSON-Schema dump from daiv-sandbox so a
 sandbox-side change can't silently break the daiv client.
 
-Refresh ``daiv/core/sandbox/schemas.dump.json`` after any change to
-``daiv-sandbox/daiv_sandbox/schemas.py``.
+Refresh ``daiv/core/sandbox/schemas.dump.json`` by copying daiv-sandbox's
+``internal/api/schemas.dump.json`` after any wire change there.
 """
 
 import json

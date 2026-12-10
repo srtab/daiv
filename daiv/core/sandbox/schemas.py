@@ -265,7 +265,8 @@ class BrowserStartResponse(BaseModel):
     profile: Literal["empty", "restored", "reset"] = Field(
         description=(
             "'empty' on the browser container's first start; 'reset' when its profile could not be read or the "
-            "container was recreated after a removal the service did not initiate; 'restored' otherwise."
+            "container was recreated after a removal the service did not initiate or after a forced stop; "
+            "'restored' otherwise."
         )
     )
     restored_urls: list[str] = Field(default_factory=list, description="Tabs re-opened from the profile, in order.")
