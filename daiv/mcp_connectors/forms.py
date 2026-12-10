@@ -195,14 +195,13 @@ class MCPServerForm(forms.ModelForm):
                     "name",
                     _("An MCP server named '%(name)s' already exists. Choose a different name.") % {"name": name},
                 )
-        if (
-            cleaned.get("tool_filter_mode")
-            and cleaned["tool_filter_mode"] != MCPServer.FilterMode.NONE
-            and not cleaned.get("tool_filter_items")
-        ):
-            self.add_error(
-                "tool_filter_items", _("At least one item is required when a filter mode other than 'none' is set.")
-            )
+        mode = cleaned.get("tool_filter_mode")
+        if mode and mode != MCPServer.FilterMode.NONE and not cleaned.get("tool_filter_items"):
+            if mode == MCPServer.FilterMode.ALLOW:
+                message = _("Switch on at least one tool, or set the server to Disabled.")
+            else:
+                message = _("At least one item is required when a filter mode other than 'none' is set.")
+            self.add_error("tool_filter_items", message)
         return cleaned
 
     def _duplicate_in_scope(self, name: str) -> bool:

@@ -786,3 +786,20 @@ def test_editing_a_personal_server_without_changing_its_address_skips_the_lookup
 
     assert form.is_valid(), form.errors
     assert fake_dns.lookups == []
+
+
+@pytest.mark.django_db
+def test_allow_with_no_tools_says_switch_one_on_or_disable():
+    form = MCPServerForm(
+        data={
+            "name": "demo",
+            "transport": "http",
+            "url": "http://demo",
+            "status": "active",
+            "tool_filter_mode": "allow",
+            "tool_filter_items": "",
+        },
+        scope=MCPServer.Visibility.USER,
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]

@@ -61,6 +61,9 @@ msgstr "Já existe um servidor MCP com o nome '%(name)s'. Escolha um nome difere
 msgid "At least one item is required when a filter mode other than 'none' is set."
 msgstr "É necessário pelo menos um item quando está definido um modo de filtro diferente de 'none'."
 
+msgid "Switch on at least one tool, or set the server to Disabled."
+msgstr "Ative pelo menos uma ferramenta ou defina o servidor como Desativado."
+
 msgid "🔒 keep existing"
 msgstr "🔒 manter existente"
 
