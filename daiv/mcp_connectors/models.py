@@ -12,6 +12,7 @@ from django_extensions.db.models import TimeStampedModel
 
 from core.models import EncryptedJSONFieldDescriptor
 from mcp_connectors.constants import MCP_NAME_RE
+from mcp_connectors.icons import ServerIcon, resolve_icon
 from mcp_connectors.validators import validate_http_url
 
 _UNSET = object()
@@ -190,6 +191,10 @@ class MCPServer(TimeStampedModel):
         row is the source of truth for connection details (URL, headers,
         tool filter, status)."""
         return self.source == self.Source.BUILTIN
+
+    @property
+    def display_icon(self) -> ServerIcon:
+        return resolve_icon(name=self.name, url=self.url, own_icon=self.icon)
 
     @property
     def is_user_scoped(self) -> bool:
