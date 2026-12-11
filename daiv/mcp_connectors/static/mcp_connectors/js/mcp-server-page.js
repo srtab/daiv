@@ -131,6 +131,10 @@
           if (this.name.trim()) this.checkName();
           return;
         }
+        // A page restored from the back-forward cache may predate a save it made.
+        window.addEventListener("pageshow", (event) => {
+          if (event.persisted && this.dirty) window.location.reload();
+        });
         // A re-rendered rejected save holds edits the server never stored: it stays dirty.
         if (!this.dirty) this._trackEdits();
       },

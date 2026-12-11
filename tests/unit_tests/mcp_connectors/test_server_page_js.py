@@ -371,9 +371,11 @@ import vm from "node:vm";
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const submits = [];
 const focused = [];
+let reloads = 0;
 let page;
+const window = Object.assign(new EventTarget(), { location: { reload: () => reloads++ } });
 const sandbox = {
-  window: {},
+  window,
   setTimeout,
   // The manage page's status form: the token, where to go back to and the picked status.
   FormData: class {
@@ -400,10 +402,11 @@ for (const step of payload.steps) {
   if (step.status) page.status = step.status;
   if (step.event) page.$el.dispatchEvent(new Event(step.event));
   if (step.action) page[step.action]();
+  if ("restored" in step) window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: step.restored }));
   await new Promise((resolve) => setTimeout(resolve));
   seen.push({ status: page.status, dirty: page.dirty });
 }
-process.stdout.write(JSON.stringify({ seen, submits, focused }));
+process.stdout.write(JSON.stringify({ seen, submits, focused, reloads }));
 """
 
 
@@ -439,6 +442,21 @@ def test_picking_the_stored_status_again_leaves_the_page_clean():
     assert [step["dirty"] for step in result["seen"]] == [False, True, False]
 
 
+def test_a_dirty_page_restored_from_the_back_forward_cache_reloads():
+    result = _status_steps({"event": "focusin"}, {"status": "on-demand", "event": "change"}, {"restored": True})
+    assert result["seen"][-1]["dirty"] is True
+    assert result["reloads"] == 1
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [[{"restored": True}], [{"event": "focusin"}, {"status": "on-demand", "event": "change"}, {"restored": False}]],
+    ids=["clean-restored", "dirty-fresh-load"],
+)
+def test_a_clean_restored_page_or_a_fresh_load_does_not_reload(steps):
+    assert _status_steps(*steps)["reloads"] == 0
+
+
 EXPR_HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -454,15 +472,18 @@ process.stdout.write(JSON.stringify(payload.states.map((state) => read(Object.as
 
 
 class _PageBindings(ElementStack):
-    """The Tools card count's ``x-text``."""
+    """The Tools card count's ``x-text`` and every ``role="status"`` element with its ancestors' classes."""
 
     def __init__(self):
         super().__init__()
         self.count_expr: str | None = None
+        self.live: list[tuple[dict[str, str | None], list[str]]] = []
 
     def visit(self, tag, classes, attrs):
         if "mcp-tools__count" in classes:
             self.count_expr = attrs["x-text"]
+        if attrs.get("role") == "status":
+            self.live.append((attrs, [c for _tag, ancestor in self.stack for c in ancestor]))
 
 
 def _page_bindings(client, server):
@@ -494,3 +515,22 @@ def test_the_tools_card_counts_only_offered_tools_as_the_head_does(admin_client)
     assert "1 of 2 tools on" in body
     states = ({}, {"on": ["a", "b", "gone"]}, {"on": ["gone"]})
     assert _read(bindings.count_expr, init, *states) == ["1 of 2 on", "2 of 2 on", "0 of 2 on"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("owner", [True, False], ids=["edit", "manage"])
+def test_one_hidden_status_line_announces_unsaved_changes(admin_client, admin_user, member_user, owner):
+    server = MCPServer.objects.create(
+        name="mine", scope="user", user=admin_user if owner else member_user, transport="http", url="https://u.test/mcp"
+    )
+    bindings, init, _body = _page_bindings(admin_client, server)
+    assert len(bindings.live) == 1
+    attrs, ancestors = bindings.live[0]
+    assert "sr-only" in attrs["class"].split()
+    assert "save-bar" not in ancestors
+    assert "x-show" not in attrs
+    assert _read(attrs["x-text"], init, {"dirty": False}, {"dirty": True}, {"dirty": False}) == [
+        "",
+        "Unsaved changes",
+        "",
+    ]

@@ -29,6 +29,11 @@
 
     {% include "mcp_connectors/_page_head.html" %}
 
+    {% if mode != "create" and page_mode != "read" %}
+    {% translate "Unsaved changes" as unsaved %}
+    <div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+    {% endif %}
+
     {% if form.non_field_errors %}
     <div class="notice notice--fail notice--banner mt-6">
         {% icon "exclamation-triangle" "notice__icon" %}
