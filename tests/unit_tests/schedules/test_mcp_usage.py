@@ -156,6 +156,20 @@ class TestMCPServerUsageView:
         assert "Owners" in body
         assert "Admins" not in body
 
+    def test_shadowed_personal_server_is_empty(self, member_client, member_user):
+        server = _server(user=member_user)
+        _server()
+        _schedule(member_user, "Owners", {"docs": "on"})
+
+        assert _get(member_client, server).content == b""
+
+    def test_personal_server_behind_a_disabled_global_still_lists(self, member_client, member_user):
+        server = _server(user=member_user)
+        _server(status=MCPServer.Status.DISABLED)
+        _schedule(member_user, "Owners", {"docs": "on"})
+
+        assert "Owners" in _get(member_client, server).content.decode()
+
     def test_unviewable_server_is_404(self, member_client, admin_user):
         server = _server(user=admin_user)
 

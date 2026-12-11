@@ -15,6 +15,7 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
+from mcp_connectors.listing import shadowing_names
 from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import form_mcp_sheet_context
 from sandbox_envs.selection import resolve_repo_envs
@@ -304,12 +305,15 @@ class ScheduleNextRunsView(LoginRequiredMixin, View):
 
 
 class MCPServerUsageView(LoginRequiredMixin, View):
-    """The schedules that change an MCP server's default, for its page's rail; an empty body when none do."""
+    """The schedules that change an MCP server's default, for its page's rail; an empty body when none do, or when a
+    global server of the same name takes those overrides."""
 
     http_method_names = ["get"]
 
     def get(self, request, server_pk):
         server = MCPServer.objects.viewable_get(request.user, server_pk)
+        if server.is_shadowed_by(shadowing_names()):
+            return HttpResponse()
         if server.status == MCPServer.Status.ON_DEMAND:
             value, title = "on", _("Picked in")
         elif server.status == MCPServer.Status.ACTIVE:
