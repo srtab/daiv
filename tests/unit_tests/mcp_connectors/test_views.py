@@ -395,6 +395,15 @@ def test_delete_builtin_redirects_with_error(client, admin_user):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_builtin_delete_redirects_to_its_page(admin_client, method):
+    obj = MCPServer.objects.create(name="bi2", source=MCPServer.Source.BUILTIN, transport="http", url="builtin://bi2")
+    resp = getattr(admin_client, method)(reverse("mcp_connectors:delete", args=[obj.pk]), follow=True)
+    assert resp.redirect_chain[-1][0] == reverse("mcp_connectors:detail", args=[obj.pk])
+    assert "Built-in MCP servers cannot be deleted." in [str(m) for m in resp.context["messages"]]
+
+
+@pytest.mark.django_db
 def test_set_status_cycles_through_values(client, admin_user):
     obj = MCPServer.objects.create(name="t", transport="http", url="http://x.test", status=MCPServer.Status.ACTIVE)
     client.force_login(admin_user)
@@ -1136,18 +1145,25 @@ def test_member_cannot_manage_other_users_server(member_client, admin_user, rout
 
 
 @pytest.mark.django_db
-def test_global_list_forbidden_for_member(member_client):
-    resp = member_client.get(reverse("mcp_connectors:global_list"))
-    assert resp.status_code == 403
+def test_global_list_redirects_to_scope_filter(admin_client):
+    resp = admin_client.get(reverse("mcp_connectors:global_list"))
+    assert resp.status_code == 302
+    assert resp["Location"] == reverse("mcp_connectors:list") + "?scope=global"
 
 
 @pytest.mark.django_db
-def test_global_list_shows_custom_and_builtin_sections(admin_client):
-    _global(name="custom-one")
-    resp = admin_client.get(reverse("mcp_connectors:global_list"))
-    assert resp.status_code == 200
-    assert b"custom-one" in resp.content
-    assert b"Built-in" in resp.content
+def test_global_create_redirects(admin_client):
+    resp = admin_client.get(reverse("mcp_connectors:global_create"))
+    assert resp.status_code == 302
+    assert resp["Location"] == reverse("mcp_connectors:create") + "?scope=global"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("route", ["global_list", "global_create"])
+def test_global_redirects_need_sign_in(client, route):
+    resp = client.get(reverse(f"mcp_connectors:{route}"))
+    assert resp.status_code == 302
+    assert "login" in resp["Location"]
 
 
 # --- The create page ---

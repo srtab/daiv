@@ -15,13 +15,13 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
 
 from core.encryption import DecryptionError
-from core.mixins import AdminRequiredMixin, Breadcrumb, BreadcrumbMixin
+from core.mixins import Breadcrumb, BreadcrumbMixin
 from mcp_connectors import services
 from mcp_connectors.filters import MCPServerFilter
 from mcp_connectors.forms import (
@@ -53,14 +53,6 @@ def _decorate(servers, *, global_names=frozenset()):
         )
         s.shadowed = s.is_shadowed_by(global_names)
     return servers
-
-
-def _pin_nav_section(request, obj: MCPServer) -> None:
-    """Highlight the global list's sidebar item for a global row. The edit/delete URLs
-    are shared with the personal page and resolve to the personal section by default,
-    so global rows borrow the global list's view name; no-op for user-scoped rows."""
-    if obj.scope == MCPServer.Visibility.GLOBAL:
-        request.nav_view_name = "mcp_connectors:global_list"
 
 
 class MCPServerListView(LoginRequiredMixin, FilterView):
@@ -96,21 +88,6 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             top_owners=top_owners(exclude=user) if user.is_admin else [],
             narrowed=bool((cleaned.get("q") or "").strip() or selected_scope or filterset.owner_user),
         )
-        return ctx
-
-
-class MCPServerGlobalListView(AdminRequiredMixin, TemplateView):
-    """Admin-only management page for GLOBAL rows. A TemplateView, not a
-    FilterView: the page is a union of two sections (custom + built-in), not a
-    single filterable queryset."""
-
-    template_name = "mcp_connectors/global_list.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        global_rows = list(MCPServer.objects.global_servers())
-        ctx["global_custom_servers"] = _decorate([s for s in global_rows if not s.is_builtin()])
-        ctx["global_builtin_servers"] = _decorate([s for s in global_rows if s.is_builtin()])
         return ctx
 
 
@@ -199,8 +176,24 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
         return render(self.request, self.template_name, context, status=status)
 
 
-class MCPServerGlobalCreateView(AdminRequiredMixin, MCPServerCreateView):
-    default_scope = MCPServer.Visibility.GLOBAL
+class MCPServerGlobalListRedirectView(LoginRequiredMixin, RedirectView):
+    """The old global list URL, now the list filtered to global servers."""
+
+    pattern_name = "mcp_connectors:list"
+    query_string = False
+
+    def get_redirect_url(self, *args, **kwargs):
+        return super().get_redirect_url(*args, **kwargs) + "?scope=global"
+
+
+class MCPServerGlobalCreateRedirectView(LoginRequiredMixin, RedirectView):
+    """The old global create URL, now the create page opened for a global server."""
+
+    pattern_name = "mcp_connectors:create"
+    query_string = False
+
+    def get_redirect_url(self, *args, **kwargs):
+        return super().get_redirect_url(*args, **kwargs) + "?scope=global"
 
 
 class MCPServerNameCheckView(LoginRequiredMixin, View):
@@ -231,7 +224,6 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
 
     def get(self, request, pk):
         self.object = MCPServer.objects.viewable_get(request.user, pk)
-        _pin_nav_section(request, self.object)
         form = MCPServerForm(instance=self.object, user=request.user)
         if not self.object.editable_by(request.user):
             return self._render(form, None)
@@ -261,7 +253,6 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
         if not (form_ok and formset_ok):
             # The form wrote the rejected values onto ``obj``: the page around it shows the stored ones.
             self.object = MCPServer.objects.get(pk=obj.pk)
-            _pin_nav_section(request, self.object)
             return self._render(form, formset, status=400)
         saved = form.save(commit=False)
         saved.headers = build_headers_from_formset(formset, existing=existing_headers)
@@ -342,14 +333,13 @@ class MCPServerDeleteView(LoginRequiredMixin, View):
         flash + redirect instead. Returns a response to short-circuit, else None."""
         if obj.is_builtin():
             messages.error(request, _("Built-in MCP servers cannot be deleted."))
-            return redirect(reverse("mcp_connectors:global_list"))
+            return redirect("mcp_connectors:detail", pk=obj.pk)
         return None
 
     def get(self, request, pk):
         obj = MCPServer.objects.manageable_get(request.user, pk)
         if reject := self._reject_builtin(request, obj):
             return reject
-        _pin_nav_section(request, obj)
         breadcrumbs = [
             Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
             Breadcrumb(label=obj.name, url=reverse("mcp_connectors:detail", args=[obj.pk])),
