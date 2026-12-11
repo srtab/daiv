@@ -1,15 +1,50 @@
 # AGENTS.md
 
-This file holds **no rules**. It points to where the rules live, so there is only ever one
-place to change them.
+<!-- bmad:context -->
+<!-- Verified 2026-12-11 against a7e867a0a. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
-## Read first
+## DAIV
 
-`constitutions/index.md` — the reading order. Start there, every session.
+DAIV runs a coding agent on GitLab and GitHub repositories: Django 6 under ASGI, the agent on
+Deep Agents and LangGraph, its commands in daiv-sandbox. This file holds no rules; it points
+to where they live, so there is only ever one place to change them. The rules are in
+`constitutions/`: `constitutions/constitution.md` is the charter, and its Governance section
+ranks the documents against this file and the code.
 
-`constitutions/constitution.md` is the charter — the principles, the technology, the
-workflow and the governance, which ranks the documents against this file and the code.
-The rules themselves are in the documents beside it.
+## Policy
+
+Read the charter and `constitutions/glossary/README.md` (the words to use, not synonyms) at
+the start of every session. Each document below owns the rules for its subject and stays
+normative within it; read it when its trigger matches what you are doing.
+
+- `constitutions/architecture/layering.md` — the app layers, import contracts, the
+  `Workspace`, the extension points. Adding a module or package, importing across apps, or
+  adding an agent tool, a skill, a view or an endpoint.
+- `constitutions/architecture/agent-runtime.md` — how a run is queued, how a tool changes
+  state, the middleware order, repository memory. Queuing or starting a run, adding an agent
+  tool or a middleware, or touching `daiv/memory/`.
+- `constitutions/patterns/code-organization.md` — whether behaviour is a class's method or a
+  function. Adding a module, a function or a helper.
+- `constitutions/patterns/security.md` — the sandbox, egress, credentials, inbound
+  authentication, accounts, repository access, run artifacts, cryptography. Touching any of
+  them, adding an entry point or an admin page, handling a secret, or choosing an algorithm
+  or a TLS setting.
+- `constitutions/patterns/platforms-and-providers.md` — GitLab and GitHub parity, providers,
+  models, shared identifiers. Calling the git platform, or choosing or configuring a model.
+- `constitutions/patterns/errors.md` — failure results, logging, disclosure, run binding.
+  Adding an error path, a log line, a tool's failure result, or an entry point that runs the
+  agent.
+- `constitutions/patterns/tests.md` — test layout, what to test, isolation. Planning or
+  verifying a change, or writing tests.
+- `constitutions/patterns/agent-evals.md` — measuring agent behaviour. Changing a prompt, a
+  built-in skill, a tool description, a subagent, or a middleware that changes what the model
+  sees.
+- `constitutions/patterns/user-docs.md`, and the pages under `docs/` it governs — what a page
+  holds, how it is written and checked. Changing a feature, setting or behaviour users see,
+  or writing a page under `docs/`.
+- `constitutions/patterns/blog-posts.md` — what a daivagent.com post holds, how it is written
+  and checked. Writing, editing or reviewing a post under `daiv/blog/posts/`.
+- `DESIGN.md` — design tokens, components, UI patterns. Changing a template or styles.
 
 ## Where things are
 
@@ -44,17 +79,25 @@ import which.
 | `docs/` | The user documentation |
 | `docker/` | The local stack and the production image |
 
-## Commands
+Read the module docstring of the area you change; detailed behaviour lives there, not here
+(`automation/agent/chat_models.py`, `core/ui_events.py`, `sessions/live/relay.py`,
+`sessions/pipeline_watch/`, `sessions/inbox/`).
+
+## Running and verifying
 
 ```bash
 make up                  # this checkout's stack; a git worktree gets its own (CONTRIBUTING.md "Worktree stacks")
-make lint-fix            # lint and format, fixing what it can; prefer it to make lint
+make lint-fix            # lint and format, fixing what it can; prefer it to make lint when every untracked file is yours
+#   it also rewrites untracked .py files (unsafe fixes on); otherwise fix only your own:
+#   uv run --only-group=dev ruff check --fix <files>; uv run --only-group=dev ruff format <files>
 make lint                # check only: ruff, pyproject-fmt, Djade, the import contracts; CI gate
 make lint-typing         # ty over daiv/ in the full environment; CI gate
 make lint-imports        # the import contracts in .importlinter; part of make lint
-make lint-design         # the design.md linter on DESIGN.md (npx, needs Node); not part of make lint
+make lint-design         # the design.md linter on DESIGN.md (npx, needs Node); not part of make lint, but a CI gate
 make test                # the unit suite with coverage; CI gate
 uv run --only-group=dev djade --target-version 6.0 <file>   # a new template: make lint sees tracked files only, CI sees it
+uv run --only-group=dev prek run <hook> --all-files         # the git hooks; pre-commit cannot parse .pre-commit-config.yaml
+make makemessages        # rewrites every app's .po catalog; git restore the ones your change did not touch
 make integration-tests   # real LLM calls; needs docker/local/app/config.secrets.env; not a gate
 
 make eval-prompts SUITES="skills todos" OUT=eval-runs/before.jsonl   # DAIV_EVAL_REPEATS passes (3) on EVAL_MODEL
@@ -63,8 +106,4 @@ uv run evals/compare_runs.py BEFORE.jsonl AFTER.jsonl   # the pull request's tab
 #   "unconfirmed" prints a make eval-prompts CASES=... re-run per side; pass both with --confirm
 ```
 
-## Before you change code
-
-Read the module docstring of the area you change; detailed behaviour lives there, not here
-(`automation/agent/chat_models.py`, `core/ui_events.py`, `sessions/live/relay.py`,
-`sessions/pipeline_watch/`, `sessions/inbox/`).
+<!-- /bmad:context -->
