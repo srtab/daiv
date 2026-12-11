@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 
 from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -1565,6 +1567,61 @@ def test_pagination_second_page(admin_client):
     for i in range(21):
         _global(name=f"srv-{i:02d}")
     assert _row_pks(_list(admin_client, page=2)) == [MCPServer.objects.get(name="srv-20").pk]
+
+
+def _populate(owners, indexes):
+    tools = [{"name": "t1", "description": "d"}, {"name": "t2", "description": "d"}]
+    headers = [{"name": "X-Key", "mode": MCPServer.HeaderMode.LITERAL, "value": "v"}]
+    for i in indexes:
+        _global(name=f"glob-{i:02d}")
+        for n, owner in enumerate(owners):
+            MCPServer.objects.create(
+                name=f"pers-{n}-{i:02d}",
+                scope=MCPServer.Visibility.USER,
+                user=owner,
+                transport=MCPServer.Transport.HTTP,
+                url="https://u.test/mcp",
+                headers=headers,
+                discovered_tools=tools,
+                icon="<svg></svg>" if i % 2 else "",
+            )
+        _user_server(owners[0], name=f"glob-{i:02d}")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("viewer", "params"),
+    [
+        (viewer, params)
+        for viewer in ("admin_client", "member_client")
+        for params in ({}, {"scope": "global"}, {"scope": "user"}, {"q": "glob"}, {"page": "2"})
+    ]
+    + [("admin_client", {"owner": "member"})],
+)
+def test_list_query_count_does_not_grow_with_rows(request, django_user_model, viewer, params):
+    member = request.getfixturevalue("member_user")
+    admin = request.getfixturevalue("admin_user")
+    client = request.getfixturevalue(viewer)
+    other = django_user_model.objects.create_user(username="other", email="other@example.com")
+    if params.get("owner") == "member":
+        params = {"owner": str(member.pk)}
+    _drop_builtins()
+    url = reverse("mcp_connectors:list")
+
+    def render():
+        with CaptureQueriesContext(connection) as ctx:
+            resp = client.get(url, params)
+        assert resp.status_code == 200
+        return len(ctx), _row_pks(resp.content.decode())
+
+    client.get(url)
+    _populate([member, admin, other], range(8))
+    small_queries, _small_rows = render()
+    _populate([member, admin, other], range(8, 36))
+    large_queries, large_rows = render()
+
+    assert large_rows
+    assert large_queries == small_queries
 
 
 @pytest.mark.django_db
