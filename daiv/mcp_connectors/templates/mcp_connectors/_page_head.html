@@ -20,6 +20,7 @@
     </div>
 
     <div class="page-header__actions">
+        {% if can_edit %}
         <button type="button"
                 class="btn-secondary schedule-head__run"
                 @click="test()"
@@ -28,6 +29,7 @@
             <span x-show="testState !== 'testing'">{% translate "Test connection" %}</span>
             <span x-show="testState === 'testing'" x-cloak>{% translate "Testing…" %}</span>
         </button>
+        {% endif %}
         <form method="post" action="{% url 'mcp_connectors:refresh_tools' object.pk %}">
             {% csrf_token %}
             <input type="hidden" name="next" value="{% url 'mcp_connectors:detail' object.pk %}">

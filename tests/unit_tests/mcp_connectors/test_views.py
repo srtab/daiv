@@ -836,7 +836,7 @@ def test_test_endpoint_reuses_stored_headers_for_existing_server(client, admin_u
     monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:test"),
+        reverse("mcp_connectors:test") + "?scope=global",
         data={
             "name": "rt-test",
             "transport": "http",
@@ -1147,31 +1147,31 @@ def test_test_endpoint_admin_borrows_global_secret(admin_client, monkeypatch):
         return {"ok": True, "tools": []}
 
     monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
-    resp = admin_client.post(reverse("mcp_connectors:test"), data=_probe_data("shared"))
+    resp = admin_client.post(reverse("mcp_connectors:test") + "?scope=global", data=_probe_data("shared"))
     assert resp.status_code == 200
     assert "global-secret" in [h.get("value") for h in captured["payload"]["headers"]]
 
 
-@pytest.mark.django_db
-def test_test_endpoint_admin_global_wins_ambiguity(admin_client, member_user, monkeypatch):
-    """When a global AND a member's user server share a name, an admin borrows the
-    GLOBAL row's secret — the documented tie-break. Guards the ``GLOBAL.first() or
-    …`` ordering in ``_resolve_borrowable`` against a "simplify to one filter" regression."""
+def _same_named_rows(name, *, admin_user, member_user):
     MCPServer.objects.create(
-        name="dup",
+        name=name,
         scope=MCPServer.Visibility.GLOBAL,
         transport=MCPServer.Transport.HTTP,
         url="http://global.test/mcp",
         headers=[{"name": "Authorization", "mode": "literal", "value": "global-secret"}],
     )
-    MCPServer.objects.create(
-        name="dup",
-        scope=MCPServer.Visibility.USER,
-        user=member_user,
-        transport=MCPServer.Transport.HTTP,
-        url="http://user.test/mcp",
-        headers=[{"name": "Authorization", "mode": "literal", "value": "member-secret"}],
-    )
+    for owner, secret in ((admin_user, "admin-secret"), (member_user, "member-secret")):
+        MCPServer.objects.create(
+            name=name,
+            scope=MCPServer.Visibility.USER,
+            user=owner,
+            transport=MCPServer.Transport.HTTP,
+            url="http://user.test/mcp",
+            headers=[{"name": "Authorization", "mode": "literal", "value": secret}],
+        )
+
+
+def _probed_header_values(client, query, name, monkeypatch):
     captured = {}
 
     async def fake_test_connection(payload):
@@ -1179,11 +1179,55 @@ def test_test_endpoint_admin_global_wins_ambiguity(admin_client, member_user, mo
         return {"ok": True, "tools": []}
 
     monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
-    resp = admin_client.post(reverse("mcp_connectors:test"), data=_probe_data("dup"))
+    resp = client.post(reverse("mcp_connectors:test") + query, data=_probe_data(name))
     assert resp.status_code == 200
-    values = [h.get("value") for h in captured["payload"]["headers"]]
-    assert "global-secret" in values
-    assert "member-secret" not in values  # the member's secret must never be borrowed
+    return [h.get("value") for h in captured["payload"]["headers"]]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("query", "borrowed"), [("?scope=global", "global-secret"), ("?scope=user", "admin-secret"), ("", "admin-secret")]
+)
+def test_test_endpoint_admin_borrows_only_from_the_probes_scope(
+    admin_client, admin_user, member_user, monkeypatch, query, borrowed
+):
+    _same_named_rows("dup", admin_user=admin_user, member_user=member_user)
+
+    values = _probed_header_values(admin_client, query, "dup", monkeypatch)
+
+    assert borrowed in values
+    assert ({"global-secret", "admin-secret", "member-secret"} - {borrowed}).isdisjoint(values)
+
+
+@pytest.mark.django_db
+def test_test_endpoint_admin_personal_probe_never_borrows_a_global_secret(admin_client, member_user, monkeypatch):
+    """An admin testing a member's personal "dup" must not send the global "dup" secret to the member's URL."""
+    MCPServer.objects.create(
+        name="dup",
+        scope=MCPServer.Visibility.GLOBAL,
+        transport=MCPServer.Transport.HTTP,
+        url="http://global.test/mcp",
+        headers=[{"name": "Authorization", "mode": "literal", "value": "global-secret"}],
+    )
+
+    values = _probed_header_values(admin_client, "?scope=user", "dup", monkeypatch)
+
+    assert "global-secret" not in values
+
+
+@pytest.mark.django_db
+def test_test_endpoint_member_global_scope_is_still_a_personal_probe(member_client, member_user, monkeypatch):
+    MCPServer.objects.create(
+        name="dup",
+        scope=MCPServer.Visibility.GLOBAL,
+        transport=MCPServer.Transport.HTTP,
+        url="http://global.test/mcp",
+        headers=[{"name": "Authorization", "mode": "literal", "value": "global-secret"}],
+    )
+
+    values = _probed_header_values(member_client, "?scope=global", "dup", monkeypatch)
+
+    assert "global-secret" not in values
 
 
 @pytest.mark.django_db
@@ -1800,6 +1844,17 @@ def test_builtin_detail_has_no_delete(admin_client):
     custom_page = admin_client.get(_detail(custom)).content.decode()
     assert reverse("mcp_connectors:delete", args=[builtin.pk]) not in builtin_page
     assert reverse("mcp_connectors:delete", args=[custom.pk]) in custom_page
+
+
+@pytest.mark.django_db
+def test_detail_offers_test_connection_only_to_an_editor(admin_client, member_client, member_user):
+    g = _global(name="glob")
+    personal = _user_server(member_user, name="mine")
+    test_button = '@click="test()"'
+    assert test_button in admin_client.get(_detail(g)).content.decode()
+    assert test_button in member_client.get(_detail(personal)).content.decode()
+    assert test_button not in member_client.get(_detail(g)).content.decode()
+    assert test_button not in admin_client.get(_detail(personal)).content.decode()
 
 
 @pytest.mark.django_db

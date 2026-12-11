@@ -357,9 +357,9 @@ class MCPServerTestView(LoginRequiredMixin, View):
     """Probe an MCP endpoint from the form's "Test connection" button.
 
     Login-required. The stored-secret borrow (matched by the ``name`` POST param
-    against a saved row) is SCOPED: a member resolves secrets only from their own
-    ``scope=user`` rows; an admin from a GLOBAL row or their OWN personal row —
-    never from another member's personal server (see ``_resolve_borrowable``). A
+    against a saved row) follows the probe's scope: an admin's ``?scope=global``
+    probe resolves secrets only from the GLOBAL row; any other probe only from the
+    requester's OWN ``scope=user`` row (see ``_resolve_borrowable``). A
     ``mode=env_ref`` header in the probe payload is rejected for non-admins so an
     unsaved probe cannot read host env vars either. Every probe connects only to public addresses,
     as the runtime does for a personal server, so the endpoint cannot scan the internal network;
@@ -382,9 +382,10 @@ class MCPServerTestView(LoginRequiredMixin, View):
         # _existing_headers_for_formset), so resolve them from the stored row here —
         # otherwise a blank "preserve existing" secret would probe without it and fail.
         existing_headers = None
+        global_probe = request.user.is_admin and request.GET.get("scope") == MCPServer.Visibility.GLOBAL
         name = request.POST.get("name")
         if name:
-            obj = self._resolve_borrowable(request.user, name)
+            obj = self._resolve_borrowable(request.user, name, global_probe=global_probe)
             if obj is not None:
                 try:
                     existing_headers = obj.headers or []
@@ -404,7 +405,6 @@ class MCPServerTestView(LoginRequiredMixin, View):
         headers = build_headers_from_formset(formset, existing=existing_headers)
         if not request.user.is_admin and any(h.get("mode") == MCPServer.HeaderMode.ENV_REF for h in headers):
             return JsonResponse({"ok": False, "error": "env_ref headers are not allowed"}, status=400)
-        global_probe = request.user.is_admin and request.GET.get("scope") == MCPServer.Visibility.GLOBAL
         payload = {"transport": transport, "url": url, "headers": headers, "public_only": not global_probe}
         started = time.monotonic()
         result = async_to_sync(services.test_connection)(payload)
@@ -417,17 +417,13 @@ class MCPServerTestView(LoginRequiredMixin, View):
         return JsonResponse(result, status=200)
 
     @staticmethod
-    def _resolve_borrowable(user, name):
-        """The saved row whose stored secret this user may borrow when probing.
-        Admins: a GLOBAL row named ``name`` (which wins the ambiguity), else their
-        OWN user-scoped row. Members: only their own user-scoped row named ``name``.
-        Neither may borrow another member's personal secret — that stays private to
-        its owner, matching the per-user isolation the runtime enforces (an admin's
-        own run never loads another member's rows)."""
-        own = MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.USER, user=user)
-        if user.is_admin:
-            return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first() or own.first()
-        return own.first()
+    def _resolve_borrowable(user, name, *, global_probe: bool):
+        """The saved row whose stored secret this probe may borrow: the GLOBAL row named ``name`` for an admin's
+        global probe, else only the requester's own user-scoped row of that name. A probe never borrows across
+        scopes, so a personal server's URL never receives a global secret, and no one borrows another member's."""
+        if global_probe:
+            return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first()
+        return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.USER, user=user).first()
 
 
 def _existing_headers_for_formset(obj: MCPServer) -> tuple[list[dict], bool]:
