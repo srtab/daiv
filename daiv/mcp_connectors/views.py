@@ -357,6 +357,10 @@ class MCPServerStatusView(LoginRequiredMixin, View):
             return HttpResponseBadRequest("invalid status")
         obj.status = status
         obj.save(update_fields=["status", "modified"])
+        messages.success(
+            request,
+            _("MCP server '%(name)s' set to %(status)s.") % {"name": obj.name, "status": obj.get_status_display()},
+        )
         return HttpResponseRedirect(_safe_next(request))
 
 

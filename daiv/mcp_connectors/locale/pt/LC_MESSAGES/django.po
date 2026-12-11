@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 08:28+0000\n"
+"POT-Creation-Date: 2026-12-11 11:42+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -265,11 +265,11 @@ msgstr "Só de leitura"
 msgid "Writes"
 msgstr "Escrita"
 
-msgid "No tools match"
-msgstr "Nenhuma ferramenta corresponde"
-
 msgid "No longer offered"
 msgstr "Já não é oferecida"
+
+msgid "No tools match"
+msgstr "Nenhuma ferramenta corresponde"
 
 msgid "Refresh tools to see this server’s tools"
 msgstr "Atualize as ferramentas para ver as ferramentas deste servidor"
@@ -592,6 +592,9 @@ msgstr "Ainda não há servidores MCP"
 msgid "New MCP server"
 msgstr "Novo servidor MCP"
 
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
 msgid "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset."
 msgstr "Não foi possível desencriptar os cabeçalhos armazenados (a chave de encriptação foi alterada?). A gravação está desativada até serem repostos."
 
@@ -604,9 +607,6 @@ msgstr "A ligação funciona"
 
 msgid "Create server"
 msgstr "Criar servidor"
-
-msgid "Unsaved changes"
-msgstr "Alterações por guardar"
 
 msgid "Discard"
 msgstr "Descartar"
@@ -645,6 +645,10 @@ msgstr "Os servidores MCP incorporados não podem ser eliminados."
 #, python-format
 msgid "MCP server '%(name)s' deleted."
 msgstr "Servidor MCP '%(name)s' eliminado."
+
+#, python-format
+msgid "MCP server '%(name)s' set to %(status)s."
+msgstr "Servidor MCP '%(name)s' definido como %(status)s."
 
 #, python-format
 msgid "Refreshed tools for '%(name)s' (%(count)d found)."

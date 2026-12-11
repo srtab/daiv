@@ -2510,6 +2510,21 @@ def test_set_status_from_manage_page_returns_to_it(admin_client, member_user):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("from_list", [False, True], ids=["manage-page", "list-menu"])
+@pytest.mark.parametrize(("status", "label"), [("on-demand", "On-demand"), ("disabled", "Disabled")])
+def test_set_status_confirms_the_new_status(admin_client, member_user, from_list, status, label):
+    s = _user_server(member_user)
+    back = reverse("mcp_connectors:list") if from_list else _detail(s)
+    resp = admin_client.post(
+        reverse("mcp_connectors:set_status", args=[s.pk]), {"status": status, "next": back}, follow=True
+    )
+    assert resp.redirect_chain == [(back, 302)]
+    assert [(m.level_tag, str(m)) for m in resp.context["messages"]] == [
+        ("success", f"MCP server 'u1' set to {label}.")
+    ]
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("viewer", ["admin_client", "member_client"])
 def test_server_page_loads_the_schedule_usage_card_for_a_global_server(viewer, request):
     g = _global()
