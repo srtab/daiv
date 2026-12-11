@@ -293,6 +293,7 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
                 "status": form["status"].value() or MCPServer.Status.ACTIVE,
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
                 "toolNames": [row["name"] for row in tool_choices],
+                "offeredNames": [row["name"] for row in tool_choices if row["available"]],
                 "filterMode": filter_mode,
                 "filterItems": filter_items,
             },

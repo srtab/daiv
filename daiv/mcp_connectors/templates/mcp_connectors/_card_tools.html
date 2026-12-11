@@ -105,9 +105,11 @@
     {% endif %}
     {% translate "Switch on at least one tool, or set the server to Disabled." as all_off %}
     {% for error in form.tool_filter_mode.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    {% for error in form.tool_filter_items.errors %}{% if not tool_choices or error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
-    {% if tool_choices or mode == "create" %}
-    <p class="field-error" role="alert" x-show="allOff"{% if all_off not in form.tool_filter_items.errors %} x-cloak{% endif %}>{{ all_off }}</p>
+    {% for error in form.tool_filter_items.errors %}{% if error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
+    {% if all_off in form.tool_filter_items.errors %}
+    <p class="field-error" role="alert">{{ all_off }}</p>
+    {% elif tool_choices or mode == "create" %}
+    <p class="field-error" role="alert" x-show="allOff" x-cloak>{{ all_off }}</p>
     {% endif %}
     {% endif %}
 

@@ -1979,6 +1979,25 @@ def test_detail_post_blocking_every_tool_is_rejected(admin_client):
 
 
 @pytest.mark.django_db
+def test_detail_post_blocking_every_offered_tool_shows_the_error_uncloaked(admin_client):
+    g = _tooled_global(mode="allow", items=["a", "gone"], tools=("a", "b"))
+    data = _create_post_data(name=g.name, url=g.url) | {"tool_filter_mode": "block", "tool_filter_items": "a\nb"}
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 400
+    shown = _all_off_errors(resp.content.decode())
+    assert len(shown) == 1
+    assert "x-show" not in shown[0]
+    assert "x-cloak" not in shown[0]
+
+
+@pytest.mark.django_db
+def test_detail_tells_the_page_which_tools_are_offered(admin_client):
+    g = _tooled_global(mode="allow", items=["a", "gone"], tools=("a", "b"))
+    page_init = admin_client.get(_detail(g)).context["page_init"]
+    assert (page_init["toolNames"], page_init["offeredNames"]) == (["a", "b", "gone"], ["a", "b"])
+
+
+@pytest.mark.django_db
 def test_detail_keeps_a_no_longer_offered_tool(admin_client):
     g = _tooled_global(mode="allow", items=["gone"], tools=["a"])
     resp = admin_client.get(_detail(g))

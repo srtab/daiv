@@ -66,8 +66,8 @@ def build_tool_choices(discovered_tools, selected):
     names. Returns ``[]`` when nothing was discovered — the caller then renders
     the textarea fail-safe so a transient discovery failure can't wipe a
     persisted allow/block filter. Otherwise: discovered tools first, then any
-    selected names not in the discovered list (``available=False``) so a
-    renamed/removed tool stays un-checkable.
+    selected names not in the discovered list (``available=False``), so a
+    renamed/removed tool stays listed and can still be switched.
     """
     if not discovered_tools:
         return []

@@ -28,6 +28,7 @@
     status = "active",
     transport = "http",
     toolNames = [],
+    offeredNames = toolNames,
     filterMode = "none",
     filterItems = [],
     dirty = false,
@@ -42,6 +43,7 @@
       status,
       transport,
       toolNames,
+      offeredNames,
       dirty,
       mode,
       on: switches.on,
@@ -70,8 +72,11 @@
         return this._toolFilter().items;
       },
 
+      // Mirrors MCPServerForm.clean: blocking every offered tool is refused even with a no-longer-offered one on.
       get allOff() {
-        return this.toolNames.length > 0 && this.on.length === 0;
+        if (!this.toolNames.length) return false;
+        if (!this.keepNewOn) return this.on.length === 0;
+        return this.offeredNames.length > 0 && this.offeredNames.every((name) => !this.on.includes(name));
       },
 
       get matchingNames() {
@@ -160,6 +165,7 @@
         const switches = switchesFromToolFilter({ mode: kept.mode, items: kept.items, names });
         this.tools = unique;
         this.toolNames = names;
+        this.offeredNames = names;
         this.on = switches.on;
         this.keepNewOn = switches.keepNewOn;
         this.iconHtml = iconHtml;
