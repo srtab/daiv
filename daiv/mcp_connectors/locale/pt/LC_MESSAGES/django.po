@@ -647,8 +647,8 @@ msgid "MCP server '%(name)s' deleted."
 msgstr "Servidor MCP '%(name)s' eliminado."
 
 #, python-format
-msgid "MCP server '%(name)s' set to %(status)s."
-msgstr "Servidor MCP '%(name)s' definido como %(status)s."
+msgid "MCP server '%(name)s' set to '%(status)s'."
+msgstr "Servidor MCP '%(name)s' definido como '%(status)s'."
 
 #, python-format
 msgid "Refreshed tools for '%(name)s' (%(count)d found)."

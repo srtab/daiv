@@ -2529,7 +2529,7 @@ def test_set_status_confirms_the_new_status(admin_client, member_user, from_list
     )
     assert resp.redirect_chain == [(back, 302)]
     assert [(m.level_tag, str(m)) for m in resp.context["messages"]] == [
-        ("success", f"MCP server 'u1' set to {label}.")
+        ("success", f"MCP server 'u1' set to '{label}'.")
     ]
 
 
