@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 02:53+0000\n"
+"POT-Creation-Date: 2026-12-11 08:28+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -253,6 +253,12 @@ msgstr "Teste a ligação para ver as ferramentas deste servidor"
 msgid "Skip it and every tool the server offers will load; you can switch tools off later."
 msgstr "Se o ignorar, todas as ferramentas que o servidor oferece serão carregadas; pode desativá-las mais tarde."
 
+msgid "One tool name per line. Test the connection to pick from the discovered list."
+msgstr "Um nome de ferramenta por linha. Teste a ligação para selecionar da lista descoberta."
+
+msgid "No tools exposed"
+msgstr "Nenhuma ferramenta exposta"
+
 msgid "Read only"
 msgstr "Só de leitura"
 
@@ -265,11 +271,8 @@ msgstr "Nenhuma ferramenta corresponde"
 msgid "No longer offered"
 msgstr "Já não é oferecida"
 
-msgid "No tools exposed"
-msgstr "Nenhuma ferramenta exposta"
-
-msgid "One tool name per line. Test the connection to pick from the discovered list."
-msgstr "Um nome de ferramenta por linha. Teste a ligação para selecionar da lista descoberta."
+msgid "Refresh tools to see this server’s tools"
+msgstr "Atualize as ferramentas para ver as ferramentas deste servidor"
 
 msgid "Turn on tools the server adds later"
 msgstr "Ativar as ferramentas que o servidor adicionar mais tarde"
@@ -510,6 +513,9 @@ msgid "synced %(when)s ago · %(counter)s switched off"
 msgid_plural "synced %(when)s ago · %(counter)s switched off"
 msgstr[0] "sincronizado há %(when)s · %(counter)s desativada"
 msgstr[1] "sincronizado há %(when)s · %(counter)s desativadas"
+
+msgid "Test the connection or refresh tools to see them"
+msgstr "Teste a ligação ou atualize as ferramentas para as ver"
 
 msgid "Refresh tools to discover them"
 msgstr "Atualize as ferramentas para as descobrir"

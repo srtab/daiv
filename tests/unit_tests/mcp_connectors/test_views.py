@@ -1712,18 +1712,27 @@ def test_create_rejected_post_keeps_the_tool_filter(admin_client):
     assert "<textarea" not in tools
 
 
+def _hidden_filter_inputs(tools):
+    return re.findall(r'<input type="hidden" name="tool_filter_(?:mode|items)"[^>]*>', tools)
+
+
 @pytest.mark.django_db
-def test_detail_unsynced_asks_for_a_test(admin_client):
+def test_detail_unsynced_asks_for_a_test_that_fills_the_rows(admin_client):
     obj = MCPServer.objects.create(name="nosync2", transport="http", url="http://x.test")
     resp = admin_client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
-    body = resp.content.decode()
-    assert "Test the connection to see this server’s tools" in body
-    assert 'name="tool_filter_mode" value="none"' in body
-    assert "<textarea" not in body.split('id="mcp-tools"')[1]
+    assert resp.context["page_init"]["toolsFromTest"] is True
+    tools = resp.content.decode().split('id="mcp-tools"')[1]
+    assert "Test the connection to see this server’s tools" in tools
+    assert 'x-for="tool in tools"' in tools
+    hidden = _hidden_filter_inputs(tools)
+    assert len(hidden) == 2
+    assert 'value="none"' in hidden[0]
+    assert not any("disabled" in field for field in hidden)
+    assert "<textarea" not in tools
 
 
 @pytest.mark.django_db
-def test_detail_unsynced_with_active_filter_keeps_the_textarea(admin_client):
+def test_detail_unsynced_with_active_filter_swaps_the_textarea_for_tested_rows(admin_client):
     obj = MCPServer.objects.create(
         name="apifiltered",
         transport="http",
@@ -1732,9 +1741,48 @@ def test_detail_unsynced_with_active_filter_keeps_the_textarea(admin_client):
         tool_filter_items=["tool_a"],
     )
     resp = admin_client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
-    body = resp.content.decode()
-    assert re.search(r'<textarea[^>]*name="tool_filter_items"[^>]*>\s*tool_a\s*</textarea>', body)
-    assert 'type="hidden" name="tool_filter_mode"' not in body
+    assert resp.context["page_init"]["toolsFromTest"] is True
+    tools = resp.content.decode().split('id="mcp-tools"')[1]
+    fallback = re.search(r"<fieldset[^>]*>.*?</fieldset>", tools, re.S).group(0)
+    assert ':disabled="toolNames.length > 0"' in fallback
+    assert re.search(r'<textarea[^>]*name="tool_filter_items"[^>]*>\s*tool_a\s*</textarea>', fallback)
+    assert 'x-for="tool in tools"' in tools
+    hidden = _hidden_filter_inputs(tools)
+    assert len(hidden) == 2
+    assert all(" disabled " in field and ':disabled="!toolNames.length"' in field for field in hidden)
+
+
+@pytest.mark.django_db
+def test_detail_synced_without_tools_says_none_are_exposed(admin_client):
+    obj = MCPServer.objects.create(
+        name="toolless", transport="http", url="http://x.test", discovered_tools=[], tools_synced_at=timezone.now()
+    )
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
+    tools = resp.content.decode().split('id="mcp-tools"')[1]
+    assert "No tools exposed" in tools
+    assert "Test the connection to see this server’s tools" not in tools
+
+
+@pytest.mark.django_db
+def test_detail_with_synced_tools_keeps_its_rows(admin_client):
+    g = _tooled_global()
+    resp = admin_client.get(_detail(g))
+    assert resp.context["page_init"]["toolsFromTest"] is False
+    assert 'x-for="tool in tools"' not in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_unsynced_page_tells_an_editor_to_test_and_a_manager_to_refresh(admin_client, member_client, member_user):
+    s = _user_server(member_user)
+    editor = member_client.get(_detail(s)).content.decode()
+    manager = admin_client.get(_detail(s)).content.decode()
+    editor_tools, editor_rail = editor.split('id="mcp-tools"')[1], editor.split('id="mcp-health-title"')[1]
+    manager_tools, manager_rail = manager.split('id="mcp-tools"')[1], manager.split('id="mcp-health-title"')[1]
+    assert "Test the connection to see this server’s tools" in editor_tools
+    assert "Test the connection or refresh tools to see them" in editor_rail
+    assert "Refresh tools to see this server’s tools" in manager_tools
+    assert "Refresh tools to discover them" in manager_rail
+    assert "Test the connection" not in manager
 
 
 @pytest.mark.django_db

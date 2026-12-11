@@ -198,7 +198,7 @@ def test_test_probes_with_the_scope_picked_now():
 
 
 def test_create_test_lists_the_tools_with_the_kept_filter_and_icon():
-    init = {"testUrl": "/t/", "mode": "create", "filterMode": "block", "filterItems": ["b"]}
+    init = {"testUrl": "/t/", "mode": "create", "toolsFromTest": True, "filterMode": "block", "filterItems": ["b"]}
     page = _act("test", init, TESTED)
     assert page["testState"] == "ok"
     assert page["toolNames"] == ["a", "b"]
@@ -213,6 +213,23 @@ def test_edit_test_leaves_the_server_rendered_tools_alone():
     assert page["testState"] == "ok"
     assert page["toolNames"] == ["x"]
     assert page["iconHtml"] == ""
+
+
+@pytest.mark.parametrize(
+    ("mode", "items", "on", "posted"),
+    [
+        ("block", ["b"], ["a"], ("block", ["b"])),
+        ("allow", ["a", "gone"], ["a"], ("allow", ["a"])),
+        ("none", [], ["a", "b"], ("none", [])),
+    ],
+)
+def test_edit_test_fills_an_unsynced_page_with_the_stored_filters_switches(mode, items, on, posted):
+    init = {"testUrl": "/t/", "mode": "edit", "toolsFromTest": True, "filterMode": mode, "filterItems": items}
+    page = _act("test", init, TESTED)
+    assert page["toolNames"] == ["a", "b"]
+    assert [tool["name"] for tool in page["tools"]] == ["a", "b"]
+    assert page["on"] == on
+    assert (page["filterMode"], page["filterItems"]) == posted
 
 
 def test_untested_create_posts_the_filter_it_was_given():

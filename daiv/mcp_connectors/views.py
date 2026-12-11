@@ -144,6 +144,8 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
             can_pick_scope=can_pick_scope,
             cancel_url=f"{list_url}?scope=global" if scope == MCPServer.Visibility.GLOBAL else list_url,
             tool_choices=[],
+            tools_from_test=True,
+            tools_fallback=False,
             tool_filter_mode=filter_mode,
             tool_filter_items=filter_items,
             page_init={
@@ -152,6 +154,7 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
                 "status": form["status"].value() or MCPServer.Status.ACTIVE,
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
                 "toolNames": [],
+                "toolsFromTest": True,
                 "filterMode": filter_mode,
                 "filterItems": filter_items,
             },
@@ -273,6 +276,7 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
             for name, field in form.fields.items():
                 field.disabled = name not in still_editable
         tool_choices = _tool_rows(discovered, mode=filter_mode, items=filter_items)
+        tools_from_test = page_mode == "edit" and not tool_choices
         context = self.get_context_data(
             object=obj,
             form=form,
@@ -280,6 +284,8 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
             mode="edit",
             page_mode=page_mode,
             tool_choices=tool_choices,
+            tools_from_test=tools_from_test,
+            tools_fallback=tools_from_test and filter_mode != MCPServer.FilterMode.NONE,
             tool_filter_mode=filter_mode,
             tool_filter_items=filter_items,
             health=_health(obj, reason_visible=can_edit),
@@ -294,6 +300,7 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
                 "toolNames": [row["name"] for row in tool_choices],
                 "offeredNames": [row["name"] for row in tool_choices if row["available"]],
+                "toolsFromTest": tools_from_test,
                 "filterMode": filter_mode,
                 "filterItems": filter_items,
             },

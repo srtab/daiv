@@ -71,7 +71,10 @@
             <span class="status-dot status-dot-pending mcp-check__dot"></span>
             <span>
                 <span class="mcp-check__title">{% translate "Tools not synced yet" %}</span>
-                <span class="mcp-check__detail">{% translate "Refresh tools to discover them" %}</span>
+                <span class="mcp-check__detail">
+                    {% if can_edit %}{% translate "Test the connection or refresh tools to see them" %}
+                    {% else %}{% translate "Refresh tools to discover them" %}{% endif %}
+                </span>
             </span>
             {% endif %}
         </li>

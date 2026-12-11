@@ -31,6 +31,7 @@
     offeredNames = toolNames,
     filterMode = "none",
     filterItems = [],
+    toolsFromTest = false,
     dirty = false,
     mode = "edit",
   } = {}) {
@@ -44,6 +45,7 @@
       transport,
       toolNames,
       offeredNames,
+      toolsFromTest,
       dirty,
       mode,
       on: switches.on,
@@ -146,7 +148,7 @@
           if (json.ok) {
             this.testState = "ok";
             this.testElapsedMs = json.elapsed_ms;
-            if (this.mode === "create") this._showTestedTools(json);
+            if (this.toolsFromTest) this._showTestedTools(json);
           } else {
             this.testState = "error";
             this.testError = json.error || "";

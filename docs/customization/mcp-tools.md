@@ -24,7 +24,7 @@ Each server is a row with these settings:
 
 Only admins choose the scope, with **Who it's for** on the new-server page: the first option makes a personal server and **Everyone** makes a global one. For a member, a new server is always personal.
 
-The **Tools** card is empty until DAIV knows the server's tools. On a new server they appear after a successful **Test connection**. On an existing server they appear once DAIV has synced them, and **Refresh tools** syncs them again. The card shows when the last sync ran and how many tools it found, and you can search it and show only the tools that are on or off.
+The **Tools** card is empty until DAIV knows the server's tools. On a new server, or an existing one DAIV has not synced yet, they appear after a successful **Test connection**, and saving syncs them. Otherwise they appear once DAIV has synced them, and **Refresh tools** syncs them again. The card shows when the last sync ran and how many tools it found, and you can search it and show only the tools that are on or off.
 
 ### Tool filtering
 

@@ -4,13 +4,13 @@
     <div class="schedule-card__head">
         <h2 id="mcp-tools-title" class="schedule-card__title">
             {% translate "Tools" %}
-            {% if tool_choices and page_mode != "read" or mode == "create" %}
-            <span class="mcp-tools__count"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}
+            {% if tool_choices and page_mode != "read" or tools_from_test %}
+            <span class="mcp-tools__count"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}
                   x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', on.length).replace('{total}', toolNames.length)"></span>
             {% endif %}
         </h2>
-        {% if tool_choices or mode == "create" %}
-        <div class="mcp-tools__controls"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}>
+        {% if tool_choices or tools_from_test %}
+        <div class="mcp-tools__controls"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}>
             <label for="mcp-tool-query" class="sr-only">{% translate "Filter tools" %}</label>
             <input id="mcp-tool-query" type="text" x-model="toolQuery" @keydown.enter.prevent autocomplete="off"
                    placeholder="{% translate 'Filter tools…' %}" class="mcp-tools__filter">
@@ -28,11 +28,30 @@
         {% endif %}
     </div>
 
+    {% if tools_from_test %}
     {% if mode == "create" %}
     <div class="empty-state empty-state--compact" x-show="!toolNames.length">
         <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
         <p class="empty-state__body">{% translate "Skip it and every tool the server offers will load; you can switch tools off later." %}</p>
     </div>
+    {% elif tools_fallback %}
+    <fieldset class="mt-4 space-y-4" x-show="!toolNames.length" :disabled="toolNames.length > 0">
+        {% include "core/_segmented_field.html" with field=form.tool_filter_mode model="fallbackMode" %}
+        <div x-show="fallbackMode !== 'none'">
+            <label for="{{ form.tool_filter_items.id_for_label }}" class="field-label">{{ form.tool_filter_items.label }}</label>
+            <div class="mt-1.5">{{ form.tool_filter_items }}</div>
+            <p class="field-help">{% translate "One tool name per line. Test the connection to pick from the discovered list." %}</p>
+        </div>
+    </fieldset>
+    {% elif object.tools_synced_at %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "No tools exposed" %}</p>
+    </div>
+    {% else %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
+    </div>
+    {% endif %}
     <div class="mcp-tools__list" x-show="toolNames.length" x-cloak>
         <template x-for="tool in tools" :key="tool.name">
             <label class="mcp-tool-row" data-tool-row x-show="shows(tool.name)">
@@ -77,44 +96,33 @@
         {% endfor %}
     </div>
     <p class="mcp-tools__none" x-show="!matchCount" x-cloak>{% translate "No tools match" %}</p>
-    {% elif page_mode != "edit" %}
+    {% elif page_mode == "manage" and not object.tools_synced_at %}
     <div class="empty-state empty-state--compact">
-        <p class="empty-state__title">{% translate "No tools exposed" %}</p>
-    </div>
-    {% elif tool_filter_mode != "none" %}
-    <div class="mt-4 space-y-4">
-        {% include "core/_segmented_field.html" with field=form.tool_filter_mode model="fallbackMode" %}
-        <div x-show="fallbackMode !== 'none'">
-            <label for="{{ form.tool_filter_items.id_for_label }}" class="field-label">{{ form.tool_filter_items.label }}</label>
-            <div class="mt-1.5">{{ form.tool_filter_items }}</div>
-            <p class="field-help">{% translate "One tool name per line. Test the connection to pick from the discovered list." %}</p>
-        </div>
+        <p class="empty-state__title">{% translate "Refresh tools to see this server’s tools" %}</p>
     </div>
     {% else %}
     <div class="empty-state empty-state--compact">
-        <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
+        <p class="empty-state__title">{% translate "No tools exposed" %}</p>
     </div>
     {% endif %}
 
     {% if page_mode == "edit" %}
-    {% if tool_choices or tool_filter_mode == "none" or mode == "create" %}
-    <input type="hidden" name="tool_filter_mode" value="{{ tool_filter_mode }}" :value="filterMode">
+    <input type="hidden" name="tool_filter_mode" value="{{ tool_filter_mode }}" :value="filterMode"{% if tools_fallback %} disabled :disabled="!toolNames.length"{% endif %}>
     <input type="hidden" name="tool_filter_items"
            value="{% for item in tool_filter_items %}{{ item }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}"
-           :value="filterItems.join('\n')">
-    {% endif %}
+           :value="filterItems.join('\n')"{% if tools_fallback %} disabled :disabled="!toolNames.length"{% endif %}>
     {% translate "Switch on at least one tool, or set the server to Disabled." as all_off %}
     {% for error in form.tool_filter_mode.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
     {% for error in form.tool_filter_items.errors %}{% if error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
     {% if all_off in form.tool_filter_items.errors %}
     <p class="field-error" role="alert">{{ all_off }}</p>
-    {% elif tool_choices or mode == "create" %}
+    {% elif tool_choices or tools_from_test %}
     <p class="field-error" role="alert" x-show="allOff" x-cloak>{{ all_off }}</p>
     {% endif %}
     {% endif %}
 
-    {% if tool_choices and page_mode != "read" or tool_choices|length > 8 or mode == "create" %}
-    <div class="schedule-card__divider mcp-tools__foot"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}>
+    {% if tool_choices and page_mode != "read" or tool_choices|length > 8 or tools_from_test %}
+    <div class="schedule-card__divider mcp-tools__foot"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}>
         {% if page_mode != "read" %}
         <label class="schedule-card__toggle mt-0">
             <span class="toggle-switch">
