@@ -2300,3 +2300,32 @@ def test_create_page_has_no_schedule_usage_card(member_client):
     resp = member_client.get(reverse("mcp_connectors:create"))
     assert resp.status_code == 200
     assert "mcp-usage" not in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_list_has_owner_picker_with_top_owners(admin_client, member_user):
+    member_user.name = "Maria Member"
+    member_user.save()
+    _user_server(member_user, name="members-own")
+    body = _list(admin_client)
+    text = _text(body)
+    assert "Any owner" in text
+    assert "You" in text
+    assert "Maria Member" in text
+    assert "1 personal server" in text
+    assert reverse("picker_users") in body
+
+
+@pytest.mark.django_db
+def test_member_list_has_no_owner_picker(member_client, member_user):
+    _user_server(member_user, name="members-own")
+    body = _list(member_client)
+    assert "owner-btn" not in body
+    assert reverse("picker_users") not in body
+
+
+@pytest.mark.django_db
+def test_owner_picker_button_names_the_owner(admin_client, member_user):
+    _user_server(member_user, name="members-own")
+    body = _text(_list(admin_client, owner=str(member_user.pk)))
+    assert f"Owner: {member_user.email}" in body

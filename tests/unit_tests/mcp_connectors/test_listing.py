@@ -1,8 +1,18 @@
 from __future__ import annotations
 
 import pytest
-from mcp_connectors.listing import ListSummary, RowState, row_state, scope_counts, shadowing_names, summarize
+from mcp_connectors.listing import (
+    ListSummary,
+    RowState,
+    row_state,
+    scope_counts,
+    shadowing_names,
+    summarize,
+    top_owners,
+)
 from mcp_connectors.models import MCPServer
+
+from accounts.models import User
 
 from .helpers import make_server
 
@@ -92,3 +102,30 @@ def test_scope_counts(member_user):
     make_server("g2")
     _personal(member_user, "mine")
     assert scope_counts(MCPServer.objects.all()) == {"all": 3, "global": 2, "personal": 1}
+
+
+@pytest.mark.django_db
+def test_top_owners_orders_by_count_and_excludes_requester(admin_user, member_user):
+    busy = User.objects.create_user(username="busy", email="busy@test.com", password="x", name="Busy")  # noqa: S106
+    quiet = User.objects.create_user(username="quiet", email="quiet@test.com", password="x", name="Quiet")  # noqa: S106
+    idle = User.objects.create_user(username="idle", email="idle@test.com", password="x")  # noqa: S106
+    _personal(quiet, "q1")
+    _personal(busy, "b1")
+    _personal(busy, "b2")
+    _personal(admin_user, "mine")
+    make_server("global-one")
+    owners = top_owners(exclude=admin_user)
+    assert [(u.pk, u.personal_count) for u in owners] == [(busy.pk, 2), (quiet.pk, 1)]
+    assert idle not in owners
+
+
+@pytest.mark.django_db
+def test_top_owners_skips_inactive_users_and_honours_limit(admin_user):
+    gone = User.objects.create_user(username="gone", email="gone@test.com", password="x", is_active=False)  # noqa: S106
+    _personal(gone, "g1")
+    for i in range(3):
+        owner = User.objects.create_user(username=f"o{i}", email=f"o{i}@test.com", password="x")  # noqa: S106
+        _personal(owner, f"s{i}")
+    owners = top_owners(exclude=admin_user, limit=2)
+    assert len(owners) == 2
+    assert gone not in owners

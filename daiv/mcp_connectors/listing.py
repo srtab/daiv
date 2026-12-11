@@ -4,9 +4,11 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from django.db.models import Count, Q
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 
+from accounts.models import User
 from mcp_connectors.models import MCPServer
 from mcp_connectors.services import server_health
 
@@ -72,3 +74,18 @@ def scope_counts(qs) -> dict[str, int]:
     global_count = qs.filter(scope=MCPServer.Visibility.GLOBAL).count()
     personal_count = qs.filter(scope=MCPServer.Visibility.USER).count()
     return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
+
+
+def top_owners(*, exclude: User, limit: int = 5) -> list[User]:
+    """Active members with personal servers, busiest first, each annotated with ``personal_count``."""
+    personal = Q(owned_mcp_servers__scope=MCPServer.Visibility.USER)
+    owners = (
+        User.objects
+        .filter(personal, is_active=True)
+        .exclude(pk=exclude.pk)
+        .annotate(
+            personal_count=Count("owned_mcp_servers", filter=Q(owned_mcp_servers__scope=MCPServer.Visibility.USER))
+        )
+        .order_by("-personal_count", "name")
+    )
+    return list(owners[:limit])

@@ -32,7 +32,7 @@ from mcp_connectors.forms import (
     name_problem,
 )
 from mcp_connectors.icons import resolve_icon
-from mcp_connectors.listing import row_state, scope_counts, shadowing_names, summarize
+from mcp_connectors.listing import row_state, scope_counts, shadowing_names, summarize, top_owners
 from mcp_connectors.models import MCPServer
 
 logger = logging.getLogger("daiv.mcp_connectors")
@@ -93,6 +93,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             is_admin=user.is_admin,
             selected_scope=selected_scope,
             owner_label=_owner_label(filterset.owner_user, viewer=user),
+            top_owners=top_owners(exclude=user) if user.is_admin else [],
             narrowed=bool((cleaned.get("q") or "").strip() or selected_scope or filterset.owner_user),
         )
         return ctx

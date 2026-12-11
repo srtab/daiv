@@ -1054,6 +1054,41 @@ html {
   .mcp-list__search {
     @apply relative min-w-50 flex-1 basis-60;
   }
+  .owner-picker {
+    @apply relative;
+  }
+  .owner-btn {
+    @apply inline-flex h-10.5 max-w-full items-center gap-2 rounded-xl border border-border bg-surface-2 px-3 text-[13px]
+      text-text-muted transition-colors hover:text-text;
+  }
+  .owner-btn__label {
+    @apply max-w-[220px] truncate;
+  }
+  .owner-opt {
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] text-text hover:bg-surface-3;
+  }
+  .owner-opt[aria-pressed="true"] {
+    @apply bg-surface-3 text-text-strong;
+  }
+  .owner-opt__name {
+    @apply min-w-0 flex-1 truncate;
+  }
+  .owner-opt__count {
+    @apply shrink-0 font-mono text-[12px] text-text-faint;
+  }
+  .owner-pop__hint {
+    @apply px-2 pt-1.5 text-[12px] text-text-faint;
+  }
+  .owner-pop__options {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  @media (width >= 1100px) {
+    .owner-pop {
+      left: auto;
+      right: 0;
+      width: 300px;
+    }
+  }
   .mcp-row__tile {
     @apply font-mono text-[13px] font-semibold;
   }

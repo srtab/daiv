@@ -1,9 +1,13 @@
 {% extends "base_app.html" %}
-{% load i18n icon_tags %}
+{% load i18n icon_tags static %}
 
 {% block title %}{% translate "MCP servers" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
+
+{% block alpine_plugins %}
+{% if is_admin %}<script defer src="{% static 'mcp_connectors/js/mcp-server-list.js' %}"></script>{% endif %}
+{% endblock alpine_plugins %}
 
 {% block app_content %}
 <div class="page-header">

@@ -1,0 +1,40 @@
+{% load i18n icon_tags %}
+{% url 'picker_users' as user_picker_url %}
+<div class="owner-picker"
+     x-data="ownerPicker({ href: window.location.pathname + window.location.search })"
+     @keydown.escape.window="open = false">
+    <button type="button" class="owner-btn" @click.stop="toggle()" :aria-expanded="open.toString()" aria-expanded="false">
+        {% icon "users" "h-4 w-4 text-text-faint" %}
+        <span class="owner-btn__label">{{ owner_label }}</span>
+        {% icon "chevron-down" "h-3.5 w-3.5 text-text-faint" %}
+    </button>
+    {% include "core/_sheet_backdrop.html" with show_expr="open" %}
+    <div x-show="open" x-cloak @click.outside="open = false" data-surface class="picker-popover owner-pop">
+        {% translate "Owner" as owner_title %}
+        {% include "core/_sheet_head.html" with title=owner_title close_expr="open = false" %}
+        <input type="search" name="q" autocomplete="off"
+               placeholder="{% translate 'Search members...' %}"
+               hx-get="{{ user_picker_url }}"
+               hx-trigger="input[this.value.length >= 2] changed delay:200ms, search"
+               hx-sync="this:abort"
+               hx-target="#owner-user-list"
+               class="picker-popover__search">
+        <p class="owner-pop__hint">{% translate "Type 2 or more letters to search every member." %}</p>
+        <div id="owner-user-list" class="picker-popover__list picker-popover__list--sm scrollbar-thin"></div>
+        <div class="owner-pop__options">
+            <button type="button" class="owner-opt" aria-pressed="{% if not filter.form.owner.value %}true{% else %}false{% endif %}" @click="pick(null)">
+                <span>{% translate "Any owner" %}</span>
+            </button>
+            <button type="button" class="owner-opt" aria-pressed="{% if filter.form.owner.value == 'me' %}true{% else %}false{% endif %}" @click="pick('me')">
+                <span>{% translate "You" %}</span>
+            </button>
+            {% for owner in top_owners %}
+            <button type="button" class="owner-opt" aria-pressed="{% if filter.form.owner.value == owner.pk|stringformat:'s' %}true{% else %}false{% endif %}" @click="pick('{{ owner.pk }}')">
+                {% include "accounts/_avatar.html" with user=owner %}
+                <span class="owner-opt__name">{{ owner.name|default:owner.email }}</span>
+                <span class="owner-opt__count">{% blocktranslate count counter=owner.personal_count %}{{ counter }} personal server{% plural %}{{ counter }} personal servers{% endblocktranslate %}</span>
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+</div>
