@@ -1083,7 +1083,7 @@ html {
     @apply mt-1 border-t border-border pt-1;
   }
   @media (width >= 1100px) {
-    .owner-pop {
+    .picker-popover--owner {
       left: auto;
       right: 0;
       width: 300px;

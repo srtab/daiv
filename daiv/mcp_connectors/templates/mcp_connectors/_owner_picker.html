@@ -9,7 +9,7 @@
         {% icon "chevron-down" "h-3.5 w-3.5 text-text-faint" %}
     </button>
     {% include "core/_sheet_backdrop.html" with show_expr="open" %}
-    <div x-show="open" x-cloak @click.outside="open = false" data-surface class="picker-popover owner-pop">
+    <div x-show="open" x-cloak @click.outside="open = false" data-surface class="picker-popover picker-popover--owner">
         {% translate "Owner" as owner_title %}
         {% include "core/_sheet_head.html" with title=owner_title close_expr="open = false" %}
         <input type="search" name="q" autocomplete="off"

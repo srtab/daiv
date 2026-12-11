@@ -20,6 +20,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
 const components = {};
+sandbox.surfaceGroup = { join: () => () => {} };
 sandbox.Alpine = { data: (name, factory) => { components[name] = factory; } };
 alpineInit();
 const { window } = sandbox;
@@ -27,6 +28,7 @@ let out;
 if (payload.fn === "withOwner") out = window.withOwner(payload.kwargs.href, payload.kwargs.owner);
 else {
   const picker = components.ownerPicker({ href: payload.kwargs.href });
+  picker.init();
   const steps = payload.kwargs.steps;
   const opened = [];
   for (const [method, arg] of steps) {

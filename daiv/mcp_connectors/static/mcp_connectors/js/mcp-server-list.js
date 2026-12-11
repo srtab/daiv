@@ -14,8 +14,15 @@
   function ownerPicker({ href }) {
     return {
       open: false,
+      _announceOpen: null,
+      init() {
+        this._announceOpen = surfaceGroup.join(() => {
+          this.open = false;
+        });
+      },
       toggle() {
         this.open = !this.open;
+        if (this.open) this._announceOpen();
       },
       pick(owner) {
         window.location.href = withOwner(href, owner);
