@@ -38,23 +38,6 @@ from mcp_connectors.models import MCPServer
 logger = logging.getLogger("daiv.mcp_connectors")
 
 
-def _decorate(servers, *, global_names=frozenset()):
-    """Attach display-only health/exposed/filtered_out/shadowed attributes to each row.
-
-    ``shadowed`` marks a personal server whose name collides with a global one:
-    ``build_runtime_servers`` skips it at runtime (global wins), so the badge tells
-    the owner it does not load — a condition the create-time guard can't catch when
-    the global is added *after* the personal server."""
-    for s in servers:
-        s.health = services.server_health(s) if s.is_loadable else {"ok": True, "reason": None}
-        s.exposed = services.exposed_tools(s)
-        s.filtered_out = (
-            len(s.discovered_tools) - len(s.exposed) if s.tool_filter_mode != MCPServer.FilterMode.NONE else 0
-        )
-        s.shadowed = s.is_shadowed_by(global_names)
-    return servers
-
-
 class MCPServerListView(LoginRequiredMixin, FilterView):
     """Every server the viewer may see, global and personal, in one filterable list."""
 
