@@ -68,6 +68,9 @@ Examples (parameter values shown in JSON form):
   - query: "open pull request"                                # only when browsing by capability"""
 
 
+DIRECT_CALL_HINT = "call them directly by name"
+
+
 def _render_loaded(entries: list[ToolEntry]) -> str:
     """Render the tool_search result body.
 
@@ -89,7 +92,7 @@ def _render_loaded(entries: list[ToolEntry]) -> str:
         else:
             functions.append(f"<function>{json.dumps(entry.openai_schema, separators=(',', ':'))}</function>")
     body = "\n".join(functions)
-    header = f"Loaded {len(entries)} tool(s). Their full schemas follow — call them directly by name."
+    header = f"Loaded {len(entries)} tool(s). Their full schemas follow — {DIRECT_CALL_HINT}."
     return f"{header}\n\n<functions>\n{body}\n</functions>"
 
 
