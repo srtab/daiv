@@ -1376,6 +1376,16 @@ def test_create_just_me_rejects_env_ref_header(admin_client):
 
 
 @pytest.mark.django_db
+def test_create_just_me_env_ref_error_survives_an_invalid_form(admin_client):
+    data = _create_post_data(name="envref", url="not a url") | {"scope": "user"} | _ENV_REF_HEADER
+    resp = admin_client.post(_create(), data=data)
+    assert resp.status_code == 400
+    body = resp.content.decode()
+    assert resp.context["form"].errors["url"]
+    assert '<p class="field-error">Select a valid choice. env_ref is not one of the available choices.</p>' in body
+
+
+@pytest.mark.django_db
 def test_create_offers_env_ref_only_for_everyone(admin_client, member_client):
     admin_body = admin_client.get(_create()).content.decode()
     member_body = member_client.get(_create()).content.decode()

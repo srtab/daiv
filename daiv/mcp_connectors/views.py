@@ -149,7 +149,8 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
         scope = self._scope()
         form = MCPServerForm(request.POST, user=request.user, scope=scope)
         formset = self._formset(request.POST, scope=scope)
-        if not (form.is_valid() and formset.is_valid()):
+        form_ok, formset_ok = form.is_valid(), formset.is_valid()
+        if not (form_ok and formset_ok):
             return self._render(form, formset, scope=scope, status=400)
         obj = form.save(commit=False)
         obj.created_by = request.user
@@ -263,7 +264,8 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
 
         form = MCPServerForm(request.POST, instance=obj, user=request.user)
         formset = MCPServerHeaderFormSet(request.POST, prefix="headers", **self._formset_kwargs(obj))
-        if not (form.is_valid() and formset.is_valid()):
+        form_ok, formset_ok = form.is_valid(), formset.is_valid()
+        if not (form_ok and formset_ok):
             # The form wrote the rejected values onto ``obj``: the page around it shows the stored ones.
             self.object = MCPServer.objects.get(pk=obj.pk)
             _pin_nav_section(request, self.object)
