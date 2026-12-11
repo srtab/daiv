@@ -55,8 +55,10 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
         user = self.request.user
         filterset = self.filterset
         names = shadowing_names()
-        # Runs first so it fills the result cache the paginator then counts and slices.
-        summary = summarize(filterset.qs, shadowing_names=names, viewer=user)
+        # Every match is counted, so leave out the tool catalog; only the page's rows show it.
+        summary = summarize(
+            filterset.qs.select_related(None).defer("discovered_tools"), shadowing_names=names, viewer=user
+        )
         ctx = super().get_context_data(**kwargs)
         for server in ctx["page_obj"].object_list:
             _decorate_row(server, user=user, shadowing_names=names)

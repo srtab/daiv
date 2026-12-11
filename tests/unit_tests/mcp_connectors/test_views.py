@@ -1658,6 +1658,20 @@ def test_list_query_count_does_not_grow_with_rows(request, monkeypatch, django_u
 
 
 @pytest.mark.django_db
+def test_list_reads_tool_catalogs_only_for_the_page(admin_client, admin_user, member_user):
+    _drop_builtins()
+    _populate([admin_user, member_user], range(9))
+
+    with CaptureQueriesContext(connection) as ctx:
+        body = _list(admin_client)
+
+    catalog_reads = [q["sql"] for q in ctx.captured_queries if "discovered_tools" in q["sql"]]
+    assert len(_row_pks(body)) == 20
+    assert catalog_reads
+    assert all("LIMIT 20" in sql for sql in catalog_reads)
+
+
+@pytest.mark.django_db
 def test_shadow_flag_survives_pagination(member_client, member_user):
     """Page 1 ends with the global "zz"; its personal twin opens page 2 and is still flagged."""
     _drop_builtins()
