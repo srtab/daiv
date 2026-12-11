@@ -1082,13 +1082,6 @@ html {
   .owner-pop__options {
     @apply mt-1 border-t border-border pt-1;
   }
-  @media (width >= 1100px) {
-    .picker-popover--owner {
-      left: auto;
-      right: 0;
-      width: 300px;
-    }
-  }
   .mcp-row__tile {
     @apply font-mono text-[13px] font-semibold;
   }
@@ -5413,6 +5406,13 @@ html {
   }
   .picker-popover--wide { width: 340px; }
   .picker-popover--inset { left: 12px; }
+  @media (width >= 1100px) {
+    .picker-popover--owner {
+      left: auto;
+      right: 0;
+      width: 300px;
+    }
+  }
   /* Under the button that opened it, right edges aligned; the bottom sheet below 1100px ignores it. */
   @media (width >= 1100px) {
     .picker-popover--anchored {
