@@ -1,7 +1,7 @@
 # DAIV Constitution
 
-Companion rules are indexed in [index.md](index.md). Every rule names the failure it
-prevents; implementation mechanics and current gaps are linked references.
+Companion rules are indexed in the Policy section of [AGENTS.md](../AGENTS.md). Every rule
+names the failure it prevents; implementation mechanics and current gaps are linked references.
 
 ## Core Principles
 
@@ -178,6 +178,9 @@ Versions cover the charter and its companions:
 If the classification is arguable, the pull request records the reasoning for the approver.
 Finalize the version and amendment date when approval is recorded; keep the original
 ratification date.
+
+**Reasons:** there is no decision log. The reason for a rule sits beside the rule, in its
+_Prevents_ line, and the commit that introduced it holds the rest.
 
 **Exceptions:** a deviation from a MUST needs an approved record in the pull request naming
 the clause, reason, owner, expiry and residual gap. A TODO is not an exception. A permanent
