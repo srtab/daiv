@@ -6,7 +6,7 @@
             {% translate "Tools" %}
             {% if tool_choices and page_mode != "read" or tools_from_test %}
             <span class="mcp-tools__count"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}
-                  x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', on.length).replace('{total}', toolNames.length)"></span>
+                  x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', offeredOnCount).replace('{total}', offeredNames.length)"></span>
             {% endif %}
         </h2>
         {% if tool_choices or tools_from_test %}

@@ -94,6 +94,10 @@
         return this.offeredNames.length > 0 && this.offeredNames.every((name) => !this.on.includes(name));
       },
 
+      get offeredOnCount() {
+        return this.offeredNames.filter((name) => this.on.includes(name)).length;
+      },
+
       get matchingNames() {
         const query = this.toolQuery.trim().toLowerCase();
         return this.toolNames.filter((name) => {

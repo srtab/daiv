@@ -1,7 +1,15 @@
 """``mcp-server-page.js``, the per-tool switches to the stored tool filter, driven under node."""
 
-import pytest
+import json
+import re
 
+from django.urls import reverse
+from django.utils import timezone
+
+import pytest
+from mcp_connectors.models import MCPServer
+
+from tests.unit_tests.htmltree import ElementStack
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -429,3 +437,60 @@ def test_picking_the_stored_status_again_leaves_the_page_clean():
         status="on-demand",
     )
     assert [step["dirty"] for step in result["seen"]] == [False, True, False]
+
+
+EXPR_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const payload = JSON.parse(readFileSync(0, "utf8"));
+const sandbox = { window: {} };
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+const page = sandbox.window.mcpServerPage(payload.init);
+const read = new Function("s", `with (s) { return (${payload.expr}); }`);
+process.stdout.write(JSON.stringify(payload.states.map((state) => read(Object.assign(page, state)))));
+"""
+
+
+class _PageBindings(ElementStack):
+    """The Tools card count's ``x-text``."""
+
+    def __init__(self):
+        super().__init__()
+        self.count_expr: str | None = None
+
+    def visit(self, tag, classes, attrs):
+        if "mcp-tools__count" in classes:
+            self.count_expr = attrs["x-text"]
+
+
+def _page_bindings(client, server):
+    body = client.get(reverse("mcp_connectors:detail", args=[server.pk])).content.decode()
+    init = json.loads(
+        re.search(r'<script id="mcp-server-page-init" type="application/json">(.*?)</script>', body).group(1)
+    )
+    parser = _PageBindings()
+    parser.feed(body)
+    return parser, init, body
+
+
+def _read(expr, init, *states):
+    return run_node(EXPR_HARNESS, {"source": str(MCP_SERVER_PAGE_JS), "init": init, "expr": expr, "states": states})
+
+
+@pytest.mark.django_db
+def test_the_tools_card_counts_only_offered_tools_as_the_head_does(admin_client):
+    server = MCPServer.objects.create(
+        name="g1",
+        transport="http",
+        url="https://g.test/mcp",
+        tool_filter_mode="allow",
+        tool_filter_items=["a", "gone"],
+        discovered_tools=[{"name": "a"}, {"name": "b"}],
+        tools_synced_at=timezone.now(),
+    )
+    bindings, init, body = _page_bindings(admin_client, server)
+    assert "1 of 2 tools on" in body
+    states = ({}, {"on": ["a", "b", "gone"]}, {"on": ["gone"]})
+    assert _read(bindings.count_expr, init, *states) == ["1 of 2 on", "2 of 2 on", "0 of 2 on"]
