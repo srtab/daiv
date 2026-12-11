@@ -1,5 +1,7 @@
 from datetime import time
 
+from django.db import connection
+from django.db.backends.postgresql.base import DatabaseWrapper as PostgreSQLWrapper
 from django.urls import reverse
 
 import pytest
@@ -57,6 +59,19 @@ class TestOverridingMCPServer:
         job = _schedule(admin_user, "Dashed", {"my-docs": "on", "my": "off"})
 
         assert list(ScheduledJob.objects.overriding_mcp_server("my-docs", "on")) == [job]
+
+
+@pytest.mark.parametrize("name", ["42", "my-docs"])
+def test_overriding_mcp_server_reads_the_name_as_an_object_key_on_postgresql(name):
+    postgresql = PostgreSQLWrapper(
+        {**connection.settings_dict, "ENGINE": "django.db.backends.postgresql"}, alias="unconnected"
+    )
+
+    query = ScheduledJob.objects.overriding_mcp_server(name, "on").query
+    sql, params = query.get_compiler(connection=postgresql).as_sql()
+
+    assert "-> %s::text" in sql
+    assert name in params
 
 
 @pytest.mark.django_db
