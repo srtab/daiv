@@ -67,3 +67,58 @@ def test_round_trip_keeps_a_no_longer_offered_name():
         "mode": "block",
         "items": ["gone"],
     }
+
+
+PAGE_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const payload = JSON.parse(readFileSync(0, "utf8"));
+const sandbox = { window: {} };
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+const page = sandbox.window.mcpServerPage(payload.init);
+for (const [key, value] of Object.entries(payload.set || {})) page[key] = value;
+process.stdout.write(JSON.stringify({
+  filterMode: page.filterMode,
+  filterItems: page.filterItems,
+  on: page.on,
+  keepNewOn: page.keepNewOn,
+  shown: page.toolNames.filter((name) => page.shows(name)),
+  matchCount: page.matchCount,
+}));
+"""
+
+
+def _page(init, **set_):
+    return run_node(PAGE_HARNESS, {"source": str(MCP_SERVER_PAGE_JS), "init": init, "set": set_})
+
+
+def test_page_posts_an_untouched_stored_filter_back():
+    page = _page({"toolNames": ["a", "gone"], "filterMode": "allow", "filterItems": ["gone"]})
+    assert (page["filterMode"], page["filterItems"]) == ("allow", ["gone"])
+    assert (page["on"], page["keepNewOn"]) == (["gone"], False)
+
+
+def test_page_switching_a_tool_off_posts_a_block_filter():
+    page = _page({"toolNames": ["a", "b"], "filterMode": "none", "filterItems": []}, on=["a"])
+    assert (page["filterMode"], page["filterItems"]) == ("block", ["b"])
+
+
+def test_page_shows_the_first_eight_matching_rows_until_show_all():
+    names = [f"tool_{i}" for i in range(10)]
+    page = _page({"toolNames": names})
+    assert page["shown"] == names[:8]
+    assert page["matchCount"] == 10
+    assert _page({"toolNames": names}, showAll=True)["shown"] == names
+
+
+def test_page_narrows_rows_by_query_and_view():
+    init = {
+        "toolNames": ["list_issues", "create_issue", "list_projects"],
+        "filterMode": "block",
+        "filterItems": ["create_issue"],
+    }
+    assert _page(init, toolQuery="LIST")["shown"] == ["list_issues", "list_projects"]
+    assert _page(init, toolView="off")["shown"] == ["create_issue"]
+    assert _page(init, toolView="on", toolQuery="proj")["shown"] == ["list_projects"]

@@ -1,0 +1,59 @@
+{% load i18n icon_tags %}
+{% translate "Save your changes first" as save_first %}
+<div class="page-header schedule-head">
+    <div class="page-header__title">
+        <div class="schedule-head__identity">
+            <span class="schedule-head__tile">
+                {% include "mcp_connectors/_server_icon.html" with icon=object.display_icon size="h-5 w-5" %}
+            </span>
+            <div class="min-w-0 grow">
+                <div class="schedule-head__line">
+                    <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ object.name }}</h1>
+                    <span class="status-badge status-badge-success schedule-head__badge" x-show="status === 'active'"{% if page_init.status != "active" %} x-cloak{% endif %}><span class="status-dot status-dot-success"></span>{% translate "Active" %}</span>
+                    <span class="status-badge status-badge-running schedule-head__badge" x-show="status === 'on-demand'"{% if page_init.status != "on-demand" %} x-cloak{% endif %}><span class="status-dot status-dot-running"></span>{% translate "On-demand" %}</span>
+                    <span class="status-badge status-badge-pending schedule-head__badge" x-show="status === 'disabled'"{% if page_init.status != "disabled" %} x-cloak{% endif %}><span class="status-dot status-dot-pending"></span>{% translate "Disabled" %}</span>
+                </div>
+                <p class="schedule-head__meta">{% if object.is_user_scoped %}{% translate "Personal" %}{% else %}{% translate "Global" %}{% endif %} · {{ object.get_source_display }} · {{ object.transport|upper }} · {% if object.tools_synced_at %}{% blocktranslate with on=health.tools_on count counter=health.tools_total %}{{ on }} of {{ counter }} tool on{% plural %}{{ on }} of {{ counter }} tools on{% endblocktranslate %}{% else %}{% translate "Tools not synced yet" %}{% endif %}</p>
+                {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="page-header__actions">
+        <button type="button"
+                class="btn-secondary schedule-head__run"
+                @click="test()"
+                :disabled="{{ headers_locked|yesno:'true,false' }} || testState === 'testing'">
+            {% icon "bolt" "h-4 w-4" %}
+            <span x-show="testState !== 'testing'">{% translate "Test connection" %}</span>
+            <span x-show="testState === 'testing'" x-cloak>{% translate "Testing…" %}</span>
+        </button>
+        <form method="post" action="{% url 'mcp_connectors:refresh_tools' object.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'mcp_connectors:detail' object.pk %}">
+            <button type="submit"
+                    class="btn-secondary schedule-head__run"
+                    :disabled="dirty"
+                    :title="dirty ? '{{ save_first|escapejs }}' : ''">
+                {% icon "arrow-path" "h-4 w-4" %}{% translate "Refresh tools" %}
+            </button>
+        </form>
+        {% if not object.is_builtin %}
+        <div class="relative" x-data="{ open: false }">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% translate 'More actions' %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                <a href="{% url 'mcp_connectors:delete' object.pk %}" class="card__menu-item card__menu-item--danger">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Delete" %}
+                </a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>

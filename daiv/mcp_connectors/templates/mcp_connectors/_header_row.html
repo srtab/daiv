@@ -1,22 +1,26 @@
 {% load i18n icon_tags %}
-<div data-row {% if is_initial %}data-initial{% endif %}
-     class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_8rem_1fr_auto] sm:items-start">
+<div data-row {% if is_initial %}data-initial{% endif %} class="mcp-header-row">
     <div>
+        <label for="{{ header_form.name.id_for_label }}" class="sr-only">{% translate "Header name" %}</label>
         {{ header_form.name }}
         {% for e in header_form.name.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
     </div>
-    <div>{{ header_form.mode }}</div>
     <div>
-        {{ header_form.value }}
+        <div class="field-group">
+            <label for="{{ header_form.mode.id_for_label }}" class="sr-only">{% translate "Mode" %}</label>
+            {{ header_form.mode }}
+            <label for="{{ header_form.value.id_for_label }}" class="sr-only">{% translate "Value" %}</label>
+            {{ header_form.value }}
+        </div>
         {% for e in header_form.value.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
     </div>
-    <div class="flex items-center justify-end sm:pt-0.5">
+    <div>
         <span class="hidden">{{ header_form.DELETE }}</span>
         <button type="button"
                 @click="removeRow($el.closest('[data-row]'))"
-                aria-label="{% translate 'Remove' %}" title="{% translate 'Remove' %}"
-                class="row-remove row-remove--lg">
-            {% icon "trash" "h-5 w-5" %}
+                aria-label="{% translate 'Remove header' %}" title="{% translate 'Remove header' %}"
+                class="btn-icon mcp-header-row__remove">
+            {% icon "x-mark" "h-4 w-4" %}
         </button>
     </div>
 </div>

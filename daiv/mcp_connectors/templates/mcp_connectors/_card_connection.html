@@ -1,0 +1,42 @@
+{% load i18n icon_tags %}
+<section class="panel schedule-card" aria-labelledby="mcp-connection-title">
+    <h2 id="mcp-connection-title" class="schedule-card__title">{% translate "Connection" %}</h2>
+    <div class="mt-4">
+        <label for="{{ form.url.id_for_label }}" class="field-label">{% translate "Server URL" %}</label>
+        <div class="field-group mt-1.5">
+            <select name="{{ form.transport.html_name }}" aria-label="{% translate 'Transport' %}" x-model="transport">
+                {% for value, label in form.transport.field.choices %}
+                {% if value %}<option value="{{ value }}"{% if page_init.transport == value %} selected{% endif %}>{{ value|upper }}</option>{% endif %}
+                {% endfor %}
+            </select>
+            {{ form.url }}
+        </div>
+        {% for error in form.transport.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        {% for error in form.url.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+
+    <div class="schedule-card__divider pt-5">
+        <fieldset{% if headers_locked %} disabled{% endif %}>
+            <span class="field-label">{% translate "Headers" %}</span>
+            <p class="field-help">
+                {% if object.is_user_scoped %}{% translate "Sent with every request." %}
+                {% else %}{% translate "Sent with every request. env_ref reads the value from the server’s environment at run time." %}{% endif %}
+            </p>
+            <div class="mt-3" x-data="djangoFormset({ totalFormsId: '{{ formset.management_form.TOTAL_FORMS.id_for_label }}', initialTotal: {{ formset.total_form_count }} })">
+                {{ formset.management_form }}
+                {% for error in formset.non_form_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                <div x-ref="rows" class="space-y-2">
+                    {% for header_form in formset %}
+                    {% include "mcp_connectors/_header_row.html" with is_initial=True %}
+                    {% endfor %}
+                </div>
+                <template x-ref="rowTemplate">
+                    {% include "mcp_connectors/_header_row.html" with header_form=formset.empty_form %}
+                </template>
+                <button type="button" @click="addRow()" class="btn-ghost-dashed mt-3 text-sm">
+                    {% icon "plus" "h-4 w-4" %} {% translate "Add header" %}
+                </button>
+            </div>
+        </fieldset>
+    </div>
+</section>

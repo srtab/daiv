@@ -1,0 +1,74 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{{ object.name }} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/django-formset.js' %}"></script>
+<script defer src="{% static 'mcp_connectors/js/mcp-server-page.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{{ page_init|json_script:"mcp-server-page-init" }}
+
+<div x-data="mcpServerPage({
+         ...JSON.parse(document.getElementById('mcp-server-page-init').textContent),
+         testUrl: '{% url 'mcp_connectors:test' %}?scope={{ object.scope|urlencode }}',
+         dirty: {{ form.is_bound|yesno:'true,false' }},
+         mode: '{{ mode }}',
+     })">
+
+    {% include "mcp_connectors/_page_head.html" %}
+
+    {% if form.non_field_errors %}
+    <div class="notice notice--fail notice--banner mt-6">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0">
+            {% for error in form.non_field_errors %}
+            <p class="notice__title">{{ error }}</p>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if headers_locked %}
+    <div class="notice notice--found mt-6">
+        {% icon "lock-closed" "notice__icon" %}
+        <p>
+            {% translate "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset." %}
+        </p>
+    </div>
+    {% endif %}
+
+    <div class="schedule-page">
+        <form id="mcp-server-form" method="post" x-ref="form" class="schedule-page__form">
+            {% csrf_token %}
+            <input type="hidden" name="name" value="{{ object.name }}">
+            <div class="schedule-page__fields">
+                {% include "mcp_connectors/_card_loads.html" %}
+                {% include "mcp_connectors/_card_connection.html" %}
+                {% include "mcp_connectors/_card_tools.html" %}
+            </div>
+
+            <div class="save-bar" x-show="dirty" x-cloak>
+                <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+                <div class="save-bar__actions">
+                    <a href="{% url 'mcp_connectors:detail' object.pk %}" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
+                    <button type="submit" class="btn-accent btn-sm"{% if headers_locked %} disabled{% endif %}>{% translate "Save changes" %}</button>
+                </div>
+            </div>
+        </form>
+
+        {% include "mcp_connectors/_rail_health.html" %}
+        {% include "mcp_connectors/_rail_about.html" %}
+    </div>
+</div>
+{% endblock app_content %}

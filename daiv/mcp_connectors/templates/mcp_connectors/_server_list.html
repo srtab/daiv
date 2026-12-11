@@ -60,6 +60,7 @@
         <div class="flex flex-wrap items-center gap-3">
             <form method="post" action="{% url 'mcp_connectors:refresh_tools' s.pk %}">
                 {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button type="submit" title="{% translate 'Refresh tools' %}" class="btn-icon">
                     {% icon "arrow-path" "h-4 w-4" %}
                 </button>
@@ -68,6 +69,7 @@
                 {% for value, label in s.Status.choices %}
                 <form method="post" action="{% url 'mcp_connectors:set_status' s.pk %}">
                     {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <input type="hidden" name="status" value="{{ value }}">
                     <button type="submit" {% if s.status == value %}disabled{% endif %}
                             aria-pressed="{% if s.status == value %}true{% else %}false{% endif %}"

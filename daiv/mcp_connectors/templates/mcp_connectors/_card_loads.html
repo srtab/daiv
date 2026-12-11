@@ -1,0 +1,28 @@
+{% load i18n %}
+<section class="panel schedule-card" aria-labelledby="mcp-loads-title">
+    <h2 id="mcp-loads-title" class="schedule-card__title">{% translate "When it loads" %}</h2>
+    <div class="choice-cards" role="radiogroup" aria-labelledby="mcp-loads-title">
+        {% for value, label in form.status.field.choices %}
+        <label class="choice-card">
+            <input type="radio" name="{{ form.status.html_name }}" value="{{ value }}" x-model="status" class="choice-card__input"
+                   {% if page_init.status == value %}checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{{ label }}</span>
+                <span class="choice-card__desc">
+                    {% if value == "active" %}{% translate "In every run, unless someone switches it off" %}
+                    {% elif value == "on-demand" %}{% translate "Off until a chat or schedule picks it" %}
+                    {% else %}{% translate "Never loads; settings are kept" %}{% endif %}
+                </span>
+            </span>
+        </label>
+        {% endfor %}
+    </div>
+    {% for error in form.status.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+
+    <div class="schedule-card__divider pt-5">
+        <label for="{{ form.description.id_for_label }}" class="field-label">{% translate "Description" %}</label>
+        <div class="mt-1.5">{{ form.description }}</div>
+        <p class="field-help">{% translate "Tells people what this server is for. The agent doesn’t see it." %}</p>
+        {% for error in form.description.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+</section>

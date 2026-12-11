@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import re
+
+from django.contrib.messages import get_messages
 from django.urls import reverse
+from django.utils import timezone
 
 import pytest
 from mcp_connectors.models import MCPServer
@@ -87,16 +91,16 @@ def test_member_can_create_personal_server(member_client, member_user):
 
 
 @pytest.mark.django_db
-def test_member_cannot_edit_global(member_client):
+def test_member_can_open_a_global_servers_page(member_client):
     g = _global()
-    resp = member_client.get(reverse("mcp_connectors:edit", args=[g.pk]))
-    assert resp.status_code == 403
+    resp = member_client.get(reverse("mcp_connectors:detail", args=[g.pk]))
+    assert resp.status_code == 200
 
 
 @pytest.mark.django_db
 def test_member_cannot_edit_other_users_server(member_client, admin_user):
     other = _user_server(admin_user, name="theirs")
-    resp = member_client.get(reverse("mcp_connectors:edit", args=[other.pk]))
+    resp = member_client.get(reverse("mcp_connectors:detail", args=[other.pk]))
     assert resp.status_code == 404
 
 
@@ -109,13 +113,13 @@ def test_admin_can_delete_member_server(admin_client, member_user):
 
 
 @pytest.mark.django_db
-def test_admin_cannot_edit_member_server(admin_client, member_user):
+def test_admin_can_open_a_member_servers_page(admin_client, member_user):
     s = _user_server(member_user)
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[s.pk]))
-    assert resp.status_code == 404  # oversight = manage only, not edit
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[s.pk]))
+    assert resp.status_code == 200
 
 
-# The edit POST re-derives the object via ``scoped_get`` on its own code path (not the
+# The page's POST re-derives the object via ``scoped_get`` on its own code path (not the
 # GET path, and distinct from the ``manageable_get`` path the toggle/delete/refresh
 # tests cover), so the authorization must be asserted for the mutating verb too — a
 # regression guarding only GET would let the write through. Each asserts the row is
@@ -126,7 +130,7 @@ def test_admin_cannot_edit_member_server(admin_client, member_user):
 def test_member_cannot_edit_global_via_post(member_client):
     g = _global(name="glob")
     data = _create_post_data(name="glob", url="https://changed.test/mcp")
-    resp = member_client.post(reverse("mcp_connectors:edit", args=[g.pk]), data=data)
+    resp = member_client.post(reverse("mcp_connectors:detail", args=[g.pk]), data=data)
     assert resp.status_code == 403
     g.refresh_from_db()
     assert g.url == "https://g.test/mcp"  # write did not land
@@ -136,7 +140,7 @@ def test_member_cannot_edit_global_via_post(member_client):
 def test_member_cannot_edit_other_users_server_via_post(member_client, admin_user):
     other = _user_server(admin_user, name="theirs")
     data = _create_post_data(name="theirs", url="https://changed.test/mcp")
-    resp = member_client.post(reverse("mcp_connectors:edit", args=[other.pk]), data=data)
+    resp = member_client.post(reverse("mcp_connectors:detail", args=[other.pk]), data=data)
     assert resp.status_code == 404
     other.refresh_from_db()
     assert other.url == "https://u.test/mcp"  # write did not land
@@ -146,7 +150,7 @@ def test_member_cannot_edit_other_users_server_via_post(member_client, admin_use
 def test_admin_cannot_edit_member_server_via_post(admin_client, member_user):
     s = _user_server(member_user, name="members-own")
     data = _create_post_data(name="members-own", url="https://changed.test/mcp")
-    resp = admin_client.post(reverse("mcp_connectors:edit", args=[s.pk]), data=data)
+    resp = admin_client.post(reverse("mcp_connectors:detail", args=[s.pk]), data=data)
     assert resp.status_code == 404  # oversight = manage only, not edit
     s.refresh_from_db()
     assert s.url == "https://u.test/mcp"  # write did not land
@@ -204,8 +208,6 @@ def test_create_get_exposes_add_header_affordance(client, admin_user):
 
 @pytest.mark.django_db
 def test_cancel_link_is_scope_aware(admin_client):
-    import re
-
     personal = admin_client.get(reverse("mcp_connectors:create")).content.decode()
     glob = admin_client.get(reverse("mcp_connectors:global_create")).content.decode()
     # Extract the Cancel link's href from the Actions section (look for button after "Save")
@@ -252,7 +254,7 @@ def test_edit_custom_updates_fields(client, admin_user):
     obj = MCPServer.objects.create(name="ed", transport="http", url="http://old.test")
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "ed",
             "transport": "http",
@@ -280,8 +282,6 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
     An ``env_ref`` value is not a secret: it is shown verbatim and gets no such
     placeholder.
     """
-    import re
-
     obj = MCPServer.objects.create(
         name="hdrs",
         transport="http",
@@ -292,7 +292,7 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
         ],
     )
     client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
+    resp = client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
     body = resp.content.decode()
     assert resp.status_code == 200
     assert "data-initial" in body  # server-rendered row marker the JS remove() relies on
@@ -327,7 +327,7 @@ def test_edit_post_adds_removes_and_preserves_headers(client, admin_user):
     )
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "rt",
             "transport": "http",
@@ -369,7 +369,7 @@ def test_edit_builtin_full_form_persists(client, admin_user):
     )
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "bi",
             "description": "repointed at on-prem bridge",
@@ -398,7 +398,7 @@ def test_edit_builtin_rename_rejected(client, admin_user):
     )
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "renamed",
             "transport": "http",
@@ -571,7 +571,7 @@ def test_edit_get_passes_discovered_tools_into_form(client, admin_user):
         ],
     )
     client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
+    resp = client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
     assert resp.status_code == 200
     assert b'type="checkbox"' in resp.content
     assert b"alpha" in resp.content
@@ -594,7 +594,7 @@ def test_edit_get_renders_read_only_pills(client, admin_user):
         ],
     )
     client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
+    resp = client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
     assert resp.status_code == 200
     assert b"mcp-tool-row__pill--ro" in resp.content
     assert b"mcp-tool-row__pill--rw" in resp.content
@@ -617,7 +617,7 @@ def test_edit_post_preserves_multiple_checkbox_selections(client, admin_user):
     )
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "multi",
             "transport": "http",
@@ -648,7 +648,7 @@ def test_edit_post_triggers_tool_sync(client, admin_user, monkeypatch):
     monkeypatch.setattr("mcp_connectors.views.services.sync_discovered_tools", fake_sync)
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "synced",
             "transport": "http",
@@ -700,13 +700,11 @@ def test_create_post_triggers_tool_sync(client, admin_user, monkeypatch):
 @pytest.mark.django_db
 def test_edit_post_warns_when_sync_fails(client, admin_user, monkeypatch):
     """A failed on-save probe adds a soft warning flash but the save still succeeds."""
-    from django.contrib.messages import get_messages
-
     obj = MCPServer.objects.create(name="warned", transport="http", url="http://old.test")
     monkeypatch.setattr("mcp_connectors.views.services.sync_discovered_tools", lambda s: {"ok": False, "error": "boom"})
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "warned",
             "transport": "http",
@@ -739,7 +737,7 @@ def test_edit_post_refuses_when_headers_undecryptable(client, admin_user):
     MCPServer.objects.filter(pk=obj.pk).update(_headers_encrypted="not-a-fernet-token")
     client.force_login(admin_user)
     resp = client.post(
-        reverse("mcp_connectors:edit", args=[obj.pk]),
+        reverse("mcp_connectors:detail", args=[obj.pk]),
         data={
             "name": "locked",
             "transport": "http",
@@ -755,7 +753,7 @@ def test_edit_post_refuses_when_headers_undecryptable(client, admin_user):
         follow=False,
     )
     assert resp.status_code == 302
-    assert reverse("mcp_connectors:edit", args=[obj.pk]) in resp["Location"]
+    assert reverse("mcp_connectors:detail", args=[obj.pk]) in resp["Location"]
     obj.refresh_from_db()
     assert obj.url == "http://locked.test"
     assert obj._headers_encrypted == "not-a-fernet-token"
@@ -877,42 +875,39 @@ def test_refresh_tools_triggers_sync_and_redirects(client, admin_user, monkeypat
     client.force_login(admin_user)
     resp = client.post(reverse("mcp_connectors:refresh_tools", args=[obj.pk]))
     assert resp.status_code == 302
-    # obj defaults to GLOBAL scope, so the fallback redirect matches its scope.
-    assert resp.url == reverse("mcp_connectors:global_list")
+    assert resp.url == reverse("mcp_connectors:list")
     assert called["name"] == "rf-ok"
 
 
 @pytest.mark.django_db
-def test_refresh_tools_next_edit_redirects_to_edit(client, admin_user, monkeypatch):
-    obj = MCPServer.objects.create(name="rf-edit", transport="http", url="http://x.test")
+@pytest.mark.parametrize(("route", "data"), [("refresh_tools", {}), ("set_status", {"status": "disabled"})])
+def test_refresh_redirects_to_safe_next(admin_client, monkeypatch, route, data):
+    obj = _global()
     monkeypatch.setattr("mcp_connectors.views.services.sync_discovered_tools", lambda s: {"ok": True, "count": 0})
-    client.force_login(admin_user)
-    resp = client.post(reverse("mcp_connectors:refresh_tools", args=[obj.pk]), data={"next": "edit"})
-    assert resp.status_code == 302
-    assert resp.url == reverse("mcp_connectors:edit", args=[obj.pk])
+    detail_url = reverse("mcp_connectors:detail", args=[obj.pk])
+    url = reverse(f"mcp_connectors:{route}", args=[obj.pk])
+
+    assert admin_client.post(url, data | {"next": detail_url}).url == detail_url
+    assert admin_client.post(url, data | {"next": "https://evil.test/"}).url == reverse("mcp_connectors:list")
+    assert admin_client.post(url, data | {"next": "edit"}).url == reverse("mcp_connectors:list")
 
 
 @pytest.mark.django_db
 def test_refresh_tools_reports_sync_failure(client, admin_user, monkeypatch):
     """A failed sync (``ok=False``) flashes an error and still redirects to the list
     without crashing — exercises the view's ``messages.error`` branch."""
-    from django.contrib.messages import get_messages
-
     obj = MCPServer.objects.create(name="rf-bad", transport="http", url="http://x.test")
     monkeypatch.setattr("mcp_connectors.views.services.sync_discovered_tools", lambda s: {"ok": False, "error": "boom"})
     client.force_login(admin_user)
     resp = client.post(reverse("mcp_connectors:refresh_tools", args=[obj.pk]))
     assert resp.status_code == 302
-    # obj defaults to GLOBAL scope, so the fallback redirect matches its scope.
-    assert resp.url == reverse("mcp_connectors:global_list")
+    assert resp.url == reverse("mcp_connectors:list")
     stored = list(get_messages(resp.wsgi_request))
     assert any(m.level_tag == "error" for m in stored)
 
 
 @pytest.mark.django_db
 def test_list_renders_exposed_tool_pills(client, admin_user):
-    from django.utils import timezone
-
     MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
     MCPServer.objects.create(
         name="withtools",
@@ -1450,11 +1445,11 @@ def test_global_section_is_read_only_on_personal_page_even_for_admin(admin_clien
 
 
 @pytest.mark.django_db
-def test_set_status_global_redirects_to_global_list(admin_client):
+def test_set_status_global_without_next_redirects_to_list(admin_client):
     g = _global(name="tgl")
     resp = admin_client.post(reverse("mcp_connectors:set_status", args=[g.pk]), {"status": "disabled"})
     assert resp.status_code == 302
-    assert resp.url == reverse("mcp_connectors:global_list")
+    assert resp.url == reverse("mcp_connectors:list")
 
 
 @pytest.mark.django_db
@@ -1468,28 +1463,6 @@ def test_set_status_personal_redirects_to_list(member_client, member_user):
 def test_delete_global_redirects_to_global_list(admin_client):
     g = _global(name="delg")
     resp = admin_client.post(reverse("mcp_connectors:delete", args=[g.pk]))
-    assert resp.url == reverse("mcp_connectors:global_list")
-
-
-@pytest.mark.django_db
-def test_edit_global_save_redirects_to_global_list(admin_client):
-    g = _global(name="edg")
-    resp = admin_client.post(
-        reverse("mcp_connectors:edit", args=[g.pk]),
-        data={
-            "name": "edg",
-            "transport": "http",
-            "url": "http://edg.test",
-            "status": "active",
-            "tool_filter_mode": "none",
-            "tool_filter_items": "",
-            "headers-TOTAL_FORMS": "0",
-            "headers-INITIAL_FORMS": "0",
-            "headers-MIN_NUM_FORMS": "0",
-            "headers-MAX_NUM_FORMS": "50",
-        },
-    )
-    assert resp.status_code == 302
     assert resp.url == reverse("mcp_connectors:global_list")
 
 
@@ -1528,23 +1501,17 @@ def test_create_failed_post_with_filter_keeps_section_visible(admin_client):
 
 
 @pytest.mark.django_db
-def test_edit_synced_shows_tool_filter(admin_client):
-    from django.utils import timezone
-
-    obj = MCPServer.objects.create(name="synced", transport="http", url="http://x.test", tools_synced_at=timezone.now())
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
-    assert resp.context["tool_filter_visible"] is True
-
-
-@pytest.mark.django_db
-def test_edit_unsynced_hides_tool_filter(admin_client):
+def test_detail_unsynced_asks_for_a_test(admin_client):
     obj = MCPServer.objects.create(name="nosync2", transport="http", url="http://x.test")
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
-    assert resp.context["tool_filter_visible"] is False
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
+    body = resp.content.decode()
+    assert "Test the connection to see this server’s tools" in body
+    assert 'name="tool_filter_mode" value="none"' in body
+    assert "<textarea" not in body.split('id="mcp-tools"')[1]
 
 
 @pytest.mark.django_db
-def test_edit_unsynced_with_active_filter_stays_visible(admin_client):
+def test_detail_unsynced_with_active_filter_keeps_the_textarea(admin_client):
     obj = MCPServer.objects.create(
         name="apifiltered",
         transport="http",
@@ -1552,14 +1519,14 @@ def test_edit_unsynced_with_active_filter_stays_visible(admin_client):
         tool_filter_mode=MCPServer.FilterMode.ALLOW,
         tool_filter_items=["tool_a"],
     )
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
-    assert resp.context["tool_filter_visible"] is True
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[obj.pk]))
+    body = resp.content.decode()
+    assert re.search(r'<textarea[^>]*name="tool_filter_items"[^>]*>\s*tool_a\s*</textarea>', body)
+    assert 'type="hidden" name="tool_filter_mode"' not in body
 
 
 @pytest.mark.django_db
-def test_edit_refresh_is_icon_button_with_metadata(admin_client):
-    from django.utils import timezone
-
+def test_detail_header_actions_refresh_back_to_the_page(admin_client):
     obj = MCPServer.objects.create(
         name="meta",
         transport="http",
@@ -1567,10 +1534,15 @@ def test_edit_refresh_is_icon_button_with_metadata(admin_client):
         discovered_tools=[{"name": "t1"}, {"name": "t2"}],
         tools_synced_at=timezone.now(),
     )
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[obj.pk]))
+    detail_url = reverse("mcp_connectors:detail", args=[obj.pk])
+    resp = admin_client.get(detail_url)
     body = resp.content.decode()
-    assert 'form="refresh-tools-form"' in body  # icon button submits the hidden form
-    assert "2 tools" in body  # discovered count in the legend metadata
+    refresh_form = re.search(
+        rf'<form[^>]*action="{reverse("mcp_connectors:refresh_tools", args=[obj.pk])}".*?</form>', body, re.DOTALL
+    )
+    assert refresh_form and f'name="next" value="{detail_url}"' in refresh_form.group(0)
+    assert "Test connection" in body
+    assert "2 tools discovered" in body
 
 
 @pytest.mark.django_db
@@ -1674,6 +1646,203 @@ def test_edit_form_tests_the_connection_with_the_servers_scope(admin_client, adm
     owner = admin_user if scope == "user" else None
     server = MCPServer.objects.create(name="srv", scope=scope, user=owner, transport="http", url="https://x.test/mcp")
 
-    resp = admin_client.get(reverse("mcp_connectors:edit", args=[server.pk]))
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[server.pk]))
 
     assert f"testUrl: '{reverse('mcp_connectors:test')}?scope={scope}'" in resp.content.decode()
+
+
+# --- The server page ---
+
+
+def _detail(server):
+    return reverse("mcp_connectors:detail", args=[server.pk])
+
+
+def _tooled_global(name="g1", *, mode="none", items=(), tools=("a", "b")):
+    return MCPServer.objects.create(
+        name=name,
+        scope=MCPServer.Visibility.GLOBAL,
+        transport=MCPServer.Transport.HTTP,
+        url="https://g.test/mcp",
+        tool_filter_mode=mode,
+        tool_filter_items=list(items),
+        discovered_tools=[{"name": t, "description": f"does {t}"} for t in tools],
+        tools_synced_at=timezone.now(),
+    )
+
+
+@pytest.mark.django_db
+def test_detail_get_renders_for_admin_on_global(admin_client):
+    g = _global()
+    resp = admin_client.get(_detail(g))
+    assert resp.status_code == 200
+    assert "mcp_connectors/server_page.html" in [t.name for t in resp.templates]
+    body = resp.content.decode()
+    for title in ("When it loads", "Connection", "Tools"):
+        assert title in body
+    assert resp.context["mode"] == "edit"
+    assert resp.context["can_edit"] is True
+    assert resp.context["can_manage"] is True
+    assert [(str(c["label"]), c["url"]) for c in resp.context["breadcrumbs"]] == [
+        ("MCP servers", reverse("mcp_connectors:list")),
+        ("g1", None),
+    ]
+
+
+@pytest.mark.django_db
+def test_detail_post_saves_and_stays_on_page(admin_client):
+    g = _global()
+    data = _create_post_data(name="g1", url="https://g.test/mcp") | {"description": "Shared tracker"}
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 302
+    assert resp.url == _detail(g)
+    assert "MCP server 'g1' updated." in [str(m) for m in get_messages(resp.wsgi_request)]
+    g.refresh_from_db()
+    assert g.description == "Shared tracker"
+
+
+@pytest.mark.django_db
+def test_old_edit_url_redirects_to_detail(admin_client):
+    g = _global()
+    resp = admin_client.get(reverse("mcp_connectors:edit", args=[g.pk]))
+    assert resp.status_code == 307
+    assert resp["Location"] == _detail(g)
+
+
+@pytest.mark.django_db
+def test_old_edit_url_post_still_saves(admin_client):
+    g = _global()
+    data = _create_post_data(name="g1", url="https://g.test/mcp") | {"description": "from an old tab"}
+    resp = admin_client.post(reverse("mcp_connectors:edit", args=[g.pk]), data=data, follow=True)
+    assert resp.redirect_chain[0] == (_detail(g), 307)
+    g.refresh_from_db()
+    assert g.description == "from an old tab"
+
+
+@pytest.mark.django_db
+def test_detail_post_persists_block_filter(admin_client):
+    g = _tooled_global()
+    data = _create_post_data(name="g1", url="https://g.test/mcp") | {
+        "tool_filter_mode": "block",
+        "tool_filter_items": ["b"],
+    }
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 302
+    g.refresh_from_db()
+    assert (g.tool_filter_mode, g.tool_filter_items) == ("block", ["b"])
+
+
+@pytest.mark.django_db
+def test_detail_post_allow_all_off_is_rejected(admin_client):
+    g = _tooled_global()
+    data = _create_post_data(name="g1", url="https://g.test/mcp") | {
+        "tool_filter_mode": "allow",
+        "tool_filter_items": "",
+    }
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 400
+    assert "Switch on at least one tool, or set the server to Disabled." in resp.content.decode()
+    g.refresh_from_db()
+    assert g.tool_filter_mode == "none"
+
+
+@pytest.mark.django_db
+def test_detail_keeps_a_no_longer_offered_tool(admin_client):
+    g = _tooled_global(mode="allow", items=["gone"], tools=["a"])
+    resp = admin_client.get(_detail(g))
+    body = resp.content.decode()
+    assert [row["name"] for row in resp.context["tool_choices"]] == ["a", "gone"]
+    gone_row = re.search(r'<label[^>]*data-tool-name="gone".*?</label>', body, re.DOTALL)
+    assert gone_row and "No longer offered" in gone_row.group(0)
+    assert body.count("No longer offered") == 1
+
+
+@pytest.mark.django_db
+def test_detail_with_undecryptable_headers_shows_lock_and_blocks_save(admin_client):
+    g = MCPServer.objects.create(
+        name="locked",
+        transport="http",
+        url="https://g.test/mcp",
+        headers=[{"name": "X-T", "mode": "literal", "value": "secret"}],
+    )
+    MCPServer.objects.filter(pk=g.pk).update(_headers_encrypted="not-a-fernet-token")
+
+    resp = admin_client.get(_detail(g))
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    assert "Stored headers could not be decrypted" in body
+    save = re.search(r"<button[^>]*>\s*Save changes", body)
+    assert save and "disabled" in save.group(0)
+
+    data = _create_post_data(name="locked", url="https://changed.test/mcp")
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 302
+    assert resp.url == _detail(g)
+    g.refresh_from_db()
+    assert g.url == "https://g.test/mcp"
+    assert g._headers_encrypted == "not-a-fernet-token"
+
+
+@pytest.mark.django_db
+def test_detail_header_meta_line(admin_client):
+    g = _tooled_global(mode="allow", items=["a"])
+    resp = admin_client.get(_detail(g))
+    assert "Global · Custom · HTTP · 1 of 2 tools on" in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_builtin_detail_has_no_delete(admin_client):
+    builtin = MCPServer.objects.create(
+        name="bi", source=MCPServer.Source.BUILTIN, transport="http", url="https://mcp.sentry.dev/mcp"
+    )
+    custom = _global(name="custom")
+    builtin_page = admin_client.get(_detail(builtin)).content.decode()
+    custom_page = admin_client.get(_detail(custom)).content.decode()
+    assert reverse("mcp_connectors:delete", args=[builtin.pk]) not in builtin_page
+    assert reverse("mcp_connectors:delete", args=[custom.pk]) in custom_page
+
+
+@pytest.mark.django_db
+def test_test_endpoint_reports_elapsed_ms(admin_client, monkeypatch):
+    async def fake_test_connection(payload):
+        return {"ok": True, "tools": []}
+
+    monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
+    resp = admin_client.post(reverse("mcp_connectors:test"), data=_create_post_data(url="http://x.test"))
+    assert isinstance(resp.json()["elapsed_ms"], int)
+
+
+@pytest.mark.django_db
+def test_health_card_counts_headers(admin_client, monkeypatch):
+    monkeypatch.setenv("G1_TOKEN", "set")
+    g = MCPServer.objects.create(
+        name="g1",
+        transport="http",
+        url="https://g.test/mcp",
+        headers=[
+            {"name": "Authorization", "mode": "literal", "value": "Bearer s3cret"},
+            {"name": "X-Workspace", "mode": "env_ref", "value": "G1_TOKEN"},
+        ],
+    )
+    resp = admin_client.get(_detail(g))
+    assert resp.context["header_counts"] == {"stored": 1, "env": 1}
+    assert "1 stored · 1 from env" in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_about_global_names_replaced_personal_count_for_admin(admin_client, member_user):
+    g = _global(name="linear")
+    _user_server(member_user, name="linear")
+    _user_server(member_user, name="other")
+    resp = admin_client.get(_detail(g))
+    assert resp.context["about"]["replaced_count"] == 1
+    assert "replaces 1 personal server named" in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_about_personal_names_the_global_that_shadows_it(admin_client, admin_user):
+    _global(name="dup")
+    mine = _user_server(admin_user, name="dup")
+    resp = admin_client.get(_detail(mine))
+    assert resp.context["about"]["shadowed_by"] == "dup"
+    assert "Shadowed by the global server" in resp.content.decode()

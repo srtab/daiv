@@ -959,6 +959,77 @@ html {
   .mcp-tool-pill--rw {
     border-color: var(--edge-found);
   }
+
+  .mcp-tool-row__switch {
+    @apply mt-px shrink-0;
+  }
+
+  .mcp-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 8px;
+    align-items: start;
+  }
+  .mcp-header-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  @media (width >= theme(--breakpoint-sm)) {
+    .mcp-header-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 32px;
+    }
+    .mcp-header-row > :nth-child(2) {
+      grid-column: auto;
+      grid-row: auto;
+    }
+  }
+  .mcp-header-row__remove {
+    @apply mt-1.25;
+  }
+
+  .mcp-tools {
+    @apply pb-2;
+  }
+  .mcp-tools__count {
+    @apply ml-1.5 font-mono text-[12px] font-normal tabular-nums text-text-faint;
+  }
+  .mcp-tools__controls {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .mcp-tools__filter {
+    @apply h-8.5 w-50 max-w-full py-0 text-[13px];
+  }
+  .mcp-tools__list {
+    @apply -mx-2 mt-3;
+  }
+  .mcp-tools__none {
+    @apply mt-3 text-[13px] text-text-muted;
+  }
+  .mcp-tools__foot {
+    @apply flex flex-wrap items-center justify-between gap-3 pt-3 pb-1.5;
+  }
+  .mcp-tools__more {
+    @apply text-[13px];
+  }
+  .segmented-nav--sm .segmented-nav__item {
+    @apply px-2.5 py-1 text-[12.5px];
+  }
+
+  .mcp-checks {
+    @apply pb-1.5;
+  }
+  .mcp-check {
+    @apply flex items-start gap-2.5 px-5 py-2.5 text-[13px];
+  }
+  .mcp-check__dot {
+    @apply mt-1.5;
+  }
+  .mcp-check__title {
+    @apply block text-text;
+  }
+  .mcp-check__detail {
+    @apply block font-mono text-[12px] text-text-faint;
+  }
 }
 
 /* -- Form element base styles ------------------------------------------- */
@@ -1029,6 +1100,65 @@ html {
   }
   .field-error {
     @apply mt-1.5 text-[13px] text-status-fail;
+  }
+
+  /* A select and an input read as one field. The group takes the focus ring, so the controls inside drop theirs. */
+  .field-group {
+    display: flex;
+    align-items: stretch;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-ground);
+    transition: border-color 200ms;
+  }
+  .field-group:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-accent);
+  }
+  .field-group :focus-visible {
+    outline: none;
+  }
+  .field-group select {
+    flex: none;
+    width: auto;
+    border: 0;
+    border-right: 1px solid var(--color-border);
+    border-radius: 0;
+    appearance: none;
+    background: var(--color-surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b0' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19.5 8.25-7.5 7.5-7.5-7.5'/%3E%3C/svg%3E") no-repeat right 12px center / 14px 14px;
+    padding: 8px 34px 8px 14px;
+    font: 500 13px var(--font-mono);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .field-group input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .choice-cards {
+    @apply mt-3.5 grid gap-2.5 sm:grid-cols-3;
+  }
+  .choice-card {
+    @apply flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-ground px-3.5 py-3
+      transition-colors duration-(--motion-fast);
+  }
+  .choice-card:has(:checked) {
+    @apply border-accent bg-surface-2;
+  }
+  .choice-card__input {
+    @apply mt-0.75 shrink-0;
+  }
+  .choice-card__title {
+    @apply block text-[14px] font-medium text-text-strong;
+  }
+  .choice-card__desc {
+    @apply block text-[12.5px] text-text-muted;
   }
 
   /* An inline message box: neutral fill, the tone on the icon and a tinted border, so no text
