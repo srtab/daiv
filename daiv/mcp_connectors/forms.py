@@ -203,7 +203,9 @@ class MCPServerForm(forms.ModelForm):
         mode = cleaned.get("tool_filter_mode")
         items = cleaned.get("tool_filter_items")
         all_off = _("Switch on at least one tool, or set the server to Disabled.")
-        if mode and mode != MCPServer.FilterMode.NONE and not items:
+        if mode == MCPServer.FilterMode.NONE:
+            cleaned["tool_filter_items"] = []
+        elif mode and not items:
             if mode == MCPServer.FilterMode.ALLOW:
                 message = all_off
             else:

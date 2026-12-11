@@ -2157,6 +2157,15 @@ def test_detail_keeps_a_no_longer_offered_tool(admin_client):
 
 
 @pytest.mark.django_db
+def test_detail_lists_no_leftover_items_under_no_filter(admin_client):
+    g = _tooled_global(mode="none", items=["gone", "b"], tools=("a", "b"))
+    resp = admin_client.get(_detail(g))
+    assert [(row["name"], row["on"]) for row in resp.context["tool_choices"]] == [("a", True), ("b", True)]
+    assert resp.context["page_init"]["toolNames"] == ["a", "b"]
+    assert "No longer offered" not in resp.content.decode()
+
+
+@pytest.mark.django_db
 def test_detail_with_undecryptable_headers_shows_lock_and_blocks_save(admin_client):
     g = MCPServer.objects.create(
         name="locked",

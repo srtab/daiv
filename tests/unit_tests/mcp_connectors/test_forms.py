@@ -104,6 +104,27 @@ def test_tool_filter_items_parsed_from_newline_separated_text():
     assert obj.tool_filter_items == ["search_events", "find_organizations"]
 
 
+@pytest.mark.django_db
+def test_no_filter_stores_no_tool_items():
+    existing = MCPServer.objects.create(
+        name="demo", transport="http", url="http://demo.test/mcp", tool_filter_mode="allow", tool_filter_items=["a"]
+    )
+    data = {
+        "name": "demo",
+        "transport": "http",
+        "url": "http://demo.test/mcp",
+        "status": "active",
+        "tool_filter_mode": "none",
+        "tool_filter_items": "a\nb",
+    }
+    form = MCPServerForm(data=data, instance=existing)
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["tool_filter_items"] == []
+    assert form.save().tool_filter_items == []
+    existing.refresh_from_db()
+    assert (existing.tool_filter_mode, existing.tool_filter_items) == ("none", [])
+
+
 def _formset_data(rows, prefix="headers", initial_forms=0):
     """Build POST data for a Django formset with N rows.
 

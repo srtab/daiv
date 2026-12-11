@@ -540,6 +540,8 @@ def _owner_label(owner, *, viewer) -> str:
 
 def _tool_rows(discovered: list[dict], *, mode: str, items: list[str]) -> list[dict]:
     """The Tools card's rows, each with whether its switch starts on under the ``mode``/``items`` filter."""
+    if mode == MCPServer.FilterMode.NONE:
+        items = []
     rows = build_tool_choices(discovered, items)
     listed = set(items)
     for row in rows:
