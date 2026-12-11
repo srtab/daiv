@@ -136,7 +136,9 @@ class MCPServerForm(forms.ModelForm):
 
     tool_filter_items = ToolFilterItemsField(
         required=False,
-        widget=MultiValueTextarea(attrs={"rows": 4, "placeholder": _("one tool name per line")}),
+        widget=MultiValueTextarea(
+            attrs={"rows": 4, "placeholder": _("one tool name per line"), "x-model": "fallbackItems"}
+        ),
         help_text=_("One tool name per line."),
     )
 

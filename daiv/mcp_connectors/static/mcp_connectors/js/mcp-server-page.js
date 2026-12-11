@@ -13,6 +13,13 @@
     return { mode: "block", items: offNames };
   }
 
+  function linesOf(text) {
+    return text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }
+
   function switchesFromToolFilter({ mode, items, names }) {
     const stored = new Set(items);
     if (mode === "allow") return { on: names.filter((name) => stored.has(name)), keepNewOn: false };
@@ -50,8 +57,10 @@
       mode,
       on: switches.on,
       keepNewOn: switches.keepNewOn,
-      // The textarea fallback's mode control, shown when a filter is stored but no tools were discovered.
+      // The filter while no rows are listed; the textarea fallback, shown when a filter is stored but no tools
+      // were discovered, binds them.
       fallbackMode: filterMode,
+      fallbackItems: filterItems.join("\n"),
       toolQuery: "",
       toolView: "all",
       showAll: false,
@@ -63,7 +72,6 @@
       nameState: "idle",
       nameError: "",
       _nameSeq: 0,
-      _givenFilter: { mode: filterMode, items: filterItems },
       _baseline: undefined,
 
       get filterMode() {
@@ -101,8 +109,7 @@
       },
 
       _toolFilter() {
-        // With no tools to switch, the filter the page was given is posted back unchanged.
-        if (!this.toolNames.length) return { mode: this._givenFilter.mode, items: [...this._givenFilter.items] };
+        if (!this.toolNames.length) return { mode: this.fallbackMode, items: linesOf(this.fallbackItems) };
         return toolFilterFromSwitches({ names: this.toolNames, on: this.on, keepNewOn: this.keepNewOn });
       },
 
@@ -159,18 +166,24 @@
         }
       },
 
+      // Like build_tool_choices: a name the kept filter holds but the test didn't return stays as a gone row.
       _showTestedTools({ tools = [], icon_html: iconHtml = "" }) {
         const seen = new Set();
         const unique = tools.filter((tool) => tool.name && !seen.has(tool.name) && seen.add(tool.name));
-        const names = unique.map((tool) => tool.name);
+        const offered = unique.map((tool) => tool.name);
         const kept = this._toolFilter();
+        const gone = kept.items.filter((name) => !seen.has(name) && seen.add(name));
+        const names = [...offered, ...gone];
         const switches = switchesFromToolFilter({ mode: kept.mode, items: kept.items, names });
-        this.tools = unique;
+        this.tools = [...unique, ...gone.map((name) => ({ name, description: "", read_only: null, available: false }))];
         this.toolNames = names;
-        this.offeredNames = names;
+        this.offeredNames = offered;
         this.on = switches.on;
         this.keepNewOn = switches.keepNewOn;
+        this.fallbackMode = kept.mode;
+        this.fallbackItems = kept.items.join("\n");
         this.iconHtml = iconHtml;
+        this.$nextTick(() => this._checkDirty());
       },
 
       async checkName() {

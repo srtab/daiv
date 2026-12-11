@@ -1746,10 +1746,20 @@ def test_detail_unsynced_with_active_filter_swaps_the_textarea_for_tested_rows(a
     fallback = re.search(r"<fieldset[^>]*>.*?</fieldset>", tools, re.S).group(0)
     assert ':disabled="toolNames.length > 0"' in fallback
     assert re.search(r'<textarea[^>]*name="tool_filter_items"[^>]*>\s*tool_a\s*</textarea>', fallback)
+    assert re.search(r'<textarea[^>]*x-model="fallbackItems"', fallback)
     assert 'x-for="tool in tools"' in tools
     hidden = _hidden_filter_inputs(tools)
     assert len(hidden) == 2
     assert all(" disabled " in field and ':disabled="!toolNames.length"' in field for field in hidden)
+
+
+@pytest.mark.django_db
+def test_detail_unsynced_tested_rows_mark_a_tool_no_longer_offered(admin_client):
+    obj = MCPServer.objects.create(name="nosync3", transport="http", url="http://x.test")
+    tools = admin_client.get(_detail(obj)).content.decode().split('id="mcp-tools"')[1]
+    row = re.search(r'<template x-for="tool in tools".*?</template>', tools, re.S).group(0)
+    marker = '<span class="mcp-tool-row__desc" x-show="tool.available === false">No longer offered</span>'
+    assert marker in row
 
 
 @pytest.mark.django_db

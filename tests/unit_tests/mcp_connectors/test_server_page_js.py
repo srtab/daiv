@@ -146,30 +146,48 @@ import vm from "node:vm";
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const calls = [];
+let page;
+let response;
 const sandbox = {
   window: {},
   URLSearchParams,
-  FormData: class {},
+  // The form as the hidden filter inputs post it once Alpine has bound them.
+  FormData: class {
+    constructor() {
+      return [["tool_filter_mode", page.filterMode], ["tool_filter_items", page.filterItems.join("\\n")]];
+    }
+  },
   fetch: async (url) => {
     calls.push(url);
-    return { json: async () => payload.response };
+    return { json: async () => response };
   },
 };
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
-const page = sandbox.window.mcpServerPage(payload.init);
+page = sandbox.window.mcpServerPage(payload.init);
 page.$refs = { form: {} };
-for (const [key, value] of Object.entries(payload.set || {})) page[key] = value;
-if (payload.action) await page[payload.action]();
+page.$nextTick = (callback) => queueMicrotask(callback);
+if (payload.track) page._baseline = page._serialize();
+for (const step of payload.steps) {
+  for (const [key, value] of Object.entries(step.set || {})) page[key] = value;
+  response = step.response;
+  if (step.action) await page[step.action]();
+}
+await new Promise((resolve) => setTimeout(resolve));
 process.stdout.write(JSON.stringify({
   calls,
   testState: page.testState,
   toolNames: page.toolNames,
+  offeredNames: page.offeredNames,
   tools: page.tools,
   on: page.on,
+  keepNewOn: page.keepNewOn,
+  fallbackMode: page.fallbackMode,
   iconHtml: page.iconHtml,
   filterMode: page.filterMode,
   filterItems: page.filterItems,
+  allOff: page.allOff,
+  dirty: page.dirty,
   nameState: page.nameState,
   nameError: page.nameError,
 }));
@@ -177,7 +195,11 @@ process.stdout.write(JSON.stringify({
 
 
 def _act(action, init, response=None, **set_):
-    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "action": action, "response": response, "set": set_}
+    return _steps(init, {"action": action, "response": response, "set": set_})
+
+
+def _steps(init, *steps, track=False):
+    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "steps": steps, "track": track}
     return run_node(ACTION_HARNESS, payload)
 
 
@@ -215,21 +237,82 @@ def test_edit_test_leaves_the_server_rendered_tools_alone():
     assert page["iconHtml"] == ""
 
 
+def _unsynced(mode="none", items=()):
+    return {"testUrl": "/t/", "mode": "edit", "toolsFromTest": True, "filterMode": mode, "filterItems": list(items)}
+
+
+NO_TOOLS = {"ok": True, "tools": [], "elapsed_ms": 3, "icon_html": ""}
+
+
 @pytest.mark.parametrize(
-    ("mode", "items", "on", "posted"),
+    ("mode", "items", "names", "on", "posted"),
     [
-        ("block", ["b"], ["a"], ("block", ["b"])),
-        ("allow", ["a", "gone"], ["a"], ("allow", ["a"])),
-        ("none", [], ["a", "b"], ("none", [])),
+        ("block", ["b"], ["a", "b"], ["a"], ("block", ["b"])),
+        ("block", ["b", "x"], ["a", "b", "x"], ["a"], ("block", ["b", "x"])),
+        ("allow", ["a", "gone"], ["a", "b", "gone"], ["a", "gone"], ("allow", ["a", "gone"])),
+        ("none", [], ["a", "b"], ["a", "b"], ("none", [])),
     ],
 )
-def test_edit_test_fills_an_unsynced_page_with_the_stored_filters_switches(mode, items, on, posted):
-    init = {"testUrl": "/t/", "mode": "edit", "toolsFromTest": True, "filterMode": mode, "filterItems": items}
-    page = _act("test", init, TESTED)
-    assert page["toolNames"] == ["a", "b"]
-    assert [tool["name"] for tool in page["tools"]] == ["a", "b"]
+def test_edit_test_fills_an_unsynced_page_with_the_stored_filters_switches(mode, items, names, on, posted):
+    page = _act("test", _unsynced(mode, items), TESTED)
+    assert page["toolNames"] == names
+    assert page["offeredNames"] == ["a", "b"]
+    assert [tool["name"] for tool in page["tools"]] == names
     assert page["on"] == on
     assert (page["filterMode"], page["filterItems"]) == posted
+
+
+def test_edit_test_lists_a_blocked_tool_the_server_no_longer_offers():
+    page = _act("test", _unsynced("block", ["x"]), TESTED)
+    assert page["toolNames"] == ["a", "b", "x"]
+    assert page["offeredNames"] == ["a", "b"]
+    assert [tool.get("available", True) for tool in page["tools"]] == [True, True, False]
+    assert (page["on"], page["keepNewOn"]) == (["a", "b"], True)
+    assert (page["filterMode"], page["filterItems"]) == ("block", ["x"])
+    assert page["allOff"] is False
+
+
+def test_edit_test_starts_from_the_fallbacks_edits():
+    edits = {"fallbackMode": "block", "fallbackItems": "b\n x \n\nb"}
+    page = _act("test", _unsynced("allow", ["a"]), TESTED, **edits)
+    assert page["toolNames"] == ["a", "b", "x"]
+    assert page["on"] == ["a"]
+    assert (page["filterMode"], page["filterItems"]) == ("block", ["b", "x"])
+
+
+def test_second_test_without_tools_keeps_the_switched_off_tools_as_gone_rows():
+    page = _steps(
+        _unsynced(),
+        {"action": "test", "response": TESTED},
+        {"action": "test", "response": NO_TOOLS, "set": {"on": ["a"]}},
+    )
+    assert page["toolNames"] == ["b"]
+    assert page["offeredNames"] == []
+    assert page["tools"] == [{"name": "b", "description": "", "read_only": None, "available": False}]
+    assert (page["filterMode"], page["filterItems"]) == ("block", ["b"])
+    assert page["allOff"] is False
+
+
+def test_second_test_without_tools_leaves_the_fallback_holding_the_switches_filter():
+    page = _steps(
+        _unsynced("allow", ["a"]),
+        {"action": "test", "response": TESTED},
+        {"action": "test", "response": NO_TOOLS, "set": {"on": ["a", "b"], "keepNewOn": True}},
+    )
+    assert page["toolNames"] == []
+    assert page["fallbackMode"] == "none"
+    assert (page["filterMode"], page["filterItems"]) == ("none", [])
+
+
+def test_a_test_that_changes_the_posted_filter_marks_the_page_dirty():
+    page = _steps(_unsynced("none", ["stale"]), {"action": "test", "response": TESTED}, track=True)
+    assert (page["filterMode"], page["filterItems"]) == ("none", [])
+    assert page["dirty"] is True
+
+
+def test_a_test_that_keeps_the_posted_filter_leaves_the_page_clean():
+    page = _steps(_unsynced("block", ["x"]), {"action": "test", "response": TESTED}, track=True)
+    assert page["dirty"] is False
 
 
 def test_untested_create_posts_the_filter_it_was_given():

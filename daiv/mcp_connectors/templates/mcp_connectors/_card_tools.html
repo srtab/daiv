@@ -65,6 +65,7 @@
                         <span class="mcp-tool-row__pill mcp-tool-row__pill--ro" x-show="tool.read_only === true">{% translate "Read only" %}</span>
                         <span class="mcp-tool-row__pill mcp-tool-row__pill--rw" x-show="tool.read_only === false">{% translate "Writes" %}</span>
                     </span>
+                    <span class="mcp-tool-row__desc" x-show="tool.available === false">{% translate "No longer offered" %}</span>
                     <span class="mcp-tool-row__desc" x-show="tool.description" x-text="tool.description" :title="tool.description"></span>
                 </span>
             </label>
