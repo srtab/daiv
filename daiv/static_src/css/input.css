@@ -915,10 +915,6 @@ html {
            transition duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong;
   }
 
-  .mcp-tool-list__scroll {
-    @apply max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-ground p-1;
-  }
-
   .mcp-tool-row {
     @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-surface-3;
   }
@@ -945,19 +941,8 @@ html {
     @apply text-status-found;
   }
 
-  /* Compact name pills for the exposed-tools list on the servers page. The body stays neutral so a
-     row of pills never competes with the status badges above it; read/write is a border tint only. */
-  .mcp-tool-pill,
   .suggestion-chip {
     @apply inline-flex items-center rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text;
-  }
-
-  .mcp-tool-pill--ro {
-    border-color: var(--edge-clear);
-  }
-
-  .mcp-tool-pill--rw {
-    border-color: var(--edge-found);
   }
 
   .mcp-tool-row__switch {
@@ -1122,7 +1107,7 @@ html {
     @apply text-status-found;
   }
   .mcp-row__menu-label {
-    @apply px-3 pt-1.5 pb-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-text-faint;
+    @apply label-caps px-3 pt-1.5 pb-1 text-text-faint;
   }
   .mcp-row__menu-section {
     @apply mt-1 border-t border-border pt-1;

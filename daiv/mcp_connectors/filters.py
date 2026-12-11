@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from functools import cached_property
 
-from django import forms
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
@@ -18,9 +17,10 @@ class MCPServerFilter(django_filters.FilterSet):
     """The single server list's query: what the viewer may see, narrowed by ``q``, ``scope``
     and (admins only) ``owner``. A member's URL search never reaches a global server's URL."""
 
-    q = django_filters.CharFilter(method="filter_noop")
-    scope = django_filters.ChoiceFilter(choices=SCOPE_CHOICES, method="filter_noop")
-    owner = django_filters.CharFilter(method="filter_noop", widget=forms.Select)
+    q = django_filters.CharFilter(method="filter_search")
+    owner = django_filters.CharFilter(method="filter_owner")
+    # ``qs`` applies the scope on top of ``qs_without_scope``, which the scope tabs count.
+    scope = django_filters.ChoiceFilter(choices=SCOPE_CHOICES, method=lambda queryset, name, value: queryset)
 
     class Meta:
         model = MCPServer
@@ -28,13 +28,28 @@ class MCPServerFilter(django_filters.FilterSet):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        user = getattr(self.request, "user", None)
-        self.for_admin = bool(user is not None and user.is_authenticated and user.is_admin)
+        user = self.request.user
+        self.for_admin = bool(user.is_authenticated and user.is_admin)
+        self._own = Q(scope=MCPServer.Visibility.USER, user=user)
         if not self.for_admin:
             self.filters.pop("owner", None)
+            self.queryset = self.queryset.filter(Q(scope=MCPServer.Visibility.GLOBAL) | self._own)
+        self.queryset = self.queryset.order_by("name", "scope")
 
-    def filter_noop(self, queryset, name, value):
-        return queryset
+    def filter_search(self, queryset, name, value):
+        term = value.strip()
+        if not term:
+            return queryset
+        url = Q(url__icontains=term)
+        match = Q(name__icontains=term) | Q(description__icontains=term) | (url if self.for_admin else self._own & url)
+        return queryset.filter(match)
+
+    def filter_owner(self, queryset, name, value):
+        if self.owner_user is None:
+            return queryset
+        return queryset.filter(
+            Q(scope=MCPServer.Visibility.GLOBAL) | Q(scope=MCPServer.Visibility.USER, user=self.owner_user)
+        )
 
     def cleaned(self, name: str) -> str:
         """``name``'s cleaned value, kept when another parameter is invalid; "" when absent or invalid."""
@@ -53,34 +68,15 @@ class MCPServerFilter(django_filters.FilterSet):
             return None
         return User.objects.filter(pk=int(raw), is_active=True).first()
 
-    @cached_property
+    @property
     def qs_without_scope(self):
-        user = self.request.user
-        qs = self.queryset.all()
-        own = Q(scope=MCPServer.Visibility.USER, user=user)
-        if self.for_admin:
-            if self.owner_user is not None:
-                qs = qs.filter(
-                    Q(scope=MCPServer.Visibility.GLOBAL) | Q(scope=MCPServer.Visibility.USER, user=self.owner_user)
-                )
-        else:
-            qs = qs.filter(Q(scope=MCPServer.Visibility.GLOBAL) | own)
-        term = self.cleaned("q").strip()
-        if term:
-            match = Q(name__icontains=term) | Q(description__icontains=term)
-            if self.for_admin:
-                match |= Q(url__icontains=term)
-            else:
-                match |= own & Q(url__icontains=term)
-            qs = qs.filter(match)
-        return qs.order_by("name", "scope")
+        return super().qs
 
     @cached_property
     def qs(self):
-        qs = self.qs_without_scope
         scope = self.cleaned("scope")
         if scope == "global":
-            return qs.filter(scope=MCPServer.Visibility.GLOBAL)
+            return self.qs_without_scope.filter(scope=MCPServer.Visibility.GLOBAL)
         if scope == "personal":
-            return qs.filter(scope=MCPServer.Visibility.USER)
-        return qs
+            return self.qs_without_scope.filter(scope=MCPServer.Visibility.USER)
+        return self.qs_without_scope

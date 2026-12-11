@@ -23,6 +23,11 @@ class MCPServerStatus(models.TextChoices):
     ON_DEMAND = "on-demand", _("On-demand")
     DISABLED = "disabled", _("Disabled")
 
+    @property
+    def tone(self) -> str:
+        """The ``status-dot-*`` / ``status-badge-*`` colour this status shows in."""
+        return {"active": "success", "on-demand": "running", "disabled": "pending"}[self.value]
+
 
 class MCPServerQuerySet(models.QuerySet):
     """Scoping helpers shared by views and runtime. GLOBAL rows are admin-managed
@@ -41,38 +46,26 @@ class MCPServerQuerySet(models.QuerySet):
     def user_servers(self, user):
         return self.filter(scope=MCPServer.Visibility.USER, user=user).order_by("name")
 
-    def scoped_get(self, user, pk):
-        """Fetch ``pk`` for an EDIT. GLOBAL → admin only (``PermissionDenied``);
-        USER → owner only (``Http404`` otherwise). Admins may NOT edit another
-        user's personal server — only manage it (see ``manageable_get``)."""
+    def _get_if(self, user, pk, allowed):
         server = get_object_or_404(self, pk=pk)
-        if server.scope == MCPServer.Visibility.GLOBAL:
-            if not user.is_admin:
-                raise PermissionDenied("Admin required for global MCP servers")
+        if allowed(server, user):
             return server
-        if server.user_id != user.id:
+        if server.is_user_scoped:
             raise Http404("Not found")
-        return server
+        raise PermissionDenied("Admin required for global MCP servers")
+
+    def scoped_get(self, user, pk):
+        """Fetch ``pk`` for an EDIT (``MCPServer.editable_by``). Admins may NOT edit another
+        user's personal server — only manage it (see ``manageable_get``)."""
+        return self._get_if(user, pk, MCPServer.editable_by)
 
     def manageable_get(self, user, pk):
-        """Fetch ``pk`` for a MANAGE action (enable/disable, delete, refresh).
-        GLOBAL → admin only; USER → owner or admin."""
-        server = get_object_or_404(self, pk=pk)
-        if server.scope == MCPServer.Visibility.GLOBAL:
-            if not user.is_admin:
-                raise PermissionDenied("Admin required for global MCP servers")
-            return server
-        if server.user_id != user.id and not user.is_admin:
-            raise Http404("Not found")
-        return server
+        """Fetch ``pk`` for a MANAGE action: enable/disable, delete, refresh (``MCPServer.manageable_by``)."""
+        return self._get_if(user, pk, MCPServer.manageable_by)
 
     def viewable_get(self, user, pk):
-        """Fetch ``pk`` for READING. GLOBAL → any signed-in user; USER → owner or
-        admin (``Http404`` otherwise)."""
-        server = get_object_or_404(self, pk=pk)
-        if server.is_user_scoped and server.user_id != user.id and not user.is_admin:
-            raise Http404("Not found")
-        return server
+        """Fetch ``pk`` for READING (``MCPServer.viewable_by``)."""
+        return self._get_if(user, pk, MCPServer.viewable_by)
 
 
 class MCPServer(TimeStampedModel):
@@ -228,15 +221,31 @@ class MCPServer(TimeStampedModel):
         global-server names."""
         return self.is_user_scoped and self.name in global_names
 
+    @classmethod
+    def shadowing_servers(cls) -> models.QuerySet[MCPServer]:
+        """Loadable global servers: only these shadow a personal server of the same name at runtime."""
+        return cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(status=cls.Status.DISABLED)
+
+    def is_shadowed(self) -> bool:
+        """``is_shadowed_by`` for one server, read from the database."""
+        return self.is_user_scoped and self.shadowing_servers().filter(name=self.name).exists()
+
+    def viewable_by(self, user) -> bool:
+        """GLOBAL → any signed-in user; USER → its owner or an admin."""
+        return not self.is_user_scoped or self.manageable_by(user)
+
     def editable_by(self, user) -> bool:
+        """GLOBAL → admins; USER → its owner only."""
         if self.is_user_scoped:
             return self.user_id == user.id
         return bool(user.is_admin)
 
     def manageable_by(self, user) -> bool:
+        """GLOBAL → admins; USER → its owner or an admin."""
         if self.is_user_scoped:
             return self.user_id == user.id or bool(user.is_admin)
         return bool(user.is_admin)
 
     def details_visible_to(self, user) -> bool:
-        return bool(user.is_admin) or (self.is_user_scoped and self.user_id == user.id)
+        """Who sees the URL, the headers and the switched-off tools: whoever may manage the server."""
+        return self.manageable_by(user)

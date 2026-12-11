@@ -3,21 +3,21 @@
     <h2 id="mcp-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
     <ul class="schedule-about__list">
         <li class="schedule-about__item">
-            {% if about.created_by %}
-            {% user_initials about.created_by as creator_initials %}
-            {% user_color_index about.created_by as creator_color %}
+            {% if object.created_by %}
+            {% user_initials object.created_by as creator_initials %}
+            {% user_color_index object.created_by as creator_color %}
             <span class="avatar avatar--sm avatar--c{{ creator_color }}" aria-hidden="true">{{ creator_initials }}</span>
             {% else %}
             <span class="schedule-about__icon" aria-hidden="true">{% icon "plug" "h-4 w-4" %}</span>
             {% endif %}
             <span class="schedule-about__text">
-                {% with created=about.created|date:"M j, Y" %}
-                {% if not about.created_by %}
+                {% with created=object.created|date:"M j, Y" %}
+                {% if not object.created_by %}
                 {% blocktranslate %}Created on {{ created }}{% endblocktranslate %}
-                {% elif about.created_by == request.user %}
+                {% elif object.created_by == request.user %}
                 {% blocktranslate %}Created by you on {{ created }}{% endblocktranslate %}
                 {% else %}
-                {% blocktranslate with creator=about.created_by.name|default:about.created_by.username %}Created by {{ creator }} on {{ created }}{% endblocktranslate %}
+                {% blocktranslate with creator=object.created_by.name|default:object.created_by.username %}Created by {{ creator }} on {{ created }}{% endblocktranslate %}
                 {% endif %}
                 {% endwith %}
             </span>
@@ -25,8 +25,8 @@
         <li class="schedule-about__item">
             <span class="schedule-about__icon" aria-hidden="true">{% icon "users" "h-4 w-4" %}</span>
             <span class="schedule-about__text">
-                {% if about.shadowed_by %}
-                {% translate "Shadowed by the global server" %} <span class="font-mono">{{ about.shadowed_by }}</span>
+                {% if about.shadowed %}
+                {% translate "Shadowed by the global server" %} <span class="font-mono">{{ object.name }}</span>
                 {% elif object.is_user_scoped and object.user == request.user %}
                 {% translate "Loads only in runs you start" %}
                 {% elif object.is_user_scoped %}

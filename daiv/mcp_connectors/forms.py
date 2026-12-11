@@ -8,6 +8,7 @@ from django.core.validators import RegexValidator
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from automation.agent.mcp.schemas import ToolFilter
 from core.ssrf import BlockedAddressError, PublicResolver
 from mcp_connectors.constants import MCP_NAME_RE, RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
@@ -216,12 +217,9 @@ class MCPServerForm(forms.ModelForm):
         return cleaned
 
     def _leaves_every_discovered_tool_off(self, mode: str, items: list[str]) -> bool:
-        discovered = {tool["name"] for tool in self.instance.discovered_tools or []}
-        if not discovered:
-            return False
-        if mode == MCPServer.FilterMode.ALLOW:
-            return discovered.isdisjoint(items)
-        return discovered <= set(items)
+        discovered = [tool["name"] for tool in self.instance.discovered_tools or []]
+        tool_filter = ToolFilter(mode=mode, items=items)
+        return bool(discovered) and not any(tool_filter.allows(name) for name in discovered)
 
     def save(self, commit: bool = True) -> MCPServer:
         self.instance.tool_filter_items = self.cleaned_data.get("tool_filter_items", [])

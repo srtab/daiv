@@ -53,11 +53,11 @@
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
                     <p class="mcp-row__menu-label">{% translate "Set status" %}</p>
-                    {% for value, label in server.Status.choices %}
-                    <button type="submit" name="status" value="{{ value }}" class="card__menu-item"
-                            aria-pressed="{% if server.status == value %}true{% else %}false{% endif %}"{% if server.status == value %} disabled{% endif %}>
-                        <span class="status-dot {% if value == 'active' %}status-dot-success{% elif value == 'on-demand' %}status-dot-running{% else %}status-dot-pending{% endif %}"></span>
-                        {{ label }}
+                    {% for choice in server.Status %}
+                    <button type="submit" name="status" value="{{ choice.value }}" class="card__menu-item"
+                            aria-pressed="{% if server.status == choice.value %}true{% else %}false{% endif %}"{% if server.status == choice.value %} disabled{% endif %}>
+                        <span class="status-dot status-dot-{{ choice.tone }}"></span>
+                        {{ choice.label }}
                     </button>
                     {% endfor %}
                 </form>

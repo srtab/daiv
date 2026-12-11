@@ -1,5 +1,4 @@
 {% load i18n %}
-{% translate "Connection failed" as connection_failed %}
 {% translate "{count} tool found" as one_tool_found %}
 {% translate "{count} tools found" as tools_found %}
 {% translate "{count} switched off" as switched_off %}
@@ -10,27 +9,7 @@
         <span class="status-badge status-badge-success" x-show="testState === 'ok'" x-cloak>{% translate "Ready" %}</span>
     </div>
     <ul class="mcp-checks">
-        <li class="mcp-check" x-show="testState === 'idle' || testState === 'testing'">
-            <span class="status-dot status-dot-pending mcp-check__dot"></span>
-            <span>
-                <span class="mcp-check__title">{% translate "Not tested yet" %}</span>
-                <span class="mcp-check__detail">{% translate "Test connection checks the URL and headers" %}</span>
-            </span>
-        </li>
-        <li class="mcp-check" x-show="testState === 'ok'" x-cloak>
-            <span class="status-dot status-dot-success mcp-check__dot"></span>
-            <span>
-                <span class="mcp-check__title">{% translate "Reachable" %}</span>
-                <span class="mcp-check__detail">{% translate "just now" %} · <span x-text="testElapsedMs"></span> ms</span>
-            </span>
-        </li>
-        <li class="mcp-check" x-show="testState === 'error'" x-cloak>
-            <span class="status-dot status-dot-failed mcp-check__dot"></span>
-            <span>
-                <span class="mcp-check__title">{% translate "Not reachable" %}</span>
-                <span class="mcp-check__detail" x-text="testError || '{{ connection_failed|escapejs }}'"></span>
-            </span>
-        </li>
+        {% include "mcp_connectors/_check_test_state.html" %}
         <li class="mcp-check" x-show="nameState === 'idle' || nameState === 'checking'">
             <span class="status-dot status-dot-pending mcp-check__dot"></span>
             <span>

@@ -123,7 +123,9 @@
         {% else %}
         {% include "mcp_connectors/_rail_health.html" %}
         <div class="schedule-page__rail">
+            {% if object.is_loadable and not about.shadowed %}
             <div hx-get="{% url 'schedule_mcp_usage' object.pk %}" hx-trigger="load" hx-swap="outerHTML" class="hidden"></div>
+            {% endif %}
             {% include "mcp_connectors/_rail_about.html" %}
         </div>
         {% endif %}

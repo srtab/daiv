@@ -91,7 +91,7 @@ def test_summarize_counts_whole_result(member_user, admin_user):
         _personal(member_user, "mine"),
         _personal(member_user, "mine-off", status=MCPServer.Status.DISABLED),
     ]
-    summary = summarize(servers, shadowing_names=frozenset({"g-active"}), viewer=member_user)
+    summary = summarize(servers, shadowing_names=frozenset({"g-active"}))
     assert summary == ListSummary(total=8, active=3, on_demand=1, attention=2, disabled=2)
 
 

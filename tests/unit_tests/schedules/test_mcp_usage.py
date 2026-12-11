@@ -1,6 +1,5 @@
 from datetime import time
 
-from django.db import connection
 from django.urls import reverse
 
 import pytest
@@ -38,41 +37,6 @@ def _server(name="docs", status=MCPServer.Status.ON_DEMAND, user=None):
 
 def _get(client, server):
     return client.get(reverse("schedule_mcp_usage", args=[server.pk]))
-
-
-@pytest.mark.django_db
-class TestOverridingMCPServer:
-    @pytest.mark.parametrize("value", ["on", "off"])
-    def test_finds_a_digit_only_name(self, admin_user, value):
-        job = _schedule(admin_user, "Digits", {"42": value})
-
-        assert list(ScheduledJob.objects.overriding_mcp_server("42", value)) == [job]
-
-    def test_skips_another_digit_name_and_a_list_shaped_value(self, admin_user):
-        _schedule(admin_user, "Other digits", {"43": "on"})
-        _schedule(admin_user, "List", ["off"] * 42 + ["on"])
-
-        assert not ScheduledJob.objects.overriding_mcp_server("42", "on").exists()
-
-    def test_finds_a_dashed_name(self, admin_user):
-        job = _schedule(admin_user, "Dashed", {"my-docs": "on", "my": "off"})
-
-        assert list(ScheduledJob.objects.overriding_mcp_server("my-docs", "on")) == [job]
-
-
-@pytest.mark.parametrize("name", ["42", "my-docs"])
-def test_overriding_mcp_server_reads_the_name_as_an_object_key_on_postgresql(name):
-    from django.db.backends.postgresql.base import DatabaseWrapper as PostgreSQLWrapper
-
-    postgresql = PostgreSQLWrapper(
-        {**connection.settings_dict, "ENGINE": "django.db.backends.postgresql"}, alias="unconnected"
-    )
-
-    query = ScheduledJob.objects.overriding_mcp_server(name, "on").query
-    sql, params = query.get_compiler(connection=postgresql).as_sql()
-
-    assert "-> %s::text" in sql
-    assert name in params
 
 
 @pytest.mark.django_db

@@ -2058,8 +2058,6 @@ def test_detail_get_renders_for_admin_on_global(admin_client):
         assert title in body
     assert resp.context["mode"] == "edit"
     assert resp.context["page_mode"] == "edit"
-    assert resp.context["can_edit"] is True
-    assert resp.context["can_manage"] is True
     assert [(str(c["label"]), c["url"]) for c in resp.context["breadcrumbs"]] == [
         ("MCP servers", reverse("mcp_connectors:list")),
         ("g1", None),
@@ -2303,8 +2301,25 @@ def test_about_personal_names_the_global_that_shadows_it(admin_client, admin_use
     _global(name="dup")
     mine = _user_server(admin_user, name="dup")
     resp = admin_client.get(_detail(mine))
-    assert resp.context["about"]["shadowed_by"] == "dup"
+    assert resp.context["about"]["shadowed"] is True
     assert "Shadowed by the global server" in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_usage_rail_is_requested_only_for_a_server_that_can_load(admin_client, admin_user):
+    loads = _user_server(admin_user, name="loads")
+    off = _user_server(admin_user, name="off")
+    off.status = MCPServer.Status.DISABLED
+    off.save(update_fields=["status"])
+    _global(name="dup")
+    shadowed = _user_server(admin_user, name="dup")
+
+    def requests_usage(server):
+        return reverse("schedule_mcp_usage", args=[server.pk]) in admin_client.get(_detail(server)).content.decode()
+
+    assert requests_usage(loads)
+    assert not requests_usage(off)
+    assert not requests_usage(shadowed)
 
 
 # --- Read-only and manage-only pages ---

@@ -30,9 +30,9 @@
             <div class="min-w-0 grow">
                 <div class="schedule-head__line">
                     <h1 class="min-w-0 break-words text-2xl font-bold tracking-tight text-text-strong">{{ object.name }}</h1>
-                    <span class="status-badge status-badge-success schedule-head__badge" x-show="status === 'active'"{% if page_init.status != "active" %} x-cloak{% endif %}><span class="status-dot status-dot-success"></span>{% translate "Active" %}</span>
-                    <span class="status-badge status-badge-running schedule-head__badge" x-show="status === 'on-demand'"{% if page_init.status != "on-demand" %} x-cloak{% endif %}><span class="status-dot status-dot-running"></span>{% translate "On-demand" %}</span>
-                    <span class="status-badge status-badge-pending schedule-head__badge" x-show="status === 'disabled'"{% if page_init.status != "disabled" %} x-cloak{% endif %}><span class="status-dot status-dot-pending"></span>{% translate "Disabled" %}</span>
+                    {% for choice in object.Status %}
+                    <span class="status-badge status-badge-{{ choice.tone }} schedule-head__badge" x-show="status === '{{ choice.value }}'"{% if page_init.status != choice.value %} x-cloak{% endif %}><span class="status-dot status-dot-{{ choice.tone }}"></span>{{ choice.label }}</span>
+                    {% endfor %}
                 </div>
                 <p class="schedule-head__meta">{% if object.is_user_scoped %}{% translate "Personal" %}{% else %}{% translate "Global" %}{% endif %} · {{ object.get_source_display }} · {{ object.transport|upper }} · {% if not object.tools_synced_at %}{% translate "Tools not synced yet" %}{% elif page_mode == "read" %}{% blocktranslate count counter=health.tools_on %}{{ counter }} tool{% plural %}{{ counter }} tools{% endblocktranslate %}{% else %}{% blocktranslate with on=health.tools_on count counter=health.tools_total %}{{ on }} of {{ counter }} tool on{% plural %}{{ on }} of {{ counter }} tools on{% endblocktranslate %}{% endif %}</p>
                 {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
@@ -40,9 +40,9 @@
         </div>
     </div>
 
-    {% if can_manage %}
+    {% if page_mode != "read" %}
     <div class="page-header__actions">
-        {% if can_edit %}
+        {% if page_mode == "edit" %}
         <button type="button"
                 class="btn-secondary schedule-head__run"
                 @click="test()"
