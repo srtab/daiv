@@ -78,6 +78,7 @@
       nameError: "",
       _nameSeq: 0,
       _baseline: undefined,
+      _submitted: false,
 
       get filterMode() {
         return this._toolFilter().mode;
@@ -131,9 +132,13 @@
           if (this.name.trim()) this.checkName();
           return;
         }
-        // A page restored from the back-forward cache may predate a save it made.
+        // A page restored from the back-forward cache after it submitted predates that save. The forms' own
+        // `@submit` guards run first, so a submit they stopped isn't counted.
+        this.$el.addEventListener("submit", (event) => {
+          if (!event.defaultPrevented) this._submitted = true;
+        });
         window.addEventListener("pageshow", (event) => {
-          if (event.persisted && this.dirty) window.location.reload();
+          if (event.persisted && this._submitted) window.location.reload();
         });
         // A re-rendered rejected save holds edits the server never stored: it stays dirty.
         if (!this.dirty) this._trackEdits();

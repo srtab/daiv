@@ -396,11 +396,18 @@ page.$refs = {
   },
 };
 page.$nextTick = (callback) => queueMicrotask(callback);
+// The form's own `@submit` guard, which sees the event before it bubbles to the page root.
+let stopSubmit = false;
+page.$el.addEventListener("submit", (event) => stopSubmit && event.preventDefault());
 page.init();
 const seen = [];
 for (const step of payload.steps) {
   if (step.status) page.status = step.status;
   if (step.event) page.$el.dispatchEvent(new Event(step.event));
+  if (step.submit) {
+    stopSubmit = step.submit === "stopped";
+    page.$el.dispatchEvent(new Event("submit", { cancelable: true }));
+  }
   if (step.action) page[step.action]();
   if ("restored" in step) window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: step.restored }));
   await new Promise((resolve) => setTimeout(resolve));
@@ -410,8 +417,9 @@ process.stdout.write(JSON.stringify({ seen, submits, focused, reloads }));
 """
 
 
-def _status_steps(*steps, status="active"):
-    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": {"mode": "edit", "status": status}, "steps": steps}
+def _status_steps(*steps, status="active", dirty=False):
+    init = {"mode": "edit", "status": status, "dirty": dirty}
+    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "steps": steps}
     return run_node(STATUS_HARNESS, payload)
 
 
@@ -442,19 +450,30 @@ def test_picking_the_stored_status_again_leaves_the_page_clean():
     assert [step["dirty"] for step in result["seen"]] == [False, True, False]
 
 
-def test_a_dirty_page_restored_from_the_back_forward_cache_reloads():
-    result = _status_steps({"event": "focusin"}, {"status": "on-demand", "event": "change"}, {"restored": True})
+EDITED = ({"event": "focusin"}, {"status": "on-demand", "event": "change"})
+
+
+def test_a_page_restored_from_the_back_forward_cache_after_it_submitted_reloads():
+    result = _status_steps(*EDITED, {"submit": "sent"}, {"restored": True})
     assert result["seen"][-1]["dirty"] is True
     assert result["reloads"] == 1
 
 
 @pytest.mark.parametrize(
-    "steps",
-    [[{"restored": True}], [{"event": "focusin"}, {"status": "on-demand", "event": "change"}, {"restored": False}]],
-    ids=["clean-restored", "dirty-fresh-load"],
+    ("steps", "loads_dirty", "dirty"),
+    [
+        ([{"restored": True}], False, False),
+        ([*EDITED, {"restored": False}], False, True),
+        ([*EDITED, {"restored": True}], False, True),
+        ([*EDITED, {"submit": "stopped"}, {"restored": True}], False, True),
+        ([{"restored": True}], True, True),
+    ],
+    ids=["clean-restored", "dirty-fresh-load", "dirty-left-by-a-link", "submit-stopped", "rejected-save-restored"],
 )
-def test_a_clean_restored_page_or_a_fresh_load_does_not_reload(steps):
-    assert _status_steps(*steps)["reloads"] == 0
+def test_a_page_that_has_not_submitted_is_not_reloaded(steps, loads_dirty, dirty):
+    result = _status_steps(*steps, dirty=loads_dirty)
+    assert result["seen"][-1]["dirty"] is dirty
+    assert result["reloads"] == 0
 
 
 EXPR_HARNESS = """
