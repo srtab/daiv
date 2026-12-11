@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, ToolMessage
 
-from automation.agent.deferred.call_tool import called_tool
 from automation.agent.deferred.coercion import decode_stringified_args
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.deferred.dispatch import CALL_TOOL_NAME, dispatch_view, make_call_tool, record_dispatch
@@ -111,6 +110,8 @@ class DeferredToolsMiddleware(AgentMiddleware):
         seen: set[str] = set()
         deferred: list[BaseTool] = []
         for tool in (*request_tools, *self._extra_tools):
+            if tool.name == CALL_TOOL_NAME and tool is not self._call_tool:
+                logger.warning("deferred-tools: a tool named %s is shadowed by the dispatch proxy", CALL_TOOL_NAME)
             if tool.name in seen or tool.name in self._always_loaded or tool.name == CALL_TOOL_NAME:
                 seen.add(tool.name)
                 continue
@@ -189,17 +190,9 @@ class DeferredToolsMiddleware(AgentMiddleware):
         can't type their arguments and may send them as strings, which strict MCP servers reject. Runs
         for every model; non-string values and calls to always-loaded tools pass through unchanged, and
         any decoding failure passes the original args through.
-
-        A ``call_tool`` call that reaches here couldn't be dispatched; it goes in as ``{name, arguments}``, however
-        the model shaped it, so the proxy reports the real problem rather than a schema error.
         """
         name = request.tool_call["name"]
         args = request.tool_call["args"]
-        called, arguments = called_tool(name, args)
-        if called != name:
-            request = request.override(
-                tool_call={**request.tool_call, "args": {"name": called, "arguments": arguments}}
-            )
         entry = self._get_index().get(name)
         decoded: dict[str, Any] = {}
         if entry is not None and entry.openai_schema is not None:

@@ -188,18 +188,25 @@ class TestDispatchView:
 
 class TestCallTool:
     @pytest.mark.parametrize(
-        ("name", "arguments", "problem"),
+        ("args", "problem"),
         [
-            ("nope", {}, "No deferred tool named 'nope'"),
-            ("read_file", {}, "read_file is already in your tool list"),
-            ("list_incidents", None, "Missing required argument(s) for list_incidents: monitorId"),
-            ("list_incidents", {"monitorId": 1, "bogus": 2}, "Unknown argument(s) for list_incidents: bogus"),
+            ({"name": "nope", "arguments": {}}, "No deferred tool named 'nope'"),
+            ({"name": "read_file", "arguments": {}}, "read_file is already in your tool list"),
+            ({"name": "list_incidents"}, "Missing required argument(s) for list_incidents: monitorId"),
+            (
+                {"name": "list_incidents", "arguments": {"monitorId": 1, "bogus": 2}},
+                "Unknown argument(s) for list_incidents: bogus",
+            ),
+            ({"arguments": {"monitorId": 1}}, "Pass the exact `name`"),
+            ({"name": "list_incidents", "arguments": [1]}, "`arguments` must be a JSON object"),
+            ({"name": "list_incidents", "arguments": "not json"}, "`arguments` must be a JSON object"),
+            ({"arguments": {"name": "read_file", "path": "a"}}, "read_file is already in your tool list"),
         ],
     )
-    async def test_returns_why_the_call_was_not_dispatched(self, index, name, arguments, problem):
+    async def test_returns_why_the_call_was_not_dispatched(self, index, args, problem):
         call_tool = make_call_tool(lambda: index, ALWAYS_LOADED)
 
-        result = await call_tool.ainvoke({"name": name, "arguments": arguments})
+        result = await call_tool.ainvoke(args)
 
         assert result.startswith(problem)
 

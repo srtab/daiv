@@ -847,7 +847,8 @@ class TestDispatchStrategy:
     async def test_other_models_never_see_call_tool(self):
         sent, _ = await self._send(ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"), reply=AIMessage("ok"))
 
-        assert "call_tool" not in [t.name for t in sent.tools]
+        assert [t.name for t in sent.tools] == ["tool_search"]
+        assert "call_tool" not in sent.system_prompt
 
     async def test_undispatched_call_tool_call_gets_the_proxy_error_whatever_its_shape(self):
         from langgraph.prebuilt.tool_node import ToolCallRequest

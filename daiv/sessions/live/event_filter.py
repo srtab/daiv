@@ -83,7 +83,7 @@ class SubagentEventFilter:
       (see ``REASONING_EVENT_TYPES``),
     * drops the LATE OnToolEnd re-emitted START/ARGS/END for tool_calls we
       already synthesized (deduping by tool_call_id),
-    * shows a ``call_tool`` call (deferred-tools dispatch) as the tool it runs:
+    * shows a ``call_tool`` call (deferred-tools dispatch) as the tool it names:
       its natural events are dropped and it is synthesized, unwrapped, from
       the finished message.
     """

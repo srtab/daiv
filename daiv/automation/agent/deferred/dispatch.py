@@ -23,9 +23,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from langchain.tools import tool
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
-from langchain_core.tools import ToolException
+from langchain_core.tools import StructuredTool, ToolException
 
 from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool, tool_name
 from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
@@ -55,16 +54,37 @@ _NOT_DISPATCHED = (
 )
 
 
-def make_call_tool(get_index: Callable[[], DeferredToolsIndex], always_loaded: Container[str]) -> BaseTool:
-    """The ``call_tool`` proxy. It only runs for a call ``record_dispatch`` left alone, so it reports why."""
+_CALL_TOOL_PARAMETERS = {
+    "properties": {
+        "name": {"type": "string"},
+        "arguments": {"anyOf": [{"additionalProperties": True, "type": "object"}, {"type": "null"}], "default": None},
+    },
+    "required": ["name"],
+    "type": "object",
+}
 
-    def call_tool(name: str, arguments: dict[str, Any] | None = None) -> str:
-        problem = dispatch_problem(name, {} if arguments is None else arguments, get_index(), always_loaded)
+
+def make_call_tool(get_index: Callable[[], DeferredToolsIndex], always_loaded: Container[str]) -> BaseTool:
+    """The ``call_tool`` proxy. It only runs for a call ``record_dispatch`` left alone, so it reports why.
+
+    Its schema is plain JSON, which langchain doesn't validate against, so a call of any shape reaches the body and
+    gets the specific reason rather than a schema error.
+    """
+
+    def call_tool(**args: Any) -> str:
+        name, arguments = called_tool(CALL_TOOL_NAME, args)
+        problem = dispatch_problem(
+            None if name == CALL_TOOL_NAME else name, {} if arguments is None else arguments, get_index(), always_loaded
+        )
         raise ToolException(problem or _NOT_DISPATCHED)
 
-    proxy = tool(CALL_TOOL_NAME, description=CALL_TOOL_DESCRIPTION)(call_tool)
-    proxy.handle_tool_error = True
-    return proxy
+    return StructuredTool.from_function(
+        func=call_tool,
+        name=CALL_TOOL_NAME,
+        description=CALL_TOOL_DESCRIPTION,
+        args_schema=_CALL_TOOL_PARAMETERS,
+        handle_tool_error=True,
+    )
 
 
 def dispatch_problem(
