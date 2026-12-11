@@ -20,6 +20,10 @@
       .filter(Boolean);
   }
 
+  function sortedUniqueLines(text) {
+    return [...new Set(linesOf(text))].sort().join("\n");
+  }
+
   function switchesFromToolFilter({ mode, items, names }) {
     const stored = new Set(items);
     if (mode === "allow") return { on: names.filter((name) => stored.has(name)), keepNewOn: false };
@@ -110,7 +114,10 @@
       },
 
       _toolFilter() {
-        if (!this.toolNames.length) return { mode: this.fallbackMode, items: linesOf(this.fallbackItems) };
+        if (!this.toolNames.length) {
+          const items = this.fallbackMode === "none" ? [] : linesOf(this.fallbackItems);
+          return { mode: this.fallbackMode, items };
+        }
         return toolFilterFromSwitches({ names: this.toolNames, on: this.on, keepNewOn: this.keepNewOn });
       },
 
@@ -136,8 +143,11 @@
         for (const type of ["input", "change", "click", "keyup"]) this.$el.addEventListener(type, check);
       },
 
+      // Reordered or repeated filter lines name the same tools, so they aren't an edit.
       _serialize() {
-        const fields = [...new FormData(this.$refs.form)].filter(([name]) => !TRANSIENT.has(name));
+        const fields = [...new FormData(this.$refs.form)]
+          .filter(([name]) => !TRANSIENT.has(name))
+          .map(([name, value]) => [name, name === "tool_filter_items" ? sortedUniqueLines(value) : value]);
         return JSON.stringify(fields);
       },
 

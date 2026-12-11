@@ -304,15 +304,37 @@ def test_second_test_without_tools_leaves_the_fallback_holding_the_switches_filt
     assert (page["filterMode"], page["filterItems"]) == ("none", [])
 
 
-def test_a_test_that_changes_the_posted_filter_marks_the_page_dirty():
+def test_a_test_of_a_none_filter_with_leftover_items_lists_no_gone_rows_and_stays_clean():
     page = _steps(_unsynced("none", ["stale"]), {"action": "test", "response": TESTED}, track=True)
+    assert page["toolNames"] == ["a", "b"]
+    assert [tool.get("available", True) for tool in page["tools"]] == [True, True]
     assert (page["filterMode"], page["filterItems"]) == ("none", [])
+    assert page["dirty"] is False
+
+
+def test_a_test_after_a_fallback_edit_keeps_the_page_dirty():
+    step = {"action": "test", "response": TESTED, "set": {"fallbackItems": "b"}}
+    page = _steps(_unsynced("allow", ["a"]), step, track=True)
+    assert (page["filterMode"], page["filterItems"]) == ("allow", ["b"])
     assert page["dirty"] is True
 
 
 def test_a_test_that_keeps_the_posted_filter_leaves_the_page_clean():
     page = _steps(_unsynced("block", ["x"]), {"action": "test", "response": TESTED}, track=True)
     assert page["dirty"] is False
+
+
+@pytest.mark.parametrize("items", [["x", "b"], ["b", "b"], ["b", "x", "b"]], ids=["reordered", "duplicated", "both"])
+def test_a_test_that_only_reorders_or_dedupes_the_filter_leaves_the_page_clean(items):
+    page = _steps(_unsynced("block", items), {"action": "test", "response": TESTED}, track=True)
+    assert page["filterMode"] == "block"
+    assert page["dirty"] is False
+
+
+@pytest.mark.parametrize(("lines", "dirty"), [("b\n\n x", False), ("b", True)])
+def test_reordering_the_fallback_lines_is_not_an_edit(lines, dirty):
+    step = {"action": "_checkDirty", "set": {"fallbackItems": lines}}
+    assert _steps(_unsynced("block", ["x", "b"]), step, track=True)["dirty"] is dirty
 
 
 def test_untested_create_posts_the_filter_it_was_given():
