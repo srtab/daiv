@@ -138,7 +138,7 @@
           if (!event.defaultPrevented) this._submitted = true;
         });
         window.addEventListener("pageshow", (event) => {
-          if (event.persisted && this._submitted) window.location.reload();
+          if (event.persisted && this._submitted) window.location.replace(window.location.href);
         });
         // A re-rendered rejected save holds edits the server never stored: it stays dirty.
         if (!this.dirty) this._trackEdits();

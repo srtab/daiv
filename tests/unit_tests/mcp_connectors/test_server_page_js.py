@@ -371,9 +371,10 @@ import vm from "node:vm";
 const payload = JSON.parse(readFileSync(0, "utf8"));
 const submits = [];
 const focused = [];
-let reloads = 0;
+const loads = [];
 let page;
-const window = Object.assign(new EventTarget(), { location: { reload: () => reloads++ } });
+const location = { href: "/mcp/1/", replace: (url) => loads.push(url), reload: () => loads.push("reload") };
+const window = Object.assign(new EventTarget(), { location });
 const sandbox = {
   window,
   setTimeout,
@@ -413,7 +414,7 @@ for (const step of payload.steps) {
   await new Promise((resolve) => setTimeout(resolve));
   seen.push({ status: page.status, dirty: page.dirty });
 }
-process.stdout.write(JSON.stringify({ seen, submits, focused, reloads }));
+process.stdout.write(JSON.stringify({ seen, submits, focused, loads }));
 """
 
 
@@ -456,7 +457,7 @@ EDITED = ({"event": "focusin"}, {"status": "on-demand", "event": "change"})
 def test_a_page_restored_from_the_back_forward_cache_after_it_submitted_reloads():
     result = _status_steps(*EDITED, {"submit": "sent"}, {"restored": True})
     assert result["seen"][-1]["dirty"] is True
-    assert result["reloads"] == 1
+    assert result["loads"] == ["/mcp/1/"]
 
 
 @pytest.mark.parametrize(
@@ -473,7 +474,7 @@ def test_a_page_restored_from_the_back_forward_cache_after_it_submitted_reloads(
 def test_a_page_that_has_not_submitted_is_not_reloaded(steps, loads_dirty, dirty):
     result = _status_steps(*steps, dirty=loads_dirty)
     assert result["seen"][-1]["dirty"] is dirty
-    assert result["reloads"] == 0
+    assert result["loads"] == []
 
 
 EXPR_HARNESS = """
