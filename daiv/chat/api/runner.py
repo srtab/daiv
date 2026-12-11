@@ -144,6 +144,33 @@ class RunSupervisor:
             return True
         return False
 
+    def interrupt_all(self) -> None:
+        """Cancel every run live in this process because the process is shutting down.
+
+        No Stop set a run's cancel flag, so its turn ends FAILED as interrupted (``ChatRunStreamer.events``). A run
+        already cancelled is left alone: a second cancel would land in its ``finally`` and cut its finalize short.
+        """
+        tasks = [task for task in self._tasks.values() if not task.done() and not task.cancelling()]
+        if tasks:
+            logger.warning("chat: interrupting %d chat run(s): the web process is shutting down", len(tasks))
+        for task in tasks:
+            task.cancel()
+
+    async def shutdown(self, timeout: float) -> None:
+        """Interrupt the live runs and wait up to ``timeout`` seconds for their turns to end, so each ``Run`` is
+        recorded before the process exits. One that outlasts it stays RUNNING until ``sync_stuck_runs`` reaps it."""
+        self.interrupt_all()
+        tasks = [task for task in self._tasks.values() if not task.done()]
+        if not tasks:
+            return
+        _done, pending = await asyncio.wait(tasks, timeout=timeout)
+        if pending:
+            logger.error(
+                "chat: %d interrupted chat run(s) did not end within %ss of shutdown; sync_stuck_runs reaps them",
+                len(pending),
+                timeout,
+            )
+
 
 # One registry per web process; the web workers run a single event loop.
 supervisor = RunSupervisor()

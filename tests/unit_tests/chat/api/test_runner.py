@@ -274,3 +274,69 @@ async def test_spawn_run_rejects_duplicate_live_run_id(fake_redis):
         await task
     await asyncio.sleep(0)  # let the done-callback prune
     assert "r-1" not in runner.supervisor._tasks
+
+
+def _ending_turn(started: asyncio.Event, ended: list[bool], *, ending: asyncio.Event | None = None):
+    """A turn that waits until cancelled, then awaits in its ``finally`` as finalizing its Run does."""
+
+    async def _turn():
+        try:
+            started.set()
+            await asyncio.Event().wait()
+            yield  # pragma: no cover
+        finally:
+            await (ending.wait() if ending is not None else asyncio.sleep(0.01))
+            ended.append(True)
+
+    return _turn
+
+
+async def test_shutdown_interrupts_live_runs_and_waits_for_their_turns_to_end(fake_redis):
+    started, ended = asyncio.Event(), []
+    task = runner.supervisor.spawn(_stub_streamer(_ending_turn(started, ended)))
+    await started.wait()
+
+    await runner.supervisor.shutdown(timeout=5)
+
+    assert ended == [True]
+    assert task.done()
+
+
+async def test_shutdown_leaves_a_run_already_stopping_to_end_its_turn(fake_redis):
+    """A second cancel would land inside the turn's ``finally`` and cut its Run's finalize short."""
+    started, ended = asyncio.Event(), []
+    task = runner.supervisor.spawn(_stub_streamer(_ending_turn(started, ended)))
+    await started.wait()
+    runner.supervisor.cancel_local("r-1")
+    await asyncio.sleep(0)
+
+    runner.supervisor.interrupt_all()
+    await runner.supervisor.shutdown(timeout=5)
+
+    assert ended == [True]
+    assert task.done()
+
+
+async def test_shutdown_reports_a_run_that_outlasts_it(fake_redis, caplog):
+    started, ended, ending = asyncio.Event(), [], asyncio.Event()
+    task = runner.supervisor.spawn(_stub_streamer(_ending_turn(started, ended, ending=ending)))
+    await started.wait()
+
+    try:
+        with caplog.at_level("ERROR", logger="daiv.chat"):
+            await runner.supervisor.shutdown(timeout=0.01)
+        assert ended == []
+    finally:
+        ending.set()
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    assert "1 interrupted chat run(s) did not end" in caplog.text
+
+
+async def test_shutdown_with_no_live_run_returns_at_once(fake_redis, caplog):
+    with caplog.at_level("WARNING", logger="daiv.chat"):
+        await runner.supervisor.shutdown(timeout=5)
+
+    assert caplog.records == []
