@@ -586,8 +586,11 @@ for this**: a viewport breakpoint can't see the shell beside it — the sidebar 
 64px rail from `md:` and 17rem to 32rem from `lg:`, so the content area a `sm:`/`lg:` rule
 switches on is never the width the rule names. The same wrap — grow the
 details, floor them, let the controls fall below — is how list rows with trailing
-controls stack (`mcp_connectors/_server_list.html`), and it adapts per row when the
-controls are conditional.
+controls stack (`mcp_connectors/_server_row.html`), and it adapts per row when the
+controls are conditional. Below `sm` that row also drops its fixed column widths: the name
+takes the first line and the owner, tools and status strip shrinks beside the menu on the
+second. A viewport switch is safe there because no sidebar is on screen below `md:`, so the
+width `sm` names is the content's, less the gutters.
 
 ### Segmented Nav
 
