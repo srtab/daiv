@@ -8,6 +8,13 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from automation.agent.deferred.coercion import decode_stringified_args
 from automation.agent.deferred.conf import settings as deferred_settings
+from automation.agent.deferred.dispatch import (
+    CALL_TOOL_NAME,
+    dispatch_view,
+    dispatched_ids,
+    make_call_tool,
+    record_dispatch,
+)
 from automation.agent.deferred.index import DeferredToolsIndex
 from automation.agent.deferred.inline import inline_block_builder, with_inline_definitions
 from automation.agent.deferred.prompt import build_deferred_tools_block
@@ -58,6 +65,18 @@ def _is_frozen(model: object) -> bool:
     return bool(prefixes) and _model_name(model).startswith(prefixes)
 
 
+def _is_dispatch(model: object) -> bool:
+    """Whether this model runs loaded deferred tools through ``call_tool`` (see ``automation.agent.deferred.dispatch``).
+
+    Off with ``EMBED_SCHEMAS_IN_RESULTS`` off, for the same reason as freezing: the schemas would reach the model
+    nowhere.
+    """
+    if not deferred_settings.EMBED_SCHEMAS_IN_RESULTS:
+        return False
+    prefixes = tuple(deferred_settings.DISPATCH_TOOLS_MODELS)
+    return bool(prefixes) and _model_name(model).startswith(prefixes)
+
+
 class DeferredToolsMiddleware(AgentMiddleware):
     """Defers every tool not in ``always_loaded`` behind a ``tool_search`` capability.
 
@@ -66,7 +85,8 @@ class DeferredToolsMiddleware(AgentMiddleware):
     ``tool_search``. On allowlisted models (``FROZEN_TOOLS_MODELS``) the bound array stays frozen
     and loaded schemas arrive via ``tool_search`` results; on models that take mid-conversation
     definitions (``INLINE_TOOLS_MODELS``) it stays frozen too and its paired
-    ``InlineToolDefinitionsMiddleware`` declares loaded tools in place; elsewhere, already-loaded
+    ``InlineToolDefinitionsMiddleware`` declares loaded tools in place; on ``DISPATCH_TOOLS_MODELS``
+    it stays frozen with ``call_tool`` bound, which runs loaded tools; elsewhere, already-loaded
     deferred tools are appended to the array as before. Subsequent calls reuse the index.
     """
 
@@ -87,12 +107,14 @@ class DeferredToolsMiddleware(AgentMiddleware):
         self._always_loaded: set[str] = {*always_loaded, TOOL_SEARCH_NAME}
         self._extra_tools: list[BaseTool] = list(extra_tools)
         self._index: DeferredToolsIndex | None = None
+        self._call_tool = make_call_tool()
         # Expose extra_tools to the agent factory so they are registered with the runtime ToolNode
         # at build time (langchain/agents/factory.py collects middleware.tools into available_tools).
         # awrap_model_call still filters them out of the model's view until they're loaded via
         # tool_search — registration here only makes them executable when the model calls them.
         self.tools = [
             make_tool_search(self._get_index, top_k_default=top_k_default, top_k_max=top_k_max),
+            self._call_tool,
             *self._extra_tools,
         ]
 
@@ -107,7 +129,7 @@ class DeferredToolsMiddleware(AgentMiddleware):
         seen: set[str] = set()
         deferred: list[BaseTool] = []
         for tool in (*request_tools, *self._extra_tools):
-            if tool.name in seen or tool.name in self._always_loaded:
+            if tool.name in seen or tool.name in self._always_loaded or tool.name == CALL_TOOL_NAME:
                 seen.add(tool.name)
                 continue
             seen.add(tool.name)
@@ -126,7 +148,11 @@ class DeferredToolsMiddleware(AgentMiddleware):
             if stale:
                 logger.warning("Dropping stale loaded_tool_names not present in deferred index: %s", stale)
 
-        suffix = build_deferred_tools_block(self._index)
+        # Evaluated per call, so a mid-run fallback model is gated right.
+        frozen = _is_frozen(request.model) or inline_block_builder(request.model) is not None
+        dispatch = not frozen and _is_dispatch(request.model)
+
+        suffix = build_deferred_tools_block(self._index, dispatch=dispatch)
         new_system_prompt = request.system_prompt or ""
         if suffix:
             new_system_prompt = f"{new_system_prompt}\n\n{suffix}" if new_system_prompt else suffix
@@ -145,8 +171,9 @@ class DeferredToolsMiddleware(AgentMiddleware):
                 allowed.append(tool)
                 seen_names.add(tool.name)
 
-        # Evaluated per call, so a mid-run fallback model is gated right.
-        if _is_frozen(request.model) or inline_block_builder(request.model) is not None:
+        if dispatch:
+            allowed.append(self._call_tool)
+        if frozen or dispatch:
             new_tools = allowed
         else:
             # Iterate the index in its (insertion-ordered) registration order, not the `loaded_names`
@@ -155,8 +182,13 @@ class DeferredToolsMiddleware(AgentMiddleware):
             loaded_tools = [entry.tool for entry in self._index.deferred_entries() if entry.name in loaded_names]
             new_tools = [*allowed, *loaded_tools]
 
-        response = await handler(request.override(tools=new_tools, system_prompt=new_system_prompt))
-        self._inject_corrective_messages(response, loaded_names)
+        overrides: dict[str, Any] = {"tools": new_tools, "system_prompt": new_system_prompt}
+        if dispatch:
+            overrides["messages"] = dispatch_view(request.messages)
+        response = await handler(request.override(**overrides))
+        if dispatch:
+            self._record_dispatch(response)
+        self._inject_corrective_messages(response, loaded_names, dispatch=dispatch)
         return response
 
     async def awrap_tool_call(
@@ -183,7 +215,16 @@ class DeferredToolsMiddleware(AgentMiddleware):
             request = request.override(tool_call={**request.tool_call, "args": {**args, **decoded}})
         return await handler(request)
 
-    def _inject_corrective_messages(self, response: ModelResponse, loaded_names: set[str]) -> None:
+    def _record_dispatch(self, response: ModelResponse) -> None:
+        messages = getattr(response, "result", None)
+        if not messages or self._index is None:
+            return
+        response.result = [
+            record_dispatch(message, self._index, self._always_loaded) if isinstance(message, AIMessage) else message
+            for message in messages
+        ]
+
+    def _inject_corrective_messages(self, response: ModelResponse, loaded_names: set[str], *, dispatch: bool) -> None:
         # Without this, the tool node emits a generic "unknown tool" error and the model often retries blindly.
         # ModelResponse carries its messages on ``result`` (getattr-with-default so a non-ModelResponse
         # handler return — e.g. a bare object — degrades to "no nudge" rather than raising).
@@ -195,18 +236,20 @@ class DeferredToolsMiddleware(AgentMiddleware):
             return
 
         accessible = loaded_names | self._always_loaded
+        dispatched = dispatched_ids(last)
+        retry = f"run it with {CALL_TOOL_NAME}" if dispatch else "retry"
 
         corrective: list[ToolMessage] = []
         for call in last.tool_calls:
             name = call.get("name", "")
             entry = self._index.get(name)
-            if entry is None or name in accessible:
+            if entry is None or name in accessible or call["id"] in dispatched:
                 continue
             corrective.append(
                 ToolMessage(
                     content=(
                         f"Tool '{name}' is deferred and not yet loaded. "
-                        f"Call tool_search with select=['{name}'] first, then retry."
+                        f"Call tool_search with select=['{name}'] first, then {retry}."
                     ),
                     tool_call_id=call["id"],
                 )

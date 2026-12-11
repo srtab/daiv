@@ -41,10 +41,9 @@ def _request(
 
 
 class TestDeferredToolsMiddleware:
-    def test_exposes_tool_search_via_tools_attr(self):
+    def test_exposes_tool_search_and_call_tool_via_tools_attr(self):
         middleware = DeferredToolsMiddleware(always_loaded=set())
-        assert len(middleware.tools) == 1
-        assert middleware.tools[0].name == "tool_search"
+        assert [t.name for t in middleware.tools] == ["tool_search", "call_tool"]
 
     def test_extra_tools_registered_via_tools_attr(self):
         # langchain.agents.factory collects middleware.tools into the runtime ToolNode.
@@ -54,7 +53,7 @@ class TestDeferredToolsMiddleware:
         sentry = _make_tool("sentry_find_orgs", "List orgs")
         middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[github, sentry])
         names = [t.name for t in middleware.tools]
-        assert names == ["tool_search", "github_create_issue", "sentry_find_orgs"]
+        assert names == ["tool_search", "call_tool", "github_create_issue", "sentry_find_orgs"]
 
     def test_state_schema_is_deferred_state(self):
         from automation.agent.deferred.state import DeferredToolsState
@@ -751,3 +750,99 @@ class TestInlineToolDefinitions:
         sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"))
 
         assert sent.messages == self._history()
+
+
+class TestDispatchStrategy:
+    @pytest.fixture(autouse=True)
+    def _dispatch_glm(self, monkeypatch):
+        import automation.agent.middlewares.deferred_tools as mw_module
+
+        monkeypatch.setattr(mw_module.deferred_settings, "DISPATCH_TOOLS_MODELS", ["z-ai/glm-"])
+
+    @staticmethod
+    def _glm():
+        return ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x")
+
+    @staticmethod
+    def _call_tool_call(name: str, call_id: str = "c1") -> dict:
+        return {"name": "call_tool", "args": {"name": name, "arguments": {}}, "id": call_id, "type": "tool_call"}
+
+    async def _send(self, model, *, history: list, reply: AIMessage, loaded: set[str] | None = None):
+        middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+        request = ModelRequest(
+            model=model,
+            messages=history,
+            system_prompt="You are DAIV.",
+            tools=[],
+            state={"loaded_tool_names": loaded} if loaded else {},
+        )
+        captured: dict = {}
+
+        async def model_call(request):
+            captured["request"] = request
+            return ModelResponse(result=[reply])
+
+        response = await middleware.awrap_model_call(request, model_call)
+        return captured["request"], response
+
+    async def test_dispatch_model_gets_a_frozen_array_with_call_tool(self):
+        sent, _ = await self._send(
+            self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"), loaded={"gh_issue"}
+        )
+
+        assert [t.name for t in sent.tools] == ["tool_search", "call_tool"]
+        assert "Run a loaded tool with `call_tool`" in sent.system_prompt
+
+    async def test_call_tool_reply_is_stored_as_the_real_call_without_a_nudge(self):
+        reply = AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
+
+        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+
+        [stored] = response.result
+        assert stored.tool_calls[0]["name"] == "gh_issue"
+
+    async def test_history_goes_out_as_the_call_tool_calls_the_model_made(self):
+        reply = AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
+        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+        history = [HumanMessage("hi"), *response.result, ToolMessage("done", tool_call_id="c1", name="gh_issue")]
+
+        sent, _ = await self._send(self._glm(), history=history, reply=AIMessage("ok"))
+
+        assert sent.messages[1].tool_calls == reply.tool_calls
+        assert sent.messages[2].name == "call_tool"
+
+    async def test_direct_call_to_an_unloaded_tool_is_nudged_towards_call_tool(self):
+        reply = AIMessage(content="", tool_calls=[{"name": "gh_issue", "args": {}, "id": "d1", "type": "tool_call"}])
+
+        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+
+        assert response.result[-1].content.endswith("then run it with call_tool.")
+
+    async def test_frozen_list_takes_precedence(self, monkeypatch):
+        import automation.agent.middlewares.deferred_tools as mw_module
+
+        monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])
+
+        sent, _ = await self._send(self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"))
+
+        assert [t.name for t in sent.tools] == ["tool_search"]
+
+    async def test_embed_valve_off_disables_dispatch(self, monkeypatch):
+        import automation.agent.middlewares.deferred_tools as mw_module
+
+        monkeypatch.setattr(mw_module.deferred_settings, "EMBED_SCHEMAS_IN_RESULTS", False)
+
+        sent, _ = await self._send(
+            self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"), loaded={"gh_issue"}
+        )
+
+        assert [t.name for t in sent.tools] == ["tool_search", "gh_issue"]
+
+    async def test_other_models_never_see_call_tool(self):
+        sent, _ = await self._send(
+            ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"),
+            history=[HumanMessage("hi")],
+            reply=AIMessage("ok"),
+        )
+
+        assert "call_tool" not in [t.name for t in sent.tools]
