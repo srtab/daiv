@@ -1,9 +1,6 @@
 # MCP tools
 
-[Model Context Protocol (MCP)](https://modelcontextprotocol.io/) tools extend DAIV's agent with access to external services. You manage MCP servers from the dashboard on two pages:
-
-- **MCP Servers**, in the sidebar's **Settings** menu as **MCP servers**, shows your personal servers and a read-only list of the global servers that load in every run.
-- **Global MCP Servers**, in the sidebar's **Settings** menu under **Admin** as **Global MCP servers**, is where admins manage the built-in and custom global servers.
+[Model Context Protocol (MCP)](https://modelcontextprotocol.io/) tools extend DAIV's agent with access to external services. You manage MCP servers from one **MCP servers** page, in the sidebar's **Settings** menu. It lists the global servers that load in every run and your personal servers together. You can search them by name or URL, narrow them to **Global** or **Personal**, and select a server to open its page. Members see a global server's page read-only: they see which tools it loads, but not its URL, headers or health reason. Admins edit global servers there.
 
 The DAIV app opens the connections itself at runtime, so no sidecar containers are required. DAIV skips a server that does not return its tools within the load timeout (see [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/#mcp-tools)).
 
@@ -11,29 +8,28 @@ The DAIV app opens the connections itself at runtime, so no sidecar containers a
 
 Each server is a row with these settings:
 
-| Setting         | Description                                                                                                                                                                                                                                                                                             |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Name**        | Unique slug of lowercase letters, digits and dashes, up to 80 characters. You cannot change it after you create the server. `new` and `test` are reserved.                                                                                                                                              |
-| **Description** | Optional text.                                                                                                                                                                                                                                                                                          |
-| **Status**      | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#request-fields). **Disabled** never loads it. |
-| **Transport**   | **HTTP (streamable)** or **SSE**.                                                                                                                                                                                                                                                                       |
-| **URL**         | The MCP endpoint, an `http` or `https` URL of up to 200 characters.                                                                                                                                                                                                                                     |
-| **Headers**     | HTTP headers sent to the server. Each header is a literal value, encrypted at rest, or an `env_ref`, the name of an environment variable that DAIV resolves at runtime.                                                                                                                                 |
-| **Tool filter** | Which of the server's tools the agent sees (see [Tool filtering](#tool-filtering)).                                                                                                                                                                                                                     |
+| Setting                    | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                   | Unique slug of lowercase letters, digits and dashes, up to 80 characters. You cannot change it after you create the server. `new` and `test` are reserved.                                                                                                                                                                                                                                                                                                 |
+| **Description**            | Optional text.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **When it loads** (status) | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#request-fields). **Disabled** never loads it. On a member's personal server that you manage as an admin, it is the only setting you can change, and it applies when you select **Save changes**. |
+| **Transport**              | **HTTP** (streamable HTTP) or **SSE**.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Server URL**             | The MCP endpoint, an `http` or `https` URL of up to 200 characters.                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Headers**                | HTTP headers sent to the server. Each header is a literal value, encrypted at rest, or an `env_ref`, the name of an environment variable that DAIV resolves at runtime.                                                                                                                                                                                                                                                                                    |
+| **Tools**                  | Which of the server's tools the agent sees (see [Tool filtering](#tool-filtering)).                                                                                                                                                                                                                                                                                                                                                                        |
 
-There is no scope field on the form: the page you create the server from decides it.
+Only admins choose the scope, with **Who it's for** on the new-server page: the first option makes a personal server and **Everyone** makes a global one. For a member, a new server is always personal.
 
-The **Tool filter** section is hidden until it has something to act on. On a new server it appears after a successful **Test connection**. On an existing server it appears once DAIV has synced the server's tools, or when a filter is active. The **Refresh tools** button next to the heading syncs the tools again, and the heading shows when the last sync ran and how many tools it found.
+The **Tools** card is empty until DAIV knows the server's tools. On a new server, or an existing one DAIV has not synced yet, they appear after a successful **Test connection**, and saving syncs them. Otherwise they appear once DAIV has synced them, and **Refresh tools** syncs them again. The card shows when the last sync ran and how many tools it found, and you can search it and show only the tools that are on or off.
 
 ### Tool filtering
 
-Set **Tool filter mode** to one of:
+Each tool has its own switch: the agent sees the tools that are on. **Turn on tools the server adds later** decides what happens to a tool the server adds after you saved:
 
-- **None**: the agent sees all the server's tools.
-- **Allow only listed tools**: the agent sees only the listed tools.
-- **Block listed tools**: the agent sees all tools except the listed ones.
+- On: the agent sees it. DAIV stores the tools you switched off as a block list.
+- Off: the agent does not see it. DAIV stores the tools you switched on as an allow list, which fails closed: a tool that disappears upstream stops being exposed.
 
-A filter other than **None** needs at least one tool name. An allow-list fails closed: a tool that disappears upstream stops being exposed.
+You cannot switch every tool off: DAIV refuses with "Switch on at least one tool, or set the server to Disabled."
 
 ## Security
 
@@ -46,26 +42,26 @@ MCP connections originate from the DAIV app and worker containers, so the sandbo
 
 ## Built-in servers
 
-DAIV seeds two built-in servers that point at the official remote MCP endpoints. You can edit a built-in server's URL, headers and tool filter, but you cannot rename or delete it, only disable it.
+DAIV seeds two built-in servers that point at the official remote MCP endpoints. You can edit a built-in server's URL, headers and tools, but you cannot rename or delete it, only disable it.
 
-| Server     | URL                                                                      | Status                                                       | Tool filter                                                        |
-| ---------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `sentry`   | `https://mcp.sentry.dev/mcp?disable-skills=seer,docs,project-management` | **Disabled**, because the endpoint requires authentication   | **Allow only listed tools**, with read-only tools only             |
-| `context7` | `https://mcp.context7.com/mcp`                                           | **Active**, and works without credentials at low rate limits | **Allow only listed tools**: `resolve-library-id` and `query-docs` |
+| Server     | URL                                                                      | When it loads                                                | Tools                                             |
+| ---------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------- |
+| `sentry`   | `https://mcp.sentry.dev/mcp?disable-skills=seer,docs,project-management` | **Disabled**, because the endpoint requires authentication   | Only the read-only tools are on                   |
+| `context7` | `https://mcp.context7.com/mcp`                                           | **Active**, and works without credentials at low rate limits | Only `resolve-library-id` and `query-docs` are on |
 
 ### Enable the Sentry server
 
 You need an admin account and a [Sentry User Auth Token](https://docs.sentry.io/account/auth-tokens/) with the read scopes `org:read`, `project:read`, `team:read` and `event:read`.
 
-1. In the sidebar, select **Settings** → **Global MCP servers**.
-1. Under **Built-in**, select **Edit** on the `sentry` server.
+1. In the sidebar, select **Settings** → **MCP servers**.
+1. Select the `sentry` server.
 1. Under **Headers**, select **Add header**.
 1. Enter `Authorization` as the header name.
 1. Enter `Sentry-Bearer <your token>` as the value, and leave the mode as `literal`.
 1. Select **Test connection**. DAIV reports how many tools it discovered.
-1. Optional: under **Tool filter**, adjust which tools the agent sees.
-1. Under **Status**, select **Active**.
-1. Select **Save**.
+1. Optional: under **Tools**, switch off the tools the agent should not see.
+1. Under **When it loads**, select **Active**.
+1. Select **Save changes**.
 
 Replace `<your token>` with your Sentry token. `Sentry-Bearer`, not `Bearer`, is Sentry's scheme for passing an API token directly to its hosted MCP. To keep the token out of the database, set the header's mode to `env_ref` and enter the name of an environment variable that holds the whole `Sentry-Bearer <your token>` string.
 
@@ -73,27 +69,27 @@ Replace `<your token>` with your Sentry token. `Sentry-Bearer`, not `Bearer`, is
 
 You need an admin account and an API key from [context7.com/dashboard](https://context7.com/dashboard).
 
-1. In the sidebar, select **Settings** → **Global MCP servers**.
-1. Under **Built-in**, select **Edit** on the `context7` server.
+1. In the sidebar, select **Settings** → **MCP servers**.
+1. Select the `context7` server.
 1. Under **Headers**, select **Add header**.
 1. Enter `CONTEXT7_API_KEY` as the header name.
 1. Enter your API key as the value.
-1. Select **Save**.
+1. Select **Save changes**.
 
 ## Add a server
 
 You can add any server that DAIV reaches over HTTP or SSE. A server that only speaks stdio needs a [bridge](#stdio-only-servers) first. Any member can add a personal server. Only admins can add a global one.
 
-1. In the sidebar's **Settings** menu, open the page for the server's scope: **MCP servers** for a personal server, or, as an admin, **Global MCP servers** under **Admin** for a global one.
-1. Select **New server**.
-1. Enter a **Name**.
+1. In the sidebar, select **Settings** → **MCP servers**.
+1. Select **Add server**.
+1. Enter a **Name**. As an admin, also choose **Who it's for**, personal or **Everyone**.
 1. Choose a **Transport**.
-1. Enter the **URL**.
+1. Enter the **Server URL**.
 1. Optional: select **Add header** and enter each header's name, mode and value.
 1. Select **Test connection**. DAIV reports how many tools it discovered.
-1. Optional: under **Tool filter**, choose a **Tool filter mode** and select the tools.
-1. Set **Status**.
-1. Select **Save**.
+1. Optional: under **Tools**, switch off the tools the agent should not see.
+1. Under **When it loads**, choose **Active**, **On-demand** or **Disabled**.
+1. Select **Create server**.
 
 **Test connection** fails after 5 seconds. A personal server's headers are always literal (see [Personal servers](#personal-servers)).
 
@@ -143,19 +139,19 @@ Pass `--stateful`. In stateless mode every tool call starts a fresh child proces
 
 1. Start the container.
 
-1. In the sidebar, select **Settings** → **Global MCP servers**.
+1. In the sidebar, select **Settings** → **MCP servers**.
 
-1. Under **Built-in**, select **Edit** on the `sentry` server.
+1. Select the `sentry` server.
 
-1. Set **URL** to `http://mcp-sentry:8000/mcp`.
+1. Set **Server URL** to `http://mcp-sentry:8000/mcp`.
 
 1. Under **Headers**, remove the `Authorization` header, because the bridge authenticates with its own `SENTRY_ACCESS_TOKEN`.
 
 1. Select **Test connection**.
 
-1. Under **Status**, select **Active**.
+1. Under **When it loads**, select **Active**.
 
-1. Select **Save**.
+1. Select **Save changes**.
 
 Replace `sentry.example.com` with your Sentry host. For a Sentry that serves plain HTTP, add `--insecure-http` to the `npx` command.
 
@@ -165,7 +161,7 @@ The [sentry-mcp](https://github.com/getsentry/sentry-mcp) repository ships the o
 
 ## Personal servers
 
-Every member, admins included, can add personal MCP servers from the **MCP Servers** page. **New server** there always creates a server that you own. Personal servers use the same transports, tool filters and **Test connection** as global custom servers, with these differences.
+Every member, admins included, can add personal MCP servers from the **MCP servers** page. **Add server** there creates a server that you own, unless you are an admin and choose **Everyone** under **Who it's for**. Personal servers use the same transports, tool filters and **Test connection** as global custom servers, with these differences.
 
 **Where they load.** A personal server loads only in runs where DAIV knows whom the run acts as. Those are chat sessions, dashboard-started runs, jobs submitted through the API or MCP interface, and runs that a GitLab or GitHub event starts for a person who signed in to DAIV with that platform account (an issue label or mention, or a mention on a merge request a DAIV session owns). A session's CI fixes act as its owner, and a resumed delegation as the user who delegated. A mention on a merge request no session owns, or by someone who never signed in with that account, has no acting user, and DAIV loads **global servers only**.
 
@@ -173,9 +169,9 @@ Every member, admins included, can add personal MCP servers from the **MCP Serve
 
 **Public addresses only.** A personal server's host must resolve, and only to public addresses: never a private, loopback, link-local or Docker service address, and never a name reserved for local use, such as `localhost`, `.local` or `.internal`. DAIV checks the host when you save a new or changed URL, refusing one that does not resolve within 5 seconds, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. When the `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` environment variable sends a request through a proxy, the proxy resolves the host, so DAIV checks it before each request instead; a host listed in `NO_PROXY` is connected to directly and checked on every connection. An admin can open internal networks to personal servers in the **Internal networks** group of [Site configuration](https://docs.daivagent.com/dev/reference/site-configuration/#setting-groups), or with [`DAIV_ALLOWED_INTERNAL_NETWORKS`](https://docs.daivagent.com/dev/reference/env-variables/#internal-networks): a host whose every address is public or in a listed network is accepted, whatever its name; loopback and link-local addresses never are. Otherwise, run an internal MCP server as a global server, which an admin adds.
 
-**Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP Servers** page flags it with a **Shadowed** badge.
+**Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP servers** page flags it with a **Shadowed by global** badge that names the global server.
 
-**Admin oversight.** On the **MCP Servers** page, admins have an owner dropdown, set to **You** by default, to list any member's personal servers. Admins can disable, delete or refresh those servers. They cannot edit them or see their header values.
+**Admin oversight.** On the **MCP servers** page, admins have an owner filter, set to **Any owner** by default, that narrows the list to one member's personal servers. Admins can open such a server to disable, delete or refresh it. They cannot edit it or see its header values.
 
 ### Resolve a name collision
 
@@ -186,12 +182,12 @@ Deleting a server deletes its headers
 DAIV removes the server and its stored headers permanently, and the form never shows header values. Keep the values somewhere else before you delete. A new server starts with no headers.
 
 1. In the sidebar, select **Settings** → **MCP servers**.
-1. Find the server marked **Shadowed**, and note its settings. Have its header values from your own records, because the form never shows them.
-1. Select **Delete** on it.
+1. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
+1. Select **Delete**.
 1. On the confirmation page, select **Delete**.
-1. Select **New server**.
+1. Select **Add server**.
 1. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
-1. Select **Save**.
+1. Select **Create server**.
 
 ## Related pages
 
