@@ -1,16 +1,16 @@
 {% load i18n %}
+{% translate "{on} of {total} on" as tools_on_format %}
 <section id="mcp-tools" class="panel schedule-card mcp-tools" aria-labelledby="mcp-tools-title">
     <div class="schedule-card__head">
         <h2 id="mcp-tools-title" class="schedule-card__title">
             {% translate "Tools" %}
-            {% if tool_choices and page_mode != "read" %}
-            {% translate "{on} of {total} on" as tools_on_format %}
-            <span class="mcp-tools__count"
+            {% if tool_choices and page_mode != "read" or mode == "create" %}
+            <span class="mcp-tools__count"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}
                   x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', on.length).replace('{total}', toolNames.length)"></span>
             {% endif %}
         </h2>
-        {% if tool_choices %}
-        <div class="mcp-tools__controls">
+        {% if tool_choices or mode == "create" %}
+        <div class="mcp-tools__controls"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}>
             <label for="mcp-tool-query" class="sr-only">{% translate "Filter tools" %}</label>
             <input id="mcp-tool-query" type="text" x-model="toolQuery" @keydown.enter.prevent autocomplete="off"
                    placeholder="{% translate 'Filter tools…' %}" class="mcp-tools__filter">
@@ -28,7 +28,31 @@
         {% endif %}
     </div>
 
-    {% if tool_choices %}
+    {% if mode == "create" %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
+        <p class="empty-state__body">{% translate "Skip it and every tool the server offers will load; you can switch tools off later." %}</p>
+    </div>
+    <div class="mcp-tools__list" x-show="toolNames.length" x-cloak>
+        <template x-for="tool in tools" :key="tool.name">
+            <label class="mcp-tool-row" data-tool-row x-show="shows(tool.name)">
+                <span class="toggle-switch mcp-tool-row__switch">
+                    <input type="checkbox" role="switch" class="toggle-switch__input" :value="tool.name" x-model="on">
+                    <span class="toggle-switch__track"></span>
+                </span>
+                <span class="min-w-0">
+                    <span class="flex min-w-0 items-center gap-2">
+                        <span class="mcp-tool-row__name min-w-0 truncate" x-text="tool.name"></span>
+                        <span class="mcp-tool-row__pill mcp-tool-row__pill--ro" x-show="tool.read_only === true">{% translate "Read only" %}</span>
+                        <span class="mcp-tool-row__pill mcp-tool-row__pill--rw" x-show="tool.read_only === false">{% translate "Writes" %}</span>
+                    </span>
+                    <span class="mcp-tool-row__desc" x-show="tool.description" x-text="tool.description" :title="tool.description"></span>
+                </span>
+            </label>
+        </template>
+    </div>
+    <p class="mcp-tools__none" x-show="toolNames.length && !matchCount" x-cloak>{% translate "No tools match" %}</p>
+    {% elif tool_choices %}
     <div class="mcp-tools__list">
         {% for row in tool_choices %}
         <label class="mcp-tool-row{% if page_mode != "edit" %} mcp-tool-row--static{% endif %}" data-tool-row data-tool-name="{{ row.name }}"
@@ -73,7 +97,7 @@
     {% endif %}
 
     {% if page_mode == "edit" %}
-    {% if tool_choices or tool_filter_mode == "none" %}
+    {% if tool_choices or tool_filter_mode == "none" or mode == "create" %}
     <input type="hidden" name="tool_filter_mode" value="{{ tool_filter_mode }}" :value="filterMode">
     <input type="hidden" name="tool_filter_items"
            value="{% for item in tool_filter_items %}{{ item }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}"
@@ -82,13 +106,13 @@
     {% translate "Switch on at least one tool, or set the server to Disabled." as all_off %}
     {% for error in form.tool_filter_mode.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
     {% for error in form.tool_filter_items.errors %}{% if not tool_choices or error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
-    {% if tool_choices %}
+    {% if tool_choices or mode == "create" %}
     <p class="field-error" role="alert" x-show="allOff"{% if all_off not in form.tool_filter_items.errors %} x-cloak{% endif %}>{{ all_off }}</p>
     {% endif %}
     {% endif %}
 
-    {% if tool_choices and page_mode != "read" or tool_choices|length > 8 %}
-    <div class="schedule-card__divider mcp-tools__foot">
+    {% if tool_choices and page_mode != "read" or tool_choices|length > 8 or mode == "create" %}
+    <div class="schedule-card__divider mcp-tools__foot"{% if mode == "create" %} x-show="toolNames.length" x-cloak{% endif %}>
         {% if page_mode != "read" %}
         <label class="schedule-card__toggle mt-0">
             <span class="toggle-switch">

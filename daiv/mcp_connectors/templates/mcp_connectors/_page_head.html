@@ -1,4 +1,25 @@
 {% load i18n icon_tags %}
+{% if mode == "create" %}
+<div class="page-header schedule-head">
+    <div class="page-header__title">
+        <div class="schedule-head__identity">
+            <span class="schedule-head__tile">
+                <span class="contents" x-show="!iconHtml">{% icon "plug" "h-5 w-5" %}</span>
+                <span class="contents" x-show="iconHtml" x-html="iconHtml" x-cloak></span>
+            </span>
+            <div class="min-w-0 grow">
+                <label for="id_name" class="sr-only">{% translate "Name" %}</label>
+                <input type="text" id="id_name" form="mcp-page-form" name="name" value="{{ form.name.value|default:'' }}"
+                       x-model="name" @input.debounce.300ms="checkName()"
+                       maxlength="80" required autocomplete="off" spellcheck="false" aria-describedby="mcp-name-help"
+                       placeholder="{% translate 'Name this server' %}" class="schedule-head__name">
+                <p id="mcp-name-help" class="schedule-head__meta">{% translate "Lowercase letters, digits and dashes. Fixed once created: tools reach the agent as name_*" %}</p>
+                {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
 {% translate "Save your changes first" as save_first %}
 <div class="page-header schedule-head">
     <div class="page-header__title">
@@ -61,3 +82,4 @@
     </div>
     {% endif %}
 </div>
+{% endif %}

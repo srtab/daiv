@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{{ object.name }} — DAIV{% endblock %}
+{% block title %}{% if object %}{{ object.name }}{% else %}{% translate "New MCP server" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
@@ -21,7 +21,8 @@
 
 <div x-data="mcpServerPage({
          ...JSON.parse(document.getElementById('mcp-server-page-init').textContent),
-         testUrl: '{% url 'mcp_connectors:test' %}?scope={{ object.scope|urlencode }}',
+         testUrl: '{% url 'mcp_connectors:test' %}',
+         {% if mode == "create" %}nameCheckUrl: '{% url 'mcp_connectors:name_check' %}',{% endif %}
          dirty: {{ form.is_bound|yesno:'true,false' }},
          mode: '{{ mode }}',
      })">
@@ -59,16 +60,29 @@
 
     <div class="schedule-page">
         {% if page_mode == "edit" %}
-        <form id="mcp-server-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
+        <form id="mcp-page-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
             {% csrf_token %}
-            <input type="hidden" name="name" value="{{ object.name }}">
+            {% if object %}<input type="hidden" name="name" value="{{ object.name }}">{% endif %}
             <div class="schedule-page__fields">
+                {% if can_pick_scope %}{% include "mcp_connectors/_card_who.html" %}{% endif %}
                 {% include "mcp_connectors/_card_loads.html" %}
                 {% include "mcp_connectors/_card_description.html" %}
                 {% include "mcp_connectors/_card_connection.html" %}
                 {% include "mcp_connectors/_card_tools.html" %}
             </div>
 
+            {% if mode == "create" %}
+            <div class="save-bar">
+                <span class="save-bar__status">
+                    <span x-show="testState !== 'ok'">{% translate "Not tested yet" %}</span>
+                    <span x-show="testState === 'ok'" x-cloak>{% translate "Connection works" %}</span>
+                </span>
+                <div class="save-bar__actions">
+                    <a href="{{ cancel_url }}" class="btn-secondary btn-sm">{% translate "Cancel" %}</a>
+                    <button type="submit" class="btn-accent btn-sm" :disabled="allOff">{% translate "Create server" %}</button>
+                </div>
+            </div>
+            {% else %}
             <div class="save-bar" x-show="dirty" x-cloak>
                 <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
                 <div class="save-bar__actions">
@@ -77,6 +91,7 @@
                             :disabled="{{ headers_locked|yesno:'true,false' }} || allOff">{% translate "Save changes" %}</button>
                 </div>
             </div>
+            {% endif %}
         </form>
         {% else %}
         <div class="schedule-page__form">
@@ -89,8 +104,12 @@
         </div>
         {% endif %}
 
+        {% if mode == "create" %}
+        {% include "mcp_connectors/_rail_create_checks.html" %}
+        {% else %}
         {% include "mcp_connectors/_rail_health.html" %}
         {% include "mcp_connectors/_rail_about.html" %}
+        {% endif %}
     </div>
 </div>
 {% endblock app_content %}

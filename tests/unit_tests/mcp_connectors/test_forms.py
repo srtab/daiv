@@ -464,11 +464,8 @@ def test_build_tool_choices_skips_empty_and_deduplicates():
 
 
 # ---------------------------------------------------------------------------
-# Scope is not a form field: it comes from the create view's URL entry point
-# (``scope=`` kwarg) or, on edit, from the instance. The old member-scope-choice
-# restriction and "Only administrators can create global MCP servers" clean_scope
-# validation are gone — that guard is now the view-level 403 on global_create
-# (see test_views.py::test_global_create_forbidden_for_member).
+# Scope is not a form field: the create view passes it as the ``scope=`` kwarg
+# (members always get "user"), and on edit it comes from the instance.
 # ---------------------------------------------------------------------------
 
 
@@ -548,6 +545,51 @@ def test_user_create_allows_name_used_by_another_user(member_user, admin_user):
     )
     form = MCPServerForm(data=_data(name="shared"), user=member_user, scope=MCPServer.Visibility.USER)
     assert form.is_valid(), form.errors
+
+
+def _taken_names(user):
+    MCPServer.objects.create(
+        name="taken", scope=MCPServer.Visibility.GLOBAL, transport=MCPServer.Transport.HTTP, url="https://g.test/mcp"
+    )
+    MCPServer.objects.create(
+        name="mine",
+        scope=MCPServer.Visibility.USER,
+        user=user,
+        transport=MCPServer.Transport.HTTP,
+        url="https://u.test/mcp",
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("Bad Name", "Use lowercase letters, digits and dashes, starting with a letter or digit."),
+        ("new", "'new' is a reserved name and cannot be used."),
+        ("taken", "'taken' is already used by a global MCP server. Choose a different name."),
+        ("mine", "An MCP server named 'mine' already exists. Choose a different name."),
+    ],
+    ids=["bad-shape", "reserved", "global-collision", "own-duplicate"],
+)
+def test_name_problem_matches_form_errors(member_user, name, message):
+    _taken_names(member_user)
+    form = MCPServerForm(data=_data(name=name), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert mcp_forms.name_problem(name, scope=MCPServer.Visibility.USER, user=member_user) == message
+    assert not form.is_valid()
+    assert form.errors["name"] == [message]
+
+
+@pytest.mark.django_db
+def test_name_problem_for_everyone_checks_only_global_names(member_user, admin_user):
+    _taken_names(member_user)
+
+    assert mcp_forms.name_problem("fresh", scope=MCPServer.Visibility.USER, user=member_user) is None
+    assert mcp_forms.name_problem("mine", scope=MCPServer.Visibility.GLOBAL, user=admin_user) is None
+    assert (
+        mcp_forms.name_problem("taken", scope=MCPServer.Visibility.GLOBAL, user=admin_user)
+        == "An MCP server named 'taken' already exists. Choose a different name."
+    )
 
 
 # ---------------------------------------------------------------------------

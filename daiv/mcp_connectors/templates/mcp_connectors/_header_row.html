@@ -12,6 +12,7 @@
             <label for="{{ header_form.value.id_for_label }}" class="sr-only">{% translate "Value" %}</label>
             {{ header_form.value }}
         </div>
+        {% for e in header_form.mode.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
         {% for e in header_form.value.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
     </div>
     <div>

@@ -22,6 +22,9 @@
 
   function mcpServerPage({
     testUrl = "",
+    nameCheckUrl = "",
+    scope = "user",
+    name = "",
     status = "active",
     transport = "http",
     toolNames = [],
@@ -33,6 +36,9 @@
     const switches = switchesFromToolFilter({ mode: filterMode, items: filterItems, names: toolNames });
     return {
       testUrl,
+      nameCheckUrl,
+      scope,
+      name,
       status,
       transport,
       toolNames,
@@ -48,6 +54,12 @@
       testState: "idle",
       testError: "",
       testElapsedMs: 0,
+      tools: [],
+      iconHtml: "",
+      nameState: "idle",
+      nameError: "",
+      _nameSeq: 0,
+      _givenFilter: { mode: filterMode, items: filterItems },
       _baseline: undefined,
 
       get filterMode() {
@@ -82,10 +94,17 @@
       },
 
       _toolFilter() {
+        // With no tools to switch, the filter the page was given is posted back unchanged.
+        if (!this.toolNames.length) return { mode: this._givenFilter.mode, items: [...this._givenFilter.items] };
         return toolFilterFromSwitches({ names: this.toolNames, on: this.on, keepNewOn: this.keepNewOn });
       },
 
       init() {
+        if (this.mode === "create") {
+          this.$watch("scope", () => this.checkName());
+          if (this.name.trim()) this.checkName();
+          return;
+        }
         // A re-rendered rejected save holds edits the server never stored: it stays dirty.
         if (!this.dirty) this._trackEdits();
       },
@@ -116,11 +135,13 @@
         this.testState = "testing";
         this.testError = "";
         try {
-          const resp = await fetch(this.testUrl, { method: "POST", body: new FormData(this.$refs.form) });
+          const query = new URLSearchParams({ scope: this.scope });
+          const resp = await fetch(`${this.testUrl}?${query}`, { method: "POST", body: new FormData(this.$refs.form) });
           const json = await resp.json();
           if (json.ok) {
             this.testState = "ok";
             this.testElapsedMs = json.elapsed_ms;
+            if (this.mode === "create") this._showTestedTools(json);
           } else {
             this.testState = "error";
             this.testError = json.error || "";
@@ -128,6 +149,39 @@
         } catch (err) {
           this.testState = "error";
           this.testError = String(err);
+        }
+      },
+
+      _showTestedTools({ tools = [], icon_html: iconHtml = "" }) {
+        const seen = new Set();
+        const unique = tools.filter((tool) => tool.name && !seen.has(tool.name) && seen.add(tool.name));
+        const names = unique.map((tool) => tool.name);
+        const kept = this._toolFilter();
+        const switches = switchesFromToolFilter({ mode: kept.mode, items: kept.items, names });
+        this.tools = unique;
+        this.toolNames = names;
+        this.on = switches.on;
+        this.keepNewOn = switches.keepNewOn;
+        this.iconHtml = iconHtml;
+      },
+
+      async checkName() {
+        const seq = ++this._nameSeq;
+        const name = this.name.trim();
+        this.nameError = "";
+        if (!name) {
+          this.nameState = "idle";
+          return;
+        }
+        this.nameState = "checking";
+        try {
+          const query = new URLSearchParams({ name, scope: this.scope });
+          const json = await (await fetch(`${this.nameCheckUrl}?${query}`)).json();
+          if (seq !== this._nameSeq) return;
+          this.nameState = json.ok ? "ok" : "error";
+          this.nameError = json.error || "";
+        } catch {
+          if (seq === this._nameSeq) this.nameState = "idle";
         }
       },
     };

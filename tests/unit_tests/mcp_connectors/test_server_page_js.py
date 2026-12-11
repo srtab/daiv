@@ -131,3 +131,97 @@ def test_page_flags_every_tool_switched_off():
     assert _page(init, on=[], keepNewOn=False)["allOff"] is True
     assert _page(init, on=["a"])["allOff"] is False
     assert _page({"toolNames": []})["allOff"] is False
+
+
+ACTION_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const payload = JSON.parse(readFileSync(0, "utf8"));
+const calls = [];
+const sandbox = {
+  window: {},
+  URLSearchParams,
+  FormData: class {},
+  fetch: async (url) => {
+    calls.push(url);
+    return { json: async () => payload.response };
+  },
+};
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+const page = sandbox.window.mcpServerPage(payload.init);
+page.$refs = { form: {} };
+for (const [key, value] of Object.entries(payload.set || {})) page[key] = value;
+if (payload.action) await page[payload.action]();
+process.stdout.write(JSON.stringify({
+  calls,
+  testState: page.testState,
+  toolNames: page.toolNames,
+  tools: page.tools,
+  on: page.on,
+  iconHtml: page.iconHtml,
+  filterMode: page.filterMode,
+  filterItems: page.filterItems,
+  nameState: page.nameState,
+  nameError: page.nameError,
+}));
+"""
+
+
+def _act(action, init, response=None, **set_):
+    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": init, "action": action, "response": response, "set": set_}
+    return run_node(ACTION_HARNESS, payload)
+
+
+TESTED = {
+    "ok": True,
+    "tools": [
+        {"name": "a", "description": "reads", "read_only": True},
+        {"name": "b", "description": "", "read_only": None},
+    ],
+    "elapsed_ms": 12,
+    "icon_html": "<span>L</span>",
+}
+
+
+def test_test_probes_with_the_scope_picked_now():
+    page = _act("test", {"testUrl": "/t/", "scope": "user", "mode": "create"}, TESTED, scope="global")
+    assert page["calls"] == ["/t/?scope=global"]
+
+
+def test_create_test_lists_the_tools_with_the_kept_filter_and_icon():
+    init = {"testUrl": "/t/", "mode": "create", "filterMode": "block", "filterItems": ["b"]}
+    page = _act("test", init, TESTED)
+    assert page["testState"] == "ok"
+    assert page["toolNames"] == ["a", "b"]
+    assert [tool["name"] for tool in page["tools"]] == ["a", "b"]
+    assert page["on"] == ["a"]
+    assert (page["filterMode"], page["filterItems"]) == ("block", ["b"])
+    assert page["iconHtml"] == "<span>L</span>"
+
+
+def test_edit_test_leaves_the_server_rendered_tools_alone():
+    page = _act("test", {"testUrl": "/t/", "mode": "edit", "toolNames": ["x"]}, TESTED)
+    assert page["testState"] == "ok"
+    assert page["toolNames"] == ["x"]
+    assert page["iconHtml"] == ""
+
+
+def test_untested_create_posts_the_filter_it_was_given():
+    page = _act(None, {"mode": "create", "filterMode": "allow", "filterItems": ["kept"]})
+    assert (page["filterMode"], page["filterItems"]) == ("allow", ["kept"])
+
+
+def test_check_name_asks_with_the_name_and_scope():
+    init = {"nameCheckUrl": "/n/", "mode": "create", "scope": "global", "name": " linear "}
+    page = _act("checkName", init, {"ok": False, "error": "taken"})
+    assert page["calls"] == ["/n/?name=linear&scope=global"]
+    assert (page["nameState"], page["nameError"]) == ("error", "taken")
+    assert _act("checkName", init, {"ok": True})["nameState"] == "ok"
+
+
+def test_check_name_skips_an_empty_name():
+    page = _act("checkName", {"nameCheckUrl": "/n/", "mode": "create", "name": "  "}, {"ok": True})
+    assert page["calls"] == []
+    assert page["nameState"] == "idle"

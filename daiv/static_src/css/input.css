@@ -989,6 +989,22 @@ html {
   .mcp-header-row__remove {
     @apply mt-1.25;
   }
+  .mcp-headers--literal-only option[value="env_ref"] {
+    display: none;
+  }
+
+  .mcp-test {
+    @apply mt-4.5 flex flex-wrap items-center justify-end gap-3;
+  }
+  .mcp-test__ok {
+    @apply text-sm text-status-clear;
+  }
+  .mcp-test__error {
+    @apply min-w-0 text-sm text-status-fail;
+  }
+  .mcp-test__run {
+    @apply inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
 
   .mcp-tools {
     @apply pb-2;
@@ -1146,6 +1162,9 @@ html {
 
   .choice-cards {
     @apply mt-3.5 grid gap-2.5 sm:grid-cols-3;
+  }
+  .choice-cards--2 {
+    @apply sm:grid-cols-2;
   }
   .choice-card {
     @apply flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-ground px-3.5 py-3
