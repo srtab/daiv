@@ -79,7 +79,7 @@ msgstr "Desativado"
 
 #, python-format
 msgid "Shadowed by global %(name)s"
-msgstr "Ensombrado pelo servidor global %(name)s"
+msgstr "Sobreposto pelo servidor global %(name)s"
 
 msgid "Degraded"
 msgstr "Degradado"
@@ -245,7 +245,7 @@ msgid "On"
 msgstr "Ativas"
 
 msgid "Off"
-msgstr "Inativas"
+msgstr "Desativadas"
 
 msgid "Test the connection to see this server’s tools"
 msgstr "Teste a ligação para ver as ferramentas deste servidor"
@@ -410,7 +410,7 @@ msgid "Created by %(creator)s on %(created)s"
 msgstr "Criado por %(creator)s em %(created)s"
 
 msgid "Shadowed by the global server"
-msgstr "Ensombrado pelo servidor global"
+msgstr "Sobreposto pelo servidor global"
 
 msgid "Loads only in runs you start"
 msgstr "Carregado apenas nas execuções que iniciar"
@@ -670,9 +670,6 @@ msgstr "Proprietário: %(name)s"
 
 #~ msgid "A global server of the same name takes precedence; this personal server does not load."
 #~ msgstr "Um servidor global com o mesmo nome tem precedência; este servidor pessoal não é carregado."
-
-#~ msgid "Shadowed"
-#~ msgstr "Sobreposto"
 
 #, python-format
 #~ msgid "synced %(when)s ago"

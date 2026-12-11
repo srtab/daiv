@@ -16,9 +16,9 @@ Each server is a row with these settings:
 |---------|-------------|
 | **Name** | Unique slug of lowercase letters, digits and dashes, up to 80 characters. You cannot change it after you create the server. `new` and `test` are reserved. |
 | **Description** | Optional text. |
-| **Status** | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](../features/jobs-api.md#request-fields). **Disabled** never loads it. |
+| **When it loads** (status) | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](../features/jobs-api.md#request-fields). **Disabled** never loads it. On a member's personal server that you manage as an admin, changing it applies at once. |
 | **Transport** | **HTTP (streamable)** or **SSE**. |
-| **URL** | The MCP endpoint, an `http` or `https` URL of up to 200 characters. |
+| **Server URL** | The MCP endpoint, an `http` or `https` URL of up to 200 characters. |
 | **Headers** | HTTP headers sent to the server. Each header is a literal value, encrypted at rest, or an `env_ref`, the name of an environment variable that DAIV resolves at runtime. |
 | **Tools** | Which of the server's tools the agent sees (see [Tool filtering](#tool-filtering)). |
 
@@ -47,7 +47,7 @@ You cannot switch every tool off: DAIV refuses with "Switch on at least one tool
 
 DAIV seeds two built-in servers that point at the official remote MCP endpoints. You can edit a built-in server's URL, headers and tools, but you cannot rename or delete it, only disable it.
 
-| Server | URL | Status | Tools |
+| Server | URL | When it loads | Tools |
 |--------|-----|--------|-------|
 | `sentry` | `https://mcp.sentry.dev/mcp?disable-skills=seer,docs,project-management` | **Disabled**, because the endpoint requires authentication | Only the read-only tools are on |
 | `context7` | `https://mcp.context7.com/mcp` | **Active**, and works without credentials at low rate limits | Only `resolve-library-id` and `query-docs` are on |
@@ -63,8 +63,8 @@ You need an admin account and a [Sentry User Auth Token](https://docs.sentry.io/
 5. Enter `Sentry-Bearer <your token>` as the value, and leave the mode as `literal`.
 6. Select **Test connection**. DAIV reports how many tools it discovered.
 7. Optional: under **Tools**, switch off the tools the agent should not see.
-8. Under **Status**, select **Active**.
-9. Select **Save**.
+8. Under **When it loads**, select **Active**.
+9. Select **Save changes**.
 
 Replace `<your token>` with your Sentry token. `Sentry-Bearer`, not `Bearer`, is Sentry's scheme for passing an API token directly to its hosted MCP. To keep the token out of the database, set the header's mode to `env_ref` and enter the name of an environment variable that holds the whole `Sentry-Bearer <your token>` string.
 
@@ -77,7 +77,7 @@ You need an admin account and an API key from [context7.com/dashboard](https://c
 3. Under **Headers**, select **Add header**.
 4. Enter `CONTEXT7_API_KEY` as the header name.
 5. Enter your API key as the value.
-6. Select **Save**.
+6. Select **Save changes**.
 
 ## Add a server
 
@@ -87,12 +87,12 @@ You can add any server that DAIV reaches over HTTP or SSE. A server that only sp
 2. Select **Add server**.
 3. Enter a **Name**. As an admin, also choose **Who it's for**, personal or **Everyone**.
 4. Choose a **Transport**.
-5. Enter the **URL**.
+5. Enter the **Server URL**.
 6. Optional: select **Add header** and enter each header's name, mode and value.
 7. Select **Test connection**. DAIV reports how many tools it discovered.
 8. Optional: under **Tools**, switch off the tools the agent should not see.
-9. Set **Status**.
-10. Select **Save**.
+9. Under **When it loads**, choose **Active**, **On-demand** or **Disabled**.
+10. Select **Create server**.
 
 **Test connection** fails after 5 seconds. A personal server's headers are always literal (see [Personal servers](#personal-servers)).
 
@@ -141,11 +141,11 @@ Any stdio-to-HTTP bridge works. This example uses [supergateway](https://github.
 3. Start the container.
 4. In the sidebar, select **Settings** → **MCP servers**.
 5. Select the `sentry` server.
-6. Set **URL** to `http://mcp-sentry:8000/mcp`.
+6. Set **Server URL** to `http://mcp-sentry:8000/mcp`.
 7. Under **Headers**, remove the `Authorization` header, because the bridge authenticates with its own `SENTRY_ACCESS_TOKEN`.
 8. Select **Test connection**.
-9. Under **Status**, select **Active**.
-10. Select **Save**.
+9. Under **When it loads**, select **Active**.
+10. Select **Save changes**.
 
 Replace `sentry.example.com` with your Sentry host. For a Sentry that serves plain HTTP, add `--insecure-http` to the `npx` command.
 
@@ -163,7 +163,7 @@ Every member, admins included, can add personal MCP servers from the **MCP serve
 
 **Public addresses only.** A personal server's host must resolve, and only to public addresses: never a private, loopback, link-local or Docker service address, and never a name reserved for local use, such as `localhost`, `.local` or `.internal`. DAIV checks the host when you save a new or changed URL, refusing one that does not resolve within 5 seconds, and again on every connection it opens, for **Test connection**, **Refresh tools** and runs, because the host's DNS can change after you save. When the `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` environment variable sends a request through a proxy, the proxy resolves the host, so DAIV checks it before each request instead; a host listed in `NO_PROXY` is connected to directly and checked on every connection. An admin can open internal networks to personal servers in the **Internal networks** group of [Site configuration](../reference/site-configuration.md#setting-groups), or with [`DAIV_ALLOWED_INTERNAL_NETWORKS`](../reference/env-variables.md#internal-networks): a host whose every address is public or in a listed network is accepted, whatever its name; loopback and link-local addresses never are. Otherwise, run an internal MCP server as a global server, which an admin adds.
 
-**Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP servers** page flags it with a **Shadowed** badge.
+**Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP servers** page flags it with a **Shadowed by global** badge that names the global server.
 
 **Admin oversight.** On the **MCP servers** page, admins have an owner filter, set to **Any owner** by default, that narrows the list to one member's personal servers. Admins can open such a server to disable, delete or refresh it. They cannot edit it or see its header values.
 
@@ -175,12 +175,12 @@ You cannot rename a server, so you delete the shadowed personal server and creat
     DAIV removes the server and its stored headers permanently, and the form never shows header values. Keep the values somewhere else before you delete. A new server starts with no headers.
 
 1. In the sidebar, select **Settings** → **MCP servers**.
-2. Select the server marked **Shadowed**, and note its settings. Have its header values from your own records, because the form never shows them.
+2. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
 3. Select **Delete**.
 4. On the confirmation page, select **Delete**.
 5. Select **Add server**.
 6. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
-7. Select **Save**.
+7. Select **Create server**.
 
 ## Related pages
 
