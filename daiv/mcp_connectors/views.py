@@ -60,8 +60,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
         ctx = super().get_context_data(**kwargs)
         for server in ctx["page_obj"].object_list:
             _decorate_row(server, user=user, shadowing_names=names)
-        cleaned = filterset.form.cleaned_data if filterset.is_bound and filterset.form.is_valid() else {}
-        selected_scope = cleaned.get("scope") or ""
+        selected_scope = filterset.cleaned("scope")
         ctx.update(
             summary=summary,
             scope_counts=scope_counts(filterset.qs_without_scope),
@@ -69,7 +68,7 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
             selected_scope=selected_scope,
             owner_label=_owner_label(filterset.owner_user, viewer=user),
             top_owners=top_owners(exclude=user) if user.is_admin else [],
-            narrowed=bool((cleaned.get("q") or "").strip() or selected_scope or filterset.owner_user),
+            narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
         )
         return ctx
 

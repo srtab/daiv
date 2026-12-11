@@ -1736,6 +1736,8 @@ def test_empty_states(member_client):
     assert "No servers match" in body
     assert "No MCP servers yet" not in body
     assert re.search(rf'<a href="{reverse("mcp_connectors:list")}"[^>]*>\s*Clear filters', body)
+    body = _list(member_client, q="zzz", scope="bogus")
+    assert "No servers match" in body
 
 
 @pytest.mark.django_db

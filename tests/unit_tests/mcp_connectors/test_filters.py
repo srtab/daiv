@@ -118,6 +118,17 @@ def test_invalid_owner_param_falls_back(admin_user, member_user, owner):
 
 
 @pytest.mark.django_db
+def test_invalid_scope_keeps_search_and_owner(admin_user, member_user):
+    make_server("linear-global")
+    make_server("other-global")
+    _personal(member_user, "linear-mine")
+    _personal(admin_user, "linear-admin")
+    fs = _filterset({"q": "linear", "owner": str(member_user.pk), "scope": "bogus"}, admin_user)
+    assert [s.name for s in fs.qs] == ["linear-global", "linear-mine"]
+    assert fs.cleaned("scope") == ""
+
+
+@pytest.mark.django_db
 def test_inactive_owner_is_ignored(admin_user, member_user):
     make_server("g1")
     _personal(admin_user, "mine")

@@ -36,15 +36,17 @@ class MCPServerFilter(django_filters.FilterSet):
     def filter_noop(self, queryset, name, value):
         return queryset
 
-    def _cleaned(self, name: str) -> str:
-        if not self.is_bound or not self.form.is_valid():
+    def cleaned(self, name: str) -> str:
+        """``name``'s cleaned value, kept when another parameter is invalid; "" when absent or invalid."""
+        if not self.is_bound:
             return ""
+        self.form.is_valid()
         return self.form.cleaned_data.get(name) or ""
 
     @cached_property
     def owner_user(self) -> User | None:
         """The active user ``owner`` names (``me`` is the viewer), or None when it names no one."""
-        raw = self._cleaned("owner")
+        raw = self.cleaned("owner")
         if raw == "me":
             return self.request.user
         if not raw.isdecimal():
@@ -63,7 +65,7 @@ class MCPServerFilter(django_filters.FilterSet):
                 )
         else:
             qs = qs.filter(Q(scope=MCPServer.Visibility.GLOBAL) | own)
-        term = self._cleaned("q").strip()
+        term = self.cleaned("q").strip()
         if term:
             match = Q(name__icontains=term) | Q(description__icontains=term)
             if self.for_admin:
@@ -76,7 +78,7 @@ class MCPServerFilter(django_filters.FilterSet):
     @cached_property
     def qs(self):
         qs = self.qs_without_scope
-        scope = self._cleaned("scope")
+        scope = self.cleaned("scope")
         if scope == "global":
             return qs.filter(scope=MCPServer.Visibility.GLOBAL)
         if scope == "personal":
