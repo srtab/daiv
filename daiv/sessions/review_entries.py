@@ -1,5 +1,5 @@
 """A code review shown on the commit it reviews: a commit status on GitLab, a check run on GitHub, named
-``REVIEW_CHECK_NAME`` (``specs/006-review-commit-status``).
+``REVIEW_CHECK_NAME``.
 
 A ``ReviewEntry`` row per review run and commit records what DAIV last sent. A review is accepted where its request,
 its merge request and its ``Run`` are all known (:meth:`ReviewEntries.accept`): a job on a merge request a session owns,

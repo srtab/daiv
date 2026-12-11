@@ -20,15 +20,17 @@ Each app may import only the apps below it, bottom to top:
     lower layer.
 
 What each app holds is in the repo map in `../../AGENTS.md`. A page or helper that reads runs,
-schedules or notifications belongs in `dashboard`, not `accounts`.
+schedules or notifications belongs in `dashboard`, not `accounts`. A lower app's template gets
+request-wide values from that app's own context processor (`codebase.context_processors.git_platform`),
+never from `dashboard`'s.
 
 ## Rules
 
 1. **The contracts are binding.** A broken contract is fixed by moving the code to the layer
    that owns it, not by loosening the contract. _Prevents_: lower layers learning about the
    trigger apps, so that a change to chat or webhooks breaks the agent runtime.
-2. **An exception is a design decision.** A new `ignore_imports` line is justified in the plan's
-   Complexity Tracking and approved in review. The two current exceptions are
+2. **An exception is a design decision.** A new `ignore_imports` line is justified in the plan and
+   approved in review. The two current exceptions are
    `automation.agent.middlewares.memory -> memory.models` and the one-release task alias
    `sessions.tasks -> notifications.tasks`. Deleting an import that an exception covers removes
    its line in the same change. _Prevents_: exceptions accumulating until the layering exists only
@@ -44,9 +46,15 @@ schedules or notifications belongs in `dashboard`, not `accounts`.
    `Workspace` protocol in `daiv/automation/agent/workspace/base.py`). _Prevents_: a feature that
    works on disk runs and breaks on sandbox runs, or the reverse.
 5. **Use the extension point.** Agent tools come from middlewares in
-   `daiv/automation/agent/middlewares/`, registered in `graph.py`. Git-platform access goes
-   through `codebase.clients`. HTML views are class-based views in `<app>/views.py`; JSON
-   endpoints are a django-ninja `Router` in `<app>/api/views.py` (or `api/router.py`),
-   registered in `daiv/daiv/api.py`. Filtered lists use a `django_filters.FilterSet` with
-   `FilterView(strict=False)`, not hand-rolled `request.GET` parsing and `Paginator`.
-   _Prevents_: a second mechanism for a job one already does, each with its own bugs.
+   `daiv/automation/agent/middlewares/` that expose `self.tools` (`web_fetch.py` is the
+   model), registered in `graph.py`. A built-in skill is a directory in
+   `daiv/automation/agent/skills/<name>/`: a `SKILL.md` and optional `scripts/` and
+   `examples/`. DAIV's own MCP tools are in `daiv/mcp_api/server.py`; a webhook event is
+   handled in `daiv/webhooks/<platform>/callbacks.py`. Git-platform access goes through
+   `codebase.clients`. HTML views are class-based views in `<app>/views.py`; JSON endpoints
+   are a django-ninja `Router` in `<app>/api/views.py` (or `api/router.py`), registered in
+   `daiv/daiv/api.py`. Filtered lists use a `django_filters.FilterSet` with
+   `FilterView(strict=False)`, not hand-rolled `request.GET` parsing and `Paginator`; query
+   strings use Django's `{% querystring %}`. A view whose URL sits under another sidebar
+   section names that section's URL in `request.nav_view_name`. _Prevents_: a second
+   mechanism for a job one already does, each with its own bugs.

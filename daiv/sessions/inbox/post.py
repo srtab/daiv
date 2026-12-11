@@ -1,4 +1,4 @@
-"""Posting an event to a session's inbox, the only way in (``specs/001-session-inbox/contracts/inbox-service.md``)."""
+"""Posting an event to a session's inbox, the only way in."""
 
 from __future__ import annotations
 

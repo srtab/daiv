@@ -28,11 +28,12 @@ mode, and every concern uses the extension point that already exists for it.
 one run mode only, parallel mechanisms for one job, and modules of loose helpers whose owner
 nobody can tell.
 
-**Rules:** `architecture/layering.md`, `patterns/code-organization.md`.
+**Rules:** `architecture/layering.md`, `architecture/agent-runtime.md`,
+`patterns/code-organization.md`.
 
 ### III. Platform and Provider Neutrality
 
-A feature works on GitLab and GitHub unless its spec scopes it to one and says why.
+A feature works on GitLab and GitHub unless its plan scopes it to one and says why.
 Behaviour never depends on a hardcoded LLM provider or model, and every default can be
 overridden by the operator.
 
@@ -89,8 +90,9 @@ machine, and two pages that disagree.
 
 These are the selected project technologies. Changes follow Governance.
 
-- **Runtime:** Python 3.14; dependencies managed by `uv`, pinned with `==`, changed only
-  through `uv add` and `uv remove`
+- **Runtime:** Python 3.14, so `except E1, E2:` (PEP 758) is valid and is the form Ruff
+  writes; dependencies managed by `uv`, pinned with `==`, changed only through `uv add` and
+  `uv remove`
 - **Framework:** Django 6, under ASGI
 - **API:** django-ninja with Pydantic schemas
 - **Persistence:** PostgreSQL; Redis for cache, sessions and live run streams
@@ -98,7 +100,9 @@ These are the selected project technologies. Changes follow Governance.
   schedules
 - **Agent:** Deep Agents on LangGraph; LLM providers configured as `Provider` rows
 - **Code execution:** daiv-sandbox; `daiv/core/sandbox/schemas.dump.json` is the canonical
-  wire schema, and a change to it ships with the matching daiv-sandbox release
+  wire schema, regenerated from daiv-sandbox's `daiv_sandbox/schemas.py` whenever that
+  changes (`test_schema_consistency.py` fails on drift), and a change to it ships with the
+  matching daiv-sandbox release
 - **Front end:** Django templates, Tailwind and Alpine.js, following `DESIGN.md`
 - **Tests:** pytest with pytest-django, pytest-xdist and pytest-cov
 - **Static checks:** Ruff, pyproject-fmt, Djade, import-linter; ty with `django-stubs`
@@ -108,10 +112,9 @@ These are the selected project technologies. Changes follow Governance.
 
 ## Development Workflow and Quality Gates
 
-Feature work follows `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` →
-`/speckit-tasks` → `/speckit-analyze` → `/speckit-implement`, with human review between
-stages. Implementation starts only after a maintainer approves the plan. The agent implements
-within the approved scope and reports a check it did not run as unverified.
+Feature work starts from a plan, and implementation starts only after a maintainer approves
+it. The agent implements within the approved scope and reports a check it did not run as
+unverified.
 
 A change MUST NOT merge until its gates pass:
 

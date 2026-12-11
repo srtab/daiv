@@ -1,1 +1,0 @@
-../../constitutions/constitution.md
