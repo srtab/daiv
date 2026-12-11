@@ -282,7 +282,6 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
             tool_choices=tool_choices,
             tool_filter_mode=filter_mode,
             tool_filter_items=filter_items,
-            shown_icon=obj.icon_for(user),
             health=_health(obj, reason_visible=can_edit),
             header_counts=_header_counts(obj),
             about=_about(obj, user),
@@ -496,7 +495,6 @@ def _safe_next(request) -> str:
 def _decorate_row(server, *, user, shadowing_names: frozenset[str]) -> None:
     server.details_visible = server.details_visible_to(user)
     server.can_manage = server.manageable_by(user)
-    server.shown_icon = server.icon_for(user)
     server.state = row_state(server, shadowing_names=shadowing_names, show_reason=server.editable_by(user))
     server.tools_label = _tools_label(server, details_visible=server.details_visible)
     server.meta = _row_meta(server, details_visible=server.details_visible)

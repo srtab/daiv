@@ -200,10 +200,9 @@ class MCPServer(TimeStampedModel):
         tool filter, status)."""
         return self.source == self.Source.BUILTIN
 
-    def icon_for(self, viewer) -> ServerIcon:
-        """A hosted icon can name the server's own host, so it goes only to a viewer who may see the URL."""
-        hosted_hidden = not self.details_visible_to(viewer) and not self.icon.lower().startswith("data:image/")
-        return resolve_icon(name=self.name, url=self.url, own_icon="" if hosted_hidden else self.icon)
+    @property
+    def display_icon(self) -> ServerIcon:
+        return resolve_icon(name=self.name, url=self.url, own_icon=self.icon)
 
     @property
     def is_user_scoped(self) -> bool:

@@ -50,10 +50,11 @@ def test_letter_fallback():
     assert resolve_icon(name="context7", url="https://mcp.context7.com/mcp") == ServerIcon(letter="C")
 
 
-@pytest.mark.django_db
-def test_icon_for_uses_the_server_fields(admin_user):
+def test_display_icon_uses_the_server_fields():
     server = MCPServer(name="notion-docs", url="http://internal/mcp", icon="")
-    assert server.icon_for(admin_user) == ServerIcon(brand="notion")
+    assert server.display_icon == ServerIcon(brand="notion")
+    server.icon = "https://internal/i.png"
+    assert server.display_icon == ServerIcon(src="https://internal/i.png")
 
 
 def test_template_renders_each_kind():

@@ -1522,25 +1522,15 @@ _HOSTED_ICON = "https://internal.test/i.png"
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("viewer", "icon", "shown"),
-    [
-        ("member_client", _HOSTED_ICON, False),
-        ("admin_client", _HOSTED_ICON, True),
-        ("member_client", "data:image/png;base64,AAAA", True),
-    ],
-)
-def test_row_icon_follows_the_viewer(request, viewer, icon, shown):
+@pytest.mark.parametrize("viewer", ["member_client", "admin_client"])
+@pytest.mark.parametrize("icon", [_HOSTED_ICON, "data:image/png;base64,AAAA"])
+def test_row_shows_the_servers_own_icon_to_every_viewer(request, viewer, icon):
     g = _global()
     g.icon = icon
     g.save()
     body = _list(request.getfixturevalue(viewer))
     tile = re.search(r'mcp-row__tile">\s*(.*?)\s*</span>', _row_html(body, g), re.S).group(1)
-    if shown:
-        assert tile == f'<img src="{icon}" alt="" class="h-4 w-4">'
-    else:
-        assert "internal.test" not in body
-        assert tile == "G"
+    assert tile == f'<img src="{icon}" alt="" class="h-4 w-4">'
 
 
 @pytest.mark.django_db
@@ -2191,12 +2181,12 @@ def test_member_sees_global_read_only(member_client, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_global_page_shows_a_hosted_icon_only_to_admins(member_client, admin_client):
+@pytest.mark.parametrize("viewer", ["member_client", "admin_client"])
+def test_global_page_shows_its_own_icon_to_every_viewer(request, viewer):
     g = _global()
     g.icon = _HOSTED_ICON
     g.save()
-    assert "internal.test" not in member_client.get(_detail(g)).content.decode()
-    assert f'<img src="{_HOSTED_ICON}"' in admin_client.get(_detail(g)).content.decode()
+    assert f'<img src="{_HOSTED_ICON}"' in request.getfixturevalue(viewer).get(_detail(g)).content.decode()
 
 
 @pytest.mark.django_db
