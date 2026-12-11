@@ -40,6 +40,26 @@ def _get(client, server):
 
 
 @pytest.mark.django_db
+class TestOverridingMCPServer:
+    @pytest.mark.parametrize("value", ["on", "off"])
+    def test_finds_a_digit_only_name(self, admin_user, value):
+        job = _schedule(admin_user, "Digits", {"42": value})
+
+        assert list(ScheduledJob.objects.overriding_mcp_server("42", value)) == [job]
+
+    def test_skips_another_digit_name_and_a_list_shaped_value(self, admin_user):
+        _schedule(admin_user, "Other digits", {"43": "on"})
+        _schedule(admin_user, "List", ["off"] * 42 + ["on"])
+
+        assert not ScheduledJob.objects.overriding_mcp_server("42", "on").exists()
+
+    def test_finds_a_dashed_name(self, admin_user):
+        job = _schedule(admin_user, "Dashed", {"my-docs": "on", "my": "off"})
+
+        assert list(ScheduledJob.objects.overriding_mcp_server("my-docs", "on")) == [job]
+
+
+@pytest.mark.django_db
 class TestMCPServerUsageView:
     def test_on_demand_server_lists_schedules_that_pick_it(self, admin_client, admin_user):
         server = _server()
@@ -65,6 +85,15 @@ class TestMCPServerUsageView:
         assert "Switched off in" in body
         assert "Quiet run" in body
         assert "Picks it" not in body
+
+    def test_digit_only_server_name_lists_schedules_that_pick_it(self, admin_client, admin_user):
+        server = _server(name="42")
+        _schedule(admin_user, "Nightly digits", {"42": "on"})
+
+        body = _get(admin_client, server).content.decode()
+
+        assert "Picked in" in body
+        assert "Nightly digits" in body
 
     def test_disabled_server_is_empty(self, admin_client, admin_user):
         server = _server(status=MCPServer.Status.DISABLED)
