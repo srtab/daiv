@@ -848,3 +848,19 @@ class TestDispatchStrategy:
         sent, _ = await self._send(ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"), reply=AIMessage("ok"))
 
         assert "call_tool" not in [t.name for t in sent.tools]
+
+    async def test_undispatched_call_tool_call_gets_the_proxy_error_whatever_its_shape(self):
+        from langgraph.prebuilt.tool_node import ToolCallRequest
+
+        middleware = DeferredToolsMiddleware(always_loaded={"read_file"}, extra_tools=[])
+        proxy = next(t for t in middleware.tools if t.name == "call_tool")
+        call = {"name": "call_tool", "args": {"arguments": {"name": "read_file", "path": "a"}}, "id": "c1"}
+
+        async def handler(request):
+            return await request.tool.ainvoke({**request.tool_call, "type": "tool_call"})
+
+        result = await middleware.awrap_tool_call(
+            ToolCallRequest(tool_call=call, tool=proxy, state={}, runtime=None), handler
+        )
+
+        assert result.content.startswith("read_file is already in your tool list")

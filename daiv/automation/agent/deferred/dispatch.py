@@ -8,7 +8,8 @@ frozen with ``call_tool(name, arguments)`` bound next to ``tool_search``, and th
 ``record_dispatch`` rewrites each valid ``call_tool`` call in the model's reply into a call to the real tool, under the
 same id, and records those ids in the message's ``response_metadata``. State, the tool node, approval rules and the
 transcript all see the real tool. ``dispatch_view`` turns the recorded calls and their results back
-into ``call_tool`` calls on every request, so the model always reads the bytes it wrote and its cached prefix holds.
+into ``call_tool`` calls on every request, always the same way, so the model reads its own calls back and its cached
+prefix holds.
 
 ``dispatch_view`` also words ``tool_search`` results for ``call_tool``, so a run that switches model (a fallback, a
 skill's model) shows each model the wording for its own strategy. A ``call_tool`` call that can't run (unknown or
@@ -26,7 +27,7 @@ from langchain.tools import tool
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.tools import ToolException
 
-from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
+from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool, tool_name
 from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.search_tool import DIRECT_CALL_HINT
 
@@ -74,7 +75,7 @@ def dispatch_problem(
     Any deferred tool runs, loaded or not: a schema the model doesn't have is caught by the required-argument check,
     whose error carries the schema.
     """
-    if not isinstance(name, str) or not name.strip():
+    if (name := tool_name(name)) is None:
         return "Pass the exact `name` of a tool that tool_search loaded."
     if name in always_loaded:
         return f"{name} is already in your tool list: call it directly, not through {CALL_TOOL_NAME}."

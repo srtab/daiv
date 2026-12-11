@@ -19,29 +19,29 @@ def as_object(arguments: object) -> object:
     return arguments
 
 
+def tool_name(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def called_tool(name: str, args: object) -> tuple[str, object]:
     """``(name, arguments)`` of the tool a ``call_tool`` call names; any other call, or one naming no tool, as is.
 
-    With no ``name`` of its own, a call is read from inside ``arguments``, where models also put it: the whole
-    ``{name, arguments}`` call, or ``name`` among the tool's own arguments.
+    The tool's arguments are ``arguments`` or, without it, the keys beside ``name``. A call with no ``name`` of its own
+    is read from inside ``arguments``, where models also put it.
     """
     if name != CALL_TOOL_NAME:
         return name, args
     parsed = as_object(args)
-    if isinstance(parsed, dict) and _tool_name(parsed) is None:
-        parsed = _call_inside(as_object(parsed.get("arguments")))
-    if not isinstance(parsed, dict) or (inner := _tool_name(parsed)) is None:
-        return name, args
-    arguments = parsed.get("arguments")
+    call = _read_call(parsed)
+    if call is None and isinstance(parsed, dict):
+        call = _read_call(as_object(parsed.get("arguments")))
+    return call or (name, args)
+
+
+def _read_call(call: object) -> tuple[str, object] | None:
+    if not isinstance(call, dict) or (inner := tool_name(call.get("name"))) is None:
+        return None
+    if "arguments" not in call:
+        return inner, {key: value for key, value in call.items() if key != "name"}
+    arguments = call["arguments"]
     return inner, {} if arguments is None else as_object(arguments)
-
-
-def _tool_name(call: dict) -> str | None:
-    inner = call.get("name")
-    return inner if isinstance(inner, str) and inner.strip() else None
-
-
-def _call_inside(arguments: object) -> object:
-    if not isinstance(arguments, dict) or set(arguments) <= {"name", "arguments"}:
-        return arguments
-    return {"name": arguments.get("name"), "arguments": {key: arguments[key] for key in arguments if key != "name"}}

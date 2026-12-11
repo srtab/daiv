@@ -76,18 +76,6 @@ class TestRecordDispatch:
 
         assert _record(message, index) is message
 
-    def test_call_written_inside_arguments_becomes_a_call_to_the_real_tool(self, index):
-        message = AIMessage(
-            content="",
-            tool_calls=[
-                {"name": CALL_TOOL_NAME, "args": {"arguments": {"monitorId": 7, "name": "list_incidents"}}, "id": "c1"}
-            ],
-        )
-
-        [call] = _record(message, index).tool_calls
-
-        assert (call["name"], call["args"]) == ("list_incidents", {"monitorId": 7})
-
     def test_reply_without_call_tool_is_untouched(self, index):
         message = AIMessage(content="", tool_calls=[{"name": "read_file", "args": {"path": "a"}, "id": "r1"}])
 
@@ -223,6 +211,8 @@ class TestCalledTool:
             ("call_tool", {"name": "gitlab", "arguments": {"iid": 3}}, ("gitlab", {"iid": 3})),
             ("call_tool", '{"name": "gitlab", "arguments": "{\\"iid\\": 3}"}', ("gitlab", {"iid": 3})),
             ("call_tool", {"name": "gitlab"}, ("gitlab", {})),
+            ("call_tool", {"name": "gitlab", "iid": 3}, ("gitlab", {"iid": 3})),
+            ("call_tool", {"name": "gitlab", "arguments": None}, ("gitlab", {})),
             ("call_tool", {"name": 3}, ("call_tool", {"name": 3})),
             ("call_tool", '{"nam', ("call_tool", '{"nam')),
             ("call_tool", {"arguments": {"iid": 3, "name": "gitlab"}}, ("gitlab", {"iid": 3})),
