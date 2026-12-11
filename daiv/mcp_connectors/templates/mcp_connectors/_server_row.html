@@ -1,6 +1,6 @@
 {% load i18n icon_tags %}
 <div id="mcp-server-{{ server.pk }}"
-     class="schedule-row{% if server.state.bucket == 'disabled' %} schedule-row--muted{% endif %}"
+     class="schedule-row mcp-row{% if server.state.bucket == 'disabled' %} schedule-row--muted{% endif %}"
      x-data="{ open: false }"
      :class="{ 'schedule-row--raised': open }">
     <a href="{% url 'mcp_connectors:detail' server.pk %}"
@@ -26,8 +26,8 @@
             {% include "accounts/_avatar.html" with user=server.user label=owner_title %}
             <span class="truncate">{% if server.user_id == request.user.id %}{% translate "You" %}{% else %}{{ server.user.name|default:server.user.email }}{% endif %}</span>
             {% else %}
-            <span class="avatar avatar--md bg-surface-3 text-text-muted" aria-hidden="true">G</span>
-            <span>{% translate "Global" %}</span>
+            <span class="avatar avatar--md shrink-0 bg-surface-3 text-text-muted" aria-hidden="true">G</span>
+            <span class="truncate">{% translate "Global" %}</span>
             {% endif %}
         </div>
         <div class="mcp-row__tools">{{ server.tools_label }}</div>

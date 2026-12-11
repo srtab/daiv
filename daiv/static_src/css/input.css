@@ -1050,7 +1050,8 @@ html {
     @apply block font-mono text-[12px] text-text-faint;
   }
 
-  /* The server list: `schedule-row` rows whose owner, tools and status columns start at the same x on every row. */
+  /* The server list: `schedule-row` rows whose owner, tools and status columns start at the same x on every row
+     from `sm` up; below it the strip shares the second line with the menu and its columns shrink to fit. */
   .mcp-list__search {
     @apply relative min-w-50 flex-1 basis-60;
   }
@@ -1088,14 +1089,24 @@ html {
   .mcp-row__title {
     @apply flex min-w-0 items-center gap-2;
   }
+  .schedule-row.mcp-row {
+    @apply max-sm:gap-x-3;
+  }
+  .mcp-row .schedule-row__main {
+    @apply max-sm:basis-full;
+  }
+  .mcp-row .schedule-row__status {
+    @apply max-sm:min-w-0 max-sm:flex-1 max-sm:gap-x-3;
+  }
   .mcp-row__owner {
-    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted;
+    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted max-sm:min-w-8 max-sm:flex-1;
   }
   .mcp-row__tools {
-    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted;
+    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto;
   }
   .mcp-row__state {
-    @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted;
+    @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted max-sm:w-auto max-sm:min-w-0
+      max-sm:shrink;
   }
   .mcp-row__state--fail {
     @apply text-status-fail;
