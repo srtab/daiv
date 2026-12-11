@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 from ag_ui.core.events import EventType, ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent
 
+from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
+
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 
@@ -80,13 +82,17 @@ class SubagentEventFilter:
     * drops ``REASONING_*`` events whose emitter set ``emit-messages: False``
       (see ``REASONING_EVENT_TYPES``),
     * drops the LATE OnToolEnd re-emitted START/ARGS/END for tool_calls we
-      already synthesized (deduping by tool_call_id).
+      already synthesized (deduping by tool_call_id),
+    * shows a ``call_tool`` call (deferred-tools dispatch) as the tool it runs:
+      its natural events are dropped and it is synthesized, unwrapped, from
+      the finished message.
     """
 
     def __init__(self) -> None:
         self._synthesized: set[str] = set()
         self._natural_started: set[str] = set()
         self._natural_index: dict[str, int] = {}
+        self._dispatching: set[str] = set()
 
     async def apply(self, stream: AsyncIterator[BaseEvent]) -> AsyncGenerator[BaseEvent]:
         async for event in stream:
@@ -119,9 +125,12 @@ class SubagentEventFilter:
 
             if event.type in (EventType.TOOL_CALL_START, EventType.TOOL_CALL_ARGS, EventType.TOOL_CALL_END):
                 tcid = getattr(event, "tool_call_id", None)
-                if isinstance(tcid, str) and tcid in self._synthesized:
+                if isinstance(tcid, str) and (tcid in self._synthesized or tcid in self._dispatching):
                     continue
                 if event.type == EventType.TOOL_CALL_START and isinstance(tcid, str):
+                    if getattr(event, "tool_call_name", None) == CALL_TOOL_NAME:
+                        self._dispatching.add(tcid)
+                        continue
                     self._natural_started.add(tcid)
                     idx = self._chunk_index(event)
                     if idx is not None:
@@ -219,9 +228,10 @@ class SubagentEventFilter:
         ``yield from`` inside an async generator.
         """
         events: list[BaseEvent] = []
-        for tcid, name, args in tool_calls:
+        for tcid, called, called_args in tool_calls:
             if tcid in self._synthesized or tcid in self._natural_started:
                 continue
+            name, args = called_tool(called, called_args)
             events.append(ToolCallStartEvent(type=EventType.TOOL_CALL_START, tool_call_id=tcid, tool_call_name=name))
             if args:
                 # ``default=str`` so a Pydantic model / datetime / other

@@ -736,3 +736,30 @@ async def test_filter_keeps_tool_calls_when_emit_messages_false():
     ]
     out = await _drain(_filter(events))
     assert [e.type for e in out] == [EventType.TOOL_CALL_START, EventType.TOOL_CALL_END]
+
+
+async def test_filter_shows_a_streamed_call_tool_call_as_the_tool_it_runs():
+    chunk = {"tool_call_chunks": [{"index": 0, "id": "tc1", "name": "call_tool", "args": ""}]}
+    streamed = [
+        _ev(ToolCallStartEvent, ns="model:m", chunk=chunk, tool_call_id="tc1", tool_call_name="call_tool"),
+        _ev(ToolCallArgsEvent, ns="model:m", chunk=chunk, tool_call_id="tc1", delta='{"name": "gitlab", '),
+        _ev(ToolCallArgsEvent, ns="model:m", chunk=chunk, tool_call_id="tc1", delta='"arguments": {"iid": 3}}'),
+        _ev(ToolCallEndEvent, ns="model:m", tool_call_id="tc1"),
+    ]
+    model_end = _chat_model_end(
+        output={
+            "type": "ai",
+            "tool_calls": [{"id": "tc1", "name": "call_tool", "args": {"name": "gitlab", "arguments": {"iid": 3}}}],
+        }
+    )
+
+    out = await _drain(_filter([*streamed, model_end]))
+
+    tool_events = [e for e in out if e.type != EventType.RAW]
+    assert [e.type for e in tool_events] == [
+        EventType.TOOL_CALL_START,
+        EventType.TOOL_CALL_ARGS,
+        EventType.TOOL_CALL_END,
+    ]
+    assert tool_events[0].tool_call_name == "gitlab"
+    assert tool_events[1].delta == '{"iid": 3}'

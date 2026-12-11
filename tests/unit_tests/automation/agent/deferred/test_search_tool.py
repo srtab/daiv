@@ -292,35 +292,3 @@ class TestToolSearchSchemaDelivery:
         assert "<function-summary>explodes:" in content
         assert result.update["loaded_tool_names"] == {"good_tool", "explodes"}
         assert any(r.levelname == "ERROR" and "explodes" in r.getMessage() for r in caplog.records)
-
-
-class TestToolSearchDispatchWording:
-    @staticmethod
-    def _runtime_called_from(metadata: dict) -> ToolRuntime:
-        from langchain_core.messages import AIMessage
-
-        caller = AIMessage(
-            content="", tool_calls=[{"name": "tool_search", "args": {}, "id": "call_123"}], response_metadata=metadata
-        )
-        return _runtime({"loaded_tool_names": set(), "messages": [caller]})
-
-    async def test_dispatch_caller_is_told_to_use_call_tool(self):
-        from automation.agent.deferred.dispatch import DISPATCH_METADATA_KEY
-
-        tool_search = make_tool_search(
-            lambda: DeferredToolsIndex([_make_tool("gh", "GitLab")]), top_k_default=5, top_k_max=10
-        )
-        runtime = self._runtime_called_from({DISPATCH_METADATA_KEY: {"calls": [], "errors": {}}})
-
-        result = await tool_search.ainvoke({"select": ["gh"], "runtime": runtime})
-
-        assert "run them with call_tool(name, arguments)" in result.update["messages"][0].content
-
-    async def test_other_callers_are_told_to_call_directly(self):
-        tool_search = make_tool_search(
-            lambda: DeferredToolsIndex([_make_tool("gh", "GitLab")]), top_k_default=5, top_k_max=10
-        )
-
-        result = await tool_search.ainvoke({"select": ["gh"], "runtime": self._runtime_called_from({})})
-
-        assert "call them directly by name" in result.update["messages"][0].content

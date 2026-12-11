@@ -558,7 +558,10 @@ class TestModelNameGating:
         from automation.agent.middlewares import deferred_tools as mw_module
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", [])
-        assert mw_module._is_frozen(SimpleNamespace(model="claude-sonnet-5")) is False
+        assert (
+            mw_module._listed(SimpleNamespace(model="claude-sonnet-5"), mw_module.deferred_settings.FROZEN_TOOLS_MODELS)
+            is False
+        )
 
     def test_embed_off_forces_non_frozen_even_for_allowlisted_model(self, monkeypatch):
         # A frozen model receives schemas only via tool_search results, so freezing must be off
@@ -567,7 +570,10 @@ class TestModelNameGating:
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["claude-"])
         monkeypatch.setattr(mw_module.deferred_settings, "EMBED_SCHEMAS_IN_RESULTS", False)
-        assert mw_module._is_frozen(SimpleNamespace(model="claude-sonnet-5")) is False
+        assert (
+            mw_module._listed(SimpleNamespace(model="claude-sonnet-5"), mw_module.deferred_settings.FROZEN_TOOLS_MODELS)
+            is False
+        )
 
     def test_non_str_model_name_degrades_to_non_frozen_and_warns(self, monkeypatch, caplog):
         # The isinstance guard: a model whose name attribute isn't a str (unexpected shape) must
@@ -578,7 +584,7 @@ class TestModelNameGating:
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["claude-"])
         with caplog.at_level(logging.WARNING, logger="daiv.tools"):
-            assert mw_module._is_frozen(MagicMock()) is False
+            assert mw_module._listed(MagicMock(), mw_module.deferred_settings.FROZEN_TOOLS_MODELS) is False
         assert "no str name attribute" in caplog.text
 
 
@@ -754,10 +760,11 @@ class TestInlineToolDefinitions:
 
 class TestDispatchStrategy:
     @pytest.fixture(autouse=True)
-    def _dispatch_glm(self, monkeypatch):
+    def settings(self, monkeypatch):
         import automation.agent.middlewares.deferred_tools as mw_module
 
         monkeypatch.setattr(mw_module.deferred_settings, "DISPATCH_TOOLS_MODELS", ["z-ai/glm-"])
+        return mw_module.deferred_settings
 
     @staticmethod
     def _glm():
@@ -767,11 +774,11 @@ class TestDispatchStrategy:
     def _call_tool_call(name: str, call_id: str = "c1") -> dict:
         return {"name": "call_tool", "args": {"name": name, "arguments": {}}, "id": call_id, "type": "tool_call"}
 
-    async def _send(self, model, *, history: list, reply: AIMessage, loaded: set[str] | None = None):
+    async def _send(self, model, *, reply: AIMessage, history: list | None = None, loaded: set[str] | None = None):
         middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
         request = ModelRequest(
             model=model,
-            messages=history,
+            messages=history or [HumanMessage("hi")],
             system_prompt="You are DAIV.",
             tools=[],
             state={"loaded_tool_names": loaded} if loaded else {},
@@ -786,24 +793,29 @@ class TestDispatchStrategy:
         return captured["request"], response
 
     async def test_dispatch_model_gets_a_frozen_array_with_call_tool(self):
-        sent, _ = await self._send(
-            self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"), loaded={"gh_issue"}
-        )
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"), loaded={"gh_issue"})
 
         assert [t.name for t in sent.tools] == ["tool_search", "call_tool"]
         assert "Run a loaded tool with `call_tool`" in sent.system_prompt
 
-    async def test_call_tool_reply_is_stored_as_the_real_call_without_a_nudge(self):
-        reply = AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
-
-        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+    @pytest.mark.parametrize(
+        "model",
+        [
+            pytest.param(ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x"), id="dispatch-model"),
+            pytest.param(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"), id="model-off-the-list"),
+        ],
+    )
+    async def test_call_tool_reply_is_stored_as_the_real_call_without_a_nudge(self, model):
+        _, response = await self._send(
+            model, reply=AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
+        )
 
         [stored] = response.result
         assert stored.tool_calls[0]["name"] == "gh_issue"
 
     async def test_history_goes_out_as_the_call_tool_calls_the_model_made(self):
         reply = AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
-        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+        _, response = await self._send(self._glm(), reply=reply)
         history = [HumanMessage("hi"), *response.result, ToolMessage("done", tool_call_id="c1", name="gh_issue")]
 
         sent, _ = await self._send(self._glm(), history=history, reply=AIMessage("ok"))
@@ -814,35 +826,25 @@ class TestDispatchStrategy:
     async def test_direct_call_to_an_unloaded_tool_is_nudged_towards_call_tool(self):
         reply = AIMessage(content="", tool_calls=[{"name": "gh_issue", "args": {}, "id": "d1", "type": "tool_call"}])
 
-        _, response = await self._send(self._glm(), history=[HumanMessage("hi")], reply=reply)
+        _, response = await self._send(self._glm(), reply=reply)
 
         assert response.result[-1].content.endswith("then run it with call_tool.")
 
-    async def test_frozen_list_takes_precedence(self, monkeypatch):
-        import automation.agent.middlewares.deferred_tools as mw_module
+    async def test_frozen_list_takes_precedence(self, monkeypatch, settings):
+        monkeypatch.setattr(settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])
 
-        monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])
-
-        sent, _ = await self._send(self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"))
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"))
 
         assert [t.name for t in sent.tools] == ["tool_search"]
 
-    async def test_embed_valve_off_disables_dispatch(self, monkeypatch):
-        import automation.agent.middlewares.deferred_tools as mw_module
+    async def test_embed_valve_off_disables_dispatch(self, monkeypatch, settings):
+        monkeypatch.setattr(settings, "EMBED_SCHEMAS_IN_RESULTS", False)
 
-        monkeypatch.setattr(mw_module.deferred_settings, "EMBED_SCHEMAS_IN_RESULTS", False)
-
-        sent, _ = await self._send(
-            self._glm(), history=[HumanMessage("hi")], reply=AIMessage("ok"), loaded={"gh_issue"}
-        )
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"), loaded={"gh_issue"})
 
         assert [t.name for t in sent.tools] == ["tool_search", "gh_issue"]
 
     async def test_other_models_never_see_call_tool(self):
-        sent, _ = await self._send(
-            ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"),
-            history=[HumanMessage("hi")],
-            reply=AIMessage("ok"),
-        )
+        sent, _ = await self._send(ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"), reply=AIMessage("ok"))
 
         assert "call_tool" not in [t.name for t in sent.tools]

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
 from automation.agent.events import ASSISTANT_MESSAGE_EVENT
-from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware, repeated_tool_streak
+from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware, _repeated_tool_label, repeated_tool_streak
 from automation.agent.synthetic import is_synthetic, synthetic_message
 
 
@@ -76,6 +76,12 @@ def test_streak_zero_when_last_message_has_no_tool_calls():
 
 
 # --- awrap_model_call ---
+
+
+def test_label_names_the_tool_a_call_tool_call_runs():
+    messages = [HumanMessage(content="task"), _ai("call_tool", {"name": "gitlab", "arguments": {}}, "c0")]
+
+    assert _repeated_tool_label(messages) == "gitlab"
 
 
 async def test_passes_through_below_threshold():

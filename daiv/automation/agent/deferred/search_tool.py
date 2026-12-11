@@ -10,7 +10,6 @@ from langgraph.types import Command
 from pydantic import BeforeValidator
 
 from automation.agent.deferred.conf import settings as deferred_settings
-from automation.agent.deferred.dispatch import CALL_TOOL_NAME, DISPATCH_METADATA_KEY, calling_message_metadata
 from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
 from automation.agent.deferred.state import DeferredToolsState  # noqa: TC001
 
@@ -69,7 +68,10 @@ Examples (parameter values shown in JSON form):
   - query: "open pull request"                                # only when browsing by capability"""
 
 
-def _render_loaded(entries: list[ToolEntry], *, dispatch: bool = False) -> str:
+DIRECT_CALL_HINT = "call them directly by name"
+
+
+def _render_loaded(entries: list[ToolEntry]) -> str:
     """Render the tool_search result body.
 
     With schema embedding on (default), each loaded tool's full OpenAI-format schema rides in a
@@ -77,8 +79,7 @@ def _render_loaded(entries: list[ToolEntry], *, dispatch: bool = False) -> str:
     its bound array. Re-selecting an already-loaded name re-sends its schema, so a
     summarization-evicted schema stays recoverable. A tool with no ``openai_schema`` degrades to a
     summary-only ``<function-summary>`` entry without aborting the rest of the batch.
-    With the valve off, falls back to name/summary lines only (pre-change behaviour). On a dispatch model the
-    header points at ``call_tool`` instead of a direct call.
+    With the valve off, falls back to name/summary lines only (pre-change behaviour).
     """
     if not deferred_settings.EMBED_SCHEMAS_IN_RESULTS:
         body = "\n".join(f"- {entry.name}: {entry.summary}" for entry in entries)
@@ -91,8 +92,7 @@ def _render_loaded(entries: list[ToolEntry], *, dispatch: bool = False) -> str:
         else:
             functions.append(f"<function>{json.dumps(entry.openai_schema, separators=(',', ':'))}</function>")
     body = "\n".join(functions)
-    how = f"run them with {CALL_TOOL_NAME}(name, arguments)" if dispatch else "call them directly by name"
-    header = f"Loaded {len(entries)} tool(s). Their full schemas follow — {how}."
+    header = f"Loaded {len(entries)} tool(s). Their full schemas follow — {DIRECT_CALL_HINT}."
     return f"{header}\n\n<functions>\n{body}\n</functions>"
 
 
@@ -134,7 +134,7 @@ def make_tool_search(get_index: Callable[[], DeferredToolsIndex], *, top_k_defau
         existing = runtime.state.get("loaded_tool_names") or set()
         new_loaded = existing | {entry.name for entry in entries}
 
-        content = _render_loaded(entries, dispatch=DISPATCH_METADATA_KEY in calling_message_metadata(runtime))
+        content = _render_loaded(entries)
         if missing:
             content += f"\n\nIgnored unknown names: {', '.join(missing)}"
         result = ToolMessage(

@@ -6,13 +6,15 @@ tool to its array re-sends that schema on every later turn. On a ``DISPATCH_TOOL
 frozen with ``call_tool(name, arguments)`` bound next to ``tool_search``, and the model runs a loaded tool through it.
 
 ``record_dispatch`` rewrites each valid ``call_tool`` call in the model's reply into a call to the real tool, under the
-same id, and records those ids in the message's ``response_metadata``. State, the tool node, approval rules, loop
-detection and the transcript all see the real tool. ``dispatch_view`` turns the recorded calls and their results back
+same id, and records those ids in the message's ``response_metadata``. State, the tool node, approval rules and the
+transcript all see the real tool. ``dispatch_view`` turns the recorded calls and their results back
 into ``call_tool`` calls on every request, so the model always reads the bytes it wrote and its cached prefix holds.
 
-A ``call_tool`` call that can't run (unknown or always-loaded name, arguments that aren't an object, a missing
-required argument) stays a ``call_tool`` call: the problem is recorded with it and the ``call_tool`` tool returns it
-as a tool error the model can act on. Ported from ``loading="dispatch"`` of langchain's ``ToolSearchMiddleware``.
+``dispatch_view`` also words ``tool_search`` results for ``call_tool``, so a run that switches model (a fallback, a
+skill's model) shows each model the wording for its own strategy. A ``call_tool`` call that can't run (unknown or
+always-loaded name, arguments that aren't an object, a missing required argument) stays a ``call_tool`` call, and the
+``call_tool`` tool returns the problem as a tool error the model can act on. Any model's ``call_tool`` calls are
+dispatched, not only a dispatch model's. Ported from ``loading="dispatch"`` of langchain's ``ToolSearchMiddleware``.
 """
 
 from __future__ import annotations
@@ -20,9 +22,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from langchain.tools import ToolRuntime, tool
+from langchain.tools import tool
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
 from langchain_core.tools import ToolException
+
+from automation.agent.deferred.call_tool import CALL_TOOL_NAME, called_tool
+from automation.agent.deferred.inline import LOADED_TOOLS_ARTIFACT_KEY
+from automation.agent.deferred.search_tool import DIRECT_CALL_HINT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Container, Sequence
@@ -32,8 +38,8 @@ if TYPE_CHECKING:
 
     from automation.agent.deferred.index import DeferredToolsIndex
 
-CALL_TOOL_NAME = "call_tool"
 DISPATCH_METADATA_KEY = "deferred_tools_dispatch"
+DISPATCH_CALL_HINT = f"run them with {CALL_TOOL_NAME}(name, arguments)"
 
 CALL_TOOL_DESCRIPTION = """\
 Run a deferred tool that `tool_search` loaded. Pass the tool's exact name and its arguments as a JSON object that \
@@ -42,31 +48,22 @@ matches the schema `tool_search` returned.
 Example: name: "gitlab", arguments: {"project_id": "group/repo", "iid": 12}"""
 
 
-def calling_message_metadata(runtime: ToolRuntime[Any, Any]) -> dict[str, Any]:
-    """``response_metadata`` of the assistant message that made the call ``runtime`` is running."""
-    for message in reversed(runtime.state.get("messages", ())):
-        if isinstance(message, AIMessage) and any(call["id"] == runtime.tool_call_id for call in message.tool_calls):
-            return message.response_metadata
-    return {}
+_NOT_DISPATCHED = (
+    "The call could not be dispatched. Pass the exact name of a tool that tool_search loaded, and its arguments as "
+    "a JSON object."
+)
 
 
-def make_call_tool() -> BaseTool:
-    def call_tool(runtime: ToolRuntime, name: str, arguments: dict[str, Any] | None = None) -> str:
-        errors = calling_message_metadata(runtime).get(DISPATCH_METADATA_KEY, {}).get("errors", {})
-        raise ToolException(errors.get(runtime.tool_call_id) or "The call could not be dispatched.")
+def make_call_tool(get_index: Callable[[], DeferredToolsIndex], always_loaded: Container[str]) -> BaseTool:
+    """The ``call_tool`` proxy. It only runs for a call ``record_dispatch`` left alone, so it reports why."""
+
+    def call_tool(name: str, arguments: dict[str, Any] | None = None) -> str:
+        problem = dispatch_problem(name, {} if arguments is None else arguments, get_index(), always_loaded)
+        raise ToolException(problem or _NOT_DISPATCHED)
 
     proxy = tool(CALL_TOOL_NAME, description=CALL_TOOL_DESCRIPTION)(call_tool)
     proxy.handle_tool_error = True
     return proxy
-
-
-def as_object(arguments: object) -> object:
-    if isinstance(arguments, str):
-        try:
-            return json.loads(arguments)
-        except ValueError:
-            return arguments
-    return arguments
 
 
 def dispatch_problem(
@@ -101,34 +98,27 @@ def dispatch_problem(
 
 
 def record_dispatch(message: AIMessage, index: DeferredToolsIndex, always_loaded: Container[str]) -> AIMessage:
-    """``message`` with each valid ``call_tool`` call turned into a call to the real tool.
-
-    Every reply with tool calls gets the metadata key, so ``tool_search`` knows which result wording to use.
-    """
-    if not message.tool_calls:
-        return message
+    """``message`` with each valid ``call_tool`` call turned into a call to the real tool, their ids recorded."""
     dispatched: list[str] = []
-    errors: dict[str, str] = {}
 
     def direct(call: ToolCall) -> ToolCall:
-        call_id = call["id"]
-        if call["name"] != CALL_TOOL_NAME or not call_id:
+        name, arguments = called_tool(call["name"], call["args"])
+        if name == call["name"] or not call["id"] or dispatch_problem(name, arguments, index, always_loaded):
             return call
-        name = call["args"].get("name")
-        arguments = as_object(call["args"].get("arguments") or {})
-        if problem := dispatch_problem(name, arguments, index, always_loaded):
-            errors[call_id] = problem
-            return call
-        dispatched.append(call_id)
-        return ToolCall(name=str(name), args=cast("dict[str, Any]", arguments), id=call_id, type="tool_call")
+        dispatched.append(call["id"])
+        return ToolCall(name=name, args=cast("dict[str, Any]", arguments), id=call["id"], type="tool_call")
 
     message = _with_calls(message, direct)
-    metadata = {**message.response_metadata, DISPATCH_METADATA_KEY: {"calls": dispatched, "errors": errors}}
-    return message.model_copy(update={"response_metadata": metadata})
+    if not dispatched:
+        return message
+    return message.model_copy(
+        update={"response_metadata": {**message.response_metadata, DISPATCH_METADATA_KEY: dispatched}}
+    )
 
 
 def dispatch_view(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
-    """``messages`` with every recorded dispatch shown to the model as the ``call_tool`` call it made."""
+    """``messages`` as a dispatch model sees them: recorded dispatches as the ``call_tool`` calls it made, and
+    ``tool_search`` results worded for ``call_tool``."""
     dispatched: set[str] = set()
 
     def as_call_tool(call: ToolCall) -> ToolCall:
@@ -139,24 +129,30 @@ def dispatch_view(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
 
     view: list[AnyMessage] = []
     for message in messages:
-        if isinstance(message, AIMessage):
-            dispatched.update(message.response_metadata.get(DISPATCH_METADATA_KEY, {}).get("calls", ()))
+        if isinstance(message, AIMessage) and (ids := message.response_metadata.get(DISPATCH_METADATA_KEY)):
+            dispatched.update(ids)
             view.append(_with_calls(message, as_call_tool))
         elif isinstance(message, ToolMessage) and message.tool_call_id in dispatched:
             view.append(message.model_copy(update={"name": CALL_TOOL_NAME}))
+        elif _is_loaded_tools_result(message):
+            content = cast("str", message.content).replace(DIRECT_CALL_HINT, DISPATCH_CALL_HINT, 1)
+            view.append(message.model_copy(update={"content": content}))
         else:
             view.append(message)
     return view
 
 
-def dispatched_ids(message: AIMessage) -> set[str]:
-    return set(message.response_metadata.get(DISPATCH_METADATA_KEY, {}).get("calls", ()))
+def _is_loaded_tools_result(message: AnyMessage) -> bool:
+    return (
+        isinstance(message, ToolMessage)
+        and isinstance(message.content, str)
+        and isinstance(message.artifact, dict)
+        and LOADED_TOOLS_ARTIFACT_KEY in message.artifact
+    )
 
 
 def _with_calls(message: AIMessage, change: Callable[[ToolCall], ToolCall]) -> AIMessage:
     """``message`` with ``change`` applied to its tool calls, their content blocks and raw OpenAI tool calls."""
-    if not message.tool_calls:
-        return message
     calls = [change(call) for call in message.tool_calls]
     changed = {new["id"]: new for new, old in zip(calls, message.tool_calls, strict=True) if new is not old}
     if not changed:
