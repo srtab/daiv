@@ -29,8 +29,8 @@ never from `dashboard`'s.
 1. **The contracts are binding.** A broken contract is fixed by moving the code to the layer
    that owns it, not by loosening the contract. _Prevents_: lower layers learning about the
    trigger apps, so that a change to chat or webhooks breaks the agent runtime.
-2. **An exception is a design decision.** A new `ignore_imports` line is justified in the plan's
-   Complexity Tracking and approved in review. The two current exceptions are
+2. **An exception is a design decision.** A new `ignore_imports` line is justified in the plan and
+   approved in review. The two current exceptions are
    `automation.agent.middlewares.memory -> memory.models` and the one-release task alias
    `sessions.tasks -> notifications.tasks`. Deleting an import that an exception covers removes
    its line in the same change. _Prevents_: exceptions accumulating until the layering exists only

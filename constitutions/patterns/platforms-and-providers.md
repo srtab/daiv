@@ -7,7 +7,7 @@ feature assumes one.
 
 1. **Both git platforms.** A feature that touches the git platform goes through `RepoClient`
    (`daiv/codebase/clients/base.py`) and works on GitLab and GitHub. A feature scoped to one
-   platform says so, and why, in its spec and on its docs page. _Prevents_: users on one
+   platform says so, and why, in its plan and on its docs page. _Prevents_: users on one
    platform silently missing a feature the other has.
 2. **No hardcoded provider or model.** A model is a `provider:model` spec resolved against
    `Provider` rows (`daiv/automation/agent/model_spec.py`). Defaults live in

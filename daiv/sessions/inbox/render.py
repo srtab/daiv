@@ -1,4 +1,4 @@
-"""What the model receives for an inbox run (``specs/001-session-inbox/contracts/agent-input.md``).
+"""What the model receives for an inbox run.
 
 Two messages, built from the events the run took:
 

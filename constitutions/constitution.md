@@ -33,7 +33,7 @@ nobody can tell.
 
 ### III. Platform and Provider Neutrality
 
-A feature works on GitLab and GitHub unless its spec scopes it to one and says why.
+A feature works on GitLab and GitHub unless its plan scopes it to one and says why.
 Behaviour never depends on a hardcoded LLM provider or model, and every default can be
 overridden by the operator.
 
@@ -112,10 +112,9 @@ These are the selected project technologies. Changes follow Governance.
 
 ## Development Workflow and Quality Gates
 
-Feature work follows `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` →
-`/speckit-tasks` → `/speckit-analyze` → `/speckit-implement`, with human review between
-stages. Implementation starts only after a maintainer approves the plan. The agent implements
-within the approved scope and reports a check it did not run as unverified.
+Feature work starts from a plan, and implementation starts only after a maintainer approves
+it. The agent implements within the approved scope and reports a check it did not run as
+unverified.
 
 A change MUST NOT merge until its gates pass:
 

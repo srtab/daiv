@@ -1,4 +1,4 @@
-"""Starting a session's next run from its pending events (``specs/001-session-inbox/contracts/inbox-service.md``).
+"""Starting a session's next run from its pending events.
 
 :meth:`Drain.start` locks the session row and, unless the session is archived, a live holder has the slot or a job run
 is active, takes its pending events in one transaction: it moves the requests that follow the session to its branch,
