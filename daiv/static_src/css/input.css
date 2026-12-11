@@ -1090,26 +1090,30 @@ html {
     @apply flex min-w-0 items-center gap-2;
   }
   .schedule-row.mcp-row {
+    --mcp-owner-min: --spacing(8);
+    --mcp-tools-min: --spacing(5);
+    --mcp-strip-gap: --spacing(3);
     @apply max-sm:gap-x-3;
   }
   .mcp-row .schedule-row__main {
     @apply max-sm:basis-full;
   }
   .mcp-row .schedule-row__status {
-    @apply max-sm:min-w-0 max-sm:flex-1 max-sm:gap-x-3;
+    @apply max-sm:min-w-0 max-sm:flex-1 max-sm:gap-x-(--mcp-strip-gap);
   }
   .mcp-row__owner {
-    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted max-sm:min-w-8 max-sm:flex-1;
+    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted max-sm:min-w-(--mcp-owner-min)
+      max-sm:flex-1;
   }
   .mcp-row__tools {
-    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto max-sm:min-w-0 max-sm:shrink
-      max-sm:truncate;
+    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto
+      max-sm:min-w-(--mcp-tools-min) max-sm:shrink max-sm:truncate;
   }
-  /* Below `sm` the state never shrinks, so the tools count takes the overflow; its cap is the strip less the owner's
-     `min-w-8` and two `gap-x-3`, where a long reason truncates. */
+  /* Below `sm` the state never shrinks, so the count takes the overflow down to its minimum; the cap leaves the
+     owner's and the count's minimums and the two gaps, and a long reason truncates there. */
   .mcp-row__state {
     @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted max-sm:w-auto
-      max-sm:max-w-[calc(100%-3.5rem)];
+      max-sm:max-w-[calc(100%-var(--mcp-owner-min)-var(--mcp-tools-min)-2*var(--mcp-strip-gap))];
   }
   .mcp-row__state--fail {
     @apply text-status-fail;
