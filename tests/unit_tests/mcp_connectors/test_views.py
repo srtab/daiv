@@ -1776,6 +1776,10 @@ def test_detail_post_persists_block_filter(admin_client):
     assert (g.tool_filter_mode, g.tool_filter_items) == ("block", ["b"])
 
 
+def _all_off_errors(body):
+    return re.findall(r"<p[^>]*>Switch on at least one tool, or set the server to Disabled.</p>", body)
+
+
 @pytest.mark.django_db
 def test_detail_post_allow_all_off_is_rejected(admin_client):
     g = _tooled_global()
@@ -1785,9 +1789,24 @@ def test_detail_post_allow_all_off_is_rejected(admin_client):
     }
     resp = admin_client.post(_detail(g), data=data)
     assert resp.status_code == 400
-    assert "Switch on at least one tool, or set the server to Disabled." in resp.content.decode()
+    shown = _all_off_errors(resp.content.decode())
+    assert len(shown) == 1
+    assert "x-cloak" not in shown[0]
     g.refresh_from_db()
     assert g.tool_filter_mode == "none"
+
+
+@pytest.mark.django_db
+def test_detail_post_blocking_every_tool_is_rejected(admin_client):
+    g = _tooled_global(tools=("a", "b"))
+    data = _create_post_data(name=g.name, url=g.url) | {"tool_filter_mode": "block", "tool_filter_items": "a\nb"}
+    resp = admin_client.post(_detail(g), data=data)
+    assert resp.status_code == 400
+    shown = _all_off_errors(resp.content.decode())
+    assert len(shown) == 1
+    assert "x-cloak" not in shown[0]
+    g.refresh_from_db()
+    assert g.tool_filter_mode == MCPServer.FilterMode.NONE
 
 
 @pytest.mark.django_db

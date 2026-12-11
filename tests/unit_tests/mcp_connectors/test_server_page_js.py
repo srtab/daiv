@@ -86,6 +86,7 @@ process.stdout.write(JSON.stringify({
   keepNewOn: page.keepNewOn,
   shown: page.toolNames.filter((name) => page.shows(name)),
   matchCount: page.matchCount,
+  allOff: page.allOff,
 }));
 """
 
@@ -122,3 +123,11 @@ def test_page_narrows_rows_by_query_and_view():
     assert _page(init, toolQuery="LIST")["shown"] == ["list_issues", "list_projects"]
     assert _page(init, toolView="off")["shown"] == ["create_issue"]
     assert _page(init, toolView="on", toolQuery="proj")["shown"] == ["list_projects"]
+
+
+def test_page_flags_every_tool_switched_off():
+    init = {"toolNames": ["a", "b"]}
+    assert _page(init, on=[])["allOff"] is True
+    assert _page(init, on=[], keepNewOn=False)["allOff"] is True
+    assert _page(init, on=["a"])["allOff"] is False
+    assert _page({"toolNames": []})["allOff"] is False

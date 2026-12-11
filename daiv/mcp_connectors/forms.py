@@ -196,13 +196,21 @@ class MCPServerForm(forms.ModelForm):
                     _("An MCP server named '%(name)s' already exists. Choose a different name.") % {"name": name},
                 )
         mode = cleaned.get("tool_filter_mode")
-        if mode and mode != MCPServer.FilterMode.NONE and not cleaned.get("tool_filter_items"):
+        items = cleaned.get("tool_filter_items")
+        all_off = _("Switch on at least one tool, or set the server to Disabled.")
+        if mode and mode != MCPServer.FilterMode.NONE and not items:
             if mode == MCPServer.FilterMode.ALLOW:
-                message = _("Switch on at least one tool, or set the server to Disabled.")
+                message = all_off
             else:
                 message = _("At least one item is required when a filter mode other than 'none' is set.")
             self.add_error("tool_filter_items", message)
+        elif mode == MCPServer.FilterMode.BLOCK and self._blocks_every_discovered_tool(items):
+            self.add_error("tool_filter_items", all_off)
         return cleaned
+
+    def _blocks_every_discovered_tool(self, items: list[str]) -> bool:
+        discovered = {tool["name"] for tool in self.instance.discovered_tools or []}
+        return bool(discovered) and discovered <= set(items)
 
     def _duplicate_in_scope(self, name: str) -> bool:
         """Whether ``name`` already exists within the create's target scope — mirrors

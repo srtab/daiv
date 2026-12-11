@@ -58,6 +58,10 @@
         return this._toolFilter().items;
       },
 
+      get allOff() {
+        return this.toolNames.length > 0 && this.on.length === 0;
+      },
+
       get matchingNames() {
         const query = this.toolQuery.trim().toLowerCase();
         return this.toolNames.filter((name) => {

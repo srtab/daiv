@@ -803,3 +803,30 @@ def test_allow_with_no_tools_says_switch_one_on_or_disable():
     )
     assert not form.is_valid()
     assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+def _synced_global(*tools):
+    return MCPServer.objects.create(
+        name="srv",
+        scope=MCPServer.Visibility.GLOBAL,
+        transport="http",
+        url="https://x.test/mcp",
+        discovered_tools=[{"name": t} for t in tools],
+    )
+
+
+@pytest.mark.django_db
+def test_block_naming_every_discovered_tool_says_switch_one_on_or_disable(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="block", tool_filter_items="a\nb\ngone"), instance=server, user=admin_user
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+@pytest.mark.django_db
+def test_block_leaving_one_discovered_tool_on_is_valid(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(data=_data(tool_filter_mode="block", tool_filter_items="a"), instance=server, user=admin_user)
+    assert form.is_valid(), form.errors

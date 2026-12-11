@@ -70,8 +70,12 @@
            value="{% for item in tool_filter_items %}{{ item }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}"
            :value="filterItems.join('\n')">
     {% endif %}
+    {% translate "Switch on at least one tool, or set the server to Disabled." as all_off %}
     {% for error in form.tool_filter_mode.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    {% for error in form.tool_filter_items.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    {% for error in form.tool_filter_items.errors %}{% if not tool_choices or error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
+    {% if tool_choices %}
+    <p class="field-error" role="alert" x-show="allOff"{% if all_off not in form.tool_filter_items.errors %} x-cloak{% endif %}>{{ all_off }}</p>
+    {% endif %}
 
     {% if tool_choices %}
     <div class="schedule-card__divider mcp-tools__foot">

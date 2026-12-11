@@ -49,7 +49,7 @@
     {% endif %}
 
     <div class="schedule-page">
-        <form id="mcp-server-form" method="post" x-ref="form" class="schedule-page__form">
+        <form id="mcp-server-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
             {% csrf_token %}
             <input type="hidden" name="name" value="{{ object.name }}">
             <div class="schedule-page__fields">
@@ -63,7 +63,8 @@
                 <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
                 <div class="save-bar__actions">
                     <a href="{% url 'mcp_connectors:detail' object.pk %}" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
-                    <button type="submit" class="btn-accent btn-sm"{% if headers_locked %} disabled{% endif %}>{% translate "Save changes" %}</button>
+                    <button type="submit" class="btn-accent btn-sm"{% if headers_locked %} disabled{% endif %}
+                            :disabled="{{ headers_locked|yesno:'true,false' }} || allOff">{% translate "Save changes" %}</button>
                 </div>
             </div>
         </form>
