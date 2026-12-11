@@ -1,7 +1,6 @@
 from datetime import time
 
 from django.db import connection
-from django.db.backends.postgresql.base import DatabaseWrapper as PostgreSQLWrapper
 from django.urls import reverse
 
 import pytest
@@ -63,6 +62,8 @@ class TestOverridingMCPServer:
 
 @pytest.mark.parametrize("name", ["42", "my-docs"])
 def test_overriding_mcp_server_reads_the_name_as_an_object_key_on_postgresql(name):
+    from django.db.backends.postgresql.base import DatabaseWrapper as PostgreSQLWrapper
+
     postgresql = PostgreSQLWrapper(
         {**connection.settings_dict, "ENGINE": "django.db.backends.postgresql"}, alias="unconnected"
     )
