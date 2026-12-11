@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from datetime import time as dt_time
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.fields.json import KeyTransform
 from django.utils import dateformat, timezone
 from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
 from django.utils.translation import gettext_lazy as _
@@ -226,6 +227,10 @@ class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
     def followed_by(self, user: User) -> Self:
         """Schedules ``user`` owns or subscribes to, each once however many subscribers it has."""
         return self.filter(models.Q(user=user) | models.Q(pk__in=user.subscribed_schedules.values("pk")))
+
+    def overriding_mcp_server(self, name: str, value: Literal["on", "off"]) -> Self:
+        """Schedules whose ``mcp_overrides`` set the server ``name`` to ``value``."""
+        return self.alias(override=KeyTransform(name, "mcp_overrides")).filter(override=value)
 
     def current(self, *, since: datetime) -> Self:
         """Enabled schedules, and disabled ones that last ran at or after ``since``."""

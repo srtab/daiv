@@ -108,7 +108,10 @@
         {% include "mcp_connectors/_rail_create_checks.html" %}
         {% else %}
         {% include "mcp_connectors/_rail_health.html" %}
-        {% include "mcp_connectors/_rail_about.html" %}
+        <div class="schedule-page__rail">
+            <div hx-get="{% url 'schedule_mcp_usage' object.pk %}" hx-trigger="load" hx-swap="outerHTML" class="hidden"></div>
+            {% include "mcp_connectors/_rail_about.html" %}
+        </div>
         {% endif %}
     </div>
 </div>

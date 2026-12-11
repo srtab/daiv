@@ -10,10 +10,12 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
+from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import form_mcp_sheet_context
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
@@ -299,6 +301,29 @@ class ScheduleNextRunsView(LoginRequiredMixin, View):
     def get(self, request):
         context = {"paused": request.GET.get("paused") == "1", "oob": True, **CadenceForm(request.GET).preview()}
         return render(request, "schedules/_next_runs_preview.html", context)
+
+
+class MCPServerUsageView(LoginRequiredMixin, View):
+    """The schedules that change an MCP server's default, for its page's rail; an empty body when none do."""
+
+    http_method_names = ["get"]
+
+    def get(self, request, server_pk):
+        server = MCPServer.objects.viewable_get(request.user, server_pk)
+        if server.status == MCPServer.Status.ON_DEMAND:
+            value, title = "on", _("Picked in")
+        elif server.status == MCPServer.Status.ACTIVE:
+            value, title = "off", _("Switched off in")
+        else:
+            return HttpResponse()
+
+        schedules = ScheduledJob.objects.by_owner(request.user).overriding_mcp_server(server.name, value)
+        if server.is_user_scoped:
+            schedules = schedules.filter(user=server.user)
+        schedules = list(schedules.order_by("name"))
+        if not schedules:
+            return HttpResponse()
+        return render(request, "schedules/_mcp_usage.html", {"title": title, "schedules": schedules})
 
 
 class ScheduleUnsubscribeView(LoginRequiredMixin, View):

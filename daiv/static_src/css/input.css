@@ -6198,13 +6198,15 @@ html {
       grid-template-areas: "form next" "form recent" "form about";
     }
     /* An About with no rail card above it starts at the top, not under the empty rows' gaps. */
-    .schedule-page__form + .schedule-page__about { grid-area: next; }
+    .schedule-page__form + .schedule-page__about,
+    .schedule-page__form + .schedule-page__rail { grid-area: next; }
   }
   .schedule-page__form { @apply min-w-0; grid-area: form; }
   .schedule-page__fields { @apply min-w-0 space-y-6; }
   .schedule-page__next { grid-area: next; }
   .schedule-page__recent { grid-area: recent; }
   .schedule-page__about { grid-area: about; }
+  .schedule-page__rail { @apply flex min-w-0 flex-col gap-6; grid-area: about; }
   .schedule-page__prompt { margin-right: 12px; }
 
   .schedule-card { @apply p-5; }

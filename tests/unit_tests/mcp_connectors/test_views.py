@@ -2214,3 +2214,32 @@ def test_set_status_from_manage_page_returns_to_it(admin_client, member_user):
     assert resp.url == _detail(s)
     s.refresh_from_db()
     assert s.status == MCPServer.Status.DISABLED
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("viewer", ["admin_client", "member_client"])
+def test_server_page_loads_the_schedule_usage_card_for_a_global_server(viewer, request):
+    g = _global()
+    resp = request.getfixturevalue(viewer).get(reverse("mcp_connectors:detail", args=[g.pk]))
+    assert f'hx-get="{reverse("schedule_mcp_usage", args=[g.pk])}"' in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_server_page_loads_the_schedule_usage_card_in_edit_mode(member_client, member_user):
+    s = _user_server(member_user)
+    resp = member_client.get(reverse("mcp_connectors:detail", args=[s.pk]))
+    assert f'hx-get="{reverse("schedule_mcp_usage", args=[s.pk])}"' in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_server_page_loads_the_schedule_usage_card_in_manage_mode(admin_client, member_user):
+    s = _user_server(member_user)
+    resp = admin_client.get(reverse("mcp_connectors:detail", args=[s.pk]))
+    assert f'hx-get="{reverse("schedule_mcp_usage", args=[s.pk])}"' in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_create_page_has_no_schedule_usage_card(member_client):
+    resp = member_client.get(reverse("mcp_connectors:create"))
+    assert resp.status_code == 200
+    assert "mcp-usage" not in resp.content.decode()
