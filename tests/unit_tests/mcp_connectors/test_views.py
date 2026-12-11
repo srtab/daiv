@@ -1386,8 +1386,12 @@ def _row_pks(body):
     return [int(pk) for pk in re.findall(r'id="mcp-server-(\d+)"', body)]
 
 
+def _row_html(body, server):
+    return body.split(f'id="mcp-server-{server.pk}"')[1].split('id="mcp-server-')[0]
+
+
 def _row(body, server):
-    return _text(body.split(f'id="mcp-server-{server.pk}"')[1].split('id="mcp-server-')[0])
+    return _text(_row_html(body, server))
 
 
 def _drop_builtins():
@@ -1486,6 +1490,31 @@ def test_admin_row_on_members_server_says_degraded(admin_client, member_user, mo
     body = _list(admin_client)
     assert "Degraded" in _row(body, theirs)
     assert "GRAFANA_TOKEN" not in body
+
+
+_HOSTED_ICON = "https://internal.test/i.png"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("viewer", "icon", "shown"),
+    [
+        ("member_client", _HOSTED_ICON, False),
+        ("admin_client", _HOSTED_ICON, True),
+        ("member_client", "data:image/png;base64,AAAA", True),
+    ],
+)
+def test_row_icon_follows_the_viewer(request, viewer, icon, shown):
+    g = _global()
+    g.icon = icon
+    g.save()
+    body = _list(request.getfixturevalue(viewer))
+    tile = re.search(r'mcp-row__tile">\s*(.*?)\s*</span>', _row_html(body, g), re.S).group(1)
+    if shown:
+        assert tile == f'<img src="{icon}" alt="" class="h-4 w-4">'
+    else:
+        assert "internal.test" not in body
+        assert tile == "G"
 
 
 @pytest.mark.django_db
@@ -2119,6 +2148,15 @@ def test_member_sees_global_read_only(member_client, monkeypatch):
     assert {c["name"] for c in controls} == {"status", "description", "transport"}
     assert all("disabled" in c for c in controls)
     assert [c["value"] for c in controls if c["name"] == "status" and "checked" in c] == ["on-demand"]
+
+
+@pytest.mark.django_db
+def test_global_page_shows_a_hosted_icon_only_to_admins(member_client, admin_client):
+    g = _global()
+    g.icon = _HOSTED_ICON
+    g.save()
+    assert "internal.test" not in member_client.get(_detail(g)).content.decode()
+    assert f'<img src="{_HOSTED_ICON}"' in admin_client.get(_detail(g)).content.decode()
 
 
 @pytest.mark.django_db
