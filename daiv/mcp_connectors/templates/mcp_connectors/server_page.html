@@ -22,14 +22,13 @@
 <div x-data="mcpServerPage({
          ...JSON.parse(document.getElementById('mcp-server-page-init').textContent),
          testUrl: '{% url 'mcp_connectors:test' %}',
-         {% if mode == "create" %}nameCheckUrl: '{% url 'mcp_connectors:name_check' %}',{% endif %}
+         {% if page_mode == "create" %}nameCheckUrl: '{% url 'mcp_connectors:name_check' %}',{% endif %}
          dirty: {{ form.is_bound|yesno:'true,false' }},
-         mode: '{{ mode }}',
      })">
 
     {% include "mcp_connectors/_page_head.html" %}
 
-    {% if mode != "create" and page_mode != "read" %}
+    {% if page_mode != "create" and page_mode != "read" %}
     {% translate "Unsaved changes" as unsaved %}
     <div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
     {% endif %}
@@ -64,7 +63,7 @@
     {% endif %}
 
     <div class="schedule-page">
-        {% if page_mode == "edit" %}
+        {% if can_edit %}
         <form id="mcp-page-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
             {% csrf_token %}
             {% if object %}<input type="hidden" name="name" value="{{ object.name }}">{% endif %}
@@ -76,7 +75,7 @@
                 {% include "mcp_connectors/_card_tools.html" %}
             </div>
 
-            {% if mode == "create" %}
+            {% if page_mode == "create" %}
             <div class="save-bar">
                 <span class="save-bar__status">
                     <span x-show="testState !== 'ok'">{% translate "Not tested yet" %}</span>
@@ -118,7 +117,7 @@
         </div>
         {% endif %}
 
-        {% if mode == "create" %}
+        {% if page_mode == "create" %}
         {% include "mcp_connectors/_rail_create_checks.html" %}
         {% else %}
         {% include "mcp_connectors/_rail_health.html" %}

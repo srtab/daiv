@@ -29,7 +29,7 @@
     </div>
 
     {% if tools_from_test %}
-    {% if mode == "create" %}
+    {% if page_mode == "create" %}
     <div class="empty-state empty-state--compact" x-show="!toolNames.length">
         <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
         <p class="empty-state__body">{% translate "Skip it and every tool the server offers will load; you can switch tools off later." %}</p>
@@ -75,12 +75,12 @@
     {% elif tool_choices %}
     <div class="mcp-tools__list">
         {% for row in tool_choices %}
-        <label class="mcp-tool-row{% if page_mode != "edit" %} mcp-tool-row--static{% endif %}" data-tool-row data-tool-name="{{ row.name }}"
+        <label class="mcp-tool-row{% if not can_edit %} mcp-tool-row--static{% endif %}" data-tool-row data-tool-name="{{ row.name }}"
                x-show="shows('{{ row.name|escapejs }}')"{% if forloop.counter > 8 %} x-cloak{% endif %}>
             {% if page_mode != "read" %}
             <span class="toggle-switch mcp-tool-row__switch">
                 <input type="checkbox" role="switch" class="toggle-switch__input" value="{{ row.name }}" x-model="on"
-                       {% if row.on %}checked{% endif %}{% if page_mode != "edit" %} disabled{% endif %}>
+                       {% if row.on %}checked{% endif %}{% if not can_edit %} disabled{% endif %}>
                 <span class="toggle-switch__track"></span>
             </span>
             {% endif %}
@@ -107,7 +107,7 @@
     </div>
     {% endif %}
 
-    {% if page_mode == "edit" %}
+    {% if can_edit %}
     <input type="hidden" name="tool_filter_mode" value="{{ tool_filter_mode }}" :value="filterMode"{% if tools_fallback %} disabled :disabled="!toolNames.length"{% endif %}>
     <input type="hidden" name="tool_filter_items"
            value="{% for item in tool_filter_items %}{{ item }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}"
@@ -128,7 +128,7 @@
         <label class="schedule-card__toggle mt-0">
             <span class="toggle-switch">
                 <input type="checkbox" role="switch" class="toggle-switch__input" x-model="keepNewOn"
-                       {% if tool_filter_mode != "allow" %}checked{% endif %}{% if page_mode != "edit" %} disabled{% endif %}>
+                       {% if tool_filter_mode != "allow" %}checked{% endif %}{% if not can_edit %} disabled{% endif %}>
                 <span class="toggle-switch__track"></span>
             </span>
             <span>{% translate "Turn on tools the server adds later" %}</span>

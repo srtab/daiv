@@ -1292,7 +1292,7 @@ def test_create_cards_follow_the_spec_order(admin_client, member_client):
 def test_create_header_takes_the_name(member_client):
     resp = member_client.get(_create())
     body = resp.content.decode()
-    assert resp.context["mode"] == "create"
+    assert resp.context["page_mode"] == "create"
     assert [(str(c["label"]), c["url"]) for c in resp.context["breadcrumbs"]] == [
         ("MCP servers", reverse("mcp_connectors:list")),
         ("New server", None),
@@ -1449,12 +1449,12 @@ def test_member_owner_param_cannot_reveal_another_users_servers(member_client, m
 
 
 @pytest.mark.django_db
-def test_admin_owner_param_shows_that_users_servers_without_edit_link(admin_client, member_user):
+def test_admin_owner_param_shows_that_users_servers(admin_client, member_user):
     theirs = _user_server(member_user, name="members-own")
     resp = admin_client.get(reverse("mcp_connectors:list"), {"owner": str(member_user.pk)})
     body = resp.content.decode()
     assert "members-own" in body
-    assert reverse("mcp_connectors:edit", args=[theirs.pk]) not in body  # manage-only, no edit
+    assert reverse("mcp_connectors:detail", args=[theirs.pk]) in body
     assert reverse("mcp_connectors:delete", args=[theirs.pk]) in body
 
 
@@ -2056,7 +2056,6 @@ def test_detail_get_renders_for_admin_on_global(admin_client):
     body = resp.content.decode()
     for title in ("When it loads", "Connection", "Tools"):
         assert title in body
-    assert resp.context["mode"] == "edit"
     assert resp.context["page_mode"] == "edit"
     assert [(str(c["label"]), c["url"]) for c in resp.context["breadcrumbs"]] == [
         ("MCP servers", reverse("mcp_connectors:list")),
@@ -2608,6 +2607,21 @@ def test_admin_list_has_owner_picker_with_top_owners(admin_client, member_user):
 
 
 @pytest.mark.django_db
+def test_owner_picker_presses_the_option_the_owner_param_names(admin_client, admin_user, member_user):
+    _user_server(member_user, name="members-own")
+
+    def pressed(**params):
+        body = _list(admin_client, **params)
+        return re.findall(r'class="owner-opt" aria-pressed="true" @click="pick\(([^)]*)\)"', body)
+
+    assert pressed() == ["null"]
+    assert pressed(owner="me") == ["'me'"]
+    assert pressed(owner=str(admin_user.pk)) == ["'me'"]
+    assert pressed(owner=str(member_user.pk)) == [f"'{member_user.pk}'"]
+    assert pressed(owner="bogus") == ["null"]
+
+
+@pytest.mark.django_db
 def test_member_list_has_no_owner_picker(member_client, member_user):
     _user_server(member_user, name="members-own")
     body = _list(member_client)
@@ -2620,3 +2634,11 @@ def test_owner_picker_button_names_the_owner(admin_client, member_user):
     _user_server(member_user, name="members-own")
     body = _text(_list(admin_client, owner=str(member_user.pk)))
     assert f"Owner: {member_user.email}" in body
+
+
+@pytest.mark.django_db
+def test_an_unknown_posted_filter_mode_re_renders_the_form(member_client, member_user):
+    data = _create_post_data(name="mine") | {"tool_filter_mode": "bogus", "tool_filter_items": "a"}
+    assert member_client.post(reverse("mcp_connectors:create"), data=data).status_code == 400
+    server = _user_server(member_user, name="theirs")
+    assert member_client.post(_detail(server), data=data | {"name": "theirs"}).status_code == 400

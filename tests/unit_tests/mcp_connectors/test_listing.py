@@ -1,15 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from mcp_connectors.listing import (
-    ListSummary,
-    RowState,
-    row_state,
-    scope_counts,
-    shadowing_names,
-    summarize,
-    top_owners,
-)
+from mcp_connectors.listing import ListSummary, RowState, ServerList
 from mcp_connectors.models import MCPServer
 
 from accounts.models import User
@@ -23,8 +15,8 @@ def _personal(user, name, **kwargs):
     return make_server(name, scope=MCPServer.Visibility.USER, user=user, **kwargs)
 
 
-def _state(server, shadowing=frozenset(), show_reason=True):
-    return row_state(server, shadowing_names=shadowing, show_reason=show_reason)
+def _state(server, show_reason=True):
+    return ServerList(User()).row_state(server, show_reason=show_reason)
 
 
 @pytest.mark.django_db
@@ -35,8 +27,9 @@ def test_disabled_row():
 
 @pytest.mark.django_db
 def test_shadowed_personal_row(member_user):
+    make_server("twin")
     server = _personal(member_user, "twin", headers=_ENV_HEADER)
-    assert _state(server, frozenset({"twin"})) == RowState("attention", "waiting", "Shadowed by global twin")
+    assert _state(server) == RowState("attention", "waiting", "Shadowed by global twin")
 
 
 @pytest.mark.django_db
@@ -65,7 +58,7 @@ def test_on_demand_row():
 
 @pytest.mark.django_db
 def test_global_with_same_name_is_not_shadowed():
-    assert _state(make_server("twin"), frozenset({"twin"})).bucket == "active"
+    assert _state(make_server("twin")).bucket == "active"
 
 
 @pytest.mark.django_db
@@ -76,7 +69,7 @@ def test_shadowing_names_counts_only_loadable_globals(member_user):
     make_server("demand", status=MCPServer.Status.ON_DEMAND)
     make_server("off", status=MCPServer.Status.DISABLED)
     _personal(member_user, "mine")
-    assert shadowing_names() == frozenset({"live", "demand"})
+    assert MCPServer.shadowing_names() == frozenset({"live", "demand"})
 
 
 @pytest.mark.django_db
@@ -91,7 +84,7 @@ def test_summarize_counts_whole_result(member_user, admin_user):
         _personal(member_user, "mine"),
         _personal(member_user, "mine-off", status=MCPServer.Status.DISABLED),
     ]
-    summary = summarize(servers, shadowing_names=frozenset({"g-active"}))
+    summary = ServerList(admin_user).summarize(servers)
     assert summary == ListSummary(total=8, active=3, on_demand=1, attention=2, disabled=2)
 
 
@@ -101,7 +94,7 @@ def test_scope_counts(member_user):
     make_server("g1")
     make_server("g2")
     _personal(member_user, "mine")
-    assert scope_counts(MCPServer.objects.all()) == {"all": 3, "global": 2, "personal": 1}
+    assert MCPServer.objects.all().scope_counts() == {"all": 3, "global": 2, "personal": 1}
 
 
 @pytest.mark.django_db
@@ -114,7 +107,7 @@ def test_top_owners_orders_by_count_and_excludes_requester(admin_user, member_us
     _personal(busy, "b2")
     _personal(admin_user, "mine")
     make_server("global-one")
-    owners = top_owners(exclude=admin_user)
+    owners = ServerList(admin_user).top_owners()
     assert [(u.pk, u.personal_count) for u in owners] == [(busy.pk, 2), (quiet.pk, 1)]
     assert idle not in owners
 
@@ -126,6 +119,6 @@ def test_top_owners_skips_inactive_users_and_honours_limit(admin_user):
     for i in range(3):
         owner = User.objects.create_user(username=f"o{i}", email=f"o{i}@test.com", password="x")  # noqa: S106
         _personal(owner, f"s{i}")
-    owners = top_owners(exclude=admin_user, limit=2)
+    owners = ServerList(admin_user).top_owners(limit=2)
     assert len(owners) == 2
     assert gone not in owners

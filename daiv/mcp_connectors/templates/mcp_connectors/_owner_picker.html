@@ -22,14 +22,14 @@
         <p class="owner-pop__hint">{% translate "Type 2 or more letters to search every member." %}</p>
         <div id="owner-user-list" class="picker-popover__list picker-popover__list--sm scrollbar-thin"></div>
         <div class="owner-pop__options">
-            <button type="button" class="owner-opt" aria-pressed="{% if not filter.form.owner.value %}true{% else %}false{% endif %}" @click="pick(null)">
+            <button type="button" class="owner-opt" aria-pressed="{% if not filter.owner_user %}true{% else %}false{% endif %}" @click="pick(null)">
                 <span>{% translate "Any owner" %}</span>
             </button>
-            <button type="button" class="owner-opt" aria-pressed="{% if filter.form.owner.value == 'me' %}true{% else %}false{% endif %}" @click="pick('me')">
+            <button type="button" class="owner-opt" aria-pressed="{% if filter.owner_user.pk == request.user.pk %}true{% else %}false{% endif %}" @click="pick('me')">
                 <span>{% translate "You" %}</span>
             </button>
             {% for owner in top_owners %}
-            <button type="button" class="owner-opt" aria-pressed="{% if filter.form.owner.value == owner.pk|stringformat:'s' %}true{% else %}false{% endif %}" @click="pick('{{ owner.pk }}')">
+            <button type="button" class="owner-opt" aria-pressed="{% if filter.owner_user.pk == owner.pk %}true{% else %}false{% endif %}" @click="pick('{{ owner.pk }}')">
                 {% include "accounts/_avatar.html" with user=owner %}
                 <span class="owner-opt__name">{{ owner.name|default:owner.email }}</span>
                 <span class="owner-opt__count">{% blocktranslate count counter=owner.personal_count %}{{ counter }} personal server{% plural %}{{ counter }} personal servers{% endblocktranslate %}</span>

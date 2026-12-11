@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
@@ -46,6 +47,22 @@ class MCPServerQuerySet(models.QuerySet):
     def user_servers(self, user):
         return self.filter(scope=MCPServer.Visibility.USER, user=user).order_by("name")
 
+    def global_or_owned_by(self, user):
+        """The servers in ``user``'s own set: every global server and ``user``'s personal ones."""
+        return self.filter(Q(scope=MCPServer.Visibility.GLOBAL) | Q(scope=MCPServer.Visibility.USER, user=user))
+
+    def viewable_by(self, user):
+        """What ``user`` may open: an admin, every server; a member, their own set."""
+        return self if user.is_admin else self.global_or_owned_by(user)
+
+    def scope_counts(self) -> dict[str, int]:
+        counts = self.aggregate(
+            global_count=Count("pk", filter=Q(scope=MCPServer.Visibility.GLOBAL)),
+            personal_count=Count("pk", filter=Q(scope=MCPServer.Visibility.USER)),
+        )
+        global_count, personal_count = counts["global_count"], counts["personal_count"]
+        return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
+
     def _get_if(self, user, pk, allowed):
         server = get_object_or_404(self, pk=pk)
         if allowed(server, user):
@@ -64,8 +81,8 @@ class MCPServerQuerySet(models.QuerySet):
         return self._get_if(user, pk, MCPServer.manageable_by)
 
     def viewable_get(self, user, pk):
-        """Fetch ``pk`` for READING (``MCPServer.viewable_by``)."""
-        return self._get_if(user, pk, MCPServer.viewable_by)
+        """Fetch ``pk`` for READING (``viewable_by``); a global server is everyone's, so a refusal is a 404."""
+        return get_object_or_404(self.viewable_by(user), pk=pk)
 
 
 class MCPServer(TimeStampedModel):
@@ -226,13 +243,24 @@ class MCPServer(TimeStampedModel):
         """Loadable global servers: only these shadow a personal server of the same name at runtime."""
         return cls.objects.filter(scope=cls.Visibility.GLOBAL).exclude(status=cls.Status.DISABLED)
 
+    @classmethod
+    def shadowing_names(cls) -> frozenset[str]:
+        return frozenset(cls.shadowing_servers().values_list("name", flat=True))
+
     def is_shadowed(self) -> bool:
         """``is_shadowed_by`` for one server, read from the database."""
         return self.is_user_scoped and self.shadowing_servers().filter(name=self.name).exists()
 
-    def viewable_by(self, user) -> bool:
-        """GLOBAL → any signed-in user; USER → its owner or an admin."""
-        return not self.is_user_scoped or self.manageable_by(user)
+    def header_counts(self) -> dict[str, int]:
+        """How many headers hold a stored value and how many name an env var; none when they can't be decrypted."""
+        from core.encryption import DecryptionError
+
+        try:
+            rows = self.headers or []
+        except DecryptionError:
+            rows = []
+        modes = [header.get("mode") for header in rows]
+        return {"stored": modes.count(self.HeaderMode.LITERAL), "env": modes.count(self.HeaderMode.ENV_REF)}
 
     def editable_by(self, user) -> bool:
         """GLOBAL → admins; USER → its owner only."""

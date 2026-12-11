@@ -1,6 +1,6 @@
 {% load i18n icon_tags %}
 <div id="mcp-server-{{ server.pk }}"
-     class="schedule-row mcp-row{% if server.state.bucket == 'disabled' %} schedule-row--muted{% endif %}"
+     class="schedule-row mcp-row{% if row.state.bucket == 'disabled' %} schedule-row--muted{% endif %}"
      x-data="{ open: false }"
      :class="{ 'schedule-row--raised': open }">
     <a href="{% url 'mcp_connectors:detail' server.pk %}"
@@ -16,7 +16,7 @@
                 <span class="schedule-row__name">{{ server.name }}</span>
                 {% if server.is_builtin %}<span class="env-popover__scope-tag">{% translate "Built-in" %}</span>{% endif %}
             </p>
-            <p class="schedule-row__meta">{{ server.meta }}</p>
+            <p class="schedule-row__meta">{{ row.meta }}</p>
         </div>
     </div>
 
@@ -30,16 +30,16 @@
             <span class="truncate">{% translate "Global" %}</span>
             {% endif %}
         </div>
-        <div class="mcp-row__tools">{{ server.tools_label }}</div>
-        <div class="mcp-row__state{% if server.state.tone == 'failed' %} mcp-row__state--fail{% elif server.state.tone == 'waiting' %} mcp-row__state--warn{% endif %}"
-             title="{{ server.state.label }}">
-            <span class="status-dot status-dot-{{ server.state.tone }}"></span>
-            <span class="truncate">{{ server.state.label }}</span>
+        <div class="mcp-row__tools">{{ row.tools_label }}</div>
+        <div class="mcp-row__state{% if row.state.tone == 'failed' %} mcp-row__state--fail{% elif row.state.tone == 'waiting' %} mcp-row__state--warn{% endif %}"
+             title="{{ row.state.label }}">
+            <span class="status-dot status-dot-{{ row.state.tone }}"></span>
+            <span class="truncate">{{ row.state.label }}</span>
         </div>
     </div>
 
     <div class="schedule-row__actions">
-        {% if server.can_manage %}
+        {% if row.can_manage %}
         <div class="relative">
             <button type="button"
                     @click="open = !open"

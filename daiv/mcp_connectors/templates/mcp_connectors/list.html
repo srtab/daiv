@@ -71,8 +71,8 @@
     </div>
     <div>
         {% translate "Owner" as owner_title %}
-        {% for server in servers %}
-        {% include "mcp_connectors/_server_row.html" %}
+        {% for row in server_rows %}
+        {% include "mcp_connectors/_server_row.html" with server=row.server %}
         {% endfor %}
     </div>
 </section>

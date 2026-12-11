@@ -1,5 +1,5 @@
 {% load i18n icon_tags %}
-{% if mode == "create" %}
+{% if page_mode == "create" %}
 <div class="page-header schedule-head">
     <div class="page-header__title">
         <div class="schedule-head__identity">
@@ -42,7 +42,7 @@
 
     {% if page_mode != "read" %}
     <div class="page-header__actions">
-        {% if page_mode == "edit" %}
+        {% if can_edit %}
         <button type="button"
                 class="btn-secondary schedule-head__run"
                 @click="test()"

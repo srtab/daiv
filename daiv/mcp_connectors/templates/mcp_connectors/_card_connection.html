@@ -24,7 +24,7 @@
     </div>
     {% endif %}
 
-    {% if page_mode == "edit" %}
+    {% if can_edit %}
     <div class="schedule-card__divider pt-5">
         <fieldset{% if headers_locked %} disabled{% endif %}{% if can_pick_scope %} :class="{ 'mcp-headers--literal-only': scope === 'user' }"{% endif %}>
             <span class="field-label">{% translate "Headers" %}</span>
@@ -32,7 +32,7 @@
                 {% if can_pick_scope %}
                 <span x-show="scope === 'user'"{% if scope != "user" %} x-cloak{% endif %}>{{ literal_help }}</span>
                 <span x-show="scope === 'global'"{% if scope != "global" %} x-cloak{% endif %}>{{ env_ref_help }}</span>
-                {% elif mode == "create" or object.is_user_scoped %}{{ literal_help }}
+                {% elif page_mode == "create" or object.is_user_scoped %}{{ literal_help }}
                 {% else %}{{ env_ref_help }}{% endif %}
             </p>
             <div class="mt-3" x-data="djangoFormset({ totalFormsId: '{{ formset.management_form.TOTAL_FORMS.id_for_label }}', initialTotal: {{ formset.total_form_count }} })">
@@ -54,7 +54,7 @@
     </div>
     {% endif %}
 
-    {% if mode == "create" %}
+    {% if page_mode == "create" %}
     {% translate "Connection failed" as connection_failed %}
     {% translate "{count} tool found" as one_tool_found %}
     {% translate "{count} tools found" as tools_found %}

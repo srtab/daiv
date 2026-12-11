@@ -16,7 +16,7 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
 from mcp_connectors.models import MCPServer
-from mcp_connectors.selection import form_mcp_sheet_context
+from mcp_connectors.selection import form_mcp_sheet_context, override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError
@@ -305,14 +305,10 @@ class MCPServerUsageView(LoginRequiredMixin, View):
 
     def get(self, request, server_pk):
         server = MCPServer.objects.viewable_get(request.user, server_pk)
-        if server.is_shadowed():
+        if not server.is_loadable or server.is_shadowed():
             return HttpResponse()
-        if server.status == MCPServer.Status.ON_DEMAND:
-            value, title = "on", _("Picked in")
-        elif server.status == MCPServer.Status.ACTIVE:
-            value, title = "off", _("Switched off in")
-        else:
-            return HttpResponse()
+        value = override_against_default(server.is_default)
+        title = _("Switched off in") if server.is_default else _("Picked in")
 
         candidates = ScheduledJob.objects.by_owner(request.user).filter(mcp_overrides__has_key=server.name)
         if server.is_user_scoped:

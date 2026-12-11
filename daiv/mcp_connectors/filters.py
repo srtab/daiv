@@ -33,8 +33,7 @@ class MCPServerFilter(django_filters.FilterSet):
         self._own = Q(scope=MCPServer.Visibility.USER, user=user)
         if not self.for_admin:
             self.filters.pop("owner", None)
-            self.queryset = self.queryset.filter(Q(scope=MCPServer.Visibility.GLOBAL) | self._own)
-        self.queryset = self.queryset.order_by("name", "scope")
+        self.queryset = self.queryset.viewable_by(user).order_by("name", "scope")
 
     def filter_search(self, queryset, name, value):
         term = value.strip()
@@ -47,9 +46,7 @@ class MCPServerFilter(django_filters.FilterSet):
     def filter_owner(self, queryset, name, value):
         if self.owner_user is None:
             return queryset
-        return queryset.filter(
-            Q(scope=MCPServer.Visibility.GLOBAL) | Q(scope=MCPServer.Visibility.USER, user=self.owner_user)
-        )
+        return queryset.global_or_owned_by(self.owner_user)
 
     def cleaned(self, name: str) -> str:
         """``name``'s cleaned value, kept when another parameter is invalid; "" when absent or invalid."""

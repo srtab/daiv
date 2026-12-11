@@ -1213,7 +1213,7 @@ html {
     appearance: none;
     background: var(--color-surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b0' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19.5 8.25-7.5 7.5-7.5-7.5'/%3E%3C/svg%3E") no-repeat right 12px center / 14px 14px;
     padding: 8px 34px 8px 14px;
-    font: 500 13px var(--font-mono);
+    @apply font-mono text-[13px] leading-normal font-medium;
     color: var(--color-text);
     cursor: pointer;
   }

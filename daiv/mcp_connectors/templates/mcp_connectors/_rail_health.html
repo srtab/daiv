@@ -11,7 +11,7 @@
     </div>
     {% if page_mode != "read" %}
     <ul class="mcp-checks">
-        {% if page_mode == "edit" %}
+        {% if can_edit %}
         {% include "mcp_connectors/_check_test_state.html" %}
         {% endif %}
         <li class="mcp-check">
@@ -51,7 +51,7 @@
             <span>
                 <span class="mcp-check__title">{% translate "Tools not synced yet" %}</span>
                 <span class="mcp-check__detail">
-                    {% if page_mode == "edit" %}{% translate "Test the connection or refresh tools to see them" %}
+                    {% if can_edit %}{% translate "Test the connection or refresh tools to see them" %}
                     {% else %}{% translate "Refresh tools to discover them" %}{% endif %}
                 </span>
             </span>

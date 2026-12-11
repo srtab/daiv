@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from django import forms
-from django.core.validators import RegexValidator
+from django.core.validators import validate_slug
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -162,7 +162,7 @@ class MCPServerForm(forms.ModelForm):
             self.scope = scope
             # clean_name reports the shape with name_problem's message, as the live name check does.
             name_field = self.fields["name"]
-            name_field.validators = [v for v in name_field.validators if not isinstance(v, RegexValidator)]
+            name_field.validators = [v for v in name_field.validators if v is not validate_slug]
 
     def clean_name(self):
         name = self.cleaned_data["name"]

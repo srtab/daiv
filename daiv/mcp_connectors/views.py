@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import time
-from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,7 +10,6 @@ from django.http import HttpResponseBadRequest, HttpResponseRedirect, JsonRespon
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import RedirectView
@@ -19,22 +17,16 @@ from django.views.generic import RedirectView
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
 
-from automation.agent.mcp.schemas import ToolFilter
 from core.encryption import DecryptionError
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.utils import safe_next
 from mcp_connectors import services
 from mcp_connectors.filters import MCPServerFilter
-from mcp_connectors.forms import (
-    MCPServerForm,
-    MCPServerHeaderFormSet,
-    build_headers_from_formset,
-    build_tool_choices,
-    name_problem,
-)
+from mcp_connectors.forms import MCPServerForm, MCPServerHeaderFormSet, build_headers_from_formset, name_problem
 from mcp_connectors.icons import resolve_icon
-from mcp_connectors.listing import row_state, scope_counts, shadowing_names, summarize, top_owners
+from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
+from mcp_connectors.server_page import ServerPage
 
 logger = logging.getLogger("daiv.mcp_connectors")
 
@@ -55,21 +47,20 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
     def get_context_data(self, **kwargs):
         user = self.request.user
         filterset = self.filterset
-        names = shadowing_names()
+        rows = ServerList(user)
         # Every match is counted, so load only what a row's state reads; the page's rows load the rest.
         counted = filterset.qs.select_related(None).only("name", "scope", "status", "user", "_headers_encrypted")
-        summary = summarize(counted, shadowing_names=names)
+        summary = rows.summarize(counted)
         ctx = super().get_context_data(**kwargs)
-        for server in ctx["page_obj"].object_list:
-            _decorate_row(server, user=user, shadowing_names=names)
         selected_scope = filterset.cleaned("scope")
         ctx.update(
             summary=summary,
-            scope_counts=scope_counts(filterset.qs_without_scope),
+            server_rows=[rows.row(server) for server in ctx["page_obj"].object_list],
+            scope_counts=filterset.qs_without_scope.scope_counts(),
             is_admin=user.is_admin,
             selected_scope=selected_scope,
-            owner_label=_owner_label(filterset.owner_user, viewer=user),
-            top_owners=top_owners(exclude=user) if user.is_admin else [],
+            owner_label=rows.owner_label(filterset.owner_user),
+            top_owners=rows.top_owners() if user.is_admin else [],
             narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
         )
         return ctx
@@ -119,31 +110,14 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
         can_pick_scope = self.request.user.is_admin
         if can_pick_scope:
             _offer_every_header_mode(formset)
-        filter_mode, filter_items = _filter_state(form, MCPServer.FilterMode.NONE, [])
         list_url = reverse("mcp_connectors:list")
         context = self.get_context_data(
             form=form,
             formset=formset,
-            mode="create",
-            page_mode="edit",
             scope=scope,
             can_pick_scope=can_pick_scope,
             cancel_url=f"{list_url}?scope=global" if scope == MCPServer.Visibility.GLOBAL else list_url,
-            tool_choices=[],
-            tools_from_test=True,
-            tools_fallback=False,
-            tool_filter_mode=filter_mode,
-            tool_filter_items=filter_items,
-            page_init={
-                "scope": scope,
-                "name": form["name"].value() or "",
-                "status": form["status"].value() or MCPServer.Status.ACTIVE,
-                "transport": form["transport"].value() or MCPServer.Transport.HTTP,
-                "toolNames": [],
-                "toolsFromTest": True,
-                "filterMode": filter_mode,
-                "filterItems": filter_items,
-            },
+            **ServerPage(self.request.user, scope=scope).context(form),
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -224,44 +198,12 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
         ]
 
     def _render(self, form, formset, *, headers_locked=False, status=200):
-        obj, user = self.object, self.request.user
-        page_mode = "edit" if obj.editable_by(user) else "manage" if obj.manageable_by(user) else "read"
-        discovered = obj.discovered_tools or []
-        if page_mode == "read":
-            discovered, filter_mode, filter_items = services.exposed_tools(obj), MCPServer.FilterMode.NONE, []
-        else:
-            filter_mode, filter_items = _filter_state(form, obj.tool_filter_mode, list(obj.tool_filter_items or []))
-        if page_mode != "edit":
-            still_editable = {"status"} if page_mode == "manage" else set()
-            for name, field in form.fields.items():
-                field.disabled = name not in still_editable
-        tool_choices = _tool_rows(discovered, mode=filter_mode, items=filter_items)
-        tools_from_test = page_mode == "edit" and not tool_choices
         context = self.get_context_data(
-            object=obj,
+            object=self.object,
             form=form,
             formset=formset,
-            mode="edit",
-            page_mode=page_mode,
-            tool_choices=tool_choices,
-            tools_from_test=tools_from_test,
-            tools_fallback=tools_from_test and filter_mode != MCPServer.FilterMode.NONE,
-            tool_filter_mode=filter_mode,
-            tool_filter_items=filter_items,
-            health=_health(obj, reason_visible=page_mode == "edit"),
-            header_counts=_header_counts(obj),
-            about=_about(obj, user),
             headers_locked=headers_locked,
-            page_init={
-                "scope": obj.scope,
-                "status": form["status"].value() or MCPServer.Status.ACTIVE,
-                "transport": form["transport"].value() or MCPServer.Transport.HTTP,
-                "toolNames": [row["name"] for row in tool_choices],
-                "offeredNames": [row["name"] for row in tool_choices if row["available"]],
-                "toolsFromTest": tools_from_test,
-                "filterMode": filter_mode,
-                "filterItems": filter_items,
-            },
+            **ServerPage(self.request.user, self.object).context(form),
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -462,14 +404,6 @@ def _requested_scope(user, requested: str | None) -> str:
     return MCPServer.Visibility.USER
 
 
-def _filter_state(form, mode: str, items: list[str]) -> tuple[str, list[str]]:
-    """The tool filter the page shows: what a bound form posted, else ``mode``/``items``."""
-    if not form.is_bound:
-        return mode, items
-    posted_mode = form["tool_filter_mode"].value() or MCPServer.FilterMode.NONE
-    return posted_mode, form.fields["tool_filter_items"].to_python(form["tool_filter_items"].value())
-
-
 def _sync_tools_and_report(request, obj: MCPServer, success_message: str) -> None:
     result = services.sync_discovered_tools(obj)
     messages.success(request, success_message % {"name": obj.name})
@@ -479,86 +413,3 @@ def _sync_tools_and_report(request, obj: MCPServer, success_message: str) -> Non
             _("'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s")
             % {"name": obj.name, "error": result.get("error") or _("unknown error")},
         )
-
-
-def _decorate_row(server, *, user, shadowing_names: frozenset[str]) -> None:
-    server.can_manage = server.details_visible_to(user)
-    server.state = row_state(server, shadowing_names=shadowing_names, show_reason=server.editable_by(user))
-    server.tools_label = _tools_label(server, details_visible=server.can_manage)
-    server.meta = _row_meta(server, details_visible=server.can_manage)
-
-
-def _tools_label(server: MCPServer, *, details_visible: bool) -> str:
-    """A viewer who can't see the details gets the count of active tools, never how many are switched off."""
-    if server.tools_synced_at is None:
-        return gettext("Not synced")
-    on = len(services.exposed_tools(server))
-    if details_visible and server.tool_filter_mode != MCPServer.FilterMode.NONE:
-        return gettext("%(on)d of %(total)d") % {"on": on, "total": len(server.discovered_tools or [])}
-    return ngettext("%(count)d tool", "%(count)d tools", on) % {"count": on}
-
-
-def _row_meta(server: MCPServer, *, details_visible: bool) -> str:
-    transport = server.transport.upper()
-    if details_visible:
-        parts = urlsplit(server.url)
-        return f"{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')} · {transport}"
-    return f"{transport} · {server.description}" if server.description else transport
-
-
-def _owner_label(owner, *, viewer) -> str:
-    if owner is None:
-        return gettext("Any owner")
-    if owner.pk == viewer.pk:
-        return gettext("Owner: you")
-    return gettext("Owner: %(name)s") % {"name": owner.name or owner.email}
-
-
-def _tool_rows(discovered: list[dict], *, mode: str, items: list[str]) -> list[dict]:
-    """The Tools card's rows, each with whether its switch starts on under the ``mode``/``items`` filter."""
-    if mode == MCPServer.FilterMode.NONE:
-        rows = build_tool_choices(discovered, [])
-        tool_filter = None
-    else:
-        rows = build_tool_choices(discovered, items)
-        tool_filter = ToolFilter(mode=mode, items=items)
-    for row in rows:
-        row["on"] = tool_filter is None or tool_filter.allows(row["name"])
-    return rows
-
-
-def _health(obj: MCPServer, *, reason_visible: bool) -> dict:
-    """A failure reason can name env vars and header names, so only an editor gets it (``reason_visible``)."""
-    discovered = obj.discovered_tools or []
-    exposed = services.exposed_tools(obj)
-    health = services.server_health(obj)
-    return {
-        "ok": health["ok"],
-        "reason": health["reason"] if reason_visible else None,
-        "tools_total": len(discovered),
-        "tools_on": len(exposed),
-        "tools_off": len(discovered) - len(exposed),
-    }
-
-
-def _header_counts(obj: MCPServer) -> dict[str, int]:
-    try:
-        rows = obj.headers or []
-    except DecryptionError:
-        rows = []
-    modes = [h.get("mode") for h in rows]
-    return {"stored": modes.count(MCPServer.HeaderMode.LITERAL), "env": modes.count(MCPServer.HeaderMode.ENV_REF)}
-
-
-def _about(obj: MCPServer, user) -> dict:
-    about = {"shadowed": obj.is_shadowed()}
-    if obj.is_user_scoped:
-        return about
-    if not obj.is_loadable:
-        return about
-    same_named = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, name=obj.name)
-    if obj.details_visible_to(user):
-        about["replaced_count"] = same_named.count()
-    else:
-        about["replaces_own"] = same_named.filter(user=user).exists()
-    return about
