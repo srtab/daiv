@@ -168,6 +168,7 @@ services:
   sandbox:
     build:
       context: ./../daiv-sandbox
+      target: sandboxd
       args:
         DOCKER_GID: 999
     profiles:
@@ -184,14 +185,8 @@ services:
       - "127.0.0.1:8888:8000"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ./../daiv-sandbox/daiv_sandbox:/home/app/daiv_sandbox
-      # Shared egress CA (cert + key) read by the service to provision per-session MITM sidecars.
-      # See DAIV_SANDBOX_EGRESS_CA_*_FILE in docker/local/sandbox/config.env.
+      - sandbox-state:/var/lib/daiv-sandbox
       - ./data/certs:/home/app/certs:ro
-    depends_on:
-      redis:
-        condition: service_healthy
-        restart: true
 
   smee:
     build:
@@ -215,3 +210,6 @@ services:
 networks:
   default:
     name: daiv_default
+
+volumes:
+  sandbox-state:
