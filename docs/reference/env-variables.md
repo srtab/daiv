@@ -476,13 +476,12 @@ Watches the CI of merge requests DAIV publishes and spends a bounded number of a
 
 ## Deployment files
 
-The sample deployment files set the variables below. The `DAIV_SANDBOX_*` variables configure the [daiv-sandbox](https://github.com/srtab/daiv-sandbox) container, not the DAIV app, and Docker reads `DAIV_IMAGE_TAG` when it starts the stack.
+The sample deployment files set the variables below. The `DAIV_SANDBOX_*` variables configure the [daiv-sandbox](https://github.com/srtab/daiv-sandbox) container, not the DAIV app, and Docker reads `DAIV_IMAGE_TAG` when it starts the stack. daiv-sandbox's [settings reference](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/deploy/env.example) lists every setting of the sandbox service, with its default.
 
 | Variable | Read by | Description | Default | Example |
 |----------|---------|-------------|:-------:|---------|
-| `DAIV_SANDBOX_REDIS_URL` | Sandbox service | Redis URL for per-session locking and for removing running sessions that stop receiving requests. Without it, the sandbox disables both and logs a warning | *(none)* | `redis://redis:6379/3` |
 | `DAIV_SANDBOX_EGRESS_CA_CERT_FILE` | Sandbox service | Path to the egress CA certificate that the sandbox's egress proxy signs with. Set it together with the key file: the sandbox does not start with only one | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_cert` |
-| `DAIV_SANDBOX_EGRESS_CA_KEY_FILE` | Sandbox service | Path to the egress CA private key. Without both files, the sandbox rejects sessions that need the egress proxy and the run fails | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_key` |
+| `DAIV_SANDBOX_EGRESS_CA_KEY_FILE` | Sandbox service | Path to the egress CA private key. Without both files, the sandbox answers `400` to a session that needs the egress proxy, and the run fails | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_key` |
 | `DAIV_IMAGE_TAG` | Docker | Tag of the DAIV image that the sample services pull; pin it to roll back to a build | `3.0.0` | `sha-5e4f0d0` |
 
 To create the egress CA and store it as secrets, see [Deployment](../getting-started/deployment.md).

@@ -34,7 +34,7 @@ DAIV works as a GitLab user: it comments, pushes and opens merge requests as tha
 
 ## Create the configuration
 
-Create a directory for DAIV, and in it a certificate authority for the sandbox's egress proxy. DAIV runs git inside the [sandbox](../features/sandbox.md); the proxy is what lets those commands reach GitLab, adding the credentials so the token never enters the sandbox.
+Create a directory for DAIV, and in it a certificate authority for the sandbox's egress proxy. DAIV runs git inside the [sandbox](../features/sandbox.md), whose containers have no network of their own; the proxy is what lets those commands reach GitLab, adding the credentials so the token never enters the sandbox.
 
 ```bash
 mkdir daiv && cd daiv
@@ -153,7 +153,7 @@ services:
     command: sh /home/daiv/start-crontask # (4)!
 
   sandbox:
-    image: ghcr.io/srtab/daiv-sandbox:0.6.0
+    image: ghcr.io/srtab/daiv-sandbox:1.0
     restart: unless-stopped
     group_add:
       - ${DOCKER_GID}
@@ -161,15 +161,16 @@ services:
       DAIV_SANDBOX_API_KEY: ${DAIV_SANDBOX_API_KEY}
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /home/app/certs/egress-ca.crt
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /home/app/certs/egress-ca.key
-      DAIV_SANDBOX_REDIS_URL: redis://redis:6379/3
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock # (5)!
+      - sandbox:/var/lib/daiv-sandbox # (8)!
       - ./certs:/home/app/certs:ro
 
 volumes:
   db:
   redis:
   media:
+  sandbox:
 ```
 
 1.  Prints sign-in emails to the app's log instead of sending them, so you need no mail server. [Deployment](deployment.md) shows how to configure SMTP.
@@ -179,6 +180,7 @@ volumes:
 5.  The sandbox starts a container for each agent run through the Docker socket.
 6.  Gives an agent run time to stop cleanly when the worker restarts, so it ends as interrupted instead of showing as running for about 30 minutes.
 7.  Published on every interface so your GitLab can send webhooks to the host's address. Anyone who reaches it can set the `X-Forwarded-Proto` header DAIV trusts, so run the quickstart only on a network you trust. With an HTTPS tunnel, use `127.0.0.1:8000:8000`.
+8.  Keeps the live sessions' egress policies and secrets when the sandbox container is removed and created again.
 
 ## Start DAIV
 
@@ -188,7 +190,7 @@ Start the stack from the directory that holds `docker-compose.yml`:
 docker compose up -d --wait
 ```
 
-The first start pulls about 1.2 GB of images and runs the database migrations; the command returns once every service is healthy, usually within three minutes. If it reports an unhealthy service, `docker compose logs app` shows why.
+The first start pulls about 1.2 GB of images and runs the database migrations; the command returns once every service is healthy, usually within three minutes. If it reports an unhealthy service, `docker compose logs app` shows why. The sandbox then pulls its [browser](../features/browser.md) image in the background.
 
 ## Sign in
 

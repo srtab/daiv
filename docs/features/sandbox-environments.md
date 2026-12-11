@@ -60,7 +60,7 @@ You need a base image for the environment, such as `python:3.14`. To let the age
 | **Memory** | A whole number of at least 1, with the unit **MiB** or **GiB**. |
 | **CPUs** | A number of at least 0.25, in steps of 0.25. |
 
-**Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, DAIV asks for no limit. On the global default itself, the option reads **Unconstrained**. **Network** never comes from the global default: each environment sets its own.
+**Use default** leaves **Memory** or **CPUs** unset, so the value comes from the global default environment. If that sets none either, DAIV asks for no limit, and the sandbox service applies its own defaults: no memory limit, and 2 CPUs unless the operator sets `DAIV_SANDBOX_DEFAULT_CPUS=0` on it (see [Sandbox service](../getting-started/deployment.md#sandbox-service)). On the global default itself, the option reads **Unconstrained**. **Network** never comes from the global default: each environment sets its own.
 
 ## Change an environment
 
