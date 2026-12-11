@@ -50,7 +50,7 @@ test:
 lint: lint-check lint-format lint-imports
 
 lint-check:
-	uv run --only-group=dev ruff check .
+	uv run --only-group=dev ruff check . --no-cache
 
 lint-format:
 	uv run --only-group=dev ruff format . --check
@@ -77,12 +77,16 @@ lint-typing:
 	uv run ty check daiv
 
 makemessages:
+	PYTHONPATH="$${PYTHONPATH:-daiv}" DJANGO_SETTINGS_MODULE="$${DJANGO_SETTINGS_MODULE:-daiv.settings.test}" \
+	DJANGO_SECRET_KEY="$${DJANGO_SECRET_KEY:-x}" CODEBASE_GITLAB_WEBHOOK_SECRET="$${CODEBASE_GITLAB_WEBHOOK_SECRET:-x}" \
+	CODEBASE_GITHUB_INSTALLATION_ID="$${CODEBASE_GITHUB_INSTALLATION_ID:-1}" NINJA_SKIP_REGISTRY=true \
 	uv run django-admin makemessages --ignore=*/node_modules/* --ignore=.venv --no-location --no-wrap --all
 
 compilemessages:
 	uv run django-admin compilemessages --ignore='.*'
 
-# See AGENTS.md "Integration tests need credentials" for why every flag here is load-bearing.
+# --envfile (pytest-env), never a shell `.`: it loads before django.setup() builds codebase.conf, and a
+# shell would execute the unquoted multiline PEM. LANGSMITH_TEST_TRACKING=false: log_inputs raises otherwise.
 # CODEBASE_GITLAB_URL is read from the secrets file rather than config.env: this runs on the host,
 # where config.env's compose-internal `gitlab` hostname does not resolve. Exporting it here at all
 # would mask the secrets file, since env_files_skip_if_set treats an exported key as already set.
