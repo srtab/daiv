@@ -1571,21 +1571,49 @@ def test_pagination_second_page(admin_client):
 
 def _populate(owners, indexes):
     tools = [{"name": "t1", "description": "d"}, {"name": "t2", "description": "d"}]
-    headers = [{"name": "X-Key", "mode": MCPServer.HeaderMode.LITERAL, "value": "v"}]
+    literal = [{"name": "X-Key", "mode": MCPServer.HeaderMode.LITERAL, "value": "v"}]
+    missing_env = [{"name": "Authorization", "mode": MCPServer.HeaderMode.ENV_REF, "value": "QUERY_COUNT_MISSING"}]
+    common = {"transport": MCPServer.Transport.HTTP, "url": "https://u.test/mcp", "discovered_tools": tools}
+    synced = timezone.now()
     for i in indexes:
-        _global(name=f"glob-{i:02d}")
+        MCPServer.objects.create(
+            name=f"glob-{i}",
+            scope=MCPServer.Visibility.GLOBAL,
+            headers=literal,
+            tools_synced_at=synced,
+            tool_filter_mode=MCPServer.FilterMode.ALLOW,
+            tool_filter_items=["t1"],
+            **common,
+        )
+        MCPServer.objects.create(
+            name=f"off-{i}", scope=MCPServer.Visibility.GLOBAL, status=MCPServer.Status.DISABLED, **common
+        )
+        MCPServer.objects.create(
+            name=f"demand-{i}", scope=MCPServer.Visibility.GLOBAL, status=MCPServer.Status.ON_DEMAND, **common
+        )
+        MCPServer.objects.create(
+            name=f"glob-{i}",
+            scope=MCPServer.Visibility.USER,
+            user=owners[0],
+            headers=literal,
+            tools_synced_at=synced,
+            **common,
+        )
         for n, owner in enumerate(owners):
             MCPServer.objects.create(
-                name=f"pers-{n}-{i:02d}",
+                name=f"block-{n}-{i}",
                 scope=MCPServer.Visibility.USER,
                 user=owner,
-                transport=MCPServer.Transport.HTTP,
-                url="https://u.test/mcp",
-                headers=headers,
-                discovered_tools=tools,
-                icon="<svg></svg>" if i % 2 else "",
+                headers=literal,
+                tools_synced_at=synced,
+                tool_filter_mode=MCPServer.FilterMode.BLOCK,
+                tool_filter_items=["t2"],
+                icon="<svg></svg>",
+                **common,
             )
-        _user_server(owners[0], name=f"glob-{i:02d}")
+            MCPServer.objects.create(
+                name=f"env-{n}-{i}", scope=MCPServer.Visibility.USER, user=owner, headers=missing_env, **common
+            )
 
 
 @pytest.mark.django_db
@@ -1594,33 +1622,38 @@ def _populate(owners, indexes):
     [
         (viewer, params)
         for viewer in ("admin_client", "member_client")
-        for params in ({}, {"scope": "global"}, {"scope": "user"}, {"q": "glob"}, {"page": "2"})
+        for params in ({}, {"scope": "global"}, {"scope": "personal"}, {"q": "glob"}, {"page": "2"})
     ]
     + [("admin_client", {"owner": "member"})],
 )
-def test_list_query_count_does_not_grow_with_rows(request, django_user_model, viewer, params):
+def test_list_query_count_does_not_grow_with_rows(request, monkeypatch, django_user_model, viewer, params):
+    monkeypatch.delenv("QUERY_COUNT_MISSING", raising=False)
     member = request.getfixturevalue("member_user")
     admin = request.getfixturevalue("admin_user")
     client = request.getfixturevalue(viewer)
     other = django_user_model.objects.create_user(username="other", email="other@example.com")
+    owners = [member, admin, other]
     if params.get("owner") == "member":
         params = {"owner": str(member.pk)}
     _drop_builtins()
     url = reverse("mcp_connectors:list")
 
-    def render():
+    def render(query):
         with CaptureQueriesContext(connection) as ctx:
-            resp = client.get(url, params)
+            resp = client.get(url, query)
         assert resp.status_code == 200
-        return len(ctx), _row_pks(resp.content.decode())
+        return len(ctx), len(_row_pks(resp.content.decode()))
 
     client.get(url)
-    _populate([member, admin, other], range(8))
-    small_queries, _small_rows = render()
-    _populate([member, admin, other], range(8, 36))
-    large_queries, large_rows = render()
+    _populate(owners, range(1))
+    small_queries, small_rows = render({k: v for k, v in params.items() if k != "page"})
+    _populate(owners, range(1, 9))
+    large_queries, large_rows = render(params)
 
-    assert large_rows
+    assert 0 < small_rows < 20
+    assert large_rows > 0
+    if "page" not in params:
+        assert large_rows > small_rows
     assert large_queries == small_queries
 
 
