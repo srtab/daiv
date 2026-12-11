@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-14 22:29+0000\n"
+"POT-Creation-Date: 2026-12-11 02:53+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,8 +18,26 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "You"
-msgstr "Você"
+msgid "Global"
+msgstr "Global"
+
+msgid "Personal"
+msgstr "Pessoal"
+
+msgid "Use lowercase letters, digits and dashes, starting with a letter or digit."
+msgstr "Use letras minúsculas, algarismos e hífenes, começando por uma letra ou algarismo."
+
+#, python-format
+msgid "'%(name)s' is a reserved name and cannot be used."
+msgstr "'%(name)s' é um nome reservado e não pode ser utilizado."
+
+#, python-format
+msgid "'%(name)s' is already used by a global MCP server. Choose a different name."
+msgstr "'%(name)s' já está a ser utilizado por um servidor MCP global. Escolha um nome diferente."
+
+#, python-format
+msgid "An MCP server named '%(name)s' already exists. Choose a different name."
+msgstr "Já existe um servidor MCP com o nome '%(name)s'. Escolha um nome diferente."
 
 msgid "one tool name per line"
 msgstr "um nome de ferramenta por linha"
@@ -31,38 +49,18 @@ msgid "Renaming an existing MCP server is not supported. Delete and re-create in
 msgstr "Não é possível renomear um servidor MCP existente. Em vez disso, elimine e crie novamente."
 
 #, python-format
-msgid "'%(name)s' is a reserved name and cannot be used."
-msgstr "'%(name)s' é um nome reservado e não pode ser utilizado."
+msgid "Personal MCP servers must use a host that resolves to public or allowed internal addresses only; %(host)s does not."
+msgstr "Os servidores MCP pessoais têm de usar um host que resolva apenas para endereços públicos ou internos permitidos; %(host)s não cumpre isso."
 
 #, python-format
-msgid ""
-"Personal MCP servers must use a host that resolves to public or allowed "
-"internal addresses only; %(host)s does not."
-msgstr ""
-"Os servidores MCP pessoais têm de usar um host que resolva apenas para "
-"endereços públicos ou internos permitidos; %(host)s não cumpre isso."
-
-#, python-format
-msgid ""
-"Personal MCP servers must use a host that resolves to public addresses only; "
-"%(host)s does not."
-msgstr ""
-"Os servidores MCP pessoais têm de usar um host que resolva apenas para "
-"endereços públicos; %(host)s não cumpre isso."
-
-#, python-format
-msgid "'%(name)s' is already used by a global MCP server. Choose a different name."
-msgstr "'%(name)s' já está a ser utilizado por um servidor MCP global. Escolha um nome diferente."
-
-#, python-format
-msgid "An MCP server named '%(name)s' already exists. Choose a different name."
-msgstr "Já existe um servidor MCP com o nome '%(name)s'. Escolha um nome diferente."
-
-msgid "At least one item is required when a filter mode other than 'none' is set."
-msgstr "É necessário pelo menos um item quando está definido um modo de filtro diferente de 'none'."
+msgid "Personal MCP servers must use a host that resolves to public addresses only; %(host)s does not."
+msgstr "Os servidores MCP pessoais têm de usar um host que resolva apenas para endereços públicos; %(host)s não cumpre isso."
 
 msgid "Switch on at least one tool, or set the server to Disabled."
 msgstr "Ative pelo menos uma ferramenta ou defina o servidor como Desativado."
+
+msgid "At least one item is required when a filter mode other than 'none' is set."
+msgstr "É necessário pelo menos um item quando está definido um modo de filtro diferente de 'none'."
 
 msgid "🔒 keep existing"
 msgstr "🔒 manter existente"
@@ -76,14 +74,21 @@ msgstr "Nome de cabeçalho inválido (apenas caracteres de token RFC 7230)."
 msgid "Environment variable name is required."
 msgstr "O nome da variável de ambiente é obrigatório."
 
+msgid "Disabled"
+msgstr "Desativado"
+
+#, python-format
+msgid "Shadowed by global %(name)s"
+msgstr "Ensombrado pelo servidor global %(name)s"
+
+msgid "Degraded"
+msgstr "Degradado"
+
 msgid "Active"
 msgstr "Ativo"
 
 msgid "On-demand"
 msgstr "A pedido"
-
-msgid "Disabled"
-msgstr "Desativado"
 
 msgid "Built-in"
 msgstr "Incorporado"
@@ -105,9 +110,6 @@ msgstr "Permitir apenas as ferramentas listadas"
 
 msgid "Block listed tools"
 msgstr "Bloquear as ferramentas listadas"
-
-msgid "Global"
-msgstr "Global"
 
 msgid "User"
 msgstr "Utilizador"
@@ -142,66 +144,386 @@ msgstr "estado"
 msgid "discovered tools"
 msgstr "ferramentas descobertas"
 
+msgid "icon"
+msgstr "ícone"
+
 msgid "tools synced at"
 msgstr "ferramentas sincronizadas em"
 
-msgid "Degraded"
-msgstr "Degradado"
+msgid "not synced yet"
+msgstr "ainda não sincronizado"
+
+#, python-format
+msgid "%(count)d tool"
+msgid_plural "%(count)d tools"
+msgstr[0] "%(count)d ferramenta"
+msgstr[1] "%(count)d ferramentas"
+
+#, python-format
+msgid "%(tools)s · filtered to %(count)d"
+msgstr "%(tools)s · filtradas para %(count)d"
+
+msgid "Sent with every request."
+msgstr "Enviado em todos os pedidos."
+
+msgid "Sent with every request. env_ref reads the value from the server’s environment at run time."
+msgstr "Enviado em todos os pedidos. env_ref lê o valor do ambiente do servidor durante a execução."
+
+msgid "Connection"
+msgstr "Ligação"
+
+msgid "Transport"
+msgstr "Transporte"
+
+msgid "Server URL"
+msgstr "URL do servidor"
+
+msgid "Headers"
+msgstr "Cabeçalhos"
+
+msgid "Add header"
+msgstr "Adicionar cabeçalho"
+
+msgid "Connection failed"
+msgstr "A ligação falhou"
+
+#, python-brace-format
+msgid "{count} tool found"
+msgstr "{count} ferramenta encontrada"
+
+#, python-brace-format
+msgid "{count} tools found"
+msgstr "{count} ferramentas encontradas"
+
+msgid "Test connection"
+msgstr "Testar ligação"
+
+msgid "Testing…"
+msgstr "A testar…"
+
+msgid "Test again"
+msgstr "Testar novamente"
+
+msgid "Description"
+msgstr "Descrição"
+
+msgid "Tells people what this server is for. The agent doesn’t see it."
+msgstr "Diz às pessoas para que serve este servidor. O agente não o vê."
+
+msgid "When it loads"
+msgstr "Quando é carregado"
+
+msgid "In every run, unless someone switches it off"
+msgstr "Em todas as execuções, a menos que alguém o desative"
+
+msgid "Off until a chat or schedule picks it"
+msgstr "Desativado até uma conversa ou um agendamento o escolher"
+
+msgid "Never loads; settings are kept"
+msgstr "Nunca é carregado; as definições são mantidas"
+
+#, python-brace-format
+msgid "{on} of {total} on"
+msgstr "{on} de {total} ativas"
+
+msgid "Tools"
+msgstr "Ferramentas"
+
+msgid "Filter tools"
+msgstr "Filtrar ferramentas"
+
+msgid "Filter tools…"
+msgstr "Filtrar ferramentas…"
+
+msgid "Show tools"
+msgstr "Mostrar ferramentas"
+
+msgid "All"
+msgstr "Todas"
+
+msgid "On"
+msgstr "Ativas"
+
+msgid "Off"
+msgstr "Inativas"
+
+msgid "Test the connection to see this server’s tools"
+msgstr "Teste a ligação para ver as ferramentas deste servidor"
+
+msgid "Skip it and every tool the server offers will load; you can switch tools off later."
+msgstr "Se o ignorar, todas as ferramentas que o servidor oferece serão carregadas; pode desativá-las mais tarde."
+
+msgid "Read only"
+msgstr "Só de leitura"
+
+msgid "Writes"
+msgstr "Escrita"
+
+msgid "No tools match"
+msgstr "Nenhuma ferramenta corresponde"
+
+msgid "No longer offered"
+msgstr "Já não é oferecida"
 
 msgid "No tools exposed"
 msgstr "Nenhuma ferramenta exposta"
 
-msgid "Remove"
-msgstr "Remover"
+msgid "One tool name per line. Test the connection to pick from the discovered list."
+msgstr "Um nome de ferramenta por linha. Teste a ligação para selecionar da lista descoberta."
+
+msgid "Turn on tools the server adds later"
+msgstr "Ativar as ferramentas que o servidor adicionar mais tarde"
+
+msgid "Show all"
+msgstr "Mostrar todas"
+
+msgid "Who it’s for"
+msgstr "Para quem é"
+
+msgid "Just me"
+msgstr "Só para mim"
+
+msgid "Loads only in runs you start. Headers are stored values only."
+msgstr "Carregado apenas nas execuções que iniciar. Os cabeçalhos são apenas valores guardados."
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgid "A global server for every member’s runs. Headers can read env vars."
+msgstr "Um servidor global para as execuções de todos os membros. Os cabeçalhos podem ler variáveis de ambiente."
+
+msgid "Header name"
+msgstr "Nome do cabeçalho"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Value"
+msgstr "Valor"
+
+msgid "Remove header"
+msgstr "Remover cabeçalho"
 
 msgid "MCP servers"
 msgstr "Servidores MCP"
 
-msgid "No MCP servers available."
-msgstr "Nenhum servidor MCP disponível."
+msgid "on"
+msgstr "ativas"
 
-msgid "Your servers"
-msgstr "Os seus servidores"
+msgid "available"
+msgstr "disponíveis"
+
+msgid "Filter servers…"
+msgstr "Filtrar servidores…"
+
+msgid "Filter servers by name"
+msgstr "Filtrar servidores por nome"
+
+msgid "none"
+msgstr "nenhum"
+
+msgid "reset"
+msgstr "repor"
+
+msgid "global"
+msgstr "global"
+
+msgid "mine"
+msgstr "meu"
+
+msgid "needs authorization — unavailable this run"
+msgstr "requer autorização — indisponível nesta execução"
+
+msgid "No servers match"
+msgstr "Nenhum servidor corresponde"
 
 msgid "Owner"
 msgstr "Proprietário"
 
-msgid "Broken"
-msgstr "Avariado"
+msgid "Search members..."
+msgstr "Pesquisar membros..."
 
-msgid "A global server of the same name takes precedence; this personal server does not load."
-msgstr "Um servidor global com o mesmo nome tem precedência; este servidor pessoal não é carregado."
+msgid "Type 2 or more letters to search every member."
+msgstr "Escreva 2 ou mais letras para pesquisar todos os membros."
 
-msgid "Shadowed"
-msgstr "Sobreposto"
+msgid "Any owner"
+msgstr "Qualquer proprietário"
 
-#, python-format
-msgid "%(counter)s tool exposed"
-msgid_plural "%(counter)s tools exposed"
-msgstr[0] "%(counter)s ferramenta exposta"
-msgstr[1] "%(counter)s ferramentas expostas"
+msgid "You"
+msgstr "Você"
 
 #, python-format
-msgid "%(counter)s filtered out"
-msgid_plural "%(counter)s filtered out"
-msgstr[0] "%(counter)s filtrada"
-msgstr[1] "%(counter)s filtradas"
+msgid "%(counter)s personal server"
+msgid_plural "%(counter)s personal servers"
+msgstr[0] "%(counter)s servidor pessoal"
+msgstr[1] "%(counter)s servidores pessoais"
 
-#, python-format
-msgid "synced %(when)s ago"
-msgstr "sincronizado há %(when)s"
+msgid "Name"
+msgstr "Nome"
+
+msgid "Name this server"
+msgstr "Dê um nome a este servidor"
+
+msgid "Lowercase letters, digits and dashes. Fixed once created: tools reach the agent as name_*"
+msgstr "Letras minúsculas, algarismos e hífenes. Fixo depois de criado: as ferramentas chegam ao agente como nome_*"
+
+msgid "Save your changes first"
+msgstr "Guarde primeiro as alterações"
 
 msgid "Tools not synced yet"
 msgstr "Ferramentas ainda não sincronizadas"
 
+#, python-format
+msgid "%(counter)s tool"
+msgid_plural "%(counter)s tools"
+msgstr[0] "%(counter)s ferramenta"
+msgstr[1] "%(counter)s ferramentas"
+
+#, python-format
+msgid "%(on)s of %(counter)s tool on"
+msgid_plural "%(on)s of %(counter)s tools on"
+msgstr[0] "%(on)s de %(counter)s ferramenta ativa"
+msgstr[1] "%(on)s de %(counter)s ferramentas ativas"
+
 msgid "Refresh tools"
 msgstr "Atualizar ferramentas"
 
-msgid "Edit"
-msgstr "Editar"
+msgid "More actions"
+msgstr "Mais ações"
 
 msgid "Delete"
 msgstr "Eliminar"
+
+msgid "About"
+msgstr "Sobre"
+
+#, python-format
+msgid "Created on %(created)s"
+msgstr "Criado em %(created)s"
+
+#, python-format
+msgid "Created by you on %(created)s"
+msgstr "Criado por si em %(created)s"
+
+#, python-format
+msgid "Created by %(creator)s on %(created)s"
+msgstr "Criado por %(creator)s em %(created)s"
+
+msgid "Shadowed by the global server"
+msgstr "Ensombrado pelo servidor global"
+
+msgid "Loads only in runs you start"
+msgstr "Carregado apenas nas execuções que iniciar"
+
+#, python-format
+msgid "Loads only in runs %(owner)s starts"
+msgstr "Carregado apenas nas execuções que %(owner)s iniciar"
+
+#, python-format
+msgid "Shared with every member; replaces %(counter)s personal server named"
+msgid_plural "Shared with every member; replaces %(counter)s personal servers named"
+msgstr[0] "Partilhado com todos os membros; substitui %(counter)s servidor pessoal chamado"
+msgstr[1] "Partilhado com todos os membros; substitui %(counter)s servidores pessoais chamados"
+
+msgid "Shared with every member; replaces your personal server named"
+msgstr "Partilhado com todos os membros; substitui o seu servidor pessoal chamado"
+
+msgid "Shared with every member"
+msgstr "Partilhado com todos os membros"
+
+msgid "The name is fixed; tools reach the agent as"
+msgstr "O nome é fixo; as ferramentas chegam ao agente como"
+
+#, python-brace-format
+msgid "{count} switched off"
+msgstr "{count} desativadas"
+
+msgid "Before you create"
+msgstr "Antes de criar"
+
+msgid "Untested"
+msgstr "Por testar"
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Not tested yet"
+msgstr "Ainda não testado"
+
+msgid "Test connection checks the URL and headers"
+msgstr "Testar ligação verifica o URL e os cabeçalhos"
+
+msgid "Reachable"
+msgstr "Acessível"
+
+msgid "just now"
+msgstr "agora mesmo"
+
+msgid "Not reachable"
+msgstr "Inacessível"
+
+msgid "Name is free"
+msgstr "O nome está livre"
+
+msgid "Checked as you type"
+msgstr "Verificado à medida que escreve"
+
+msgid "Name can’t be used"
+msgstr "Não é possível usar o nome"
+
+msgid "Tools unknown"
+msgstr "Ferramentas desconhecidas"
+
+msgid "found when you test or create"
+msgstr "encontradas ao testar ou criar"
+
+msgid "Testing is optional. Creating always syncs the tools once."
+msgstr "Testar é opcional. Criar sincroniza sempre as ferramentas uma vez."
+
+msgid "Health"
+msgstr "Estado de saúde"
+
+msgid "Healthy"
+msgstr "Saudável"
+
+msgid "Headers resolve"
+msgstr "Os cabeçalhos são resolvidos"
+
+#, python-format
+msgid "%(stored)s stored · %(env)s from env"
+msgstr "%(stored)s guardados · %(env)s do ambiente"
+
+msgid "No headers"
+msgstr "Sem cabeçalhos"
+
+msgid "Headers don’t resolve"
+msgstr "Os cabeçalhos não são resolvidos"
+
+#, python-format
+msgid "%(counter)s tool discovered"
+msgid_plural "%(counter)s tools discovered"
+msgstr[0] "%(counter)s ferramenta descoberta"
+msgstr[1] "%(counter)s ferramentas descobertas"
+
+#, python-format
+msgid "synced %(when)s ago · %(counter)s switched off"
+msgid_plural "synced %(when)s ago · %(counter)s switched off"
+msgstr[0] "sincronizado há %(when)s · %(counter)s desativada"
+msgstr[1] "sincronizado há %(when)s · %(counter)s desativadas"
+
+msgid "Refresh tools to discover them"
+msgstr "Atualize as ferramentas para as descobrir"
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Set status"
+msgstr "Definir estado"
 
 msgid "Delete MCP server"
 msgstr "Eliminar servidor MCP"
@@ -216,121 +538,75 @@ msgstr "Isto remove permanentemente o servidor e os seus cabeçalhos armazenados
 msgid "Cancel"
 msgstr "Cancelar"
 
-msgid "New MCP server"
-msgstr "Novo servidor MCP"
+msgid "Servers that give the agent tools. Global ones load in everyone's runs; personal ones only in their owner's."
+msgstr "Servidores que dão ferramentas ao agente. Os globais são carregados nas execuções de todos; os pessoais apenas nas do seu proprietário."
 
-msgid "Edit MCP server"
-msgstr "Editar servidor MCP"
+msgid "Add server"
+msgstr "Adicionar servidor"
 
-msgid "Global server — loads in every run."
-msgstr "Servidor global — carregado em todas as execuções."
+msgid "Search servers"
+msgstr "Pesquisar servidores"
 
-msgid "Personal server — loads only in runs you trigger."
-msgstr "Servidor pessoal — carregado apenas nas execuções que iniciar."
+msgid "Search by name or URL"
+msgstr "Pesquisar por nome ou URL"
 
-msgid "Built-in server — it can be edited and disabled, but not renamed or deleted."
-msgstr "Servidor incorporado — pode ser editado e desativado, mas não renomeado nem eliminado."
+msgid "Scope"
+msgstr "Âmbito"
 
 #, python-format
-msgid "Update “%(name)s”."
-msgstr "Atualizar “%(name)s”."
+msgid "%(counter)s server"
+msgid_plural "%(counter)s servers"
+msgstr[0] "%(counter)s servidor"
+msgstr[1] "%(counter)s servidores"
+
+#, python-format
+msgid "%(count)s active"
+msgstr "%(count)s ativos"
+
+#, python-format
+msgid "%(count)s on-demand"
+msgstr "%(count)s a pedido"
+
+#, python-format
+msgid "%(counter)s needs attention"
+msgid_plural "%(counter)s need attention"
+msgstr[0] "%(counter)s requer atenção"
+msgstr[1] "%(counter)s requerem atenção"
+
+#, python-format
+msgid "%(count)s disabled"
+msgstr "%(count)s desativados"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
+msgid "No MCP servers yet"
+msgstr "Ainda não há servidores MCP"
+
+msgid "New MCP server"
+msgstr "Novo servidor MCP"
 
 msgid "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset."
 msgstr "Não foi possível desencriptar os cabeçalhos armazenados (a chave de encriptação foi alterada?). A gravação está desativada até serem repostos."
 
-msgid "Filter tools…"
-msgstr "Filtrar ferramentas…"
-
-msgid "not in current tool list"
-msgstr "não está na lista de ferramentas atual"
-
-msgid "read-only"
-msgstr "só de leitura"
-
-msgid "writable"
-msgstr "editável"
-
-msgid "Details"
-msgstr "Detalhes"
-
-msgid "Name can’t be changed after creation."
-msgstr "O nome não pode ser alterado após a criação."
-
-msgid "Connection"
-msgstr "Ligação"
-
-msgid "Headers"
-msgstr "Cabeçalhos"
-
-msgid "HTTP headers sent to the MCP server. Choose “env_ref” to read the value from an environment variable at runtime instead of storing it."
-msgstr "Cabeçalhos HTTP enviados para o servidor MCP. Escolha “env_ref” para ler o valor a partir de uma variável de ambiente em tempo de execução, em vez de o armazenar."
-
-msgid "Add header"
-msgstr "Adicionar cabeçalho"
-
-msgid "tools discovered"
-msgstr "ferramentas descobertas"
-
-msgid "Test connection"
-msgstr "Testar ligação"
-
-msgid "Testing…"
-msgstr "A testar…"
-
-msgid "Tool filter"
-msgstr "Filtro de ferramentas"
-
 #, python-format
-msgid "%(counter)s tool"
-msgid_plural "%(counter)s tools"
-msgstr[0] "%(counter)s ferramenta"
-msgstr[1] "%(counter)s ferramentas"
+msgid "%(owner)s’s personal server. Only %(owner)s can change its connection and tools."
+msgstr "Servidor pessoal de %(owner)s. Só %(owner)s pode alterar a ligação e as ferramentas."
 
-msgid "not synced yet"
-msgstr "ainda não sincronizado"
+msgid "Connection works"
+msgstr "A ligação funciona"
 
-msgid "One tool name per line. Test the connection to pick from the discovered list."
-msgstr "Um nome de ferramenta por linha. Teste a ligação para selecionar da lista descoberta."
+msgid "Create server"
+msgstr "Criar servidor"
 
-msgid "Save"
-msgstr "Guardar"
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
 
-msgid "Global MCP Servers"
-msgstr "Servidores MCP Globais"
+msgid "Discard"
+msgstr "Descartar"
 
-msgid "Admin-managed servers that load in every run."
-msgstr "Servidores geridos pelo administrador, carregados em todas as execuções."
-
-msgid "New server"
-msgstr "Novo servidor"
-
-msgid "No custom global servers configured."
-msgstr "Nenhum servidor global personalizado configurado."
-
-msgid "No built-in servers registered."
-msgstr "Nenhum servidor incorporado registado."
-
-msgid "MCP Servers"
-msgstr "Servidores MCP"
-
-msgid "MCP servers provide tools and context to the agent."
-msgstr "Os servidores MCP fornecem ferramentas e contexto ao agente."
-
-#, python-format
-msgid "%(owner)s’s servers"
-msgstr "Servidores de %(owner)s"
-
-msgid "Personal MCP servers that load only in runs the owner triggers."
-msgstr "Servidores MCP pessoais, carregados apenas nas execuções iniciadas pelo proprietário."
-
-msgid "No personal MCP servers yet."
-msgstr "Ainda não existem servidores MCP pessoais."
-
-msgid "Global servers"
-msgstr "Servidores globais"
-
-msgid "No global servers configured."
-msgstr "Nenhum servidor global configurado."
+msgid "Save changes"
+msgstr "Guardar alterações"
 
 msgid "Enter a valid http(s) URL, e.g. http://mcp-server:8000/mcp."
 msgstr "Introduza um URL http(s) válido, por exemplo http://mcp-server:8000/mcp."
@@ -346,9 +622,8 @@ msgstr "'%(name)s' foi guardado, mas não foi possível atualizar as suas ferram
 msgid "unknown error"
 msgstr "erro desconhecido"
 
-#, python-format
-msgid "Stored headers for '%(name)s' could not be decrypted (encryption key changed?). Saving from here is disabled until you reset them manually."
-msgstr "Não foi possível desencriptar os cabeçalhos armazenados de '%(name)s' (a chave de encriptação foi alterada?). A gravação a partir daqui está desativada até os repor manualmente."
+msgid "New server"
+msgstr "Novo servidor"
 
 #, python-format
 msgid "Cannot save '%(name)s': existing headers could not be decrypted. Delete the server and re-create it, or rotate the encryption key back."
@@ -373,14 +648,100 @@ msgstr "Ferramentas de '%(name)s' atualizadas (%(count)d encontradas)."
 msgid "Could not refresh tools for '%(name)s': %(error)s"
 msgstr "Não foi possível atualizar as ferramentas de '%(name)s': %(error)s"
 
-#~ msgid "enabled"
-#~ msgstr "ativado"
+msgid "Not synced"
+msgstr "Não sincronizado"
+
+#, python-format
+msgid "%(on)d of %(total)d"
+msgstr "%(on)d de %(total)d"
+
+msgid "Owner: you"
+msgstr "Proprietário: você"
+
+#, python-format
+msgid "Owner: %(name)s"
+msgstr "Proprietário: %(name)s"
+
+#~ msgid "No MCP servers available."
+#~ msgstr "Nenhum servidor MCP disponível."
+
+#~ msgid "Broken"
+#~ msgstr "Avariado"
+
+#~ msgid "A global server of the same name takes precedence; this personal server does not load."
+#~ msgstr "Um servidor global com o mesmo nome tem precedência; este servidor pessoal não é carregado."
+
+#~ msgid "Shadowed"
+#~ msgstr "Sobreposto"
+
+#, python-format
+#~ msgid "synced %(when)s ago"
+#~ msgstr "sincronizado há %(when)s"
+
+#~ msgid "Edit"
+#~ msgstr "Editar"
+
+#~ msgid "Edit MCP server"
+#~ msgstr "Editar servidor MCP"
+
+#~ msgid "Global server — loads in every run."
+#~ msgstr "Servidor global — carregado em todas as execuções."
+
+#~ msgid "Built-in server — it can be edited and disabled, but not renamed or deleted."
+#~ msgstr "Servidor incorporado — pode ser editado e desativado, mas não renomeado nem eliminado."
+
+#, python-format
+#~ msgid "Update “%(name)s”."
+#~ msgstr "Atualizar “%(name)s”."
+
+#~ msgid "not in current tool list"
+#~ msgstr "não está na lista de ferramentas atual"
+
+#~ msgid "writable"
+#~ msgstr "editável"
+
+#~ msgid "Details"
+#~ msgstr "Detalhes"
+
+#~ msgid "HTTP headers sent to the MCP server. Choose “env_ref” to read the value from an environment variable at runtime instead of storing it."
+#~ msgstr "Cabeçalhos HTTP enviados para o servidor MCP. Escolha “env_ref” para ler o valor a partir de uma variável de ambiente em tempo de execução, em vez de o armazenar."
+
+#~ msgid "Save"
+#~ msgstr "Guardar"
+
+#~ msgid "Global MCP Servers"
+#~ msgstr "Servidores MCP Globais"
+
+#~ msgid "Admin-managed servers that load in every run."
+#~ msgstr "Servidores geridos pelo administrador, carregados em todas as execuções."
+
+#~ msgid "No custom global servers configured."
+#~ msgstr "Nenhum servidor global personalizado configurado."
+
+#~ msgid "No built-in servers registered."
+#~ msgstr "Nenhum servidor incorporado registado."
+
+#~ msgid "MCP Servers"
+#~ msgstr "Servidores MCP"
+
+#~ msgid "MCP servers provide tools and context to the agent."
+#~ msgstr "Os servidores MCP fornecem ferramentas e contexto ao agente."
+
+#~ msgid "Personal MCP servers that load only in runs the owner triggers."
+#~ msgstr "Servidores MCP pessoais, carregados apenas nas execuções iniciadas pelo proprietário."
+
+#~ msgid "Global servers"
+#~ msgstr "Servidores globais"
+
+#~ msgid "No global servers configured."
+#~ msgstr "Nenhum servidor global configurado."
+
+#, python-format
+#~ msgid "Stored headers for '%(name)s' could not be decrypted (encryption key changed?). Saving from here is disabled until you reset them manually."
+#~ msgstr "Não foi possível desencriptar os cabeçalhos armazenados de '%(name)s' (a chave de encriptação foi alterada?). A gravação a partir daqui está desativada até os repor manualmente."
 
 #~ msgid "Enabled"
 #~ msgstr "Ativado"
-
-#~ msgid "Disable"
-#~ msgstr "Desativar"
 
 #~ msgid "Enable"
 #~ msgstr "Ativar"

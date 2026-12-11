@@ -23,7 +23,7 @@ DAIV has two roles. New users are members.
 | **Configuration**: edit the site configuration | No | Yes |
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
-| **Global MCP servers**: manage the servers every user gets | No | Yes |
+| **Global MCP servers**: add and change the servers every user gets | No | Yes |
 | Create and change global sandbox environments | No | Yes |
 | Consolidate a repository's memory on demand | No | Yes |
 
