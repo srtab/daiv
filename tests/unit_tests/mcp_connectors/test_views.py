@@ -1847,6 +1847,16 @@ def test_builtin_detail_has_no_delete(admin_client):
 
 
 @pytest.mark.django_db
+def test_detail_cards_follow_the_spec_order_with_description_on_its_own(admin_client):
+    body = admin_client.get(_detail(_global())).content.decode()
+    cards = re.findall(r'<section[^>]*class="panel schedule-card[^"]*".*?</section>', body, re.S)
+    titles = [re.search(r"<h2[^>]*>\s*(?:<label[^>]*>)?\s*([^<]+?)\s*<", card).group(1) for card in cards]
+    assert titles == ["When it loads", "Description", "Connection", "Tools"]
+    assert 'name="description"' in cards[1]
+    assert 'name="description"' not in cards[0]
+
+
+@pytest.mark.django_db
 def test_detail_offers_test_connection_only_to_an_editor(admin_client, member_client, member_user):
     g = _global(name="glob")
     personal = _user_server(member_user, name="mine")

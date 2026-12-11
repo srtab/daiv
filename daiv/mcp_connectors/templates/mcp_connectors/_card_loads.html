@@ -18,11 +18,4 @@
         {% endfor %}
     </div>
     {% for error in form.status.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-
-    <div class="schedule-card__divider pt-5">
-        <label for="{{ form.description.id_for_label }}" class="field-label">{% translate "Description" %}</label>
-        <div class="mt-1.5">{{ form.description }}</div>
-        <p class="field-help">{% translate "Tells people what this server is for. The agent doesn’t see it." %}</p>
-        {% for error in form.description.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-    </div>
 </section>
