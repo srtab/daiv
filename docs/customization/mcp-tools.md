@@ -16,7 +16,7 @@ Each server is a row with these settings:
 |---------|-------------|
 | **Name** | Unique slug of lowercase letters, digits and dashes, up to 80 characters. You cannot change it after you create the server. `new` and `test` are reserved. |
 | **Description** | Optional text. |
-| **When it loads** (status) | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](../features/jobs-api.md#request-fields). **Disabled** never loads it. On a member's personal server that you manage as an admin, changing it applies at once. |
+| **When it loads** (status) | **Active** loads the server in every run (for a personal server, every run that acts as its owner). **On-demand** loads it only in runs that opt in, for example with `mcp_overrides` in the [jobs API](../features/jobs-api.md#request-fields). **Disabled** never loads it. On a member's personal server that you manage as an admin, it is the only setting you can change, and it applies when you select **Save changes**. |
 | **Transport** | **HTTP** (streamable HTTP) or **SSE**. |
 | **Server URL** | The MCP endpoint, an `http` or `https` URL of up to 200 characters. |
 | **Headers** | HTTP headers sent to the server. Each header is a literal value, encrypted at rest, or an `env_ref`, the name of an environment variable that DAIV resolves at runtime. |

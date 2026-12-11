@@ -101,6 +101,15 @@
                 {% include "mcp_connectors/_card_connection.html" %}
                 {% include "mcp_connectors/_card_tools.html" %}
             </div>
+            {% if page_mode == "manage" %}
+            <div class="save-bar" x-show="dirty" x-cloak>
+                <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+                <div class="save-bar__actions">
+                    <button type="button" class="btn-secondary btn-sm" @click="discard()">{% translate "Discard" %}</button>
+                    <button type="submit" form="mcp-status-form" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+                </div>
+            </div>
+            {% endif %}
         </div>
         {% endif %}
 

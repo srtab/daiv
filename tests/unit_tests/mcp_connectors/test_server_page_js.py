@@ -332,3 +332,78 @@ def test_check_name_skips_an_empty_name():
     page = _act("checkName", {"nameCheckUrl": "/n/", "mode": "create", "name": "  "}, {"ok": True})
     assert page["calls"] == []
     assert page["nameState"] == "idle"
+
+
+STATUS_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const payload = JSON.parse(readFileSync(0, "utf8"));
+const submits = [];
+const focused = [];
+let page;
+const sandbox = {
+  window: {},
+  setTimeout,
+  // The manage page's status form: the token, where to go back to and the picked status.
+  FormData: class {
+    constructor() {
+      return [["csrfmiddlewaretoken", "t"], ["next", "/mcp/1/"], ["status", page.status]];
+    }
+  },
+};
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(payload.source, "utf8"), sandbox);
+page = sandbox.window.mcpServerPage(payload.init);
+page.$el = new EventTarget();
+page.$refs = {
+  form: {
+    requestSubmit: () => submits.push("requestSubmit"),
+    submit: () => submits.push("submit"),
+    querySelector: (selector) => ({ focus: () => focused.push(selector) }),
+  },
+};
+page.$nextTick = (callback) => queueMicrotask(callback);
+page.init();
+const seen = [];
+for (const step of payload.steps) {
+  if (step.status) page.status = step.status;
+  if (step.event) page.$el.dispatchEvent(new Event(step.event));
+  if (step.action) page[step.action]();
+  await new Promise((resolve) => setTimeout(resolve));
+  seen.push({ status: page.status, dirty: page.dirty });
+}
+process.stdout.write(JSON.stringify({ seen, submits, focused }));
+"""
+
+
+def _status_steps(*steps, status="active"):
+    payload = {"source": str(MCP_SERVER_PAGE_JS), "init": {"mode": "edit", "status": status}, "steps": steps}
+    return run_node(STATUS_HARNESS, payload)
+
+
+def test_picking_a_status_marks_the_page_dirty_without_submitting_and_discard_restores_it():
+    result = _status_steps(
+        {"event": "focusin"},
+        {"status": "on-demand", "event": "change"},
+        {"status": "disabled", "event": "change"},
+        {"action": "discard"},
+    )
+    assert result["seen"] == [
+        {"status": "active", "dirty": False},
+        {"status": "on-demand", "dirty": True},
+        {"status": "disabled", "dirty": True},
+        {"status": "active", "dirty": False},
+    ]
+    assert result["submits"] == []
+    assert result["focused"] == ['input[name="status"]:checked']
+
+
+def test_picking_the_stored_status_again_leaves_the_page_clean():
+    result = _status_steps(
+        {"event": "focusin"},
+        {"status": "active", "event": "change"},
+        {"status": "on-demand", "event": "change"},
+        status="on-demand",
+    )
+    assert [step["dirty"] for step in result["seen"]] == [False, True, False]

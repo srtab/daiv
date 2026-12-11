@@ -2304,6 +2304,27 @@ def _card_controls(body):
     return parser.controls
 
 
+class _SaveBar(ElementStack):
+    """The save bar's own attributes and the buttons and links inside it."""
+
+    def __init__(self):
+        super().__init__()
+        self.attrs: dict[str, str | None] = {}
+        self.controls: list[dict[str, str | None]] = []
+
+    def visit(self, tag, classes, attrs):
+        if "save-bar" in classes:
+            self.attrs = attrs
+        elif tag in {"a", "button"} and self.within(lambda _tag, ancestor_classes: "save-bar" in ancestor_classes):
+            self.controls.append(attrs)
+
+
+def _save_bar(body):
+    parser = _SaveBar()
+    parser.feed(body)
+    return parser
+
+
 def _text(body):
     return " ".join(re.sub(r"<[^>]+>", " ", body).split())
 
@@ -2406,7 +2427,6 @@ def test_admin_sees_member_server_manage_only(admin_client, member_user):
     assert "X-Team-Secret" not in body
     assert "s3cret" not in body
     assert "Test connection" not in body
-    assert "save-bar" not in body
     assert reverse("mcp_connectors:refresh_tools", args=[s.pk]) in body
     assert reverse("mcp_connectors:delete", args=[s.pk]) in body
     controls = _card_controls(body)
@@ -2416,7 +2436,26 @@ def test_admin_sees_member_server_manage_only(admin_client, member_user):
     assert form
     assert f'name="next" value="{_detail(s)}"' in form.group(0)
     assert form.group(0).count('name="status"') == 3
-    assert '@change="$el.requestSubmit()"' in form.group(0)
+
+
+@pytest.mark.django_db
+def test_admin_saves_a_member_servers_status_from_the_save_bar_not_on_change(admin_client, member_user):
+    s = _user_server(member_user)
+    body = admin_client.get(_detail(s)).content.decode()
+    form = _status_form(body, s)
+    assert form
+    form_tag = re.match(r"<form[^>]*>", form.group(0)).group(0)
+    assert "requestSubmit" not in form.group(0)
+    assert "@change" not in form_tag
+    assert 'x-ref="form"' in form_tag
+    form_id = re.search(r'\bid="([^"]+)"', form_tag).group(1)
+
+    bar = _save_bar(body)
+    assert bar.attrs["x-show"] == "dirty"
+    assert [c.get("form") for c in bar.controls if c.get("type") == "submit"] == [form_id]
+    assert [c.get("@click") for c in bar.controls if c.get("type") == "button"] == ["discard()"]
+    assert body.index('class="save-bar"') > form.end()
+    assert "Unsaved changes" in body
 
 
 @pytest.mark.django_db

@@ -55,6 +55,7 @@
       toolsFromTest,
       dirty,
       mode,
+      _savedStatus: status,
       on: switches.on,
       keepNewOn: switches.keepNewOn,
       // The filter while no rows are listed; the textarea fallback, shown when a filter is stored but no tools
@@ -143,6 +144,14 @@
       _checkDirty() {
         if (this._baseline === undefined) return;
         this.dirty = this._serialize() !== this._baseline;
+      },
+
+      discard() {
+        this.status = this._savedStatus;
+        this.$nextTick(() => {
+          this._checkDirty();
+          this.$refs.form.querySelector('input[name="status"]:checked')?.focus();
+        });
       },
 
       async test() {

@@ -2,7 +2,7 @@
 <section class="panel schedule-card" aria-labelledby="mcp-loads-title">
     <h2 id="mcp-loads-title" class="schedule-card__title">{% translate "When it loads" %}</h2>
     {% if page_mode == "manage" %}
-    <form method="post" action="{% url 'mcp_connectors:set_status' object.pk %}" @change="$el.requestSubmit()">
+    <form id="mcp-status-form" method="post" action="{% url 'mcp_connectors:set_status' object.pk %}" x-ref="form">
         {% csrf_token %}
         <input type="hidden" name="next" value="{% url 'mcp_connectors:detail' object.pk %}">
     {% endif %}
