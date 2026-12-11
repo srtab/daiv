@@ -1389,6 +1389,16 @@ def test_test_endpoint_returns_icon_html(admin_client, monkeypatch, own_icon, ex
     assert expected in body["icon_html"]
 
 
+@pytest.mark.django_db
+def test_test_endpoint_returns_no_icon_html_before_a_name_is_typed(admin_client, monkeypatch):
+    async def fake_test_connection(payload):
+        return {"ok": True, "tools": [], "icon": None}
+
+    monkeypatch.setattr("mcp_connectors.views.services.test_connection", fake_test_connection)
+    data = _create_post_data(name="", url="https://srv.test/mcp")
+    assert admin_client.post(reverse("mcp_connectors:test"), data=data).json()["icon_html"] == ""
+
+
 # --- The list ---
 
 

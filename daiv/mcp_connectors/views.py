@@ -432,7 +432,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
             result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             icon = resolve_icon(name=name or "", url=url, own_icon=result.get("icon") or "")
             context = {"icon": icon, "size": "h-5 w-5"}
-            result["icon_html"] = render_to_string("mcp_connectors/_server_icon.html", context)
+            result["icon_html"] = render_to_string("mcp_connectors/_server_icon.html", context).strip()
         # Always 200: the probe ran and produced a structured answer. A failed probe
         # is a negative *result*, not a server error — returning 5xx would log as a
         # Django "Bad Gateway" (Sentry noise) and can be swallowed by a reverse proxy
