@@ -279,7 +279,7 @@ def _tools_label(*, tools: int, exposed: int, filtered: bool, synced: bool) -> s
     return label
 
 
-def composer_server_rows(rows: list[MCPServer]) -> list[dict[str, Any]]:
+def composer_server_rows(rows: list[MCPServer], *, viewer) -> list[dict[str, Any]]:
     """One row per MCP *server* for the chat composer's Tools group — never one per tool.
     Takes an already-resolved pool (``deduped_pool_rows``) so the caller can derive the
     catalog and the effective selection from one read.
@@ -295,6 +295,9 @@ def composer_server_rows(rows: list[MCPServer]) -> list[dict[str, Any]]:
     admin-gated server list exists to hold, and this payload is read by every member who
     opens a session page.
 
+    A ``viewer`` who can't see a server's details (a member, on a global server) gets only the
+    tools that load: no switched-off tool names, no catalog total, no sign of a filter.
+
     ``is_default`` splits the pool the way ``build_runtime_servers`` does: ``active`` rows
     are on unless a turn says otherwise, ``on-demand`` rows are off until one does. The
     sheet renders both — an on-demand server the user can never see is a server they can
@@ -302,9 +305,12 @@ def composer_server_rows(rows: list[MCPServer]) -> list[dict[str, Any]]:
     """
     out: list[dict[str, Any]] = []
     for server in rows:
-        tools = len(server.discovered_tools or [])
-        exposed = len(exposed_tools(server))
-        filtered = server.tool_filter_mode != MCPServer.FilterMode.NONE
+        loaded = exposed_tools(server)
+        full = viewer is not None and server.details_visible_to(viewer)
+        listed = (server.discovered_tools or []) if full else loaded
+        tools = len(listed)
+        exposed = len(loaded)
+        filtered = full and server.tool_filter_mode != MCPServer.FilterMode.NONE
         synced = server.tools_synced_at is not None
         out.append({
             "name": server.name,
@@ -317,9 +323,7 @@ def composer_server_rows(rows: list[MCPServer]) -> list[dict[str, Any]]:
             "available": server_health(server)["ok"],
             "is_default": server.is_default,
             "icon": server.icon,
-            "read_only_tools": sorted(
-                tool["name"] for tool in server.discovered_tools or [] if tool.get("read_only") is True
-            ),
+            "read_only_tools": sorted(tool["name"] for tool in listed if tool.get("read_only") is True),
         })
     return out
 

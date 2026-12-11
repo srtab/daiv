@@ -2142,3 +2142,24 @@ def test_a_delegated_jobs_page_hides_a_parent_the_viewer_cannot_see(member_clien
     html = resp.content.decode()
     assert "Delegated by" not in html and "Someone else" not in html
     assert "Delegated Run" in _details(resp)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("client_fixture", "shown"), [("member_client", False), ("admin_client", True)])
+def test_the_composer_names_a_global_servers_switched_off_tools_to_admins_only(request, client_fixture, shown):
+    from mcp_connectors.models import MCPServer
+
+    from tests.unit_tests.mcp_connectors.helpers import make_server
+
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server(
+        "filtered",
+        discovered_tools=[{"name": "loaded_tool", "read_only": True}, {"name": "switched_off_tool", "read_only": True}],
+        tools_synced_at=timezone.now(),
+        tool_filter_mode=MCPServer.FilterMode.ALLOW,
+        tool_filter_items=["loaded_tool"],
+    )
+    with patch("sessions.page_state.ahydrate_thread", _null_hydration()):
+        body = request.getfixturevalue(client_fixture).get(reverse("session_new_chat")).content.decode()
+    assert "loaded_tool" in body
+    assert ("switched_off_tool" in body) is shown

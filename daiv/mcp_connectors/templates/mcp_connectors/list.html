@@ -1,46 +1,96 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n icon_tags static %}
 
-{% block title %}{% translate "MCP Servers" %} — DAIV{% endblock %}
+{% block title %}{% translate "MCP servers" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
+
+{% block alpine_plugins %}
+{% if is_admin %}<script defer src="{% static 'mcp_connectors/js/mcp-server-list.js' %}"></script>{% endif %}
+{% endblock alpine_plugins %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "MCP Servers" %}</h1>
-        <p class="page-lede">
-            {% translate "MCP servers provide tools and context to the agent." %}
-        </p>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "MCP servers" %}</h1>
+        <p class="page-lede">{% translate "Servers that give the agent tools. Global ones load in everyone's runs; personal ones only in their owner's." %}</p>
     </div>
-    <a href="{% url 'mcp_connectors:create' %}" class="btn-accent">{% translate "New server" %}</a>
+    <div class="page-header__actions">
+        <a href="{% url 'mcp_connectors:create' %}" class="btn-accent gap-2">
+            {% icon "plus" "h-4 w-4" %}
+            {% translate "Add server" %}
+        </a>
+    </div>
 </div>
 
-<section class="mt-8">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <h2 class="text-lg font-semibold text-text-strong">
-                {% if selected_owner %}
-                {% blocktranslate with owner=selected_owner %}{{ owner }}’s servers{% endblocktranslate %}
-                {% else %}{% translate "Your servers" %}{% endif %}
-            </h2>
-            <p class="mt-1 text-sm text-text-faint">{% translate "Personal MCP servers that load only in runs the owner triggers." %}</p>
-        </div>
-        {% if is_admin %}
-        <form method="get" x-data @change="$el.submit()">
-            {{ filter.form.owner }}
-        </form>
-        {% endif %}
-    </div>
-    {% translate "No personal MCP servers yet." as your_empty %}
-    {% include "mcp_connectors/_server_list.html" with servers=your_servers empty_message=your_empty %}
-    {% include "core/_pagination.html" %}
-</section>
+{% if servers or narrowed %}
+<div class="filter-toolbar mt-8">
+    <form method="get" role="search" class="mcp-list__search">
+        <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
+        <label for="mcp-search" class="sr-only">{% translate "Search servers" %}</label>
+        <input type="text" id="mcp-search" name="q" value="{{ filter.form.q.value|default:'' }}" class="filter-search"
+               placeholder="{% translate 'Search by name or URL' %}">
+        {% if selected_scope %}<input type="hidden" name="scope" value="{{ selected_scope }}">{% endif %}
+        {% if is_admin and filter.form.owner.value %}<input type="hidden" name="owner" value="{{ filter.form.owner.value }}">{% endif %}
+    </form>
+    <nav class="segmented-nav" aria-label="{% translate 'Scope' %}">
+        <a href="{% querystring scope=None page=None %}" class="segmented-nav__item"{% if not selected_scope %} aria-current="page"{% endif %}>
+            {% translate "All" %}<span class="segmented-nav__count">{{ scope_counts.all }}</span>
+        </a>
+        <a href="{% querystring scope='global' page=None %}" class="segmented-nav__item"{% if selected_scope == "global" %} aria-current="page"{% endif %}>
+            {% translate "Global" %}<span class="segmented-nav__count">{{ scope_counts.global }}</span>
+        </a>
+        <a href="{% querystring scope='personal' page=None %}" class="segmented-nav__item"{% if selected_scope == "personal" %} aria-current="page"{% endif %}>
+            {% translate "Personal" %}<span class="segmented-nav__count">{{ scope_counts.personal }}</span>
+        </a>
+    </nav>
+    {% if is_admin %}{% include "mcp_connectors/_owner_picker.html" %}{% endif %}
+</div>
+{% endif %}
 
-<section class="mt-8">
-    <h2 class="text-lg font-semibold text-text-strong">{% translate "Global servers" %}</h2>
-    <p class="mt-1 text-sm text-text-faint">{% translate "Admin-managed servers that load in every run." %}</p>
-    {% translate "No global servers configured." as g_empty %}
-    {% include "mcp_connectors/_global_server_list.html" with servers=global_servers empty_message=g_empty %}
+{% if servers %}
+<section class="panel-list mt-4" aria-label="{% translate 'MCP servers' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=summary.total %}{{ counter }} server{% plural %}{{ counter }} servers{% endblocktranslate %}
+        </p>
+        <p class="list-summary__counts">
+            {% if summary.active %}
+            <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.active %}{{ count }} active{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.on_demand %}
+            <span class="list-summary__count"><span class="status-dot status-dot-running"></span>{% blocktranslate with count=summary.on_demand %}{{ count }} on-demand{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.attention %}
+            <span class="list-summary__count"><span class="status-dot status-dot-failed"></span>{% blocktranslate count counter=summary.attention %}{{ counter }} needs attention{% plural %}{{ counter }} need attention{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.disabled %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.disabled %}{{ count }} disabled{% endblocktranslate %}</span>
+            {% endif %}
+        </p>
+    </div>
+    <div>
+        {% translate "Owner" as owner_title %}
+        {% for row in server_rows %}
+        {% include "mcp_connectors/_server_row.html" with server=row.server %}
+        {% endfor %}
+    </div>
 </section>
+{% include "core/_pagination.html" %}
+{% elif narrowed %}
+<div class="empty-state empty-state--compact mt-4">
+    <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No servers match" %}</p>
+    <a href="{% url 'mcp_connectors:list' %}" class="btn-secondary btn-sm mt-4">{% translate "Clear filters" %}</a>
+</div>
+{% else %}
+<div class="empty-state mt-8">
+    <div class="empty-state__icon">{% icon "plug" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No MCP servers yet" %}</p>
+    <a href="{% url 'mcp_connectors:create' %}" class="btn-accent mt-5 gap-2">
+        {% icon "plus" "h-4 w-4" %}
+        {% translate "Add server" %}
+    </a>
+</div>
+{% endif %}
 {% endblock app_content %}

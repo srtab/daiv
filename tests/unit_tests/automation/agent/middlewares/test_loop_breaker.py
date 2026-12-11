@@ -78,6 +78,18 @@ def test_streak_zero_when_last_message_has_no_tool_calls():
 # --- awrap_model_call ---
 
 
+async def test_reminder_names_the_tool_a_repeated_call_tool_call_runs():
+    messages: list = [HumanMessage(content="task")]
+    for i in range(3):
+        messages.append(_ai("call_tool", {"name": "gitlab", "arguments": {"iid": 3}}, f"c{i}"))
+        messages.append(ToolMessage(content="result", tool_call_id=f"c{i}", name="call_tool"))
+    seen: list = []
+
+    await LoopBreakerMiddleware(terminal="error").awrap_model_call(_request(messages), await _record_handler(seen))
+
+    assert "gitlab" in seen[0].messages[-1].content
+
+
 async def test_passes_through_below_threshold():
     seen: list = []
     mw = LoopBreakerMiddleware(terminal="error")

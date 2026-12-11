@@ -1,226 +1,169 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.http import HttpResponseBadRequest, JsonResponse
+from django.http import HttpResponseBadRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
 
 from core.encryption import DecryptionError
-from core.mixins import AdminRequiredMixin
+from core.mixins import Breadcrumb, BreadcrumbMixin
+from core.utils import safe_next
 from mcp_connectors import services
 from mcp_connectors.filters import MCPServerFilter
-from mcp_connectors.forms import MCPServerForm, MCPServerHeaderFormSet, build_headers_from_formset, build_tool_choices
+from mcp_connectors.forms import MCPServerForm, MCPServerHeaderFormSet, build_headers_from_formset, name_problem
+from mcp_connectors.icons import resolve_icon
+from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
+from mcp_connectors.server_page import ServerPage
 
 logger = logging.getLogger("daiv.mcp_connectors")
 
 
-def _decorate(servers, *, global_names=frozenset()):
-    """Attach display-only health/exposed/filtered_out/shadowed attributes to each row.
-
-    ``shadowed`` marks a personal server whose name collides with a global one:
-    ``build_runtime_servers`` skips it at runtime (global wins), so the badge tells
-    the owner it does not load — a condition the create-time guard can't catch when
-    the global is added *after* the personal server."""
-    for s in servers:
-        s.health = services.server_health(s) if s.is_loadable else {"ok": True, "reason": None}
-        s.exposed = services.exposed_tools(s)
-        s.filtered_out = (
-            len(s.discovered_tools) - len(s.exposed) if s.tool_filter_mode != MCPServer.FilterMode.NONE else 0
-        )
-        s.shadowed = s.is_shadowed_by(global_names)
-    return servers
-
-
-def _pin_nav_section(request, obj: MCPServer) -> None:
-    """Highlight the global list's sidebar item for a global row. The edit/delete URLs
-    are shared with the personal page and resolve to the personal section by default,
-    so global rows borrow the global list's view name; no-op for user-scoped rows."""
-    if obj.scope == MCPServer.Visibility.GLOBAL:
-        request.nav_view_name = "mcp_connectors:global_list"
-
-
-def _list_url_for_scope(scope) -> str:
-    """The list page for a scope — the single source of the scope→list-URL mapping,
-    shared by redirects-after-save and the form's Cancel link so they never diverge."""
-    if scope == MCPServer.Visibility.GLOBAL:
-        return reverse("mcp_connectors:global_list")
-    return reverse("mcp_connectors:list")
-
-
-def _list_url_for(obj: MCPServer) -> str:
-    """List page matching the row's scope, so success/error flashes land on the
-    page the user acted from."""
-    return _list_url_for_scope(obj.scope)
-
-
-def _tool_filter_visible(form, obj: MCPServer | None = None) -> bool:
-    """Whether the Tool filter section starts visible.
-
-    Visible only when actionable: an already-synced server (edit), or — as
-    fail-safes that must never hide live data — a bound POST carrying a
-    non-default filter (a validation re-render must keep the user's selection
-    on screen) or a persisted active filter on a never-synced row (possible via
-    the API; the DB constraint requires items whenever a mode is set)."""
-    if obj is not None and (obj.tools_synced_at or obj.tool_filter_mode != MCPServer.FilterMode.NONE):
-        return True
-    if form.is_bound:
-        mode = form.data.get("tool_filter_mode") or MCPServer.FilterMode.NONE
-        items = [v for v in form.data.getlist("tool_filter_items") if str(v).strip()]
-        return mode != MCPServer.FilterMode.NONE or bool(items)
-    return False
-
-
 class MCPServerListView(LoginRequiredMixin, FilterView):
-    """Personal servers page: the requesting user's rows (admins may pick
-    another member via the owner dropdown) plus a read-only view of the
-    global rows so everyone can see what already loads in every run."""
+    """Every server the viewer may see, global and personal, in one filterable list."""
 
     filterset_class = MCPServerFilter
     template_name = "mcp_connectors/list.html"
-    context_object_name = "your_servers"
+    context_object_name = "servers"
     paginate_by = 20
     # Invalid URL params (e.g. ?owner=bogus) drop silently instead of blanking the list.
     strict = False
 
     def get_queryset(self):
-        return MCPServer.objects.filter(scope=MCPServer.Visibility.USER).select_related("user").order_by("name")
+        return MCPServer.objects.select_related("user")
 
     def get_context_data(self, **kwargs):
+        user = self.request.user
+        filterset = self.filterset
+        rows = ServerList(user)
+        # Every match is counted, so load only what a row's state reads; the page's rows load the rest.
+        counted = filterset.qs.select_related(None).only("name", "scope", "status", "user", "_headers_encrypted")
+        summary = rows.summarize(counted)
         ctx = super().get_context_data(**kwargs)
-        ctx["is_admin"] = self.request.user.is_admin
-        # Fetch every global row once; the read-only section shows them all and
-        # the name set drives shadow detection on the personal rows.
-        global_rows = list(MCPServer.objects.global_servers())
-        # Shadow detection mirrors deduped_pool_rows: only a non-disabled global shadows a
-        # user row, so a disabled global must not badge one that actually still loads.
-        shadowing_names = {s.name for s in global_rows if s.is_loadable}
-        _decorate(ctx["your_servers"], global_names=shadowing_names)
-        ctx["global_servers"] = _decorate(global_rows)
-        form = ctx["filter"].form
-        cleaned = form.cleaned_data if form.is_valid() else {}
-        ctx["selected_owner"] = cleaned.get("owner")
+        selected_scope = filterset.cleaned("scope")
+        ctx.update(
+            summary=summary,
+            server_rows=[rows.row(server) for server in ctx["page_obj"].object_list],
+            scope_counts=filterset.qs_without_scope.scope_counts(),
+            is_admin=user.is_admin,
+            selected_scope=selected_scope,
+            owner_label=rows.owner_label(filterset.owner_user),
+            top_owners=rows.top_owners() if user.is_admin else [],
+            narrowed=bool(filterset.cleaned("q").strip() or selected_scope or filterset.owner_user),
+        )
         return ctx
 
 
-class MCPServerGlobalListView(AdminRequiredMixin, TemplateView):
-    """Admin-only management page for GLOBAL rows. A TemplateView, not a
-    FilterView: the page is a union of two sections (custom + built-in), not a
-    single filterable queryset."""
+class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
+    """The server page, empty. An admin picks who the server is for; what a member adds is always theirs."""
 
-    template_name = "mcp_connectors/global_list.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        global_rows = list(MCPServer.objects.global_servers())
-        ctx["global_custom_servers"] = _decorate([s for s in global_rows if not s.is_builtin()])
-        ctx["global_builtin_servers"] = _decorate([s for s in global_rows if s.is_builtin()])
-        return ctx
-
-
-class MCPServerCreateView(LoginRequiredMixin, View):
     http_method_names = ["get", "post"]
-    template_name = "mcp_connectors/form.html"
-    # Which scope this entry point creates. The personal route uses the default;
-    # the global route is the AdminRequiredMixin subclass below.
-    scope = MCPServer.Visibility.USER
+    template_name = "mcp_connectors/server_page.html"
 
-    def _form_kwargs(self):
-        return {"user": self.request.user, "scope": self.scope}
+    def _scope(self) -> str:
+        data = self.request.POST if self.request.method == "POST" else self.request.GET
+        return _requested_scope(self.request.user, data.get("scope"))
 
-    def _formset_kwargs(self):
-        # Personal servers accept literal headers only (the runtime never
-        # resolves env_ref for user-scoped rows) — keyed on scope, not on the
-        # acting user's role, so admin personal servers behave like members'.
-        return {"form_kwargs": {"literal_only": self.scope == MCPServer.Visibility.USER}}
+    @staticmethod
+    def _formset(data=None, *, scope):
+        return MCPServerHeaderFormSet(
+            data, prefix="headers", form_kwargs={"literal_only": scope == MCPServer.Visibility.USER}
+        )
 
     def get(self, request):
-        return self._render(
-            request,
-            MCPServerForm(**self._form_kwargs()),
-            MCPServerHeaderFormSet(prefix="headers", **self._formset_kwargs()),
-        )
+        scope = self._scope()
+        return self._render(MCPServerForm(user=request.user, scope=scope), self._formset(scope=scope), scope=scope)
 
     def post(self, request):
-        form = MCPServerForm(request.POST, **self._form_kwargs())
-        formset = MCPServerHeaderFormSet(request.POST, prefix="headers", **self._formset_kwargs())
-        if not (form.is_valid() and formset.is_valid()):
-            return self._render(request, form, formset, status=400)
+        scope = self._scope()
+        form = MCPServerForm(request.POST, user=request.user, scope=scope)
+        formset = self._formset(request.POST, scope=scope)
+        form_ok, formset_ok = form.is_valid(), formset.is_valid()
+        if not (form_ok and formset_ok):
+            return self._render(form, formset, scope=scope, status=400)
         obj = form.save(commit=False)
         obj.created_by = request.user
-        # The owner (obj.user) is bound by MCPServerForm.save() for USER-scoped rows.
         obj.headers = build_headers_from_formset(formset, existing=None)
         obj.save()
-        result = services.sync_discovered_tools(obj)
-        messages.success(request, _("MCP server '%(name)s' created.") % {"name": obj.name})
-        if not result.get("ok"):
-            messages.warning(
-                request,
-                _("'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s")
-                % {"name": obj.name, "error": result.get("error") or _("unknown error")},
-            )
-        return redirect(_list_url_for(obj))
+        _sync_tools_and_report(request, obj, _("MCP server '%(name)s' created."))
+        return redirect("mcp_connectors:detail", pk=obj.pk)
 
-    def _render(self, request, form, formset, *, status=200):
-        # Create never has a saved server to discover against, so there are no
-        # checkbox choices — the template renders the textarea fallback.
-        return render(
-            request,
-            self.template_name,
-            {
-                "form": form,
-                "formset": formset,
-                "mode": "create",
-                "scope": self.scope,
-                "cancel_url": _list_url_for_scope(self.scope),
-                "tool_choices": [],
-                "tool_filter_visible": _tool_filter_visible(form),
-            },
-            status=status,
+    def get_breadcrumbs(self) -> list[Breadcrumb]:
+        return [
+            Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
+            Breadcrumb(label=_("New server"), url=None),
+        ]
+
+    def _render(self, form, formset, *, scope, status=200):
+        can_pick_scope = self.request.user.is_admin
+        if can_pick_scope:
+            _offer_every_header_mode(formset)
+        list_url = reverse("mcp_connectors:list")
+        context = self.get_context_data(
+            form=form,
+            formset=formset,
+            scope=scope,
+            can_pick_scope=can_pick_scope,
+            cancel_url=f"{list_url}?scope=global" if scope == MCPServer.Visibility.GLOBAL else list_url,
+            **ServerPage(self.request.user, scope=scope).context(form),
         )
+        return render(self.request, self.template_name, context, status=status)
 
 
-class MCPServerGlobalCreateView(AdminRequiredMixin, MCPServerCreateView):
-    scope = MCPServer.Visibility.GLOBAL
+class MCPServerGlobalRedirectView(LoginRequiredMixin, RedirectView):
+    """An old global page's URL (list or create), now that page opened for global servers."""
+
+    def get_redirect_url(self, *args, **kwargs):
+        return super().get_redirect_url(*args, **kwargs) + "?scope=global"
 
 
-class MCPServerEditView(LoginRequiredMixin, View):
+class MCPServerNameCheckView(LoginRequiredMixin, View):
+    """Whether a new server could take ``?name=``, checked as the create form checks it. A member always asks as
+    "user", so the answer never covers another member's servers."""
+
+    http_method_names = ["get"]
+
+    def get(self, request):
+        scope = _requested_scope(request.user, request.GET.get("scope"))
+        if problem := name_problem(request.GET.get("name", ""), scope=scope, user=request.user):
+            return JsonResponse({"ok": False, "error": problem})
+        return JsonResponse({"ok": True})
+
+
+class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
+    """A server's own page: GET shows it to anyone who may view it, POST saves it for whoever may edit it."""
+
     http_method_names = ["get", "post"]
-    template_name = "mcp_connectors/form.html"
+    template_name = "mcp_connectors/server_page.html"
+    object: MCPServer
 
-    def _formset_kwargs(self, obj):
+    @staticmethod
+    def _formset_kwargs(obj):
         return {"form_kwargs": {"literal_only": obj.is_user_scoped}}
 
     def get(self, request, pk):
-        obj = MCPServer.objects.scoped_get(request.user, pk)
-        _pin_nav_section(request, obj)
-        initial, headers_locked = _existing_headers_for_formset(obj)
-        if headers_locked:
-            messages.error(
-                request,
-                _(
-                    "Stored headers for '%(name)s' could not be decrypted (encryption key changed?). "
-                    "Saving from here is disabled until you reset them manually."
-                )
-                % {"name": obj.name},
-            )
-        form = MCPServerForm(instance=obj, user=request.user)
-        formset = MCPServerHeaderFormSet(initial=initial, prefix="headers", **self._formset_kwargs(obj))
-        return self._render(request, obj, form, formset, selected=obj.tool_filter_items, headers_locked=headers_locked)
+        self.object = MCPServer.objects.select_related("user", "created_by").viewable_get(request.user, pk)
+        form = MCPServerForm(instance=self.object, user=request.user)
+        if not self.object.editable_by(request.user):
+            return self._render(form, None)
+        initial, headers_locked = _existing_headers_for_formset(self.object)
+        formset = MCPServerHeaderFormSet(initial=initial, prefix="headers", **self._formset_kwargs(self.object))
+        return self._render(form, formset, headers_locked=headers_locked)
 
     def post(self, request, pk):
         obj = MCPServer.objects.scoped_get(request.user, pk)
-        _pin_nav_section(request, obj)
         try:
             existing_headers = obj.headers or []
         except DecryptionError:
@@ -233,47 +176,43 @@ class MCPServerEditView(LoginRequiredMixin, View):
                 )
                 % {"name": obj.name},
             )
-            return redirect(reverse("mcp_connectors:edit", args=[obj.pk]))
+            return redirect("mcp_connectors:detail", pk=obj.pk)
 
         form = MCPServerForm(request.POST, instance=obj, user=request.user)
         formset = MCPServerHeaderFormSet(request.POST, prefix="headers", **self._formset_kwargs(obj))
-        if not (form.is_valid() and formset.is_valid()):
-            return self._render(
-                request, obj, form, formset, selected=request.POST.getlist("tool_filter_items"), status=400
-            )
+        form_ok, formset_ok = form.is_valid(), formset.is_valid()
+        if not (form_ok and formset_ok):
+            # The form wrote the rejected values onto ``obj``: the page around it shows the stored ones.
+            self.object = MCPServer.objects.get(pk=obj.pk)
+            return self._render(form, formset, status=400)
         saved = form.save(commit=False)
         saved.headers = build_headers_from_formset(formset, existing=existing_headers)
         saved.save()
-        result = services.sync_discovered_tools(saved)
-        messages.success(request, _("MCP server '%(name)s' updated.") % {"name": obj.name})
-        if not result.get("ok"):
-            messages.warning(
-                request,
-                _("'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s")
-                % {"name": obj.name, "error": result.get("error") or _("unknown error")},
-            )
-        return redirect(_list_url_for(saved))
+        _sync_tools_and_report(request, saved, _("MCP server '%(name)s' updated."))
+        return redirect("mcp_connectors:detail", pk=saved.pk)
 
-    def _render(self, request, obj, form, formset, *, selected, headers_locked=False, status=200):
-        # Choices come from the persisted snapshot — no network on render.
-        discovered = obj.discovered_tools or []
-        return render(
-            request,
-            self.template_name,
-            {
-                "form": form,
-                "formset": formset,
-                "mode": "edit",
-                "object": obj,
-                "scope": obj.scope,
-                "cancel_url": _list_url_for(obj),
-                "builtin": obj.is_builtin(),
-                "headers_locked": headers_locked,
-                "tool_choices": build_tool_choices(discovered, selected),
-                "tool_filter_visible": _tool_filter_visible(form, obj),
-            },
-            status=status,
+    def get_breadcrumbs(self) -> list[Breadcrumb]:
+        return [
+            Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
+            Breadcrumb(label=self.object.name, url=None),
+        ]
+
+    def _render(self, form, formset, *, headers_locked=False, status=200):
+        context = self.get_context_data(
+            object=self.object,
+            form=form,
+            formset=formset,
+            headers_locked=headers_locked,
+            **ServerPage(self.request.user, self.object).context(form),
         )
+        return render(self.request, self.template_name, context, status=status)
+
+
+class MCPServerEditRedirectView(View):
+    """The old edit URL. A 307, so an edit page still open on it posts its form to the server's page."""
+
+    def dispatch(self, request, *args, pk: int, **kwargs):
+        return redirect("mcp_connectors:detail", pk=pk, preserve_request=True)
 
 
 class MCPServerDeleteView(LoginRequiredMixin, View):
@@ -284,25 +223,28 @@ class MCPServerDeleteView(LoginRequiredMixin, View):
         flash + redirect instead. Returns a response to short-circuit, else None."""
         if obj.is_builtin():
             messages.error(request, _("Built-in MCP servers cannot be deleted."))
-            return redirect(reverse("mcp_connectors:global_list"))
+            return redirect("mcp_connectors:detail", pk=obj.pk)
         return None
 
     def get(self, request, pk):
         obj = MCPServer.objects.manageable_get(request.user, pk)
         if reject := self._reject_builtin(request, obj):
             return reject
-        _pin_nav_section(request, obj)
-        return render(request, "mcp_connectors/confirm_delete.html", {"object": obj})
+        breadcrumbs = [
+            Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
+            Breadcrumb(label=obj.name, url=reverse("mcp_connectors:detail", args=[obj.pk])),
+            Breadcrumb(label=_("Delete"), url=None),
+        ]
+        return render(request, "mcp_connectors/confirm_delete.html", {"object": obj, "breadcrumbs": breadcrumbs})
 
     def post(self, request, pk):
         obj = MCPServer.objects.manageable_get(request.user, pk)
         if reject := self._reject_builtin(request, obj):
             return reject
         name = obj.name
-        url = _list_url_for(obj)
         obj.delete()
         messages.success(request, _("MCP server '%(name)s' deleted.") % {"name": name})
-        return redirect(url)
+        return redirect("mcp_connectors:list")
 
 
 class MCPServerStatusView(LoginRequiredMixin, View):
@@ -315,7 +257,11 @@ class MCPServerStatusView(LoginRequiredMixin, View):
             return HttpResponseBadRequest("invalid status")
         obj.status = status
         obj.save(update_fields=["status", "modified"])
-        return redirect(_list_url_for(obj))
+        messages.success(
+            request,
+            _("MCP server '%(name)s' set to '%(status)s'.") % {"name": obj.name, "status": obj.get_status_display()},
+        )
+        return HttpResponseRedirect(safe_next(request, reverse("mcp_connectors:list")))
 
 
 class MCPServerRefreshToolsView(LoginRequiredMixin, View):
@@ -335,18 +281,16 @@ class MCPServerRefreshToolsView(LoginRequiredMixin, View):
                 _("Could not refresh tools for '%(name)s': %(error)s")
                 % {"name": obj.name, "error": result.get("error") or _("unknown error")},
             )
-        if request.POST.get("next") == "edit":
-            return redirect(reverse("mcp_connectors:edit", args=[obj.pk]))
-        return redirect(_list_url_for(obj))
+        return HttpResponseRedirect(safe_next(request, reverse("mcp_connectors:list")))
 
 
 class MCPServerTestView(LoginRequiredMixin, View):
     """Probe an MCP endpoint from the form's "Test connection" button.
 
     Login-required. The stored-secret borrow (matched by the ``name`` POST param
-    against a saved row) is SCOPED: a member resolves secrets only from their own
-    ``scope=user`` rows; an admin from a GLOBAL row or their OWN personal row —
-    never from another member's personal server (see ``_resolve_borrowable``). A
+    against a saved row) follows the probe's scope: an admin's ``?scope=global``
+    probe resolves secrets only from the GLOBAL row; any other probe only from the
+    requester's OWN ``scope=user`` row (see ``_resolve_borrowable``). A
     ``mode=env_ref`` header in the probe payload is rejected for non-admins so an
     unsaved probe cannot read host env vars either. Every probe connects only to public addresses,
     as the runtime does for a personal server, so the endpoint cannot scan the internal network;
@@ -369,9 +313,10 @@ class MCPServerTestView(LoginRequiredMixin, View):
         # _existing_headers_for_formset), so resolve them from the stored row here —
         # otherwise a blank "preserve existing" secret would probe without it and fail.
         existing_headers = None
+        global_probe = request.user.is_admin and request.GET.get("scope") == MCPServer.Visibility.GLOBAL
         name = request.POST.get("name")
         if name:
-            obj = self._resolve_borrowable(request.user, name)
+            obj = self._resolve_borrowable(request.user, name, global_probe=global_probe)
             if obj is not None:
                 try:
                     existing_headers = obj.headers or []
@@ -391,9 +336,14 @@ class MCPServerTestView(LoginRequiredMixin, View):
         headers = build_headers_from_formset(formset, existing=existing_headers)
         if not request.user.is_admin and any(h.get("mode") == MCPServer.HeaderMode.ENV_REF for h in headers):
             return JsonResponse({"ok": False, "error": "env_ref headers are not allowed"}, status=400)
-        global_probe = request.user.is_admin and request.GET.get("scope") == MCPServer.Visibility.GLOBAL
         payload = {"transport": transport, "url": url, "headers": headers, "public_only": not global_probe}
+        started = time.monotonic()
         result = async_to_sync(services.test_connection)(payload)
+        if result.get("ok"):
+            result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            icon = resolve_icon(name=name or "", url=url, own_icon=result.get("icon") or "")
+            context = {"icon": icon, "size": "h-5 w-5"}
+            result["icon_html"] = render_to_string("mcp_connectors/_server_icon.html", context).strip()
         # Always 200: the probe ran and produced a structured answer. A failed probe
         # is a negative *result*, not a server error — returning 5xx would log as a
         # Django "Bad Gateway" (Sentry noise) and can be swallowed by a reverse proxy
@@ -401,17 +351,13 @@ class MCPServerTestView(LoginRequiredMixin, View):
         return JsonResponse(result, status=200)
 
     @staticmethod
-    def _resolve_borrowable(user, name):
-        """The saved row whose stored secret this user may borrow when probing.
-        Admins: a GLOBAL row named ``name`` (which wins the ambiguity), else their
-        OWN user-scoped row. Members: only their own user-scoped row named ``name``.
-        Neither may borrow another member's personal secret — that stays private to
-        its owner, matching the per-user isolation the runtime enforces (an admin's
-        own run never loads another member's rows)."""
-        own = MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.USER, user=user)
-        if user.is_admin:
-            return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first() or own.first()
-        return own.first()
+    def _resolve_borrowable(user, name, *, global_probe: bool):
+        """The saved row whose stored secret this probe may borrow: the GLOBAL row named ``name`` for an admin's
+        global probe, else only the requester's own user-scoped row of that name. A probe never borrows across
+        scopes, so a personal server's URL never receives a global secret, and no one borrows another member's."""
+        if global_probe:
+            return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first()
+        return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.USER, user=user).first()
 
 
 def _existing_headers_for_formset(obj: MCPServer) -> tuple[list[dict], bool]:
@@ -442,3 +388,28 @@ def _existing_headers_for_formset(obj: MCPServer) -> tuple[list[dict], bool]:
             "value_stored": blanked,
         })
     return out, False
+
+
+def _offer_every_header_mode(formset) -> None:
+    """An admin switches the scope on the page, so each mode select offers env_ref; it stays invalid under Just me."""
+    formset.form_kwargs = {**formset.form_kwargs, "literal_only": False}
+    for form in formset.forms:
+        form.fields["mode"].widget.choices = MCPServer.HeaderMode.choices
+
+
+def _requested_scope(user, requested: str | None) -> str:
+    """The scope an admin asked for, when it names one; anything a member adds is personal."""
+    if user.is_admin and requested in MCPServer.Visibility.values:
+        return requested
+    return MCPServer.Visibility.USER
+
+
+def _sync_tools_and_report(request, obj: MCPServer, success_message: str) -> None:
+    result = services.sync_discovered_tools(obj)
+    messages.success(request, success_message % {"name": obj.name})
+    if not result.get("ok"):
+        messages.warning(
+            request,
+            _("'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s")
+            % {"name": obj.name, "error": result.get("error") or _("unknown error")},
+        )

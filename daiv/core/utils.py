@@ -7,6 +7,7 @@ from urllib.parse import urlparse, urlunparse
 
 from django.contrib.sites.models import Site
 from django.core.cache import cache
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from redis.exceptions import LockError, LockNotOwnedError
 
@@ -45,6 +46,14 @@ def prefixed_email_subject(subject: str) -> str:
     if subject.startswith(prefix):
         return subject
     return f"{prefix}{subject}"
+
+
+def safe_next(request, fallback: str) -> str:
+    """The POSTed ``next`` when it is a path on this site, else ``fallback``, so a redirect never leaves the site."""
+    next_url = request.POST.get("next", "")
+    if next_url.startswith("/") and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return next_url
+    return fallback
 
 
 def is_htmx(request) -> bool:

@@ -951,3 +951,25 @@ def test_delete_page_links_back_to_the_detail_page(member_client, schedule):
     detail = reverse("schedule_detail", args=[schedule.pk])
     assert response.context["breadcrumbs"][1]["url"] == detail
     assert f'href="{detail}"' in response.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("client_fixture", "shown"), [("member_client", False), ("admin_client", True)])
+def test_the_tools_sheet_names_a_global_servers_switched_off_tools_to_admins_only(request, client_fixture, shown):
+    from django.utils import timezone
+
+    from mcp_connectors.models import MCPServer
+
+    from tests.unit_tests.mcp_connectors.helpers import make_server
+
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server(
+        "filtered",
+        discovered_tools=[{"name": "loaded_tool", "read_only": True}, {"name": "switched_off_tool", "read_only": True}],
+        tools_synced_at=timezone.now(),
+        tool_filter_mode=MCPServer.FilterMode.ALLOW,
+        tool_filter_items=["loaded_tool"],
+    )
+    body = request.getfixturevalue(client_fixture).get(reverse("schedule_create")).content.decode()
+    assert "loaded_tool" in body
+    assert ("switched_off_tool" in body) is shown
