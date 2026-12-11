@@ -34,7 +34,7 @@ DAIV works as a GitLab user: it comments, pushes and opens merge requests as tha
 
 ## Create the configuration
 
-Create a directory for DAIV, and in it a certificate authority for the sandbox's egress proxy. DAIV runs git inside the [sandbox](../features/sandbox.md), whose containers have no network of their own; the proxy is what lets those commands reach GitLab, adding the credentials so the token never enters the sandbox.
+Create a directory for DAIV, and in it a certificate authority for the sandbox's egress proxy. DAIV runs git inside the [sandbox](../features/sandbox.md); the proxy is what lets those commands reach GitLab, adding the credentials so the token never enters the sandbox.
 
 ```bash
 mkdir daiv && cd daiv
@@ -180,7 +180,7 @@ volumes:
 5.  The sandbox starts a container for each agent run through the Docker socket.
 6.  Gives an agent run time to stop cleanly when the worker restarts, so it ends as interrupted instead of showing as running for about 30 minutes.
 7.  Published on every interface so your GitLab can send webhooks to the host's address. Anyone who reaches it can set the `X-Forwarded-Proto` header DAIV trusts, so run the quickstart only on a network you trust. With an HTTPS tunnel, use `127.0.0.1:8000:8000`.
-8.  Keeps the live sessions' egress policies and secrets when the sandbox container is removed and created again.
+8.  Keeps the sandbox's state when its container is removed and created again; see [Sandbox service](deployment.md#sandbox-service).
 
 ## Start DAIV
 
