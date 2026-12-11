@@ -404,6 +404,7 @@ async def test_run_job_task_leaves_model_empty_when_setup_fails_before_resolutio
 
     with (
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer"),
         patch("automation.agent.context.set_runtime_ctx", _boom),
         patch(
@@ -443,6 +444,7 @@ def _job_scaffolding(agent, *, real_lock: bool = False, claimed: list[dict] | No
         if real_lock
         else patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         nullcontext() if claimed is None else patch.object(Ownerships, "aclaim", claim_recorder(claimed)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer"),
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
