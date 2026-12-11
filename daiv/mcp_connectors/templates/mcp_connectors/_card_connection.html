@@ -1,10 +1,16 @@
 {% load i18n icon_tags %}
 <section class="panel schedule-card" aria-labelledby="mcp-connection-title">
     <h2 id="mcp-connection-title" class="schedule-card__title">{% translate "Connection" %}</h2>
+    {% if page_mode == "read" %}
+    <div class="mt-4">
+        <label for="{{ form.transport.id_for_label }}" class="field-label">{% translate "Transport" %}</label>
+        <div class="mt-1.5">{{ form.transport }}</div>
+    </div>
+    {% else %}
     <div class="mt-4">
         <label for="{{ form.url.id_for_label }}" class="field-label">{% translate "Server URL" %}</label>
         <div class="field-group mt-1.5">
-            <select name="{{ form.transport.html_name }}" aria-label="{% translate 'Transport' %}" x-model="transport">
+            <select name="{{ form.transport.html_name }}" aria-label="{% translate 'Transport' %}" x-model="transport"{% if form.transport.field.disabled %} disabled{% endif %}>
                 {% for value, label in form.transport.field.choices %}
                 {% if value %}<option value="{{ value }}"{% if page_init.transport == value %} selected{% endif %}>{{ value|upper }}</option>{% endif %}
                 {% endfor %}
@@ -14,7 +20,9 @@
         {% for error in form.transport.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
         {% for error in form.url.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
     </div>
+    {% endif %}
 
+    {% if page_mode == "edit" %}
     <div class="schedule-card__divider pt-5">
         <fieldset{% if headers_locked %} disabled{% endif %}>
             <span class="field-label">{% translate "Headers" %}</span>
@@ -39,4 +47,5 @@
             </div>
         </fieldset>
     </div>
+    {% endif %}
 </section>

@@ -1,10 +1,16 @@
 {% load i18n %}
 <section class="panel schedule-card" aria-labelledby="mcp-loads-title">
     <h2 id="mcp-loads-title" class="schedule-card__title">{% translate "When it loads" %}</h2>
+    {% if page_mode == "manage" %}
+    <form method="post" action="{% url 'mcp_connectors:set_status' object.pk %}" @change="$el.requestSubmit()">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'mcp_connectors:detail' object.pk %}">
+    {% endif %}
     <div class="choice-cards" role="radiogroup" aria-labelledby="mcp-loads-title">
         {% for value, label in form.status.field.choices %}
         <label class="choice-card">
             <input type="radio" name="{{ form.status.html_name }}" value="{{ value }}" x-model="status" class="choice-card__input"
+                   {% if form.status.field.disabled %}disabled{% endif %}
                    {% if page_init.status == value %}checked{% endif %}>
             <span>
                 <span class="choice-card__title">{{ label }}</span>
@@ -17,5 +23,8 @@
         </label>
         {% endfor %}
     </div>
+    {% if page_mode == "manage" %}
+    </form>
+    {% endif %}
     {% for error in form.status.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
 </section>

@@ -34,6 +34,9 @@
                 {% elif about.replaced_count %}
                 {% blocktranslate count counter=about.replaced_count %}Shared with every member; replaces {{ counter }} personal server named{% plural %}Shared with every member; replaces {{ counter }} personal servers named{% endblocktranslate %}
                 <span class="font-mono">{{ object.name }}</span>
+                {% elif about.replaces_own %}
+                {% translate "Shared with every member; replaces your personal server named" %}
+                <span class="font-mono">{{ object.name }}</span>
                 {% else %}
                 {% translate "Shared with every member" %}
                 {% endif %}

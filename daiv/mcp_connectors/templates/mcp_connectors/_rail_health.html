@@ -1,5 +1,6 @@
 {% load i18n %}
 {% translate "Connection failed" as connection_failed %}
+{% if page_mode != "read" or not health.ok %}
 <section class="panel next-runs schedule-page__next" aria-labelledby="mcp-health-title">
     <div class="next-runs__head">
         <h2 id="mcp-health-title" class="label-caps text-text-faint">{% translate "Health" %}</h2>
@@ -9,7 +10,9 @@
         <span class="status-badge status-badge-failed">{% translate "Degraded" %}</span>
         {% endif %}
     </div>
+    {% if page_mode != "read" %}
     <ul class="mcp-checks">
+        {% if can_edit %}
         <li class="mcp-check" x-show="testState === 'idle' || testState === 'testing'">
             <span class="status-dot status-dot-pending mcp-check__dot"></span>
             <span>
@@ -31,6 +34,7 @@
                 <span class="mcp-check__detail" x-text="testError || '{{ connection_failed|escapejs }}'"></span>
             </span>
         </li>
+        {% endif %}
         <li class="mcp-check">
             {% if health.ok %}
             <span class="status-dot status-dot-success mcp-check__dot"></span>
@@ -48,7 +52,7 @@
             <span class="status-dot status-dot-failed mcp-check__dot"></span>
             <span>
                 <span class="mcp-check__title">{% translate "Headers don’t resolve" %}</span>
-                <span class="mcp-check__detail">{{ health.reason|capfirst }}</span>
+                {% if health.reason %}<span class="mcp-check__detail">{{ health.reason|capfirst }}</span>{% endif %}
             </span>
             {% endif %}
         </li>
@@ -72,4 +76,6 @@
             {% endif %}
         </li>
     </ul>
+    {% endif %}
 </section>
+{% endif %}

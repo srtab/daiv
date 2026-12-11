@@ -48,7 +48,17 @@
     </div>
     {% endif %}
 
+    {% if page_mode == "manage" %}
+    <div class="notice mt-6">
+        {% icon "lock-closed" "notice__icon" %}
+        <p>
+            {% blocktranslate with owner=object.user.name|default:object.user.username %}{{ owner }}’s personal server. Only {{ owner }} can change its connection and tools.{% endblocktranslate %}
+        </p>
+    </div>
+    {% endif %}
+
     <div class="schedule-page">
+        {% if page_mode == "edit" %}
         <form id="mcp-server-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
             {% csrf_token %}
             <input type="hidden" name="name" value="{{ object.name }}">
@@ -68,6 +78,16 @@
                 </div>
             </div>
         </form>
+        {% else %}
+        <div class="schedule-page__form">
+            <div class="schedule-page__fields">
+                {% include "mcp_connectors/_card_loads.html" %}
+                {% include "mcp_connectors/_card_description.html" %}
+                {% include "mcp_connectors/_card_connection.html" %}
+                {% include "mcp_connectors/_card_tools.html" %}
+            </div>
+        </div>
+        {% endif %}
 
         {% include "mcp_connectors/_rail_health.html" %}
         {% include "mcp_connectors/_rail_about.html" %}

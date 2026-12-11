@@ -963,6 +963,9 @@ html {
   .mcp-tool-row__switch {
     @apply mt-px shrink-0;
   }
+  .mcp-tool-row--static {
+    @apply cursor-default hover:bg-transparent;
+  }
 
   .mcp-header-row {
     display: grid;
@@ -1150,6 +1153,9 @@ html {
   }
   .choice-card:has(:checked) {
     @apply border-accent bg-surface-2;
+  }
+  .choice-card:has(:disabled) {
+    @apply cursor-default;
   }
   .choice-card__input {
     @apply mt-0.75 shrink-0;
@@ -6172,6 +6178,8 @@ html {
       grid-template-rows: auto auto 1fr;
       grid-template-areas: "form next" "form recent" "form about";
     }
+    /* An About with no rail card above it starts at the top, not under the empty rows' gaps. */
+    .schedule-page__form + .schedule-page__about { grid-area: next; }
   }
   .schedule-page__form { @apply min-w-0; grid-area: form; }
   .schedule-page__fields { @apply min-w-0 space-y-6; }

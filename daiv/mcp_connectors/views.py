@@ -204,8 +204,10 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
     def get(self, request, pk):
         self.object = MCPServer.objects.viewable_get(request.user, pk)
         _pin_nav_section(request, self.object)
-        initial, headers_locked = _existing_headers_for_formset(self.object)
         form = MCPServerForm(instance=self.object, user=request.user)
+        if not self.object.editable_by(request.user):
+            return self._render(form, None)
+        initial, headers_locked = _existing_headers_for_formset(self.object)
         formset = MCPServerHeaderFormSet(initial=initial, prefix="headers", **self._formset_kwargs(self.object))
         return self._render(form, formset, headers_locked=headers_locked)
 
@@ -253,26 +255,36 @@ class MCPServerDetailView(BreadcrumbMixin, LoginRequiredMixin, View):
 
     def _render(self, form, formset, *, headers_locked=False, status=200):
         obj, user = self.object, self.request.user
-        if form.is_bound:
+        can_edit, can_manage = obj.editable_by(user), obj.manageable_by(user)
+        page_mode = "edit" if can_edit else "manage" if can_manage else "read"
+        discovered = obj.discovered_tools or []
+        if page_mode == "read":
+            discovered, filter_mode, filter_items = services.exposed_tools(obj), MCPServer.FilterMode.NONE, []
+        elif form.is_bound:
             filter_mode = form["tool_filter_mode"].value() or MCPServer.FilterMode.NONE
             filter_items = form.fields["tool_filter_items"].to_python(form["tool_filter_items"].value())
         else:
             filter_mode, filter_items = obj.tool_filter_mode, list(obj.tool_filter_items or [])
-        tool_choices = _tool_rows(obj.discovered_tools or [], mode=filter_mode, items=filter_items)
+        if page_mode != "edit":
+            still_editable = {"status"} if page_mode == "manage" else set()
+            for name, field in form.fields.items():
+                field.disabled = name not in still_editable
+        tool_choices = _tool_rows(discovered, mode=filter_mode, items=filter_items)
         context = self.get_context_data(
             object=obj,
             form=form,
             formset=formset,
             mode="edit",
+            page_mode=page_mode,
             tool_choices=tool_choices,
             tool_filter_mode=filter_mode,
             tool_filter_items=filter_items,
-            health=_health(obj),
+            health=_health(obj, reason_visible=can_edit),
             header_counts=_header_counts(obj),
             about=_about(obj, user),
             headers_locked=headers_locked,
-            can_edit=obj.editable_by(user),
-            can_manage=obj.manageable_by(user),
+            can_edit=can_edit,
+            can_manage=can_manage,
             page_init={
                 "status": form["status"].value() or MCPServer.Status.ACTIVE,
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
@@ -472,11 +484,14 @@ def _tool_rows(discovered: list[dict], *, mode: str, items: list[str]) -> list[d
     return rows
 
 
-def _health(obj: MCPServer) -> dict:
+def _health(obj: MCPServer, *, reason_visible: bool) -> dict:
+    """A failure reason can name env vars and header names, so only an editor gets it (``reason_visible``)."""
     discovered = obj.discovered_tools or []
     exposed = services.exposed_tools(obj)
+    health = services.server_health(obj)
     return {
-        **services.server_health(obj),
+        "ok": health["ok"],
+        "reason": health["reason"] if reason_visible else None,
         "tools_total": len(discovered),
         "tools_on": len(exposed),
         "tools_off": len(discovered) - len(exposed),
@@ -493,10 +508,14 @@ def _header_counts(obj: MCPServer) -> dict[str, int]:
 
 
 def _about(obj: MCPServer, user) -> dict:
-    about = {"created_by": obj.created_by, "created": obj.created, "replaced_count": None, "shadowed_by": None}
+    about = {"created_by": obj.created_by, "created": obj.created, "shadowed_by": None}
     if obj.is_user_scoped:
         if obj.is_shadowed_by(shadowing_names()):
             about["shadowed_by"] = obj.name
-    elif user.is_admin:
-        about["replaced_count"] = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, name=obj.name).count()
+        return about
+    same_named = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, name=obj.name)
+    if obj.details_visible_to(user):
+        about["replaced_count"] = same_named.count()
+    else:
+        about["replaces_own"] = same_named.filter(user=user).exists()
     return about
