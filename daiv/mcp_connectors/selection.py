@@ -141,7 +141,7 @@ def composer_mcp_context(user, overrides: dict | None = None) -> dict:
 
     rows = deduped_pool_rows(getattr(user, "pk", None))
     return {
-        "mcp_server_rows": composer_server_rows(rows),
+        "mcp_server_rows": composer_server_rows(rows, viewer=user),
         "mcp_servers_selected": sorted(effective_selection(overrides or {}, pool_from_rows(rows))),
     }
 
@@ -153,7 +153,7 @@ def form_mcp_sheet_context(form) -> dict:
 
     selected = list(form["mcp_servers"].value() or [])
     return {
-        "mcp_server_rows": composer_server_rows(form.mcp_rows),
+        "mcp_server_rows": composer_server_rows(form.mcp_rows, viewer=form.user),
         "mcp_servers_selected": selected,
         "mcp_selected_json": json.dumps(selected),
     }
