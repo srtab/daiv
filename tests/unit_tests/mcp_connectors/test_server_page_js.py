@@ -145,7 +145,8 @@ def test_page_flags_every_offered_tool_off_as_the_server_does_with_a_gone_one_on
     init = {"toolNames": ["a", "b", "gone"], "offeredNames": ["a", "b"]}
     assert _page(init, on=["gone"], keepNewOn=True)["allOff"] is True
     assert _page(init, on=["gone", "a"], keepNewOn=True)["allOff"] is False
-    assert _page(init, on=["gone"], keepNewOn=False)["allOff"] is False
+    assert _page(init, on=["gone"], keepNewOn=False)["allOff"] is True
+    assert _page(init, on=["gone", "b"], keepNewOn=False)["allOff"] is False
 
 
 ACTION_HARNESS = """

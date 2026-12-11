@@ -211,13 +211,17 @@ class MCPServerForm(forms.ModelForm):
             else:
                 message = _("At least one item is required when a filter mode other than 'none' is set.")
             self.add_error("tool_filter_items", message)
-        elif mode == MCPServer.FilterMode.BLOCK and self._blocks_every_discovered_tool(items):
+        elif mode and self._leaves_every_discovered_tool_off(mode, items):
             self.add_error("tool_filter_items", all_off)
         return cleaned
 
-    def _blocks_every_discovered_tool(self, items: list[str]) -> bool:
+    def _leaves_every_discovered_tool_off(self, mode: str, items: list[str]) -> bool:
         discovered = {tool["name"] for tool in self.instance.discovered_tools or []}
-        return bool(discovered) and discovered <= set(items)
+        if not discovered:
+            return False
+        if mode == MCPServer.FilterMode.ALLOW:
+            return discovered.isdisjoint(items)
+        return discovered <= set(items)
 
     def save(self, commit: bool = True) -> MCPServer:
         self.instance.tool_filter_items = self.cleaned_data.get("tool_filter_items", [])

@@ -889,6 +889,25 @@ def test_block_naming_every_discovered_tool_says_switch_one_on_or_disable(admin_
 
 
 @pytest.mark.django_db
+def test_allow_naming_only_gone_tools_says_switch_one_on_or_disable(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="allow", tool_filter_items="gone"), instance=server, user=admin_user
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+@pytest.mark.django_db
+def test_allow_keeping_one_discovered_tool_on_is_valid(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="allow", tool_filter_items="gone\nb"), instance=server, user=admin_user
+    )
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
 def test_block_leaving_one_discovered_tool_on_is_valid(admin_user):
     server = _synced_global("a", "b")
     form = MCPServerForm(data=_data(tool_filter_mode="block", tool_filter_items="a"), instance=server, user=admin_user)

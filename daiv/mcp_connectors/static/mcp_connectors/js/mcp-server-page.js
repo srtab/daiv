@@ -88,10 +88,10 @@
         return this._toolFilter().items;
       },
 
-      // Mirrors MCPServerForm.clean: blocking every offered tool is refused even with a no-longer-offered one on.
+      // Mirrors MCPServerForm.clean: leaving every offered tool off is refused even with a no-longer-offered one on.
       get allOff() {
         if (!this.toolNames.length) return false;
-        if (!this.keepNewOn) return this.on.length === 0;
+        if (!this.keepNewOn && !this.on.length) return true;
         return this.offeredNames.length > 0 && this.offeredNames.every((name) => !this.on.includes(name));
       },
 
