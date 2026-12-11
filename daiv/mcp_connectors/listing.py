@@ -38,14 +38,14 @@ def shadowing_names() -> frozenset[str]:
     return frozenset(loadable.values_list("name", flat=True))
 
 
-def row_state(server: MCPServer, *, shadowing_names: frozenset[str], details_visible: bool) -> RowState:
+def row_state(server: MCPServer, *, shadowing_names: frozenset[str], show_reason: bool) -> RowState:
     if not server.is_loadable:
         return RowState("disabled", "pending", _("Disabled"))
     if server.is_shadowed_by(shadowing_names):
         return RowState("attention", "waiting", _("Shadowed by global %(name)s") % {"name": server.name})
     health = server_health(server)
     if not health["ok"]:
-        label = capfirst(health["reason"]) if details_visible else _("Degraded")
+        label = capfirst(health["reason"]) if show_reason else _("Degraded")
         return RowState("attention", "failed", label)
     if server.is_default:
         return RowState("active", "success", _("Active"))
@@ -57,7 +57,7 @@ def summarize(servers: Iterable[MCPServer], *, shadowing_names: frozenset[str], 
     total = 0
     for server in servers:
         total += 1
-        state = row_state(server, shadowing_names=shadowing_names, details_visible=server.details_visible_to(viewer))
+        state = row_state(server, shadowing_names=shadowing_names, show_reason=server.editable_by(viewer))
         counts[state.bucket] += 1
     return ListSummary(
         total=total,

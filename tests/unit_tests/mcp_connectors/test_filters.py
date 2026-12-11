@@ -142,3 +142,12 @@ def test_qs_without_scope_ignores_scope(admin_user):
     fs = _filterset({"scope": "global"}, admin_user)
     assert [s.name for s in fs.qs] == ["g1"]
     assert [s.name for s in fs.qs_without_scope] == ["g1", "mine"]
+
+
+@pytest.mark.django_db
+def test_querysets_are_built_once(admin_user, member_user, django_assert_num_queries):
+    fs = _filterset({"owner": str(member_user.pk), "scope": "personal"}, admin_user)
+    with django_assert_num_queries(1):
+        assert fs.qs is fs.qs
+        assert fs.qs_without_scope is fs.qs_without_scope
+    assert fs.owner_user == member_user

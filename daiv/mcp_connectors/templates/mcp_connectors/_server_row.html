@@ -1,0 +1,84 @@
+{% load i18n icon_tags %}
+<div id="mcp-server-{{ server.pk }}"
+     class="schedule-row{% if server.state.bucket == 'disabled' %} schedule-row--muted{% endif %}"
+     x-data="{ open: false }"
+     :class="{ 'schedule-row--raised': open }">
+    <a href="{% url 'mcp_connectors:detail' server.pk %}"
+       class="schedule-row__link"
+       aria-label="{% blocktranslate with name=server.name %}Open {{ name }}{% endblocktranslate %}"></a>
+
+    <div class="schedule-row__main">
+        <span class="schedule-row__tile mcp-row__tile">
+            {% include "mcp_connectors/_server_icon.html" with icon=server.display_icon size="h-4 w-4" %}
+        </span>
+        <div class="min-w-0">
+            <p class="mcp-row__title">
+                <span class="schedule-row__name">{{ server.name }}</span>
+                {% if server.is_builtin %}<span class="env-popover__scope-tag">{% translate "Built-in" %}</span>{% endif %}
+            </p>
+            <p class="schedule-row__meta">{{ server.meta }}</p>
+        </div>
+    </div>
+
+    <div class="schedule-row__status">
+        <div class="mcp-row__owner">
+            {% if server.is_user_scoped %}
+            {% include "accounts/_avatar.html" with user=server.user label=owner_title %}
+            <span class="truncate">{% if server.user_id == request.user.id %}{% translate "You" %}{% else %}{{ server.user.name|default:server.user.email }}{% endif %}</span>
+            {% else %}
+            <span class="avatar avatar--md bg-surface-3 text-text-muted" aria-hidden="true">G</span>
+            <span>{% translate "Global" %}</span>
+            {% endif %}
+        </div>
+        <div class="mcp-row__tools">{{ server.tools_label }}</div>
+        <div class="mcp-row__state{% if server.state.tone == 'failed' %} mcp-row__state--fail{% elif server.state.tone == 'waiting' %} mcp-row__state--warn{% endif %}"
+             title="{{ server.state.label }}">
+            <span class="status-dot status-dot-{{ server.state.tone }}"></span>
+            <span class="truncate">{{ server.state.label }}</span>
+        </div>
+    </div>
+
+    <div class="schedule-row__actions">
+        {% if server.can_manage %}
+        <div class="relative">
+            <button type="button"
+                    @click="open = !open"
+                    :aria-expanded="open"
+                    aria-label="{% blocktranslate with name=server.name %}More actions for {{ name }}{% endblocktranslate %}"
+                    class="card__menu-btn">
+                {% icon "ellipsis-horizontal" "h-4 w-4" %}
+            </button>
+            <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full mcp-row__menu">
+                <form method="post" action="{% url 'mcp_connectors:set_status' server.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <p class="mcp-row__menu-label">{% translate "Set status" %}</p>
+                    {% for value, label in server.Status.choices %}
+                    <button type="submit" name="status" value="{{ value }}" class="card__menu-item"
+                            aria-pressed="{% if server.status == value %}true{% else %}false{% endif %}"{% if server.status == value %} disabled{% endif %}>
+                        <span class="status-dot {% if value == 'active' %}status-dot-success{% elif value == 'on-demand' %}status-dot-running{% else %}status-dot-pending{% endif %}"></span>
+                        {{ label }}
+                    </button>
+                    {% endfor %}
+                </form>
+                <form method="post" action="{% url 'mcp_connectors:refresh_tools' server.pk %}" class="mcp-row__menu-section">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="card__menu-item">
+                        {% icon "arrow-path" "h-4 w-4 shrink-0" %}
+                        {% translate "Refresh tools" %}
+                    </button>
+                </form>
+                {% if not server.is_builtin %}
+                <a href="{% url 'mcp_connectors:delete' server.pk %}" class="card__menu-item card__menu-item--danger">
+                    {% icon "trash" "h-4 w-4 shrink-0" %}
+                    {% translate "Delete" %}
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <span class="card__menu-btn invisible" aria-hidden="true">{% icon "ellipsis-horizontal" "h-4 w-4" %}</span>
+        {% endif %}
+    </div>
+</div>

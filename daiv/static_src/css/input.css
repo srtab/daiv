@@ -1049,6 +1049,41 @@ html {
   .mcp-check__detail {
     @apply block font-mono text-[12px] text-text-faint;
   }
+
+  /* The server list: `schedule-row` rows whose owner, tools and status columns start at the same x on every row. */
+  .mcp-list__search {
+    @apply relative min-w-50 flex-1 basis-60;
+  }
+  .mcp-row__tile {
+    @apply font-mono text-[13px] font-semibold;
+  }
+  .mcp-row__title {
+    @apply flex min-w-0 items-center gap-2;
+  }
+  .mcp-row__owner {
+    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted;
+  }
+  .mcp-row__tools {
+    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted;
+  }
+  .mcp-row__state {
+    @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted;
+  }
+  .mcp-row__state--fail {
+    @apply text-status-fail;
+  }
+  .mcp-row__state--warn {
+    @apply text-status-found;
+  }
+  .mcp-row__menu-label {
+    @apply px-3 pt-1.5 pb-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-text-faint;
+  }
+  .mcp-row__menu-section {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  .mcp-row__menu .card__menu-item:disabled {
+    @apply cursor-default bg-transparent text-text-strong;
+  }
 }
 
 /* -- Form element base styles ------------------------------------------- */

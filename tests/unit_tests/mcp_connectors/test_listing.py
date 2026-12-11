@@ -13,8 +13,8 @@ def _personal(user, name, **kwargs):
     return make_server(name, scope=MCPServer.Visibility.USER, user=user, **kwargs)
 
 
-def _state(server, shadowing=frozenset(), details_visible=True):
-    return row_state(server, shadowing_names=shadowing, details_visible=details_visible)
+def _state(server, shadowing=frozenset(), show_reason=True):
+    return row_state(server, shadowing_names=shadowing, show_reason=show_reason)
 
 
 @pytest.mark.django_db
@@ -30,15 +30,15 @@ def test_shadowed_personal_row(member_user):
 
 
 @pytest.mark.django_db
-def test_unhealthy_row_with_details():
+def test_unhealthy_row_with_reason():
     assert _state(make_server("a", headers=_ENV_HEADER)) == RowState(
         "attention", "failed", "Missing env var(s): MISSING_TOKEN_VAR_XYZ"
     )
 
 
 @pytest.mark.django_db
-def test_unhealthy_row_without_details():
-    assert _state(make_server("a", headers=_ENV_HEADER), details_visible=False) == RowState(
+def test_unhealthy_row_without_reason():
+    assert _state(make_server("a", headers=_ENV_HEADER), show_reason=False) == RowState(
         "attention", "failed", "Degraded"
     )
 

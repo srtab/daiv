@@ -54,13 +54,6 @@ def test_list_requires_login(client):
     assert resp.status_code in (302, 403)
 
 
-@pytest.mark.django_db
-def test_list_admin_gets_200(client, admin_user):
-    client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:list"))
-    assert resp.status_code == 200
-
-
 # --- Permission matrix tests ---
 
 
@@ -728,40 +721,6 @@ def test_create_rejects_reserved_name(client, admin_user):
 
 
 @pytest.mark.django_db
-def test_list_shows_broken_badge_for_missing_env_ref(client, admin_user, monkeypatch):
-    """Enabled row with a missing env-ref must render a 'Broken' badge."""
-    monkeypatch.delenv("DEFINITELY_NOT_SET", raising=False)
-    MCPServer.objects.create(
-        name="broken",
-        transport="http",
-        url="http://broken.test",
-        headers=[{"name": "Authorization", "mode": "env_ref", "value": "DEFINITELY_NOT_SET"}],
-    )
-    client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:global_list"))
-    assert resp.status_code == 200
-    assert b"Broken" in resp.content
-    assert b"DEFINITELY_NOT_SET" in resp.content
-
-
-@pytest.mark.django_db
-def test_list_does_not_warn_on_disabled_rows(client, admin_user, monkeypatch):
-    """Disabled rows are intentionally idle — no broken badge."""
-    monkeypatch.delenv("ALSO_NOT_SET", raising=False)
-    MCPServer.objects.create(
-        name="sleeping",
-        transport="http",
-        url="http://x.test",
-        headers=[{"name": "X", "mode": "env_ref", "value": "ALSO_NOT_SET"}],
-        status=MCPServer.Status.DISABLED,
-    )
-    client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:global_list"))
-    assert resp.status_code == 200
-    assert b"Broken" not in resp.content
-
-
-@pytest.mark.django_db
 def test_test_endpoint_reuses_stored_headers_for_existing_server(client, admin_user, monkeypatch):
     """Re-testing a saved server must not drop a preserved (blanked) literal secret header —
     the edit form always blanks literal values on render, so a straight passthrough of the
@@ -852,94 +811,6 @@ def test_refresh_tools_reports_sync_failure(client, admin_user, monkeypatch):
     assert resp.url == reverse("mcp_connectors:list")
     stored = list(get_messages(resp.wsgi_request))
     assert any(m.level_tag == "error" for m in stored)
-
-
-@pytest.mark.django_db
-def test_list_renders_exposed_tool_pills(client, admin_user):
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    MCPServer.objects.create(
-        name="withtools",
-        transport="http",
-        url="http://x.test",
-        discovered_tools=[
-            {"name": "create_pr", "description": "", "read_only": False},
-            {"name": "get_file", "description": "", "read_only": True},
-        ],
-        tools_synced_at=timezone.now(),
-    )
-    client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:global_list"))
-    assert resp.status_code == 200
-    assert b"create_pr" in resp.content
-    assert b"get_file" in resp.content
-    assert b"mcp-tool-pill" in resp.content
-
-
-@pytest.mark.django_db
-def test_list_shows_not_synced_when_never_synced(client, admin_user):
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    MCPServer.objects.create(name="nosync", transport="http", url="http://x.test")
-    client.force_login(admin_user)
-    resp = client.get(reverse("mcp_connectors:global_list"))
-    assert b"not synced yet" in resp.content.lower()
-
-
-@pytest.mark.django_db
-def test_list_shows_your_servers_section_to_member(member_client, member_user):
-    _user_server(member_user, name="mine")
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    assert resp.status_code == 200
-    assert b"mine" in resp.content
-
-
-@pytest.mark.django_db
-def test_list_shadow_badge_ignores_disabled_globals(member_client, member_user):
-    """Shadow badge mirrors deduped_pool_rows: a non-disabled global shadows a same-named
-    user row (it won't load at runtime), but a disabled global does not — that user row still
-    loads, so it must not be flagged."""
-    from mcp_connectors.models import MCPServer
-
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    for name, gstatus in (("act", MCPServer.Status.ACTIVE), ("dis", MCPServer.Status.DISABLED)):
-        MCPServer.objects.create(
-            name=name,
-            scope=MCPServer.Visibility.GLOBAL,
-            transport=MCPServer.Transport.HTTP,
-            url=f"http://g-{name}",
-            status=gstatus,
-        )
-        MCPServer.objects.create(
-            name=name,
-            scope=MCPServer.Visibility.USER,
-            user=member_user,
-            transport=MCPServer.Transport.HTTP,
-            url=f"http://u-{name}",
-            status=MCPServer.Status.ACTIVE,
-        )
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    assert resp.status_code == 200
-    your = {s.name: s for s in resp.context["your_servers"]}
-    assert your["act"].shadowed is True
-    assert your["dis"].shadowed is False
-
-
-@pytest.mark.django_db
-def test_member_list_hides_global_health_reason(member_client):
-    g = _global()
-    # Force a degraded health with a reason that names an env var.
-    g.headers = [{"name": "A", "mode": "env_ref", "value": "SECRET_HOST_VAR"}]
-    g.save()
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    assert resp.status_code == 200
-    assert b"SECRET_HOST_VAR" not in resp.content  # reason string hidden from members
-
-
-@pytest.mark.django_db
-def test_member_list_has_no_edit_control_for_globals(member_client):
-    _global(name="glob")
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    # The member read-only global card links no edit route for globals.
-    assert reverse("mcp_connectors:edit", args=[MCPServer.objects.get(name="glob").pk]).encode() not in resp.content
 
 
 # --- Test endpoint member-scoping tests (Fix 1) ---
@@ -1261,21 +1132,6 @@ def test_member_cannot_manage_other_users_server(member_client, admin_user, rout
         assert other.status == MCPServer.Status.ACTIVE  # set_status had no effect
 
 
-@pytest.mark.django_db
-def test_list_flags_shadowed_personal_server(member_client, member_user):
-    """A member's personal server whose name collides with a global one is flagged
-    'Shadowed' on the list (it does not load at runtime — global wins); a personal
-    server with a unique name is not."""
-    _global(name="dup")
-    _user_server(member_user, name="dup")
-    _user_server(member_user, name="solo")
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    assert resp.status_code == 200
-    assert b"Shadowed" in resp.content
-    # The unique-named server must not be flagged: exactly one Shadowed badge overall.
-    assert resp.content.count(b"Shadowed") == 1
-
-
 # --- Split views: global page + scope-from-entry-point ---
 
 
@@ -1517,37 +1373,32 @@ def test_test_endpoint_returns_icon_html(admin_client, monkeypatch, own_icon, ex
     assert expected in body["icon_html"]
 
 
-# --- Personal page: FilterView + read-only global section ---
+# --- The list ---
 
 
-@pytest.mark.django_db
-def test_member_list_shows_own_and_global_but_not_others(member_client, member_user, admin_user):
-    _user_server(member_user, name="mine")
-    _user_server(admin_user, name="admins-own")
-    _global(name="shared-global")
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    body = resp.content.decode()
-    assert "mine" in body
-    assert "shared-global" in body  # read-only global section, flat list
-    assert "admins-own" not in body
+def _list(client, **params):
+    resp = client.get(reverse("mcp_connectors:list"), params)
+    assert resp.status_code == 200
+    return resp.content.decode()
 
 
-@pytest.mark.django_db
-def test_admin_list_defaults_to_own_servers_with_owner_dropdown(admin_client, admin_user, member_user):
-    _user_server(admin_user, name="admins-own")
-    _user_server(member_user, name="members-own")
-    resp = admin_client.get(reverse("mcp_connectors:list"))
-    body = resp.content.decode()
-    assert "admins-own" in body
-    assert "members-own" not in body
-    assert 'name="owner"' in body  # the dropdown renders for admins
+def _row_pks(body):
+    return [int(pk) for pk in re.findall(r'id="mcp-server-(\d+)"', body)]
 
 
-@pytest.mark.django_db
-def test_member_list_has_no_owner_dropdown(member_client, member_user):
-    _user_server(member_user)
-    resp = member_client.get(reverse("mcp_connectors:list"))
-    assert 'name="owner"' not in resp.content.decode()
+def _row(body, server):
+    return _text(body.split(f'id="mcp-server-{server.pk}"')[1].split('id="mcp-server-')[0])
+
+
+def _drop_builtins():
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+
+
+def _missing_env(monkeypatch, server, var="GRAFANA_TOKEN"):
+    monkeypatch.delenv(var, raising=False)
+    server.headers = [{"name": "Authorization", "mode": MCPServer.HeaderMode.ENV_REF, "value": var}]
+    server.save()
+    return server
 
 
 @pytest.mark.django_db
@@ -1576,37 +1427,205 @@ def test_admin_owner_param_shows_that_users_servers_without_edit_link(admin_clie
 
 
 @pytest.mark.django_db
-def test_global_section_is_read_only_on_personal_page_even_for_admin(admin_client):
-    g = _global(name="glob-ro")
-    resp = admin_client.get(reverse("mcp_connectors:list"))
+def test_owner_label_follows_the_owner_param(admin_client, member_user):
+    def label(**params):
+        return admin_client.get(reverse("mcp_connectors:list"), params).context["owner_label"]
+
+    assert label() == "Any owner"
+    assert label(owner="me") == "Owner: you"
+    assert label(owner=str(member_user.pk)) == "Owner: member@test.com"
+    assert label(owner="abc") == "Any owner"
+
+
+@pytest.mark.django_db
+def test_list_shows_globals_and_own_to_member(member_client, member_user, admin_user):
+    mine = _user_server(member_user, name="mine")
+    _user_server(admin_user, name="admins-own")
+    shared = _global(name="shared-global")
+    body = _list(member_client)
+    assert {mine.pk, shared.pk} <= set(_row_pks(body))
+    assert "admins-own" not in body
+
+
+@pytest.mark.django_db
+def test_member_row_hides_global_url(member_client):
+    g = _global()
+    g.description = "Shared tracker"
+    g.save()
+    body = _list(member_client)
+    assert "g.test" not in body
+    assert "HTTP · Shared tracker" in _row(body, g)
+
+
+@pytest.mark.django_db
+def test_admin_row_shows_url_host_and_path(admin_client):
+    g = _global()
+    assert "g.test/mcp · HTTP" in _row(_list(admin_client), g)
+
+
+@pytest.mark.django_db
+def test_member_row_says_degraded_without_reason(member_client, monkeypatch):
+    g = _missing_env(monkeypatch, _global())
+    body = _list(member_client)
+    assert "Degraded" in _row(body, g)
+    assert "GRAFANA_TOKEN" not in body
+
+
+@pytest.mark.django_db
+def test_admin_row_shows_health_reason(admin_client, admin_user, monkeypatch):
+    g = _missing_env(monkeypatch, _global())
+    own = _missing_env(monkeypatch, _user_server(admin_user, name="admins-own"), var="OWN_TOKEN")
+    body = _list(admin_client)
+    assert "Missing env var(s): GRAFANA_TOKEN" in _row(body, g)
+    assert "Missing env var(s): OWN_TOKEN" in _row(body, own)
+
+
+@pytest.mark.django_db
+def test_admin_row_on_members_server_says_degraded(admin_client, member_user, monkeypatch):
+    theirs = _missing_env(monkeypatch, _user_server(member_user, name="members-own"))
+    body = _list(admin_client)
+    assert "Degraded" in _row(body, theirs)
+    assert "GRAFANA_TOKEN" not in body
+
+
+@pytest.mark.django_db
+def test_summary_counts_whole_result(admin_client):
+    _drop_builtins()
+    for i in range(25):
+        _global(name=f"srv-{i:02d}")
+    body = _list(admin_client)
+    assert "25 servers" in body
+    assert "25 active" in body
+    assert len(_row_pks(body)) == 20
+
+
+@pytest.mark.django_db
+def test_scope_counts_on_switch(admin_client, admin_user):
+    _drop_builtins()
+    _global(name="g1")
+    _global(name="g2")
+    mine = _user_server(admin_user, name="mine")
+    resp = admin_client.get(reverse("mcp_connectors:list"), {"scope": "personal"})
     body = resp.content.decode()
-    assert "glob-ro" in body
-    assert reverse("mcp_connectors:edit", args=[g.pk]) not in body
-
-
-# --- Scope-aware redirects ---
+    nav = re.search(r'<nav class="segmented-nav".*?</nav>', body, re.S).group(0)
+    assert re.findall(r'segmented-nav__count">(\d+)<', nav) == ["3", "2", "1"]
+    assert resp.context["selected_scope"] == "personal"
+    assert _row_pks(body) == [mine.pk]
+    assert "1 server" in body
 
 
 @pytest.mark.django_db
-def test_set_status_global_without_next_redirects_to_list(admin_client):
-    g = _global(name="tgl")
-    resp = admin_client.post(reverse("mcp_connectors:set_status", args=[g.pk]), {"status": "disabled"})
+def test_pagination_second_page(admin_client):
+    _drop_builtins()
+    for i in range(21):
+        _global(name=f"srv-{i:02d}")
+    assert _row_pks(_list(admin_client, page=2)) == [MCPServer.objects.get(name="srv-20").pk]
+
+
+@pytest.mark.django_db
+def test_shadow_flag_survives_pagination(member_client, member_user):
+    """Page 1 ends with the global "zz"; its personal twin opens page 2 and is still flagged."""
+    _drop_builtins()
+    first_global, first_personal = _global(name="aa"), _user_server(member_user, name="aa")
+    for i in range(17):
+        _global(name=f"b{i:02d}")
+    _global(name="zz")
+    late = _user_server(member_user, name="zz")
+    page_one, page_two = _list(member_client), _list(member_client, page=2)
+    rows = _row_pks(page_one)
+    assert len(rows) == 20
+    assert rows.index(first_global.pk) == rows.index(first_personal.pk) - 1
+    assert "Shadowed by global aa" in _row(page_one, first_personal)
+    assert _row_pks(page_two) == [late.pk]
+    assert "Shadowed by global zz" in _row(page_two, late)
+
+
+@pytest.mark.django_db
+def test_row_menu_only_where_manageable(member_client, member_user):
+    g = _global()
+    mine = _user_server(member_user, name="mine")
+    body = _list(member_client)
+    for route in ("set_status", "refresh_tools", "delete"):
+        assert reverse(f"mcp_connectors:{route}", args=[g.pk]) not in body
+        assert reverse(f"mcp_connectors:{route}", args=[mine.pk]) in body
+
+
+@pytest.mark.django_db
+def test_builtin_row_has_no_delete(admin_client):
+    builtin = MCPServer.objects.create(
+        name="bi-tool", source=MCPServer.Source.BUILTIN, transport="http", url="https://bi.test/mcp"
+    )
+    custom = _global(name="custom")
+    body = _list(admin_client)
+    assert "Built-in" in _row(body, builtin)
+    assert reverse("mcp_connectors:set_status", args=[builtin.pk]) in body
+    assert reverse("mcp_connectors:delete", args=[builtin.pk]) not in body
+    assert reverse("mcp_connectors:delete", args=[custom.pk]) in body
+
+
+@pytest.mark.django_db
+def test_set_status_from_list_keeps_filters(admin_client):
+    g = _global()
+    listed = reverse("mcp_connectors:list") + "?q=g"
+    assert f'name="next" value="{listed}"' in admin_client.get(listed).content.decode()
+    back = reverse("mcp_connectors:list") + "?q=g&page=2"
+    resp = admin_client.post(reverse("mcp_connectors:set_status", args=[g.pk]), {"status": "disabled", "next": back})
     assert resp.status_code == 302
-    assert resp.url == reverse("mcp_connectors:list")
+    assert resp.url == back
 
 
 @pytest.mark.django_db
-def test_set_status_personal_redirects_to_list(member_client, member_user):
-    s = _user_server(member_user)
-    resp = member_client.post(reverse("mcp_connectors:set_status", args=[s.pk]), {"status": "disabled"})
-    assert resp.url == reverse("mcp_connectors:list")
-
-
-@pytest.mark.django_db
-def test_delete_global_redirects_to_global_list(admin_client):
+def test_delete_returns_to_list(admin_client):
     g = _global(name="delg")
     resp = admin_client.post(reverse("mcp_connectors:delete", args=[g.pk]))
-    assert resp.url == reverse("mcp_connectors:global_list")
+    assert resp.url == reverse("mcp_connectors:list")
+
+
+@pytest.mark.django_db
+def test_delete_confirm_leads_back_to_the_server(admin_client):
+    g = _global(name="delg")
+    body = admin_client.get(reverse("mcp_connectors:delete", args=[g.pk])).content.decode()
+    crumbs = re.search(r'<nav data-testid="app-breadcrumb".*?</nav>', body, re.S).group(0)
+    assert f'href="{reverse("mcp_connectors:list")}"' in crumbs
+    assert f'href="{reverse("mcp_connectors:detail", args=[g.pk])}"' in crumbs
+
+
+@pytest.mark.django_db
+def test_empty_states(member_client):
+    _drop_builtins()
+    body = _list(member_client)
+    assert "No MCP servers yet" in body
+    assert f'href="{reverse("mcp_connectors:create")}"' in body
+    _global()
+    body = _list(member_client, q="zzz")
+    assert "No servers match" in body
+    assert "No MCP servers yet" not in body
+    assert re.search(rf'<a href="{reverse("mcp_connectors:list")}"[^>]*>\s*Clear filters', body)
+
+
+@pytest.mark.django_db
+def test_row_links_to_detail(member_client, member_user):
+    g = _global()
+    mine = _user_server(member_user, name="mine")
+    body = _list(member_client)
+    for server in (g, mine):
+        assert f'href="{reverse("mcp_connectors:detail", args=[server.pk])}"' in body
+
+
+@pytest.mark.django_db
+def test_row_tools_label_follows_the_viewer(admin_client, member_client):
+    g = _global()
+    g.discovered_tools = [{"name": name} for name in ("a", "b", "c")]
+    g.tool_filter_mode = MCPServer.FilterMode.BLOCK
+    g.tool_filter_items = ["c"]
+    g.tools_synced_at = timezone.now()
+    g.save()
+    fresh = _global(name="fresh")
+    assert "2 of 3" in _row(_list(admin_client), g)
+    member_body = _list(member_client)
+    assert "2 tools" in _row(member_body, g)
+    assert "of 3" not in _row(member_body, g)
+    assert "Not synced" in _row(member_body, fresh)
 
 
 # --- Form layout ---

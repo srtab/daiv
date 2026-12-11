@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,6 +12,7 @@ from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import TemplateView
@@ -30,7 +32,7 @@ from mcp_connectors.forms import (
     name_problem,
 )
 from mcp_connectors.icons import resolve_icon
-from mcp_connectors.listing import shadowing_names
+from mcp_connectors.listing import row_state, scope_counts, shadowing_names, summarize
 from mcp_connectors.models import MCPServer
 
 logger = logging.getLogger("daiv.mcp_connectors")
@@ -61,48 +63,38 @@ def _pin_nav_section(request, obj: MCPServer) -> None:
         request.nav_view_name = "mcp_connectors:global_list"
 
 
-def _list_url_for_scope(scope) -> str:
-    """The list page for a scope."""
-    if scope == MCPServer.Visibility.GLOBAL:
-        return reverse("mcp_connectors:global_list")
-    return reverse("mcp_connectors:list")
-
-
-def _list_url_for(obj: MCPServer) -> str:
-    """List page matching the row's scope, so success/error flashes land on the
-    page the user acted from."""
-    return _list_url_for_scope(obj.scope)
-
-
 class MCPServerListView(LoginRequiredMixin, FilterView):
-    """Personal servers page: the requesting user's rows (admins may pick
-    another member via the owner dropdown) plus a read-only view of the
-    global rows so everyone can see what already loads in every run."""
+    """Every server the viewer may see, global and personal, in one filterable list."""
 
     filterset_class = MCPServerFilter
     template_name = "mcp_connectors/list.html"
-    context_object_name = "your_servers"
+    context_object_name = "servers"
     paginate_by = 20
     # Invalid URL params (e.g. ?owner=bogus) drop silently instead of blanking the list.
     strict = False
 
     def get_queryset(self):
-        return MCPServer.objects.filter(scope=MCPServer.Visibility.USER).select_related("user").order_by("name")
+        return MCPServer.objects.select_related("user")
 
     def get_context_data(self, **kwargs):
+        user = self.request.user
+        filterset = self.filterset
+        names = shadowing_names()
+        # Runs first so it fills the result cache the paginator then counts and slices.
+        summary = summarize(filterset.qs, shadowing_names=names, viewer=user)
         ctx = super().get_context_data(**kwargs)
-        ctx["is_admin"] = self.request.user.is_admin
-        # Fetch every global row once; the read-only section shows them all and
-        # the name set drives shadow detection on the personal rows.
-        global_rows = list(MCPServer.objects.global_servers())
-        # Shadow detection mirrors deduped_pool_rows: only a non-disabled global shadows a
-        # user row, so a disabled global must not badge one that actually still loads.
-        shadowing_names = {s.name for s in global_rows if s.is_loadable}
-        _decorate(ctx["your_servers"], global_names=shadowing_names)
-        ctx["global_servers"] = _decorate(global_rows)
-        form = ctx["filter"].form
-        cleaned = form.cleaned_data if form.is_valid() else {}
-        ctx["selected_owner"] = cleaned.get("owner")
+        for server in ctx["page_obj"].object_list:
+            _decorate_row(server, user=user, shadowing_names=names)
+        cleaned = filterset.form.cleaned_data if filterset.is_bound and filterset.form.is_valid() else {}
+        selected_scope = cleaned.get("scope") or ""
+        ctx.update(
+            summary=summary,
+            scope_counts=scope_counts(filterset.qs_without_scope),
+            is_admin=user.is_admin,
+            selected_scope=selected_scope,
+            owner_label=_owner_label(filterset.owner_user, viewer=user),
+            narrowed=bool((cleaned.get("q") or "").strip() or selected_scope or filterset.owner_user),
+        )
         return ctx
 
 
@@ -356,17 +348,21 @@ class MCPServerDeleteView(LoginRequiredMixin, View):
         if reject := self._reject_builtin(request, obj):
             return reject
         _pin_nav_section(request, obj)
-        return render(request, "mcp_connectors/confirm_delete.html", {"object": obj})
+        breadcrumbs = [
+            Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
+            Breadcrumb(label=obj.name, url=reverse("mcp_connectors:detail", args=[obj.pk])),
+            Breadcrumb(label=_("Delete"), url=None),
+        ]
+        return render(request, "mcp_connectors/confirm_delete.html", {"object": obj, "breadcrumbs": breadcrumbs})
 
     def post(self, request, pk):
         obj = MCPServer.objects.manageable_get(request.user, pk)
         if reject := self._reject_builtin(request, obj):
             return reject
         name = obj.name
-        url = _list_url_for(obj)
         obj.delete()
         messages.success(request, _("MCP server '%(name)s' deleted.") % {"name": name})
-        return redirect(url)
+        return redirect("mcp_connectors:list")
 
 
 class MCPServerStatusView(LoginRequiredMixin, View):
@@ -520,6 +516,40 @@ def _safe_next(request) -> str:
     if next_url.startswith("/") and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
         return next_url
     return reverse("mcp_connectors:list")
+
+
+def _decorate_row(server, *, user, shadowing_names: frozenset[str]) -> None:
+    server.details_visible = server.details_visible_to(user)
+    server.can_manage = server.manageable_by(user)
+    server.state = row_state(server, shadowing_names=shadowing_names, show_reason=server.editable_by(user))
+    server.tools_label = _tools_label(server, details_visible=server.details_visible)
+    server.meta = _row_meta(server, details_visible=server.details_visible)
+
+
+def _tools_label(server: MCPServer, *, details_visible: bool) -> str:
+    """A viewer who can't see the details gets the count of active tools, never how many are switched off."""
+    if server.tools_synced_at is None:
+        return gettext("Not synced")
+    on = len(services.exposed_tools(server))
+    if details_visible and server.tool_filter_mode != MCPServer.FilterMode.NONE:
+        return gettext("%(on)d of %(total)d") % {"on": on, "total": len(server.discovered_tools or [])}
+    return ngettext("%(count)d tool", "%(count)d tools", on) % {"count": on}
+
+
+def _row_meta(server: MCPServer, *, details_visible: bool) -> str:
+    transport = server.transport.upper()
+    if details_visible:
+        parts = urlsplit(server.url)
+        return f"{parts.netloc.rpartition('@')[2]}{parts.path.rstrip('/')} · {transport}"
+    return f"{transport} · {server.description}" if server.description else transport
+
+
+def _owner_label(owner, *, viewer) -> str:
+    if owner is None:
+        return gettext("Any owner")
+    if owner.pk == viewer.pk:
+        return gettext("Owner: you")
+    return gettext("Owner: %(name)s") % {"name": owner.name or owner.email}
 
 
 def _tool_rows(discovered: list[dict], *, mode: str, items: list[str]) -> list[dict]:
