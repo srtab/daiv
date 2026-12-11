@@ -1,0 +1,133 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% if object %}{{ object.name }}{% else %}{% translate "New MCP server" %}{% endif %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'core/js/django-formset.js' %}"></script>
+<script defer src="{% static 'mcp_connectors/js/mcp-server-page.js' %}"></script>
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{{ page_init|json_script:"mcp-server-page-init" }}
+
+<div x-data="mcpServerPage({
+         ...JSON.parse(document.getElementById('mcp-server-page-init').textContent),
+         testUrl: '{% url 'mcp_connectors:test' %}',
+         {% if page_mode == "create" %}nameCheckUrl: '{% url 'mcp_connectors:name_check' %}',{% endif %}
+         dirty: {{ form.is_bound|yesno:'true,false' }},
+     })">
+
+    {% include "mcp_connectors/_page_head.html" %}
+
+    {% if page_mode != "create" and page_mode != "read" %}
+    {% translate "Unsaved changes" as unsaved %}
+    <div class="sr-only" role="status" x-text="dirty ? '{{ unsaved|escapejs }}' : ''"></div>
+    {% endif %}
+
+    {% if form.non_field_errors %}
+    <div class="notice notice--fail notice--banner mt-6">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0">
+            {% for error in form.non_field_errors %}
+            <p class="notice__title">{{ error }}</p>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if headers_locked %}
+    <div class="notice notice--found mt-6">
+        {% icon "lock-closed" "notice__icon" %}
+        <p>
+            {% translate "Stored headers could not be decrypted (encryption key changed?). Saving is disabled until they are reset." %}
+        </p>
+    </div>
+    {% endif %}
+
+    {% if page_mode == "manage" %}
+    <div class="notice mt-6">
+        {% icon "lock-closed" "notice__icon" %}
+        <p>
+            {% blocktranslate with owner=object.user.name|default:object.user.username %}{{ owner }}’s personal server. Only {{ owner }} can change its connection and tools.{% endblocktranslate %}
+        </p>
+    </div>
+    {% endif %}
+
+    <div class="schedule-page">
+        {% if can_edit %}
+        <form id="mcp-page-form" method="post" x-ref="form" class="schedule-page__form" @submit="allOff && $event.preventDefault()">
+            {% csrf_token %}
+            {% if object %}<input type="hidden" name="name" value="{{ object.name }}">{% endif %}
+            <div class="schedule-page__fields">
+                {% if can_pick_scope %}{% include "mcp_connectors/_card_who.html" %}{% endif %}
+                {% include "mcp_connectors/_card_loads.html" %}
+                {% include "mcp_connectors/_card_description.html" %}
+                {% include "mcp_connectors/_card_connection.html" %}
+                {% include "mcp_connectors/_card_tools.html" %}
+            </div>
+
+            {% if page_mode == "create" %}
+            <div class="save-bar">
+                <span class="save-bar__status">
+                    <span x-show="testState !== 'ok'">{% translate "Not tested yet" %}</span>
+                    <span x-show="testState === 'ok'" x-cloak>{% translate "Connection works" %}</span>
+                </span>
+                <div class="save-bar__actions">
+                    <a href="{{ cancel_url }}" class="btn-secondary btn-sm">{% translate "Cancel" %}</a>
+                    <button type="submit" class="btn-accent btn-sm" :disabled="allOff">{% translate "Create server" %}</button>
+                </div>
+            </div>
+            {% else %}
+            <div class="save-bar" x-show="dirty" x-cloak>
+                <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+                <div class="save-bar__actions">
+                    <a href="{% url 'mcp_connectors:detail' object.pk %}" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
+                    <button type="submit" class="btn-accent btn-sm"{% if headers_locked %} disabled{% endif %}
+                            :disabled="{{ headers_locked|yesno:'true,false' }} || allOff">{% translate "Save changes" %}</button>
+                </div>
+            </div>
+            {% endif %}
+        </form>
+        {% else %}
+        <div class="schedule-page__form">
+            <div class="schedule-page__fields">
+                {% include "mcp_connectors/_card_loads.html" %}
+                {% include "mcp_connectors/_card_description.html" %}
+                {% include "mcp_connectors/_card_connection.html" %}
+                {% include "mcp_connectors/_card_tools.html" %}
+            </div>
+            {% if page_mode == "manage" %}
+            <div class="save-bar" x-show="dirty" x-cloak>
+                <span class="save-bar__status"><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+                <div class="save-bar__actions">
+                    <button type="button" class="btn-secondary btn-sm" @click="discard()">{% translate "Discard" %}</button>
+                    <button type="submit" form="mcp-status-form" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if page_mode == "create" %}
+        {% include "mcp_connectors/_rail_create_checks.html" %}
+        {% else %}
+        {% include "mcp_connectors/_rail_health.html" %}
+        <div class="schedule-page__rail">
+            {% if object.is_loadable and not about.shadowed %}
+            <div hx-get="{% url 'schedule_mcp_usage' object.pk %}" hx-trigger="load" hx-swap="outerHTML" class="hidden"></div>
+            {% endif %}
+            {% include "mcp_connectors/_rail_about.html" %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock app_content %}

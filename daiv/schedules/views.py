@@ -10,11 +10,13 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
-from mcp_connectors.selection import form_mcp_sheet_context
+from mcp_connectors.models import MCPServer
+from mcp_connectors.selection import form_mcp_sheet_context, override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError
@@ -25,6 +27,7 @@ from sessions.validators import MAX_REPOS_PER_BATCH
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import agent_picker_context
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.utils import safe_next
 from schedules.cadence import cadence_preview, countdown_formats
 from schedules.forms import CadenceForm, ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import ScheduledJob, ScheduleTemplate
@@ -60,13 +63,6 @@ def _subscriber_initial_json(schedule) -> str:
         for u in schedule.subscribers.all()
     ]
     return json.dumps(rows)
-
-
-def _safe_next(request, fallback: str) -> str:
-    next_url = request.POST.get("next", "")
-    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
-        return next_url
-    return fallback
 
 
 class _SchedulePageMixin(ContextMixin):
@@ -247,7 +243,7 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
 
     def post(self, request, pk):
         schedule = get_object_or_404(self.get_queryset(), pk=pk)
-        back = _safe_next(request, reverse("schedule_list"))
+        back = safe_next(request, reverse("schedule_list"))
         if schedule.is_fired_one_off:
             messages.error(request, f"Schedule '{schedule.name}' already ran once. Duplicate it to run it again.")
             return redirect(back)
@@ -301,6 +297,28 @@ class ScheduleNextRunsView(LoginRequiredMixin, View):
         return render(request, "schedules/_next_runs_preview.html", context)
 
 
+class MCPServerUsageView(LoginRequiredMixin, View):
+    """The schedules that change an MCP server's default, for its page's rail; an empty body when none do, or when a
+    global server of the same name takes those overrides."""
+
+    http_method_names = ["get"]
+
+    def get(self, request, server_pk):
+        server = MCPServer.objects.viewable_get(request.user, server_pk)
+        if not server.is_loadable or server.is_shadowed():
+            return HttpResponse()
+        value = override_against_default(server.is_default)
+        title = _("Switched off in") if server.is_default else _("Picked in")
+
+        candidates = ScheduledJob.objects.by_owner(request.user).filter(mcp_overrides__has_key=server.name)
+        if server.is_user_scoped:
+            candidates = candidates.filter(user_id=server.user_id)
+        schedules = [job for job in candidates.order_by("name") if job.mcp_overrides[server.name] == value]
+        if not schedules:
+            return HttpResponse()
+        return render(request, "schedules/_mcp_usage.html", {"title": title, "schedules": schedules})
+
+
 class ScheduleUnsubscribeView(LoginRequiredMixin, View):
     """Let a subscriber remove themselves from a schedule."""
 
@@ -312,7 +330,7 @@ class ScheduleUnsubscribeView(LoginRequiredMixin, View):
             raise Http404
         schedule.subscribers.remove(request.user)
         messages.success(request, f"You are no longer subscribed to '{schedule.name}'.")
-        return redirect(_safe_next(request, reverse("session_list")))
+        return redirect(safe_next(request, reverse("session_list")))
 
 
 class ScheduleDeleteView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, DeleteView):

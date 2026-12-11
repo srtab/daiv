@@ -143,10 +143,18 @@ class TestResolveActiveSection:
         assert _resolve_active_section(request) == "notifications"
 
     def test_nav_view_name_wins_over_resolved_url(self):
-        request = RequestFactory().get("/dashboard/mcp-servers/1/edit/")
-        request.resolver_match = type("Match", (), {"view_name": "mcp_connectors:edit"})()
-        request.nav_view_name = "mcp_connectors:global_list"
-        assert _resolve_active_section(request) == "mcp_servers_global"
+        request = RequestFactory().get("/")
+        request.resolver_match = type("Match", (), {"view_name": "sandbox_envs:list"})()
+        request.nav_view_name = "memory:list"
+        assert _resolve_active_section(request) == "memory"
+
+    @pytest.mark.parametrize(
+        "view_name", ["mcp_connectors:list", "mcp_connectors:create", "mcp_connectors:detail", "mcp_connectors:delete"]
+    )
+    def test_mcp_servers_section_covers_every_page(self, view_name):
+        request = RequestFactory().get("/")
+        request.resolver_match = type("Match", (), {"view_name": view_name})()
+        assert _resolve_active_section(request) == "mcp_servers"
 
     @pytest.mark.parametrize("view_name", ["schedule_detail", "schedule_next_runs"])
     def test_schedules_section_covers_the_detail_page(self, view_name):
@@ -174,7 +182,7 @@ class TestNavSidebar:
         ("view_name", "settings_mode"),
         [
             ("sandbox_envs:list", True),
-            ("mcp_connectors:global_list", True),
+            ("mcp_connectors:detail", True),
             ("schedule_template_list", True),
             ("schedule_list", False),
             ("insights", False),

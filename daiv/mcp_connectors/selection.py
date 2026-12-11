@@ -87,6 +87,15 @@ def overrides_from_switches(
     return diff_selection(selected - {name for name, on in switches.items() if not on}, pool)
 
 
+OVERRIDE_ON = "on"
+OVERRIDE_OFF = "off"
+
+
+def override_against_default(is_default: bool) -> str:
+    """The override that flips a server's default: ``off`` for a default server, ``on`` for an on-demand one."""
+    return OVERRIDE_OFF if is_default else OVERRIDE_ON
+
+
 def default_names(pool: Sequence[PoolEntry]) -> set[str]:
     return {entry.name for entry in pool if entry.is_default}
 
@@ -96,11 +105,8 @@ def diff_selection(selected: set[str], pool: Sequence[PoolEntry]) -> dict[str, s
     is ignored, so a stale checked box can never store an override for a vanished server."""
     overrides: dict[str, str] = {}
     for entry in pool:
-        checked = entry.name in selected
-        if checked and not entry.is_default:
-            overrides[entry.name] = "on"
-        elif entry.is_default and not checked:
-            overrides[entry.name] = "off"
+        if (entry.name in selected) != entry.is_default:
+            overrides[entry.name] = override_against_default(entry.is_default)
     return overrides
 
 
@@ -115,9 +121,9 @@ def effective_selection(overrides: dict, pool: Sequence[PoolEntry], *, warn: boo
     names = {entry.name for entry in pool}
     selected = default_names(pool)
     for name, value in (overrides or {}).items():
-        if value == "off":
+        if value == OVERRIDE_OFF:
             selected.discard(name)
-        elif value == "on":
+        elif value == OVERRIDE_ON:
             if name in names:
                 selected.add(name)
             elif warn:
@@ -141,7 +147,7 @@ def composer_mcp_context(user, overrides: dict | None = None) -> dict:
 
     rows = deduped_pool_rows(getattr(user, "pk", None))
     return {
-        "mcp_server_rows": composer_server_rows(rows),
+        "mcp_server_rows": composer_server_rows(rows, viewer=user),
         "mcp_servers_selected": sorted(effective_selection(overrides or {}, pool_from_rows(rows))),
     }
 
@@ -153,7 +159,7 @@ def form_mcp_sheet_context(form) -> dict:
 
     selected = list(form["mcp_servers"].value() or [])
     return {
-        "mcp_server_rows": composer_server_rows(form.mcp_rows),
+        "mcp_server_rows": composer_server_rows(form.mcp_rows, viewer=form.user),
         "mcp_servers_selected": selected,
         "mcp_selected_json": json.dumps(selected),
     }

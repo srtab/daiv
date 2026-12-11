@@ -1,6 +1,7 @@
 from django.urls import path
 
 from schedules.views import (
+    MCPServerUsageView,
     ScheduleCreateView,
     ScheduleDeleteView,
     ScheduleDuplicateView,
@@ -18,6 +19,7 @@ from schedules.views import (
 urlpatterns = [
     path("create/", ScheduleCreateView.as_view(), name="schedule_create"),
     path("next-runs/", ScheduleNextRunsView.as_view(), name="schedule_next_runs"),
+    path("mcp-usage/<int:server_pk>/", MCPServerUsageView.as_view(), name="schedule_mcp_usage"),
     path("templates/", ScheduleTemplateListView.as_view(), name="schedule_template_list"),
     path("templates/create/", ScheduleTemplateCreateView.as_view(), name="schedule_template_create"),
     path("templates/<int:pk>/edit/", ScheduleTemplateUpdateView.as_view(), name="schedule_template_update"),

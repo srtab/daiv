@@ -915,10 +915,6 @@ html {
            transition duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong;
   }
 
-  .mcp-tool-list__scroll {
-    @apply max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-ground p-1;
-  }
-
   .mcp-tool-row {
     @apply flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 hover:bg-surface-3;
   }
@@ -945,19 +941,179 @@ html {
     @apply text-status-found;
   }
 
-  /* Compact name pills for the exposed-tools list on the servers page. The body stays neutral so a
-     row of pills never competes with the status badges above it; read/write is a border tint only. */
-  .mcp-tool-pill,
   .suggestion-chip {
     @apply inline-flex items-center rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text;
   }
 
-  .mcp-tool-pill--ro {
-    border-color: var(--edge-clear);
+  .mcp-tool-row__switch {
+    @apply mt-px shrink-0;
+  }
+  .mcp-tool-row--static {
+    @apply cursor-default hover:bg-transparent;
   }
 
-  .mcp-tool-pill--rw {
-    border-color: var(--edge-found);
+  .mcp-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 8px;
+    align-items: start;
+  }
+  .mcp-header-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  @media (width >= theme(--breakpoint-sm)) {
+    .mcp-header-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 32px;
+    }
+    .mcp-header-row > :nth-child(2) {
+      grid-column: auto;
+      grid-row: auto;
+    }
+  }
+  .mcp-header-row__remove {
+    @apply mt-1.25;
+  }
+  .mcp-headers--literal-only option[value="env_ref"] {
+    display: none;
+  }
+
+  .mcp-test {
+    @apply mt-4.5 flex flex-wrap items-center justify-end gap-3;
+  }
+  .mcp-test__ok {
+    @apply text-sm text-status-clear;
+  }
+  .mcp-test__error {
+    @apply min-w-0 text-sm text-status-fail;
+  }
+  .mcp-test__run {
+    @apply inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mcp-tools {
+    @apply pb-2;
+  }
+  .mcp-tools__count {
+    @apply ml-1.5 font-mono text-[12px] font-normal tabular-nums text-text-faint;
+  }
+  .mcp-tools__controls {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .mcp-tools__filter {
+    @apply h-8.5 w-50 max-w-full py-0 text-[13px];
+  }
+  .mcp-tools__list {
+    @apply -mx-2 mt-3;
+  }
+  .mcp-tools__none {
+    @apply mt-3 text-[13px] text-text-muted;
+  }
+  .mcp-tools__foot {
+    @apply flex flex-wrap items-center justify-between gap-3 pt-3 pb-1.5;
+  }
+  .mcp-tools__more {
+    @apply text-[13px];
+  }
+  .segmented-nav--sm .segmented-nav__item {
+    @apply px-2.5 py-1 text-[12.5px];
+  }
+
+  .mcp-checks {
+    @apply pb-1.5;
+  }
+  .mcp-check {
+    @apply flex items-start gap-2.5 px-5 py-2.5 text-[13px];
+  }
+  .mcp-check__dot {
+    @apply mt-1.5;
+  }
+  .mcp-check__title {
+    @apply block text-text;
+  }
+  .mcp-check__detail {
+    @apply block font-mono text-[12px] text-text-faint;
+  }
+
+  /* The server list: `schedule-row` rows whose owner, tools and status columns start at the same x on every row
+     from `sm` up; below it the strip shares the second line with the menu and its columns shrink to fit. */
+  .mcp-list__search {
+    @apply relative min-w-50 flex-1 basis-60;
+  }
+  .owner-picker {
+    @apply relative;
+  }
+  .owner-btn {
+    @apply inline-flex h-10.5 max-w-full items-center gap-2 rounded-xl border border-border bg-surface-2 px-3 text-[13px]
+      text-text-muted transition-colors hover:text-text;
+  }
+  .owner-btn__label {
+    @apply max-w-[220px] truncate;
+  }
+  .owner-opt {
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] text-text hover:bg-surface-3;
+  }
+  .owner-opt[aria-pressed="true"] {
+    @apply bg-surface-3 text-text-strong;
+  }
+  .owner-opt__name {
+    @apply min-w-0 flex-1 truncate;
+  }
+  .owner-opt__count {
+    @apply shrink-0 font-mono text-[12px] text-text-faint;
+  }
+  .owner-pop__hint {
+    @apply px-2 pt-1.5 text-[12px] text-text-faint;
+  }
+  .owner-pop__options {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  .mcp-row__tile {
+    @apply font-mono text-[13px] font-semibold;
+  }
+  .mcp-row__title {
+    @apply flex min-w-0 items-center gap-2;
+  }
+  .schedule-row.mcp-row {
+    --mcp-owner-min: --spacing(8);
+    --mcp-tools-min: --spacing(5);
+    --mcp-strip-gap: --spacing(3);
+    @apply max-sm:gap-x-3;
+  }
+  .mcp-row .schedule-row__main {
+    @apply max-sm:basis-full;
+  }
+  .mcp-row .schedule-row__status {
+    @apply max-sm:min-w-0 max-sm:flex-1 max-sm:gap-x-(--mcp-strip-gap);
+  }
+  .mcp-row__owner {
+    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted max-sm:min-w-(--mcp-owner-min)
+      max-sm:flex-1;
+  }
+  .mcp-row__tools {
+    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto
+      max-sm:min-w-(--mcp-tools-min) max-sm:shrink max-sm:truncate;
+  }
+  /* Below `sm` the state never shrinks, so the count takes the overflow down to its minimum; the cap leaves the
+     owner's and the count's minimums and the two gaps, and a long reason truncates there. */
+  .mcp-row__state {
+    @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted max-sm:w-auto
+      max-sm:max-w-[calc(100%-var(--mcp-owner-min)-var(--mcp-tools-min)-2*var(--mcp-strip-gap))];
+  }
+  .mcp-row__state--fail {
+    @apply text-status-fail;
+  }
+  .mcp-row__state--warn {
+    @apply text-status-found;
+  }
+  .mcp-row__menu-label {
+    @apply label-caps px-3 pt-1.5 pb-1 text-text-faint;
+  }
+  .mcp-row__menu-section {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  .mcp-row__menu .card__menu-item:disabled {
+    @apply cursor-default bg-transparent text-text-strong;
   }
 }
 
@@ -1029,6 +1185,71 @@ html {
   }
   .field-error {
     @apply mt-1.5 text-[13px] text-status-fail;
+  }
+
+  /* A select and an input read as one field. The group takes the focus ring, so the controls inside drop theirs. */
+  .field-group {
+    display: flex;
+    align-items: stretch;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-ground);
+    transition: border-color 200ms;
+  }
+  .field-group:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-accent);
+  }
+  .field-group :focus-visible {
+    outline: none;
+  }
+  .field-group select {
+    flex: none;
+    width: auto;
+    border: 0;
+    border-right: 1px solid var(--color-border);
+    border-radius: 0;
+    appearance: none;
+    background: var(--color-surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b0' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19.5 8.25-7.5 7.5-7.5-7.5'/%3E%3C/svg%3E") no-repeat right 12px center / 14px 14px;
+    padding: 8px 34px 8px 14px;
+    @apply font-mono text-[13px] leading-normal font-medium;
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .field-group input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .choice-cards {
+    @apply mt-3.5 grid gap-2.5 sm:grid-cols-3;
+  }
+  .choice-cards--2 {
+    @apply sm:grid-cols-2;
+  }
+  .choice-card {
+    @apply flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-ground px-3.5 py-3
+      transition-colors duration-(--motion-fast);
+  }
+  .choice-card:has(:checked) {
+    @apply border-accent bg-surface-2;
+  }
+  .choice-card:has(:disabled) {
+    @apply cursor-default;
+  }
+  .choice-card__input {
+    @apply mt-0.75 shrink-0;
+  }
+  .choice-card__title {
+    @apply block text-[14px] font-medium text-text-strong;
+  }
+  .choice-card__desc {
+    @apply block text-[12.5px] text-text-muted;
   }
 
   /* An inline message box: neutral fill, the tone on the icon and a tinted border, so no text
@@ -5188,6 +5409,13 @@ html {
   }
   .picker-popover--wide { width: 340px; }
   .picker-popover--inset { left: 12px; }
+  @media (width >= 1100px) {
+    .picker-popover--owner {
+      left: auto;
+      right: 0;
+      width: 300px;
+    }
+  }
   /* Under the button that opened it, right edges aligned; the bottom sheet below 1100px ignores it. */
   @media (width >= 1100px) {
     .picker-popover--anchored {
@@ -6042,12 +6270,16 @@ html {
       grid-template-rows: auto auto 1fr;
       grid-template-areas: "form next" "form recent" "form about";
     }
+    /* An About with no rail card above it starts at the top, not under the empty rows' gaps. */
+    .schedule-page__form + .schedule-page__about,
+    .schedule-page__form + .schedule-page__rail { grid-area: next; }
   }
   .schedule-page__form { @apply min-w-0; grid-area: form; }
   .schedule-page__fields { @apply min-w-0 space-y-6; }
   .schedule-page__next { grid-area: next; }
   .schedule-page__recent { grid-area: recent; }
   .schedule-page__about { grid-area: about; }
+  .schedule-page__rail { @apply flex min-w-0 flex-col gap-6; grid-area: about; }
   .schedule-page__prompt { margin-right: 12px; }
 
   .schedule-card { @apply p-5; }
@@ -6114,6 +6346,7 @@ html {
   .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
   .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
   .save-bar__actions { @apply ml-auto flex items-center gap-2; }
+  .save-bar__actions .btn-accent:disabled { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
 
   /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
   .run-prompt {

@@ -586,8 +586,11 @@ for this**: a viewport breakpoint can't see the shell beside it — the sidebar 
 64px rail from `md:` and 17rem to 32rem from `lg:`, so the content area a `sm:`/`lg:` rule
 switches on is never the width the rule names. The same wrap — grow the
 details, floor them, let the controls fall below — is how list rows with trailing
-controls stack (`mcp_connectors/_server_list.html`), and it adapts per row when the
-controls are conditional.
+controls stack (`mcp_connectors/_server_row.html`), and it adapts per row when the
+controls are conditional. Below `sm` that row also drops its fixed column widths: the name
+takes the first line and the owner, tools and status strip shrinks beside the menu on the
+second. A viewport switch is safe there because no sidebar is on screen below `md:`, so the
+width `sm` names is the content's, less the gutters.
 
 ### Segmented Nav
 
@@ -734,14 +737,54 @@ take no classes. The standard field template is
 </div>
 ```
 
-A choice of a few options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
+A choice of a few short options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
 around `sr-only` radios: the checked one fills `surface-3` through `:has(:checked)`, so it needs
-no script. A bound field renders it through `core/_segmented_field.html`.
+no script. A bound field renders it through `core/_segmented_field.html`. When each option needs
+a line saying what it does, the choice is a row of choice cards instead (§Choice cards).
 
 ```html
 <div class="segmented-nav">
     <label class="segmented-nav__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
     <label class="segmented-nav__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
+</div>
+```
+
+### Choice cards
+
+A form's choice of two or three options that each need a line of explanation: when an MCP server
+loads, who it is for. `.choice-cards` stacks the cards on mobile and sets three columns from `sm:`
+(`.choice-cards--2` for two). Each `.choice-card` is a `<label>` on `ground` around a visible
+radio (`.choice-card__input`, which keeps the global focus ring), a `.choice-card__title` and a
+`.choice-card__desc`. The checked card takes an `accent` border on `surface-2` through
+`:has(:checked)`, so it needs no script; a disabled one drops the pointer cursor.
+
+```html
+<div class="choice-cards choice-cards--2" role="radiogroup" aria-labelledby="who-title">
+    <label class="choice-card">
+        <input type="radio" name="scope" value="user" class="choice-card__input" checked>
+        <span>
+            <span class="choice-card__title">Just me</span>
+            <span class="choice-card__desc">Loads only in runs you start.</span>
+        </span>
+    </label>
+    <label class="choice-card">…</label>
+</div>
+```
+
+### Field group
+
+A select and an input that read as one field: an MCP server's transport and URL, a header's mode
+and value. `.field-group` draws one `ground` well with the `border-border` edge; the select sits
+first on `surface-2`, in mono, with its own chevron and a divider after it, and the input takes
+the rest. The group draws the focus state (an `accent` border and ring on `:focus-within`), so the
+controls inside drop their own ring. Each control needs a label: the field's visible label names
+one, an `aria-label` or `sr-only` label the other.
+
+```html
+<label for="id_url" class="field-label">Server URL</label>
+<div class="field-group mt-1.5">
+    <select name="transport" aria-label="Transport">…</select>
+    <input type="url" id="id_url" name="url">
 </div>
 ```
 

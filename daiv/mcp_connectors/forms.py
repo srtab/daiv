@@ -4,10 +4,13 @@ import re
 from urllib.parse import urlsplit
 
 from django import forms
+from django.core.validators import validate_slug
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from automation.agent.mcp.schemas import ToolFilter
 from core.ssrf import BlockedAddressError, PublicResolver
-from mcp_connectors.constants import RESERVED_MCP_NAMES
+from mcp_connectors.constants import MCP_NAME_RE, RESERVED_MCP_NAMES
 from mcp_connectors.models import MCPServer
 
 _URL_CHECK_TIMEOUT_SECONDS = 5
@@ -64,8 +67,8 @@ def build_tool_choices(discovered_tools, selected):
     names. Returns ``[]`` when nothing was discovered — the caller then renders
     the textarea fail-safe so a transient discovery failure can't wipe a
     persisted allow/block filter. Otherwise: discovered tools first, then any
-    selected names not in the discovered list (``available=False``) so a
-    renamed/removed tool stays un-checkable.
+    selected names not in the discovered list (``available=False``), so a
+    renamed/removed tool stays listed and can still be switched.
     """
     if not discovered_tools:
         return []
@@ -102,21 +105,41 @@ def build_tool_choices(discovered_tools, selected):
     return rows
 
 
+def name_problem(name: str, *, scope: str, user) -> str | None:
+    """Why a new server in ``scope`` can't be called ``name``, or None. Shared by the create form and the live name
+    check, so it mirrors the DB's conditional UniqueConstraints, which ModelForm validation skips."""
+    if not MCP_NAME_RE.match(name):
+        return gettext("Use lowercase letters, digits and dashes, starting with a letter or digit.")
+    if name in RESERVED_MCP_NAMES:
+        return gettext("'%(name)s' is a reserved name and cannot be used.") % {"name": name}
+    global_taken = MCPServer.objects.global_servers().filter(name=name).exists()
+    if scope == MCPServer.Visibility.USER and global_taken:
+        return gettext("'%(name)s' is already used by a global MCP server. Choose a different name.") % {"name": name}
+    if scope == MCPServer.Visibility.GLOBAL:
+        duplicate = global_taken
+    else:
+        duplicate = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, user=user, name=name).exists()
+    if duplicate:
+        return gettext("An MCP server named '%(name)s' already exists. Choose a different name.") % {"name": name}
+    return None
+
+
 class MCPServerForm(forms.ModelForm):
     """Create/edit an MCP server (global or user-scoped).
 
-    ``scope`` is not a form field: it is fixed by the entry point — the create
-    view's URL route supplies it as a kwarg, and on edit it is derived from the
-    immutable instance value. Tool-filter items always use a getlist-aware
-    textarea widget for data handling; the discovered-tool checkbox list is
-    rendered by the template from ``build_tool_choices`` context, not by
-    swapping this field's widget. On edit, ``name`` is immutable
+    ``scope`` is not a form field: the create view supplies it as a kwarg, and on
+    edit it is derived from the immutable instance value. Tool-filter items always
+    use a getlist-aware textarea widget for data handling; the discovered-tool
+    checkbox list is rendered by the template from ``build_tool_choices`` context,
+    not by swapping this field's widget. On edit, ``name`` is immutable
     (read-only + ``clean_name`` guard).
     """
 
     tool_filter_items = ToolFilterItemsField(
         required=False,
-        widget=MultiValueTextarea(attrs={"rows": 4, "placeholder": _("one tool name per line")}),
+        widget=MultiValueTextarea(
+            attrs={"rows": 4, "placeholder": _("one tool name per line"), "x-model": "fallbackItems"}
+        ),
         help_text=_("One tool name per line."),
     )
 
@@ -137,10 +160,17 @@ class MCPServerForm(forms.ModelForm):
             if scope not in (MCPServer.Visibility.USER, MCPServer.Visibility.GLOBAL):
                 raise ValueError("MCPServerForm requires an explicit scope for creates.")
             self.scope = scope
+            # clean_name reports the shape with name_problem's message, as the live name check does.
+            name_field = self.fields["name"]
+            name_field.validators = [v for v in name_field.validators if v is not validate_slug]
 
     def clean_name(self):
         name = self.cleaned_data["name"]
-        if self.instance.pk is not None and name != self.instance.name:
+        if self.instance.pk is None:
+            if problem := name_problem(name, scope=self.scope, user=self.user):
+                raise forms.ValidationError(problem)
+            return name
+        if name != self.instance.name:
             raise forms.ValidationError(
                 _("Renaming an existing MCP server is not supported. Delete and re-create instead.")
             )
@@ -171,47 +201,25 @@ class MCPServerForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        name = cleaned.get("name")
-        # Name uniqueness lives in the model's *conditional* UniqueConstraints
-        # (``mcp_global_name_unique`` / ``mcp_user_name_unique``). ModelForm
-        # validation can't see them: their condition references ``scope``/``user``,
-        # which are not form fields and so are excluded from constraint validation —
-        # a duplicate would otherwise pass ``clean()`` and 500 with an IntegrityError
-        # at ``save()``. Re-check the collision here on create so it surfaces as a
-        # friendly field error instead.
-        if self.instance.pk is None and name:
-            if (
-                self.scope == MCPServer.Visibility.USER
-                and MCPServer.objects.global_servers().filter(name=name).exists()
-            ):
-                # A user-scoped create must not reuse a global server's name (global
-                # wins at runtime; block it up front to avoid a silently-shadowed row).
-                self.add_error(
-                    "name",
-                    _("'%(name)s' is already used by a global MCP server. Choose a different name.") % {"name": name},
-                )
-            elif self._duplicate_in_scope(name):
-                self.add_error(
-                    "name",
-                    _("An MCP server named '%(name)s' already exists. Choose a different name.") % {"name": name},
-                )
-        if (
-            cleaned.get("tool_filter_mode")
-            and cleaned["tool_filter_mode"] != MCPServer.FilterMode.NONE
-            and not cleaned.get("tool_filter_items")
-        ):
-            self.add_error(
-                "tool_filter_items", _("At least one item is required when a filter mode other than 'none' is set.")
-            )
+        mode = cleaned.get("tool_filter_mode")
+        items = cleaned.get("tool_filter_items")
+        all_off = _("Switch on at least one tool, or set the server to Disabled.")
+        if mode == MCPServer.FilterMode.NONE:
+            cleaned["tool_filter_items"] = []
+        elif mode and not items:
+            if mode == MCPServer.FilterMode.ALLOW:
+                message = all_off
+            else:
+                message = _("At least one item is required when a filter mode other than 'none' is set.")
+            self.add_error("tool_filter_items", message)
+        elif mode and self._leaves_every_discovered_tool_off(mode, items):
+            self.add_error("tool_filter_items", all_off)
         return cleaned
 
-    def _duplicate_in_scope(self, name: str) -> bool:
-        """Whether ``name`` already exists within the create's target scope — mirrors
-        the DB's conditional UniqueConstraints (global: name; user: user+name), which
-        ModelForm validation skips because ``scope``/``user`` aren't form fields."""
-        if self.scope == MCPServer.Visibility.GLOBAL:
-            return MCPServer.objects.global_servers().filter(name=name).exists()
-        return MCPServer.objects.filter(scope=MCPServer.Visibility.USER, user=self.user, name=name).exists()
+    def _leaves_every_discovered_tool_off(self, mode: str, items: list[str]) -> bool:
+        discovered = [tool["name"] for tool in self.instance.discovered_tools or []]
+        tool_filter = ToolFilter(mode=mode, items=items)
+        return bool(discovered) and not any(tool_filter.allows(name) for name in discovered)
 
     def save(self, commit: bool = True) -> MCPServer:
         self.instance.tool_filter_items = self.cleaned_data.get("tool_filter_items", [])

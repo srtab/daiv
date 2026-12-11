@@ -104,6 +104,27 @@ def test_tool_filter_items_parsed_from_newline_separated_text():
     assert obj.tool_filter_items == ["search_events", "find_organizations"]
 
 
+@pytest.mark.django_db
+def test_no_filter_stores_no_tool_items():
+    existing = MCPServer.objects.create(
+        name="demo", transport="http", url="http://demo.test/mcp", tool_filter_mode="allow", tool_filter_items=["a"]
+    )
+    data = {
+        "name": "demo",
+        "transport": "http",
+        "url": "http://demo.test/mcp",
+        "status": "active",
+        "tool_filter_mode": "none",
+        "tool_filter_items": "a\nb",
+    }
+    form = MCPServerForm(data=data, instance=existing)
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["tool_filter_items"] == []
+    assert form.save().tool_filter_items == []
+    existing.refresh_from_db()
+    assert (existing.tool_filter_mode, existing.tool_filter_items) == ("none", [])
+
+
 def _formset_data(rows, prefix="headers", initial_forms=0):
     """Build POST data for a Django formset with N rows.
 
@@ -464,11 +485,8 @@ def test_build_tool_choices_skips_empty_and_deduplicates():
 
 
 # ---------------------------------------------------------------------------
-# Scope is not a form field: it comes from the create view's URL entry point
-# (``scope=`` kwarg) or, on edit, from the instance. The old member-scope-choice
-# restriction and "Only administrators can create global MCP servers" clean_scope
-# validation are gone — that guard is now the view-level 403 on global_create
-# (see test_views.py::test_global_create_forbidden_for_member).
+# Scope is not a form field: the create view passes it as the ``scope=`` kwarg
+# (members always get "user"), and on edit it comes from the instance.
 # ---------------------------------------------------------------------------
 
 
@@ -548,6 +566,51 @@ def test_user_create_allows_name_used_by_another_user(member_user, admin_user):
     )
     form = MCPServerForm(data=_data(name="shared"), user=member_user, scope=MCPServer.Visibility.USER)
     assert form.is_valid(), form.errors
+
+
+def _taken_names(user):
+    MCPServer.objects.create(
+        name="taken", scope=MCPServer.Visibility.GLOBAL, transport=MCPServer.Transport.HTTP, url="https://g.test/mcp"
+    )
+    MCPServer.objects.create(
+        name="mine",
+        scope=MCPServer.Visibility.USER,
+        user=user,
+        transport=MCPServer.Transport.HTTP,
+        url="https://u.test/mcp",
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("Bad Name", "Use lowercase letters, digits and dashes, starting with a letter or digit."),
+        ("new", "'new' is a reserved name and cannot be used."),
+        ("taken", "'taken' is already used by a global MCP server. Choose a different name."),
+        ("mine", "An MCP server named 'mine' already exists. Choose a different name."),
+    ],
+    ids=["bad-shape", "reserved", "global-collision", "own-duplicate"],
+)
+def test_name_problem_matches_form_errors(member_user, name, message):
+    _taken_names(member_user)
+    form = MCPServerForm(data=_data(name=name), user=member_user, scope=MCPServer.Visibility.USER)
+
+    assert mcp_forms.name_problem(name, scope=MCPServer.Visibility.USER, user=member_user) == message
+    assert not form.is_valid()
+    assert form.errors["name"] == [message]
+
+
+@pytest.mark.django_db
+def test_name_problem_for_everyone_checks_only_global_names(member_user, admin_user):
+    _taken_names(member_user)
+
+    assert mcp_forms.name_problem("fresh", scope=MCPServer.Visibility.USER, user=member_user) is None
+    assert mcp_forms.name_problem("mine", scope=MCPServer.Visibility.GLOBAL, user=admin_user) is None
+    assert (
+        mcp_forms.name_problem("taken", scope=MCPServer.Visibility.GLOBAL, user=admin_user)
+        == "An MCP server named 'taken' already exists. Choose a different name."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -786,3 +849,66 @@ def test_editing_a_personal_server_without_changing_its_address_skips_the_lookup
 
     assert form.is_valid(), form.errors
     assert fake_dns.lookups == []
+
+
+@pytest.mark.django_db
+def test_allow_with_no_tools_says_switch_one_on_or_disable():
+    form = MCPServerForm(
+        data={
+            "name": "demo",
+            "transport": "http",
+            "url": "http://demo",
+            "status": "active",
+            "tool_filter_mode": "allow",
+            "tool_filter_items": "",
+        },
+        scope=MCPServer.Visibility.USER,
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+def _synced_global(*tools):
+    return MCPServer.objects.create(
+        name="srv",
+        scope=MCPServer.Visibility.GLOBAL,
+        transport="http",
+        url="https://x.test/mcp",
+        discovered_tools=[{"name": t} for t in tools],
+    )
+
+
+@pytest.mark.django_db
+def test_block_naming_every_discovered_tool_says_switch_one_on_or_disable(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="block", tool_filter_items="a\nb\ngone"), instance=server, user=admin_user
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+@pytest.mark.django_db
+def test_allow_naming_only_gone_tools_says_switch_one_on_or_disable(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="allow", tool_filter_items="gone"), instance=server, user=admin_user
+    )
+    assert not form.is_valid()
+    assert form.errors["tool_filter_items"] == ["Switch on at least one tool, or set the server to Disabled."]
+
+
+@pytest.mark.django_db
+def test_allow_keeping_one_discovered_tool_on_is_valid(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(
+        data=_data(tool_filter_mode="allow", tool_filter_items="gone\nb"), instance=server, user=admin_user
+    )
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.django_db
+def test_block_leaving_one_discovered_tool_on_is_valid(admin_user):
+    server = _synced_global("a", "b")
+    form = MCPServerForm(data=_data(tool_filter_mode="block", tool_filter_items="a"), instance=server, user=admin_user)
+    assert form.is_valid(), form.errors

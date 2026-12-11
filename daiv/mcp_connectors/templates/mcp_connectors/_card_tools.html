@@ -1,0 +1,143 @@
+{% load i18n %}
+{% translate "{on} of {total} on" as tools_on_format %}
+<section id="mcp-tools" class="panel schedule-card mcp-tools" aria-labelledby="mcp-tools-title">
+    <div class="schedule-card__head">
+        <h2 id="mcp-tools-title" class="schedule-card__title">
+            {% translate "Tools" %}
+            {% if tool_choices and page_mode != "read" or tools_from_test %}
+            <span class="mcp-tools__count"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}
+                  x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', offeredOnCount).replace('{total}', offeredNames.length)"></span>
+            {% endif %}
+        </h2>
+        {% if tool_choices or tools_from_test %}
+        <div class="mcp-tools__controls"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}>
+            <label for="mcp-tool-query" class="sr-only">{% translate "Filter tools" %}</label>
+            <input id="mcp-tool-query" type="text" x-model="toolQuery" @keydown.enter.prevent autocomplete="off"
+                   placeholder="{% translate 'Filter tools…' %}" class="mcp-tools__filter">
+            {% if page_mode != "read" %}
+            <div class="segmented-nav segmented-nav--sm" role="group" aria-label="{% translate 'Show tools' %}">
+                <button type="button" class="segmented-nav__item" aria-pressed="true"
+                        :aria-pressed="toolView === 'all'" @click="toolView = 'all'">{% translate "All" %}</button>
+                <button type="button" class="segmented-nav__item" aria-pressed="false"
+                        :aria-pressed="toolView === 'on'" @click="toolView = 'on'">{% translate "On" %}</button>
+                <button type="button" class="segmented-nav__item" aria-pressed="false"
+                        :aria-pressed="toolView === 'off'" @click="toolView = 'off'">{% translate "Off" %}</button>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+    {% if tools_from_test %}
+    {% if page_mode == "create" %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
+        <p class="empty-state__body">{% translate "Skip it and every tool the server offers will load; you can switch tools off later." %}</p>
+    </div>
+    {% elif tools_fallback %}
+    <fieldset class="mt-4 space-y-4" x-show="!toolNames.length" :disabled="toolNames.length > 0">
+        {% include "core/_segmented_field.html" with field=form.tool_filter_mode model="fallbackMode" %}
+        <div x-show="fallbackMode !== 'none'">
+            <label for="{{ form.tool_filter_items.id_for_label }}" class="field-label">{{ form.tool_filter_items.label }}</label>
+            <div class="mt-1.5">{{ form.tool_filter_items }}</div>
+            <p class="field-help">{% translate "One tool name per line. Test the connection to pick from the discovered list." %}</p>
+        </div>
+    </fieldset>
+    {% elif object.tools_synced_at %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "No tools exposed" %}</p>
+    </div>
+    {% else %}
+    <div class="empty-state empty-state--compact" x-show="!toolNames.length">
+        <p class="empty-state__title">{% translate "Test the connection to see this server’s tools" %}</p>
+    </div>
+    {% endif %}
+    <div class="mcp-tools__list" x-show="toolNames.length" x-cloak>
+        <template x-for="tool in tools" :key="tool.name">
+            <label class="mcp-tool-row" data-tool-row x-show="shows(tool.name)">
+                <span class="toggle-switch mcp-tool-row__switch">
+                    <input type="checkbox" role="switch" class="toggle-switch__input" :value="tool.name" x-model="on">
+                    <span class="toggle-switch__track"></span>
+                </span>
+                <span class="min-w-0">
+                    <span class="flex min-w-0 items-center gap-2">
+                        <span class="mcp-tool-row__name min-w-0 truncate" x-text="tool.name"></span>
+                        <span class="mcp-tool-row__pill mcp-tool-row__pill--ro" x-show="tool.read_only === true">{% translate "Read only" %}</span>
+                        <span class="mcp-tool-row__pill mcp-tool-row__pill--rw" x-show="tool.read_only === false">{% translate "Writes" %}</span>
+                    </span>
+                    <span class="mcp-tool-row__desc" x-show="tool.available === false">{% translate "No longer offered" %}</span>
+                    <span class="mcp-tool-row__desc" x-show="tool.description" x-text="tool.description" :title="tool.description"></span>
+                </span>
+            </label>
+        </template>
+    </div>
+    <p class="mcp-tools__none" x-show="toolNames.length && !matchCount" x-cloak>{% translate "No tools match" %}</p>
+    {% elif tool_choices %}
+    <div class="mcp-tools__list">
+        {% for row in tool_choices %}
+        <label class="mcp-tool-row{% if not can_edit %} mcp-tool-row--static{% endif %}" data-tool-row data-tool-name="{{ row.name }}"
+               x-show="shows('{{ row.name|escapejs }}')"{% if forloop.counter > 8 %} x-cloak{% endif %}>
+            {% if page_mode != "read" %}
+            <span class="toggle-switch mcp-tool-row__switch">
+                <input type="checkbox" role="switch" class="toggle-switch__input" value="{{ row.name }}" x-model="on"
+                       {% if row.on %}checked{% endif %}{% if not can_edit %} disabled{% endif %}>
+                <span class="toggle-switch__track"></span>
+            </span>
+            {% endif %}
+            <span class="min-w-0">
+                <span class="flex min-w-0 items-center gap-2">
+                    <span class="mcp-tool-row__name min-w-0 truncate">{{ row.name }}</span>
+                    {% if row.read_only is True %}<span class="mcp-tool-row__pill mcp-tool-row__pill--ro">{% translate "Read only" %}</span>
+                    {% elif row.read_only is False %}<span class="mcp-tool-row__pill mcp-tool-row__pill--rw">{% translate "Writes" %}</span>{% endif %}
+                </span>
+                {% if not row.available %}<span class="mcp-tool-row__desc">{% translate "No longer offered" %}</span>
+                {% elif row.description %}<span class="mcp-tool-row__desc" title="{{ row.description }}">{{ row.description }}</span>{% endif %}
+            </span>
+        </label>
+        {% endfor %}
+    </div>
+    <p class="mcp-tools__none" x-show="!matchCount" x-cloak>{% translate "No tools match" %}</p>
+    {% elif page_mode == "manage" and not object.tools_synced_at %}
+    <div class="empty-state empty-state--compact">
+        <p class="empty-state__title">{% translate "Refresh tools to see this server’s tools" %}</p>
+    </div>
+    {% else %}
+    <div class="empty-state empty-state--compact">
+        <p class="empty-state__title">{% translate "No tools exposed" %}</p>
+    </div>
+    {% endif %}
+
+    {% if can_edit %}
+    <input type="hidden" name="tool_filter_mode" value="{{ tool_filter_mode }}" :value="filterMode"{% if tools_fallback %} disabled :disabled="!toolNames.length"{% endif %}>
+    <input type="hidden" name="tool_filter_items"
+           value="{% for item in tool_filter_items %}{{ item }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}"
+           :value="filterItems.join('\n')"{% if tools_fallback %} disabled :disabled="!toolNames.length"{% endif %}>
+    {% translate "Switch on at least one tool, or set the server to Disabled." as all_off %}
+    {% for error in form.tool_filter_mode.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    {% for error in form.tool_filter_items.errors %}{% if error != all_off %}<p class="field-error">{{ error }}</p>{% endif %}{% endfor %}
+    {% if all_off in form.tool_filter_items.errors %}
+    <p class="field-error" role="alert">{{ all_off }}</p>
+    {% elif tool_choices or tools_from_test %}
+    <p class="field-error" role="alert" x-show="allOff" x-cloak>{{ all_off }}</p>
+    {% endif %}
+    {% endif %}
+
+    {% if tool_choices and page_mode != "read" or tool_choices|length > 8 or tools_from_test %}
+    <div class="schedule-card__divider mcp-tools__foot"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}>
+        {% if page_mode != "read" %}
+        <label class="schedule-card__toggle mt-0">
+            <span class="toggle-switch">
+                <input type="checkbox" role="switch" class="toggle-switch__input" x-model="keepNewOn"
+                       {% if tool_filter_mode != "allow" %}checked{% endif %}{% if not can_edit %} disabled{% endif %}>
+                <span class="toggle-switch__track"></span>
+            </span>
+            <span>{% translate "Turn on tools the server adds later" %}</span>
+        </label>
+        {% endif %}
+        <button type="button" class="link mcp-tools__more" x-show="!showAll && matchCount > 8" @click="showAll = true"
+                {% if tool_choices|length <= 8 %}x-cloak{% endif %}>
+            {% translate "Show all" %} <span x-text="matchCount">{{ tool_choices|length }}</span>
+        </button>
+    </div>
+    {% endif %}
+</section>

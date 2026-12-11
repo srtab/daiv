@@ -1,0 +1,20 @@
+{% load i18n %}
+<section class="panel schedule-card" aria-labelledby="mcp-who-title">
+    <h2 id="mcp-who-title" class="schedule-card__title">{% translate "Who it’s for" %}</h2>
+    <div class="choice-cards choice-cards--2" role="radiogroup" aria-labelledby="mcp-who-title">
+        <label class="choice-card">
+            <input type="radio" name="scope" value="user" x-model="scope" class="choice-card__input"{% if scope == "user" %} checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{% translate "Just me" %}</span>
+                <span class="choice-card__desc">{% translate "Loads only in runs you start. Headers are stored values only." %}</span>
+            </span>
+        </label>
+        <label class="choice-card">
+            <input type="radio" name="scope" value="global" x-model="scope" class="choice-card__input"{% if scope == "global" %} checked{% endif %}>
+            <span>
+                <span class="choice-card__title">{% translate "Everyone" %}</span>
+                <span class="choice-card__desc">{% translate "A global server for every member’s runs. Headers can read env vars." %}</span>
+            </span>
+        </label>
+    </div>
+</section>

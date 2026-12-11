@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-14 22:30+0000\n"
+"POT-Creation-Date: 2026-12-11 02:53+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -20,6 +20,55 @@ msgstr ""
 
 msgid "Schedules"
 msgstr "Agendamentos"
+
+msgid "due now"
+msgstr "agora"
+
+#, python-format
+msgid "in %(days)d d %(hours)d h"
+msgstr "daqui a %(days)d d %(hours)d h"
+
+#, python-format
+msgid "in %(hours)d h %(minutes)d m"
+msgstr "daqui a %(hours)d h %(minutes)d m"
+
+#, python-format
+msgid "in %(minutes)d m"
+msgstr "daqui a %(minutes)d m"
+
+msgid "Today"
+msgstr "Hoje"
+
+msgid "Tomorrow"
+msgstr "Amanhã"
+
+#, python-format
+msgid "In %(count)d day"
+msgid_plural "In %(count)d days"
+msgstr[0] "Daqui a %(count)d dia"
+msgstr[1] "Daqui a %(count)d dias"
+
+msgid "Every hour"
+msgstr "A cada hora"
+
+msgid "Custom"
+msgstr "Personalizado"
+
+msgid "Once"
+msgstr "Uma vez"
+
+msgid "Every day"
+msgstr "Todos os dias"
+
+msgid "Every weekday"
+msgstr "Todos os dias úteis"
+
+#, python-format
+msgid "Every %(days)s"
+msgstr "Todas as %(days)s"
+
+msgid "This schedule already ran once. Duplicate it to run it again."
+msgstr "Este agendamento já foi executado uma vez. Duplique-o para o executar novamente."
 
 msgid "Hourly"
 msgstr "De hora a hora"
@@ -33,12 +82,6 @@ msgstr "Dias úteis"
 msgid "Weekly"
 msgstr "Semanalmente"
 
-msgid "Custom"
-msgstr "Personalizado"
-
-msgid "Once"
-msgstr "Uma vez"
-
 msgid "Watch & find"
 msgstr "Vigiar e encontrar"
 
@@ -47,6 +90,12 @@ msgstr "Fazer e alterar"
 
 msgid "Report"
 msgstr "Relatar"
+
+msgid "No repository access"
+msgstr "Sem acesso ao repositório"
+
+msgid "Unexpected error"
+msgstr "Erro inesperado"
 
 msgid "A cron expression is required for Custom frequency."
 msgstr "É necessária uma expressão cron para a frequência Personalizado."
@@ -57,6 +106,12 @@ msgstr "Expressão cron inválida. Use cinco campos separados por espaços: minu
 msgid "Time is required for this frequency."
 msgstr "A hora é obrigatória para esta frequência."
 
+msgid "Days must be distinct weekdays, 0 (Sunday) to 6 (Saturday)."
+msgstr "Os dias têm de ser dias da semana distintos, de 0 (domingo) a 6 (sábado)."
+
+msgid "Pick at least one day."
+msgstr "Escolha pelo menos um dia."
+
 msgid "Date and time is required for a one-off schedule."
 msgstr "A data e hora são obrigatórias para um agendamento único."
 
@@ -65,6 +120,32 @@ msgstr "A hora agendada tem de estar no futuro."
 
 msgid "Date and time only applies to one-off schedules."
 msgstr "A data e hora só se aplicam a agendamentos únicos."
+
+#, python-format
+msgid "Custom: %(cron)s"
+msgstr "Personalizado: %(cron)s"
+
+msgid "Once (pick a date)"
+msgstr "Uma vez (selecione uma data)"
+
+#, python-format
+msgid "Once: %(when)s"
+msgstr "Uma vez: %(when)s"
+
+#, python-format
+msgid "Weekly on %(days)s at %(time)s"
+msgstr "Semanalmente, %(days)s às %(time)s"
+
+#, python-format
+msgid "%(label)s at %(time)s"
+msgstr "%(label)s às %(time)s"
+
+msgid "Any repo"
+msgstr "Qualquer repositório"
+
+#, python-format
+msgid "%(label)s +%(extra)d more"
+msgstr "%(label)s +%(extra)d mais"
 
 msgid "user"
 msgstr "utilizador"
@@ -99,6 +180,12 @@ msgstr "hora"
 msgid "Time of day (used for Daily, Weekdays, and Weekly frequencies)."
 msgstr "Hora do dia (usada para as frequências Diariamente, Dias úteis e Semanalmente)."
 
+msgid "days of week"
+msgstr "dias da semana"
+
+msgid "Weekly only: cron weekdays to run on, 0 (Sunday) to 6 (Saturday)."
+msgstr "Só semanal: dias da semana cron em que executar, de 0 (domingo) a 6 (sábado)."
+
 msgid "run at"
 msgstr "executar em"
 
@@ -129,8 +216,23 @@ msgstr "ID do lote da última execução"
 msgid "run count"
 msgstr "contagem de execuções"
 
-msgid "notify on"
-msgstr "notificar em"
+msgid "failing since"
+msgstr "a falhar desde"
+
+msgid "Start of the current streak of failed dispatches."
+msgstr "Início da sequência atual de lançamentos falhados."
+
+msgid "dispatch error"
+msgstr "erro de lançamento"
+
+msgid "dispatch error repositories"
+msgstr "repositórios do erro de lançamento"
+
+msgid "muted"
+msgstr "silenciado"
+
+msgid "Mute notifications for this schedule."
+msgstr "Silenciar as notificações deste agendamento."
 
 msgid "intent"
 msgstr "intenção"
@@ -159,6 +261,22 @@ msgstr "Tarefa Agendada"
 msgid "Scheduled Jobs"
 msgstr "Tarefas Agendadas"
 
+#, python-brace-format
+msgid "Couldn't confirm the owner's write access to {repos}"
+msgstr "Não foi possível confirmar o acesso de escrita do proprietário a {repos}"
+
+msgid "The last run couldn't start because of an unexpected error"
+msgstr "A última execução não arrancou devido a um erro inesperado"
+
+msgid "DAIV tries again at the next scheduled time."
+msgstr "O DAIV volta a tentar na próxima hora agendada."
+
+msgid "It was a one-off, so it won't try again on its own. To retry, give it a new date and time and enable it."
+msgstr "Era um agendamento único, por isso não volta a tentar por si só. Para tentar de novo, defina uma nova data e hora e ative-o."
+
+msgid "It's paused, so it won't try again until it's enabled."
+msgstr "Está em pausa, por isso não volta a tentar até ser ativado."
+
 msgid "description"
 msgstr "descrição"
 
@@ -167,6 +285,9 @@ msgstr "repositórios predefinidos"
 
 msgid "List of {repo_id, ref} entries that pre-fill the schedule's repo picker. Leave empty to let users choose."
 msgstr "Lista de entradas {repo_id, ref} que preenchem previamente o seletor de repositórios do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+
+msgid "Default mute state copied to schedules created from this template."
+msgstr "Estado de silêncio predefinido, copiado para os agendamentos criados a partir deste modelo."
 
 msgid "created by"
 msgstr "criado por"
@@ -177,26 +298,54 @@ msgstr "Modelo de Agendamento"
 msgid "Schedule Templates"
 msgstr "Modelos de Agendamento"
 
-msgid "Every hour"
-msgstr "A cada hora"
+msgid "Repeats"
+msgstr "Repete"
+
+msgid "At"
+msgstr "Às"
+
+msgid "Date & time"
+msgstr "Data e hora"
+
+msgid "Cron expression"
+msgstr "Expressão cron"
+
+msgid "On"
+msgstr "Em"
 
 #, python-format
-msgid "Custom: %(cron)s"
-msgstr "Personalizado: %(cron)s"
-
-msgid "Once (pick a date)"
-msgstr "Uma vez (selecione uma data)"
+msgid "Times are in the instance’s time zone, %(zone)s."
+msgstr "As horas estão no fuso horário da instância, %(zone)s."
 
 #, python-format
-msgid "%(label)s at %(time)s"
-msgstr "%(label)s às %(time)s"
+msgid "This schedule can't run. It hasn't started a scheduled run since %(since)s."
+msgstr "Este agendamento não pode ser executado. Não iniciou nenhuma execução agendada desde %(since)s."
 
-msgid "Any repo"
-msgstr "Qualquer repositório"
+msgid "This schedule can't run. It hasn't started any runs yet."
+msgstr "Este agendamento não pode ser executado. Ainda não iniciou nenhuma execução."
 
 #, python-format
-msgid "%(label)s +%(extra)d more"
-msgstr "%(label)s +%(extra)d mais"
+msgid "DAIV couldn't confirm that the owner, %(owner)s, has write access to %(repos)s. Schedules run with their owner's repository permissions."
+msgstr "O DAIV não conseguiu confirmar que o proprietário, %(owner)s, tem acesso de escrita a %(repos)s. Os agendamentos são executados com as permissões de repositório do seu proprietário."
+
+#, python-format
+msgid "To fix it, ask a maintainer of the repository to give %(owner)s write access, or pick repositories below that %(owner)s can write to. If %(owner)s already has write access, ask a DAIV administrator to check that their account is linked and their repository access is up to date."
+msgstr "Para corrigir, peça a um responsável do repositório que dê acesso de escrita a %(owner)s, ou escolha abaixo repositórios onde %(owner)s possa escrever. Se %(owner)s já tiver acesso de escrita, peça a um administrador do DAIV que verifique se a conta está associada e se o acesso aos repositórios está atualizado."
+
+msgid "An unexpected error stopped the last run from starting. The error was logged for the DAIV operators."
+msgstr "Um erro inesperado impediu o arranque da última execução. O erro foi registado para os operadores do DAIV."
+
+msgid "Next runs"
+msgstr "Próximas execuções"
+
+msgid "paused"
+msgstr "em pausa"
+
+msgid "Won’t run until you resume it."
+msgstr "Não será executado até o retomar."
+
+msgid "No runs to come."
+msgstr "Sem execuções previstas."
 
 msgid "Subscribers"
 msgstr "Subscritores"
@@ -231,81 +380,218 @@ msgstr "Usar"
 msgid "No templates match your search."
 msgstr "Nenhum modelo corresponde à sua pesquisa."
 
-msgid "Start from a template"
-msgstr "Começar a partir de um modelo"
+#, python-format
+msgid "one run per repository · up to %(max)s"
+msgstr "uma execução por repositório · até %(max)s"
 
-msgid "Pick a curated schedule as a starting point. Every field is editable."
-msgstr "Selecione um agendamento curado como ponto de partida. Todos os campos são editáveis."
+msgid "Delete schedule"
+msgstr "Eliminar agendamento"
+
+msgid "This action cannot be undone."
+msgstr "Esta ação não pode ser anulada."
+
+#, python-format
+msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
+msgstr "Tem a certeza de que quer eliminar <strong>%(name)s</strong>?"
+
+#, python-format
+msgid "%(count)s repositories"
+msgstr "%(count)s repositórios"
+
+msgid "This will permanently remove the schedule. Any currently running job will complete, but no new runs will be dispatched."
+msgstr "Isto remove o agendamento de forma permanente. Qualquer tarefa em curso será concluída, mas não serão lançadas novas execuções."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "New schedule"
+msgstr "Novo agendamento"
+
+msgid "Save your changes first"
+msgstr "Guarde primeiro as alterações"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Name this schedule"
+msgstr "Dê um nome a este agendamento"
+
+msgid "Active"
+msgstr "Ativo"
+
+#, python-format
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Running"
+msgstr "Em execução"
+
+msgid "Run now"
+msgstr "Executar agora"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Resume"
+msgstr "Retomar"
+
+msgid "More actions"
+msgstr "Mais ações"
+
+msgid "View runs"
+msgstr "Ver execuções"
 
 msgid "Browse templates"
 msgstr "Explorar modelos"
 
-msgid "Automate agent runs on repositories with recurring schedules."
-msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
+msgid "Task"
+msgstr "Tarefa"
 
-msgid "From template"
-msgstr "A partir de modelo"
+msgid "Schedule options"
+msgstr "Opções do agendamento"
+
+msgid "MCP server selection differs from the default"
+msgstr "A seleção de servidores MCP difere da predefinida"
+
+msgid "Options"
+msgstr "Opções"
+
+msgid "Prompt"
+msgstr "Prompt"
+
+msgid "Describe what the agent should do in each run…"
+msgstr "Descreva o que o agente deve fazer em cada execução…"
+
+msgid "The prompt runs once per repository, every time the schedule fires."
+msgstr "O prompt é executado uma vez por repositório, sempre que o agendamento dispara."
+
+msgid "Schedule"
+msgstr "Agendamento"
+
+msgid "Outcome & notifications"
+msgstr "Resultado e notificações"
+
+msgid "What a run is for"
+msgstr "Para que serve uma execução"
+
+msgid "A run that finds nothing is a good run; what it finds is flagged for review."
+msgstr "Uma execução que não encontra nada é uma boa execução; o que encontrar é assinalado para revisão."
+
+msgid "A run is meant to change the code, usually by opening a merge request."
+msgstr "Uma execução destina-se a alterar o código, normalmente abrindo um merge request."
+
+msgid "A run writes a report and never flags findings."
+msgstr "Uma execução escreve um relatório e nunca assinala resultados."
+
+msgid "Mute notifications"
+msgstr "Silenciar notificações"
+
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Save changes"
+msgstr "Guardar alterações"
 
 msgid "Create schedule"
 msgstr "Criar agendamento"
 
-msgid "No scheduled jobs yet. Create one to automate agent runs."
-msgstr "Ainda não há tarefas agendadas. Crie uma para automatizar execuções do agente."
+msgid "Recent runs"
+msgstr "Execuções recentes"
 
-msgid "Create blank schedule"
-msgstr "Criar agendamento em branco"
+msgid "View all runs"
+msgstr "Ver todas as execuções"
+
+msgid "About"
+msgstr "Sobre"
+
+#, python-format
+msgid "Created by you on %(created)s"
+msgstr "Criado por si em %(created)s"
+
+#, python-format
+msgid "Created by %(owner)s on %(created)s"
+msgstr "Criado por %(owner)s em %(created)s"
+
+msgid "Hasn’t run yet"
+msgstr "Ainda não foi executado"
+
+msgid "Ran once"
+msgstr "Executado uma vez"
+
+#, python-format
+msgid "Ran %(counter)s time"
+msgid_plural "Ran %(counter)s times"
+msgstr[0] "Executado %(counter)s vez"
+msgstr[1] "Executado %(counter)s vezes"
+
+#, python-format
+msgid "From the “%(template)s” template"
+msgstr "A partir do modelo “%(template)s”"
+
+msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
+msgstr "Não é possível retomar este agendamento. As suas definições podem ser inválidas: corrija-as e guarde."
+
+msgid "Delete template"
+msgstr "Eliminar modelo"
+
+msgid "This action cannot be undone. Existing schedules are not affected."
+msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são afetados."
+
+#, python-format
+msgid "Delete template <strong>%(name)s</strong>?"
+msgstr "Eliminar o modelo <strong>%(name)s</strong>?"
 
 msgid "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
 msgstr "Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
-msgid "No repository access"
-msgstr "Sem acesso ao repositório"
+msgid "Schedule templates"
+msgstr "Modelos de agendamento"
 
-msgid "Unexpected error"
-msgstr "Erro inesperado"
+msgid "Reusable blueprints that any user can start a schedule from."
+msgstr "Modelos reutilizáveis a partir dos quais qualquer utilizador pode iniciar um agendamento."
 
-msgid "failing since"
-msgstr "a falhar desde"
-
-msgid "Start of the current streak of failed dispatches."
-msgstr "Início da sequência atual de lançamentos falhados."
-
-msgid "dispatch error"
-msgstr "erro de lançamento"
-
-msgid "dispatch error repositories"
-msgstr "repositórios do erro de lançamento"
-
-#, python-brace-format
-msgid "Couldn't confirm the owner's write access to {repos}"
-msgstr "Não foi possível confirmar o acesso de escrita do proprietário a {repos}"
-
-msgid "The last run couldn't start because of an unexpected error"
-msgstr "A última execução não arrancou devido a um erro inesperado"
-
-msgid "DAIV tries again at the next scheduled time."
-msgstr "O DAIV volta a tentar na próxima hora agendada."
-
-msgid "It was a one-off, so it won't try again on its own. To retry, give it a new date and time and enable it."
-msgstr "Era um agendamento único, por isso não volta a tentar por si só. Para tentar de novo, defina uma nova data e hora e ative-o."
-
-msgid "It's paused, so it won't try again until it's enabled."
-msgstr "Está em pausa, por isso não volta a tentar até ser ativado."
+msgid "New template"
+msgstr "Novo modelo"
 
 #, python-format
-msgid "This schedule can't run. It hasn't started a scheduled run since %(since)s."
-msgstr "Este agendamento não pode ser executado. Não iniciou nenhuma execução agendada desde %(since)s."
-
-msgid "This schedule can't run. It hasn't started any runs yet."
-msgstr "Este agendamento não pode ser executado. Ainda não iniciou nenhuma execução."
+msgid "Edit %(name)s"
+msgstr "Editar %(name)s"
 
 #, python-format
-msgid "DAIV couldn't confirm that the owner, %(owner)s, has write access to %(repos)s. Schedules run with their owner's repository permissions."
-msgstr "O DAIV não conseguiu confirmar que o proprietário, %(owner)s, tem acesso de escrita a %(repos)s. Os agendamentos são executados com as permissões de repositório do seu proprietário."
+msgid "Delete %(name)s"
+msgstr "Eliminar %(name)s"
 
-#, python-format
-msgid "To fix it, ask a maintainer of the repository to give %(owner)s write access, or pick repositories below that %(owner)s can write to. If %(owner)s already has write access, ask a DAIV administrator to check that their account is linked and their repository access is up to date."
-msgstr "Para corrigir, peça a um responsável do repositório que dê acesso de escrita a %(owner)s, ou escolha abaixo repositórios onde %(owner)s possa escrever. Se %(owner)s já tiver acesso de escrita, peça a um administrador do DAIV que verifique se a conta está associada e se o acesso aos repositórios está atualizado."
+msgid "No templates yet. Create one to share with your team."
+msgstr "Ainda não há modelos. Crie um para partilhar com a sua equipa."
 
-msgid "An unexpected error stopped the last run from starting. The error was logged for the DAIV operators."
-msgstr "Um erro inesperado impediu o arranque da última execução. O erro foi registado para os operadores do DAIV."
+msgid "Picked in"
+msgstr "Escolhido em"
+
+msgid "Switched off in"
+msgstr "Desativado em"
+
+#~ msgid "notify on"
+#~ msgstr "notificar em"
+
+#~ msgid "Start from a template"
+#~ msgstr "Começar a partir de um modelo"
+
+#~ msgid "Pick a curated schedule as a starting point. Every field is editable."
+#~ msgstr "Selecione um agendamento curado como ponto de partida. Todos os campos são editáveis."
+
+#~ msgid "Automate agent runs on repositories with recurring schedules."
+#~ msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
+
+#~ msgid "From template"
+#~ msgstr "A partir de modelo"
+
+#~ msgid "Create blank schedule"
+#~ msgstr "Criar agendamento em branco"

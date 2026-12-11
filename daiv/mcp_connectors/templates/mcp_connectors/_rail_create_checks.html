@@ -1,0 +1,52 @@
+{% load i18n %}
+{% translate "{count} tool found" as one_tool_found %}
+{% translate "{count} tools found" as tools_found %}
+{% translate "{count} switched off" as switched_off %}
+<section class="panel next-runs schedule-page__next" aria-labelledby="mcp-create-checks-title">
+    <div class="next-runs__head">
+        <h2 id="mcp-create-checks-title" class="label-caps text-text-faint">{% translate "Before you create" %}</h2>
+        <span class="status-badge status-badge-pending" x-show="testState !== 'ok'">{% translate "Untested" %}</span>
+        <span class="status-badge status-badge-success" x-show="testState === 'ok'" x-cloak>{% translate "Ready" %}</span>
+    </div>
+    <ul class="mcp-checks">
+        {% include "mcp_connectors/_check_test_state.html" %}
+        <li class="mcp-check" x-show="nameState === 'idle' || nameState === 'checking'">
+            <span class="status-dot status-dot-pending mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Name is free" %}</span>
+                <span class="mcp-check__detail">{% translate "Checked as you type" %}</span>
+            </span>
+        </li>
+        <li class="mcp-check" x-show="nameState === 'ok'" x-cloak>
+            <span class="status-dot status-dot-success mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Name is free" %}</span>
+                <span class="mcp-check__detail" x-text="name.trim()"></span>
+            </span>
+        </li>
+        <li class="mcp-check" x-show="nameState === 'error'" x-cloak>
+            <span class="status-dot status-dot-failed mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Name can’t be used" %}</span>
+                <span class="mcp-check__detail" x-text="nameError"></span>
+            </span>
+        </li>
+        <li class="mcp-check" x-show="!toolNames.length">
+            <span class="status-dot status-dot-pending mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Tools unknown" %}</span>
+                <span class="mcp-check__detail">{% translate "found when you test or create" %}</span>
+            </span>
+        </li>
+        <li class="mcp-check" x-show="toolNames.length" x-cloak>
+            <span class="status-dot status-dot-success mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title"
+                      x-text="(toolNames.length === 1 ? '{{ one_tool_found|escapejs }}' : '{{ tools_found|escapejs }}').replace('{count}', toolNames.length)"></span>
+                <span class="mcp-check__detail"
+                      x-text="'{{ switched_off|escapejs }}'.replace('{count}', toolNames.length - on.length)"></span>
+            </span>
+        </li>
+    </ul>
+    <p class="next-runs__note">{% translate "Testing is optional. Creating always syncs the tools once." %}</p>
+</section>
