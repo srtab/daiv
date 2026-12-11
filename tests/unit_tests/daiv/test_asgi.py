@@ -43,11 +43,16 @@ async def api_key(member_user):
 
 
 @pytest.fixture
-async def mcp_app(monkeypatch):
+def asgi(monkeypatch):
     # Importing daiv.asgi re-runs django.setup(), and the test LOGGING then disables every existing logger.
     monkeypatch.setattr(django, "setup", lambda **kwargs: None)
     from daiv import asgi
 
+    return asgi
+
+
+@pytest.fixture
+async def mcp_app(asgi, monkeypatch):
     monkeypatch.setattr(asgi, "_mcp_application", None)
     app = asgi._get_mcp_application()
     started, stop = asyncio.Event(), asyncio.Event()
@@ -116,14 +121,6 @@ async def test_server_info_reports_the_daiv_version(mcp_app, api_key):
 
     async with client:
         assert client.server_info.version == daiv.__version__
-
-
-@pytest.fixture
-def asgi(monkeypatch):
-    monkeypatch.setattr(django, "setup", lambda **kwargs: None)
-    from daiv import asgi
-
-    return asgi
 
 
 @pytest.fixture

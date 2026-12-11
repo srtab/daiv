@@ -79,9 +79,7 @@ def _is_mcp_path(path: str) -> bool:
 class Application:
     """Combined ASGI application that dispatches MCP paths to the MCP server, everything else to Django.
 
-    It also stops the process's live work when the server is told to exit: it closes the open SSE streams and
-    interrupts the chat runs, which would otherwise hold the server's exit until the container is killed and leave
-    each run RUNNING until ``sync_stuck_runs`` reaps it.
+    It also closes the process's SSE streams and interrupts its chat runs when the server is told to exit.
     """
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -127,8 +125,9 @@ class Application:
                 self._stop_live_work_on_exit_signals()
             elif message["type"] == "lifespan.shutdown":
                 from chat.api.runner import supervisor
+                from core.sse import open_streams
 
-                self._stop_live_work()
+                open_streams.close_all()
                 await supervisor.shutdown(timeout=CHAT_RUN_END_TIMEOUT_S)
             return message
 

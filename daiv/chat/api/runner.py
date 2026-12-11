@@ -160,7 +160,7 @@ class RunSupervisor:
         """Interrupt the live runs and wait up to ``timeout`` seconds for their turns to end, so each ``Run`` is
         recorded before the process exits. One that outlasts it stays RUNNING until ``sync_stuck_runs`` reaps it."""
         self.interrupt_all()
-        tasks = [task for task in self._tasks.values() if not task.done()]
+        tasks = list(self._tasks.values())
         if not tasks:
             return
         _done, pending = await asyncio.wait(tasks, timeout=timeout)

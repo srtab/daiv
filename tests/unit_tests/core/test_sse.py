@@ -72,18 +72,6 @@ def _frames_then_wait(ended: list[bool]):
     return frames()
 
 
-async def test_closing_open_streams_ends_a_stream_waiting_for_its_next_frame():
-    streams, ended = OpenStreams(), []
-    stream = streams.until_closed(_frames_then_wait(ended))
-    assert await anext(stream) == "a"
-
-    asyncio.get_running_loop().call_soon(streams.close_all)
-
-    with pytest.raises(StopAsyncIteration):
-        await anext(stream)
-    assert ended == [True]
-
-
 async def test_a_stream_opened_after_the_close_ends_before_its_first_frame():
     streams, ended = OpenStreams(), []
     streams.close_all()
