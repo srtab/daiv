@@ -2103,6 +2103,20 @@ def test_about_global_names_replaced_personal_count_for_admin(admin_client, memb
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("viewer", ["admin_client", "member_client"])
+def test_about_disabled_global_replaces_no_personal_server(request, viewer, admin_user, member_user):
+    g = _global(name="linear")
+    g.status = MCPServer.Status.DISABLED
+    g.save()
+    _user_server(member_user, name="linear")
+    _user_server(admin_user, name="linear")
+    resp = request.getfixturevalue(viewer).get(_detail(g))
+    assert not resp.context["about"].get("replaced_count")
+    assert not resp.context["about"].get("replaces_own")
+    assert "replaces" not in _text(resp.content.decode())
+
+
+@pytest.mark.django_db
 def test_about_personal_names_the_global_that_shadows_it(admin_client, admin_user):
     _global(name="dup")
     mine = _user_server(admin_user, name="dup")

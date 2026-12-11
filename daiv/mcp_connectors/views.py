@@ -566,6 +566,8 @@ def _about(obj: MCPServer, user) -> dict:
         if obj.is_shadowed_by(shadowing_names()):
             about["shadowed_by"] = obj.name
         return about
+    if not obj.is_loadable:
+        return about
     same_named = MCPServer.objects.filter(scope=MCPServer.Visibility.USER, name=obj.name)
     if obj.details_visible_to(user):
         about["replaced_count"] = same_named.count()
