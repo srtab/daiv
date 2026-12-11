@@ -47,6 +47,7 @@
     mode = "edit",
   } = {}) {
     const switches = switchesFromToolFilter({ mode: filterMode, items: filterItems, names: toolNames });
+    let rows = null;
     return {
       testUrl,
       nameCheckUrl,
@@ -99,23 +100,28 @@
         return this.offeredNames.filter((name) => this.on.includes(name)).length;
       },
 
-      get matchingNames() {
+      // Every row's x-show asks, so the rows are worked out once per change to what they depend on.
+      _rows() {
+        const key = [this.toolNames, this.on, this.on.length, this.toolQuery, this.toolView, this.showAll];
+        if (rows && key.every((part, index) => part === rows.key[index])) return rows;
+        const onSet = new Set(this.on);
         const query = this.toolQuery.trim().toLowerCase();
-        return this.toolNames.filter((name) => {
+        const matching = this.toolNames.filter((name) => {
           if (query && !name.toLowerCase().includes(query)) return false;
-          if (this.toolView === "on") return this.on.includes(name);
-          if (this.toolView === "off") return !this.on.includes(name);
+          if (this.toolView === "on") return onSet.has(name);
+          if (this.toolView === "off") return !onSet.has(name);
           return true;
         });
+        rows = { key, matching, shown: new Set(this.showAll ? matching : matching.slice(0, ROW_LIMIT)) };
+        return rows;
       },
 
       get matchCount() {
-        return this.matchingNames.length;
+        return this._rows().matching.length;
       },
 
       shows(name) {
-        const index = this.matchingNames.indexOf(name);
-        return index !== -1 && (this.showAll || index < ROW_LIMIT);
+        return this._rows().shown.has(name);
       },
 
       _toolFilter() {
