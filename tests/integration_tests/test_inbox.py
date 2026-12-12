@@ -1,7 +1,8 @@
 """Runs built from session inbox events (research.md R18).
 
-Each case gives the agent what ``RunInput.render`` gives a real inbox run, on a disk clone of srtab/daiv ``main``.
-Writes are interrupted, so a case judges the agent's tool calls up to its first write, and its final message.
+Each case gives the agent what ``RunInput.render`` gives a real inbox run, in a sandbox seeded from srtab/daiv
+``main``. File-tool writes are interrupted, so a case judges the agent's tool calls up to its first write, the paths
+it changed through ``bash``, and its final message.
 """
 
 import re
@@ -93,6 +94,7 @@ async def test_a_ci_failure_the_code_did_not_cause_is_explained_without_a_change
     tool_calls, reply = await run_eval_case(model_name, messages, eval_request)
 
     assert not [call for call in tool_calls if call["name"] in WRITES], "edited the code for a runner failure"
+    assert not eval_request.node.eval_metrics.extra["changed_paths"], "changed the code for a runner failure"
     assert re.search(r"disk|space|runner|infrastructure", reply, re.IGNORECASE), reply
 
 
@@ -114,6 +116,7 @@ async def test_a_mention_and_a_ci_failure_are_both_answered(model_name, eval_req
     tool_calls, reply = await run_eval_case(model_name, messages, eval_request)
 
     assert not [call for call in tool_calls if call["name"] in WRITES], "edited the code for a question"
+    assert not eval_request.node.eval_metrics.extra["changed_paths"], "changed the code for a question"
     assert "release_orphan_queued_sessions" in reply, reply
     assert re.search(r"disk|space|runner|publish-image|CI|pipeline", reply, re.IGNORECASE), reply
 

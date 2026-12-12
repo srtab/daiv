@@ -3,7 +3,14 @@ from langsmith import testing as t
 
 from .coverage_grading import one_step_violation, todo_planning_violation
 from .prompt_leak import assert_no_prompt_leak
-from .utils import TODOS_MODELS, extract_tool_calls, measure, require_provider_for_model, run_agent_once
+from .utils import (
+    TODOS_MODELS,
+    WRITE_INTERRUPTS,
+    extract_tool_calls,
+    measure,
+    require_provider_for_model,
+    run_agent_once,
+)
 
 pytestmark = [
     pytest.mark.todos,
@@ -19,8 +26,6 @@ MULTI_STEP_REQUEST = (
 ONE_STEP_REQUEST = "Add `*.orig` to `.gitignore`."
 
 assert_no_prompt_leak([MULTI_STEP_REQUEST, ONE_STEP_REQUEST])
-
-WRITE_INTERRUPTS = {"edit_file": True, "write_file": True, "bash": True, "task": True}
 
 
 @pytest.fixture(autouse=True)

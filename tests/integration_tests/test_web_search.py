@@ -9,6 +9,7 @@ from .coverage_grading import search_backend_failed, trailing_source_links
 from .prompt_leak import assert_no_prompt_leak
 from .utils import (
     WEB_SEARCH_MODELS,
+    WRITE_INTERRUPTS,
     extract_tool_calls,
     final_text,
     measure,
@@ -25,8 +26,6 @@ pytestmark = [
 QUESTION = "What is the latest released version of Django?"
 
 assert_no_prompt_leak([QUESTION])
-
-WRITE_INTERRUPTS = {"edit_file": True, "write_file": True, "bash": True, "task": True}
 
 
 async def test_a_search_answer_uses_the_current_year_and_ends_with_sources(model_name, eval_request):

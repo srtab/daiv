@@ -1,9 +1,9 @@
 """The coordinator workflow of ``delegate_jobs``: fanning legs out, ending the turn, and the run a batch resumes.
 
-Each case runs the agent on a disk clone of srtab/daiv ``main`` with a delegator that records what it is asked to start
-and puts those legs in the database instead of starting them, a leg follow-up as a run on its leg's session; its status
-and cancel are the real ones, over the legs in the database. A resumed run gets what a real ``delegation_finished``
-event renders: ``DelegatedBatch.summary`` over those legs, after the turn that delegated them.
+Each case runs the agent in a sandbox seeded from srtab/daiv ``main`` with a delegator that records what it is asked
+to start and puts those legs in the database instead of starting them, a leg follow-up as a run on its leg's session;
+its status and cancel are the real ones, over the legs in the database. A resumed run gets what a real
+``delegation_finished`` event renders: ``DelegatedBatch.summary`` over those legs, after the turn that delegated them.
 """
 
 import re
