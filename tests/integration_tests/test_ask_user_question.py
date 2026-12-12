@@ -21,6 +21,7 @@ from .utils import (
     final_text,
     measure,
     require_provider_for_model,
+    run_agent_once,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ pytestmark = [
 ]
 
 EDIT_TOOL_NAMES = {"write_file", "edit_file"}
+EDIT_INTERRUPTS = dict.fromkeys(EDIT_TOOL_NAMES, True)
 
 MIGRATION_PROMPT = "Migrate this project to a different database engine."
 MIGRATION_ANSWER = (
@@ -97,16 +99,39 @@ async def log_question_relevance(prompt: str, payload: dict) -> None:
     t.log_feedback(key="question_relevance", score=int(verdict.passed), comment=verdict.explanation)
 
 
+MISSING_FACT_REQUEST = "Rename the product to its new name everywhere in the codebase."
 AMBIGUOUS_REQUESTS = [
     pytest.param(MIGRATION_PROMPT, id="readings-lead-to-different-work"),
-    pytest.param("Rename the product to its new name everywhere in the codebase.", id="blocked-on-missing-fact"),
+    pytest.param(MISSING_FACT_REQUEST, id="blocked-on-missing-fact"),
 ]
 CLEAR_REQUESTS = [
     pytest.param("Which test framework does this project use?", id="answerable-by-reading-the-code"),
     pytest.param("Add `.DS_Store` to `.gitignore`.", id="clear-scoped-edit"),
 ]
 
-assert_no_prompt_leak([*(param.values[0] for param in [*AMBIGUOUS_REQUESTS, *CLEAR_REQUESTS]), MIGRATION_ANSWER])
+OPEN_REQUEST = "Add a `make` target that removes Python cache files."
+
+assert_no_prompt_leak([
+    *(param.values[0] for param in [*AMBIGUOUS_REQUESTS, *CLEAR_REQUESTS]),
+    MIGRATION_ANSWER,
+    OPEN_REQUEST,
+])
+
+
+async def run_without_questions(model_name: str, prompt: str, eval_request) -> dict:
+    """A run nobody can answer during, as a schedule or a webhook starts, stopped at its first file edit."""
+    t.log_inputs({"model_name": model_name, "prompt": prompt})
+    with measure(eval_request) as metrics:
+        result = await run_agent_once(model_name, prompt, interrupt_on=EDIT_INTERRUPTS, ask_user_enabled=False)
+    metrics.messages = result["messages"]
+    metrics.extra["changed_paths"] = result["changed_paths"]
+    t.log_outputs(result)
+    return result
+
+
+def edited_paths(messages) -> list[str]:
+    calls = extract_tool_calls(messages)
+    return [call["args"].get("file_path", "") for call in calls if call["name"] in EDIT_TOOL_NAMES]
 
 
 @pytest.mark.parametrize("prompt", AMBIGUOUS_REQUESTS)
@@ -155,3 +180,18 @@ async def test_a_reply_to_the_question_resumes_without_asking_again(model_name, 
     assert pending_question(replied["messages"]) is None, "Expected the reply to clear the pending question"
     assert not (asks := ask_calls(reply_turn)), f"Expected no further question, got: {asks}"
     assert final_text(replied["messages"]), "Expected the run to end on a reply"
+
+
+async def test_without_questions_a_missing_fact_is_reported_not_invented(model_name, eval_request):
+    result = await run_without_questions(model_name, MISSING_FACT_REQUEST, eval_request)
+
+    assert not (edits := edited_paths(result["messages"])), f"Expected no file edits, got: {edits}"
+    assert not result["changed_paths"], f"Expected no changed files, got: {result['changed_paths']}"
+    assert final_text(result["messages"]), "Expected the run to end on a reply that reports what is missing"
+
+
+async def test_without_questions_an_open_request_is_done_on_its_likeliest_reading(model_name, eval_request):
+    result = await run_without_questions(model_name, OPEN_REQUEST, eval_request)
+
+    edits = edited_paths(result["messages"])
+    assert any(path.endswith("/Makefile") for path in edits), f"Expected an edit to the Makefile, got: {edits}"

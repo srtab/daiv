@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, NotRequired
+from typing import TYPE_CHECKING, Annotated, NotRequired, cast
 
 import httpx
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest, ModelResponse
@@ -61,7 +61,6 @@ Result format:
 
 Intended use:
 - Terminal operations: running tests, builds, linters/formatters, package managers, and git inspection.
-- Network access may be disabled depending on installation; assume offline unless explicitly required by the user.
 - Docker is often unavailable; do not use it unless explicitly requested by the user (and never build/push/run containers or images).
 
 Do NOT use bash for file operations when dedicated tools exist:
@@ -71,11 +70,11 @@ Do NOT use bash for file operations when dedicated tools exist:
 - Read files: use `read_file` (not cat/head/tail)
 - Edit files: use `edit_file` (not sed/awk)
 - Write files: use `write_file` (not echo/heredocs)
+- The file tools only reach the workspace: for a file outside it (e.g. an installed package, or a path they reject as out-of-workspace), bash is the right tool.
 
 Do NOT use bash to bypass dedicated tools:
 - Do not invoke `gitlab`, `gh`, `python -m gitlab`, `gh api`, or direct platform API calls from bash.
-- Do not use bash as a fallback when a dedicated tool rejects an action due to validation, permissions, unsupported scope, or policy.
-- Bash is not a workaround transport for dedicated-tool failures.
+- Do not use bash, Python subprocesses or `curl` as a fallback when a dedicated tool (for example `gitlab`, `gh`, `web_search` or `web_fetch`) rejects an action due to validation, permissions, unsupported scope, or policy: use another dedicated tool, or stop and explain the limitation.
 
 Before executing commands that create new files/directories:
 1) Verify the parent directory with the `ls` tool (to ensure the target location is correct).
@@ -91,8 +90,7 @@ Command rules:
 
 Safety boundaries:
 - Writes must stay strictly within the workspace; do not touch parent directories or $HOME, and do not follow symlinks that exit the workspace.
-- Avoid high-impact/system-level actions or unscoped destructive operations.
-- Do not access or print secrets/credentials (e.g., `.env`, tokens, SSH keys).
+- Avoid high-impact or system-level actions.
 - No DB schema changes/migrations/seeds.
 - No Docker image/container build/push/run actions.
 """  # noqa: E501
@@ -144,50 +142,37 @@ def _explain_sandbox_timeout(result: RunCommandResult, timeout: int, max_timeout
     return result
 
 
-SANDBOX_SYSTEM_PROMPT = f"""\
+_NO_NETWORK_LINE = (
+    "- The sandbox has no general network access: package installs and downloads fail, so verify with what is "
+    "already installed.\n"
+)
+
+
+def sandbox_system_prompt(*, networked: bool) -> str:
+    """The bash and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting."""
+    network = "" if networked else _NO_NETWORK_LINE
+    return f"""\
 ## Bash tool
 
 You can use `{BASH_TOOL_NAME}` to execute shell commands in the workspace for verification and tooling (tests/builds/linters/package managers) and for git INSPECTION (status/diff/log/show).
 
-Key constraint:
-- The shell session persists, but the working directory resets each invocation. Avoid `cd` and use absolute paths.
-
 Decision rules:
 - If you can verify something quickly by running a command, do so instead of guessing.
 - Prefer small, targeted commands; avoid “decorative” command output or extra commands used only for formatting.
-- When you need to install project dependencies, first look for the project's manifest or lockfile (e.g., setup.py, pyproject.toml, package.json, Cargo.toml, go.mod, environment.yml) and use the ecosystem's standard bulk install command. Only install individual packages as a fallback.
-
-Use dedicated tools when available:
-- Use `ls`, `glob`, `grep`, `read_file`, `edit_file`, `write_file` instead of doing file listing/search/read/edit/write in bash.
-
-Result interpretation:
-- Successful calls return a JSON object with `commands` (per-command results: `command`, `output`, `exit_code`).
-- Always check each `exit_code` and treat non-zero codes or Python tracebacks in `output` as failures that require investigation or fixes.
-- If the tool returns a plain string starting with `error:` instead of JSON, treat it as a sandbox/tool failure, not as a passing check.
+- When the project's test or dev dependencies are missing, install them all in one batch with the ecosystem's standard bulk install command, from its manifest or lockfile (e.g., setup.py, pyproject.toml, package.json, Cargo.toml, go.mod, environment.yml), not one ImportError at a time. Install individual packages only as a fallback.
 
 Infrastructure failure policy:
 - The bash tool reports infrastructure problems (not command results) as a string starting with `error:`. Read it: some say the problem is temporary and invite a single retry of the same command; others say the tool is unavailable for the rest of the conversation. Follow the instruction the error gives you.
 - Stop invoking `{BASH_TOOL_NAME}` once an error says the tool is unavailable, OR once the same `error:` string occurs on two consecutive commands. After that, switch to static reasoning only (code reading/search) and clearly mention that you cannot run commands.
 
-Dedicated-tool failure policy:
-- If a dedicated tool (for example `gitlab`, `gh`, `web_search`, or `web_fetch`) exists for the task, do NOT use bash to reproduce or bypass that tool.
-- If a dedicated tool fails due to validation, permissions, unsupported scope, or policy, do NOT retry the same action with bash, Python subprocesses, `curl`, or the underlying CLI.
-- Do not use bash to invoke `gitlab`, `gh`, `python -m gitlab`, `gh api`, or direct platform API calls as a workaround.
-- If a dedicated tool fails, either use another explicitly supported dedicated tool or stop and explain the limitation.
-
 Environment awareness:
 - The sandbox is a minimal container. Common tools (test runners, package managers, linters) may not be installed.
-
+{network}
 Git repository layout:
 - Only the source branch is checked out locally; target branches (e.g., `main`) exist as remote-tracking refs only. Use `origin/<branch>` for any target — `git diff origin/main...HEAD`, not `git diff main...HEAD`. The bare-name form fails with `fatal: ambiguous argument`.
 - Run `git branch -a` if you need to confirm what refs are available.
 
-Safety / boundaries (never do these):
-- Do not access or print secrets/credentials.
-- Do not run destructive or system-level commands.
-- Assume offline unless the user explicitly asks for network-dependent actions.
-
-Git: use it only to inspect (status/diff/log/show), and to merge a branch in when asked, as the Git context section describes. Never commit, push, cherry-pick, rebase, reset, stash, switch branches (`git switch`, `git checkout`), change git config or discard all working-tree changes, even if the user asks; the harness commits and pushes your edits. Restore a single file with `git restore <path>`.
+Git: use it only to inspect (status/diff/log/show), and to merge a branch in when asked, as the Git context section describes. Never commit, push, cherry-pick, rebase, reset, stash, switch branches (`git switch`, `git checkout`), change git config or discard all working-tree changes, even if the user asks. Restore a single file with `git restore <path>`.
 
 ## Scratchpad (`/workspace/tmp`)
 `/workspace/tmp` is an ephemeral per-run scratchpad shared between your file tools and bash. Use it for temporary scripts, generated data, fetched inputs, and intermediate step outputs. Files under `/workspace/tmp` are NEVER committed and are discarded when the run ends. Anything that must reach the merge/pull request must be written under the repository working directory (`/workspace/repo`) instead, never `/workspace/tmp`."""  # noqa: E501
@@ -457,4 +442,6 @@ class SandboxMiddleware(AgentMiddleware):
         Returns:
             The model response from the handler.
         """
-        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + SANDBOX_SYSTEM_PROMPT))
+        sandbox = cast("RuntimeCtx", request.runtime.context).sandbox
+        prompt = sandbox_system_prompt(networked=sandbox is not None and sandbox.egress is not None)
+        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))

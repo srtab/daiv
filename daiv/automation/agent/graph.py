@@ -119,7 +119,7 @@ def _output_invariants_system_prompt(working_directory: str) -> str:
     prefix = working_directory.rstrip("/") + "/"
     return f"""\
 <output_invariants>
-- Show repository paths repo-relative in user-visible text (e.g. `daiv/core/utils.py:42`), never under "{prefix}"; link them with platform-native blob URLs on the branch.
+- Show repository paths repo-relative in user-visible text (e.g. `daiv/core/utils.py:42`), never under "{prefix}".
 
 {filesystem_absolute_path_directive(working_directory)}
 </output_invariants>"""  # noqa: E501
@@ -140,6 +140,7 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
     # Unified across modes: repo files live under /workspace/repo regardless of sandbox.
     working_directory = f"{REPO_PATH}/"
 
+    tool_names = {tool.name for tool in request.tools}
     daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
         current_date=timezone.now().strftime("%d %B, %Y"),
         bot_name=BOT_NAME,
@@ -147,7 +148,8 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
         repository_url=context.repository.html_url,
         gitlab_platform=context.git_platform == GitPlatform.GITLAB,
         github_platform=context.git_platform == GitPlatform.GITHUB,
-        bash_tool_enabled=BASH_TOOL_NAME in [tool.name for tool in request.tools],
+        bash_tool_enabled=BASH_TOOL_NAME in tool_names,
+        ask_user_enabled=ASK_USER_QUESTION_TOOL_NAME in tool_names,
         working_directory=working_directory,
         current_branch=context.repo.current_ref,
     )
