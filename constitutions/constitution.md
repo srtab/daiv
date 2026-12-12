@@ -100,9 +100,9 @@ These are the selected project technologies. Changes follow Governance.
   schedules
 - **Agent:** Deep Agents on LangGraph; LLM providers configured as `Provider` rows
 - **Code execution:** daiv-sandbox; `daiv/core/sandbox/schemas.dump.json` is the canonical
-  wire schema, regenerated from daiv-sandbox's `daiv_sandbox/schemas.py` whenever that
-  changes (`test_schema_consistency.py` fails on drift), and a change to it ships with the
-  matching daiv-sandbox release
+  wire schema, copied from daiv-sandbox's `internal/api/schemas.dump.json` after any wire
+  change there (`test_schema_consistency.py` fails on drift), and a change to it ships with
+  the matching daiv-sandbox release
 - **Front end:** Django templates, Tailwind and Alpine.js, following `DESIGN.md`
 - **Tests:** pytest with pytest-django, pytest-xdist and pytest-cov
 - **Static checks:** Ruff, pyproject-fmt, Djade, import-linter; ty with `django-stubs`
