@@ -155,7 +155,7 @@ class FsReadResponse(BaseModel):
 
 
 class FsGrepRequest(BaseModel):
-    pattern: str = Field(description="Regular expression to search for (POSIX extended / ERE syntax).")
+    pattern: str = Field(description="Regular expression to search for (RE2 syntax).")
     path: str = Field(description="Absolute directory/file path under /workspace.")
     glob: str | None = Field(default=None, description="Optional filename glob to restrict the search.")
     exclude: list[str] = Field(

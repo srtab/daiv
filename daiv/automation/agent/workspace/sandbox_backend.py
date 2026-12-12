@@ -88,8 +88,8 @@ _FS_CODE_HINTS: dict[FsErrorCode, str] = {
     FsErrorCode.ALREADY_EXISTS: "already exists — modify it with edit_file (write_file only creates new files)",
     FsErrorCode.NOT_A_TEXT_FILE: "is not a UTF-8 text file and cannot be edited",
     FsErrorCode.INVALID_PATTERN: (
-        "is not a valid regular expression — fix the syntax, or escape regex metacharacters "
-        "(e.g. \\( \\. \\|) to match them literally"
+        "is not a valid regular expression (RE2: no backreferences or lookaround) — fix the syntax, or "
+        "escape regex metacharacters (e.g. \\( \\. \\|) to match them literally"
     ),
 }
 
@@ -400,7 +400,7 @@ class SandboxFileBackend(BackendProtocol):
         max_count: int | None = None,
         context_lines: int = 0,
     ) -> GrepResult:
-        """Regex grep via the sandbox's ERE search.
+        """Regex grep via the sandbox's RE2 search.
 
         ``max_count`` is applied here rather than pushed down: ``FsGrepRequest`` carries no cap,
         so the sandbox always returns its full result and the trim happens on this side.

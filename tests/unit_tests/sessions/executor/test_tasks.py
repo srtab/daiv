@@ -22,6 +22,14 @@ from tests.unit_tests.sessions.conftest import active_holder, amake_job_session,
 from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_ctx, resolved_to
 
 
+@pytest.fixture(autouse=True)
+def _disk_runs():
+    """Keep every run here off the sandbox: until a flush, the test database holds the GLOBAL default environment
+    that the migrations seed, which turns it on."""
+    with stub_sandbox_spec():
+        yield
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     """run_job_task must use the shared open_checkpointer (AsyncRedisSaver) and thread its
