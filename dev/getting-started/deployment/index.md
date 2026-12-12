@@ -6,13 +6,14 @@ To try DAIV on one machine first, follow the [Quickstart](https://docs.daivagent
 
 ## Requirements
 
-| Requirement    | Version                                                                                                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Docker Engine  | The samples pin no minimum. Docker Swarm needs Swarm mode enabled on the host.                                                                                                                                                                              |
-| Docker Compose | 2.17.0 or later, which provides the `docker compose` command and `depends_on.restart`. Only the Compose deployment needs it.                                                                                                                                |
-| PostgreSQL     | 15 or later, the minimum of the Django release DAIV pins; the samples run `postgres:17.6`.                                                                                                                                                                  |
-| Redis          | 8 or later. The samples run `redis:8.6-alpine`. The agent's checkpoints use Redis search commands that Redis 7 lacks, and they must stay on database `0`; see [Redis](https://docs.daivagent.com/dev/reference/env-variables/#redis).                       |
-| daiv-sandbox   | 0.6.0 or later; the samples pull `ghcr.io/srtab/daiv-sandbox:0.6.0`. Update the sandbox together with DAIV: multi-repository sessions need its `repos_archive` support and path-scoped egress rules, and DAIV reports an error when the sandbox lacks them. |
+| Requirement    | Version                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docker Engine  | The samples pin no minimum. Docker Swarm needs Swarm mode enabled on the host.                                                                                                                                                                                                                                                                                                                                                     |
+| Docker Compose | 2.17.0 or later, which provides the `docker compose` command and `depends_on.restart`. Only the Compose deployment needs it.                                                                                                                                                                                                                                                                                                       |
+| PostgreSQL     | 15 or later, the minimum of the Django release DAIV pins; the samples run `postgres:17.6`.                                                                                                                                                                                                                                                                                                                                         |
+| Redis          | 8 or later. The samples run `redis:8.6-alpine`. The agent's checkpoints use Redis search commands that Redis 7 lacks, and they must stay on database `0`; see [Redis](https://docs.daivagent.com/dev/reference/env-variables/#redis).                                                                                                                                                                                              |
+| daiv-sandbox   | 1.0 or later; the samples pull `ghcr.io/srtab/daiv-sandbox:1.0`, which follows the 1.0 patch releases. Update the sandbox together with DAIV: multi-repository sessions need its `repos_archive` support and path-scoped egress rules, and DAIV reports an error when the sandbox lacks them. To move a sandbox from 0.6.x, follow [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md). |
+| gVisor         | Optional, and recommended on any host that runs code you do not trust. The sandbox runs its containers under gVisor's `runsc` when Docker has it registered, and under `runc` otherwise, which shares the host kernel with the code the agent runs. After you [install gVisor](https://gvisor.dev/docs/user_guide/install/), register it with `sudo runsc install` and restart Docker.                                             |
 
 You also need a domain name that points to your server, with an SSL certificate for it, and a way for your Git platform to reach `DAIV_EXTERNAL_URL`. Your Git platform sends webhooks to that URL.
 
@@ -27,11 +28,30 @@ DAIV needs these services. The samples below run all of them:
 - **[DAIV app](https://github.com/srtab/daiv)** (`app`) serves the web dashboard and the API.
 - **[DAIV worker](https://docs.djangoproject.com/en/6.0/topics/tasks/)** (`worker` and `worker-interactive`) runs background tasks.
 - **[DAIV scheduler](https://pypi.org/project/django-crontask/)** (`scheduler`) runs periodic tasks, among them adding webhooks to your GitLab projects and syncing repository access.
-- **[DAIV sandbox](https://github.com/srtab/daiv-sandbox)** (`sandbox`) runs the agent's commands and git in isolated containers, through an egress proxy that holds the git credentials. See [Sandbox](https://docs.daivagent.com/dev/features/sandbox/index.md).
+- **[DAIV sandbox](https://github.com/srtab/daiv-sandbox)** (`sandbox`) runs the agent's commands and git in isolated containers. See [Sandbox service](#sandbox-service) and [Sandbox](https://docs.daivagent.com/dev/features/sandbox/index.md).
 
 Task queues
 
 Background work is split in two: `default` carries agent runs, which hold a worker for as long as the run lasts, while `interactive` carries short user-visible work: session titles, run classification and notification delivery. The `worker` and `worker-interactive` services each serve one of them, so a title never queues behind a run. A worker started with no queue argument serves every queue, which suits a small deployment that accepts that wait.
+
+## Sandbox service
+
+The sandbox service starts a container for each sandbox session through the host's Docker socket. The container has no network of its own (`network_mode: none`): its HTTP and HTTPS requests go to the sandbox service's egress proxy, which applies the session's egress policy, signs the certificates it presents with the egress CA, adds the credentials, and sends the requests out through the egress dialer. The dialer is a container named `daiv-sandbox-dialer-<node>` after the host, which the sandbox service starts and keeps running on each Docker host. The git token never enters the sandbox.
+
+The sandbox service keeps its state, including the live sessions' egress policies and secrets, in `/var/lib/daiv-sandbox`. Both samples mount a named volume there, so a restart or an update keeps it.
+
+Run one sandbox service per Docker host: of two on one Docker daemon, the one that started later exits. To spread sessions over several hosts, start from daiv-sandbox's [Swarm stack file for several hosts](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/deploy/stack.yml), which puts a router in front of one sandbox service per host, and point `DAIV_SANDBOX_URL` at the router.
+
+These sandbox service defaults shape agent runs:
+
+| Limit                                                                                                                                        | Default                               | Setting                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------- |
+| CPUs of a sandbox whose [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/#create-an-environment) sets none | 2                                     | `DAIV_SANDBOX_DEFAULT_CPUS`, `0` for no limit                   |
+| Processes in a sandbox                                                                                                                       | 512                                   | `DAIV_SANDBOX_PIDS_LIMIT`                                       |
+| Linux capabilities of a sandbox                                                                                                              | All dropped, with `no-new-privileges` | Not configurable                                                |
+| Running session that no request has touched                                                                                                  | Removed after 4 hours                 | `DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS`, `0` to keep it |
+
+[Deployment files](https://docs.daivagent.com/dev/reference/env-variables/#deployment-files) links daiv-sandbox's reference of every setting of the sandbox service.
 
 ## Deploy with Docker Swarm
 
@@ -45,7 +65,7 @@ Before you start, [install Docker](https://docs.docker.com/engine/install/) and 
    printf '%s' '<value>' | docker secret create <name> -
    ```
 
-1. Create the egress CA. The sandbox reaches your Git platform only through a per-session proxy that adds the credentials, so the token never enters the sandbox, and the proxy signs with this CA:
+1. Create the egress CA, which the sandbox's [egress proxy](#sandbox-service) signs with:
 
    ```
    openssl req -x509 -newkey rsa:4096 -nodes -days 3650 -subj "/CN=daiv-sandbox-egress" \
@@ -310,11 +330,11 @@ services:
       <<: *deploy_defaults
 
   sandbox:
-    image: ghcr.io/srtab/daiv-sandbox:0.6.0 # (5)!
+    image: ghcr.io/srtab/daiv-sandbox:1.0
+    user: "1001:987" # (17)!
     environment:
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert # (12)!
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
-      DAIV_SANDBOX_REDIS_URL: redis://daiv_redis:6379/3
     networks:
       - internal
     secrets:
@@ -323,9 +343,14 @@ services:
       - daiv_sandbox_egress_ca_key
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock # (6)!
+      - sandbox-state-volume:/var/lib/daiv-sandbox # (18)!
       - $HOME/.docker/config.json:/home/app/.docker/config.json # (7)!
+    stop_grace_period: 45s # (19)!
     deploy:
       <<: *deploy_defaults
+      update_config: # (20)!
+        order: stop-first
+        failure_action: rollback
 
 networks:
   internal:
@@ -339,6 +364,8 @@ volumes:
   redis-volume:
     driver: local
   media-volume:
+    driver: local
+  sandbox-state-volume:
     driver: local
 
 secrets:
@@ -372,22 +399,26 @@ secrets:
 1. Points to the sandbox service. Use `http://sandbox:8000` when the sandbox runs in the same stack.
 1. Runs the 3.0.0 release. Set `DAIV_IMAGE_TAG=main` to track every merge to `main` instead. Keep the `${DAIV_IMAGE_TAG:-…}` form on every service, so the Deploy workflow can roll back to a pinned per-commit tag (for example `DAIV_IMAGE_TAG=sha-XXXXXXX`).
 1. **Required**: the sandbox needs Docker socket access to create isolated containers.
-1. **Optional**: remove this volume if you don't need private registry access.
+1. **Optional**: remove this volume if you don't need private registry access. The sandbox reads only the file's `auths` entries to pull session images: it runs no credential helper (`credsStore`, `credHelpers`).
 1. **Scaling**: increase `replicas` to handle more concurrent agent runs (for example `replicas: 3`). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.
 1. **Optional**: uncomment all three lines to mount [custom global skills](https://docs.daivagent.com/dev/customization/agent-skills/#custom-global-skills) that are available across all repositories. `app` receives uploads from the dashboard, so it mounts the directory read-write; `worker` and `worker-interactive` run the agent, so they can mount it read-only.
 1. **Required**: the web and worker containers must share this directory. It holds the [artifacts](https://docs.daivagent.com/dev/features/sessions/#artifacts) (reports and other files) the agent publishes: `app` writes them for chat turns and serves them, and `worker` writes them for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.
 1. Redis 8 or later; see [Requirements](#requirements).
-1. **Required**: the egress CA you stored as secrets in step 3 of [Deploy with Docker Swarm](#deploy-with-docker-swarm). The sandbox's egress proxy signs with it; without it, every agent run fails when the sandbox rejects the session.
+1. **Required**: the egress CA you stored as secrets in step 3 of [Deploy with Docker Swarm](#deploy-with-docker-swarm). The sandbox's egress proxy signs with it; without it, runs that need egress fail.
 1. The SMTP user. DAIV sends the `email_host_password` secret only when this is set; delete the line if your relay needs no authentication. Without an SMTP server, replace the `EMAIL_*` lines with `EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend` and read the sign-in code from `docker service logs daiv_app`.
 1. **Optional**: uncomment the two `allauth_*` lines under `app`'s `secrets:` and the two under the top-level `secrets:` only after you create both secrets. DAIV then takes the OAuth client ID and secret from them and locks the fields under **Configuration** → **Authentication**. Leave them commented to set up OAuth login in the dashboard.
 1. Gives an agent run time to stop cleanly when the worker restarts, for example on a deploy. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.
 1. **Required**: block port 8000 from outside the server, for example in your cloud provider's firewall, so clients can't skip Nginx and set the `X-Forwarded-Proto` header DAIV trusts. Swarm ignores a host IP such as `127.0.0.1:` here, and Docker's published ports bypass host firewalls such as `ufw`.
+1. **Required**: replace `987` with the group of the Docker socket, the output of `stat -c '%g' /var/run/docker.sock`. The sandbox starts a container for each agent run through it, and Swarm has no `group_add`. Keep `1001`, the user the image runs as.
+1. **Required**: Swarm gives each task a fresh anonymous volume, so without this one a restart or an update loses the sandbox's state; see [Sandbox service](#sandbox-service).
+1. Gives the requests in flight the 30 seconds the sandbox waits for them when it stops. With Docker's default of 10 seconds, they are cut off.
+1. **Required**: replaces the anchor's `start-first`. Only one sandbox service runs per Docker host (see [Sandbox service](#sandbox-service)), so a `start-first` update fails and rolls back every time.
 
 ## Deploy with Docker Compose
 
 Docker Compose runs every service from one file, which suits development and smaller production setups. Before you start, [install Docker](https://docs.docker.com/engine/install/) with [Compose](https://docs.docker.com/compose/install/), and check the [requirements](#requirements).
 
-1. In the directory that will hold your `docker-compose.yml`, create the egress CA for the sandbox. The sandbox reaches your Git platform only through a per-session proxy that adds the credentials, so the token never enters the sandbox, and the proxy signs with this CA:
+1. In the directory that will hold your `docker-compose.yml`, create the egress CA, which the sandbox's [egress proxy](#sandbox-service) signs with:
 
    ```
    mkdir certs
@@ -568,17 +599,18 @@ services:
         restart: true
 
   sandbox:
-    image: ghcr.io/srtab/daiv-sandbox:0.6.0
+    image: ghcr.io/srtab/daiv-sandbox:1.0
     restart: unless-stopped
+    stop_grace_period: 45s # (22)!
     group_add:
       - 987 # (17)!
     environment:
       DAIV_SANDBOX_API_KEY: daiv-sandbox-api-key # (18)!
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /home/app/certs/egress-ca.crt
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /home/app/certs/egress-ca.key
-      DAIV_SANDBOX_REDIS_URL: redis://redis:6379/3
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-state-volume:/var/lib/daiv-sandbox # (23)!
       - ./certs:/home/app/certs:ro # (19)!
 
 volumes:
@@ -587,6 +619,8 @@ volumes:
   redis-volume:
     driver: local
   media-volume:
+    driver: local
+  sandbox-state-volume:
     driver: local
 ```
 
@@ -611,6 +645,8 @@ volumes:
 1. The egress CA from step 1 of [Deploy with Docker Compose](#deploy-with-docker-compose).
 1. Gives an agent run time to stop cleanly when the worker restarts, for example on `docker compose up -d` with a new image. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.
 1. Loopback only, so clients can't skip Nginx and set the `X-Forwarded-Proto` header DAIV trusts. If Nginx runs on another server, replace `127.0.0.1` with the internal IP it connects to.
+1. Gives the requests in flight the 30 seconds the sandbox waits for them when it stops. With Docker's default of 10 seconds, they are cut off.
+1. **Required**: keeps the sandbox's state across `docker compose down`; see [Sandbox service](#sandbox-service).
 
 ## Put DAIV behind Nginx
 

@@ -4044,7 +4044,7 @@
 </table>
 <hr />
 <h2 id="deployment-files">Deployment files</h2>
-<p>The sample deployment files set the variables below. The <code>DAIV_SANDBOX_*</code> variables configure the <a href="https://github.com/srtab/daiv-sandbox">daiv-sandbox</a> container, not the DAIV app, and Docker reads <code>DAIV_IMAGE_TAG</code> when it starts the stack.</p>
+<p>The sample deployment files set the variables below. The <code>DAIV_SANDBOX_*</code> variables configure the <a href="https://github.com/srtab/daiv-sandbox">daiv-sandbox</a> container, not the DAIV app, and Docker reads <code>DAIV_IMAGE_TAG</code> when it starts the stack. daiv-sandbox's <a href="https://github.com/srtab/daiv-sandbox/blob/v1.0.0/deploy/env.example">settings reference</a> lists every setting of the sandbox service, with its default.</p>
 <table>
 <thead>
 <tr>
@@ -4057,13 +4057,6 @@
 </thead>
 <tbody>
 <tr>
-<td><code>DAIV_SANDBOX_REDIS_URL</code></td>
-<td>Sandbox service</td>
-<td>Redis URL for per-session locking and for removing running sessions that stop receiving requests. Without it, the sandbox disables both and logs a warning</td>
-<td style="text-align: center;"><em>(none)</em></td>
-<td><code>redis://redis:6379/3</code></td>
-</tr>
-<tr>
 <td><code>DAIV_SANDBOX_EGRESS_CA_CERT_FILE</code></td>
 <td>Sandbox service</td>
 <td>Path to the egress CA certificate that the sandbox's egress proxy signs with. Set it together with the key file: the sandbox does not start with only one</td>
@@ -4073,7 +4066,7 @@
 <tr>
 <td><code>DAIV_SANDBOX_EGRESS_CA_KEY_FILE</code></td>
 <td>Sandbox service</td>
-<td>Path to the egress CA private key. Without both files, the sandbox rejects sessions that need the egress proxy and the run fails</td>
+<td>Path to the egress CA private key. Without both files, the sandbox answers <code>400</code> to a session that needs the egress proxy, and the run fails</td>
 <td style="text-align: center;"><em>(none)</em></td>
 <td><code>/run/secrets/daiv_sandbox_egress_ca_key</code></td>
 </tr>
@@ -4109,7 +4102,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 00:14:47 UTC">December 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 09:41:42 UTC">December 11, 2026</span>
   </span>
 
     

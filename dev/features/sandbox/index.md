@@ -29,7 +29,7 @@ When a run ends, whether it finished, failed or stopped, DAIV stops the sandbox 
 
 Each command times out after 5 minutes. The agent can give a command it expects to run longer, such as a full test suite or a build, a longer timeout, up to the sandbox timeout (`DAIV_SANDBOX_TIMEOUT`, see [Environment variables](https://docs.daivagent.com/dev/reference/env-variables/#sandbox-client-side)). A sandbox timeout below 5 minutes lowers the default too. A timed-out command ends with exit code `124`.
 
-DAIV adds advice to the output of a timed-out command: run it again with a larger timeout when there is room, or narrow it down. With daiv-sandbox 0.5.0 a timed-out command can keep running in the sandbox, so DAIV also tells the agent to stop it before running it again.
+The sandbox kills a timed-out command and every process it started. DAIV adds advice to its output: run it again with a larger timeout when there is room, or narrow it down.
 
 ## Command policy
 

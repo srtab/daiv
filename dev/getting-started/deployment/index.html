@@ -439,6 +439,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sandbox-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sandbox service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deploy-with-docker-swarm" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1692,6 +1703,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sandbox-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sandbox service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deploy-with-docker-swarm" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1900,7 +1922,11 @@
 </tr>
 <tr>
 <td>daiv-sandbox</td>
-<td>0.6.0 or later; the samples pull <code>ghcr.io/srtab/daiv-sandbox:0.6.0</code>. Update the sandbox together with DAIV: multi-repository sessions need its <code>repos_archive</code> support and path-scoped egress rules, and DAIV reports an error when the sandbox lacks them.</td>
+<td>1.0 or later; the samples pull <code>ghcr.io/srtab/daiv-sandbox:1.0</code>, which follows the 1.0 patch releases. Update the sandbox together with DAIV: multi-repository sessions need its <code>repos_archive</code> support and path-scoped egress rules, and DAIV reports an error when the sandbox lacks them. To move a sandbox from 0.6.x, follow <a href="https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md">Upgrading to 1.0</a>.</td>
+</tr>
+<tr>
+<td>gVisor</td>
+<td>Optional, and recommended on any host that runs code you do not trust. The sandbox runs its containers under gVisor's <code>runsc</code> when Docker has it registered, and under <code>runc</code> otherwise, which shares the host kernel with the code the agent runs. After you <a href="https://gvisor.dev/docs/user_guide/install/">install gVisor</a>, register it with <code>sudo runsc install</code> and restart Docker.</td>
 </tr>
 </tbody>
 </table>
@@ -1914,12 +1940,49 @@
 <li><strong><a href="https://github.com/srtab/daiv">DAIV app</a></strong> (<code>app</code>) serves the web dashboard and the API.</li>
 <li><strong><a href="https://docs.djangoproject.com/en/6.0/topics/tasks/">DAIV worker</a></strong> (<code>worker</code> and <code>worker-interactive</code>) runs background tasks.</li>
 <li><strong><a href="https://pypi.org/project/django-crontask/">DAIV scheduler</a></strong> (<code>scheduler</code>) runs periodic tasks, among them adding webhooks to your GitLab projects and syncing repository access.</li>
-<li><strong><a href="https://github.com/srtab/daiv-sandbox">DAIV sandbox</a></strong> (<code>sandbox</code>) runs the agent's commands and git in isolated containers, through an egress proxy that holds the git credentials. See <a href="../../features/sandbox/">Sandbox</a>.</li>
+<li><strong><a href="https://github.com/srtab/daiv-sandbox">DAIV sandbox</a></strong> (<code>sandbox</code>) runs the agent's commands and git in isolated containers. See <a href="#sandbox-service">Sandbox service</a> and <a href="../../features/sandbox/">Sandbox</a>.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Task queues</p>
 <p>Background work is split in two: <code>default</code> carries agent runs, which hold a worker for as long as the run lasts, while <code>interactive</code> carries short user-visible work: session titles, run classification and notification delivery. The <code>worker</code> and <code>worker-interactive</code> services each serve one of them, so a title never queues behind a run. A worker started with no queue argument serves every queue, which suits a small deployment that accepts that wait.</p>
 </div>
+<h2 id="sandbox-service">Sandbox service</h2>
+<p>The sandbox service starts a container for each sandbox session through the host's Docker socket. The container has no network of its own (<code>network_mode: none</code>): its HTTP and HTTPS requests go to the sandbox service's egress proxy, which applies the session's egress policy, signs the certificates it presents with the egress CA, adds the credentials, and sends the requests out through the egress dialer. The dialer is a container named <code>daiv-sandbox-dialer-&lt;node&gt;</code> after the host, which the sandbox service starts and keeps running on each Docker host. The git token never enters the sandbox.</p>
+<p>The sandbox service keeps its state, including the live sessions' egress policies and secrets, in <code>/var/lib/daiv-sandbox</code>. Both samples mount a named volume there, so a restart or an update keeps it.</p>
+<p>Run one sandbox service per Docker host: of two on one Docker daemon, the one that started later exits. To spread sessions over several hosts, start from daiv-sandbox's <a href="https://github.com/srtab/daiv-sandbox/blob/v1.0.0/deploy/stack.yml">Swarm stack file for several hosts</a>, which puts a router in front of one sandbox service per host, and point <code>DAIV_SANDBOX_URL</code> at the router.</p>
+<p>These sandbox service defaults shape agent runs:</p>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Default</th>
+<th>Setting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPUs of a sandbox whose <a href="../../features/sandbox-environments/#create-an-environment">sandbox environment</a> sets none</td>
+<td>2</td>
+<td><code>DAIV_SANDBOX_DEFAULT_CPUS</code>, <code>0</code> for no limit</td>
+</tr>
+<tr>
+<td>Processes in a sandbox</td>
+<td>512</td>
+<td><code>DAIV_SANDBOX_PIDS_LIMIT</code></td>
+</tr>
+<tr>
+<td>Linux capabilities of a sandbox</td>
+<td>All dropped, with <code>no-new-privileges</code></td>
+<td>Not configurable</td>
+</tr>
+<tr>
+<td>Running session that no request has touched</td>
+<td>Removed after 4 hours</td>
+<td><code>DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS</code>, <code>0</code> to keep it</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../../reference/env-variables/#deployment-files">Deployment files</a> links daiv-sandbox's reference of every setting of the sandbox service.</p>
 <h2 id="deploy-with-docker-swarm">Deploy with Docker Swarm</h2>
 <p>Docker Swarm gives you service discovery, load balancing and rolling updates, so it suits production. These steps deploy to a single server; to extend the stack to more servers, see the <a href="https://docs.docker.com/engine/swarm/swarm-tutorial/">Docker Swarm documentation</a>.</p>
 <p>Before you start, <a href="https://docs.docker.com/engine/install/">install Docker</a> and <a href="https://docs.docker.com/engine/swarm/swarm-tutorial/">enable Swarm</a>, and check the <a href="#requirements">requirements</a>.</p>
@@ -1930,7 +1993,7 @@
 </code></pre></div></td></tr></table></div>
 </li>
 <li>
-<p>Create the egress CA. The sandbox reaches your Git platform only through a per-session proxy that adds the credentials, so the token never enters the sandbox, and the proxy signs with this CA:</p>
+<p>Create the egress CA, which the sandbox's <a href="#sandbox-service">egress proxy</a> signs with:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-1-1">1</a></span>
 <span class="normal"><a href="#__codelineno-1-2">2</a></span>
 <span class="normal"><a href="#__codelineno-1-3">3</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">3650</span><span class="w"> </span>-subj<span class="w"> </span><span class="s2">"/CN=daiv-sandbox-egress"</span><span class="w"> </span><span class="se">\</span>
@@ -2284,7 +2347,14 @@
 <span class="normal"><a href="#__codelineno-8-234">234</a></span>
 <span class="normal"><a href="#__codelineno-8-235">235</a></span>
 <span class="normal"><a href="#__codelineno-8-236">236</a></span>
-<span class="normal"><a href="#__codelineno-8-237">237</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1"></a><span class="nt">x-app-environment-defaults</span><span class="p">:</span><span class="w"> </span><span class="nl">&amp;app_environment_defaults</span>
+<span class="normal"><a href="#__codelineno-8-237">237</a></span>
+<span class="normal"><a href="#__codelineno-8-238">238</a></span>
+<span class="normal"><a href="#__codelineno-8-239">239</a></span>
+<span class="normal"><a href="#__codelineno-8-240">240</a></span>
+<span class="normal"><a href="#__codelineno-8-241">241</a></span>
+<span class="normal"><a href="#__codelineno-8-242">242</a></span>
+<span class="normal"><a href="#__codelineno-8-243">243</a></span>
+<span class="normal"><a href="#__codelineno-8-244">244</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1"></a><span class="nt">x-app-environment-defaults</span><span class="p">:</span><span class="w"> </span><span class="nl">&amp;app_environment_defaults</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2"></a><span class="w">  </span><span class="c1"># DJANGO</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3"></a><span class="w">  </span><span class="nt">DJANGO_SETTINGS_MODULE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">daiv.settings.production</span>
 <a id="__codelineno-8-4" name="__codelineno-8-4"></a><span class="w">  </span><span class="nt">DJANGO_ALLOWED_HOSTS</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">daiv.example.com,app,127.0.0.1</span><span class="w"> </span><span class="c1"># (1)!</span>
@@ -2467,11 +2537,11 @@
 <a id="__codelineno-8-181" name="__codelineno-8-181"></a><span class="w">      </span><span class="nt">&lt;&lt;</span><span class="p">:</span><span class="w"> </span><span class="nv">*deploy_defaults</span>
 <a id="__codelineno-8-182" name="__codelineno-8-182"></a>
 <a id="__codelineno-8-183" name="__codelineno-8-183"></a><span class="w">  </span><span class="nt">sandbox</span><span class="p">:</span>
-<a id="__codelineno-8-184" name="__codelineno-8-184"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/srtab/daiv-sandbox:0.6.0</span><span class="w"> </span><span class="c1"># (5)!</span>
-<a id="__codelineno-8-185" name="__codelineno-8-185"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
-<a id="__codelineno-8-186" name="__codelineno-8-186"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_CERT_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/daiv_sandbox_egress_ca_cert</span><span class="w"> </span><span class="c1"># (12)!</span>
-<a id="__codelineno-8-187" name="__codelineno-8-187"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_KEY_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/daiv_sandbox_egress_ca_key</span>
-<a id="__codelineno-8-188" name="__codelineno-8-188"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_REDIS_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">redis://daiv_redis:6379/3</span>
+<a id="__codelineno-8-184" name="__codelineno-8-184"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/srtab/daiv-sandbox:1.0</span>
+<a id="__codelineno-8-185" name="__codelineno-8-185"></a><span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="s">"1001:987"</span><span class="w"> </span><span class="c1"># (17)!</span>
+<a id="__codelineno-8-186" name="__codelineno-8-186"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<a id="__codelineno-8-187" name="__codelineno-8-187"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_CERT_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/daiv_sandbox_egress_ca_cert</span><span class="w"> </span><span class="c1"># (12)!</span>
+<a id="__codelineno-8-188" name="__codelineno-8-188"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_KEY_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/daiv_sandbox_egress_ca_key</span>
 <a id="__codelineno-8-189" name="__codelineno-8-189"></a><span class="w">    </span><span class="nt">networks</span><span class="p">:</span>
 <a id="__codelineno-8-190" name="__codelineno-8-190"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">internal</span>
 <a id="__codelineno-8-191" name="__codelineno-8-191"></a><span class="w">    </span><span class="nt">secrets</span><span class="p">:</span>
@@ -2480,47 +2550,54 @@
 <a id="__codelineno-8-194" name="__codelineno-8-194"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">daiv_sandbox_egress_ca_key</span>
 <a id="__codelineno-8-195" name="__codelineno-8-195"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
 <a id="__codelineno-8-196" name="__codelineno-8-196"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/var/run/docker.sock:/var/run/docker.sock</span><span class="w"> </span><span class="c1"># (6)!</span>
-<a id="__codelineno-8-197" name="__codelineno-8-197"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$HOME/.docker/config.json:/home/app/.docker/config.json</span><span class="w"> </span><span class="c1"># (7)!</span>
-<a id="__codelineno-8-198" name="__codelineno-8-198"></a><span class="w">    </span><span class="nt">deploy</span><span class="p">:</span>
-<a id="__codelineno-8-199" name="__codelineno-8-199"></a><span class="w">      </span><span class="nt">&lt;&lt;</span><span class="p">:</span><span class="w"> </span><span class="nv">*deploy_defaults</span>
-<a id="__codelineno-8-200" name="__codelineno-8-200"></a>
-<a id="__codelineno-8-201" name="__codelineno-8-201"></a><span class="nt">networks</span><span class="p">:</span>
-<a id="__codelineno-8-202" name="__codelineno-8-202"></a><span class="w">  </span><span class="nt">internal</span><span class="p">:</span>
-<a id="__codelineno-8-203" name="__codelineno-8-203"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">overlay</span>
-<a id="__codelineno-8-204" name="__codelineno-8-204"></a><span class="w">  </span><span class="nt">external</span><span class="p">:</span>
-<a id="__codelineno-8-205" name="__codelineno-8-205"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">overlay</span>
-<a id="__codelineno-8-206" name="__codelineno-8-206"></a>
-<a id="__codelineno-8-207" name="__codelineno-8-207"></a><span class="nt">volumes</span><span class="p">:</span>
-<a id="__codelineno-8-208" name="__codelineno-8-208"></a><span class="w">  </span><span class="nt">db-volume</span><span class="p">:</span>
-<a id="__codelineno-8-209" name="__codelineno-8-209"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
-<a id="__codelineno-8-210" name="__codelineno-8-210"></a><span class="w">  </span><span class="nt">redis-volume</span><span class="p">:</span>
-<a id="__codelineno-8-211" name="__codelineno-8-211"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
-<a id="__codelineno-8-212" name="__codelineno-8-212"></a><span class="w">  </span><span class="nt">media-volume</span><span class="p">:</span>
-<a id="__codelineno-8-213" name="__codelineno-8-213"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
-<a id="__codelineno-8-214" name="__codelineno-8-214"></a>
-<a id="__codelineno-8-215" name="__codelineno-8-215"></a><span class="nt">secrets</span><span class="p">:</span>
-<a id="__codelineno-8-216" name="__codelineno-8-216"></a><span class="w">  </span><span class="nt">django_secret_key</span><span class="p">:</span>
-<a id="__codelineno-8-217" name="__codelineno-8-217"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-218" name="__codelineno-8-218"></a><span class="w">  </span><span class="nt">db_password</span><span class="p">:</span>
-<a id="__codelineno-8-219" name="__codelineno-8-219"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-220" name="__codelineno-8-220"></a><span class="w">  </span><span class="nt">codebase_gitlab_auth_token</span><span class="p">:</span>
-<a id="__codelineno-8-221" name="__codelineno-8-221"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-222" name="__codelineno-8-222"></a><span class="w">  </span><span class="nt">codebase_gitlab_webhook_secret</span><span class="p">:</span>
-<a id="__codelineno-8-223" name="__codelineno-8-223"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-224" name="__codelineno-8-224"></a><span class="w">  </span><span class="nt">daiv_sandbox_api_key</span><span class="p">:</span>
-<a id="__codelineno-8-225" name="__codelineno-8-225"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-226" name="__codelineno-8-226"></a><span class="w">  </span><span class="nt">openrouter_api_key</span><span class="p">:</span>
-<a id="__codelineno-8-227" name="__codelineno-8-227"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-228" name="__codelineno-8-228"></a><span class="w">  </span><span class="nt">email_host_password</span><span class="p">:</span>
-<a id="__codelineno-8-229" name="__codelineno-8-229"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-230" name="__codelineno-8-230"></a><span class="w">  </span><span class="nt">daiv_sandbox_egress_ca_cert</span><span class="p">:</span>
-<a id="__codelineno-8-231" name="__codelineno-8-231"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-232" name="__codelineno-8-232"></a><span class="w">  </span><span class="nt">daiv_sandbox_egress_ca_key</span><span class="p">:</span>
-<a id="__codelineno-8-233" name="__codelineno-8-233"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-8-234" name="__codelineno-8-234"></a><span class="w">  </span><span class="c1"># allauth_client_id:  (14)</span>
-<a id="__codelineno-8-235" name="__codelineno-8-235"></a><span class="w">  </span><span class="c1">#   external: true</span>
-<a id="__codelineno-8-236" name="__codelineno-8-236"></a><span class="w">  </span><span class="c1"># allauth_client_secret:  (14)</span>
-<a id="__codelineno-8-237" name="__codelineno-8-237"></a><span class="w">  </span><span class="c1">#   external: true</span>
+<a id="__codelineno-8-197" name="__codelineno-8-197"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sandbox-state-volume:/var/lib/daiv-sandbox</span><span class="w"> </span><span class="c1"># (18)!</span>
+<a id="__codelineno-8-198" name="__codelineno-8-198"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$HOME/.docker/config.json:/home/app/.docker/config.json</span><span class="w"> </span><span class="c1"># (7)!</span>
+<a id="__codelineno-8-199" name="__codelineno-8-199"></a><span class="w">    </span><span class="nt">stop_grace_period</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">45s</span><span class="w"> </span><span class="c1"># (19)!</span>
+<a id="__codelineno-8-200" name="__codelineno-8-200"></a><span class="w">    </span><span class="nt">deploy</span><span class="p">:</span>
+<a id="__codelineno-8-201" name="__codelineno-8-201"></a><span class="w">      </span><span class="nt">&lt;&lt;</span><span class="p">:</span><span class="w"> </span><span class="nv">*deploy_defaults</span>
+<a id="__codelineno-8-202" name="__codelineno-8-202"></a><span class="w">      </span><span class="nt">update_config</span><span class="p">:</span><span class="w"> </span><span class="c1"># (20)!</span>
+<a id="__codelineno-8-203" name="__codelineno-8-203"></a><span class="w">        </span><span class="nt">order</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stop-first</span>
+<a id="__codelineno-8-204" name="__codelineno-8-204"></a><span class="w">        </span><span class="nt">failure_action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rollback</span>
+<a id="__codelineno-8-205" name="__codelineno-8-205"></a>
+<a id="__codelineno-8-206" name="__codelineno-8-206"></a><span class="nt">networks</span><span class="p">:</span>
+<a id="__codelineno-8-207" name="__codelineno-8-207"></a><span class="w">  </span><span class="nt">internal</span><span class="p">:</span>
+<a id="__codelineno-8-208" name="__codelineno-8-208"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">overlay</span>
+<a id="__codelineno-8-209" name="__codelineno-8-209"></a><span class="w">  </span><span class="nt">external</span><span class="p">:</span>
+<a id="__codelineno-8-210" name="__codelineno-8-210"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">overlay</span>
+<a id="__codelineno-8-211" name="__codelineno-8-211"></a>
+<a id="__codelineno-8-212" name="__codelineno-8-212"></a><span class="nt">volumes</span><span class="p">:</span>
+<a id="__codelineno-8-213" name="__codelineno-8-213"></a><span class="w">  </span><span class="nt">db-volume</span><span class="p">:</span>
+<a id="__codelineno-8-214" name="__codelineno-8-214"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-8-215" name="__codelineno-8-215"></a><span class="w">  </span><span class="nt">redis-volume</span><span class="p">:</span>
+<a id="__codelineno-8-216" name="__codelineno-8-216"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-8-217" name="__codelineno-8-217"></a><span class="w">  </span><span class="nt">media-volume</span><span class="p">:</span>
+<a id="__codelineno-8-218" name="__codelineno-8-218"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-8-219" name="__codelineno-8-219"></a><span class="w">  </span><span class="nt">sandbox-state-volume</span><span class="p">:</span>
+<a id="__codelineno-8-220" name="__codelineno-8-220"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-8-221" name="__codelineno-8-221"></a>
+<a id="__codelineno-8-222" name="__codelineno-8-222"></a><span class="nt">secrets</span><span class="p">:</span>
+<a id="__codelineno-8-223" name="__codelineno-8-223"></a><span class="w">  </span><span class="nt">django_secret_key</span><span class="p">:</span>
+<a id="__codelineno-8-224" name="__codelineno-8-224"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-225" name="__codelineno-8-225"></a><span class="w">  </span><span class="nt">db_password</span><span class="p">:</span>
+<a id="__codelineno-8-226" name="__codelineno-8-226"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-227" name="__codelineno-8-227"></a><span class="w">  </span><span class="nt">codebase_gitlab_auth_token</span><span class="p">:</span>
+<a id="__codelineno-8-228" name="__codelineno-8-228"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-229" name="__codelineno-8-229"></a><span class="w">  </span><span class="nt">codebase_gitlab_webhook_secret</span><span class="p">:</span>
+<a id="__codelineno-8-230" name="__codelineno-8-230"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-231" name="__codelineno-8-231"></a><span class="w">  </span><span class="nt">daiv_sandbox_api_key</span><span class="p">:</span>
+<a id="__codelineno-8-232" name="__codelineno-8-232"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-233" name="__codelineno-8-233"></a><span class="w">  </span><span class="nt">openrouter_api_key</span><span class="p">:</span>
+<a id="__codelineno-8-234" name="__codelineno-8-234"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-235" name="__codelineno-8-235"></a><span class="w">  </span><span class="nt">email_host_password</span><span class="p">:</span>
+<a id="__codelineno-8-236" name="__codelineno-8-236"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-237" name="__codelineno-8-237"></a><span class="w">  </span><span class="nt">daiv_sandbox_egress_ca_cert</span><span class="p">:</span>
+<a id="__codelineno-8-238" name="__codelineno-8-238"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-239" name="__codelineno-8-239"></a><span class="w">  </span><span class="nt">daiv_sandbox_egress_ca_key</span><span class="p">:</span>
+<a id="__codelineno-8-240" name="__codelineno-8-240"></a><span class="w">    </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-8-241" name="__codelineno-8-241"></a><span class="w">  </span><span class="c1"># allauth_client_id:  (14)</span>
+<a id="__codelineno-8-242" name="__codelineno-8-242"></a><span class="w">  </span><span class="c1">#   external: true</span>
+<a id="__codelineno-8-243" name="__codelineno-8-243"></a><span class="w">  </span><span class="c1"># allauth_client_secret:  (14)</span>
+<a id="__codelineno-8-244" name="__codelineno-8-244"></a><span class="w">  </span><span class="c1">#   external: true</span>
 </code></pre></div></td></tr></table></div>
 <ol>
 <li>Replace <code>daiv.example.com</code> with your domain name, without the scheme (<code>daiv.example.com</code>, not <code>https://daiv.example.com</code>). Keep <code>app</code> and <code>127.0.0.1</code> for communication between services.</li>
@@ -2529,22 +2606,26 @@
 <li>Points to the sandbox service. Use <code>http://sandbox:8000</code> when the sandbox runs in the same stack.</li>
 <li>Runs the 3.0.0 release. Set <code>DAIV_IMAGE_TAG=main</code> to track every merge to <code>main</code> instead. Keep the <code>${DAIV_IMAGE_TAG:-…}</code> form on every service, so the Deploy workflow can roll back to a pinned per-commit tag (for example <code>DAIV_IMAGE_TAG=sha-XXXXXXX</code>).</li>
 <li><strong>Required</strong>: the sandbox needs Docker socket access to create isolated containers.</li>
-<li><strong>Optional</strong>: remove this volume if you don't need private registry access.</li>
+<li><strong>Optional</strong>: remove this volume if you don't need private registry access. The sandbox reads only the file's <code>auths</code> entries to pull session images: it runs no credential helper (<code>credsStore</code>, <code>credHelpers</code>).</li>
 <li><strong>Scaling</strong>: increase <code>replicas</code> to handle more concurrent agent runs (for example <code>replicas: 3</code>). A worker runs one task to completion before it claims the next, so concurrency is the number of worker containers. Each claims independently from the queues named in its command.</li>
 <li><strong>Optional</strong>: uncomment all three lines to mount <a href="../../customization/agent-skills/#custom-global-skills">custom global skills</a> that are available across all repositories. <code>app</code> receives uploads from the dashboard, so it mounts the directory read-write; <code>worker</code> and <code>worker-interactive</code> run the agent, so they can mount it read-only.</li>
 <li><strong>Required</strong>: the web and worker containers must share this directory. It holds the <a href="../../features/sessions/#artifacts">artifacts</a> (reports and other files) the agent publishes: <code>app</code> writes them for chat turns and serves them, and <code>worker</code> writes them for jobs and webhook runs. Any shared filesystem works; on a multi-node swarm, use a network-backed volume driver.</li>
 <li>Redis 8 or later; see <a href="#requirements">Requirements</a>.</li>
-<li><strong>Required</strong>: the egress CA you stored as secrets in step 3 of <a href="#deploy-with-docker-swarm">Deploy with Docker Swarm</a>. The sandbox's egress proxy signs with it; without it, every agent run fails when the sandbox rejects the session.</li>
+<li><strong>Required</strong>: the egress CA you stored as secrets in step 3 of <a href="#deploy-with-docker-swarm">Deploy with Docker Swarm</a>. The sandbox's egress proxy signs with it; without it, runs that need egress fail.</li>
 <li>The SMTP user. DAIV sends the <code>email_host_password</code> secret only when this is set; delete the line if your relay needs no authentication. Without an SMTP server, replace the <code>EMAIL_*</code> lines with <code>EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend</code> and read the sign-in code from <code>docker service logs daiv_app</code>.</li>
 <li><strong>Optional</strong>: uncomment the two <code>allauth_*</code> lines under <code>app</code>'s <code>secrets:</code> and the two under the top-level <code>secrets:</code> only after you create both secrets. DAIV then takes the OAuth client ID and secret from them and locks the fields under <strong>Configuration</strong> → <strong>Authentication</strong>. Leave them commented to set up OAuth login in the dashboard.</li>
 <li>Gives an agent run time to stop cleanly when the worker restarts, for example on a deploy. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.</li>
 <li><strong>Required</strong>: block port 8000 from outside the server, for example in your cloud provider's firewall, so clients can't skip Nginx and set the <code>X-Forwarded-Proto</code> header DAIV trusts. Swarm ignores a host IP such as <code>127.0.0.1:</code> here, and Docker's published ports bypass host firewalls such as <code>ufw</code>.</li>
+<li><strong>Required</strong>: replace <code>987</code> with the group of the Docker socket, the output of <code>stat -c '%g' /var/run/docker.sock</code>. The sandbox starts a container for each agent run through it, and Swarm has no <code>group_add</code>. Keep <code>1001</code>, the user the image runs as.</li>
+<li><strong>Required</strong>: Swarm gives each task a fresh anonymous volume, so without this one a restart or an update loses the sandbox's state; see <a href="#sandbox-service">Sandbox service</a>.</li>
+<li>Gives the requests in flight the 30 seconds the sandbox waits for them when it stops. With Docker's default of 10 seconds, they are cut off.</li>
+<li><strong>Required</strong>: replaces the anchor's <code>start-first</code>. Only one sandbox service runs per Docker host (see <a href="#sandbox-service">Sandbox service</a>), so a <code>start-first</code> update fails and rolls back every time.</li>
 </ol>
 <h2 id="deploy-with-docker-compose">Deploy with Docker Compose</h2>
 <p>Docker Compose runs every service from one file, which suits development and smaller production setups. Before you start, <a href="https://docs.docker.com/engine/install/">install Docker</a> with <a href="https://docs.docker.com/compose/install/">Compose</a>, and check the <a href="#requirements">requirements</a>.</p>
 <ol>
 <li>
-<p>In the directory that will hold your <code>docker-compose.yml</code>, create the egress CA for the sandbox. The sandbox reaches your Git platform only through a per-session proxy that adds the credentials, so the token never enters the sandbox, and the proxy signs with this CA:</p>
+<p>In the directory that will hold your <code>docker-compose.yml</code>, create the egress CA, which the sandbox's <a href="#sandbox-service">egress proxy</a> signs with:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Bash</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-9-1">1</a></span>
 <span class="normal"><a href="#__codelineno-9-2">2</a></span>
 <span class="normal"><a href="#__codelineno-9-3">3</a></span>
@@ -2742,7 +2823,10 @@
 <span class="normal"><a href="#__codelineno-13-158">158</a></span>
 <span class="normal"><a href="#__codelineno-13-159">159</a></span>
 <span class="normal"><a href="#__codelineno-13-160">160</a></span>
-<span class="normal"><a href="#__codelineno-13-161">161</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1"></a><span class="nt">x-app-defaults</span><span class="p">:</span><span class="w"> </span><span class="nl">&amp;x_app_default</span>
+<span class="normal"><a href="#__codelineno-13-161">161</a></span>
+<span class="normal"><a href="#__codelineno-13-162">162</a></span>
+<span class="normal"><a href="#__codelineno-13-163">163</a></span>
+<span class="normal"><a href="#__codelineno-13-164">164</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1"></a><span class="nt">x-app-defaults</span><span class="p">:</span><span class="w"> </span><span class="nl">&amp;x_app_default</span>
 <a id="__codelineno-13-2" name="__codelineno-13-2"></a><span class="w">  </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/srtab/daiv:${DAIV_IMAGE_TAG:-3.0.0}</span>
 <a id="__codelineno-13-3" name="__codelineno-13-3"></a><span class="w">  </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
 <a id="__codelineno-13-4" name="__codelineno-13-4"></a><span class="w">  </span><span class="nt">volumes</span><span class="p">:</span>
@@ -2883,26 +2967,29 @@
 <a id="__codelineno-13-139" name="__codelineno-13-139"></a><span class="w">        </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 <a id="__codelineno-13-140" name="__codelineno-13-140"></a>
 <a id="__codelineno-13-141" name="__codelineno-13-141"></a><span class="w">  </span><span class="nt">sandbox</span><span class="p">:</span>
-<a id="__codelineno-13-142" name="__codelineno-13-142"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/srtab/daiv-sandbox:0.6.0</span>
+<a id="__codelineno-13-142" name="__codelineno-13-142"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/srtab/daiv-sandbox:1.0</span>
 <a id="__codelineno-13-143" name="__codelineno-13-143"></a><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
-<a id="__codelineno-13-144" name="__codelineno-13-144"></a><span class="w">    </span><span class="nt">group_add</span><span class="p">:</span>
-<a id="__codelineno-13-145" name="__codelineno-13-145"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">987</span><span class="w"> </span><span class="c1"># (17)!</span>
-<a id="__codelineno-13-146" name="__codelineno-13-146"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
-<a id="__codelineno-13-147" name="__codelineno-13-147"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_API_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">daiv-sandbox-api-key</span><span class="w"> </span><span class="c1"># (18)!</span>
-<a id="__codelineno-13-148" name="__codelineno-13-148"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_CERT_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/app/certs/egress-ca.crt</span>
-<a id="__codelineno-13-149" name="__codelineno-13-149"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_KEY_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/app/certs/egress-ca.key</span>
-<a id="__codelineno-13-150" name="__codelineno-13-150"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_REDIS_URL</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">redis://redis:6379/3</span>
+<a id="__codelineno-13-144" name="__codelineno-13-144"></a><span class="w">    </span><span class="nt">stop_grace_period</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">45s</span><span class="w"> </span><span class="c1"># (22)!</span>
+<a id="__codelineno-13-145" name="__codelineno-13-145"></a><span class="w">    </span><span class="nt">group_add</span><span class="p">:</span>
+<a id="__codelineno-13-146" name="__codelineno-13-146"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">987</span><span class="w"> </span><span class="c1"># (17)!</span>
+<a id="__codelineno-13-147" name="__codelineno-13-147"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<a id="__codelineno-13-148" name="__codelineno-13-148"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_API_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">daiv-sandbox-api-key</span><span class="w"> </span><span class="c1"># (18)!</span>
+<a id="__codelineno-13-149" name="__codelineno-13-149"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_CERT_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/app/certs/egress-ca.crt</span>
+<a id="__codelineno-13-150" name="__codelineno-13-150"></a><span class="w">      </span><span class="nt">DAIV_SANDBOX_EGRESS_CA_KEY_FILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/app/certs/egress-ca.key</span>
 <a id="__codelineno-13-151" name="__codelineno-13-151"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
 <a id="__codelineno-13-152" name="__codelineno-13-152"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/var/run/docker.sock:/var/run/docker.sock</span>
-<a id="__codelineno-13-153" name="__codelineno-13-153"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./certs:/home/app/certs:ro</span><span class="w"> </span><span class="c1"># (19)!</span>
-<a id="__codelineno-13-154" name="__codelineno-13-154"></a>
-<a id="__codelineno-13-155" name="__codelineno-13-155"></a><span class="nt">volumes</span><span class="p">:</span>
-<a id="__codelineno-13-156" name="__codelineno-13-156"></a><span class="w">  </span><span class="nt">db-volume</span><span class="p">:</span>
-<a id="__codelineno-13-157" name="__codelineno-13-157"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
-<a id="__codelineno-13-158" name="__codelineno-13-158"></a><span class="w">  </span><span class="nt">redis-volume</span><span class="p">:</span>
-<a id="__codelineno-13-159" name="__codelineno-13-159"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
-<a id="__codelineno-13-160" name="__codelineno-13-160"></a><span class="w">  </span><span class="nt">media-volume</span><span class="p">:</span>
-<a id="__codelineno-13-161" name="__codelineno-13-161"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-13-153" name="__codelineno-13-153"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sandbox-state-volume:/var/lib/daiv-sandbox</span><span class="w"> </span><span class="c1"># (23)!</span>
+<a id="__codelineno-13-154" name="__codelineno-13-154"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./certs:/home/app/certs:ro</span><span class="w"> </span><span class="c1"># (19)!</span>
+<a id="__codelineno-13-155" name="__codelineno-13-155"></a>
+<a id="__codelineno-13-156" name="__codelineno-13-156"></a><span class="nt">volumes</span><span class="p">:</span>
+<a id="__codelineno-13-157" name="__codelineno-13-157"></a><span class="w">  </span><span class="nt">db-volume</span><span class="p">:</span>
+<a id="__codelineno-13-158" name="__codelineno-13-158"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-13-159" name="__codelineno-13-159"></a><span class="w">  </span><span class="nt">redis-volume</span><span class="p">:</span>
+<a id="__codelineno-13-160" name="__codelineno-13-160"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-13-161" name="__codelineno-13-161"></a><span class="w">  </span><span class="nt">media-volume</span><span class="p">:</span>
+<a id="__codelineno-13-162" name="__codelineno-13-162"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
+<a id="__codelineno-13-163" name="__codelineno-13-163"></a><span class="w">  </span><span class="nt">sandbox-state-volume</span><span class="p">:</span>
+<a id="__codelineno-13-164" name="__codelineno-13-164"></a><span class="w">    </span><span class="nt">driver</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">local</span>
 </code></pre></div></td></tr></table></div>
 <ol>
 <li><strong>Required</strong>: every service built from this anchor shares this directory. It holds the <a href="../../features/sessions/#artifacts">artifacts</a> the agent publishes: <code>app</code> writes them for chat turns and serves them, and <code>worker</code> writes them for jobs and webhook runs.</li>
@@ -2926,6 +3013,8 @@
 <li>The egress CA from step 1 of <a href="#deploy-with-docker-compose">Deploy with Docker Compose</a>.</li>
 <li>Gives an agent run time to stop cleanly when the worker restarts, for example on <code>docker compose up -d</code> with a new image. The run releases its sandbox and ends as interrupted. Chat messages, CI fixes, mentions and issue labels it was handling run again once the worker is back. An issue label, or a mention outside an owning session, runs again at most three times; interrupted a fourth time, it stops, and DAIV says on the issue or merge request that it was restarted. A job from the API, MCP or a schedule does not run again, and its session can be continued by hand. With Docker's default of 10 seconds, the worker is killed mid-run and the run shows as running for about 30 minutes, until DAIV notices.</li>
 <li>Loopback only, so clients can't skip Nginx and set the <code>X-Forwarded-Proto</code> header DAIV trusts. If Nginx runs on another server, replace <code>127.0.0.1</code> with the internal IP it connects to.</li>
+<li>Gives the requests in flight the 30 seconds the sandbox waits for them when it stops. With Docker's default of 10 seconds, they are cut off.</li>
+<li><strong>Required</strong>: keeps the sandbox's state across <code>docker compose down</code>; see <a href="#sandbox-service">Sandbox service</a>.</li>
 </ol>
 <h2 id="put-daiv-behind-nginx">Put DAIV behind Nginx</h2>
 <p>An Nginx reverse proxy gives your DAIV instance HTTPS access and domain routing. This page gives an Nginx configuration only; it has none for Apache, Traefik or other proxies.</p>
@@ -3068,7 +3157,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 00:31:13 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:56:49 UTC">December 11, 2026</span>
   </span>
 
     
