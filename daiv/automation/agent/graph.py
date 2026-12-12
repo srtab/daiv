@@ -170,13 +170,6 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
     )
 
 
-def dynamic_write_todos_system_prompt(bash_tool_enabled: bool) -> str:
-    """
-    Dynamic prompt for the write todos system.
-    """
-    return cast("str", WRITE_TODOS_SYSTEM_PROMPT.format(bash_tool_enabled=bash_tool_enabled).content)
-
-
 def _browser_middleware(browser: SandboxBrowser) -> AgentMiddleware:
     # Imported here so Stagehand loads only in processes that run a browser.
     from automation.agent.middlewares.browser import BrowserMiddleware
@@ -322,7 +315,7 @@ async def create_daiv_agent(
         agents_memory,
         # deepagents 0.7 no longer auto-adds TodoListMiddleware, so DAIV's instance is the only
         # source of write_todos and the harness profile excludes nothing here.
-        TodoListMiddleware(system_prompt=dynamic_write_todos_system_prompt(bash_tool_enabled=bash_tool_enabled)),
+        TodoListMiddleware(system_prompt=WRITE_TODOS_SYSTEM_PROMPT),
         *([SlashCommandMiddleware(subagents=subagents)] if settings.features.slash_commands else []),
         *([SandboxMiddleware(workspace=workspace)] if bash_tool_enabled else []),
         SkillsMiddleware(

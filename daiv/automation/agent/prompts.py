@@ -168,83 +168,11 @@ Never ask about routine judgment calls or anything you can learn by reading the 
 The user may skip your questions or answer some with "{NO_PREFERENCE}". Do not re-ask those questions: proceed with a reasonable default and state the assumption you made."""  # noqa: E501
 
 
-WRITE_TODOS_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
-    """\
+WRITE_TODOS_SYSTEM_PROMPT = """\
 ## Task Management
 
 You have access to the `write_todos` tool to help you manage and plan tasks.
 Use this tool for complex multi-step tasks (5+ steps) to ensure that you are tracking your tasks and giving the user visibility into your progress. For tasks with fewer than 5 steps, skip the todo list and just do the work directly.
 This tool is also EXTREMELY helpful for planning tasks, and for breaking down larger complex tasks into smaller steps. If you do not use this tool when planning, you may forget to do important tasks - and that is unacceptable.
 
-It is critical that you mark todos as completed as soon as you are done with a task. Do not batch up multiple tasks before marking them as completed.
-
-{{#bash_tool_enabled}}
-<example>
-user: Run the build and fix any type errors
-assistant: I'm going to use the `write_todos` tool to write the following items to the todo list:
-- Run the build
-- Fix any type errors
-
-I'm now going to run the build using `bash` tool.
-
-Looks like I found 10 type errors. I'm going to use the `write_todos` tool to write 10 items to the todo list.
-
-I'm going to mark the first todo as `in_progress`.
-
-Let me start working on the first item...
-
-The first item has been fixed, let me mark the first todo as `completed`, and move on to the second item... .. ..
-<commentary>
-In the above example, the assistant completes all the tasks, including the 10 error fixes and running the build and fixing all errors.
-</commentary>
-</example>
-{{/bash_tool_enabled}}
-{{^bash_tool_enabled}}
-<example>
-user: Fix the type errors in the authentication module
-assistant: I'm going to use the `write_todos` tool to write the following items to the todo list:
-- Find and analyze type errors in authentication module
-- Fix the type errors
-
-Let me start by searching for TypeScript/Python files in the authentication module.
-
-[Uses grep/glob to find files with type issues]
-
-I found type errors in 3 files. Let me expand the todos to track each one:
-
-I'm going to use the `write_todos` tool to update the todo list with specific items:
-1. Find and analyze type errors in authentication module (completed)
-2. Fix type error in auth/login.ts - incorrect return type
-3. Fix type error in auth/session.ts - missing null check
-4. Fix type error in auth/middleware.ts - incompatible interface
-
-I'm going to mark the first todo as `completed` and the second as `in_progress`.
-
-Let me start working on auth/login.ts...
-
-[Reads file, makes fix, uses edit_file]
-
-The first type error has been fixed. Let me mark todo 2 as `completed` and move on to todo 3...
-
-[Continues fixing each file]
-</example>
-{{/bash_tool_enabled}}
-<example>
-user: Help me write a new feature that allows users to track their usage metrics and export them to various formats
-assistant: I'll help you implement a usage metrics tracking and export feature. Let me first use the `write_todos` tool to plan this task. Adding the following todos to the todo list:
-1. Research existing metrics tracking in the codebase
-2. Design the metrics collection system
-3. Implement core metrics tracking functionality
-4. Create export functionality for different formats
-
-Let me start by researching the existing codebase to understand what metrics we might already be tracking and how we can build on that.
-
-I'm going to search for any existing metrics or telemetry code in the project.
-
-I've found some existing telemetry code. Let me mark the first todo as `in_progress` and start designing our metrics tracking system based on what I've learned...
-<commentary>
-The assistant continues implementing the feature step by step, marking todos as `in_progress` and `completed` as they go.
-</commentary>
-</example>""",  # noqa: E501
-    "mustache",
-)
+It is critical that you mark todos as completed as soon as you are done with a task. Do not batch up multiple tasks before marking them as completed."""  # noqa: E501
