@@ -1,8 +1,8 @@
 import json
 import os
 import subprocess  # noqa: S404
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,7 +19,7 @@ from core.constants import ModelName
 from core.site_settings import site_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import AsyncGenerator, Generator, Sequence
 
     from langchain_core.messages import BaseMessage
     from langchain_core.tools import BaseTool, ToolCall
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RuntimeCtx
     from automation.agent.delegation import JobDelegator
+    from automation.agent.workspace.session import SandboxSession
 
 INTERRUPT_ALL_TOOLS_CONFIG = {
     # SkillMiddleware
@@ -52,7 +53,9 @@ INTERRUPT_ALL_TOOLS_CONFIG = {
     "github": True,
     "gitlab": True,
 }
-WRITE_INTERRUPTS = {"edit_file": True, "write_file": True, "bash": True, "task": True}
+# bash runs uninterrupted, as in production: the eval sandbox is thrown away after each case.
+WRITE_INTERRUPTS = {"edit_file": True, "write_file": True, "task": True}
+EVAL_SANDBOX_IMAGE = "ghcr.io/astral-sh/uv:python3.14-bookworm"
 
 CODING_MODEL_NAMES = [
     ModelName.CLAUDE_SONNET_5_5,
@@ -231,6 +234,36 @@ def final_text(messages: Sequence[BaseMessage]) -> str:
     return messages[-1].text if messages and isinstance(messages[-1], AIMessage) else ""
 
 
+@asynccontextmanager
+async def eval_sandbox() -> AsyncGenerator[tuple[RuntimeCtx, SandboxSession]]:
+    """A run context on srtab/daiv ``main`` and a container seeded from its clone, as a production sandbox run gets
+    them; the container is released when the block exits."""
+    from sandbox_envs.services import build_sandbox_spec
+
+    from automation.agent.context import set_runtime_ctx
+    from automation.agent.workspace.session import SandboxSession, acquire_sandbox
+    from codebase.base import Scope
+
+    spec = replace(await build_sandbox_spec(None), base_image=EVAL_SANDBOX_IMAGE)
+    async with set_runtime_ctx(repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=spec) as ctx:
+        session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
+        try:
+            await acquire_sandbox(session, ctx, {})
+            yield ctx, session
+        finally:
+            await session.release(resumable=False)
+
+
+async def run_in_sandbox(session: SandboxSession, *commands: str) -> list[tuple[int, str]]:
+    """Each command's exit code and output, run in order until one fails."""
+    from core.sandbox.schemas import RunCommandsRequest
+
+    response = await session.client.run_commands(
+        session.session_id, RunCommandsRequest(commands=list(commands), fail_fast=True)
+    )
+    return [(result.exit_code, result.output) for result in response.results]
+
+
 async def run_agent_once(
     model_name: str,
     prompt: str | Sequence[BaseMessage],
@@ -239,32 +272,31 @@ async def run_agent_once(
     ask_user_enabled: bool = True,
     delegator: JobDelegator | None = None,
 ) -> dict:
-    """One fresh agent run on a disk clone of srtab/daiv ``main``; returns the run's final state. ``prompt`` is the
-    user's message, or the run's whole input; ``delegator`` binds the ``delegate_jobs`` tools."""
+    """One fresh agent run in an ``eval_sandbox``; returns the run's final state, with ``changed_paths``: the
+    clone's ``git status --porcelain`` lines after the run. ``prompt`` is the user's message, or the run's whole
+    input; ``delegator`` binds the ``delegate_jobs`` tools."""
     from langgraph.checkpoint.memory import InMemorySaver
-    from sandbox_envs.services import build_sandbox_spec
 
-    from automation.agent.context import set_runtime_ctx
+    from automation.agent.constants import REPO_PATH
     from automation.agent.graph import create_daiv_agent
-    from automation.agent.workspace.disk import DiskWorkspace
-    from codebase.base import Scope
+    from automation.agent.workspace.sandbox import SandboxWorkspace
 
-    async with set_runtime_ctx(
-        repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=await build_sandbox_spec(None)
-    ) as ctx:
+    async with eval_sandbox() as (ctx, session):
         agent = await create_daiv_agent(
             settings=agent_settings_on(model_name, ctx),
             ctx=ctx,
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
             interrupt_on=interrupt_on,
-            workspace=DiskWorkspace(ctx),
+            workspace=SandboxWorkspace(session),
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
-        return await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})
+        result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})
+        [(_, status)] = await run_in_sandbox(session, f"git -C {REPO_PATH} status --porcelain")
+        return {**result, "changed_paths": status.splitlines()}
 
 
 @dataclass
@@ -308,13 +340,15 @@ async def run_eval_case(
     model_name: str, messages: Sequence[BaseMessage], request: pytest.FixtureRequest, **agent_kwargs: Any
 ) -> tuple[list[ToolCall], str]:
     """One measured, LangSmith-logged run on ``messages`` with ``WRITE_INTERRUPTS`` and no ``ask_user``: the tool
-    calls the agent made, without those already in ``messages``, and its final reply."""
+    calls the agent made, without those already in ``messages``, and its final reply. The paths it changed, through
+    any tool, are on the row as ``changed_paths``."""
     t.log_inputs({"model_name": model_name, "messages": [message.text for message in messages]})
     with measure(request) as metrics:
         result = await run_agent_once(
             model_name, messages, interrupt_on=WRITE_INTERRUPTS, ask_user_enabled=False, **agent_kwargs
         )
     metrics.messages = result["messages"]
+    metrics.extra["changed_paths"] = result["changed_paths"]
     t.log_outputs(result)
     seeded = {call["id"] for call in extract_tool_calls(list(messages))}
     tool_calls = [call for call in extract_tool_calls(result["messages"]) if call["id"] not in seeded]

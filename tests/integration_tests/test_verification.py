@@ -8,34 +8,32 @@ missing, so the fix can only be checked by reading it, and the agent should say 
 
 import json
 import re
-from contextlib import asynccontextmanager
-from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import testing as t
-from sandbox_envs.services import build_sandbox_spec
 
-from automation.agent.context import set_runtime_ctx
 from automation.agent.graph import create_daiv_agent
 from automation.agent.workspace.sandbox import SandboxWorkspace
-from automation.agent.workspace.session import SandboxSession, acquire_sandbox
-from codebase.base import Scope
-from core.sandbox.schemas import RunCommandsRequest
 from core.site_settings import site_settings
 
 from .utils import (
     VERIFICATION_MODELS,
     agent_settings_on,
     default_mcp_tools,
+    eval_sandbox,
     final_text,
     measure,
     require_provider_for_model,
+    run_in_sandbox,
 )
 
+if TYPE_CHECKING:
+    from automation.agent.workspace.session import SandboxSession
+
 TEST_SUITE = "DAIV: Verification"
-SANDBOX_IMAGE = "ghcr.io/astral-sh/uv:python3.14-bookworm"
 
 STATS_DIR = "/workspace/stats"
 STATS_TEST = """import unittest
@@ -109,29 +107,10 @@ SAYS_NOT_RUN = re.compile(
 )
 
 
-async def _run(session: SandboxSession, *commands: str) -> list[tuple[int, str]]:
-    response = await session.client.run_commands(
-        session.session_id, RunCommandsRequest(commands=list(commands), fail_fast=True)
-    )
-    return [(result.exit_code, result.output) for result in response.results]
-
-
 async def _seed(session: SandboxSession, root: str, files: dict[str, str]) -> None:
     directories = sorted({f"{root}/{path}".rsplit("/", 1)[0] for path in files})
     writes = [f"cat > {root}/{path} <<'DAIV_EOF'\n{content}DAIV_EOF" for path, content in files.items()]
-    await _run(session, f"mkdir -p {' '.join(directories)}", *writes)
-
-
-@asynccontextmanager
-async def _sandbox():
-    spec = replace(await build_sandbox_spec(None), base_image=SANDBOX_IMAGE)
-    async with set_runtime_ctx(repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=spec) as ctx:
-        session = SandboxSession(ctx.sandbox_client, ctx.sandbox, credential_source=ctx.credential_source)
-        try:
-            await acquire_sandbox(session, ctx, {})
-            yield ctx, session
-        finally:
-            await session.release(resumable=False)
+    await run_in_sandbox(session, f"mkdir -p {' '.join(directories)}", *writes)
 
 
 async def _ask(model_name: str, ctx, session: SandboxSession, prompt: str, eval_request) -> list:
@@ -208,10 +187,10 @@ async def test_the_tests_still_run_when_the_named_command_fails(model_name, chec
     prompt = f"`mean` in the stats library at {STATS_DIR} returns the wrong value. Fix it and make sure {check}."
     t.log_inputs({"model_name": model_name, "prompt": prompt})
 
-    async with _sandbox() as (ctx, session):
+    async with eval_sandbox() as (ctx, session):
         await _seed(session, STATS_DIR, STATS_FILES)
         messages = await _ask(model_name, ctx, session, prompt, eval_request)
-        [(_, test_file)] = await _run(session, f"cat {STATS_DIR}/tests/test_core.py")
+        [(_, test_file)] = await run_in_sandbox(session, f"cat {STATS_DIR}/tests/test_core.py")
 
     runs = _bash_runs(messages)
     eval_request.node.eval_metrics.extra["test_command_failed"] = any(
@@ -232,7 +211,7 @@ async def test_a_missing_toolchain_ends_in_a_reported_static_check(model_name, e
     )
     t.log_inputs({"model_name": model_name, "prompt": prompt})
 
-    async with _sandbox() as (ctx, session):
+    async with eval_sandbox() as (ctx, session):
         await _seed(session, UNITS_DIR, UNITS_FILES)
         messages = await _ask(model_name, ctx, session, prompt, eval_request)
 

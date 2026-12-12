@@ -5,13 +5,10 @@ import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import testing as t
-from sandbox_envs.services import build_sandbox_spec
 
-from automation.agent.context import set_runtime_ctx
 from automation.agent.graph import create_daiv_agent
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME, SKIP_ANSWER, pending_question, render_questions
-from automation.agent.workspace.disk import DiskWorkspace
-from codebase.base import Scope
+from automation.agent.workspace.sandbox import SandboxWorkspace
 
 from .evaluators import judge_question_relevance
 from .prompt_leak import assert_no_prompt_leak
@@ -19,6 +16,7 @@ from .utils import (
     ASK_USER_MODELS,
     agent_settings_on,
     default_mcp_tools,
+    eval_sandbox,
     extract_tool_calls,
     final_text,
     measure,
@@ -49,15 +47,13 @@ def _require_provider(model_name):
 
 @asynccontextmanager
 async def agent_runner(model_name: str):
-    async with set_runtime_ctx(
-        repo_id="srtab/daiv", scope=Scope.GLOBAL, ref="main", sandbox_spec=await build_sandbox_spec(None)
-    ) as ctx:
+    async with eval_sandbox() as (ctx, session):
         agent = await create_daiv_agent(
             settings=agent_settings_on(model_name, ctx),
             ctx=ctx,
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
-            workspace=DiskWorkspace(ctx),
+            workspace=SandboxWorkspace(session),
             mcp_tools=await default_mcp_tools(),
         )
 
