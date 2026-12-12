@@ -42,6 +42,7 @@ from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddlewa
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
+from automation.agent.prompts import WRITE_TODOS_SYSTEM_PROMPT
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choice
 
 if TYPE_CHECKING:
@@ -129,12 +130,9 @@ def _build_general_purpose_middleware(
     subagent via a ``DeferredToolsMiddleware`` (otherwise bound directly by the caller). This lets a
     ``task`` delegation actually call MCP tools instead of failing with ``command not found``.
     """
-    # Local import to break a circular dependency: graph.py imports this module.
-    from automation.agent.graph import dynamic_write_todos_system_prompt
-
     bash_tool_enabled = workspace.bash is not None
     middleware: list[AgentMiddleware[Any, Any, Any]] = [
-        TodoListMiddleware(system_prompt=dynamic_write_todos_system_prompt(bash_tool_enabled=bash_tool_enabled)),
+        TodoListMiddleware(system_prompt=WRITE_TODOS_SYSTEM_PROMPT),
         DAIVFilesystemMiddleware(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
@@ -371,11 +369,8 @@ def create_explore_subagent(
     """
     Create the explore subagent on ``model``.
     """
-    # Local import to break a circular dependency: graph.py imports this module.
-    from automation.agent.graph import dynamic_write_todos_system_prompt
-
     middleware: list[AgentMiddleware[Any, Any, Any]] = [
-        TodoListMiddleware(system_prompt=dynamic_write_todos_system_prompt(bash_tool_enabled=False)),
+        TodoListMiddleware(system_prompt=WRITE_TODOS_SYSTEM_PROMPT),
         DAIVFilesystemMiddleware(
             backend=workspace.backend,
             custom_tool_descriptions=CUSTOM_TOOL_DESCRIPTIONS,
