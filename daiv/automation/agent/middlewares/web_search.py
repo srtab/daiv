@@ -204,10 +204,6 @@ WEB_SEARCH_SYSTEM_PROMPT = f"""\
 Use the `{WEB_SEARCH_NAME}` tool (load it via `tool_search` if it is not loaded) to search the web and use the results \
 to inform your responses.
 
-Use this tool to:
- - Access up-to-date information for current events and recent data
- - Access information beyond your knowledge cutoff
-
 Result format:
   - The tool returns a JSON array of objects with `title`, `link`, and `content` fields.
   - An empty array (`[]`) means no relevant results were found — broaden the query and retry, or tell the user no results exist.
