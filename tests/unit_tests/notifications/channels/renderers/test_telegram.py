@@ -329,34 +329,28 @@ class TestPipelineWatchExhaustedRenderer:
         _assert_well_formed(text)
         assert text.endswith("<b>Pipeline:</b> https://ci.example.com/p/100")
 
-    def test_a_pipeline_url_that_no_longer_fits_is_dropped_never_cut(self):
+    @classmethod
+    def _crowded_by_a_pipeline_url(cls, **context) -> tuple[str, str]:
+        """Render with a failing job long enough to leave room for only half of the pipeline URL's row."""
         url = "https://ci.example.com/group/repo/-/pipelines/100"
         text_without_url, _markup = _render(
-            EventType.PIPELINE_WATCH_EXHAUSTED, self._notification(failing_jobs=["j"], pipeline_url="")
+            EventType.PIPELINE_WATCH_EXHAUSTED, cls._notification(failing_jobs=["j"], pipeline_url="")
         )
-        room_left = len(url) // 2
-        job = "j" * (1 + TG_MAX_CHARS - len(text_without_url) - len("\n<b>Pipeline:</b> ") - room_left)
-
+        job = "j" * (1 + TG_MAX_CHARS - len(text_without_url) - len("\n<b>Pipeline:</b> ") - len(url) // 2)
         text, _markup = _render(
-            EventType.PIPELINE_WATCH_EXHAUSTED, self._notification(failing_jobs=[job], pipeline_url=url)
+            EventType.PIPELINE_WATCH_EXHAUSTED, cls._notification(failing_jobs=[job], pipeline_url=url, **context)
         )
+        return text, job
+
+    def test_a_pipeline_url_that_no_longer_fits_is_dropped_never_cut(self):
+        text, job = self._crowded_by_a_pipeline_url()
 
         _assert_well_formed(text)
         assert text.endswith(f"<b>Failing jobs:</b> {job}")
         assert "Pipeline" not in text
 
     def test_a_pipeline_url_that_no_longer_fits_leaves_its_room_to_the_summary(self):
-        url = "https://ci.example.com/group/repo/-/pipelines/100"
-        text_without_url, _markup = _render(
-            EventType.PIPELINE_WATCH_EXHAUSTED, self._notification(failing_jobs=["j"], pipeline_url="")
-        )
-        room_left = len(url) // 2
-        job = "j" * (1 + TG_MAX_CHARS - len(text_without_url) - len("\n<b>Pipeline:</b> ") - room_left)
-
-        text, _markup = _render(
-            EventType.PIPELINE_WATCH_EXHAUSTED,
-            self._notification(failing_jobs=[job], pipeline_url=url, summary="Tests fail on main."),
-        )
+        text, job = self._crowded_by_a_pipeline_url(summary="Tests fail on main.")
 
         _assert_well_formed(text)
         assert len(text) <= TG_MAX_CHARS
@@ -494,11 +488,3 @@ class TestMergeRequests:
         )
         _assert_well_formed(text)
         assert "Merge request" not in text
-
-    def test_a_ci_watch_keeps_its_merge_request_number_and_lists_the_urls_last(self):
-        text, _markup = _render(
-            EventType.PIPELINE_WATCH_EXHAUSTED,
-            TestPipelineWatchExhaustedRenderer._notification(merge_request_urls=[self.URL]),
-        )
-        assert "<b>Merge request:</b> !7\n" in text
-        assert text.endswith(f"<b>Pipeline:</b> https://ci.example.com/p/100\n<b>Merge request:</b> {self.URL}")

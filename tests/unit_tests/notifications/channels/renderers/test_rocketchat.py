@@ -114,7 +114,7 @@ class TestMergeRequests:
         )
         _text, [attachment] = _render(EventType.JOB_FINISHED, notif)
         assert [f["title"] for f in attachment["fields"]] == ["Trigger", "Duration", "Merge requests", "Findings"]
-        assert attachment["fields"][2] == {"title": "Merge requests", "value": "\n".join(urls), "short": False}
+        assert attachment["fields"][2] == _wide("Merge requests", "\n".join(urls))
 
 
 SNAPSHOT_CASES = {

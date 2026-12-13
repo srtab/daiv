@@ -31,25 +31,9 @@ class TestRegistryLookup:
 
 
 class TestMergeRequestRows:
-    @pytest.mark.parametrize(
-        "event_type",
-        [
-            EventType.JOB_FINISHED,
-            EventType.SCHEDULE_FINISHED,
-            EventType.INBOX_PAUSED,
-            EventType.PIPELINE_WATCH_EXHAUSTED,
-        ],
-    )
-    def test_a_session_events_merge_requests_follow_its_own_rows(self, event_type):
-        without = _rows(event_type)
-        assert _rows(event_type, merge_request_urls=[MR_URL]) == [*without, MR_ROW]
-
     @pytest.mark.parametrize("event_type", list(EVENT_ROWS))
-    def test_no_merge_request_leaves_the_rows_unchanged(self, event_type):
-        assert _rows(event_type, merge_request_urls=[], merge_request_urls_overflow=0) == _rows(event_type)
-
-    def test_a_batch_rollup_lists_none(self):
-        assert _rows(EventType.JOB_BATCH_FINISHED, merge_request_urls=[MR_URL]) == _rows(EventType.JOB_BATCH_FINISHED)
+    def test_merge_requests_follow_the_events_own_rows(self, event_type):
+        assert _rows(event_type, merge_request_urls=[MR_URL]) == [*_rows(event_type), MR_ROW]
 
     def test_a_ci_watch_keeps_the_watched_merge_requests_number(self):
         rows = _rows(

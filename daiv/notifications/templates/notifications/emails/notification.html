@@ -42,7 +42,7 @@
     {% if ctx.merge_request_urls %}
     <tr>
         <td style="padding: 10px 0; font-size: 13px; color: #9ca3af; vertical-align: top; border-top: 1px solid #f3f4f6;">
-            {% if ctx.merge_request_urls|length == 1 %}{% translate "Merge request" %}{% else %}{% translate "Merge requests" %}{% endif %}
+            {% blocktranslate count counter=ctx.merge_request_urls|length %}Merge request{% plural %}Merge requests{% endblocktranslate %}
         </td>
         <td style="padding: 10px 0 10px 16px; font-size: 13px; color: #111827; text-align: right; word-break: break-all; border-top: 1px solid #f3f4f6;">
             {% for url in ctx.merge_request_urls %}

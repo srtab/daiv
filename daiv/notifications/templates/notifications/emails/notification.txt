@@ -7,7 +7,7 @@
 {% endif %}{% if ctx.trigger_name %}{{ ctx.trigger_label|default:_("Trigger") }}: {{ ctx.trigger_name }}
 {% endif %}{% if ctx.repo_id %}{% translate "Repository" %}: {{ ctx.repo_id }}
 {% endif %}{% if ctx.duration_seconds is not None %}{% translate "Duration" %}: {{ ctx.duration_seconds|duration }}
-{% endif %}{% if ctx.merge_request_urls %}{% if ctx.merge_request_urls|length == 1 %}{% translate "Merge request" %}{% else %}{% translate "Merge requests" %}{% endif %}:
+{% endif %}{% if ctx.merge_request_urls %}{% blocktranslate count counter=ctx.merge_request_urls|length %}Merge request{% plural %}Merge requests{% endblocktranslate %}:
 {% for url in ctx.merge_request_urls %}  - {{ url }}
 {% endfor %}{% if ctx.merge_request_urls_overflow > 0 %}  {% blocktranslate with remaining=ctx.merge_request_urls_overflow %}… and {{ remaining }} more{% endblocktranslate %}
 {% endif %}{% endif %}{% endwith %}

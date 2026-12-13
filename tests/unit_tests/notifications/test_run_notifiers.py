@@ -548,16 +548,14 @@ class TestMergeRequestUrlsInContext:
             ctx = self._emit(member_user)
 
         viewable.assert_not_called()
-        assert ctx["merge_request_urls"] == []
-        assert ctx["merge_request_urls_overflow"] == 0
+        assert "merge_request_urls" not in ctx
 
     def test_a_recipient_who_reads_none_of_the_repositories_gets_none(self, member_user, email_binding):
         grant_read_access(member_user, "x/other")
 
         ctx = self._emit(member_user, [_merge_request(3)], merge_requests=[_merge_request(1, "x/mod")])
 
-        assert ctx["merge_request_urls"] == []
-        assert ctx["merge_request_urls_overflow"] == 0
+        assert "merge_request_urls" not in ctx
 
     def test_a_failed_read_check_still_notifies_without_the_urls(self, member_user, email_binding, caplog):
         with (
@@ -566,8 +564,7 @@ class TestMergeRequestUrlsInContext:
         ):
             ctx = self._emit(member_user, [_merge_request(3)])
 
-        assert ctx["merge_request_urls"] == []
-        assert ctx["merge_request_urls_overflow"] == 0
+        assert "merge_request_urls" not in ctx
         assert f"recipient pk={member_user.pk}" in caplog.text
 
     def test_a_failed_read_of_the_sessions_merge_requests_still_notifies(self, member_user, email_binding, caplog):
@@ -578,8 +575,7 @@ class TestMergeRequestUrlsInContext:
         ):
             ctx = self._emit(member_user, [_merge_request(3)])
 
-        assert ctx["merge_request_urls"] == []
-        assert ctx["merge_request_urls_overflow"] == 0
+        assert "merge_request_urls" not in ctx
         assert "Could not read the merge requests of session" in caplog.text
 
     def test_the_cap_counts_only_merge_requests_the_recipient_can_read(self, member_user, email_binding):

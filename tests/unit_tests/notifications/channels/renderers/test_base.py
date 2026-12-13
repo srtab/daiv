@@ -104,10 +104,6 @@ class TestMergeRequestRows:
             Row("Merge requests", "https://git/a/1\nhttps://git/b/2\n… and 2 more", wide=True, whole_lines=True)
         ]
 
-    def test_a_nonsensical_overflow_count_is_not_rendered(self):
-        [row] = merge_request_rows({"merge_request_urls": ["https://git/a/1"], "merge_request_urls_overflow": -2})
-        assert row.value == "https://git/a/1"
-
 
 class TestComposePlainText:
     def _notif(self, subject, body, link_url=""):

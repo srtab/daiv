@@ -95,18 +95,21 @@ def _session_merge_request_links(session) -> list[dict[str, str]]:
 
 def _merge_request_urls_context(recipient, links: list[dict[str, str]]) -> dict:
     """The merge request URLs on repositories ``recipient`` can read, as the keys a channel renders: the first
-    ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` and how many more. None when the read check fails, so the message still
-    goes out."""
-    readable: set[str] = set()
-    if links:
-        try:
-            readable = viewable_repo_ids(recipient, {link["repo_id"] for link in links})
-        except Exception:
-            logger.exception(
-                "Could not check which merge requests recipient pk=%s can read; sending without them",
-                getattr(recipient, "pk", None),
-            )
+    ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` and how many more. Empty when there are none or the read check fails, so
+    the message still goes out."""
+    if not links:
+        return {}
+    try:
+        readable = viewable_repo_ids(recipient, {link["repo_id"] for link in links})
+    except Exception:
+        logger.exception(
+            "Could not check which merge requests recipient pk=%s can read; sending without them",
+            getattr(recipient, "pk", None),
+        )
+        return {}
     urls = [link["url"] for link in links if link["repo_id"] in readable]
+    if not urls:
+        return {}
     head = urls[:MERGE_REQUEST_URLS_CONTEXT_LIMIT]
     return {"merge_request_urls": head, "merge_request_urls_overflow": len(urls) - len(head)}
 
@@ -304,7 +307,7 @@ def deliver_to_recipients(
     (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
     the context as given.
     """
-    merge_request_links = _session_merge_request_links(session) if session is not None else None
+    merge_request_links = _session_merge_request_links(session) if session is not None else []
     for recipient in recipients:
         pk = getattr(recipient, "pk", None)
         try:
@@ -317,9 +320,7 @@ def deliver_to_recipients(
                 body=body,
                 link_url=link_url,
                 channels=channels,
-                context=context
-                if merge_request_links is None
-                else {**context, **_merge_request_urls_context(recipient, merge_request_links)},
+                context={**context, **_merge_request_urls_context(recipient, merge_request_links)},
             )
         except IntegrityError:
             key = f"{source_type}={source_id}"
