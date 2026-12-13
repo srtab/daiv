@@ -91,6 +91,18 @@ class ComparisonView(LandingPageView):
         )
 
 
+class PrivacyView(LandingPageView):
+    """The privacy notice of daivagent.com; another install's operator answers for its own visitors' data."""
+
+    template_name = "dashboard/privacy.html"
+    extra_context = {"contact": landing.PRIVACY_CONTACT}
+
+    def get(self, request, *args, **kwargs):
+        if not landing.serves_project_site(request):
+            raise Http404("The privacy notice covers daivagent.com only")
+        return super().get(request, *args, **kwargs)
+
+
 def page_not_found(request, exception):
     """Django's default 404 handler, plus the footer's social links; signed out when the user can't be read."""
     try:

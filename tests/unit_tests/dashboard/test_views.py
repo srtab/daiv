@@ -161,6 +161,25 @@ class TestHomepage:
 
 
 @pytest.mark.django_db
+class TestPrivacy:
+    def test_daivagent_com_serves_the_notice(self):
+        response = Client(HTTP_HOST="daivagent.com").get(reverse("privacy"))
+
+        assert response.status_code == 200
+        assert f'href="mailto:{landing.PRIVACY_CONTACT}"' in response.content.decode()
+
+    def test_another_install_has_no_notice(self):
+        assert Client(HTTP_HOST="daiv.internal.example").get(reverse("privacy")).status_code == 404
+
+    @pytest.mark.parametrize(("host", "linked"), [("daivagent.com", True), ("daiv.internal.example", False)])
+    def test_footer_links_the_notice_on_daivagent_com_only(self, host, linked):
+        content = Client(HTTP_HOST=host).get(reverse("homepage")).content.decode()
+
+        footer = BeautifulSoup(content, "html.parser").select_one("footer.landing-footer")
+        assert (footer.find("a", href=reverse("privacy")) is not None) is linked
+
+
+@pytest.mark.django_db
 class TestComparison:
     @pytest.mark.parametrize("comparison", COMPARISONS, ids=lambda comparison: comparison.slug)
     def test_page_shows_both_sides_with_their_sources(self, comparison):
