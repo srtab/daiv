@@ -214,6 +214,30 @@ class TestParseCommandWrappers:
             ("git", "push"),
         ]
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "bash <<< 'git push'",
+            "sh -s 0<<< 'git push'",
+            "bash <<'EOF'\ngit push\nEOF",
+            "bash <<EOF\ngit push\nEOF",
+            "nohup bash < /dev/null <<< 'git push'",
+        ],
+    )
+    def test_the_script_a_shell_reads_from_a_here_string_or_heredoc_is_parsed(self, command):
+        assert ("git", "push") in [s.argv for s in parse_command(command)]
+
+    @pytest.mark.parametrize("command", ["bash < script.sh", "bash 3<<< 'git push' < /dev/null"])
+    def test_a_shell_reading_a_file_runs_no_command_it_can_see(self, command):
+        assert [s.argv for s in parse_command(command)] == [("bash",)]
+
+    @pytest.mark.parametrize(
+        "command", ["echo 'git push' | sh", "exec 3<<< 'git push'; bash <&3", "bash -c 'bash' <<< 'git push'"]
+    )
+    def test_a_shell_reading_a_pipe_or_another_descriptor_fails_closed(self, command):
+        with pytest.raises(CommandParseError, match="reading its script from a pipe"):
+            parse_command(command)
+
     def test_a_wrapper_it_cannot_read_fails_closed(self):
         with pytest.raises(CommandParseError, match="cannot tell which command timeout runs") as exc_info:
             parse_command("timeout --sig KILL 10 git push")
@@ -262,6 +286,9 @@ class TestParseCommandWords:
         with pytest.raises(CommandParseError, match="too many words"):
             parse_command("echo {1..100000}")
 
+    def test_a_brace_expansion_into_thousands_of_words_is_read(self):
+        assert len(parse_command("touch f{0001..2000}.txt")[0].argv) == 2001
+
 
 class TestParseCommandSubstitutions:
     @pytest.mark.parametrize(
@@ -304,6 +331,10 @@ class TestParseCommandSubstitutions:
             "case x in $(git push)) :;; esac",
             "for (( i=$(git push); i<1; i++ )); do :; done",
             "echo $[ $(git push) ]",
+            "echo \"${x:-'$(git push)'}\"",
+            'echo ${x:-"\'"$(git push)"\'"}',
+            "(( ${x:-'$(git push)'} ))",
+            'case x in "\'"$(git push)"\'") :;; esac',
         ],
     )
     def test_a_substitution_parable_leaves_as_text_fails_closed(self, command):
@@ -318,6 +349,9 @@ class TestParseCommandSubstitutions:
             "echo ${x:-default} ${x/a/b}",
             "echo '$(git push)'",
             "echo ok # $(git push)",
+            "echo ${x//'`'/}",
+            "echo ${x:-'$(git push)'}",
+            "case x in '`'|'$(git push)') :;; esac",
         ],
     )
     def test_text_that_runs_no_command_is_not_refused(self, command):

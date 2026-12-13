@@ -34,6 +34,9 @@ class TestQuoteRemoval:
     def test_quotes_and_escapes_are_removed_and_expansions_kept_as_written(self, raw, expected):
         assert ShellWord(raw).expand() == (expected,)
 
+    def test_unquoted_keeps_braces(self):
+        assert ShellWord("'git push' {a,b}").unquoted() == "git push {a,b}"
+
     def test_a_quoted_empty_word_is_kept(self):
         assert ShellWord("''").expand() == ("",)
 
@@ -81,7 +84,7 @@ class TestBraceExpansion:
     def test_braces_that_do_not_expand_are_kept(self, raw, expected):
         assert ShellWord(raw).expand() == (expected,)
 
-    @pytest.mark.parametrize("raw", ["{a,b}" * 11, "{1..100000}"])
+    @pytest.mark.parametrize("raw", ["{a,b}" * 17, "{1..100000}"])
     def test_an_expansion_into_too_many_words_fails(self, raw):
         with pytest.raises(WordExpansionError, match="too many words"):
             ShellWord(raw).expand()

@@ -34,10 +34,12 @@ class WrappedCommand:
     Attributes:
         argv: The words of the command it runs directly.
         script: The shell script it runs (``bash -c``, ``eval``).
+        reads_stdin: Whether it runs the script on its input (``bash -s``).
     """
 
     argv: tuple[str, ...] = ()
     script: str | None = None
+    reads_stdin: bool = False
 
 
 @dataclass(frozen=True)
@@ -203,7 +205,8 @@ class FlockWrapper(PrefixWrapper):
 @dataclass(frozen=True)
 class ShellWrapper(CommandWrapper):
     """
-    A shell, which runs the script its first operand holds when called with ``-c``.
+    A shell, which runs the script its first operand holds when called with ``-c``, and the script
+    on its input when called with ``-s`` or no operand.
 
     Its short options are any letters after ``-`` or ``+``: ``o`` and ``O`` take the next word as their value.
     """
@@ -226,14 +229,16 @@ class ShellWrapper(CommandWrapper):
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
         program = argv[0]
-        command_mode = False
+        command_mode = stdin_mode = False
         idx = 1
         while idx < len(argv):
             word = argv[idx]
             if word in ("--", "-"):
                 idx += 1
                 break
-            if word in self.long_flags or word in _INFO_FLAGS:
+            if word in _INFO_FLAGS:
+                return None
+            if word in self.long_flags:
                 idx += 1
             elif word in self.long_values:
                 idx += 2
@@ -241,12 +246,15 @@ class ShellWrapper(CommandWrapper):
                 raise WrapperParseError(program, f"unknown option {word!r}")
             elif word[:1] in ("-", "+") and len(word) > 1:
                 command_mode = command_mode or "c" in word
+                stdin_mode = stdin_mode or "s" in word
                 idx += 1 + sum(letter in "oO" for letter in word[1:])
             else:
                 break
-        if not command_mode or idx >= len(argv):
-            return None
-        return WrappedCommand(script=argv[idx])
+        if command_mode:
+            return WrappedCommand(script=argv[idx]) if idx < len(argv) else None
+        if stdin_mode or idx >= len(argv):
+            return WrappedCommand(reads_stdin=True)
+        return None
 
 
 @dataclass(frozen=True)
@@ -258,6 +266,32 @@ class EvalWrapper(CommandWrapper):
         if not words:
             return None
         return WrappedCommand(script=" ".join(words))
+
+
+@dataclass(frozen=True)
+class TrapWrapper(CommandWrapper):
+    """``trap``, which runs its first operand as a script when a signal the others name arrives."""
+
+    options: Options = field(default_factory=Options)
+
+    def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
+        start, read = self.options.read(argv[0], argv[1:])
+        operands = argv[1 + start :]
+        if read or len(operands) < 2 or operands[0] in ("", "-"):
+            return None
+        return WrappedCommand(script=operands[0])
+
+
+@dataclass(frozen=True)
+class AliasWrapper(CommandWrapper):
+    """``alias``, whose ``NAME=VALUE`` definitions run as scripts where a later command uses them."""
+
+    options: Options = field(default_factory=Options)
+
+    def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
+        start, _ = self.options.read(argv[0], argv[1:])
+        values = [word.partition("=")[2] for word in argv[1 + start :] if "=" in word]
+        return WrappedCommand(script="\n".join(values)) if values else None
 
 
 @dataclass(frozen=True)
@@ -429,6 +463,8 @@ COMMAND_WRAPPERS: dict[str, CommandWrapper] = {
         )
     ),
     "eval": EvalWrapper(),
+    "trap": TrapWrapper(Options(short_flags="lpP")),
+    "alias": AliasWrapper(Options(short_flags="p")),
     "bash": _SHELL,
     "sh": _SHELL,
     "dash": _SHELL,

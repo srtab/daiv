@@ -79,14 +79,14 @@ def parse_command(command: str) -> list[ExecutableSegment]:
         CommandParseError: If Parable cannot parse the command or a script a wrapper runs,
             the result holds a construct the walker does not know, a command substitution
             Parable leaves as text, a word that expands into too many words, the command a
-            wrapper runs cannot be told, or no executable command is found.
+            wrapper runs cannot be told, a shell reads its script from a pipe, or no
+            executable command is found.
     """
     if not command or not command.strip():
         raise CommandParseError(command, "empty command")
 
-    segments: list[ExecutableSegment] = []
     try:
-        _walk_tree(_parse(command, command), command, segments)
+        segments = CommandWalker(command).walk()
     except RecursionError:
         raise CommandParseError(command, "commands nest too deeply") from None
 
@@ -136,120 +136,189 @@ _CHECKED_TEXT = frozenset({
     ("heredoc", "delimiter"),
 })
 
-
-def _parse(script: str, source: str) -> list:
-    try:
-        return _parable_parse(script)
-    except ParableParseError as exc:
-        raise CommandParseError(source, str(exc)) from exc
-    except Exception as exc:
-        raise CommandParseError(source, f"unexpected parser error: {exc}") from exc
+#: Inside double quotes or arithmetic, single quotes quote nothing: ``"${x:-'$(cmd)'}"`` runs ``cmd``.
+_PARAM_KINDS = frozenset({"param", "param-len", "param-indirect"})
 
 
-def _walk_tree(nodes: list, source: str, out: list[ExecutableSegment]) -> None:
-    for node in nodes:
-        _walk(node, source, out)
-        _walk_substitutions(node, source, out)
-
-
-def _walk(node: object, source: str, out: list[ExecutableSegment]) -> None:
+class CommandWalker:
     """
-    Dispatch on node kind.
+    Walks Parable's tree of one command string into the segments it runs.
 
-    Raises:
-        CommandParseError: On an unknown kind or a missing field, so Parable drift blocks commands.
+    Its methods raise :class:`CommandParseError` for *source* when a part of it cannot be checked.
     """
-    kind = getattr(node, "kind", None)
 
-    if kind == "command":
-        words = tuple(_field(word, "value", source) for word in _field(node, "words", source))
-        if words:
-            argv = _expand(tuple(dropwhile(_looks_like_assignment, words)), source)
-            segment = ExecutableSegment.of(argv, " ".join(words))
-            out.append(segment)
-            _walk_wrapped(segment, source, out)
-    elif kind in _CHILD_FIELDS:
-        for attr in _CHILD_FIELDS[kind]:
-            child = _field(node, attr, source)
-            for item in child if isinstance(child, list) else (child,):
-                if item is not None:
-                    _walk(item, source, out)
-    elif kind not in _LEAF_KINDS:
-        raise CommandParseError(source, f"unsupported shell construct: {kind}")
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.segments: list[ExecutableSegment] = []
 
+    def walk(self) -> list[ExecutableSegment]:
+        """The segments the command string runs, in the order they are found."""
+        self._walk_tree(self._parse(self.source))
+        return self.segments
 
-def _expand(words: tuple[str, ...], source: str) -> tuple[str, ...]:
-    try:
-        return tuple(word for raw in words for word in ShellWord(raw).expand())
-    except WordExpansionError as exc:
-        raise CommandParseError(source, str(exc)) from None
-
-
-def _walk_wrapped(segment: ExecutableSegment, source: str, out: list[ExecutableSegment]) -> None:
-    """Add the command *segment* runs through each wrapper around it, down to one that is none."""
-    while segment.argv and (wrapper := COMMAND_WRAPPERS.get(segment.argv[0])) is not None:
+    def _parse(self, script: str) -> list:
         try:
-            wrapped = wrapper.wrapped(segment.argv)
-        except WrapperParseError as exc:
-            raise CommandParseError(source, str(exc)) from None
-        if wrapped is None:
-            return
-        if wrapped.script is not None:
-            _walk_tree(_parse(wrapped.script, source), source, out)
-            return
-        segment = ExecutableSegment.of(wrapped.argv, segment.raw)
-        out.append(segment)
+            return _parable_parse(script)
+        except ParableParseError as exc:
+            raise CommandParseError(self.source, str(exc)) from exc
+        except Exception as exc:
+            raise CommandParseError(self.source, f"unexpected parser error: {exc}") from exc
 
+    def _walk_tree(self, nodes: list) -> None:
+        for node in nodes:
+            self._walk(node)
+            self._walk_substitutions(node)
 
-def _walk_substitutions(node: object, source: str, out: list[ExecutableSegment]) -> None:
-    """
-    Walk the command of each command or process substitution anywhere under *node*.
+    def _walk(self, node: object) -> None:
+        """
+        Dispatch on node kind.
 
-    Raises:
-        CommandParseError: When a text field outside :data:`_CHECKED_TEXT` holds a command substitution.
-    """
-    kind = getattr(node, "kind", None)
-    for attr, value in vars(node).items():
-        for item in value if isinstance(value, list) else (value,):
-            if isinstance(item, str):
-                if attr != "kind" and (kind, attr) not in _CHECKED_TEXT and _runs_a_command(node, item):
-                    raise CommandParseError(source, _unchecked_substitution(kind))
-            elif getattr(item, "kind", None) in _SUBSTITUTION_KINDS:
-                _walk_tree([_field(item, "command", source)], source, out)
-            elif hasattr(item, "kind"):
-                _walk_substitutions(item, source, out)
+        Raises:
+            CommandParseError: On an unknown kind or a missing field, so Parable drift blocks commands.
+        """
+        kind = getattr(node, "kind", None)
 
+        if kind == "command":
+            words = tuple(self._field(word, "value") for word in self._field(node, "words"))
+            if words:
+                argv = self._expand(tuple(dropwhile(_looks_like_assignment, words)))
+                segment = ExecutableSegment.of(argv, " ".join(words))
+                self.segments.append(segment)
+                self._walk_wrapped(segment, self._field(node, "redirects"))
+        elif kind in _CHILD_FIELDS:
+            for attr in _CHILD_FIELDS[kind]:
+                child = self._field(node, attr)
+                for item in child if isinstance(child, list) else (child,):
+                    if item is not None:
+                        self._walk(item)
+        elif kind not in _LEAF_KINDS:
+            raise CommandParseError(self.source, f"unsupported shell construct: {kind}")
 
-def _runs_a_command(node: object, text: str) -> bool:
-    """Whether *text* holds a ``$(`` or a backquote no backslash escapes; a quoted heredoc runs none."""
-    if getattr(node, "kind", None) == "heredoc" and getattr(node, "quoted", False):
-        return False
-    idx = 0
-    while idx < len(text):
-        if text[idx] == "\\":
-            idx += 2
-        elif text[idx] == "`" or text.startswith("$(", idx):
-            return True
-        else:
-            idx += 1
-    return False
+    def _expand(self, words: tuple[str, ...]) -> tuple[str, ...]:
+        try:
+            return tuple(word for raw in words for word in ShellWord(raw).expand())
+        except WordExpansionError as exc:
+            raise CommandParseError(self.source, str(exc)) from None
 
+    def _walk_wrapped(self, segment: ExecutableSegment, redirects: list) -> None:
+        """Add the command *segment*, whose input *redirects* set, runs through each wrapper around it."""
+        while segment.argv and (wrapper := COMMAND_WRAPPERS.get(segment.argv[0])) is not None:
+            try:
+                wrapped = wrapper.wrapped(segment.argv)
+            except WrapperParseError as exc:
+                raise CommandParseError(self.source, str(exc)) from None
+            if wrapped is None:
+                return
+            if wrapped.reads_stdin or wrapped.script is not None:
+                script = self._input_script(redirects) if wrapped.reads_stdin else wrapped.script
+                if script is not None:
+                    self._walk_tree(self._parse(script))
+                return
+            segment = ExecutableSegment.of(wrapped.argv, segment.raw)
+            self.segments.append(segment)
 
-def _unchecked_substitution(kind: str | None) -> str:
-    """The reason a command substitution Parable left as text in a *kind* node is refused."""
-    if kind == "heredoc":
-        return (
-            "a command substitution in an unquoted heredoc cannot be checked; "
-            "quote its delimiter (<<'EOF') to write the text as is"
+    def _input_script(self, redirects: list) -> str | None:
+        """
+        The script a shell reads from its input: the last here-string or heredoc *redirects* give it,
+        or ``None`` when it reads a file, as ``bash script.sh`` does.
+
+        Raises:
+            CommandParseError: When its input is a pipe or another file descriptor.
+        """
+        stdin = None
+        for redirect in redirects:
+            if self._redirect_fd(redirect) == 0:
+                stdin = redirect
+        if stdin is not None and self._field(stdin, "kind") == "heredoc":
+            return self._field(stdin, "content")
+        if stdin is not None:
+            op = self._field(stdin, "op").lstrip("0123456789")
+            target = self._field(self._field(stdin, "target"), "value")
+            if op == "<<<":
+                return ShellWord(target).unquoted()
+            if op in ("<", "<>") and not target.startswith("&"):
+                return None
+        raise CommandParseError(
+            self.source,
+            "a shell reading its script from a pipe or another file descriptor cannot be checked; "
+            "pass the script with -c or a here-string",
         )
-    return (
-        "a command substitution inside ${…}, a case pattern or an arithmetic expression cannot be checked; "
-        "run it as a command of its own"
-    )
 
+    def _redirect_fd(self, redirect: object) -> int | None:
+        """The file descriptor *redirect* sets, or ``None`` when a variable names it (``{fd}<file``)."""
+        op = "<<" if self._field(redirect, "kind") == "heredoc" else self._field(redirect, "op")
+        bare = op.lstrip("0123456789")
+        if bare != op:
+            return int(op[: len(op) - len(bare)])
+        if (fd := self._field(redirect, "fd")) != -1:
+            return fd
+        if bare.startswith("{"):
+            return None
+        return 0 if bare.startswith("<") else 1
 
-def _field(node: object, attr: str, source: str):
-    try:
-        return getattr(node, attr)
-    except AttributeError:
-        raise CommandParseError(source, f"{getattr(node, 'kind', None)} node has no {attr!r} field") from None
+    def _walk_substitutions(self, node: object, quotes_protect: bool = False) -> None:
+        """
+        Walk the command of each command or process substitution anywhere under *node*.
+
+        Args:
+            quotes_protect: Whether *node* is a part of a word that holds no double quote.
+
+        Raises:
+            CommandParseError: When a text field outside :data:`_CHECKED_TEXT` holds a command substitution.
+        """
+        kind = getattr(node, "kind", None)
+        parts_protect = kind == "word" and '"' not in self._field(node, "value")
+        for attr, value in vars(node).items():
+            for item in value if isinstance(value, list) else (value,):
+                if isinstance(item, str):
+                    if (
+                        attr != "kind"
+                        and (kind, attr) not in _CHECKED_TEXT
+                        and self._runs_a_command(node, item, quotes_protect)
+                    ):
+                        raise CommandParseError(self.source, self._unchecked_substitution(kind))
+                elif getattr(item, "kind", None) in _SUBSTITUTION_KINDS:
+                    self._walk_tree([self._field(item, "command")])
+                elif hasattr(item, "kind"):
+                    self._walk_substitutions(item, parts_protect)
+
+    @staticmethod
+    def _runs_a_command(node: object, text: str, quotes_protect: bool) -> bool:
+        """
+        Whether *text* holds a ``$(`` or a backquote that no backslash escapes, nor single quotes in
+        a case pattern or a ``${…}`` that *quotes_protect*; a quoted heredoc runs none.
+        """
+        kind = getattr(node, "kind", None)
+        if kind == "heredoc" and getattr(node, "quoted", False):
+            return False
+        single_quotes = '"' not in text and (kind == "pattern" or (kind in _PARAM_KINDS and quotes_protect))
+        idx = 0
+        while idx < len(text):
+            if text[idx] == "\\":
+                idx += 2
+            elif text[idx] == "'" and single_quotes and (end := text.find("'", idx + 1)) >= 0:
+                idx = end + 1
+            elif text[idx] == "`" or text.startswith("$(", idx):
+                return True
+            else:
+                idx += 1
+        return False
+
+    @staticmethod
+    def _unchecked_substitution(kind: str | None) -> str:
+        """The reason a command substitution Parable left as text in a *kind* node is refused."""
+        if kind == "heredoc":
+            return (
+                "a command substitution in an unquoted heredoc cannot be checked; "
+                "quote its delimiter (<<'EOF') to write the text as is"
+            )
+        return (
+            "a command substitution inside ${…}, a case pattern or an arithmetic expression cannot be checked; "
+            "run it as a command of its own"
+        )
+
+    def _field(self, node: object, attr: str):
+        try:
+            return getattr(node, attr)
+        except AttributeError:
+            raise CommandParseError(self.source, f"{getattr(node, 'kind', None)} node has no {attr!r} field") from None

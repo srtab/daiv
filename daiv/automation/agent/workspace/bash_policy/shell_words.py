@@ -14,7 +14,7 @@ import re
 
 from parable import Word
 
-_MAX_WORDS = 1024
+_MAX_WORDS = 1 << 16
 _SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?")
 _DOUBLE_QUOTE_ESCAPES = frozenset('$`"\\\n')
 
@@ -39,9 +39,13 @@ class ShellWord:
         A result that is empty and had no quotes is dropped, as bash drops it.
 
         Raises:
-            WordExpansionError: When braces expand into more than 1024 words.
+            WordExpansionError: When braces expand into more than 65536 words.
         """
         return tuple("".join(char for char, _ in chars) for chars in self._expand_braces(self._read()))
+
+    def unquoted(self) -> str:
+        """The word with quotes and backslashes removed and its braces kept, as a here-string passes it."""
+        return "".join(char for char, _ in self._read())
 
     def _read(self) -> list[_Char]:
         raw = self.raw

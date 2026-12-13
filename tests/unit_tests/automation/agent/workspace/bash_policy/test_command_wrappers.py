@@ -121,16 +121,40 @@ class TestCommandStrings:
             ("script", "--command=git push", "/dev/null"),
             ("flock", "/workspace/tmp/lock", "-c", "git push"),
             ("flock", "-n", "/workspace/tmp/lock", "--command", "git push"),
+            ("trap", "git push", "EXIT"),
+            ("trap", "--", "git push", "INT", "TERM"),
         ],
     )
     def test_reads_the_command_string(self, argv):
         assert _wrapped(*argv) == WrappedCommand(script="git push")
 
     @pytest.mark.parametrize(
-        "argv", [("bash",), ("bash", "script.sh"), ("sh", "-s"), ("bash", "-c"), ("script", "/dev/null"), ("eval",)]
+        "argv",
+        [
+            ("bash", "script.sh"),
+            ("bash", "--version"),
+            ("bash", "-c"),
+            ("script", "/dev/null"),
+            ("eval",),
+            ("trap", "-", "EXIT"),
+            ("trap", "", "INT"),
+            ("trap", "EXIT"),
+            ("trap", "-p"),
+            ("alias", "-p"),
+            ("alias", "ll"),
+        ],
     )
     def test_runs_no_command_it_can_see(self, argv):
         assert _wrapped(*argv) is None
+
+    @pytest.mark.parametrize(
+        "argv", [("bash",), ("sh", "-s"), ("sh", "-s", "arg"), ("bash", "-o", "pipefail"), ("bash", "-")]
+    )
+    def test_a_shell_with_no_script_operand_runs_its_input(self, argv):
+        assert _wrapped(*argv) == WrappedCommand(reads_stdin=True)
+
+    def test_alias_definitions_are_read_as_one_script(self):
+        assert _wrapped("alias", "ll=ls -la", "p=git push") == WrappedCommand(script="ls -la\ngit push")
 
     @pytest.mark.parametrize(
         ("argv", "match"),
