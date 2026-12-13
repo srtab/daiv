@@ -638,6 +638,38 @@ def test_primary_merge_request_url_prefers_the_main_repositorys():
     assert run.primary_merge_request_url() is None
 
 
+def test_session_merge_request_links_lists_each_url_once_newest_run_first():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    main = {"repo_id": "group/repo", "merge_request_id": 1, "web_url": "https://git/g/repo/-/merge_requests/1"}
+    mod = {"repo_id": "g/mod", "merge_request_id": 7, "web_url": "https://git/g/mod/-/merge_requests/7"}
+    session = _mk_session()
+    now = timezone.now()
+    for minutes_ago, fields in [
+        (1, {"merge_requests": [main, mod]}),
+        (2, {}),
+        (3, {"merge_request_web_url": "https://git/g/repo/-/merge_requests/9"}),
+        (4, {"merge_requests": [main]}),
+    ]:
+        _mk_run(session, status=RunStatus.SUCCESSFUL, created_at=now - timedelta(minutes=minutes_ago), **fields)
+    _mk_run(_mk_session(), status=RunStatus.SUCCESSFUL, merge_requests=[mod | {"web_url": "https://git/other/1"}])
+
+    assert session.merge_request_links() == [
+        {"repo_id": "group/repo", "url": "https://git/g/repo/-/merge_requests/1"},
+        {"repo_id": "g/mod", "url": "https://git/g/mod/-/merge_requests/7"},
+        {"repo_id": "group/repo", "url": "https://git/g/repo/-/merge_requests/9"},
+    ]
+
+
+def test_session_merge_request_links_is_empty_when_no_run_recorded_one():
+    session = _mk_session()
+    _mk_run(session)
+
+    assert session.merge_request_links() == []
+
+
 def test_field_updates_include_merge_requests_and_errors():
     result = parse_agent_result({
         "response": "r",

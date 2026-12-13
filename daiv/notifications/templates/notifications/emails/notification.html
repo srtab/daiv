@@ -39,6 +39,19 @@
         <td style="padding: 10px 0; font-size: 13px; color: #111827; text-align: right;">{{ ctx.duration_seconds|duration }}</td>
     </tr>
     {% endif %}
+    {% if ctx.merge_request_urls %}
+    <tr>
+        <td style="padding: 10px 0; font-size: 13px; color: #9ca3af; vertical-align: top; border-top: 1px solid #f3f4f6;">
+            {% blocktranslate count counter=ctx.merge_request_urls|length %}Merge request{% plural %}Merge requests{% endblocktranslate %}
+        </td>
+        <td style="padding: 10px 0 10px 16px; font-size: 13px; color: #111827; text-align: right; word-break: break-all; border-top: 1px solid #f3f4f6;">
+            {% for url in ctx.merge_request_urls %}
+            <a href="{{ url }}" style="color: #111827;">{{ url }}</a>{% if not forloop.last %}<br>{% endif %}
+            {% endfor %}
+            {% if ctx.merge_request_urls_overflow > 0 %}<br><span style="color: #9ca3af;">{% blocktranslate with remaining=ctx.merge_request_urls_overflow %}… and {{ remaining }} more{% endblocktranslate %}</span>{% endif %}
+        </td>
+    </tr>
+    {% endif %}
 </table>
 {% endwith %}
 

@@ -101,6 +101,22 @@ class TestClassifierReasonRidesEveryAttachment:
         assert titles == ["Trigger", "Duration", "Findings", "Needs a look"]
 
 
+class TestMergeRequests:
+    def test_the_sessions_merge_requests_get_a_full_width_field_after_the_events_rows(self):
+        urls = ["https://git.example.com/g/r/-/merge_requests/3", "https://git.example.com/g/mod/-/merge_requests/1"]
+        notif = _stub_notification(
+            context={
+                "status_tone": "warning",
+                "actionable": [{"kind": "bug", "label": "a", "ref": "app/x.py"}],
+                "merge_request_urls": urls,
+                "merge_request_urls_overflow": 0,
+            }
+        )
+        _text, [attachment] = _render(EventType.JOB_FINISHED, notif)
+        assert [f["title"] for f in attachment["fields"]] == ["Trigger", "Duration", "Merge requests", "Findings"]
+        assert attachment["fields"][2] == _wide("Merge requests", "\n".join(urls))
+
+
 SNAPSHOT_CASES = {
     EventType.JOB_FINISHED: _stub_notification(
         subject="Agent run on acme/api needs a look",

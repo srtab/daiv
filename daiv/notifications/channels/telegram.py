@@ -27,6 +27,7 @@ def _build_payload(notification: Notification, delivery: NotificationDelivery) -
     Falls back to plain text when the event type has no ``EVENT_ROWS`` definition, so a
     newly-introduced event delivers before its rows ship.
     """
+    payload: dict = {"chat_id": delivery.address, "link_preview_options": {"is_disabled": True}}
     rendered = render(notification)
     if rendered is None:
         logger.warning("Telegram: no renderer for event_type=%r; sending plain text", notification.event_type)
@@ -39,9 +40,9 @@ def _build_payload(notification: Notification, delivery: NotificationDelivery) -
                 "Telegram: plain-text fallback for %r truncated from %d characters", notification.event_type, len(text)
             )
             text = text[: TG_MAX_CHARS - 1] + "…"
-        return {"chat_id": delivery.address, "text": text}
+        return {**payload, "text": text}
     text, reply_markup = rendered
-    payload: dict = {"chat_id": delivery.address, "text": text, "parse_mode": "HTML"}
+    payload |= {"text": text, "parse_mode": "HTML"}
     if reply_markup:
         payload["reply_markup"] = reply_markup
     return payload

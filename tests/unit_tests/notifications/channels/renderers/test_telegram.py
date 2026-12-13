@@ -5,7 +5,13 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from notifications.channels.renderers.telegram import TG_MAX_CHARS, VIEW_LABEL, render, truncate_escaped
+from notifications.channels.renderers.telegram import (
+    TG_MAX_CHARS,
+    VIEW_LABEL,
+    fit_whole_lines,
+    render,
+    truncate_escaped,
+)
 from notifications.choices import EventType
 
 
@@ -323,6 +329,34 @@ class TestPipelineWatchExhaustedRenderer:
         _assert_well_formed(text)
         assert text.endswith("<b>Pipeline:</b> https://ci.example.com/p/100")
 
+    @classmethod
+    def _crowded_by_a_pipeline_url(cls, **context) -> tuple[str, str]:
+        """Render with a failing job long enough to leave room for only half of the pipeline URL's row."""
+        url = "https://ci.example.com/group/repo/-/pipelines/100"
+        text_without_url, _markup = _render(
+            EventType.PIPELINE_WATCH_EXHAUSTED, cls._notification(failing_jobs=["j"], pipeline_url="")
+        )
+        job = "j" * (1 + TG_MAX_CHARS - len(text_without_url) - len("\n<b>Pipeline:</b> ") - len(url) // 2)
+        text, _markup = _render(
+            EventType.PIPELINE_WATCH_EXHAUSTED, cls._notification(failing_jobs=[job], pipeline_url=url, **context)
+        )
+        return text, job
+
+    def test_a_pipeline_url_that_no_longer_fits_is_dropped_never_cut(self):
+        text, job = self._crowded_by_a_pipeline_url()
+
+        _assert_well_formed(text)
+        assert text.endswith(f"<b>Failing jobs:</b> {job}")
+        assert "Pipeline" not in text
+
+    def test_a_pipeline_url_that_no_longer_fits_leaves_its_room_to_the_summary(self):
+        text, job = self._crowded_by_a_pipeline_url(summary="Tests fail on main.")
+
+        _assert_well_formed(text)
+        assert len(text) <= TG_MAX_CHARS
+        assert "Pipeline" not in text
+        assert f"<b>Failing jobs:</b> {job}\n<b>Summary:</b> " in text
+
 
 class TestScheduleDispatchFailedRenderer:
     @staticmethod
@@ -377,3 +411,80 @@ class TestScheduleDispatchFailedRenderer:
         _assert_well_formed(text)
         assert text.endswith("…")
         assert "Summary" not in text
+
+
+class TestFitWholeLines:
+    def test_lines_that_fit_are_kept_whole(self):
+        assert fit_whole_lines(["abc", "de"], 6) == ["abc", "de"]
+
+    def test_the_first_line_that_does_not_fit_is_dropped_with_the_rest(self):
+        assert fit_whole_lines(["abc", "defg", "h"], 7) == ["abc"]
+
+    def test_nothing_fits_a_budget_shorter_than_the_first_line(self):
+        assert fit_whole_lines(["abcdef"], 5) == []
+
+
+class TestMergeRequests:
+    URL = "https://git.example.com/group/repo/-/merge_requests/3"
+
+    def test_the_url_follows_the_events_rows_and_precedes_the_summary(self):
+        text, _markup = _render(
+            EventType.JOB_FINISHED,
+            _notif(
+                subject="Agent run on group/repo failed",
+                context={
+                    "status_tone": "failure",
+                    "trigger_label": "Manual",
+                    "summary": "Tests fail.",
+                    "merge_request_urls": [self.URL],
+                    "merge_request_urls_overflow": 0,
+                },
+            ),
+        )
+        assert text == (
+            "❌ <b>Agent run on group/repo failed</b>\n"
+            "\n"
+            "<b>Trigger:</b> Manual\n"
+            "<b>Duration:</b> —\n"
+            f"<b>Merge request:</b> {self.URL}\n"
+            "<b>Summary:</b> Tests fail."
+        )
+
+    def test_several_urls_go_one_per_line_then_the_overflow(self):
+        urls = [f"https://git.example.com/g/r{n}/-/merge_requests/{n}?a=1&b=2" for n in range(5)]
+        text, _markup = _render(
+            EventType.SCHEDULE_FINISHED,
+            _notif(context={"status_tone": "warning", "merge_request_urls": urls, "merge_request_urls_overflow": 2}),
+        )
+        escaped = [url.replace("&", "&amp;") for url in urls]
+        assert text.endswith("<b>Merge requests:</b> " + "\n".join(escaped) + "\n… and 2 more")
+        _assert_well_formed(text)
+
+    def test_a_url_that_no_longer_fits_is_dropped_with_the_rest_never_cut(self):
+        urls = [f"https://git.example.com/{'g' * 1500}/{n}/-/merge_requests/{n}" for n in range(5)]
+        text, _markup = _render(
+            EventType.JOB_FINISHED,
+            _notif(
+                subject="x" * 5000,
+                context={
+                    "status_tone": "failure",
+                    "trigger_label": "t" * 5000,
+                    "summary": "s" * 5000,
+                    "merge_request_urls": urls,
+                    "merge_request_urls_overflow": 2,
+                },
+            ),
+        )
+        _assert_well_formed(text)
+        assert text.endswith(f"<b>Merge requests:</b> {urls[0]}\n{urls[1]}")
+        assert urls[2] not in text
+        assert "more" not in text
+        assert "Summary" not in text
+
+    def test_a_url_longer_than_the_whole_budget_drops_its_row(self):
+        text, _markup = _render(
+            EventType.JOB_FINISHED,
+            _notif(context={"status_tone": "failure", "merge_request_urls": ["https://git/" + "g" * TG_MAX_CHARS]}),
+        )
+        _assert_well_formed(text)
+        assert "Merge request" not in text
