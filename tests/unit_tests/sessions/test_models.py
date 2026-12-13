@@ -638,7 +638,7 @@ def test_primary_merge_request_url_prefers_the_main_repositorys():
     assert run.primary_merge_request_url() is None
 
 
-def test_session_merge_request_links_lists_each_url_once_oldest_run_first():
+def test_session_merge_request_links_lists_each_url_once_newest_run_first():
     from datetime import timedelta
 
     from django.utils import timezone
@@ -658,8 +658,8 @@ def test_session_merge_request_links_lists_each_url_once_oldest_run_first():
 
     assert session.merge_request_links() == [
         {"repo_id": "group/repo", "url": "https://git/g/repo/-/merge_requests/1"},
-        {"repo_id": "group/repo", "url": "https://git/g/repo/-/merge_requests/9"},
         {"repo_id": "g/mod", "url": "https://git/g/mod/-/merge_requests/7"},
+        {"repo_id": "group/repo", "url": "https://git/g/repo/-/merge_requests/9"},
     ]
 
 

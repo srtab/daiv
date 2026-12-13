@@ -81,8 +81,8 @@ def render(notification: Notification) -> tuple[str, dict] | None:
     Telegram answers an over-length message with a 400 the channel files as permanent, losing the
     message, so every region is capped: the subject and each short row to a fixed budget, then the
     wide rows and the summary — the extra area — each to whatever of ``TG_MAX_CHARS`` is still left.
-    An extra row that no longer fits at all is dropped, and so is a ``whole_lines`` row's first line that does not
-    fit, with everything after it.
+    An extra row that no longer fits at all is dropped. A ``whole_lines`` row keeps the lines that fit whole; when it
+    keeps none the next rows still get the room, and when it keeps some the message ends there.
     """
     rows = event_rows(notification)
     if rows is None:
@@ -107,8 +107,9 @@ def render(notification: Notification) -> tuple[str, dict] | None:
             continue
         lines = [esc(line) for line in row.value.split("\n")]
         kept = fit_whole_lines(lines, TG_MAX_CHARS - len(prefix))
-        if kept:
-            text = prefix + "\n".join(kept)
+        if not kept:
+            continue
+        text = prefix + "\n".join(kept)
         if len(kept) < len(lines):
             break
     return text, _keyboard(notification)

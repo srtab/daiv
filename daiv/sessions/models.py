@@ -304,9 +304,14 @@ class Session(models.Model):
         return {self.merge_request_iid, *run_iids} - {None}
 
     def merge_request_links(self) -> list[dict[str, str]]:
-        """Every merge request the session's runs recorded (:meth:`Run.merge_request_links`), once per URL, oldest run
+        """Every merge request the session's runs recorded (:meth:`Run.merge_request_links`), once per URL, newest run
         first."""
-        runs = self.runs.order_by("created_at", "pk").only("repo_id", "merge_request_web_url", "merge_requests")
+        runs = (
+            self.runs
+            .exclude(merge_requests=[], merge_request_web_url="")
+            .order_by("-created_at", "-pk")
+            .only("repo_id", "merge_request_web_url", "merge_requests")
+        )
         links: dict[str, dict[str, str]] = {}
         for run in runs:
             for link in run.merge_request_links():

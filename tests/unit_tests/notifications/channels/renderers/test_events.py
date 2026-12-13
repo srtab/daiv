@@ -32,7 +32,13 @@ class TestRegistryLookup:
 
 class TestMergeRequestRows:
     @pytest.mark.parametrize(
-        "event_type", [EventType.JOB_FINISHED, EventType.SCHEDULE_FINISHED, EventType.INBOX_PAUSED]
+        "event_type",
+        [
+            EventType.JOB_FINISHED,
+            EventType.SCHEDULE_FINISHED,
+            EventType.INBOX_PAUSED,
+            EventType.PIPELINE_WATCH_EXHAUSTED,
+        ],
     )
     def test_a_session_events_merge_requests_follow_its_own_rows(self, event_type):
         without = _rows(event_type)
@@ -45,15 +51,19 @@ class TestMergeRequestRows:
     def test_a_batch_rollup_lists_none(self):
         assert _rows(EventType.JOB_BATCH_FINISHED, merge_request_urls=[MR_URL]) == _rows(EventType.JOB_BATCH_FINISHED)
 
-    def test_a_ci_watch_shows_the_url_in_place_of_the_merge_request_number(self):
-        rows = _rows(EventType.PIPELINE_WATCH_EXHAUSTED, repo_id="group/repo", merge_request_iid=7, attempts=3)
-        assert rows[:2] == [Row("Repository", "group/repo"), Row("Merge request", "!7")]
-
+    def test_a_ci_watch_keeps_the_watched_merge_requests_number(self):
         rows = _rows(
             EventType.PIPELINE_WATCH_EXHAUSTED,
             repo_id="group/repo",
             merge_request_iid=7,
             attempts=3,
+            pipeline_url="https://ci.example.com/p/100",
             merge_request_urls=[MR_URL],
         )
-        assert rows[:3] == [Row("Repository", "group/repo"), MR_ROW, Row("Attempts", "3")]
+        assert rows == [
+            Row("Repository", "group/repo"),
+            Row("Merge request", "!7"),
+            Row("Attempts", "3"),
+            Row("Pipeline", "https://ci.example.com/p/100", wide=True, whole_lines=True),
+            MR_ROW,
+        ]

@@ -84,6 +84,15 @@ def _actionable_context(envelope) -> tuple[list[dict], int]:
     return head, len(items) - len(head)
 
 
+def _session_merge_request_links(session) -> list[dict[str, str]]:
+    """The session's merge request links, or none when reading them fails, so the message still goes out."""
+    try:
+        return session.merge_request_links()
+    except Exception:
+        logger.exception("Could not read the merge requests of session %s; sending without them", session.pk)
+        return []
+
+
 def _merge_request_urls_context(recipient, links: list[dict[str, str]]) -> dict:
     """The merge request URLs on repositories ``recipient`` can read, as the keys a channel renders: the first
     ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` and how many more. None when the read check fails, so the message still
@@ -282,7 +291,7 @@ def deliver_to_recipients(
     link_url,
     channels,
     context,
-    merge_request_links: list[dict[str, str]] | None = None,
+    session=None,
 ) -> None:
     """Create one notification per recipient, keyed on (source_type, source_id, event_type).
 
@@ -291,9 +300,11 @@ def deliver_to_recipients(
     bug. The existence check reuses the insert's key so the two can't diverge. One recipient's failure
     never blocks the others.
 
-    ``merge_request_links`` (a session's :meth:`~sessions.models.Session.merge_request_links`) adds to each
-    recipient's context the URLs on repositories that recipient can read; ``None`` leaves the context as given.
+    ``session``, the one the notification is about, adds to each recipient's context the URLs of its merge requests
+    (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
+    the context as given.
     """
+    merge_request_links = _session_merge_request_links(session) if session is not None else None
     for recipient in recipients:
         pk = getattr(recipient, "pk", None)
         try:
@@ -427,5 +438,5 @@ def emit_run_notification(run, envelope) -> None:
         link_url=link_url,
         channels=channels,
         context=context,
-        merge_request_links=run.session.merge_request_links(),
+        session=run.session,
     )

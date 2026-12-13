@@ -514,15 +514,17 @@ class TestMergeRequestUrlsInContext:
         assert ctx["merge_request_urls"] == [_mr_url(3)]
         assert ctx["merge_request_urls_overflow"] == 0
 
-    def test_each_merge_request_travels_once_in_first_seen_order(self, member_user, email_binding):
+    def test_each_merge_request_travels_once_newest_run_first(self, member_user, email_binding):
         grant_read_access(member_user, "x/y")
         grant_read_access(member_user, "x/extra")
 
         ctx = self._emit(
-            member_user, [_merge_request(3)], merge_requests=[_merge_request(3), _merge_request(1, "x/extra")]
+            member_user,
+            [_merge_request(5), _merge_request(3)],
+            merge_requests=[_merge_request(3), _merge_request(1, "x/extra")],
         )
 
-        assert ctx["merge_request_urls"] == [_mr_url(3), _mr_url(1, "x/extra")]
+        assert ctx["merge_request_urls"] == [_mr_url(3), _mr_url(1, "x/extra"), _mr_url(5)]
 
     def test_past_the_cap_the_rest_are_counted(self, member_user, email_binding):
         grant_read_access(member_user, "x/y")
@@ -567,6 +569,18 @@ class TestMergeRequestUrlsInContext:
         assert ctx["merge_request_urls"] == []
         assert ctx["merge_request_urls_overflow"] == 0
         assert f"recipient pk={member_user.pk}" in caplog.text
+
+    def test_a_failed_read_of_the_sessions_merge_requests_still_notifies(self, member_user, email_binding, caplog):
+        grant_read_access(member_user, "x/y")
+        with (
+            patch("sessions.models.Session.merge_request_links", side_effect=RuntimeError("db hiccup")),
+            caplog.at_level(logging.ERROR, logger="daiv.notifications"),
+        ):
+            ctx = self._emit(member_user, [_merge_request(3)])
+
+        assert ctx["merge_request_urls"] == []
+        assert ctx["merge_request_urls_overflow"] == 0
+        assert "Could not read the merge requests of session" in caplog.text
 
     def test_the_cap_counts_only_merge_requests_the_recipient_can_read(self, member_user, email_binding):
         grant_read_access(member_user, "x/y")

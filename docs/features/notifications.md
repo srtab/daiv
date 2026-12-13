@@ -42,7 +42,7 @@ DAIV reaches you through channels. In-app notifications are always on. Email, Ro
 
 A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.
 
-An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read: up to 5, then how many more. **Job finished**, **Schedule finished**, [**CI still failing**](pipeline-watch.md#notifications) and the message that DAIV [paused the session](sessions.md#the-session-inbox) list them; in Telegram and Rocket.Chat, **CI still failing** shows them in place of the merge request number. A **Job batch finished** rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.
+An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read, newest first: up to 5, then how many more. **Job finished**, **Schedule finished**, [**CI still failing**](pipeline-watch.md#notifications) and the message that DAIV [paused the session](sessions.md#the-session-inbox) list them after the message's other details. A **Job batch finished** rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.
 
 ### The in-app list
 

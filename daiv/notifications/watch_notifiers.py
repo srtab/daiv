@@ -103,5 +103,5 @@ def emit_watch_exhausted(
         link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
         channels=enabled_channel_types(),
         context=context,
-        merge_request_links=session.merge_request_links(),
+        session=session,
     )

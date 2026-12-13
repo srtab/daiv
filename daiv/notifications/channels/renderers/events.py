@@ -59,9 +59,7 @@ def _job_batch_finished(ctx: dict) -> list[Row]:
 
 def _pipeline_watch_exhausted(ctx: dict) -> list[Row]:
     rows = [Row("Repository", ctx.get("repo_id") or "—")]
-    if merge_requests := merge_request_rows(ctx):
-        rows += merge_requests
-    elif iid := ctx.get("merge_request_iid"):
+    if iid := ctx.get("merge_request_iid"):
         rows.append(Row("Merge request", f"!{iid}"))
     rows.append(Row("Attempts", str(ctx.get("attempts") or "—")))
     if jobs := ctx.get("failing_jobs"):
@@ -69,7 +67,7 @@ def _pipeline_watch_exhausted(ctx: dict) -> list[Row]:
     if pipeline_url := ctx.get("pipeline_url"):
         # Already absolute (a CI host URL), so it must not go through link_of().
         rows.append(Row("Pipeline", pipeline_url, wide=True, whole_lines=True))
-    return rows
+    return [*rows, *merge_request_rows(ctx)]
 
 
 def _schedule_dispatch_failed(ctx: dict) -> list[Row]:
