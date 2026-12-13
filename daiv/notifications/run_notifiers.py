@@ -8,6 +8,7 @@ from django.db.models import Count, Q, Sum
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
+from codebase.authorization import viewable_repo_ids
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EnvelopeStatus
 from notifications.policy import (
@@ -65,6 +66,7 @@ def _summarize_repos(repo_ids: list[str], limit: int = 3) -> str:
 # Each recipient's Notification row stores its own copy of context — keep these small.
 ACTIONABLE_CONTEXT_LIMIT = 5
 NOTABLE_RUNS_CONTEXT_LIMIT = 5
+MERGE_REQUEST_URLS_CONTEXT_LIMIT = 5
 
 
 def _actionable_context(envelope) -> tuple[list[dict], int]:
@@ -80,6 +82,24 @@ def _actionable_context(envelope) -> tuple[list[dict], int]:
         for item in items[:ACTIONABLE_CONTEXT_LIMIT]
     ]
     return head, len(items) - len(head)
+
+
+def _merge_request_urls_context(recipient, links: list[dict[str, str]]) -> dict:
+    """The merge request URLs on repositories ``recipient`` can read, as the keys a channel renders: the first
+    ``MERGE_REQUEST_URLS_CONTEXT_LIMIT`` and how many more. None when the read check fails, so the message still
+    goes out."""
+    readable: set[str] = set()
+    if links:
+        try:
+            readable = viewable_repo_ids(recipient, {link["repo_id"] for link in links})
+        except Exception:
+            logger.exception(
+                "Could not check which merge requests recipient pk=%s can read; sending without them",
+                getattr(recipient, "pk", None),
+            )
+    urls = [link["url"] for link in links if link["repo_id"] in readable]
+    head = urls[:MERGE_REQUEST_URLS_CONTEXT_LIMIT]
+    return {"merge_request_urls": head, "merge_request_urls_overflow": len(urls) - len(head)}
 
 
 def _notable_runs_context(rows: list[BatchRow]) -> tuple[list[dict], int]:
@@ -252,7 +272,17 @@ def notification_exists(recipient, source_type: str, source_id: str, event_type)
 
 
 def deliver_to_recipients(
-    recipients, *, source_type: str, source_id: str, event_type, subject, body, link_url, channels, context
+    recipients,
+    *,
+    source_type: str,
+    source_id: str,
+    event_type,
+    subject,
+    body,
+    link_url,
+    channels,
+    context,
+    merge_request_links: list[dict[str, str]] | None = None,
 ) -> None:
     """Create one notification per recipient, keyed on (source_type, source_id, event_type).
 
@@ -260,6 +290,9 @@ def deliver_to_recipients(
     already present under the same key is the benign dedup (raced or re-driven); its absence is a real
     bug. The existence check reuses the insert's key so the two can't diverge. One recipient's failure
     never blocks the others.
+
+    ``merge_request_links`` (a session's :meth:`~sessions.models.Session.merge_request_links`) adds to each
+    recipient's context the URLs on repositories that recipient can read; ``None`` leaves the context as given.
     """
     for recipient in recipients:
         pk = getattr(recipient, "pk", None)
@@ -273,7 +306,9 @@ def deliver_to_recipients(
                 body=body,
                 link_url=link_url,
                 channels=channels,
-                context=context,
+                context=context
+                if merge_request_links is None
+                else {**context, **_merge_request_urls_context(recipient, merge_request_links)},
             )
         except IntegrityError:
             key = f"{source_type}={source_id}"
@@ -392,4 +427,5 @@ def emit_run_notification(run, envelope) -> None:
         link_url=link_url,
         channels=channels,
         context=context,
+        merge_request_links=run.session.merge_request_links(),
     )

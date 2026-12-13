@@ -316,6 +316,12 @@ msgstr "Acionador"
 msgid "Repository"
 msgstr "Repositório"
 
+msgid "Merge request"
+msgstr "Merge request"
+
+msgid "Merge requests"
+msgstr "Merge requests"
+
 msgid "Duration"
 msgstr "Duração"
 

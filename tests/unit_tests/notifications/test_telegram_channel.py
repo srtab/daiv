@@ -72,6 +72,7 @@ class TestSend:
         body = json.loads(httpx_mock.get_requests()[0].content)
         assert body["chat_id"] == "555"
         assert body["parse_mode"] == "HTML"
+        assert body["link_preview_options"] == {"is_disabled": True}
         assert "Nightly needs a look" in body["text"]
         assert body["reply_markup"]["inline_keyboard"][0][0]["url"].endswith("/dashboard/sessions/1/")
 
@@ -89,6 +90,7 @@ class TestSend:
 
         body = json.loads(httpx_mock.get_requests()[0].content)
         assert "parse_mode" not in body
+        assert body["link_preview_options"] == {"is_disabled": True}
         assert "Subject <b>" in body["text"]
         assert "Body line" in body["text"]
         assert "reply_markup" not in body

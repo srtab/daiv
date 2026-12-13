@@ -8,11 +8,17 @@ import pytest
 from notifications.choices import ChannelType, EnvelopeStatus
 from notifications.models import Notification, NotificationDelivery, RunEnvelope
 from notifications.policy import NOTIFY_WORTHY_STATUSES, RECLASSIFY_MAX_AGE
-from notifications.run_notifiers import ACTIONABLE_CONTEXT_LIMIT, NOTABLE_RUNS_CONTEXT_LIMIT, emit_run_notification
+from notifications.run_notifiers import (
+    ACTIONABLE_CONTEXT_LIMIT,
+    MERGE_REQUEST_URLS_CONTEXT_LIMIT,
+    NOTABLE_RUNS_CONTEXT_LIMIT,
+    emit_run_notification,
+)
 from sessions.legs import NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import User
+from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
 
@@ -477,6 +483,133 @@ class TestClassifierReasonInContext:
         notification = self._emit(member_user, status=status)
         assert notification.context["actionable"] == []
         assert notification.context["actionable_overflow"] == 0
+
+
+def _merge_request(n: int, repo_id: str = "x/y") -> dict:
+    return {"repo_id": repo_id, "merge_request_id": n, "web_url": _mr_url(n, repo_id)}
+
+
+def _mr_url(n: int, repo_id: str = "x/y") -> str:
+    return f"https://git/{repo_id}/-/merge_requests/{n}"
+
+
+@pytest.mark.django_db
+class TestMergeRequestUrlsInContext:
+    """The session's merge requests travel with a notification about it, so a channel can link them; each recipient
+    gets only those on repositories it can read."""
+
+    def _emit(self, member_user, *earlier_runs_merge_requests, merge_requests=(), **run_fields):
+        session = _session(user=member_user)
+        for recorded in earlier_runs_merge_requests:
+            _run(session, merge_requests=recorded)
+        run, envelope = _classified_run(session, user=member_user, merge_requests=list(merge_requests), **run_fields)
+        emit_run_notification(run, envelope)
+        return Notification.objects.get(recipient=member_user, event_type="job.finished").context
+
+    def test_the_merge_request_a_run_of_the_session_recorded_travels(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+
+        ctx = self._emit(member_user, [_merge_request(3)])
+
+        assert ctx["merge_request_urls"] == [_mr_url(3)]
+        assert ctx["merge_request_urls_overflow"] == 0
+
+    def test_each_merge_request_travels_once_in_first_seen_order(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+        grant_read_access(member_user, "x/extra")
+
+        ctx = self._emit(
+            member_user, [_merge_request(3)], merge_requests=[_merge_request(3), _merge_request(1, "x/extra")]
+        )
+
+        assert ctx["merge_request_urls"] == [_mr_url(3), _mr_url(1, "x/extra")]
+
+    def test_past_the_cap_the_rest_are_counted(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+
+        ctx = self._emit(
+            member_user, merge_requests=[_merge_request(n) for n in range(MERGE_REQUEST_URLS_CONTEXT_LIMIT + 2)]
+        )
+
+        assert ctx["merge_request_urls"] == [_mr_url(n) for n in range(MERGE_REQUEST_URLS_CONTEXT_LIMIT)]
+        assert ctx["merge_request_urls_overflow"] == 2
+
+    def test_a_legacy_runs_single_merge_request_url_travels(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+
+        ctx = self._emit(member_user, merge_request_web_url=_mr_url(9))
+
+        assert ctx["merge_request_urls"] == [_mr_url(9)]
+
+    def test_a_session_without_merge_requests_carries_none_and_checks_no_access(self, member_user, email_binding):
+        with patch("notifications.run_notifiers.viewable_repo_ids") as viewable:
+            ctx = self._emit(member_user)
+
+        viewable.assert_not_called()
+        assert ctx["merge_request_urls"] == []
+        assert ctx["merge_request_urls_overflow"] == 0
+
+    def test_a_recipient_who_reads_none_of_the_repositories_gets_none(self, member_user, email_binding):
+        grant_read_access(member_user, "x/other")
+
+        ctx = self._emit(member_user, [_merge_request(3)], merge_requests=[_merge_request(1, "x/mod")])
+
+        assert ctx["merge_request_urls"] == []
+        assert ctx["merge_request_urls_overflow"] == 0
+
+    def test_a_failed_read_check_still_notifies_without_the_urls(self, member_user, email_binding, caplog):
+        with (
+            patch("notifications.run_notifiers.viewable_repo_ids", side_effect=ConnectionError("redis down")),
+            caplog.at_level(logging.ERROR, logger="daiv.notifications"),
+        ):
+            ctx = self._emit(member_user, [_merge_request(3)])
+
+        assert ctx["merge_request_urls"] == []
+        assert ctx["merge_request_urls_overflow"] == 0
+        assert f"recipient pk={member_user.pk}" in caplog.text
+
+    def test_the_cap_counts_only_merge_requests_the_recipient_can_read(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+        hidden = [_merge_request(n, "x/hidden") for n in range(3)]
+        readable = [_merge_request(n) for n in range(MERGE_REQUEST_URLS_CONTEXT_LIMIT + 1)]
+
+        ctx = self._emit(member_user, hidden, merge_requests=readable)
+
+        assert ctx["merge_request_urls"] == [_mr_url(n) for n in range(MERGE_REQUEST_URLS_CONTEXT_LIMIT)]
+        assert ctx["merge_request_urls_overflow"] == 1
+
+    def test_each_schedule_recipient_gets_the_merge_requests_it_can_read(self, member_user, run_schedule):
+        subscriber = User.objects.create_user(username="mr_sub", email="mr_sub@test.com", password="x")  # noqa: S106
+        run_schedule.subscribers.add(subscriber)
+        grant_read_access(member_user, "x/y")
+        grant_read_access(member_user, "x/mod")
+        grant_read_access(subscriber, "x/y")
+        session = _session(origin=SessionOrigin.SCHEDULE, thread_id=str(uuid.uuid4()), scheduled_job=run_schedule)
+        run, envelope = _classified_run(
+            session,
+            trigger_type=SessionOrigin.SCHEDULE,
+            user=member_user,
+            merge_requests=[_merge_request(3), _merge_request(1, "x/mod")],
+        )
+
+        emit_run_notification(run, envelope)
+
+        owner_ctx = Notification.objects.get(recipient=member_user, event_type="schedule.finished").context
+        subscriber_ctx = Notification.objects.get(recipient=subscriber, event_type="schedule.finished").context
+        assert owner_ctx["merge_request_urls"] == [_mr_url(3), _mr_url(1, "x/mod")]
+        assert subscriber_ctx["merge_request_urls"] == [_mr_url(3)]
+        assert subscriber_ctx["merge_request_urls_overflow"] == 0
+
+    def test_a_batch_rollup_carries_none(self, member_user, email_binding):
+        grant_read_access(member_user, "x/y")
+        runs = _make_run_batch(member_user, statuses=[RunStatus.SUCCESSFUL] * 2)
+        for run in runs:
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now(), merge_requests=[_merge_request(1)])
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, EnvelopeStatus.FAILED))
+
+        ctx = Notification.objects.get(recipient=member_user, event_type="job_batch.finished").context
+        assert "merge_request_urls" not in ctx
 
 
 @pytest.mark.django_db

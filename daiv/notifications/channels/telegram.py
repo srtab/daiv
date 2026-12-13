@@ -39,9 +39,14 @@ def _build_payload(notification: Notification, delivery: NotificationDelivery) -
                 "Telegram: plain-text fallback for %r truncated from %d characters", notification.event_type, len(text)
             )
             text = text[: TG_MAX_CHARS - 1] + "…"
-        return {"chat_id": delivery.address, "text": text}
+        return {"chat_id": delivery.address, "text": text, "link_preview_options": {"is_disabled": True}}
     text, reply_markup = rendered
-    payload: dict = {"chat_id": delivery.address, "text": text, "parse_mode": "HTML"}
+    payload: dict = {
+        "chat_id": delivery.address,
+        "text": text,
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    }
     if reply_markup:
         payload["reply_markup"] = reply_markup
     return payload

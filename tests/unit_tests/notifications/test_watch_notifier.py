@@ -12,7 +12,7 @@ from notifications.policy import SOURCE_SESSION
 from notifications.watch_notifiers import emit_watch_exhausted
 from sessions.models import EventKind, EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, SessionOrigin
 
-from tests.unit_tests.sessions.conftest import make_task_result
+from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
 
 pytestmark = pytest.mark.django_db
 
@@ -104,6 +104,22 @@ class TestPayload:
         assert ctx["merge_request_iid"] == 7
         assert ctx["attempts"] == 3
         assert ctx["failing_jobs"] == ["tests", "lint"]
+
+    def test_the_owning_sessions_merge_requests_travel_with_it(self, watch_ownership, member_user):
+        grant_read_access(member_user, "group/repo")
+        Run.objects.create(
+            session=watch_ownership.session,
+            trigger_type=SessionOrigin.CHAT,
+            repo_id="group/repo",
+            status=RunStatus.SUCCESSFUL,
+            merge_request_web_url="https://git/group/repo/-/merge_requests/7",
+        )
+
+        _emit(watch_ownership)
+
+        ctx = Notification.objects.get().context
+        assert ctx["merge_request_urls"] == ["https://git/group/repo/-/merge_requests/7"]
+        assert ctx["merge_request_urls_overflow"] == 0
 
     def test_the_failing_jobs_reach_the_body(self, watch_ownership):
         _emit(watch_ownership)

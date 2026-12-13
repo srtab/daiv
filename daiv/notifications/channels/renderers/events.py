@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from notifications.channels.renderers.base import Row, breakdown_value, fmt_duration, repo_list, usage_rows
+from notifications.channels.renderers.base import (
+    Row,
+    breakdown_value,
+    fmt_duration,
+    merge_request_rows,
+    repo_list,
+    usage_rows,
+)
 from notifications.choices import EventType
 
 if TYPE_CHECKING:
@@ -22,6 +29,7 @@ def _job_finished(ctx: dict) -> list[Row]:
         Row("Trigger", ctx.get("trigger_label") or "—"),
         Row("Duration", fmt_duration(ctx.get("duration_seconds"))),
         *usage_rows(ctx),
+        *merge_request_rows(ctx),
     ]
 
 
@@ -31,6 +39,7 @@ def _schedule_finished(ctx: dict) -> list[Row]:
         Row("Owner", ctx.get("trigger_owner") or "—"),
         Row("Duration", fmt_duration(ctx.get("duration_seconds"))),
         *usage_rows(ctx),
+        *merge_request_rows(ctx),
     ]
 
 
@@ -50,14 +59,16 @@ def _job_batch_finished(ctx: dict) -> list[Row]:
 
 def _pipeline_watch_exhausted(ctx: dict) -> list[Row]:
     rows = [Row("Repository", ctx.get("repo_id") or "—")]
-    if iid := ctx.get("merge_request_iid"):
+    if merge_requests := merge_request_rows(ctx):
+        rows += merge_requests
+    elif iid := ctx.get("merge_request_iid"):
         rows.append(Row("Merge request", f"!{iid}"))
     rows.append(Row("Attempts", str(ctx.get("attempts") or "—")))
     if jobs := ctx.get("failing_jobs"):
         rows.append(Row("Failing jobs", ", ".join(jobs), wide=True))
     if pipeline_url := ctx.get("pipeline_url"):
         # Already absolute (a CI host URL), so it must not go through link_of().
-        rows.append(Row("Pipeline", pipeline_url, wide=True))
+        rows.append(Row("Pipeline", pipeline_url, wide=True, whole_lines=True))
     return rows
 
 
@@ -75,6 +86,7 @@ def _inbox_paused(ctx: dict) -> list[Row]:
         Row("Repository", ctx.get("repo_id") or "—"),
         Row("Session", ctx.get("session_title") or "—"),
         Row("Runs in a row", str(ctx.get("runs_in_a_row") or "—")),
+        *merge_request_rows(ctx),
     ]
 
 
