@@ -369,3 +369,53 @@ class TestWrappedCommands:
     def test_a_configured_rule_on_the_wrapper_still_matches(self):
         result = evaluate_command_policy(parse_command("sudo make install"), CommandPolicy([("sudo",)]))
         assert result.denial_reason == DenialReason.GLOBAL_DISALLOW
+
+
+class TestWordsAsBashPassesThem:
+    """Quotes, escapes, a path, brace expansion or a substitution do not hide a command from the rules."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "'git' push",
+            '"git" push',
+            r"\git push",
+            'git "push"',
+            r"git p\ush",
+            "$'\\x67it' push",
+            "/usr/bin/git push",
+            "git {push,}",
+            "git pu{sh,ll}",
+            "'nohup' git push",
+            "/usr/bin/env git push",
+            "echo $(git push)",
+            'echo "$(git push)"',
+            "echo `git push`",
+            "cat <(git push)",
+            "FOO=$(git push) make",
+            "bash -c \"echo '$(git push)'\"",
+        ],
+    )
+    def test_a_disguised_disallowed_command_is_denied(self, command):
+        result = evaluate_command_policy(parse_command(command), CommandPolicy())
+        assert not result.allowed
+        assert result.denial_reason == DenialReason.DEFAULT_DISALLOW
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "echo 'git push'",
+            "rg 'git push' docs/",
+            "git log --grep 'revert'",
+            "cp config.yml{,.bak}",
+            'echo "$(date)" $HOME',
+            "cat <<'EOF'\n$(git push)\nEOF",
+            "/workspace/repo/node_modules/.bin/eslint src/",
+        ],
+    )
+    def test_an_allowed_command_is_still_allowed(self, command):
+        assert evaluate_command_policy(parse_command(command), CommandPolicy()).allowed
+
+    def test_a_configured_rule_matches_a_quoted_argument(self):
+        result = evaluate_command_policy(parse_command("npm 'publish'"), CommandPolicy([("npm", "publish")]))
+        assert result.denial_reason == DenialReason.GLOBAL_DISALLOW

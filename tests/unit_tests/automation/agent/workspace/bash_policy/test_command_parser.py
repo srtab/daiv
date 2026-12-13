@@ -179,7 +179,7 @@ class TestParseCommandAssignments:
             ("A=1 B[0]=2 C+=3 git push", ("git", "push")),
             ("a[b[1]]=2 git push", ("git", "push")),
             ("make CC=gcc", ("make", "CC=gcc")),
-            ('"FOO=1" git push', ('"FOO=1"', "git", "push")),
+            ('"FOO=1" git push', ("FOO=1", "git", "push")),
             ("FOO=1", ()),
         ],
     )
@@ -207,8 +207,8 @@ class TestParseCommandWrappers:
     def test_a_command_string_is_parsed_into_its_segments(self):
         segments = parse_command("timeout 60 bash -lc 'cd /workspace/repo && nohup git push &'")
         assert [s.argv for s in segments] == [
-            ("timeout", "60", "bash", "-lc", "'cd /workspace/repo && nohup git push &'"),
-            ("bash", "-lc", "'cd /workspace/repo && nohup git push &'"),
+            ("timeout", "60", "bash", "-lc", "cd /workspace/repo && nohup git push &"),
+            ("bash", "-lc", "cd /workspace/repo && nohup git push &"),
             ("cd", "/workspace/repo"),
             ("nohup", "git", "push"),
             ("git", "push"),
@@ -218,6 +218,10 @@ class TestParseCommandWrappers:
         with pytest.raises(CommandParseError, match="cannot tell which command timeout runs") as exc_info:
             parse_command("timeout --sig KILL 10 git push")
         assert exc_info.value.command == "timeout --sig KILL 10 git push"
+
+    def test_a_command_string_is_parsed_once_for_its_own_quotes(self):
+        segments = parse_command("""bash -c 'echo "a; git push"'""")
+        assert [s.argv for s in segments] == [("bash", "-c", 'echo "a; git push"'), ("echo", "a; git push")]
 
     def test_a_command_string_that_does_not_parse_fails_closed(self):
         with pytest.raises(CommandParseError):
@@ -230,6 +234,94 @@ class TestParseCommandWrappers:
         monkeypatch.setitem(COMMAND_WRAPPERS, "eval", SimpleNamespace(wrapped=recurse))
         with pytest.raises(CommandParseError, match="nest too deeply"):
             parse_command("eval git push")
+
+
+class TestParseCommandWords:
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("'git' \"push\"", ("git", "push")),
+            (r"\git p\ush", ("git", "push")),
+            ("$'\\x67it' push", ("git", "push")),
+            ("git {push,}", ("git", "push")),
+            ("/usr/bin/git push", ("git", "push")),
+            ("./node_modules/.bin/eslint src/", ("eslint", "src/")),
+            ("git commit -m 'fix: a b'", ("git", "commit", "-m", "fix: a b")),
+        ],
+    )
+    def test_argv_holds_what_bash_passes_and_the_program_without_its_path(self, command, expected):
+        assert parse_command(command)[0].argv == expected
+
+    def test_raw_keeps_the_words_as_written(self):
+        assert parse_command("HUSKY=0 /usr/bin/git 'push'")[0].raw == "HUSKY=0 /usr/bin/git 'push'"
+
+    def test_a_wrapper_is_found_past_quotes_and_its_path(self):
+        assert ("git", "push") in [s.argv for s in parse_command("'/usr/bin/nohup' /usr/bin/git push")]
+
+    def test_a_brace_expansion_into_too_many_words_fails_closed(self):
+        with pytest.raises(CommandParseError, match="too many words"):
+            parse_command("echo {1..100000}")
+
+
+class TestParseCommandSubstitutions:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "echo $(git push)",
+            'echo "$(git push)"',
+            "echo `git push`",
+            'echo "a`git push`b"',
+            "cat <(git push)",
+            "echo x > >(git push)",
+            "echo > $(git push)",
+            "for x in $(git push); do :; done",
+            "case $(git push) in x) :;; esac",
+            "[[ -n $(git push) ]]",
+            "(( $(git push) ))",
+            "echo $(( $(git push) + 1 ))",
+            "a=( $(git push) )",
+            "FOO=$(git push)",
+            "FOO=$(git push) ls",
+            "echo $(echo $(git push))",
+            'echo $"x$(git push)"',
+            "echo ${ git push; }",
+            "bash -c 'echo $(git push)'",
+            "$(git push)",
+        ],
+    )
+    def test_the_command_in_a_substitution_is_a_segment(self, command):
+        assert ("git", "push") in [s.argv for s in parse_command(command)]
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cat <<EOF\n$(git push)\nEOF",
+            "cat <<EOF\n`git push`\nEOF",
+            "cat <<EOF\n\\\\$(git push)\nEOF",
+            "echo ${x:-$(git push)}",
+            'echo "${x:-`git push`}"',
+            "echo ${a[$(git push)]}",
+            "case x in $(git push)) :;; esac",
+            "for (( i=$(git push); i<1; i++ )); do :; done",
+            "echo $[ $(git push) ]",
+        ],
+    )
+    def test_a_substitution_parable_leaves_as_text_fails_closed(self, command):
+        with pytest.raises(CommandParseError, match="command substitution"):
+            parse_command(command)
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cat <<'EOF'\n$(git push) `git push`\nEOF",
+            "cat <<EOF\n\\$(git push) \\`git push\\` ${HOME}\nEOF",
+            "echo ${x:-default} ${x/a/b}",
+            "echo '$(git push)'",
+            "echo ok # $(git push)",
+        ],
+    )
+    def test_text_that_runs_no_command_is_not_refused(self, command):
+        assert ("git", "push") not in [s.argv for s in parse_command(command)]
 
 
 class TestParseCommandErrorHandling:

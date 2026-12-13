@@ -6,13 +6,12 @@ A wrapper such as ``nohup``, ``timeout`` or ``bash -c`` runs a command given in 
 its own options the way its getopt does. An option it does not know fails closed: it might take a
 value, so where the wrapped command starts cannot be told.
 
-Words are as the parser gives them, quotes included, so a command string (``bash -c 'git push'``)
-has its outer quotes removed here before it is parsed in turn.
+Words come after quote removal, so the script ``bash -c 'git push'`` runs is its word, ``git push``,
+which the parser parses in turn.
 """
 
 from __future__ import annotations
 
-import shlex
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from itertools import dropwhile
@@ -34,7 +33,7 @@ class WrappedCommand:
 
     Attributes:
         argv: The words of the command it runs directly.
-        script: The shell script it runs (``bash -c``, ``eval``), its outer quotes removed.
+        script: The shell script it runs (``bash -c``, ``eval``).
     """
 
     argv: tuple[str, ...] = ()
@@ -153,21 +152,6 @@ class CommandWrapper(ABC):
             WrapperParseError: When the words do not tell which command it runs.
         """
 
-    @staticmethod
-    def _unquote(program: str, word: str) -> str:
-        """
-        The shell script *word* holds once the outer shell has removed its quotes.
-
-        Raises:
-            WrapperParseError: On ``$'…'`` or ``$"…"`` quoting, or quotes that do not close.
-        """
-        if "$'" in word or '$"' in word:
-            raise WrapperParseError(program, f"cannot read {word!r}")
-        try:
-            return " ".join(shlex.split(word))
-        except ValueError as exc:
-            raise WrapperParseError(program, f"cannot read {word!r} ({exc})") from None
-
 
 @dataclass(frozen=True)
 class PrefixWrapper(CommandWrapper):
@@ -213,7 +197,7 @@ class FlockWrapper(PrefixWrapper):
             return WrappedCommand(argv=words) if words else None
         if len(words) < 2:
             raise WrapperParseError(argv[0], f"{words[0]!r} needs a value")
-        return WrappedCommand(script=self._unquote(argv[0], words[1]))
+        return WrappedCommand(script=words[1])
 
 
 @dataclass(frozen=True)
@@ -262,7 +246,7 @@ class ShellWrapper(CommandWrapper):
                 break
         if not command_mode or idx >= len(argv):
             return None
-        return WrappedCommand(script=self._unquote(program, argv[idx]))
+        return WrappedCommand(script=argv[idx])
 
 
 @dataclass(frozen=True)
@@ -273,7 +257,7 @@ class EvalWrapper(CommandWrapper):
         words = argv[2:] if argv[1:2] == ("--",) else argv[1:]
         if not words:
             return None
-        return WrappedCommand(script=" ".join(self._unquote(argv[0], word) for word in words))
+        return WrappedCommand(script=" ".join(words))
 
 
 @dataclass(frozen=True)
@@ -285,7 +269,7 @@ class ScriptWrapper(CommandWrapper):
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
         _, read = self.options.read(argv[0], argv[1:], permute=True)
         scripts = [value for name, value in read if name in ("-c", "--command") and value is not None]
-        return WrappedCommand(script=self._unquote(argv[0], scripts[-1])) if scripts else None
+        return WrappedCommand(script=scripts[-1]) if scripts else None
 
 
 _SHELL = ShellWrapper()

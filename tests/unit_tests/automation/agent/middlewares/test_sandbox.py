@@ -368,6 +368,9 @@ class TestBashToolPolicyEnforcement:
             "env git push origin main",
             "setsid nohup git push origin main > /workspace/tmp/x.log 2>&1 < /dev/null &",
             "bash -c 'git push origin main'",
+            "'git' push origin main",
+            "/usr/bin/git push origin main",
+            'echo "$(git push origin main)"',
         ],
     )
     async def test_a_wrapped_git_push_is_blocked(self, tmp_path: Path, command: str):
@@ -382,6 +385,12 @@ class TestBashToolPolicyEnforcement:
             tmp_path,
         )
         run_mock.assert_awaited_once()
+
+    async def test_a_command_substitution_in_an_unquoted_heredoc_blocks_execution(self, tmp_path: Path):
+        output, run_mock = await self._invoke("cat > notes.md <<EOF\nRun `make test`\nEOF", tmp_path)
+        assert "could not parse command safely" in output
+        assert "<<'EOF'" in output
+        run_mock.assert_not_awaited()
 
     async def test_a_wrapper_option_the_policy_does_not_know_blocks_execution(self, tmp_path: Path):
         output, run_mock = await self._invoke("timeout --sig KILL 10 git push", tmp_path)
