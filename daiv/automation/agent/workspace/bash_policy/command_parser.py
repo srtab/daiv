@@ -3,7 +3,8 @@ Parable-backed adapter for parsing bash command strings into executable segments
 
 This module is the single point of integration with the Parable library.
 All Parable-specific AST handling lives here; the rest of the codebase depends
-only on the stable :class:`ExecutableSegment` interface.
+only on the stable :class:`ExecutableSegment` interface. What a wrapper such as
+``nohup`` or ``bash -c`` runs is read by :mod:`.command_wrappers`.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from parable import ParseError as ParableParseError
 from parable import _looks_like_assignment
 from parable import parse as _parable_parse
 
+from automation.agent.workspace.bash_policy.command_wrappers import COMMAND_WRAPPERS, WrapperParseError
+
 
 @dataclass(frozen=True)
 class ExecutableSegment:
@@ -24,7 +27,8 @@ class ExecutableSegment:
     Attributes:
         argv: The command name and its arguments, with leading variable assignments
             dropped, so an assignment-only command (``FOO=1``) has an empty argv.
-        raw: All of the command's words joined by spaces (for logging / diagnostics only).
+        raw: All of the command's words joined by spaces, a wrapper's for the command it runs
+            (for logging / diagnostics only).
     """
 
     argv: tuple[str, ...]
@@ -51,8 +55,9 @@ def parse_command(command: str) -> list[ExecutableSegment]:
 
     Each segment corresponds to one simple command reachable in the execution
     graph (across ``&&``, ``||``, ``;``, ``|`` operators and all nesting
-    levels except substitutions).  The caller should evaluate **every** segment
-    before allowing execution.
+    levels except substitutions), and each command a wrapper runs is one more:
+    ``nohup git push`` yields ``nohup git push`` and ``git push``. The caller
+    should evaluate **every** segment before allowing execution.
 
     Args:
         command: The raw bash command string to parse.
@@ -61,22 +66,19 @@ def parse_command(command: str) -> list[ExecutableSegment]:
         A non-empty list of :class:`ExecutableSegment` instances.
 
     Raises:
-        CommandParseError: If Parable cannot parse the command, the result holds a
-            construct the walker does not know, or no executable command is found.
+        CommandParseError: If Parable cannot parse the command or a script a wrapper runs,
+            the result holds a construct the walker does not know, the command a wrapper
+            runs cannot be told, or no executable command is found.
     """
     if not command or not command.strip():
         raise CommandParseError(command, "empty command")
 
-    try:
-        ast_nodes = _parable_parse(command)
-    except ParableParseError as exc:
-        raise CommandParseError(command, str(exc)) from exc
-    except Exception as exc:
-        raise CommandParseError(command, f"unexpected parser error: {exc}") from exc
-
     segments: list[ExecutableSegment] = []
-    for node in ast_nodes:
-        _walk(node, command, segments)
+    try:
+        for node in _parse(command, command):
+            _walk(node, command, segments)
+    except RecursionError:
+        raise CommandParseError(command, "commands nest too deeply") from None
 
     if not segments:
         raise CommandParseError(command, "no executable commands found after parsing")
@@ -112,6 +114,15 @@ _CHILD_FIELDS: dict[str, tuple[str, ...]] = {
 _LEAF_KINDS = frozenset({"operator", "pipe-both", "empty", "comment", "redirect", "arith-cmd", "cond-expr"})
 
 
+def _parse(script: str, source: str) -> list:
+    try:
+        return _parable_parse(script)
+    except ParableParseError as exc:
+        raise CommandParseError(source, str(exc)) from exc
+    except Exception as exc:
+        raise CommandParseError(source, f"unexpected parser error: {exc}") from exc
+
+
 def _walk(node: object, source: str, out: list[ExecutableSegment]) -> None:
     """
     Dispatch on node kind.
@@ -126,6 +137,7 @@ def _walk(node: object, source: str, out: list[ExecutableSegment]) -> None:
         if words:
             argv = tuple(dropwhile(_looks_like_assignment, words))
             out.append(ExecutableSegment(argv=argv, raw=" ".join(words)))
+            _walk_wrapped(argv, " ".join(words), source, out)
     elif kind in _CHILD_FIELDS:
         for attr in _CHILD_FIELDS[kind]:
             child = _field(node, attr, source)
@@ -134,6 +146,23 @@ def _walk(node: object, source: str, out: list[ExecutableSegment]) -> None:
                     _walk(item, source, out)
     elif kind not in _LEAF_KINDS:
         raise CommandParseError(source, f"unsupported shell construct: {kind}")
+
+
+def _walk_wrapped(argv: tuple[str, ...], raw: str, source: str, out: list[ExecutableSegment]) -> None:
+    """Add the command *argv* runs through each wrapper around it, down to one that is none."""
+    while argv and (wrapper := COMMAND_WRAPPERS.get(argv[0])) is not None:
+        try:
+            wrapped = wrapper.wrapped(argv)
+        except WrapperParseError as exc:
+            raise CommandParseError(source, str(exc)) from None
+        if wrapped is None:
+            return
+        if wrapped.script is not None:
+            for node in _parse(wrapped.script, source):
+                _walk(node, source, out)
+            return
+        argv = wrapped.argv
+        out.append(ExecutableSegment(argv=argv, raw=raw))
 
 
 def _field(node: object, attr: str, source: str):

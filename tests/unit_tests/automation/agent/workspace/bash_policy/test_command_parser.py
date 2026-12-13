@@ -8,6 +8,7 @@ import pytest
 from parable import parse as parable_parse
 
 from automation.agent.workspace.bash_policy.command_parser import CommandParseError, ExecutableSegment, parse_command
+from automation.agent.workspace.bash_policy.command_wrappers import COMMAND_WRAPPERS
 
 
 class TestParseCommandBasic:
@@ -187,6 +188,48 @@ class TestParseCommandAssignments:
 
     def test_raw_keeps_leading_assignments(self):
         assert parse_command("HUSKY=0 git push")[0].raw == "HUSKY=0 git push"
+
+
+class TestParseCommandWrappers:
+    def test_the_command_a_wrapper_runs_is_a_segment_of_its_own(self):
+        segments = parse_command("setsid nohup env FOO=1 git push > /workspace/tmp/x.log 2>&1 < /dev/null &")
+        assert [s.argv for s in segments] == [
+            ("setsid", "nohup", "env", "FOO=1", "git", "push"),
+            ("nohup", "env", "FOO=1", "git", "push"),
+            ("env", "FOO=1", "git", "push"),
+            ("git", "push"),
+        ]
+
+    def test_a_wrapped_segment_keeps_the_raw_command(self):
+        segments = parse_command("PORT=3000 nohup npm run dev")
+        assert [s.raw for s in segments] == ["PORT=3000 nohup npm run dev"] * 2
+
+    def test_a_command_string_is_parsed_into_its_segments(self):
+        segments = parse_command("timeout 60 bash -lc 'cd /workspace/repo && nohup git push &'")
+        assert [s.argv for s in segments] == [
+            ("timeout", "60", "bash", "-lc", "'cd /workspace/repo && nohup git push &'"),
+            ("bash", "-lc", "'cd /workspace/repo && nohup git push &'"),
+            ("cd", "/workspace/repo"),
+            ("nohup", "git", "push"),
+            ("git", "push"),
+        ]
+
+    def test_a_wrapper_it_cannot_read_fails_closed(self):
+        with pytest.raises(CommandParseError, match="cannot tell which command timeout runs") as exc_info:
+            parse_command("timeout --sig KILL 10 git push")
+        assert exc_info.value.command == "timeout --sig KILL 10 git push"
+
+    def test_a_command_string_that_does_not_parse_fails_closed(self):
+        with pytest.raises(CommandParseError):
+            parse_command("""bash -c 'echo "unclosed'""")
+
+    def test_wrappers_nested_past_the_recursion_limit_fail_closed(self, monkeypatch):
+        def recurse(_argv):
+            raise RecursionError
+
+        monkeypatch.setitem(COMMAND_WRAPPERS, "eval", SimpleNamespace(wrapped=recurse))
+        with pytest.raises(CommandParseError, match="nest too deeply"):
+            parse_command("eval git push")
 
 
 class TestParseCommandErrorHandling:

@@ -361,6 +361,34 @@ class TestBashToolPolicyEnforcement:
         assert "default_disallow" in output
         run_mock.assert_not_awaited()
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "nohup git push origin main",
+            "env git push origin main",
+            "setsid nohup git push origin main > /workspace/tmp/x.log 2>&1 < /dev/null &",
+            "bash -c 'git push origin main'",
+        ],
+    )
+    async def test_a_wrapped_git_push_is_blocked(self, tmp_path: Path, command: str):
+        output, run_mock = await self._invoke(command, tmp_path)
+        assert "default_disallow" in output
+        assert "'git push'" in output
+        run_mock.assert_not_awaited()
+
+    async def test_a_dev_server_started_with_setsid_nohup_is_allowed(self, tmp_path: Path):
+        output, run_mock = await self._invoke(
+            "cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev > /workspace/tmp/dev.log 2>&1 < /dev/null &",
+            tmp_path,
+        )
+        run_mock.assert_awaited_once()
+
+    async def test_a_wrapper_option_the_policy_does_not_know_blocks_execution(self, tmp_path: Path):
+        output, run_mock = await self._invoke("timeout --sig KILL 10 git push", tmp_path)
+        assert "could not parse command safely" in output
+        assert "unknown option '--sig'" in output
+        run_mock.assert_not_awaited()
+
     # --- Parse failure → fail-closed ---
 
     async def test_unmatched_quote_blocks_execution(self, tmp_path: Path):
