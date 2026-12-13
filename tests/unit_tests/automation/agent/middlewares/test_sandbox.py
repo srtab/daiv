@@ -1,4 +1,5 @@
 import json
+import re
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -157,6 +158,18 @@ class TestBashTool:
         assert "300 seconds" in bash_tool.description
         assert "900" in bash_tool.description
 
+    def test_the_tool_description_says_to_start_a_dev_server_detached(self):
+        description = _bash_tool_with_fake_client(Mock()).description
+
+        assert "`setsid nohup <cmd> > <log> 2>&1 < /dev/null &`" in description
+        assert "so environment variables go before `setsid`" in description
+        assert "a `cd <dir> &&` goes before them too, the one exception to avoiding `cd`" in description
+        assert "`cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev" in description
+        assert "Avoid interactive commands." in description
+        negation = re.compile(r"\b(avoid|not|don't|do not|never|no)\b")
+        lines = description.lower().splitlines()
+        assert not [line for line in lines if "background" in line and negation.search(line)]
+
     async def test_a_killed_command_keeps_its_output_and_says_what_to_do_next(self):
         killed = RunCommandResult(
             command="pytest",
@@ -176,21 +189,18 @@ class TestBashTool:
         assert "may still be running" not in result["output"]
         assert set(result) == {"command", "output", "exit_code"}
 
-    async def test_an_older_sandboxs_timeout_says_the_command_may_still_be_running(self):
+    async def test_a_bare_exit_124_that_reads_like_a_timeout_is_left_alone(self):
+        """Only ``timed_out`` marks the sandbox's own timeout, never the output's text."""
         response = RunCommandsResponse(
-            results=[RunCommandResult(command="pytest", output="Command timed out after 300s", exit_code=124)]
+            results=[RunCommandResult(command="pytest", output="Command timed out after 120s", exit_code=124)]
         )
         client = Mock()
         client.run_commands = AsyncMock(return_value=response)
         bash_tool = _bash_tool_with_fake_client(client)
 
-        output = await bash_tool.coroutine(command="pytest", runtime=_make_bash_runtime(Mock()))
+        output = await bash_tool.coroutine(command="pytest", runtime=_make_bash_runtime(Mock()), timeout=120)
 
-        result = json.loads(output)["commands"][0]
-        assert result["exit_code"] == 124
-        assert "may still be running" in result["output"]
-        assert "Stop it" in result["output"]
-        assert "at most 600 seconds" in result["output"]
+        assert json.loads(output)["commands"][0]["output"] == "Command timed out after 120s"
 
     async def test_a_command_timed_out_at_the_maximum_is_told_to_narrow_down(self):
         killed = RunCommandResult(

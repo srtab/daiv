@@ -85,7 +85,8 @@ Command rules:
 - Prefer single-purpose commands.
 - For dependent steps that must run in one invocation, chain with `&&`.
 - Use `;` only when later steps should run even if earlier ones fail.
-- Avoid interactive commands and background processes.
+- Avoid interactive commands.
+- A dev server, watcher or other process that does not exit on its own holds the call until it times out. Start it detached instead: `setsid nohup <cmd> > <log> 2>&1 < /dev/null &`, with `<log>` under `/workspace/tmp`. `<cmd>` is a program and its arguments, so environment variables go before `setsid`; when the process needs its own directory, a `cd <dir> &&` goes before them too, the one exception to avoiding `cd` (`cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev > /workspace/tmp/dev.log 2>&1 < /dev/null &`). Read `<log>` before you rely on the process. Run every other command in the foreground.
 - Do not use newlines to separate commands (newlines are OK inside quoted strings).
 
 Safety boundaries:
@@ -123,23 +124,16 @@ def _bash_tool_description(default_timeout: int, max_timeout: int) -> str:
 def _explain_sandbox_timeout(result: RunCommandResult, timeout: int, max_timeout: int) -> RunCommandResult:
     """Tell the agent what to do about a command the sandbox timed out.
 
-    Exit 124 from the command itself (``timeout 5 make``) is left untouched. daiv-sandbox 0.5.0 sets no
-    ``timed_out`` and leaves the command running, so its bare notice is recognised by its text.
+    Exit 124 from the command itself (``timeout 5 make``) is left untouched.
     """
+    if not result.timed_out:
+        return result
     if timeout < max_timeout:
         next_step = f"If it needs longer, run it again with a larger `timeout` (at most {max_timeout} seconds)"
     else:
         next_step = f"{max_timeout} seconds is the maximum `timeout`, so narrow the command down"
     advice = f"{next_step}; for a test suite, run a subset of the tests instead."
-    if result.timed_out:
-        return result.model_copy(update={"output": f"{result.output}\n{advice}"})
-    if result.exit_code == SANDBOX_TIMEOUT_EXIT_CODE and result.output == f"Command timed out after {timeout}s":
-        output = (
-            f"Command timed out after {timeout}s and may still be running in the sandbox. Stop it (for example "
-            f"with `pkill -f`) before you run it again, or the two runs overlap. {advice}"
-        )
-        return result.model_copy(update={"output": output})
-    return result
+    return result.model_copy(update={"output": f"{result.output}\n{advice}"})
 
 
 _NO_NETWORK_LINE = (
