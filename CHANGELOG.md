@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Link a session's merge requests, up to 5 on repositories the reader can read, in the email, Rocket.Chat and Telegram messages about it: **Job finished**, **Schedule finished**, **CI still failing** and the notice that DAIV paused the session; Telegram messages no longer show a link preview
+- Link a session's merge requests, up to 5 on repositories the reader can read, in the email, Rocket.Chat and Telegram messages about it: **Job finished**, **Schedule finished**, **CI still failing** and the notice that DAIV paused the session; Telegram messages no longer show a link preview ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Let models that won't call a tool missing from their tool list, such as GLM, run the tools `tool_search` loads through a bound `call_tool` tool when `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS` lists them, so loading a tool keeps their prompt cache ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and which FAQ answers visitors open ([#1929](https://github.com/srtab/daiv/pull/1929))
 - Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
