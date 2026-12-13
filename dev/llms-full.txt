@@ -3273,7 +3273,7 @@ If a schedule fails to start, DAIV still moves its next run time forward, so it 
 
 A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
 
-A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool.
+A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool. When the prompt can be read more than one way, the agent goes with the most reasonable reading and says in its reply what it assumed. When the prompt lacks a fact the agent cannot find, such as a name or an ID, it reports what is missing instead of guessing.
 
 ## Time zone
 
