@@ -170,6 +170,19 @@ class TestBashTool:
         lines = description.lower().splitlines()
         assert not [line for line in lines if "background" in line and negation.search(line)]
 
+    def test_the_tool_says_the_environment_does_not_persist_between_invocations(self):
+        description = _bash_tool_with_fake_client(Mock()).description
+
+        assert "Environment does NOT persist" in description
+        assert "Set what a command needs in the same invocation (`FOO=1 make test`)." in description
+        prompts = sandbox_system_prompt(networked=True) + sandbox_system_prompt(networked=False)
+        persistence_claims = [
+            line
+            for line in (description + prompts).splitlines()
+            if re.search(r"\bpersist(s|ent)?\b", line, re.IGNORECASE) and "NOT persist" not in line
+        ]
+        assert not persistence_claims
+
     async def test_a_killed_command_keeps_its_output_and_says_what_to_do_next(self):
         killed = RunCommandResult(
             command="pytest",

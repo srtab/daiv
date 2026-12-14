@@ -43,10 +43,10 @@ BASH_TOOL_NAME = "bash"
 BASH_DEFAULT_TIMEOUT = 300
 
 BASH_TOOL_DESCRIPTION = """\
-Executes a bash command in a persistent shell session.
+Executes a bash command in a fresh shell.
 
 Session behavior:
-- Environment persists across invocations (e.g., exported variables remain).
+- Environment does NOT persist: each invocation runs in a fresh shell, so a variable you `export` is gone in the next one. Set what a command needs in the same invocation (`FOO=1 make test`).
 - Working directory does NOT persist: each invocation starts in the repository root `/workspace/repo` (PWD resets). You may also read/write elsewhere under `/workspace` (e.g. the `/workspace/tmp` scratchpad) using absolute paths.
 
 **CRITICAL (PWD resets):** Do NOT rely on `cd`. Maintain context using absolute paths.
@@ -394,7 +394,7 @@ class SandboxMiddleware(AgentMiddleware):
                 int | None, "Seconds to let the command run; 0 means the maximum. Omit to use the default."
             ] = None,
         ) -> str:
-            """Run a Bash command in the persistent shell session of this run."""
+            """Run a Bash command in a fresh shell in this run's sandbox."""
             denial_error = _check_command_policy(command, runtime)
             if denial_error:
                 return denial_error
