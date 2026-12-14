@@ -1,5 +1,5 @@
 ---
-description: "How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, and managing users."
+description: "How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, managing users, and service accounts for integrations."
 ---
 
 # Accounts and roles
@@ -20,6 +20,7 @@ DAIV has two roles. New users are members.
 | Revoke API keys | Their own | Any user's key |
 | Manage notification channels | Their own | Their own |
 | **Users**: create, edit and delete users | No | Yes |
+| **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers | No | Yes |
 | **Configuration**: edit the site configuration | No | Yes |
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
@@ -139,7 +140,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](../reference/mana
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role.
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts).
 
 ### Create a user
 
@@ -177,6 +178,71 @@ Delete a user only when you will never restore their access. Deactivating keeps 
 1. Under **Admin** → **Users**, select the user.
 2. Select **Delete user**.
 3. On the confirmation page, select **Delete user**.
+
+## Service accounts
+
+A service account is a DAIV account for an integration rather than for a person. The integration calls DAIV with the service account's API keys, and the service account keeps working when the person who set it up leaves.
+
+A service account has a name and nothing else a person has:
+
+- It has no email address, no password and no role. DAIV sends it no email.
+- It signs in through no flow: DAIV refuses an email code, a Git platform sign-in and a passkey for it. It authenticates only with its API keys.
+- It is never an admin, so its keys never open an admin page or endpoint.
+- It cannot subscribe to a [scheduled job](../features/scheduled-jobs.md#subscribers).
+
+Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
+
+### Create a service account
+
+Each service account needs a name no other service account has. DAIV ignores letter case when it compares names, so `RT` and `rt` are the same name.
+
+1. Under **Admin** → **Users**, select **Create service account**.
+2. In the title, enter a name, for example the integration's name.
+3. Select **Create service account**.
+
+DAIV opens the service account's page. Create an API key there for the integration.
+
+### Rename a service account
+
+1. Under **Admin** → **Users**, select **Manage** on the service account's row.
+2. In the title of its page, change the name.
+3. Press **Enter**, or leave the field.
+
+DAIV saves the name at once. **Esc** puts the saved name back, and DAIV keeps the saved name when you clear the field or enter another service account's name.
+
+### Create and revoke a service account's API keys
+
+To create a key:
+
+1. On the service account's page, under **API keys**, enter a name for the key.
+2. In **Expires**, select **Never expires**, **In 30 days**, **In 90 days** or **In 1 year**.
+3. Select **Create key**.
+4. Copy the key into the integration.
+
+DAIV shows the whole key only once. Each row in **API keys** shows when the key expires. In its last 14 days, a key's row reads **Expires in** and the days left. Once a key expires, DAIV rejects it and marks its row **Expired**: create the next key before then.
+
+To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
+
+### Deactivate a service account
+
+Deactivate a service account to have DAIV reject its integration's calls at once, for example when a key leaks.
+
+1. On the service account's page, select **Deactivate**.
+2. In the dialog, select **Deactivate**.
+
+The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md). Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
+
+### Give a service account MCP servers
+
+A service account's runs load every global MCP server and its own personal servers, never a person's. To add one, select **Add server** under **MCP servers** on its page. [Personal servers](../customization/mcp-tools.md#personal-servers) describes what every admin can change on them.
+
+### Delete a service account
+
+!!! warning "Deleting a service account cannot be undone"
+    Deleting removes the service account, its API keys, its MCP servers and its schedules. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
+
+1. On the service account's page, open the **More actions** menu and select **Delete**.
+2. On the confirmation page, select **Delete service account**.
 
 ## Account pages
 

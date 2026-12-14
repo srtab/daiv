@@ -6,6 +6,7 @@ from dashboard.views import (
     InsightsView,
     ScheduleDetailView,
     ScheduleListView,
+    ServiceAccountDetailView,
     SidebarListsView,
     SpendExportView,
 )
@@ -18,4 +19,5 @@ urlpatterns = [
     path("sidebar/lists/", SidebarListsView.as_view(), name="sidebar_lists"),
     path("schedules/", ScheduleListView.as_view(), name="schedule_list"),
     path("schedules/<int:pk>/", ScheduleDetailView.as_view(), name="schedule_detail"),
+    path("service-accounts/<int:pk>/", ServiceAccountDetailView.as_view(), name="service_account_detail"),
 ]

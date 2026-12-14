@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from unittest.mock import AsyncMock
 
 from django.contrib.messages import get_messages
 from django.db import connection
@@ -11,6 +12,7 @@ from django.utils import timezone
 import pytest
 from mcp_connectors.models import MCPServer
 
+from accounts.models import Role
 from tests.unit_tests.htmltree import ElementStack
 
 
@@ -152,6 +154,56 @@ def test_admin_cannot_edit_member_server_via_post(admin_client, member_user):
     assert resp.status_code == 404  # oversight = manage only, not edit
     s.refresh_from_db()
     assert s.url == "https://u.test/mcp"  # write did not land
+
+
+@pytest.mark.django_db
+def test_another_admin_edits_a_service_accounts_server_and_rt_keeps_it(
+    client, admin_user, django_user_model, service_account
+):
+    s = _user_server(service_account, name="rt-tracker")
+    s.created_by = admin_user
+    s.save()
+    client.force_login(
+        django_user_model.objects.create_user(username="admin2", email="admin2@test.com", role=Role.ADMIN)
+    )
+    data = _create_post_data(name="rt-tracker", url="https://srv.test/mcp")
+    resp = client.post(reverse("mcp_connectors:detail", args=[s.pk]), data=data)
+    assert resp.status_code == 302
+    s.refresh_from_db()
+    assert s.url == "https://srv.test/mcp"
+    assert s.user_id == service_account.pk
+
+
+@pytest.mark.django_db
+def test_admin_edit_of_a_service_accounts_server_refuses_an_env_ref_header(admin_client, service_account):
+    s = _user_server(service_account, name="rt-tracker")
+    s.headers = [{"name": "Authorization", "mode": "literal", "value": "rt-secret"}]
+    s.save()
+    url = reverse("mcp_connectors:detail", args=[s.pk])
+
+    assert 'value="env_ref"' not in admin_client.get(url).content.decode()
+    data = _create_post_data(name="rt-tracker") | {
+        "headers-TOTAL_FORMS": "1",
+        "headers-0-name": "Authorization",
+        "headers-0-mode": "env_ref",
+        "headers-0-value": "HOST_SECRET",
+    }
+    resp = admin_client.post(url, data=data)
+
+    assert resp.status_code == 400
+    s.refresh_from_db()
+    assert s.headers == [{"name": "Authorization", "mode": "literal", "value": "rt-secret"}]
+
+
+@pytest.mark.django_db
+def test_member_gets_403_for_a_service_accounts_server(member_client, service_account):
+    s = _user_server(service_account, name="rt-tracker")
+    url = reverse("mcp_connectors:detail", args=[s.pk])
+    assert member_client.get(url).status_code == 403
+    resp = member_client.post(url, data=_create_post_data(name="rt-tracker", url="https://changed.test/mcp"))
+    assert resp.status_code == 403
+    s.refresh_from_db()
+    assert s.url == "https://u.test/mcp"
 
 
 # --- Create view tests ---
@@ -1087,6 +1139,49 @@ def test_test_endpoint_admin_cannot_borrow_other_members_secret(admin_client, me
 
 
 @pytest.mark.django_db
+def test_test_endpoint_borrows_a_service_accounts_secret_for_an_admin(admin_client, service_account, monkeypatch):
+    MCPServer.objects.create(
+        name="tracker",
+        scope=MCPServer.Visibility.USER,
+        user=service_account,
+        transport=MCPServer.Transport.HTTP,
+        url="http://tracker.test/mcp",
+        headers=[{"name": "Authorization", "mode": "literal", "value": "owner-secret"}],
+    )
+
+    values = _probed_header_values(admin_client, f"?scope=user&owner={service_account.pk}", "tracker", monkeypatch)
+
+    assert "owner-secret" in values
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("viewer", "owner", "status"),
+    [("member_client", "service_account", 403), ("admin_client", "member_user", 404)],
+    ids=["member-on-service-account", "admin-on-a-person"],
+)
+def test_test_endpoint_refuses_an_owner_as_the_create_page_does(request, monkeypatch, viewer, owner, status):
+    owner_user = request.getfixturevalue(owner)
+    MCPServer.objects.create(
+        name="tracker",
+        scope=MCPServer.Visibility.USER,
+        user=owner_user,
+        transport=MCPServer.Transport.HTTP,
+        url="http://tracker.test/mcp",
+        headers=[{"name": "Authorization", "mode": "literal", "value": "owner-secret"}],
+    )
+    probe = AsyncMock(return_value={"ok": True, "tools": []})
+    monkeypatch.setattr("mcp_connectors.views.services.test_connection", probe)
+
+    response = request.getfixturevalue(viewer).post(
+        reverse("mcp_connectors:test") + f"?scope=user&owner={owner_user.pk}", data=_probe_data("tracker")
+    )
+
+    assert response.status_code == status
+    probe.assert_not_called()
+
+
+@pytest.mark.django_db
 def test_test_endpoint_undecryptable_borrow_returns_400(member_client, member_user, monkeypatch):
     """If the row whose secret would be borrowed has undecryptable headers, the probe is
     refused with a 400 rather than silently proceeding without the secret (which would
@@ -1141,6 +1236,33 @@ def test_member_cannot_manage_other_users_server(member_client, admin_user, rout
     if route == "set_status":
         other.refresh_from_db()
         assert other.status == MCPServer.Status.ACTIVE  # set_status had no effect
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("route", ["set_status", "delete", "refresh_tools"])
+def test_member_gets_403_managing_a_service_accounts_server(member_client, service_account, route):
+    s = _user_server(service_account, name="rt-tracker")
+    data = {"status": "disabled"} if route == "set_status" else {}
+    resp = member_client.post(reverse(f"mcp_connectors:{route}", args=[s.pk]), data)
+    assert resp.status_code == 403
+    s.refresh_from_db()
+    assert s.status == MCPServer.Status.ACTIVE
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("route", "data", "message"),
+    [
+        ("set_status", {"status": "disabled"}, "MCP server 'rt-tracker' set to 'Disabled'."),
+        ("delete", {}, "MCP server 'rt-tracker' deleted."),
+        ("refresh_tools", {}, "Refreshed tools for 'rt-tracker' (0 found)."),
+    ],
+)
+def test_admin_manages_a_service_accounts_server(admin_client, service_account, route, data, message):
+    s = _user_server(service_account, name="rt-tracker")
+    resp = admin_client.post(reverse(f"mcp_connectors:{route}", args=[s.pk]), data)
+    assert resp.status_code == 302
+    assert [str(m) for m in get_messages(resp.wsgi_request)] == [message]
 
 
 # --- Split views: global page + scope-from-entry-point ---
@@ -1324,8 +1446,82 @@ def test_create_rail_checks_before_you_create(member_client):
     assert "mcp-about-title" not in body
 
 
-def _name_check(client, name, scope=None):
-    params = {"name": name} | ({"scope": scope} if scope else {})
+def _create_for(account):
+    return _create(f"?owner={account.pk}")
+
+
+@pytest.mark.django_db
+def test_create_for_a_service_account_shows_the_locked_owner(admin_client, service_account):
+    resp = admin_client.get(_create_for(service_account))
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    card = re.search(r'<section[^>]*data-testid="mcp-owner-card".*?</section>', body, re.S)
+    assert card
+    assert 'aria-label="RT (service account)"' in card.group(0)
+    assert _text(card.group(0)) == (
+        "Who it’s for RT Service account "
+        "Loads only in runs RT starts. Headers are stored values only, as on any personal server."
+    )
+    assert 'name="scope"' not in body
+    assert "Just me" not in body
+    assert 'value="env_ref"' not in body
+    assert resp.context["page_init"]["scope"] == "user"
+    assert resp.context["page_init"]["owner"] == service_account.pk
+
+
+@pytest.mark.django_db
+def test_create_for_a_service_account_leads_back_to_its_page(admin_client, service_account):
+    resp = admin_client.get(_create_for(service_account))
+    account_page = reverse("service_account_detail", args=[service_account.pk])
+    assert [(str(c["label"]), c["url"]) for c in resp.context["breadcrumbs"]] == [
+        ("Users", reverse("user_list")),
+        ("RT", account_page),
+        ("Add MCP server", None),
+    ]
+    assert re.search(r'<a href="([^"]*)"[^>]*>Cancel</a>', resp.content.decode()).group(1) == account_page
+    assert resp.context["nav_active_section"] == "users"
+
+
+@pytest.mark.django_db
+def test_create_for_a_service_account_makes_its_personal_server(admin_client, admin_user, service_account):
+    data = _create_post_data(name="rt-tracker") | {"scope": "global"}
+    resp = admin_client.post(_create_for(service_account), data=data)
+    obj = MCPServer.objects.get(name="rt-tracker")
+    assert resp.status_code == 302
+    assert resp.url == _detail(obj)
+    assert (obj.scope, obj.user_id, obj.created_by_id) == (MCPServer.Visibility.USER, service_account.pk, admin_user.pk)
+
+
+@pytest.mark.django_db
+def test_create_for_a_service_account_rejects_env_ref_header(admin_client, service_account):
+    data = _create_post_data(name="rt-tracker") | {"scope": "global"} | _ENV_REF_HEADER
+    resp = admin_client.post(_create_for(service_account), data=data)
+    assert resp.status_code == 400
+    assert resp.context["formset"].forms[0].errors["mode"]
+    assert not MCPServer.objects.filter(name="rt-tracker").exists()
+
+
+@pytest.mark.django_db
+def test_create_for_a_service_account_needs_an_admin(member_client, service_account):
+    assert member_client.get(_create_for(service_account)).status_code == 403
+    resp = member_client.post(_create_for(service_account), data=_create_post_data(name="rt-tracker"))
+    assert resp.status_code == 403
+    assert not MCPServer.objects.filter(name="rt-tracker").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("owner", ["member_user", "admin_user", "999999", "abc"])
+def test_create_owner_that_is_not_a_service_account_is_404(request, admin_client, method, owner):
+    owner_pk = request.getfixturevalue(owner).pk if owner.endswith("_user") else owner
+    url = _create(f"?owner={owner_pk}")
+    resp = admin_client.get(url) if method == "get" else admin_client.post(url, data=_create_post_data(name="x1"))
+    assert resp.status_code == 404
+    assert not MCPServer.objects.filter(name="x1").exists()
+
+
+def _name_check(client, name, scope=None, owner=None):
+    params = {"name": name} | ({"scope": scope} if scope else {}) | ({"owner": owner.pk} if owner else {})
     return client.get(reverse("mcp_connectors:name_check"), params).json()
 
 
@@ -1374,6 +1570,25 @@ def test_name_check_member_scope_is_always_user(member_client, member_user):
 def test_name_check_never_reveals_another_members_server(member_client, admin_user):
     _user_server(admin_user, name="theirs")
     assert _name_check(member_client, "theirs") == {"ok": True}
+
+
+@pytest.mark.django_db
+def test_name_check_for_a_service_account_looks_among_its_servers(admin_client, admin_user, service_account):
+    _user_server(service_account, name="rt-tracker")
+    _user_server(admin_user, name="admins-own")
+    assert _name_check(admin_client, "rt-tracker", owner=service_account) == {
+        "ok": False,
+        "error": "An MCP server named 'rt-tracker' already exists. Choose a different name.",
+    }
+    assert _name_check(admin_client, "admins-own", owner=service_account) == {"ok": True}
+    assert _name_check(admin_client, "admins-own")["ok"] is False
+
+
+@pytest.mark.django_db
+def test_name_check_refuses_an_owner_as_the_create_page_does(admin_client, member_client, member_user, service_account):
+    url = reverse("mcp_connectors:name_check")
+    assert admin_client.get(url, {"name": "x1", "owner": member_user.pk}).status_code == 404
+    assert member_client.get(url, {"name": "x1", "owner": service_account.pk}).status_code == 403
 
 
 @pytest.mark.django_db
@@ -2463,6 +2678,7 @@ def test_admin_sees_member_server_manage_only(admin_client, member_user):
     assert resp.context["page_mode"] == "manage"
     body = resp.content.decode()
     assert "Maria’s personal server. Only Maria can change its connection and tools." in body
+    assert 'data-testid="service-account-server-notice"' not in body
     assert "X-Team-Secret" not in body
     assert "s3cret" not in body
     assert "Test connection" not in body
@@ -2475,6 +2691,26 @@ def test_admin_sees_member_server_manage_only(admin_client, member_user):
     assert form
     assert f'name="next" value="{_detail(s)}"' in form.group(0)
     assert form.group(0).count('name="status"') == 3
+
+
+@pytest.mark.django_db
+def test_admin_gets_a_service_accounts_server_to_edit(admin_client, service_account):
+    s = _user_server(service_account, name="rt-tracker")
+    resp = admin_client.get(_detail(s))
+    assert resp.status_code == 200
+    assert resp.context["page_mode"] == "edit"
+    assert resp.context["page_init"]["owner"] == service_account.pk
+    body = resp.content.decode()
+    notice = re.search(r'<div[^>]*data-testid="service-account-server-notice".*?</div>', body, re.S)
+    assert notice
+    assert _text(notice.group(0)) == (
+        "RT’s personal server. RT is a service account, so admins change its connection and tools. Back to RT"
+    )
+    account_page = reverse("service_account_detail", args=[service_account.pk])
+    assert f'<a href="{account_page}" class="link">Back to RT</a>' in notice.group(0)
+    assert "Only RT can change" not in body
+    assert "Test connection" in body
+    assert not [c["name"] for c in _card_controls(body) if "disabled" in c]
 
 
 @pytest.mark.django_db
@@ -2634,6 +2870,37 @@ def test_owner_picker_button_names_the_owner(admin_client, member_user):
     _user_server(member_user, name="members-own")
     body = _text(_list(admin_client, owner=str(member_user.pk)))
     assert f"Owner: {member_user.email}" in body
+
+
+@pytest.mark.django_db
+def test_admin_owner_param_narrows_to_a_service_accounts_servers(admin_client, member_user, service_account):
+    rts = _user_server(service_account, name="rt-tracker")
+    members = _user_server(member_user, name="members-own")
+    body = _list(admin_client, owner=str(service_account.pk))
+    assert rts.pk in _row_pks(body)
+    assert members.pk not in _row_pks(body)
+    assert "Owner: RT" in _text(body)
+    pressed = re.findall(r'class="owner-opt" aria-pressed="true" @click="pick\(([^)]*)\)"', body)
+    assert pressed == [f"'{service_account.pk}'"]
+
+
+@pytest.mark.django_db
+def test_owner_picker_offers_a_service_account_with_its_glyph(admin_client, service_account):
+    _user_server(service_account, name="rt-tracker")
+    body = _list(admin_client)
+    pick = re.escape(f"pick('{service_account.pk}')")
+    option = re.search(rf'<button[^>]*class="owner-opt"[^>]*{pick}".*?</button>', body, re.S)
+    assert option
+    assert 'class="avatar avatar--md avatar--service"' in option.group(0)
+    assert 'aria-label="RT (service account)"' in option.group(0)
+    assert _text(option.group(0)) == "RT 1 personal server"
+
+
+@pytest.mark.django_db
+def test_owner_picker_search_finds_service_accounts(admin_client, service_account):
+    assert f'hx-get="{reverse("picker_users")}"' in _list(admin_client)
+    found = admin_client.get(reverse("picker_users"), {"q": "RT"}).content.decode()
+    assert f"addUser({{ id: {service_account.pk}, username: 'service_rt'" in found
 
 
 @pytest.mark.django_db

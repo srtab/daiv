@@ -38,7 +38,8 @@ class MCPServerQuerySet(models.QuerySet):
     Authorization failures deliberately signal differently by scope: a forbidden
     GLOBAL row raises ``PermissionDenied`` (its existence is not secret), while a
     non-owned USER row raises ``Http404`` (so one member cannot probe for the
-    existence of another's personal servers)."""
+    existence of another's personal servers). A service account's personal server
+    is admin-managed, like a global one, so refusing it is a ``PermissionDenied`` too."""
 
     def global_servers(self):
         # Scope alone is authoritative — a global server may have any ``Source``.
@@ -63,17 +64,22 @@ class MCPServerQuerySet(models.QuerySet):
         global_count, personal_count = counts["global_count"], counts["personal_count"]
         return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
 
+    def service_account_servers(self):
+        from accounts.models import User
+
+        return self.filter(scope=MCPServer.Visibility.USER, user__in=User.objects.service_accounts())
+
     def _get_if(self, user, pk, allowed):
-        server = get_object_or_404(self, pk=pk)
+        server = get_object_or_404(self.select_related("user"), pk=pk)
         if allowed(server, user):
             return server
-        if server.is_user_scoped:
+        if server.is_user_scoped and not server.user.is_service_account:
             raise Http404("Not found")
-        raise PermissionDenied("Admin required for global MCP servers")
+        raise PermissionDenied("Admin required")
 
     def scoped_get(self, user, pk):
-        """Fetch ``pk`` for an EDIT (``MCPServer.editable_by``). Admins may NOT edit another
-        user's personal server — only manage it (see ``manageable_get``)."""
+        """Fetch ``pk`` for an EDIT (``MCPServer.editable_by``). Admins may edit a service account's
+        personal server, but may NOT edit a person's — only manage it (see ``manageable_get``)."""
         return self._get_if(user, pk, MCPServer.editable_by)
 
     def manageable_get(self, user, pk):
@@ -81,8 +87,14 @@ class MCPServerQuerySet(models.QuerySet):
         return self._get_if(user, pk, MCPServer.manageable_by)
 
     def viewable_get(self, user, pk):
-        """Fetch ``pk`` for READING (``viewable_by``); a global server is everyone's, so a refusal is a 404."""
-        return get_object_or_404(self.viewable_by(user), pk=pk)
+        """Fetch ``pk`` for READING (``viewable_by``). A global server is everyone's, so a refusal is a 404, but a
+        service account's server is admin-managed, so a member refused it gets a ``PermissionDenied``."""
+        server = self.viewable_by(user).filter(pk=pk).first()
+        if server is not None:
+            return server
+        if self.service_account_servers().filter(pk=pk).exists():
+            raise PermissionDenied("Admin required")
+        raise Http404("Not found")
 
 
 class MCPServer(TimeStampedModel):
@@ -263,9 +275,11 @@ class MCPServer(TimeStampedModel):
         return {"stored": modes.count(self.HeaderMode.LITERAL), "env": modes.count(self.HeaderMode.ENV_REF)}
 
     def editable_by(self, user) -> bool:
-        """GLOBAL → admins; USER → its owner only."""
+        """GLOBAL → admins; USER → its owner only, or any admin when the owner is a service account."""
         if self.is_user_scoped:
-            return self.user_id == user.id
+            if self.user_id == user.id:
+                return True
+            return bool(user.is_admin) and self.user is not None and self.user.is_service_account
         return bool(user.is_admin)
 
     def manageable_by(self, user) -> bool:

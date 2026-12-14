@@ -11,7 +11,7 @@ from sessions.inbox.chat_claim import ChatClaim
 from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
-from accounts.models import User
+from accounts.models import APIKey, User
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.inbox.conftest import amake_event
@@ -910,6 +910,32 @@ async def test_completion_denied_repo_returns_404_and_no_thread(client: TestAsyn
     assert response.status_code == 404
     assert not await Session.objects.filter(thread_id=thread_id).aexists()
     await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_completion_as_a_service_account_returns_404_and_no_thread(client: TestAsyncClient, service_account):
+    from django.core.cache import cache
+
+    from codebase.authorization import assert_can_run
+    from codebase.conf import settings as codebase_settings
+    from codebase.models import RepositoryCatalog
+
+    await cache.aclear()
+    await RepositoryCatalog.objects.acreate(
+        provider=codebase_settings.CLIENT.value, slug="group/repo", synced_at=timezone.now()
+    )
+    _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+    thread_id = str(uuid.uuid4())
+
+    with patch("sessions.admission.assert_can_run", new=assert_can_run):
+        response = await client.post(
+            "/chat/completions",
+            json=_run_agent_input(threadId=thread_id),
+            headers=_auth_headers(raw, **{"X-Repo-ID": "group/repo", "X-Ref": "main"}),
+        )
+
+    assert response.status_code == 404
+    assert not await Session.objects.filter(thread_id=thread_id).aexists()
 
 
 REPOS = [

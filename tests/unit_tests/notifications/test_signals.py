@@ -64,13 +64,8 @@ class TestUserBindingSeeder:
         user.save()
         assert UserChannelBinding.objects.filter(user=user, channel_type=ChannelType.EMAIL).count() == 1
 
-    def test_skips_user_without_email(self):
-        user = User.objects.create_user(
-            username="noemail",
-            email="",
-            password="x",  # noqa: S106
-        )
-        assert UserChannelBinding.objects.filter(user=user, channel_type=ChannelType.EMAIL).count() == 0
+    def test_skips_an_account_without_email(self, service_account):
+        assert not UserChannelBinding.objects.filter(user=service_account, channel_type=ChannelType.EMAIL).exists()
 
 
 @pytest.mark.django_db

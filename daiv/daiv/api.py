@@ -6,6 +6,7 @@ from notifications.api.views import router as notifications_router
 from sessions.api.views import sessions_router, spend_router
 from webhooks.api.router import router as webhooks_router
 
+from accounts.api.views import users_router
 from automation.api.views import router as automation_router
 from chat.api.views import chat_router
 
@@ -21,3 +22,4 @@ api.add_router("/notifications", notifications_router)
 api.add_router("/oauth", oauth_router)
 api.add_router("/sessions", sessions_router)
 api.add_router("/spend", spend_router)
+api.add_router("/users", users_router)

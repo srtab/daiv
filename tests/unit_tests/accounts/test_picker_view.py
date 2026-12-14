@@ -98,3 +98,24 @@ class TestPickerUsersView:
         User.objects.create_user(username="albert", email="c@t.com", password="x")  # noqa: S106
         html = member_client.get(reverse("picker_users"), {"q": "al"}).content.decode()
         assert html.index("albert") < html.index("alex") < html.index("alice")
+
+
+@pytest.mark.django_db
+class TestPickerUsersServiceAccounts:
+    def test_lists_service_accounts_by_default_as_service_accounts(self, member_client, service_account):
+        response = member_client.get(reverse("picker_users"), {"q": "RT"})
+
+        html = response.content.decode()
+        assert f"id: {service_account.pk}," in html
+        assert "email: ''" in html
+        assert "None" not in html
+        assert "Service account" in html
+        assert 'aria-label="RT (service account)"' in html
+
+    def test_people_only_leaves_service_accounts_out(self, member_client, service_account):
+        person = User.objects.create_user(username="rtfm", email="rt@t.com", name="RT Fan")
+
+        html = member_client.get(reverse("picker_users"), {"q": "RT", "people": "1"}).content.decode()
+
+        assert f"id: {service_account.pk}," not in html
+        assert f"id: {person.pk}," in html

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Generic, TypeVar
 
+from django.contrib.auth.models import UserManager as DjangoUserManager
 from django.db import models
 from django.utils import timezone
 
@@ -16,6 +17,32 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.accounts")
 
 T = TypeVar("T", bound="APIKey")
+
+SERVICE_ACCOUNT_Q = models.Q(kind="service")
+PERSON_Q = models.Q(kind="person")
+
+
+class UserQuerySet(models.QuerySet["User"]):
+    """The only readers of ``User.kind`` besides ``User.is_service_account``; subqueries use the ``Q`` beside them."""
+
+    def service_accounts(self) -> UserQuerySet:
+        return self.filter(SERVICE_ACCOUNT_Q)
+
+    def people(self) -> UserQuerySet:
+        return self.filter(PERSON_Q)
+
+
+class UserManager(DjangoUserManager["User"]):
+    use_in_migrations = True
+
+    def get_queryset(self) -> UserQuerySet:
+        return UserQuerySet(self.model, using=self._db)
+
+    def service_accounts(self) -> UserQuerySet:
+        return self.get_queryset().service_accounts()
+
+    def people(self) -> UserQuerySet:
+        return self.get_queryset().people()
 
 
 class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046

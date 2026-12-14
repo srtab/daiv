@@ -113,6 +113,12 @@ class TestScheduledJobCreateFormSubscribers:
         form = ScheduledJobCreateForm(data=_valid_data(), owner=member_user)
         assert form.is_valid(), form.errors
 
+    def test_a_service_account_subscriber_is_refused(self, member_user, service_account):
+        form = ScheduledJobCreateForm(data=_valid_data(subscribers=[service_account.pk]), owner=member_user)
+
+        assert not form.is_valid()
+        assert "subscribers" in form.errors
+
 
 def _once_data(_run_at, **overrides):
     data = {

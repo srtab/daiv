@@ -311,9 +311,13 @@
             <h2 id="schedule-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
             <ul class="schedule-about__list">
                 <li class="schedule-about__item">
+                    {% if object.user.is_service_account %}
+                    {% include "accounts/_service_account_glyph.html" with account=object.user size="sm" %}
+                    {% else %}
                     {% user_initials object.user as owner_initials %}
                     {% user_color_index object.user as owner_color %}
                     <span class="avatar avatar--sm avatar--c{{ owner_color }}" aria-hidden="true">{{ owner_initials }}</span>
+                    {% endif %}
                     <span class="schedule-about__text">
                         {% with created=object.created|date:"M j, Y" %}
                         {% if object.user == request.user %}

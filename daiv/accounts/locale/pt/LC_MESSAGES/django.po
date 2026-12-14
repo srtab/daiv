@@ -172,3 +172,72 @@ msgstr "Ao autorizar, irá conceder a esta aplicação acesso à sua conta DAIV"
 
 #~ msgid "Activity"
 #~ msgstr "Atividade"
+
+msgid "This account can't sign in."
+msgstr "Esta conta não pode autenticar-se."
+
+msgid "Service account"
+msgstr "Conta de serviço"
+
+msgid "Enter a name."
+msgstr "Introduza um nome."
+
+msgid "Never expires"
+msgstr "Nunca expira"
+
+msgid "In 30 days"
+msgstr "Daqui a 30 dias"
+
+msgid "In 90 days"
+msgstr "Daqui a 90 dias"
+
+msgid "In 1 year"
+msgstr "Daqui a 1 ano"
+
+msgid "Expires"
+msgstr "Expira"
+
+#, python-brace-format
+msgid "{account}'s calls fail once the key expires. Create the next key before then."
+msgstr "As chamadas de {account} falham quando a chave expirar. Crie a próxima chave antes disso."
+
+#, python-format
+msgid "Another service account is named %(name)s."
+msgstr "Já existe outra conta de serviço chamada %(name)s."
+
+msgid "Person"
+msgstr "Pessoa"
+
+msgid "kind"
+msgstr "tipo"
+
+#, python-format
+msgid "%(name)s (service account)"
+msgstr "%(name)s (conta de serviço)"
+
+msgid "Create service account"
+msgstr "Criar conta de serviço"
+
+msgid "Service account name"
+msgstr "Nome da conta de serviço"
+
+msgid "Name this service account"
+msgstr "Dê um nome a esta conta de serviço"
+
+msgid "Service account · can't sign in · shown as the owner of its runs, in spend and in notifications"
+msgstr "Conta de serviço · não pode autenticar-se · aparece como dona das suas execuções, nos gastos e nas notificações"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Name it after the integration, such as RT."
+msgstr "Dê-lhe o nome da integração, por exemplo RT."
+
+msgid "Next you add its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
+msgstr "A seguir, adicione as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
+
+#, python-format
+msgid "%(counter)s API key"
+msgid_plural "%(counter)s API keys"
+msgstr[0] "%(counter)s chave API"
+msgstr[1] "%(counter)s chaves API"

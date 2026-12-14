@@ -846,3 +846,119 @@ msgstr ""
 
 msgid "Archive"
 msgstr "Arquivar"
+
+#, python-format
+msgid "Service account \"%(name)s\" created."
+msgstr "Conta de serviço \"%(name)s\" criada."
+
+msgid "Create an API key for the integration."
+msgstr "Crie uma chave API para a integração."
+
+msgid "Service account name"
+msgstr "Nome da conta de serviço"
+
+msgid "Name this service account"
+msgstr "Dê um nome a esta conta de serviço"
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "Inactive"
+msgstr "Inativo"
+
+#, python-format
+msgid "Service account · can't sign in · created %(ago)s ago"
+msgstr "Conta de serviço · não pode autenticar-se · criada há %(ago)s"
+
+msgid "Deactivate"
+msgstr "Desativar"
+
+msgid "Activate"
+msgstr "Ativar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "More actions"
+msgstr "Mais ações"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Edit"
+msgstr "Editar"
+
+#, python-format
+msgid "Deactivate %(name)s?"
+msgstr "Desativar %(name)s?"
+
+#, python-format
+msgid "DAIV rejects its API keys until you activate it again, so %(name)s's calls fail."
+msgstr "O DAIV rejeita as suas chaves API até a voltar a ativar, por isso as chamadas de %(name)s falham."
+
+#, python-format
+msgid "The integration authenticates as %(name)s with one of these keys."
+msgstr "A integração autentica-se como %(name)s com uma destas chaves."
+
+msgid "Key name"
+msgstr "Nome da chave"
+
+#, python-format
+msgid "Key name (e.g. %(name)s production)"
+msgstr "Nome da chave (p. ex. %(name)s produção)"
+
+msgid "Create key"
+msgstr "Criar chave"
+
+msgid "Revoked"
+msgstr "Revogada"
+
+msgid "Expired"
+msgstr "Expirada"
+
+msgid "Prefix:"
+msgstr "Prefixo:"
+
+#, python-format
+msgid "Created %(ago)s ago"
+msgstr "Criada há %(ago)s"
+
+msgid "Never expires"
+msgstr "Nunca expira"
+
+#, python-format
+msgid "Expires %(date)s"
+msgstr "Expira a %(date)s"
+
+#, python-format
+msgid "Expires in %(counter)s day"
+msgid_plural "Expires in %(counter)s days"
+msgstr[0] "Expira daqui a %(counter)s dia"
+msgstr[1] "Expira daqui a %(counter)s dias"
+
+msgid "Revoke"
+msgstr "Revogar"
+
+msgid "No API keys."
+msgstr "Sem chaves API."
+
+#, python-format
+msgid "%(name)s can't call DAIV until it has one."
+msgstr "%(name)s não pode chamar o DAIV até ter uma."
+
+#, python-format
+msgid "Personal servers that load only in %(name)s's runs. Global servers load too; no person's personal servers do."
+msgstr "Servidores pessoais que só carregam nas execuções de %(name)s. Os servidores globais também carregam; os servidores pessoais de pessoas, não."
+
+msgid "Add server"
+msgstr "Adicionar servidor"
+
+msgid "No personal MCP servers."
+msgstr "Sem servidores MCP pessoais."
+
+#, python-format
+msgid "Optional. %(name)s's runs get the global servers."
+msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
+
+msgid "Couldn't save. Check your connection and try again."
+msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."

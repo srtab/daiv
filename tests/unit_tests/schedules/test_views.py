@@ -423,6 +423,11 @@ class TestScheduleCreateViewSubscribers:
 
 @pytest.mark.django_db
 class TestScheduleUpdateViewSubscribers:
+    def test_subscriber_search_leaves_service_accounts_out(self, member_client, schedule):
+        page = member_client.get(reverse("schedule_detail", args=[schedule.pk])).content.decode()
+
+        assert f'hx-get="{reverse("picker_users")}?people=1"' in page
+
     def test_update_form_prefills_selected_subscribers(self, member_client, schedule):
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x")  # noqa: S106
         schedule.subscribers.add(alice)

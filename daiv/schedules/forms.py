@@ -90,7 +90,7 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
     def __init__(self, *args, owner=None, **kwargs):
         super().__init__(*args, owner=owner, **kwargs)
         if "subscribers" in self.fields:
-            qs = User.objects.filter(is_active=True)
+            qs = User.objects.people().filter(is_active=True)
             if owner is not None:
                 qs = qs.exclude(pk=owner.pk)
             self.fields["subscribers"].queryset = qs

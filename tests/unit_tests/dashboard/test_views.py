@@ -6,6 +6,7 @@ import re
 import uuid
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -43,6 +44,7 @@ from sessions.models import (
 )
 from sessions.spend_ledger import COLUMNS
 
+from accounts.models import APIKey
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
@@ -51,6 +53,7 @@ from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.conftest import json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
+from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -1795,3 +1798,161 @@ class TestScheduleListStrip:
 
         assert "run-strip--paused" in _schedule_row(member_client, paused).select_one(".run-strip")["class"]
         assert "run-strip--paused" not in _schedule_row(member_client, active).select_one(".run-strip")["class"]
+
+
+def _service_account_page(client, account):
+    return client.get(reverse("service_account_detail", args=[account.pk]))
+
+
+def _text_of(response) -> str:
+    content = re.sub(r'<span x-text="saved">([^<]*)</span>', r"\1", response.content.decode())
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", content)).split())
+
+
+@pytest.mark.django_db
+class TestServiceAccountDetailView:
+    def test_header_shows_the_name_field_status_and_actions(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        text = _text_of(response)
+        assert response.status_code == 200
+        assert '<label for="service-account-name" class="sr-only">Service account name</label>' in html
+        assert re.search(r'id="service-account-name"[^>]*value="RT"', html)
+        assert TextByTestId.of(html, "service-account-status") == ["Active"]
+        assert "Service account · can't sign in · created" in text
+        assert "Deactivate RT? DAIV rejects its API keys until you activate it again, so RT's calls fail." in text
+        assert f'href="{reverse("user_delete", args=[service_account.pk])}"' in html
+        assert response.context["breadcrumbs"] == [
+            {"label": "Users", "url": reverse("user_list")},
+            {"label": "RT", "url": None, "rename_event": "service-account-renamed"},
+        ]
+        assert response.context["nav_active_section"] == "users"
+
+    def test_confirm_guards_deactivate_and_revoke_but_not_activate(self, admin_client, service_account):
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(user=service_account, name="RT production", prefix=prefix, hashed_key=hashed)
+
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        def button(text):
+            return next(b for b in soup.select("button.schedule-head__run") if b.get_text(strip=True) == text)
+
+        assert button("Deactivate")["@click"] == "$refs.deactivateDialog.showModal()"
+        assert button("Activate")["@click"] == "setActive(true)"
+        danger = soup.select_one(
+            "[x-data^=serviceAccountPage] dialog[x-ref=deactivateDialog] .confirm-dialog__button--danger"
+        )
+        assert danger["@click"] == "$el.closest('dialog').close(); setActive(false)"
+        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
+        assert revoke["onclick"].startswith("return confirm(")
+
+    def test_every_name_copy_follows_a_rename(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        crumb = soup.select_one("[data-testid='app-breadcrumb'] span[x-data]")
+        assert (crumb.get_text(), crumb["@service-account-renamed.window"]) == (
+            "RT",
+            "$el.textContent = $event.detail.name",
+        )
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 7
+        assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
+        assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
+
+    def test_shows_no_role_or_email_field(self, admin_client, service_account):
+        html = _service_account_page(admin_client, service_account).content.decode()
+
+        assert 'name="role"' not in html
+        assert 'name="email"' not in html
+
+    def test_page_init_carries_the_save_endpoint_and_saved_state(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        init = response.context["page_init"]
+        assert init["url"] == reverse("api:service_account_update", args=[service_account.pk])
+        assert (init["name"], init["active"]) == ("RT", True)
+        assert init["labels"]["saveError"] == "Couldn't save. Check your connection and try again."
+
+    def test_inactive_header_badge(self, admin_client, service_account):
+        service_account.is_active = False
+        service_account.save(update_fields=["is_active"])
+
+        html = _service_account_page(admin_client, service_account).content.decode()
+
+        assert TextByTestId.of(html, "service-account-status") == ["Inactive"]
+
+    def test_empty_sections(self, admin_client, service_account):
+        text = _text_of(_service_account_page(admin_client, service_account))
+
+        assert "The integration authenticates as RT with one of these keys." in text
+        assert "No API keys. RT can't call DAIV until it has one." in text
+        assert (
+            "Personal servers that load only in RT's runs. Global servers load too; no person's personal servers do."
+            in text
+        )
+        assert "No personal MCP servers. Optional. RT's runs get the global servers." in text
+
+    def test_key_form_offers_the_expiry_choices(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        options = re.findall(r'<option value="([^"]*)"(?: selected)?>([^<]+)</option>', html)
+        assert options == [("", "Never expires"), ("30", "In 30 days"), ("90", "In 90 days"), ("365", "In 1 year")]
+        assert '<option value="" selected>Never expires</option>' in html
+        assert 'placeholder="Key name (e.g. RT production)"' in html
+        assert "RT's calls fail once the key expires. Create the next key before then." in _text_of(response)
+
+    def test_key_rows_follow_the_clock(self, admin_client, service_account):
+        now = timezone.now()
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=now + timedelta(30)
+        )
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(user=service_account, name="RT forever", prefix=prefix, hashed_key=hashed)
+
+        def rows(days_later):
+            clock = SimpleNamespace(now=lambda: now + timedelta(days_later))
+            with patch("dashboard.service_accounts.timezone", clock):
+                page = _service_account_page(admin_client, service_account).content.decode()
+            return {row.split(" Prefix")[0]: row for row in TextByTestId.of(page, "api-key-row")}, page
+
+        today, _ = rows(0)
+        assert f"Expires {(now + timedelta(30)).strftime('%b %-d, %Y')}" in today["RT production"]
+        assert "Never expires" in today["RT forever"]
+
+        soon, page = rows(20)
+        assert "Expires in 10 days" in soon["RT production"]
+        assert '<span class="text-status-found">Expires in 10 days</span>' in page
+
+        later, page = rows(31)
+        assert "RT production Expired" in later
+        assert "Revoke" in later["RT production Expired"]
+        assert "Never expires" in later["RT forever"]
+        assert page.count(" opacity-50") == 1
+
+    def test_lists_its_mcp_servers_and_adds_one_for_it(self, admin_client, service_account):
+        from mcp_connectors.models import MCPServer
+
+        server = MCPServer.objects.create(
+            name="rt-tickets",
+            scope=MCPServer.Visibility.USER,
+            user=service_account,
+            transport=MCPServer.Transport.HTTP,
+            url="https://rt.example.com/mcp",
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        [row] = TextByTestId.of(html, "mcp-server-row")
+        assert row.endswith("rt-tickets rt.example.com/mcp · HTTP · Not synced Active Edit")
+        assert f'href="{reverse("mcp_connectors:detail", args=[server.pk])}"' in html
+        assert f'href="{reverse("mcp_connectors:create")}?owner={service_account.pk}"' in html
+
+    def test_member_gets_403(self, member_client, service_account):
+        assert _service_account_page(member_client, service_account).status_code == 403
+
+    def test_a_person_is_404(self, admin_client, member_user):
+        assert _service_account_page(admin_client, member_user).status_code == 404

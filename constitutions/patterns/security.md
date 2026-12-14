@@ -54,10 +54,12 @@ here fails closed: when the configuration a check needs is missing, the request 
    cryptography, and quantum-vulnerable signatures nobody chose on purpose.
 10. **Accounts are granted, and admin is a role.** Email and password signup stays off
     (`AccountAdapter.is_open_for_signup`); an account comes from an admin, or from an OAuth
-    sign-in that `SocialAccountAdapter` admits. Admin-only pages and endpoints check `user.is_admin`, the `admin` role
-    (`AdminRequiredMixin` for views), never `is_staff` or `is_superuser`. _Prevents_: anyone
-    who finds the sign-in page registering, and admin pages open to a user whose role is
-    member.
+    sign-in that `SocialAccountAdapter` admits. A service account comes only from an admin,
+    authenticates only with its API keys (`AccountAdapter.pre_login` refuses it), and never
+    holds the admin role. Admin-only pages and endpoints check `user.is_admin`, the `admin`
+    role (`AdminRequiredMixin` for views), never `is_staff` or `is_superuser`. _Prevents_:
+    anyone who finds the sign-in page registering, admin pages open to a user whose role is
+    member, and a service account's key opening a browser session or an admin page.
 11. **Run artifacts never run in DAIV's origin.** An artifact's `content_type` derives from its
     file extension, never its bytes, and the raw endpoint serves it with `nosniff` and a
     `sandbox` CSP (`daiv/sessions/artifacts.py`). A new viewer kind keeps both. _Prevents_:

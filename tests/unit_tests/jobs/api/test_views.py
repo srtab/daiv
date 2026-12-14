@@ -910,6 +910,26 @@ async def test_submit_job_access_revoked_before_submit_returns_opaque_404(authen
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_submit_job_as_a_service_account_returns_opaque_404(service_account):
+    from codebase.authorization import assert_can_run
+    from codebase.conf import settings as codebase_settings
+    from codebase.models import RepositoryCatalog
+
+    await RepositoryCatalog.objects.acreate(
+        provider=codebase_settings.CLIENT.value, slug="group/project", synced_at=timezone.now()
+    )
+    _, key = await APIKey.objects.create_key(user=service_account, name="RT key")
+    client = TestAsyncClient(api, headers={"Authorization": f"Bearer {key}"})
+
+    with patch("sessions.admission.assert_can_run", new=assert_can_run):
+        response = await client.post("/jobs", json=_single_repo_body(prompt="p"))
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Repository not found or not accessible."
+    assert await Run.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_submit_job_with_references_persists_them(authenticated_client: TestAsyncClient):
     body = _single_repo_body(
         references=[{"key": "PROJ-9", "provider": "jira", "url": "https://jira.example.com/browse/PROJ-9"}]

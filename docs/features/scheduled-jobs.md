@@ -159,7 +159,7 @@ A schedule's owner can add other DAIV users as subscribers, who get the schedule
 - Gets read-only access to the sessions the schedule produces: the session detail, transcript and run timeline.
 - Does not see the schedule in their own list, and cannot edit, pause, run or delete it.
 
-Only the owner or an admin can change a schedule's subscribers.
+Only the owner or an admin can change a schedule's subscribers. A subscriber is a person: a [service account](../getting-started/accounts.md#service-accounts) cannot subscribe to a schedule, the subscriber search leaves service accounts out, and DAIV refuses a schedule whose subscribers name one.
 
 To add a subscriber:
 

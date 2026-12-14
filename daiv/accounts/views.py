@@ -1,21 +1,29 @@
 import logging
+from uuid import uuid4
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
-from django.db import IntegrityError
-from django.db.models import Q
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.views import View
-from django.views.generic import CreateView, DeleteView, ListView, TemplateView, UpdateView
+from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
 
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
 from accounts.filters import UserFilter
-from accounts.forms import APIKeyCreateForm, UserCreateForm, UserUpdateForm
-from accounts.models import APIKey, User
+from accounts.forms import (
+    APIKeyCreateForm,
+    ServiceAccountAPIKeyCreateForm,
+    ServiceAccountNameForm,
+    UserCreateForm,
+    UserUpdateForm,
+)
+from accounts.models import APIKey, Kind, User
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 
 logger = logging.getLogger(__name__)
@@ -28,7 +36,7 @@ PICKER_USERS_MIN_QUERY = 2
 class UserPickerView(LoginRequiredMixin, TemplateView):
     """HTMX fragment: up to ``PICKER_USERS_LIMIT`` active users matching ``?q=``.
 
-    Excludes the requesting user and any ids passed in ``?exclude=`` (CSV).
+    Excludes the requesting user and any ids passed in ``?exclude=`` (CSV), and service accounts with ``?people=1``.
     """
 
     template_name = "accounts/_user_picker_list.html"
@@ -46,12 +54,13 @@ class UserPickerView(LoginRequiredMixin, TemplateView):
             if stripped.isdigit():
                 exclude_ids.add(int(stripped))
 
+        users = User.objects.people() if self.request.GET.get("people") == "1" else User.objects.all()
         context["users"] = (
-            User.objects
+            users
             .filter(is_active=True)
             .filter(Q(username__icontains=query) | Q(email__icontains=query) | Q(name__icontains=query))
             .exclude(pk__in=exclude_ids)
-            .only("pk", "username", "name", "email")
+            .only("pk", "username", "name", "email", "kind")
             .order_by("username")[:PICKER_USERS_LIMIT]
         )
         return context
@@ -77,30 +86,50 @@ class APIKeyListView(LoginRequiredMixin, ListView):
         return context
 
 
+class APIKeyActions:
+    """Creating and revoking a key, with the messages the page shows; the raw key waits in the session to be shown once.
+
+    The API keys page and a service account's page share it, so both show the same messages.
+    """
+
+    def __init__(self, request):
+        self.request = request
+
+    def create(self, user: User, name: str, *, expires_at=None) -> None:
+        try:
+            key, prefix, hashed_key = APIKey.objects.key_generator.generate()
+            APIKey.objects.create(user=user, name=name, prefix=prefix, hashed_key=hashed_key, expires_at=expires_at)
+        except IntegrityError:
+            messages.error(self.request, "Failed to create API key due to a conflict. Please try again.")
+            return
+        except Exception:
+            logger.exception("Unexpected error creating API key for user %s", user.pk)
+            messages.error(self.request, "An unexpected error occurred. Please try again.")
+            return
+        self.request.session["new_api_key"] = key
+        messages.success(self.request, f"API key '{name}' created.")
+
+    def report_invalid(self, form) -> None:
+        for error in form.errors.values():
+            messages.error(self.request, error[0])
+
+    def revoke(self, api_key: APIKey) -> None:
+        if api_key.revoked:
+            messages.info(self.request, f"API key '{api_key.name}' was already revoked.")
+            return
+        api_key.revoked = True
+        api_key.save(update_fields=["revoked"])
+        messages.success(self.request, f"API key '{api_key.name}' revoked.")
+
+
 class APIKeyCreateView(LoginRequiredMixin, View):
     def post(self, request):
         form = APIKeyCreateForm(request.POST)
-        if not form.is_valid():
-            for error in form.errors.values():
-                messages.error(request, error[0])
-            return redirect("api_keys")
-
-        try:
-            key_generator = APIKey.objects.key_generator
-            key, prefix, hashed_key = key_generator.generate()
-            APIKey.objects.create(
-                user=request.user, name=form.cleaned_data["name"], prefix=prefix, hashed_key=hashed_key
-            )
-        except IntegrityError:
-            messages.error(request, "Failed to create API key due to a conflict. Please try again.")
-            return redirect("api_keys")
-        except Exception:
-            logger.exception("Unexpected error creating API key for user %s", request.user.pk)
-            messages.error(request, "An unexpected error occurred. Please try again.")
-            return redirect("api_keys")
-
-        request.session["new_api_key"] = key
-        messages.success(request, f"API key '{form.cleaned_data['name']}' created.")
+        actions = APIKeyActions(request)
+        if form.is_valid():
+            actions.create(request.user, form.cleaned_data["name"])
+        else:
+            actions.report_invalid(form)
         return redirect("api_keys")
 
 
@@ -110,12 +139,8 @@ class APIKeyRevokeView(LoginRequiredMixin, View):
         api_key = qs.filter(pk=pk).first()
         if api_key is None:
             messages.error(request, "API key not found.")
-        elif api_key.revoked:
-            messages.info(request, f"API key '{api_key.name}' was already revoked.")
         else:
-            api_key.revoked = True
-            api_key.save(update_fields=["revoked"])
-            messages.success(request, f"API key '{api_key.name}' revoked.")
+            APIKeyActions(request).revoke(api_key)
         return redirect("api_keys")
 
 
@@ -133,6 +158,11 @@ class UserListView(AdminRequiredMixin, FilterView):
     paginate_by = 25
     # Invalid URL params (e.g. ?role=bogus) drop silently instead of blanking the list.
     strict = False
+
+    def get_queryset(self):
+        now = timezone.now()
+        usable = Q(api_keys__revoked=False) & (Q(api_keys__expires_at__isnull=True) | Q(api_keys__expires_at__gt=now))
+        return super().get_queryset().annotate(usable_key_count=Count("api_keys", filter=usable))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -168,12 +198,53 @@ class UserCreateView(BreadcrumbMixin, AdminRequiredMixin, CreateView):
         return [{"label": "Users", "url": reverse("user_list")}, {"label": "New user", "url": None}]
 
 
+class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
+    """A name, and nothing else: no email, no role, no password and no welcome email."""
+
+    form_class = ServiceAccountNameForm
+    template_name = "accounts/service_account_form.html"
+    created_session_key = "service_account_created"
+
+    def form_valid(self, form):
+        name = form.cleaned_data["name"]
+        account = User(username=f"service_{uuid4().hex[:12]}", name=name, kind=Kind.SERVICE)
+        account.set_unusable_password()
+        try:
+            with transaction.atomic():
+                account.save()
+        except IntegrityError:
+            message = form.taken_message(name)
+            if message is None:
+                raise
+            form.add_error("name", message)
+            return self.form_invalid(form)
+        self.request.session[self.created_session_key] = account.pk
+        return redirect("service_account_detail", pk=account.pk)
+
+    def get_breadcrumbs(self):
+        return [{"label": "Users", "url": reverse("user_list")}, {"label": "Create service account", "url": None}]
+
+
 class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, UpdateView):
+    """A person's edit page. A service account has no role or email to edit, so its requests go to its own page."""
+
     model = User
     form_class = UserUpdateForm
     template_name = "accounts/user_form.html"
     success_url = reverse_lazy("user_list")
     success_message = "User '%(email)s' updated."
+
+    def get(self, request, *args, **kwargs):
+        return self._service_account_redirect() or super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self._service_account_redirect() or super().post(request, *args, **kwargs)
+
+    def _service_account_redirect(self):
+        account = self.get_object()
+        if account.is_service_account:
+            return redirect("service_account_detail", pk=account.pk)
+        return None
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -210,14 +281,39 @@ class UserDeleteView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, D
         return super().post(request, *args, **kwargs)
 
     def get_success_message(self, cleaned_data: dict) -> str:
+        if self.object.is_service_account:
+            return f'Service account "{self.object.name}" deleted.'
         return f"User '{self.object.email}' deleted."
 
     def get_breadcrumbs(self):
-        return [
-            {"label": "Users", "url": reverse("user_list")},
-            {"label": self.object.email, "url": reverse("user_update", args=[self.object.pk])},
-            {"label": "Delete", "url": None},
-        ]
+        if self.object.is_service_account:
+            account = {"label": self.object.name, "url": reverse("service_account_detail", args=[self.object.pk])}
+        else:
+            account = {"label": self.object.email, "url": reverse("user_update", args=[self.object.pk])}
+        return [{"label": "Users", "url": reverse("user_list")}, account, {"label": "Delete", "url": None}]
+
+
+class ServiceAccountAPIKeyCreateView(AdminRequiredMixin, View):
+    def post(self, request, pk):
+        account = get_object_or_404(User.objects.service_accounts(), pk=pk)
+        form = ServiceAccountAPIKeyCreateForm(request.POST, account=account)
+        actions = APIKeyActions(request)
+        if form.is_valid():
+            actions.create(account, form.cleaned_data["name"], expires_at=form.expires_at())
+        else:
+            actions.report_invalid(form)
+        return redirect("service_account_detail", pk=account.pk)
+
+
+class ServiceAccountAPIKeyRevokeView(AdminRequiredMixin, View):
+    def post(self, request, pk, key_pk):
+        account = get_object_or_404(User.objects.service_accounts(), pk=pk)
+        api_key = APIKey.objects.filter(pk=key_pk, user=account).first()
+        if api_key is None:
+            messages.error(request, "API key not found.")
+        else:
+            APIKeyActions(request).revoke(api_key)
+        return redirect("service_account_detail", pk=account.pk)
 
 
 def _remove_user_passkey(request, user, authenticator, email=None):
@@ -249,7 +345,7 @@ class UserPasskeyRemoveView(AdminRequiredMixin, View):
     def post(self, request, pk, authenticator_pk):
         from allauth.mfa.models import Authenticator
 
-        user = get_object_or_404(User, pk=pk)
+        user = get_object_or_404(User.objects.people(), pk=pk)
         authenticator = get_object_or_404(
             Authenticator, pk=authenticator_pk, user_id=user.pk, type=Authenticator.Type.WEBAUTHN
         )
@@ -265,7 +361,7 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
         from allauth.account.models import EmailAddress
         from allauth.mfa.models import Authenticator
 
-        user = get_object_or_404(User, pk=pk)
+        user = get_object_or_404(User.objects.people(), pk=pk)
         authenticators = list(
             Authenticator.objects.filter(user_id=user.pk, type=Authenticator.Type.WEBAUTHN).order_by("created_at")
         )

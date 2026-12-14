@@ -18,10 +18,15 @@ class ServerPage:
     """The server page as ``viewer`` sees it. ``mode`` is the one page state: ``create`` before the server exists,
     then ``edit``, ``manage`` or ``read`` by what ``viewer`` may do with it; every card reads it from ``context``."""
 
-    def __init__(self, viewer: User, server: MCPServer | None = None, *, scope: str | None = None):
+    def __init__(
+        self, viewer: User, server: MCPServer | None = None, *, scope: str | None = None, owner: User | None = None
+    ):
         self.viewer = viewer
         self.server = server
         self.scope = server.scope if server is not None else scope
+        if server is not None:
+            owner = server.user if server.is_user_scoped and server.user.is_service_account else None
+        self.owner_id = owner.pk if owner is not None else None
         self.mode: PageMode
         if server is None:
             self.mode = "create"
@@ -58,6 +63,7 @@ class ServerPage:
             "page_init": {
                 "mode": self.mode,
                 "scope": self.scope,
+                "owner": self.owner_id,
                 "name": form["name"].value() or "",
                 "status": form["status"].value() or MCPServer.Status.ACTIVE,
                 "transport": form["transport"].value() or MCPServer.Transport.HTTP,
@@ -70,6 +76,8 @@ class ServerPage:
         }
         if server is not None:
             context.update(health=self._health(server), header_counts=server.header_counts(), about=self._about(server))
+            if server.is_user_scoped and server.user.is_service_account:
+                context["service_account"] = server.user
         return context
 
     def _lock_fields(self, form: MCPServerForm) -> None:

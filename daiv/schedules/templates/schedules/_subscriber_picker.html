@@ -59,7 +59,7 @@
             <input type="search" name="q" autofocus autocomplete="off"
                    x-ref="userSearch"
                    placeholder="{% translate 'Search users by name, email, or username...' %}"
-                   hx-get="{{ user_picker_url }}"
+                   hx-get="{{ user_picker_url }}?people=1"
                    hx-trigger="input[this.value.length >= 2] changed delay:200ms, search"
                    hx-include="previous input[name='exclude']"
                    hx-sync="this:abort"

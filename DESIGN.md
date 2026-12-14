@@ -235,6 +235,10 @@ components:
   status-chip-neutral:
     backgroundColor: "{colors.surface-3}"
     textColor: "{colors.text-muted}"
+  service-account-glyph:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.text-muted}"
+    rounded: "{rounded.full}"
   chart-series-1:
     backgroundColor: "{colors.series-1}"
   chart-series-2:
@@ -706,6 +710,17 @@ text on a `surface-3` chip:
 Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`. A bare dot is
 `.status-dot` with the same tones. A dot that marks something other than a status takes a plain fill:
 `bg-accent` for something waiting on the user, `bg-text-muted` for unread updates.
+
+### Avatars
+
+A person's avatar (`accounts/_avatar.html`) is their initials on an `.avatar--c0` … `.avatar--c9`
+gradient, `.avatar--sm` (16px) or `.avatar--md` (24px). A service account's is a glyph instead
+(`service-account-glyph`, `accounts/_service_account_glyph.html`): `.avatar--service`, the
+`cpu-chip` icon in `text-muted` on `surface-3` inside a `border` hairline, at the same sizes.
+It is `role="img"` named "<name> (service account)", so the glyph never stands for the account by
+its look alone. Every surface that renders `accounts/_avatar.html` shows it with no change of its
+own; a page that draws an avatar inline, such as the schedule page's owner, includes the glyph
+partial for a service account.
 
 ### Notices
 

@@ -35,6 +35,7 @@
     testUrl = "",
     nameCheckUrl = "",
     scope = "user",
+    owner = null,
     name = "",
     status = "active",
     transport = "http",
@@ -52,6 +53,7 @@
       testUrl,
       nameCheckUrl,
       scope,
+      owner,
       name,
       status,
       transport,
@@ -183,11 +185,19 @@
         });
       },
 
+      // The service account a personal server belongs to: its probe borrows that account's stored headers, its name
+      // is checked among that account's servers.
+      _query(params) {
+        const query = new URLSearchParams(params);
+        if (this.owner !== null && this.scope === "user") query.set("owner", this.owner);
+        return query;
+      },
+
       async test() {
         this.testState = "testing";
         this.testError = "";
         try {
-          const query = new URLSearchParams({ scope: this.scope });
+          const query = this._query({ scope: this.scope });
           const resp = await fetch(`${this.testUrl}?${query}`, { method: "POST", body: new FormData(this.$refs.form) });
           const json = await resp.json();
           if (json.ok) {
@@ -234,7 +244,7 @@
         }
         this.nameState = "checking";
         try {
-          const query = new URLSearchParams({ name, scope: this.scope });
+          const query = this._query({ name, scope: this.scope });
           const json = await (await fetch(`${this.nameCheckUrl}?${query}`)).json();
           if (seq !== this._nameSeq) return;
           this.nameState = json.ok ? "ok" : "error";

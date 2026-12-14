@@ -1449,6 +1449,10 @@ html {
     @apply -ml-2 min-w-6 bg-surface-3 px-1.5 text-text ring-2 ring-ground;
   }
 
+  .avatar--service {
+    @apply border border-border bg-surface-3 text-text-muted;
+  }
+
   .avatar--c0 { background-image: linear-gradient(to bottom right, #8b5cf6, #22d3ee); }
   .avatar--c1 { background-image: linear-gradient(to bottom right, #0ea5e9, #6366f1); }
   .avatar--c2 { background-image: linear-gradient(to bottom right, #ec4899, #f43f5e); }

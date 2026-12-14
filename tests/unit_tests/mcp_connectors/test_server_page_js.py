@@ -228,6 +228,11 @@ def test_test_probes_with_the_scope_picked_now():
     assert page["calls"] == ["/t/?scope=global"]
 
 
+def test_test_of_a_service_accounts_server_names_its_owner():
+    page = _act("test", {"testUrl": "/t/", "scope": "user", "owner": 7, "mode": "edit"}, TESTED)
+    assert page["calls"] == ["/t/?scope=user&owner=7"]
+
+
 def test_create_test_lists_the_tools_with_the_kept_filter_and_icon():
     init = {"testUrl": "/t/", "mode": "create", "toolsFromTest": True, "filterMode": "block", "filterItems": ["b"]}
     page = _act("test", init, TESTED)
@@ -357,6 +362,12 @@ def test_check_name_asks_with_the_name_and_scope():
     assert page["calls"] == ["/n/?name=linear&scope=global"]
     assert (page["nameState"], page["nameError"]) == ("error", "taken")
     assert _act("checkName", init, {"ok": True})["nameState"] == "ok"
+
+
+def test_check_name_of_a_service_accounts_server_names_its_owner():
+    init = {"nameCheckUrl": "/n/", "mode": "create", "scope": "user", "owner": 7, "name": "x"}
+    page = _act("checkName", init, {"ok": True})
+    assert page["calls"] == ["/n/?name=x&scope=user&owner=7"]
 
 
 def test_check_name_skips_an_empty_name():

@@ -165,7 +165,9 @@ Every member, admins included, can add personal MCP servers from the **MCP serve
 
 **Name collisions.** A personal server cannot take a global server's name when you create it. If an admin later adds a global server with the same name, the global server wins while it is **Active** or **On-demand**: DAIV skips the personal server in every run, and the **MCP servers** page flags it with a **Shadowed by global** badge that names the global server.
 
-**Admin oversight.** On the **MCP servers** page, admins have an owner filter, set to **Any owner** by default, that narrows the list to one member's personal servers. Admins can open such a server to disable, delete or refresh it. They cannot edit it or see its header values.
+**Admin oversight.** On the **MCP servers** page, admins have an owner filter, set to **Any owner** by default, that narrows the list to one member's or one service account's personal servers. Admins can open a person's personal server to disable, delete or refresh it. They cannot edit it or see its header values.
+
+**Service accounts' servers.** A [service account](../getting-started/accounts.md#service-accounts) has personal servers too, which load only in the runs its API keys submit. An admin adds one with **Add server** on the service account's page, where **Who it's for** shows the service account, locked: the **MCP servers** page offers no service account under **Who it's for**. DAIV records the service account as the server's owner and the admin as its creator. Every admin can edit a service account's servers, their connection and tools included, and disable, refresh or delete them; an edit never changes the owner. Their headers are stored values only, as on any personal server.
 
 ### Resolve a name collision
 

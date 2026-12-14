@@ -754,6 +754,21 @@ async def test_list_repositories_error_handling():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_list_repositories_is_empty_for_a_service_account(service_account):
+    from codebase.conf import settings as codebase_settings
+    from codebase.models import RepositoryCatalog
+
+    await RepositoryCatalog.objects.acreate(
+        provider=codebase_settings.CLIENT.value, slug="group/alpha", name="alpha", synced_at=timezone.now()
+    )
+
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)):
+        data = await list_repositories()
+
+    assert data == {"repositories": [], "next_cursor": None}
+
+
+@pytest.mark.django_db(transaction=True)
 class TestMCPThreadContinuation:
     async def test_response_includes_thread_id_and_status(self):
         with (

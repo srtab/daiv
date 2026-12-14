@@ -513,6 +513,18 @@ def test_user_server_save_sets_owner(member_user):
 
 
 @pytest.mark.django_db
+def test_editing_a_service_accounts_server_keeps_its_owner(service_account, admin_user):
+    server = MCPServer.objects.create(
+        name="srv", scope=MCPServer.Visibility.USER, user=service_account, transport="http", url="https://x.test/mcp"
+    )
+    form = MCPServerForm(data=_data(description="edited"), instance=server, user=admin_user)
+    assert form.is_valid(), form.errors
+    form.save()
+    server.refresh_from_db()
+    assert server.user_id == service_account.id
+
+
+@pytest.mark.django_db
 def test_user_create_rejects_name_of_existing_global(member_user):
     MCPServer.objects.create(
         name="taken", scope=MCPServer.Visibility.GLOBAL, transport=MCPServer.Transport.HTTP, url="https://g.test/mcp"

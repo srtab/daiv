@@ -63,3 +63,35 @@ class ElementStack(HTMLParser):
             if self.stack[depth][0] == tag:
                 del self.stack[depth:]
                 return
+
+
+class TextByTestId(ElementStack):
+    """The text of every element carrying ``data-testid="<testid>"``, whitespace collapsed, in page order."""
+
+    def __init__(self, testid: str):
+        super().__init__()
+        self.testid = testid
+        self.texts: list[str] = []
+        self._depth: int | None = None
+        self._parts: list[str] = []
+
+    @classmethod
+    def of(cls, html: str, testid: str) -> list[str]:
+        parser = cls(testid)
+        parser.feed(html)
+        return parser.texts
+
+    def visit(self, tag, classes, attrs):
+        if self._depth is None and attrs.get("data-testid") == self.testid and tag not in VOID_TAGS:
+            self._depth = len(self.stack)
+            self._parts = []
+
+    def handle_data(self, data):
+        if self._depth is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag):
+        super().handle_endtag(tag)
+        if self._depth is not None and len(self.stack) <= self._depth:
+            self.texts.append(" ".join(" ".join(self._parts).split()))
+            self._depth = None

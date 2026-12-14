@@ -31,7 +31,7 @@ from pydantic import SecretStr
 from sandbox_envs.spec import SandboxSpec
 from webhooks.conf import settings as webhooks_settings
 
-from accounts.models import Role
+from accounts.models import Kind, Role
 from accounts.models import User as AccountUser
 from automation.agent import provider_health
 from automation.agent.agent_settings import AgentSettings, RunOverrides, resolve_agent_settings
@@ -677,6 +677,15 @@ def member_user(db):
         password="testpass123",  # noqa: S106
         role=Role.MEMBER,
     )
+
+
+@pytest.fixture
+def service_account(db):
+    """A service account named RT, created as ``ServiceAccountCreateView`` creates one."""
+    account = AccountUser(username="service_rt", name="RT", kind=Kind.SERVICE)
+    account.set_unusable_password()
+    account.save()
+    return account
 
 
 @pytest.fixture

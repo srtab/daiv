@@ -128,7 +128,8 @@ class MCPServerForm(forms.ModelForm):
     """Create/edit an MCP server (global or user-scoped).
 
     ``scope`` is not a form field: the create view supplies it as a kwarg, and on
-    edit it is derived from the immutable instance value. Tool-filter items always
+    edit it is derived from the immutable instance value. ``user`` owns a new
+    personal server; an edit never changes the owner. Tool-filter items always
     use a getlist-aware textarea widget for data handling; the discovered-tool
     checkbox list is rendered by the template from ``build_tool_choices`` context,
     not by swapping this field's widget. On edit, ``name`` is immutable
@@ -225,8 +226,8 @@ class MCPServerForm(forms.ModelForm):
         self.instance.tool_filter_items = self.cleaned_data.get("tool_filter_items", [])
         if self.instance.pk is None:
             self.instance.scope = self.scope
-        if self.scope == MCPServer.Visibility.USER and self.user is not None:
-            self.instance.user = self.user
+            if self.scope == MCPServer.Visibility.USER and self.user is not None:
+                self.instance.user = self.user
         return super().save(commit=commit)
 
 

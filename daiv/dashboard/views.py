@@ -8,24 +8,31 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
 from django.db import Error as DatabaseError
 from django.http import Http404, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.http import urlencode
-from django.views.generic import ListView, TemplateView, View
+from django.utils.translation import gettext
+from django.views.generic import DetailView, ListView, TemplateView, View
 
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
 from sessions.spend_ledger import COLUMNS, SpendLedger
 from skills.models import SkillInvocation
 from skills.pages import SkillPageMixin
 
+from accounts.forms import ServiceAccountAPIKeyCreateForm
+from accounts.models import User
+from accounts.views import ServiceAccountCreateView
 from core.api.throttling import SpendExportThrottle
-from core.mixins import AdminRequiredMixin
+from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
 from dashboard.schedule_list import DONE, ScheduleBoard
+from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
 from schedules.cadence import countdown_formats
@@ -311,6 +318,55 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
         lists = Sidebar(self.request.user, viewing=query.get("viewing", "")).lists(limit=limit)
         # The page's section, not this endpoint's: the rows highlight the section the sidebar is on.
         return super().get_context_data(nav_sidebar=lists, nav_active_section=query.get("section", ""), **kwargs)
+
+
+class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
+    """A service account's page: its name and active state, its API keys and its personal MCP servers.
+
+    It lives here, not in ``accounts``, because it lists the account's MCP servers; its writes stay in ``accounts``.
+    """
+
+    template_name = "dashboard/service_account_detail.html"
+    context_object_name = "account"
+
+    def get_queryset(self):
+        return User.objects.service_accounts()
+
+    def get_context_data(self, **kwargs):
+        self.request.nav_view_name = "user_list"
+        context = super().get_context_data(**kwargs)
+        account = self.object
+        session = self.request.session
+        just_created = session.get(ServiceAccountCreateView.created_session_key) == account.pk
+        if just_created:
+            del session[ServiceAccountCreateView.created_session_key]
+        live_name = format_html('<span x-text="saved">{}</span>', account.name)
+        context.update(
+            just_created=just_created,
+            new_key=session.pop("new_api_key", None),
+            live_name=live_name,
+            key_form=ServiceAccountAPIKeyCreateForm(account=account, account_name=live_name),
+            page_init={
+                "url": reverse("api:service_account_update", args=[account.pk]),
+                "csrfToken": get_token(self.request),
+                "name": account.name,
+                "active": account.is_active,
+                "labels": {
+                    "active": gettext("Active"),
+                    "inactive": gettext("Inactive"),
+                    "saveError": gettext("Couldn't save. Check your connection and try again."),
+                    "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
+                },
+            },
+            **ServiceAccountPage(account, viewer=self.request.user).context(),
+        )
+        return context
+
+    def get_breadcrumbs(self):
+        return [
+            {"label": "Users", "url": reverse("user_list")},
+            {"label": self.object.name, "url": None, "rename_event": "service-account-renamed"},
+        ]
 
 
 class ScheduleListView(LoginRequiredMixin, ListView):
