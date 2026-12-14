@@ -25,7 +25,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="mcpserver",
             name="user",
-            field=models.ForeignKey(
+            field=models.ForeignKey(  # ty: ignore[deprecated]
                 blank=True,
                 null=True,
                 on_delete=django.db.models.deletion.CASCADE,

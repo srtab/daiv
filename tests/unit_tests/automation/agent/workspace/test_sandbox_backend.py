@@ -155,6 +155,15 @@ async def test_agrep_returns_match_paths_unchanged(backend, client):
     assert result.matches[0]["line"] == 2
 
 
+async def test_agrep_ignore_case_sends_re2_inline_flag(backend, client):
+    client.fs_grep.return_value = FsGrepResponse(matches=[])
+    await backend.agrep("TODO", path="/workspace", ignore_case=True)
+    request = client.fs_grep.call_args.args[1]
+    assert request.pattern == "(?i)TODO"
+    await backend.agrep("TODO", path="/workspace")
+    assert client.fs_grep.call_args.args[1].pattern == "TODO"
+
+
 async def test_agrep_no_match_is_not_an_error(backend, client):
     """No match (empty list, no error) is a genuine zero-results outcome, not a failure."""
     client.fs_grep.return_value = FsGrepResponse(matches=[])

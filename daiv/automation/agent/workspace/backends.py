@@ -75,6 +75,7 @@ class DAIVFilesystemBackend(FilesystemBackend):
         *,
         max_count: int | None = None,
         context_lines: int = 0,
+        ignore_case: bool = False,
     ) -> GrepResult:
         """Regex grep (convergence with the sandbox's RE2 search and Claude Code).
 
@@ -87,13 +88,16 @@ class DAIVFilesystemBackend(FilesystemBackend):
         ``max_count`` stops the walk once the cap is reached and reports ``truncated``, so the
         cap bounds the work rather than only trimming the result. ``context_lines`` is accepted
         for signature parity with the base but not emitted — the filesystem tools never request
-        it (only direct backend callers can, and DAIV has none).
+        it (only direct backend callers can, and DAIV has none). ``ignore_case`` matches the
+        pattern without regard to case, as the base does with ripgrep's ``-i``.
         """
         try:
             re.compile(pattern)
         except re.error as exc:
             return GrepResult(error=f"invalid regular expression: {pattern!r} ({exc})")
-        return await asyncio.to_thread(self._regex_grep, pattern, path, glob, max_count)
+        return await asyncio.to_thread(
+            self._regex_grep, pattern, path, glob, max_count, re.IGNORECASE if ignore_case else 0
+        )
 
     def _grep_error_detail(self, exc: Exception) -> str:
         """Agent-safe detail for a grep failure that never embeds the real on-disk path.
@@ -112,7 +116,9 @@ class DAIVFilesystemBackend(FilesystemBackend):
                 detail = str(exc)
         return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
 
-    def _regex_grep(self, pattern: str, path: str | None, glob: str | None, max_count: int | None = None) -> GrepResult:
+    def _regex_grep(
+        self, pattern: str, path: str | None, glob: str | None, max_count: int | None = None, flags: int = 0
+    ) -> GrepResult:
         try:
             base_full = self._resolve_path(path or ".")
         except ValueError:
@@ -125,7 +131,7 @@ class DAIVFilesystemBackend(FilesystemBackend):
         except OSError as exc:
             return GrepResult(error=f"Error searching path '{path or '.'}': {self._grep_error_detail(exc)}", matches=[])
 
-        regex = re.compile(pattern)
+        regex = re.compile(pattern, flags)
         glob_matcher = wcglob.compile(glob, flags=wcglob.BRACE | wcglob.GLOBSTAR) if glob else None
         deadline = time.monotonic() + DEFAULT_GREP_TIMEOUT
         root = base_full if base_full.is_dir() else base_full.parent

@@ -45,7 +45,7 @@ class Migration(migrations.Migration):
                 ("checksum", models.CharField(max_length=64, verbose_name="checksum")),
                 (
                     "uploaded_by",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated]
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,
                         related_name="uploaded_skills",
