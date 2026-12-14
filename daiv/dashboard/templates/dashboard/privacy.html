@@ -2,16 +2,30 @@
 
 {% block title %}Privacy — DAIV{% endblock %}
 
-{% block meta_description %}<meta name="description" content="What daivagent.com and docs.daivagent.com collect when you visit or sign in, who receives it and how to reach us.">{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ description }}">{% endblock %}
 
 {% block og_title %}Privacy notice — DAIV{% endblock %}
 
-{% block og_description %}What daivagent.com and docs.daivagent.com collect when you visit or sign in, who receives it and how to reach us.{% endblock %}
+{% block og_description %}{{ description }}{% endblock %}
+
+{% block landing_head %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Privacy notice",
+  "description": "{{ description|escapejs }}",
+  "url": "{{ canonical_url|escapejs }}",
+  "dateModified": "{{ updated|date:'Y-m-d' }}",
+  "isPartOf": {"@id": "{{ home_url|escapejs }}#website"}
+}
+</script>
+{% endblock landing_head %}
 
 {% block main %}
 <article class="landing-page">
     <div class="landing-container max-w-3xl">
-        <p class="landing-eyebrow">Last updated <time datetime="2026-12-13">13 Dec 2026</time></p>
+        <p class="landing-eyebrow">Last updated <time datetime="{{ updated|date:'Y-m-d' }}">{{ updated|date:'j M Y' }}</time></p>
         <h1 class="landing-heading">Privacy notice</h1>
         <p class="landing-lede">
             What daivagent.com and docs.daivagent.com collect when you visit them or sign in, who receives it, and how
@@ -58,21 +72,28 @@
 
             <h3>Files from other servers</h3>
             <p>
-                Pages on daivagent.com load two JavaScript libraries from other servers: Alpine.js from jsDelivr and
-                htmx from unpkg. Pages on docs.daivagent.com fetch the repository's latest release and star count from
-                GitHub. Your browser asks those services directly, so they receive your IP address and user agent.
+                Pages on daivagent.com load JavaScript libraries from other servers: Alpine.js from jsDelivr and htmx
+                from unpkg on every page and, once you sign in, a few more from jsDelivr, such as the ones that show
+                messages, code and charts. docs.daivagent.com loads the diagram library Mermaid from unpkg on pages with
+                diagrams and the badges on its home page from Shields.io, and fetches the repository's latest release
+                and star count from GitHub. Your browser asks those services directly, so they receive your IP address
+                and user agent.
             </p>
 
             <h3>Cookies and browser storage</h3>
             <p>
-                Neither site sets a cookie while you read it. Both keep a little data in your browser's session storage
-                to work: htmx's page history on daivagent.com, and the repository details on docs.daivagent.com. It
-                stays in your browser and is deleted when you close the tab.
+                Neither site sets a cookie while you read it. Both keep a little data in your browser to work, and
+                none of it is sent anywhere. Session storage, which is deleted when you close the tab, holds the page
+                history and, once you sign in, the sidebar's scroll position on daivagent.com, and the repository
+                details on docs.daivagent.com. Local storage, which stays until you clear it, holds the sign-in method you last
+                used on daivagent.com and, once you sign in, your layout choices, such as the sidebar's width and the
+                sections you folded.
             </p>
             <p>
-                The one cookie is <code>__Secure-sessionid</code>, which daivagent.com sets when you open the sign-in
-                page. It protects the sign-in form and keeps you signed in, and it expires 30 days after your last
-                visit. It is strictly necessary, so it needs no consent.
+                The one cookie is <code>{{ session_cookie }}</code>, which daivagent.com sets once you open the sign-in
+                page. It protects the sign-in form, keeps you signed in and carries short notices from one page to the
+                next, such as the one saying you signed out. It lasts {{ session_days }} days and is renewed each day
+                you visit while signed in. It is strictly necessary, so it needs no consent.
             </p>
 
             <h2 id="accounts">When you sign in</h2>

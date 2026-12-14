@@ -5,12 +5,10 @@ from typing import Any
 
 from django.db import Error as DatabaseError
 from django.db.models import Count, Exists, Max, OuterRef
-from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
 from sessions.models import Run, RunStatus, Session
 
-from dashboard.landing import serves_project_site
 from dashboard.sidebar import Sidebar, SidebarLists
 
 logger = logging.getLogger("daiv.dashboard")
@@ -196,8 +194,3 @@ def nav(request) -> dict[str, Any]:
         "nav_session_thread_id": _viewed_thread_id(request),
         "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request, user)),
     }
-
-
-def privacy(request) -> dict[str, str]:
-    """The public footer's privacy link, on daivagent.com only: the notice describes that site, not other installs."""
-    return {"privacy_url": reverse("privacy")} if serves_project_site(request) else {}

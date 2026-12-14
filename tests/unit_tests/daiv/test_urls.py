@@ -6,6 +6,9 @@ from django.test import Client
 
 import pytest
 from bs4 import BeautifulSoup
+from pydantic import HttpUrl
+
+from core.conf import settings as core_settings
 
 pytestmark = pytest.mark.django_db
 
@@ -84,7 +87,8 @@ def _internal_links(response) -> set[str]:
     return {path for path in paths if path and not path.startswith("/static/")}
 
 
-def test_every_sitemap_page_passes_the_seo_checks():
+def test_every_sitemap_page_passes_the_seo_checks(monkeypatch):
+    monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
     client = Client(HTTP_HOST="daiv.internal.example")
     urls = _sitemap_urls(client)
     assert urls

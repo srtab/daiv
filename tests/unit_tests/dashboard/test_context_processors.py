@@ -7,7 +7,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 import pytest
-from dashboard.context_processors import _resolve_active_section, nav, privacy, running_jobs_count, sidebar_state
+from dashboard.context_processors import _resolve_active_section, nav, running_jobs_count, sidebar_state
 from dashboard.sidebar import SidebarLists
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
@@ -225,15 +225,3 @@ class TestNavSidebar:
 
         spy.assert_called_once_with(member_user, viewing=viewing)
         assert nav(request)["nav_session_thread_id"] == viewing
-
-
-class TestPrivacyContextProcessor:
-    def test_links_the_notice_on_daivagent_com(self):
-        request = RequestFactory(HTTP_HOST="daivagent.com").get("/")
-
-        assert privacy(request) == {"privacy_url": reverse("privacy")}
-
-    def test_omits_the_link_on_another_install(self):
-        request = RequestFactory(HTTP_HOST="daiv.internal.example").get("/")
-
-        assert privacy(request) == {}

@@ -3,6 +3,7 @@ import logging
 from functools import cached_property
 from urllib.parse import urljoin
 
+from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
 from django.db import Error as DatabaseError
@@ -36,6 +37,13 @@ logger = logging.getLogger("daiv.dashboard")
 RECENT_FIRINGS = 5
 
 
+def _footer_context() -> dict:
+    return {
+        "social_links": landing.SOCIAL_LINKS,
+        "privacy_url": reverse("privacy") if landing.is_project_site() else None,
+    }
+
+
 class LandingPageView(TemplateView):
     def get_context_data(self, **kwargs):
         return super().get_context_data(
@@ -45,8 +53,8 @@ class LandingPageView(TemplateView):
             logo_url=urljoin(CANONICAL_ORIGIN, "/web-app-manifest-512x512.png"),
             quickstart_url=landing.QUICKSTART_URL,
             deployment_url=landing.DEPLOYMENT_URL,
-            social_links=landing.SOCIAL_LINKS,
             umami=self.umami(),
+            **_footer_context(),
             **kwargs,
         )
 
@@ -92,25 +100,29 @@ class ComparisonView(LandingPageView):
 
 
 class PrivacyView(LandingPageView):
-    """The privacy notice of daivagent.com; another install's operator answers for its own visitors' data."""
-
     template_name = "dashboard/privacy.html"
-    extra_context = {"contact": landing.PRIVACY_CONTACT}
+    extra_context = {
+        "contact": landing.PRIVACY_CONTACT,
+        "updated": landing.PRIVACY_UPDATED,
+        "description": landing.PRIVACY_DESCRIPTION,
+        "session_cookie": settings.SESSION_COOKIE_NAME,
+        "session_days": settings.SESSION_COOKIE_AGE // 86400,
+    }
 
     def get(self, request, *args, **kwargs):
-        if not landing.serves_project_site(request):
-            raise Http404("The privacy notice covers daivagent.com only")
+        if not landing.is_project_site():
+            raise Http404
         return super().get(request, *args, **kwargs)
 
 
 def page_not_found(request, exception):
-    """Django's default 404 handler, plus the footer's social links; signed out when the user can't be read."""
+    """Django's default 404 handler, plus the public footer's links; signed out when the user can't be read."""
     try:
         _ = request.user.is_authenticated
     except DatabaseError:
         logger.warning("The 404 page could not read the signed-in user, so it renders signed out", exc_info=True)
         request.user = AnonymousUser()
-    return render(request, "404.html", {"social_links": landing.SOCIAL_LINKS}, status=404)
+    return render(request, "404.html", _footer_context(), status=404)
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):

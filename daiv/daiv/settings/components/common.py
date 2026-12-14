@@ -67,6 +67,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.middleware.SessionRenewalMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -87,7 +88,6 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "notifications.context_processors.unread_notification_count",
                 "dashboard.context_processors.nav",
-                "dashboard.context_processors.privacy",
                 "blog.context_processors.blog",
                 "codebase.context_processors.git_platform",
                 "core.context_processors.build_info",
@@ -125,10 +125,12 @@ AUTH_USER_MODEL = "accounts.User"
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_CACHE_ALIAS = "sessions"
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
-SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days (sliding; refreshed on activity)
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days, renewed daily while signed in (accounts.middleware)
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_NAME = config("DJANGO_SESSION_COOKIE_NAME", default="__Secure-sessionid")
 SESSION_COOKIE_SECURE = True
+
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 
 # Upload size limit (default 2.5 MB is too small for GitLab webhook payloads)

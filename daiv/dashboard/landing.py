@@ -1,31 +1,28 @@
-"""Content of the public pages: the FAQ and social accounts the homepage and its JSON-LD show, and the privacy notice's.
-
-The privacy notice describes daivagent.com alone, so only that host serves it.
-"""
-
-from __future__ import annotations
+"""Content of the public pages: the homepage's FAQ and social accounts, also in its JSON-LD, and the privacy notice."""
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from datetime import date
 from urllib.parse import urlsplit
 
+from core.conf import settings as core_settings
 from daiv import CANONICAL_ORIGIN, DOCS_URL
-
-if TYPE_CHECKING:
-    from django.http import HttpRequest
 
 DOCS_ROOT = DOCS_URL.rstrip("/")
 QUICKSTART_URL = f"{DOCS_ROOT}/getting-started/quickstart/"
 DEPLOYMENT_URL = f"{DOCS_ROOT}/getting-started/deployment/"
 
-PROJECT_HOST = urlsplit(CANONICAL_ORIGIN).netloc
+PROJECT_HOST = urlsplit(CANONICAL_ORIGIN).hostname
 PRIVACY_CONTACT = "privacy@daivagent.com"
+PRIVACY_UPDATED = date(2026, 12, 14)
+PRIVACY_DESCRIPTION = (
+    "What daivagent.com and docs.daivagent.com collect when you visit or sign in, who receives it and how to reach us."
+)
 
 
-def serves_project_site(request: HttpRequest) -> bool:
-    """Whether the request reached daivagent.com, which the DAIV project runs, rather than someone else's install."""
-    return request.get_host() == PROJECT_HOST
+def is_project_site() -> bool:
+    """Whether this install is daivagent.com, the one the privacy notice describes, rather than someone else's."""
+    return core_settings.EXTERNAL_URL.host == PROJECT_HOST
 
 
 DEFINITION = (
