@@ -2,7 +2,7 @@
 
 set -eu
 
-django-admin migrate --noinput
+django-admin migrate --noinput --skip-checks
 django-admin setup_default_site
 django-admin setup_checkpoint_saver
 django-admin collectstatic --noinput
