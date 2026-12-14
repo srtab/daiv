@@ -7,10 +7,10 @@ import pytest
 from git import Repo
 
 from automation.agent.middlewares.sandbox import (
-    SANDBOX_SYSTEM_PROMPT,
     BashFailure,
     SandboxMiddleware,
     _run_bash_commands,
+    sandbox_system_prompt,
 )
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxEgressUnavailableError, SandboxSession, acquire_sandbox
@@ -509,10 +509,16 @@ class TestRunBashCommands:
 
 
 class TestSandboxMiddleware:
-    async def test_awrap_model_call_appends_sandbox_system_prompt(self, tmp_path: Path):
+    @pytest.mark.parametrize(
+        ("egress", "networked"),
+        [pytest.param(None, False, id="network-off"), pytest.param(EgressConfigRequest(), True, id="network-on")],
+    )
+    async def test_awrap_model_call_appends_sandbox_system_prompt(
+        self, tmp_path: Path, egress: EgressConfigRequest | None, networked: bool
+    ):
         from langchain.agents.middleware import ModelRequest, ModelResponse
 
-        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"))
+        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"), spec=sandbox_spec(egress=egress))
 
         middleware = _make_middleware()
 
@@ -528,15 +534,17 @@ class TestSandboxMiddleware:
         _ = await middleware.awrap_model_call(request, handler)
         assert seen_prompt is not None
         assert seen_prompt.startswith("base prompt")
-        assert SANDBOX_SYSTEM_PROMPT in seen_prompt
+        assert sandbox_system_prompt(networked=networked) in seen_prompt
+        assert ("no general network access" in seen_prompt) is not networked
 
 
 def test_sandbox_prompt_uses_workspace_paths():
     """The bash + scratchpad prompt blocks point at the /workspace layout (not /repo, /scratch)."""
-    from automation.agent.middlewares.sandbox import BASH_TOOL_DESCRIPTION, SANDBOX_SYSTEM_PROMPT
+    from automation.agent.middlewares.sandbox import BASH_TOOL_DESCRIPTION
 
-    assert "/workspace/tmp" in SANDBOX_SYSTEM_PROMPT
-    assert "/scratch" not in SANDBOX_SYSTEM_PROMPT
+    prompt = sandbox_system_prompt(networked=True)
+    assert "/workspace/tmp" in prompt
+    assert "/scratch" not in prompt
     assert "/workspace/repo" in BASH_TOOL_DESCRIPTION
     assert "/repos/" not in BASH_TOOL_DESCRIPTION
 

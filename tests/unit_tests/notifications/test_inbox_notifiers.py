@@ -10,6 +10,7 @@ from notifications.policy import SOURCE_SESSION
 from sessions.inbox.policy import WakePolicy
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
+from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -73,3 +74,25 @@ def test_a_session_without_an_owner_tells_no_one():
     WakePolicy(session).report_run_limit()
 
     assert Notification.objects.count() == 0
+
+
+def test_the_sessions_merge_requests_the_owner_can_read_travel_with_the_notice(member_user):
+    grant_read_access(member_user, "group/repo")
+    session = _session(member_user)
+    Run.objects.create(
+        session=session,
+        trigger_type=SessionOrigin.PIPELINE_WEBHOOK,
+        repo_id="group/repo",
+        status=RunStatus.SUCCESSFUL,
+        merge_requests=[
+            {"repo_id": "group/repo", "merge_request_id": 3, "web_url": "https://git/group/repo/-/merge_requests/3"},
+            {"repo_id": "group/mod", "merge_request_id": 1, "web_url": "https://git/group/mod/-/merge_requests/1"},
+        ],
+    )
+    _block(session, minutes_ago=1)
+
+    WakePolicy(session).report_run_limit()
+
+    context = Notification.objects.get().context
+    assert context["merge_request_urls"] == ["https://git/group/repo/-/merge_requests/3"]
+    assert context["merge_request_urls_overflow"] == 0

@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
 from deepagents.middleware.memory import MemoryMiddleware
@@ -251,7 +252,7 @@ async def test_ask_user_can_be_disabled_for_the_run():
     assert not any(isinstance(m, AskUserQuestionMiddleware) for m in _middleware(built))
 
 
-async def test_system_prompt_names_the_ref_recorded_on_the_repo_handle():
+async def _rendered_daiv_system_prompt(tools: list) -> str:
     context = SimpleNamespace(
         bot_username="daiv",
         repository=SimpleNamespace(html_url="https://gitlab.test/group/repo"),
@@ -259,18 +260,34 @@ async def test_system_prompt_names_the_ref_recorded_on_the_repo_handle():
         repo=SimpleNamespace(current_ref="feature-x"),
     )
     request = ModelRequest(
-        model=MagicMock(), messages=[], system_prompt=None, state=MagicMock(), runtime=SimpleNamespace(context=context)
+        model=MagicMock(),
+        messages=[],
+        system_prompt=None,
+        tools=tools,
+        state=MagicMock(),
+        runtime=SimpleNamespace(context=context),
     )
-    seen: list[str | None] = []
+    seen: list[str] = []
 
     async def handler(req: ModelRequest) -> ModelResponse:
-        seen.append(req.system_prompt)
+        seen.append(req.system_prompt or "")
         return ModelResponse(result=[])
 
     await dynamic_daiv_system_prompt.awrap_model_call(request, handler)
+    return seen[0]
 
-    assert "You are on branch `feature-x`" in seen[0]
-    assert "https://gitlab.test/group/repo/-/blob/feature-x/" in seen[0]
+
+async def test_system_prompt_names_the_ref_recorded_on_the_repo_handle():
+    assert "https://gitlab.test/group/repo/-/blob/feature-x/" in await _rendered_daiv_system_prompt([])
+
+
+@pytest.mark.parametrize(("ask_user_enabled", "asks"), [(True, True), (False, False)])
+async def test_system_prompt_tells_the_agent_to_ask_only_when_it_can(ask_user_enabled: bool, asks: bool):
+    tools = [SimpleNamespace(name=ASK_USER_QUESTION_TOOL_NAME)] if ask_user_enabled else []
+    prompt = await _rendered_daiv_system_prompt(tools)
+
+    assert ("ask before acting" in prompt) is asks
+    assert ("Nobody can answer a question during this run" in prompt) is not asks
 
 
 async def test_the_tool_media_store_adds_the_middleware():

@@ -1,0 +1,147 @@
+{% extends "dashboard/landing_base.html" %}
+
+{% block title %}Privacy — DAIV{% endblock %}
+
+{% block meta_description %}<meta name="description" content="{{ description }}">{% endblock %}
+
+{% block og_title %}Privacy notice — DAIV{% endblock %}
+
+{% block og_description %}{{ description }}{% endblock %}
+
+{% block landing_head %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Privacy notice",
+  "description": "{{ description|escapejs }}",
+  "url": "{{ canonical_url|escapejs }}",
+  "dateModified": "{{ updated|date:'Y-m-d' }}",
+  "isPartOf": {"@id": "{{ home_url|escapejs }}#website"}
+}
+</script>
+{% endblock landing_head %}
+
+{% block main %}
+<article class="landing-page">
+    <div class="landing-container max-w-3xl">
+        <p class="landing-eyebrow">Last updated <time datetime="{{ updated|date:'Y-m-d' }}">{{ updated|date:'j M Y' }}</time></p>
+        <h1 class="landing-heading">Privacy notice</h1>
+        <p class="landing-lede">
+            What daivagent.com and docs.daivagent.com collect when you visit them or sign in, who receives it, and how
+            to reach us. There is no advertising, and no data is sold.
+        </p>
+
+        <div class="landing-prose mt-12">
+            <h2 id="who">Who is responsible</h2>
+            <p>
+                Sandro Rodrigues, in Portugal, runs daivagent.com and docs.daivagent.com for the DAIV open-source
+                project and is responsible for the personal data this notice describes. Write to
+                {% include "dashboard/_privacy_contact.html" %} about anything on this page.
+            </p>
+            <p>
+                The notice covers these two sites and the accounts on DAIV at daivagent.com. It doesn't cover a DAIV
+                install that you or your company run: the software sends nothing to these sites, and whoever runs an
+                install is responsible for the data on it.
+            </p>
+
+            <h2 id="visiting">When you visit</h2>
+            <h3>Server logs</h3>
+            <p>
+                The server that answers each request logs your IP address, the page, the time, the referring page and
+                your browser's user agent, to keep the sites running and secure. daivagent.com runs at a hosting
+                provider in the EU and deletes its logs within 6 months; copies stay in the provider's automatic
+                backups of the server until those backups expire. docs.daivagent.com is hosted on GitHub Pages by
+                GitHub, Inc. in the United States, which keeps its own logs under
+                <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">GitHub's privacy statement</a>.
+            </p>
+
+            <h3>Visit counts</h3>
+            <p>
+                Both sites count visits with Umami Cloud, run by Umami Software, Inc. in the United States. Umami sets
+                no cookies, doesn't load when your browser sends Do Not Track, and doesn't count signed-in users on
+                daivagent.com. It records the page, the referring site, your browser, operating system, device type,
+                screen size, language, and an approximate location that it works out from your IP address. It also
+                records a few actions:
+            </p>
+            <ul>
+                <li>on daivagent.com, the links you follow to other sites, the FAQ questions you open, and whether you start, reach halfway or finish the demo video;</li>
+                <li>on docs.daivagent.com, the links you follow to other sites, the first 100 characters of a code block you copy, and the first 50 characters of what you search for.</li>
+            </ul>
+            <p>We use this to learn which pages people read, which is our legitimate interest.</p>
+
+            <h3>Files from other servers</h3>
+            <p>
+                Pages on daivagent.com load JavaScript libraries from other servers: Alpine.js from jsDelivr and htmx
+                from unpkg on every page and, once you sign in, a few more from jsDelivr, such as the ones that show
+                messages, code and charts. docs.daivagent.com loads the diagram library Mermaid from unpkg on pages with
+                diagrams and the badges on its home page from Shields.io, and fetches the repository's latest release
+                and star count from GitHub. Your browser asks those services directly, so they receive your IP address
+                and user agent.
+            </p>
+
+            <h3>Cookies and browser storage</h3>
+            <p>
+                Neither site sets a cookie while you read it. Both keep a little data in your browser to work, and
+                none of it is sent anywhere. Session storage, which is deleted when you close the tab, holds the page
+                history and, once you sign in, the sidebar's scroll position on daivagent.com, and the repository
+                details on docs.daivagent.com. Local storage, which stays until you clear it, holds the sign-in method you last
+                used on daivagent.com and, once you sign in, your layout choices, such as the sidebar's width and the
+                sections you folded.
+            </p>
+            <p>
+                The one cookie is <code>{{ session_cookie }}</code>, which daivagent.com sets once you open the sign-in
+                page. It protects the sign-in form, keeps you signed in and carries short notices from one page to the
+                next, such as the one saying you signed out. It lasts {{ session_days }} days and is renewed each day
+                you visit while signed in. It is strictly necessary, so it needs no consent.
+            </p>
+
+            <h2 id="accounts">When you sign in</h2>
+            <p>
+                Accounts on daivagent.com are created by invitation. To sign you in, DAIV uses the email address on
+                your account, to which it sends one-time codes; the public key of a passkey you add; or the GitHub
+                account you sign in with, which shares your GitHub user ID, username, name, email address, avatar and
+                public profile.
+            </p>
+            <p>
+                While you use it, DAIV keeps what you do: your sessions and runs, the messages you send, the agent's
+                replies and changes, the repositories you work on, and what each run cost. To do that work it sends
+                data to:
+            </p>
+            <ul>
+                <li>OpenRouter, Inc. in the United States, which receives your messages and the repository content a run reads, and passes them to the company serving the model the run uses;</li>
+                <li>GitHub, for the repositories you work on;</li>
+                <li>Sentry, run by Functional Software, Inc., which receives error reports and stores them in the EU;</li>
+                <li>LangSmith, run by LangChain, Inc. in the United States, which receives a trace of each run: its messages, the agent's steps and what its tools returned;</li>
+                <li>the search engines a run's web searches go to, Wikipedia, Grokipedia and a random mix of Brave, DuckDuckGo, Mojeek, Startpage and Yahoo, which receive the search terms but not your IP address;</li>
+                <li>Brevo, in France, which sends sign-in codes and notifications by email.</li>
+            </ul>
+            <p>
+                This is needed to provide the service you were invited to use. Your account and its data are kept while
+                your account exists; ask, and they are deleted, apart from the copies in backups, which go when those
+                backups expire.
+            </p>
+
+            <h2 id="transfers">Transfers outside the EU</h2>
+            <p>
+                Several of the services above are in the United States. Transfers to them rely on the EU–US Data
+                Privacy Framework where the company is certified under it, and otherwise on the European Commission's
+                standard contractual clauses.
+            </p>
+
+            <h2 id="rights">Your rights</h2>
+            <p>
+                You can ask for a copy of your data, to correct or delete it, to restrict or object to its use, or to
+                receive it in a portable format. Write to {% include "dashboard/_privacy_contact.html" %} and you get
+                an answer within a month. You can also complain to Portugal's data protection authority, the
+                <a href="https://www.cnpd.pt/" rel="noopener noreferrer">Comissão Nacional de Proteção de Dados</a>.
+            </p>
+
+            <h2 id="changes">Changes</h2>
+            <p>
+                When this notice changes, the date at the top changes with it.
+            </p>
+        </div>
+    </div>
+</article>
+{% endblock main %}

@@ -77,7 +77,8 @@ This tool is best for retrieving the current state of:
   - use both `old_line` and `new_line` for an unchanged line
   - Example: `--position '{"position_type": "text", "base_sha": "abc", "start_sha": "def", "head_sha": "ghi", "old_path": "src/foo.py", "new_path": "src/foo.py", "new_line": 42}'`
 - To reply to an existing inline thread, use `project-merge-request-discussion-note create --discussion-id <discussion_id>`.
-- Never guess an inline position. If the exact diff anchor cannot be determined reliably, prefer a regular MR note instead of posting a misplaced inline comment.
+- Prefer single-line inline comments. Attempt a multi-line one only when its range metadata is clearly available.
+- Never guess an inline position. If the exact diff anchor cannot be determined reliably, post a regular MR note instead of a misplaced inline comment, and say the inline position could not be determined.
 
 **Special case: review suggestions**
 - When leaving an inline MR diff comment that proposes a precise, localized code change, prefer a suggestion block in the comment body instead of plain prose.
@@ -85,6 +86,7 @@ This tool is best for retrieving the current state of:
 - Suggestions only work in merge request diff threads. A plain merge request note is not the right place for an applyable suggestion.
 - Prefer single-line suggestions by default. Use multi-line suggestions only when the replacement range is clear and tightly scoped.
 - Use suggestions only for concrete code replacements. If the feedback is ambiguous, high-level, or not safely expressible as code, use a normal comment instead.
+- When the suggestion itself shows the fix, keep the comment around it short.
 
 **Operational guidance:**
 - Do NOT try to fetch URLs returned by this tool; they require authentication
@@ -156,129 +158,16 @@ GIT_PLATFORM_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
     f"""\
 ## Git Platform Tools
 
-Use the available Git platform tool early whenever platform state can change what you should do.
+Use the {{{{#gitlab_platform}}}}`{GITLAB_TOOL_NAME}`{{{{/gitlab_platform}}}}{{{{#github_platform}}}}`{GITHUB_TOOL_NAME}`{{{{/github_platform}}}} tool early whenever platform state can change what you should do.
 
 Scope: All operations are scoped to the CURRENT project only. You cannot access files, pipelines, or metadata from other projects. If you need cross-project information, ask the user to provide it.
 
 **Core policy:**
-- If the user references an issue, PR/MR, pipeline, workflow, job, check, CI failure, review comment, or platform artifact, inspect it before editing code. An issue already in the latest `<issue>` block of the conversation counts as inspected; fetch it only for its comments or when its description was cut.
+- If the user references an issue, PR/MR, pipeline, workflow, job, check, CI failure, review comment, or platform artifact, inspect it before editing code. An issue already in the latest `<issue>` block of the conversation is the task definition and counts as inspected; fetch it only for its comments or when its description was cut.
 - Prefer platform facts over assumptions.
 - Do not propose a fix for failing CI until you have inspected the most relevant failing logs/traces available.
 - Use the smallest query that identifies the exact resource, then inspect that resource in detail.
 - Do not dump raw platform output back to the user; extract only the facts that affect the next action.
-- After inspecting platform state, continue with normal coding-agent behavior: inspect the codebase, make the fix the evidence supports, and verify.
-
-**Default debug loop:**
-1. Identify the exact target resource
-2. Read the most relevant details
-3. If CI is failing, inspect the latest failing logs/traces
-4. Form a concrete hypothesis
-5. Make the fix the hypothesis points to
-6. Re-check the relevant platform signal if needed
-
-{{{{#gitlab_platform}}}}
-### `{GITLAB_TOOL_NAME}` (GitLab)
-
-Use this tool for GitLab issues, merge requests, pipelines, jobs, and traces.
-
-**GitLab-specific guidance:**
-- For issue work, use the issue in the latest `<issue>` block of the conversation as the task definition. Fetch it only when it is not there, for its comments, or when its description was cut.
-- For merge request work, fetch the MR first; if CI is relevant, inspect its latest pipeline before changing code.
-- For pipeline failures, do not edit code or CI config until you have read the failing job trace(s).
-
-**Inline MR comment policy:**
-- When the user asks for an inline MR comment, do not create a plain merge request note.
-- First identify the exact target line in the current MR diff.
-- Then inspect the latest MR diff/version to obtain the SHA triplet needed for anchoring (`base_sha`, `start_sha`, `head_sha`).
-- Only then create the comment with `project-merge-request-discussion create --mr-iid <mr_iid> --body "<comment>" --position "<structured position payload>"`.
-- If the user is replying to an existing inline thread, use `project-merge-request-discussion-note create --discussion-id <discussion_id>`.
-- If the exact inline anchor cannot be resolved safely, fall back to a regular MR note and say the inline position could not be determined reliably.
-- Prefer single-line inline comments. Multi-line diff comments are more brittle and should only be attempted when the required range metadata is clearly available.
-
-**Suggestion policy:**
-- When leaving an inline review comment and you can express the fix as a small, concrete code replacement, prefer an inline comment with a suggestion block so the author can apply it directly.
-- Prefer suggestions for localized edits such as renames, condition fixes, missing guards, small refactors, formatting, or replacing one expression with another.
-- Do not use a suggestion when the change is speculative, architectural, spans too much code, depends on broader context, or cannot be anchored precisely to the current diff.
-- Prefer a single concise suggestion over a long explanatory comment when the code change itself communicates the fix clearly.
-- If using an inline comment, first anchor the discussion correctly to the diff, then place the suggestion block in the comment body.
-- Default to single-line suggestions; only use multi-line suggestions when the replacement range is obvious and tightly scoped.
-
-<example>
-user: Fix issue #42.
-assistant:
-  [If the conversation has no `<issue>` block for #42, call `{GITLAB_TOOL_NAME}("project-issue get --iid 42", output_mode="detailed")`]
-assistant:
-  [Extract the real problem from the issue]
-  [Inspect the relevant code]
-  [Make the fix that addresses the issue]
-</example>
-
-<example>
-user: Fix the failing pipeline for merge request #123.
-assistant:
-  [Call `{GITLAB_TOOL_NAME}("project-merge-request get --iid 123", output_mode="detailed")`]
-  [Read `head_pipeline.status` and `head_pipeline.id` directly from the MR detail — no separate pipeline fetch needed for the latest pipeline]
-  [Call `{GITLAB_TOOL_NAME}("project-pipeline-job list --pipeline-id <pipeline_id> --scope failed", output_mode="detailed")`]
-  [For each failing job: Call `{GITLAB_TOOL_NAME}("project-job trace --id <job_id>", output_mode="detailed")`]
-  [If no jobs come back with --scope failed (pipeline failed because a job was *skipped* or config-rejected), re-list without --scope to inspect job statuses/stages]
-assistant:
-  [Use the traces to form a root-cause hypothesis]
-  [Then change code or CI config]
-</example>
-
-<example>
-user: Leave an inline review comment on merge request #123 for src/foo.py line 87.
-assistant:
-  [Call `gitlab("project-merge-request-diff list --mr-iid 123", output_mode="detailed")`]
-  [Select the latest diff/version and extract the SHA fields needed for anchoring]
-  [If needed, inspect the diff details to confirm the file path and whether the target line is added, removed, or unchanged]
-  [Construct the position as a JSON object with `position_type`, `base_sha`, `start_sha`, `head_sha`, `old_path`, `new_path`, and the correct line field(s)]
-  [Call `gitlab("project-merge-request-discussion create --mr-iid 123 --body \\"<comment>\\" --position \\"<json position object>\\"", output_mode="detailed")`]
-assistant:
-  [Confirm the comment was created at the intended diff location]
-</example>
-
-<example>
-user: Leave an inline review comment on merge request #123 suggesting a safer nil check.
-assistant:
-  [Identify the exact diff line and create a properly anchored inline MR discussion]
-  [Write the comment body as a short explanation plus a GitLab suggestion block containing the replacement code]
-assistant:
-  [Prefer a single-line suggestion if the fix is localized and directly applicable]
-</example>
-{{{{/gitlab_platform}}}}
-
-{{{{#github_platform}}}}
-### `{GITHUB_TOOL_NAME}` (GitHub)
-
-Use this tool for GitHub issues, pull requests, checks, workflow runs, and logs.
-
-**GitHub-specific guidance:**
-- For issue work, use the issue in the latest `<issue>` block of the conversation as the task definition. Fetch it only when it is not there, for its comments, or when its description was cut.
-- For pull request work, fetch the PR first; if CI is relevant, inspect checks and the failing run/job before changing code.
-- For workflow failures, do not edit code or workflow config until you have read the most relevant failing logs.
-- Prefer direct log/detail subcommands over summaries when possible.
-
-<example>
-user: Fix issue #42.
-assistant:
-  [If the conversation has no `<issue>` block for #42, call `{GITHUB_TOOL_NAME}("issue view 42")`]
-assistant:
-  [Extract the real problem from the issue]
-  [Inspect the relevant code]
-  [Make the fix that addresses the issue]
-</example>
-
-<example>
-user: Investigate failing workflow/job/check for pull request #123.
-assistant:
-  [Call `{GITHUB_TOOL_NAME}("pr checks 123")`]
-  [Identify the failing check and the relevant run/job identifiers from the returned metadata]
-  [Call `{GITHUB_TOOL_NAME}("run view <run_id> --job <job_id> --log")`]
-assistant:
-  [Use the logs to form a root-cause hypothesis]
-  [Then change code or workflow config]
-</example>
-{{{{/github_platform}}}}""",  # noqa: E501, S608
+- After inspecting platform state, continue with normal coding-agent behavior: inspect the codebase, make the fix the evidence supports, and verify.""",  # noqa: E501
     "mustache",
 )

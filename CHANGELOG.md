@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Link a session's merge requests, up to 5 on repositories the reader can read, in the email, Rocket.Chat and Telegram messages about it: **Job finished**, **Schedule finished**, **CI still failing** and the notice that DAIV paused the session; Telegram messages no longer show a link preview ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Let models that won't call a tool missing from their tool list, such as GLM, run the tools `tool_search` loads through a bound `call_tool` tool when `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS` lists them, so loading a tool keeps their prompt cache ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and which FAQ answers visitors open ([#1929](https://github.com/srtab/daiv/pull/1929))
 - Let `web_fetch` and personal MCP servers reach intranet hosts in the internal networks an admin lists in the **Internal networks** site setting or `DAIV_ALLOWED_INTERNAL_NETWORKS`; loopback, link-local, unspecified and multicast addresses stay refused even when listed ([#1924](https://github.com/srtab/daiv/pull/1924))
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix the bash command policy letting the agent run a blocked command, such as `git push`, behind a wrapper (`nohup`, `env`, `setsid`, `timeout`, `bash -c`), quotes or backslashes (`'git' push`), a path (`/usr/bin/git`), brace expansion (`git {push,}`), a command substitution (`echo $(git push)`), a here-string (`bash <<< 'git push'`) or `trap`: it now reads words as bash passes them and checks the command each wrapper and substitution runs, and blocks a command whose wrapper options or substitutions it cannot read ([#1957](https://github.com/srtab/daiv/pull/1957))
 - Fix each deploy that adds a site configuration field logging a `SiteConfiguration not available; falling back to defaults` error in Sentry: the jobs API and chat throttle now reads its rate when a request arrives, not when the API modules load during `django-admin migrate`, before that migration is applied. A change to the rate in **Configuration → Jobs** now also takes effect without a restart ([#1948](https://github.com/srtab/daiv/pull/1948))
 - Fix a chat turn that was running when DAIV restarted, as on a deploy, showing as running for about 30 minutes and then failing as a worker crash: it now ends as interrupted at once, and the web process exits within a second instead of waiting for open pages' live updates until Docker kills it ([#1947](https://github.com/srtab/daiv/pull/1947))

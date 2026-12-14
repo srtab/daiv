@@ -326,6 +326,7 @@ ini_options.markers = [
   "skills: integration test of built-in agent skills",
   "subagents: integration test of the explore subagent's tools and report (paid model calls)",
   "todos: integration test that multi-step work is planned with write_todos (paid model calls)",
+  "verification: integration eval of verifying a fix by running it in a sandbox that lacks a tool (paid model calls)",
   "web_search: integration test of web search queries and source citation (paid model calls)",
 ]
 ini_options.asyncio_default_fixture_loop_scope = "function"

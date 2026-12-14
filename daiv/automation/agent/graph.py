@@ -119,7 +119,7 @@ def _output_invariants_system_prompt(working_directory: str) -> str:
     prefix = working_directory.rstrip("/") + "/"
     return f"""\
 <output_invariants>
-- Show repository paths repo-relative in user-visible text (e.g. `daiv/core/utils.py:42`), never under "{prefix}"; link them with platform-native blob URLs on the branch.
+- Show repository paths repo-relative in user-visible text (e.g. `daiv/core/utils.py:42`), never under "{prefix}".
 
 {filesystem_absolute_path_directive(working_directory)}
 </output_invariants>"""  # noqa: E501
@@ -140,6 +140,7 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
     # Unified across modes: repo files live under /workspace/repo regardless of sandbox.
     working_directory = f"{REPO_PATH}/"
 
+    tool_names = {tool.name for tool in request.tools}
     daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
         current_date=timezone.now().strftime("%d %B, %Y"),
         bot_name=BOT_NAME,
@@ -147,7 +148,8 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
         repository_url=context.repository.html_url,
         gitlab_platform=context.git_platform == GitPlatform.GITLAB,
         github_platform=context.git_platform == GitPlatform.GITHUB,
-        bash_tool_enabled=BASH_TOOL_NAME in [tool.name for tool in request.tools],
+        bash_tool_enabled=BASH_TOOL_NAME in tool_names,
+        ask_user_enabled=ASK_USER_QUESTION_TOOL_NAME in tool_names,
         working_directory=working_directory,
         current_branch=context.repo.current_ref,
     )
@@ -168,13 +170,6 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
             ),
         )
     )
-
-
-def dynamic_write_todos_system_prompt(bash_tool_enabled: bool) -> str:
-    """
-    Dynamic prompt for the write todos system.
-    """
-    return cast("str", WRITE_TODOS_SYSTEM_PROMPT.format(bash_tool_enabled=bash_tool_enabled).content)
 
 
 def _browser_middleware(browser: SandboxBrowser) -> AgentMiddleware:
@@ -322,7 +317,7 @@ async def create_daiv_agent(
         agents_memory,
         # deepagents 0.7 no longer auto-adds TodoListMiddleware, so DAIV's instance is the only
         # source of write_todos and the harness profile excludes nothing here.
-        TodoListMiddleware(system_prompt=dynamic_write_todos_system_prompt(bash_tool_enabled=bash_tool_enabled)),
+        TodoListMiddleware(system_prompt=WRITE_TODOS_SYSTEM_PROMPT),
         *([SlashCommandMiddleware(subagents=subagents)] if settings.features.slash_commands else []),
         *([SandboxMiddleware(workspace=workspace)] if bash_tool_enabled else []),
         SkillsMiddleware(

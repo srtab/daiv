@@ -2,8 +2,17 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+from notifications.channels.renderers.base import Row
 from notifications.channels.renderers.events import EVENT_ROWS, event_rows
 from notifications.choices import EventType
+
+MR_URL = "https://git/group/repo/-/merge_requests/7"
+MR_ROW = Row("Merge request", MR_URL, wide=True, whole_lines=True)
+
+
+def _rows(event_type, **context):
+    return event_rows(SimpleNamespace(event_type=event_type, context=context))
 
 
 class TestRegistryLookup:
@@ -19,3 +28,26 @@ class TestRegistryLookup:
 
     def test_unknown_event_type_returns_none(self):
         assert event_rows(SimpleNamespace(event_type="does.not.exist", context={})) is None
+
+
+class TestMergeRequestRows:
+    @pytest.mark.parametrize("event_type", list(EVENT_ROWS))
+    def test_merge_requests_follow_the_events_own_rows(self, event_type):
+        assert _rows(event_type, merge_request_urls=[MR_URL]) == [*_rows(event_type), MR_ROW]
+
+    def test_a_ci_watch_keeps_the_watched_merge_requests_number(self):
+        rows = _rows(
+            EventType.PIPELINE_WATCH_EXHAUSTED,
+            repo_id="group/repo",
+            merge_request_iid=7,
+            attempts=3,
+            pipeline_url="https://ci.example.com/p/100",
+            merge_request_urls=[MR_URL],
+        )
+        assert rows == [
+            Row("Repository", "group/repo"),
+            Row("Merge request", "!7"),
+            Row("Attempts", "3"),
+            Row("Pipeline", "https://ci.example.com/p/100", wide=True, whole_lines=True),
+            MR_ROW,
+        ]

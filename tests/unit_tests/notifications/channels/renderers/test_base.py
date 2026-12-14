@@ -13,6 +13,7 @@ from notifications.channels.renderers.base import (
     fmt_cost,
     fmt_duration,
     fmt_tokens,
+    merge_request_rows,
     repo_list,
     tone_of,
     usage_rows,
@@ -85,6 +86,23 @@ class TestSharedRepoList:
 
     def test_empty_input_renders_empty(self):
         assert repo_list([]) == ""
+
+
+class TestMergeRequestRows:
+    def test_no_urls_means_no_row(self):
+        assert merge_request_rows({}) == []
+        assert merge_request_rows({"merge_request_urls": [], "merge_request_urls_overflow": 0}) == []
+
+    def test_one_url_is_a_singular_wide_row_kept_whole(self):
+        assert merge_request_rows({"merge_request_urls": ["https://git/g/r/-/merge_requests/3"]}) == [
+            Row("Merge request", "https://git/g/r/-/merge_requests/3", wide=True, whole_lines=True)
+        ]
+
+    def test_several_urls_go_one_per_line_then_the_overflow(self):
+        ctx = {"merge_request_urls": ["https://git/a/1", "https://git/b/2"], "merge_request_urls_overflow": 2}
+        assert merge_request_rows(ctx) == [
+            Row("Merge requests", "https://git/a/1\nhttps://git/b/2\n… and 2 more", wide=True, whole_lines=True)
+        ]
 
 
 class TestComposePlainText:

@@ -86,7 +86,6 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
 - The checked-out branch is the merge request's target, not its changes. Its changes are at `{{merge_request_head_ref}}`: read them with `git diff HEAD...{{merge_request_head_ref}}` and `git show {{merge_request_head_ref}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{merge_request_head_ref}}:{{merge_request_head_ref}}`.
 - Nothing is committed or pushed in this session's submodules or other repositories either.
 {{/merge_request_from_fork}}
-- Read-only git commands (`git log`, `git diff`, `git status`, `git show`, `git branch`, `git ls-files`, …) are allowed and useful for understanding branch state.
 {{#issue_iid}}
 
 You're currently working on issue #{{issue_iid}}.

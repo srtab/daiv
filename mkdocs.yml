@@ -8,7 +8,8 @@ site_author: Sandro Rodrigues
 copyright: >-
   <a href="https://daivagent.com/">DAIV website</a> ·
   <a href="https://daivagent.com/blog/">Blog</a> ·
-  <a href="https://github.com/srtab/daiv">GitHub</a>
+  <a href="https://github.com/srtab/daiv">GitHub</a> ·
+  <a href="https://daivagent.com/privacy/">Privacy</a>
 strict: true
 edit_uri: edit/main/docs/
 

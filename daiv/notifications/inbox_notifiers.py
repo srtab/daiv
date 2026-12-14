@@ -48,4 +48,5 @@ def emit_inbox_paused(*, session: Session, first_blocked_event_id: str, runs_in_
             "session_title": name,
             "runs_in_a_row": runs_in_a_row,
         },
+        session=session,
     )
