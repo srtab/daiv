@@ -71,6 +71,8 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
+A [service account's](../getting-started/accounts.md#service-accounts) sessions and failing schedules show in every active admin's **Needs you**. Their items show the service account's avatar and name beside the repository, and an **As admin** pill. They leave as yours do: a newer run in the session, such as an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
+
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
 Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
@@ -433,7 +435,7 @@ A run acts as the person whose request woke it:
 - A session that an issue or merge request comment starts is owned by the DAIV account linked to the comment author's GitLab or GitHub account. Until that account is linked, it has no owner, and once it is linked, its sessions and runs, the merge requests those sessions own and its requests still waiting pass to that user.
 - A run that DAIV woke for a CI failure acts as the session's owner. A run that resumes a finished delegated batch acts as the user who delegated it, muted when their run was.
 
-DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.
+DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner, or every active admin when a [service account](../getting-started/accounts.md#service-accounts) owns the session. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.
 
 ## Linking back to sessions
 

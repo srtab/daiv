@@ -20,6 +20,7 @@ T = TypeVar("T", bound="APIKey")
 
 SERVICE_ACCOUNT_Q = models.Q(kind="service")
 PERSON_Q = models.Q(kind="person")
+ACTIVE_ADMIN_Q = models.Q(role="admin", is_active=True)
 
 
 class UserQuerySet(models.QuerySet["User"]):
@@ -30,6 +31,9 @@ class UserQuerySet(models.QuerySet["User"]):
 
     def people(self) -> UserQuerySet:
         return self.filter(PERSON_Q)
+
+    def active_admins(self) -> UserQuerySet:
+        return self.filter(ACTIVE_ADMIN_Q).order_by("pk")
 
 
 class UserManager(DjangoUserManager["User"]):
@@ -43,6 +47,9 @@ class UserManager(DjangoUserManager["User"]):
 
     def people(self) -> UserQuerySet:
         return self.get_queryset().people()
+
+    def active_admins(self) -> UserQuerySet:
+        return self.get_queryset().active_admins()
 
 
 class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046

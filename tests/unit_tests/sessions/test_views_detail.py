@@ -16,6 +16,7 @@ from django.utils.html import escapejs
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.models import RunAudience
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
 from sessions.executor.lock import STALE_RUN_MINUTES
@@ -2163,3 +2164,75 @@ def test_the_composer_names_a_global_servers_switched_off_tools_to_admins_only(r
         body = request.getfixturevalue(client_fixture).get(reverse("session_new_chat")).content.decode()
     assert "loaded_tool" in body
     assert ("switched_off_tool" in body) is shown
+
+
+def _rt_session(service_account, *, audience=()) -> Session:
+    """RT's session on acme/infra whose ended run reaches ``audience``, ``(user, fallback)`` pairs."""
+    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
+    run = _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.WAITING_INPUT)
+    for user, fallback in audience:
+        RunAudience.objects.create(run=run, user=user, fallback=fallback)
+    return session
+
+
+def _fallback_notice(resp):
+    return BeautifulSoup(resp.content, "html.parser").select_one('[data-testid="admin-fallback-notice"]')
+
+
+def _words(element) -> str:
+    return " ".join(element.get_text().split())
+
+
+@pytest.mark.django_db
+def test_an_admin_the_fallback_reached_is_told_why(admin_client, admin_user, service_account):
+    session = _rt_session(service_account, audience=[(admin_user, True)])
+
+    notice = _fallback_notice(_get_detail(admin_client, session))
+
+    assert _words(notice.select_one(".notice__title")) == "You got this as an admin."
+    assert _words(notice.select_one(".notice__body")) == "RT's runs on acme/infra reach every admin. Open RT's page"
+    assert notice.select_one("a")["href"] == reverse("service_account_detail", args=[service_account.pk])
+
+
+@pytest.mark.django_db
+def test_an_ended_run_with_no_audience_stored_tells_the_admin_too(admin_client, service_account):
+    session = _rt_session(service_account)
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is not None
+
+
+@pytest.mark.django_db
+def test_a_session_whose_account_has_no_ended_run_tells_the_admin_too(admin_client, service_account):
+    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
+    _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.RUNNING)
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is not None
+
+
+@pytest.mark.django_db
+def test_no_notice_when_the_audience_run_reached_chosen_people(admin_client, member_user, service_account):
+    session = _rt_session(service_account, audience=[(member_user, False)])
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is None
+
+
+@pytest.mark.django_db
+def test_a_member_who_can_read_the_session_gets_no_notice(member_client, member_user, admin_user, service_account):
+    session = _rt_session(service_account, audience=[(admin_user, True)])
+    grant_read_access(member_user, session.repo_id)
+
+    resp = _get_detail(member_client, session)
+
+    assert resp.status_code == 200
+    assert _fallback_notice(resp) is None
+
+
+@pytest.mark.django_db
+def test_an_admin_on_a_persons_session_gets_no_notice(admin_client, member_user):
+    session = _create_session(user=member_user, repo_id="acme/infra")
+    _create_run(session, user=member_user, status=RunStatus.WAITING_INPUT)
+
+    resp = _get_detail(admin_client, session)
+
+    assert resp.status_code == 200
+    assert _fallback_notice(resp) is None

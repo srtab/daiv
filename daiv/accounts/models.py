@@ -69,7 +69,7 @@ class User(AbstractUser):
         """Check if this user is the only active admin in the system."""
         if self.role != Role.ADMIN or not self.is_active:
             return False
-        return not User.objects.filter(role=Role.ADMIN, is_active=True).exclude(pk=self.pk).exists()
+        return not User.objects.active_admins().exclude(pk=self.pk).exists()
 
     def __str__(self):
         return self.get_full_name() or self.name or self.username or self.email

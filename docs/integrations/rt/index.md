@@ -33,18 +33,21 @@ The scrip is fire-and-forget. It submits the job with a 5-second socket timeout 
 ## Prerequisites
 
 - A DAIV deployment that the RT host can reach, with the [jobs API](../../features/jobs-api.md).
-- The RT MCP server added to DAIV as an MCP server (see [Add a server](../../customization/mcp-tools.md#add-a-server)). The RT MCP server must authenticate as an RT user with rights to **comment** on the target queues. A dedicated `daiv-bot` RT user keeps the comments clearly attributed.
+- A DAIV admin account: only admins manage [service accounts](../../getting-started/accounts.md#service-accounts).
+- An RT MCP server that authenticates as an RT user with rights to **comment** on the target queues. A dedicated `daiv-bot` RT user keeps the comments clearly attributed. When the server runs on an internal network, an admin first opens that network to personal servers, as [Personal servers](../../customization/mcp-tools.md#personal-servers) describes.
 - A system default model in DAIV, or an `agent_model` in the scrip's request. The scrip sends no `agent_model`, and DAIV refuses a job with `400` when no model is available (see [Error responses](../../features/jobs-api.md#error-responses)).
-- A DAIV API key for a dedicated service user, with write access to every repository you map. See [Create an API key](../../features/jobs-api.md#create-an-api-key).
+
+## Set up RT's service account
+
+RT runs on a DAIV [service account](../../getting-started/accounts.md#service-accounts): the scrip submits its jobs with the service account's API key, so they keep working when the person who set them up leaves. RT's runs show under the service account's name, with its own rate limit, and load the RT MCP server as one of its personal servers rather than a global one, so no person's run can comment on tickets through it. When one of RT's runs asks a question or fails, every active admin hears it, as [Service accounts](../../getting-started/accounts.md#service-accounts) describes.
 
 !!! warning "DAIV shows an API key once"
     The key has the form `prefix.secret`. Store it when you create it: you cannot retrieve it later.
 
-To create the key from the command line for a service user named `rt-triage`:
-
-```bash
-docker compose exec app django-admin create_api_key rt-triage --name rt-scrip
-```
+1. Under **Admin** → **Users**, create a service account for RT, for example named `RT`, as [Create a service account](../../getting-started/accounts.md#create-a-service-account) describes.
+2. On its page, under **Repositories**, add every repository you map in `%QUEUE_REPO_MAP`, as [List a service account's repositories](../../getting-started/accounts.md#list-a-service-accounts-repositories) describes.
+3. On its page, under **MCP servers**, add the RT MCP server, as [Give a service account MCP servers](../../getting-started/accounts.md#give-a-service-account-mcp-servers) describes.
+4. On its page, under **API keys**, create a key for the scrip and copy it, as [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys) describes.
 
 ## Configure RT
 
@@ -86,7 +89,7 @@ A queue can map to several repositories. To have one agent session work across t
 
 ### Attach the scrip to queues
 
-The **Applies To** list and the keys of `%QUEUE_REPO_MAP` must stay in lockstep. For a queue where the scrip runs but no repository is mapped, the scrip logs a warning and skips the ticket: it changes nothing and submits no job.
+The **Applies To** list and the keys of `%QUEUE_REPO_MAP` must stay in lockstep. For a queue where the scrip runs but no repository is mapped, the scrip logs a warning and skips the ticket: it changes nothing and submits no job. Every repository the map names must also be on RT's service account's list, or DAIV refuses the job with `404`.
 
 Start with a single pilot queue, and add more only after the pilot looks healthy.
 
@@ -104,7 +107,7 @@ Start with a single pilot queue, and add more only after the pilot looks healthy
     daiv-triage: submitted job <uuid> (batch <uuid>) for ticket <id> (queue=... repo=...)
     ```
 
-4. In DAIV, open **Sessions** and confirm that a new `API Run` session exists for the target repository.
+4. In DAIV, open **Sessions** and, under **Everyone**, confirm that RT's service account has a new `API Run` session for the target repository.
 5. Wait a minute or two for an internal comment with the triage report to appear on the ticket.
 
 If no comment appears, check the session's detail page: the agent may have failed mid-run, or failed to post through the RT MCP server.
@@ -116,9 +119,10 @@ If no comment appears, check the session's detail page: the agent may have faile
 | No log line at all after ticket create | The scrip is not attached to the queue, or its condition or stage is wrong | Re-check the scrip's **Applies To** list, and confirm Condition=`On Create` and Stage=`TransactionCreate` |
 | `DAIV_URL or DAIV_API_KEY not set` in `rt.log` | RT did not reload `RT_SiteConfig.pm` | Reload RT, for example with `apache2ctl graceful` |
 | `queue '<name>' in Applies-To but missing from QUEUE_REPO_MAP` | **Applies To** and the inline map drifted apart | Add the queue to `%QUEUE_REPO_MAP` with its repository, or remove it from **Applies To** |
-| `failed to submit job … 401` | Wrong or expired DAIV API key | Create a new key with [`create_api_key`](../../reference/management-commands.md#create_api_key) and update `RT_SiteConfig.pm` |
+| `failed to submit job … 401` | Wrong, expired or revoked DAIV API key | On RT's service account's page, create a new key, put it in `RT_SiteConfig.pm`, and revoke the old one (see [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys)) |
+| `failed to submit job … 404` | The repository is missing from RT's service account's list, or DAIV can't reach it | Add the repository on the service account's page (see [List a service account's repositories](../../getting-started/accounts.md#list-a-service-accounts-repositories)) |
 | `failed to submit job … 400` | The request names no `agent_model`, and DAIV has no system default model | Set a system default model, or add `agent_model` to the scrip's request. A model set only in `.daiv.yml` does not count |
-| `rate-limited for ticket … 429` (warning) | The jobs API rate limit was exceeded | Raise the rate (see [Rate limiting](../../features/jobs-api.md#rate-limiting)), or give each queue its own API-key user (see [Cost considerations](#cost-considerations)). The scrip logs it at `warning`, so you can alert on `error` only |
+| `rate-limited for ticket … 429` (warning) | The jobs API rate limit was exceeded | Raise the rate (see [Rate limiting](../../features/jobs-api.md#rate-limiting)), or give a queue that needs its own rate limit its own service account (see [Cost considerations](#cost-considerations)). The scrip logs it at `warning`, so you can alert on `error` only |
 | `failed to submit job … <other non-2xx>` | DAIV returned a 4xx or 5xx other than a rate limit | Check the DAIV sessions list and access log. The log line holds the status line and body |
 | `exception in triage scrip: daiv-triage timeout` | The 10-second hard ceiling tripped, usually on DNS resolution or a stalled TLS handshake | Check DNS and the network from the RT host to `$DAIV_URL`, and the certificate chain if you use HTTPS |
 | `exception in triage scrip: <other>` | An unexpected `die` from LWP, the RT ticket object or elsewhere | Inspect `rt.log` around the timestamp: the captured `$@` points at the source |
@@ -131,7 +135,7 @@ The scrip sends `agent_thinking_level: high`, which asks for high reasoning effo
 For high-volume queues:
 
 - Lower or omit `agent_thinking_level` in the scrip body for a cheaper first pass.
-- Give each queue its own DAIV API-key user, so one busy queue cannot use up another's allowance. The jobs API applies one site-wide rate to each user separately, and you cannot set it lower for one user (see [Rate limiting](../../features/jobs-api.md#rate-limiting)).
+- Give a queue that needs its own rate limit its own service account, set up as [Set up RT's service account](#set-up-rts-service-account) describes, so one busy queue cannot use up another's allowance. The jobs API applies one site-wide rate to each account separately, and you cannot set it lower for one account (see [Rate limiting](../../features/jobs-api.md#rate-limiting)).
 
 ## Files
 

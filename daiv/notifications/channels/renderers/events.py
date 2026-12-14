@@ -96,9 +96,12 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
 
 
 def event_rows(notification: Notification) -> list[Row] | None:
-    """The notification's rows, then the session's merge requests when its context carries them, or ``None`` for an
-    event with no definition yet (channels send plain text)."""
+    """The notification's rows, then the session's merge requests when its context carries them, then why the reader
+    got it when the context says, or ``None`` for an event with no definition yet (channels send plain text)."""
     build = EVENT_ROWS.get(notification.event_type)
     if build is None:
         return None
-    return [*build(notification.context), *merge_request_rows(notification.context)]
+    rows = [*build(notification.context), *merge_request_rows(notification.context)]
+    if why := notification.context.get("why"):
+        rows.append(Row("Why", why, wide=True))
+    return rows

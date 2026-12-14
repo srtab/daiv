@@ -11,13 +11,14 @@ import pytest
 from notifications.choices import DeliveryStatus, EnvelopeStatus, EventType
 from notifications.classification.llm import ActionableDraft, RunClassification
 from notifications.exceptions import UnknownChannelError, UnrecoverableDeliveryError
-from notifications.models import Notification, RunEnvelope
+from notifications.models import Notification, RunAudience, RunEnvelope
 from notifications.policy import RECLASSIFY_MAX_AGE
 from notifications.tasks import (
     MAX_RETRY_AFTER_SECONDS,
     RECLASSIFY_GRACE,
     REDRIVE_CURSOR_KEY,
     _deliver_notification,
+    _redrive_run,
     classify_run_task,
     reclassify_missing_envelopes_cron_task,
     redrive_missing_notifications_cron_task,
@@ -25,7 +26,7 @@ from notifications.tasks import (
 from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 
-from accounts.models import User
+from accounts.models import Role, User
 from schedules.models import Frequency, Intent, ScheduledJob
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, aspending
 from tests.unit_tests.sessions.inbox.conftest import amake_event, make_event
@@ -454,6 +455,61 @@ def test_redrive_delivers_the_rollup_of_a_batch_with_a_question_sibling(member_u
     assert rollup.context["needs_input_count"] == 1
 
 
+@pytest.fixture
+def two_admins(admin_user):
+    return admin_user, User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+
+
+def _delivered_to(recipient, *, source_type, source_id, event_type):
+    return Notification.objects.create(
+        recipient=recipient, event_type=event_type, source_type=source_type, source_id=source_id, subject="s", body="b"
+    )
+
+
+@pytest.mark.django_db
+def test_redrive_fills_an_admin_a_service_accounts_run_missed(service_account, two_admins):
+    admin, _dora = two_admins
+    run = _classified_finished_run(service_account)
+    _delivered_to(admin, source_type="sessions.Run", source_id=str(run.pk), event_type=EventType.JOB_FINISHED)
+
+    redrive_missing_notifications_cron_task.func()
+
+    per_run = Notification.objects.filter(source_type="sessions.Run", source_id=str(run.pk))
+    assert sorted(per_run.values_list("recipient__username", flat=True)) == ["admin", "dora"]
+
+
+@pytest.mark.django_db
+def test_redrive_leaves_a_service_accounts_run_its_whole_audience_heard(service_account, two_admins):
+    run = _classified_finished_run(service_account)
+    for admin in two_admins:
+        _delivered_to(admin, source_type="sessions.Run", source_id=str(run.pk), event_type=EventType.JOB_FINISHED)
+
+    with patch("notifications.tasks.emit_run_notification") as notify_mock:
+        redrive_missing_notifications_cron_task.func()
+
+    notify_mock.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_redrive_of_a_service_accounts_batch_expects_everyone_who_hears_one_of_its_runs(
+    service_account, member_user, two_admins
+):
+    _admin, dora = two_admins
+    batch_id = uuid.uuid4()
+    first = _classified_finished_run(service_account, batch_id=batch_id)
+    second = _classified_finished_run(service_account, batch_id=batch_id)
+    RunAudience.objects.create(run=first, user=member_user, fallback=False)
+    RunAudience.objects.create(run=second, user=dora, fallback=False)
+    _delivered_to(
+        member_user, source_type="sessions.Batch", source_id=str(batch_id), event_type=EventType.JOB_BATCH_FINISHED
+    )
+
+    assert _redrive_run(first) is True
+
+    rollups = Notification.objects.filter(source_type="sessions.Batch", source_id=str(batch_id))
+    assert sorted(rollups.values_list("recipient__username", flat=True)) == ["dora", "member"]
+
+
 def _stranded_run(
     *, status=RunStatus.SUCCESSFUL, trigger_type=SessionOrigin.SCHEDULE, finished_age=None, classify_eligible=True
 ) -> Run:
@@ -711,6 +767,27 @@ async def test_classifying_pokes_the_starter_only_when_needs_you_can_list_the_ru
         await classify_run_task.func(str(run.pk))
 
     assert publish.call_args_list == ([call(starter.pk)] if pokes else [])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_classifying_a_service_accounts_run_pokes_its_audience_not_the_account(
+    service_account, admin_user, member_user
+):
+    run = await _make_scheduled_run(with_schedule=False)
+    await Run.objects.filter(pk=run.pk).aupdate(user=service_account, trigger_type=SessionOrigin.API_JOB)
+    await RunAudience.objects.acreate(run=run, user=member_user, fallback=False)
+    classification = RunClassification(
+        status="found-issues", summary="Done.", actionable=[ActionableDraft(kind="bug", label="Bug", ref="a.py")]
+    )
+
+    with (
+        patch("notifications.classification.llm._build_structured_llm", return_value=_llm_returning(classification)),
+        patch("notifications.tasks._notify_classified"),
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+    ):
+        await classify_run_task.func(str(run.pk))
+
+    assert publish.call_args_list == [call(member_user.pk)]
 
 
 @pytest.mark.django_db(transaction=True)

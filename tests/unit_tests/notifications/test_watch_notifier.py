@@ -7,11 +7,21 @@ from django.urls import reverse
 import pytest
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EventType
-from notifications.models import Notification
+from notifications.models import Notification, RunAudience
 from notifications.policy import SOURCE_SESSION
 from notifications.watch_notifiers import emit_watch_exhausted
-from sessions.models import EventKind, EventState, InboxEvent, MergeRequestOwnership, Run, RunStatus, SessionOrigin
+from sessions.models import (
+    EventKind,
+    EventState,
+    InboxEvent,
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+)
 
+from accounts.models import Role, User
 from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
 
 pytestmark = pytest.mark.django_db
@@ -229,3 +239,81 @@ class TestRecipient:
         assert note.await_args.kwargs["merge_request_iid"] == 7
         assert "tests, lint" in note.await_args.kwargs["body"]
         assert "https://ci.example.com/p/100" in note.await_args.kwargs["body"]
+
+
+RT_WHY = "RT's runs on acme/infra reach every admin, so you got this as an admin."
+STOPPED = "I stopped after 3 attempts and CI is still failing: tests, lint."
+
+
+@pytest.fixture
+def admins(admin_user):
+    """The active admins, admin and dora; eli is an inactive admin."""
+    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+    return [admin_user, dora]
+
+
+@pytest.fixture
+def account_ownership(service_account):
+    session = Session.objects.create(
+        thread_id="rt-mr-7",
+        origin=SessionOrigin.API_JOB,
+        repo_id="acme/infra",
+        merge_request_iid=7,
+        user=service_account,
+    )
+    return MergeRequestOwnership.objects.create(
+        repo_id="acme/infra",
+        merge_request_iid=7,
+        session=session,
+        owner=service_account,
+        source_branch="daiv/fix",
+        attempts=3,
+    )
+
+
+class TestServiceAccountSession:
+    def test_every_active_admin_is_told_why(self, account_ownership, admins, member_user):
+        _emit(account_ownership)
+
+        notifications = list(Notification.objects.select_related("recipient"))
+        assert {notification.recipient.username for notification in notifications} == {"admin", "dora"}
+        for notification in notifications:
+            assert notification.subject == "CI still failing on RT's merge request acme/infra!7"
+            assert notification.body == f"{STOPPED}\n\n{RT_WHY}"
+            assert notification.context["why"] == RT_WHY
+
+    def test_the_why_follows_the_explanation(self, account_ownership, admins, service_account):
+        _ci_run(account_ownership, "The registry timed out.", user=service_account)
+
+        _emit(account_ownership)
+
+        bodies = set(Notification.objects.values_list("body", flat=True))
+        assert bodies == {f"{STOPPED}\n\nThe registry timed out.\n\n{RT_WHY}"}
+
+    def test_an_ownerless_merge_request_is_not_commented_on(self, account_ownership, admins):
+        MergeRequestOwnership.objects.filter(pk=account_ownership.pk).update(owner=None)
+        account_ownership.refresh_from_db()
+
+        with patch("sessions.pipeline_watch.platform.WatchPlatform.apost_note", new=AsyncMock()) as note:
+            _emit(account_ownership)
+
+        note.assert_not_awaited()
+        assert Notification.objects.count() == 2
+
+    def test_people_chosen_for_its_last_ended_run_are_told_without_a_why(self, account_ownership, admins, member_user):
+        run = Run.objects.create(
+            session=account_ownership.session,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id="acme/infra",
+            status=RunStatus.SUCCESSFUL,
+            user=account_ownership.session.user,
+        )
+        RunAudience.objects.create(run=run, user=member_user, fallback=False)
+
+        _emit(account_ownership)
+
+        notification = Notification.objects.get()
+        assert notification.recipient == member_user
+        assert notification.body == STOPPED
+        assert "why" not in notification.context

@@ -20,10 +20,10 @@ These events cover runs and schedules:
 
 | Event | When it fires | Recipients |
 |-------|---------------|------------|
-| **Job finished** (`job.finished`) | A single agent run finishes with an outcome that notifies. | The user who started the run. |
-| **Job batch finished** (`job_batch.finished`) | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run. | The batch owner and, for a [scheduled](scheduled-jobs.md) batch, its subscribers. |
-| **Schedule finished** (`schedule.finished`) | A run of a [scheduled job](scheduled-jobs.md) finishes with an outcome that notifies. | The schedule's owner and subscribers. |
-| **Schedule can't run** (`schedule_dispatch.failed`) | A [scheduled job](scheduled-jobs.md#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted. | The schedule's owner. |
+| **Job finished** (`job.finished`) | A single agent run finishes with an outcome that notifies. | The user who started the run, or every active admin for a [service account](../getting-started/accounts.md#service-accounts)'s run. |
+| **Job batch finished** (`job_batch.finished`) | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run. | The batch owner and, for a [scheduled](scheduled-jobs.md) batch, its subscribers, or every active admin for a service account's batch. |
+| **Schedule finished** (`schedule.finished`) | A run of a [scheduled job](scheduled-jobs.md) finishes with an outcome that notifies. | The schedule's owner and subscribers, or every active admin for a schedule a service account owns. |
+| **Schedule can't run** (`schedule_dispatch.failed`) | A [scheduled job](scheduled-jobs.md#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted. | The schedule's owner, or every active admin for a schedule a service account owns. |
 
 A batch is a group of runs that share a batch ID, for example a scheduled job that fans out across several repositories. For a multi-run batch, DAIV suppresses the per-run notifications and sends one **Job batch finished** rollup once the last run has finished. The rollup says how many runs notified and how many were all-clear. A run waiting for an answer counts as notifying, and the rollup lists it right after the failures.
 
@@ -41,6 +41,8 @@ DAIV reaches you through channels. In-app notifications are always on. Email, Ro
 | **Telegram** | A direct message from the DAIV bot. | An administrator has enabled Telegram, and you have connected your chat. |
 
 A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.
+
+The subject of a **Job finished** or **Schedule finished** notification about a service account's run names the service account, such as `RT needs input on group/project`. A notification an admin gets about a service account's runs ends with why they got it, such as `RT's runs on group/project reach every admin, so you got this as an admin.`, which Rocket.Chat and Telegram show as a **Why** row.
 
 An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read, newest first: up to 5, then how many more. **Job finished**, **Schedule finished**, [**CI still failing**](pipeline-watch.md#notifications) and the message that DAIV [paused the session](sessions.md#the-session-inbox) list them after the message's other details. A **Job batch finished** rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.
 

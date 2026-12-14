@@ -12,8 +12,10 @@ from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EventType
 from notifications.models import Notification
 from notifications.policy import SOURCE_SCHEDULE
+from notifications.run_notifiers import deliver_to_recipients
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 
+from accounts.models import Role, User
 from schedules.models import DispatchError, Frequency, ScheduledJob
 
 pytestmark = pytest.mark.django_db
@@ -170,3 +172,84 @@ class TestPayload:
         emit_schedule_dispatch_failed(failing_schedule.pk)
 
         assert Notification.objects.get().context["last_run"] == "Never"
+
+
+ACCOUNT_WHY = "RT owns this schedule, so every admin hears when it can't run."
+ACCOUNT_SUMMARY = (
+    "A scheduled run was skipped because RT can't reach acme/infra: a service account reaches only the repositories "
+    "on its list that DAIV can reach. Add it on RT's page, or remove it from this schedule. DAIV tries again at the "
+    "next scheduled time. You won't get this message again unless the schedule recovers and then fails again."
+)
+
+
+def _admin(username: str) -> User:
+    return User.objects.create_user(username=username, email=f"{username}@test.com", role=Role.ADMIN)
+
+
+@pytest.fixture
+def admins(admin_user):
+    """The active admins, admin and dora; eli is an inactive admin."""
+    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+    return [admin_user, _admin("dora")]
+
+
+@pytest.fixture
+def account_schedule(service_account):
+    return ScheduledJob.objects.create(
+        user=service_account,
+        name="Infra audit",
+        prompt="p",
+        repos=[{"repo_id": "acme/infra", "ref": ""}],
+        frequency=Frequency.WEEKDAYS,
+        time=time(9, 0),
+        failing_since=FAILING_SINCE,
+        dispatch_error=DispatchError.REPO_ACCESS_DENIED,
+        dispatch_error_repo_ids=["acme/infra"],
+    )
+
+
+class TestServiceAccountSchedule:
+    def test_every_active_admin_is_told_as_an_admin(self, account_schedule, admins, member_user):
+        emit_schedule_dispatch_failed(account_schedule.pk)
+
+        notifications = list(Notification.objects.select_related("recipient"))
+        assert {notification.recipient.username for notification in notifications} == {"admin", "dora"}
+        for notification in notifications:
+            assert notification.subject == 'Schedule "Infra audit" can\'t run'
+            assert notification.body == f"{ACCOUNT_SUMMARY}\n\n{ACCOUNT_WHY}"
+            assert notification.context["summary"] == ACCOUNT_SUMMARY
+            assert notification.context["why"] == ACCOUNT_WHY
+            assert notification.context["as_admin"] is True
+
+    def test_several_unreachable_repositories_are_added_or_removed_together(self, account_schedule, admins):
+        account_schedule.dispatch_error_repo_ids = ["acme/infra", "acme/web"]
+        account_schedule.save(update_fields=["dispatch_error_repo_ids"])
+
+        emit_schedule_dispatch_failed(account_schedule.pk)
+
+        summary = Notification.objects.get(recipient=admins[0]).context["summary"]
+        assert summary.startswith(
+            "A scheduled run was skipped because RT can't reach acme/infra, acme/web: a service account reaches only "
+            "the repositories on its list that DAIV can reach. Add them on RT's page, or remove them from this "
+            "schedule. "
+        )
+
+    def test_a_repeat_emit_for_the_same_streak_sends_nothing_more(self, account_schedule, admins):
+        emit_schedule_dispatch_failed(account_schedule.pk)
+        with patch("notifications.schedule_notifiers.deliver_to_recipients") as deliver:
+            emit_schedule_dispatch_failed(account_schedule.pk)
+
+        deliver.assert_not_called()
+        assert Notification.objects.count() == 2
+
+    def test_an_admin_added_during_the_streak_is_told_and_the_others_are_not_told_again(
+        self, account_schedule, admin_user
+    ):
+        emit_schedule_dispatch_failed(account_schedule.pk)
+        newcomer = _admin("fay")
+
+        with patch("notifications.schedule_notifiers.deliver_to_recipients", wraps=deliver_to_recipients) as deliver:
+            emit_schedule_dispatch_failed(account_schedule.pk)
+
+        assert deliver.call_args.args[0] == [newcomer]
+        assert sorted(Notification.objects.values_list("recipient__username", flat=True)) == ["admin", "fay"]

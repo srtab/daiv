@@ -332,21 +332,35 @@ class RunQuerySet(models.QuerySet["Run"]):
     def with_retried(self, user: User) -> models.QuerySet[Run]:
         """Annotate ``retried``: a later run in another session took the run up again.
 
-        That is a later run of the same schedule, or a later prompt-driven run ``user`` started on the same
-        repository with the same prompt.
+        That is a later run of the same schedule, or a later prompt-driven run on the same repository with the same
+        prompt, started by ``user`` or, for a service account's run, by that service account.
         """
+        from accounts.models import User
         from sessions.models import SessionOrigin
 
         later = models.Q(created_at__gt=models.OuterRef("created_at")) & ~models.Q(session=models.OuterRef("session"))
         rerun = self.model.objects.filter(later, session__scheduled_job=models.OuterRef("session__scheduled_job"))
-        retry = (
+        same_prompt = (
             self.model.objects
-            .started_by(user)
             .filter(later, trigger_type__in=SessionOrigin.prompt_driven())
             .filter(repo_id=models.OuterRef("repo_id"), prompt=models.OuterRef("prompt"))
             .exclude(prompt="")
         )
-        return self.annotate(retried=models.Exists(rerun) | models.Exists(retry))
+        retry = same_prompt.filter(_started_by_q(user))
+        account_retry = same_prompt.filter(user=models.OuterRef("user"), user__in=User.objects.service_accounts())
+        return self.annotate(retried=models.Exists(rerun) | models.Exists(retry) | models.Exists(account_retry))
+
+    def ended_by_session_owner(self, session: Any = None, owner: Any = None) -> models.QuerySet[Run]:
+        """The ended runs of ``session`` that its ``owner`` started, newest first. Without them, both come from an outer
+        ``Session`` row, for a ``Subquery``.
+
+        The first is a service-account session's audience run: an unended run has no audience yet (AD-6).
+        """
+        from sessions.models import RunStatus
+
+        if session is None:
+            session, owner = models.OuterRef("pk"), models.OuterRef("user")
+        return self.filter(session=session, user=owner, status__in=RunStatus.terminal()).order_by(*_NEWEST_FIRST)
 
 
 class RunManager(models.Manager.from_queryset(RunQuerySet)):

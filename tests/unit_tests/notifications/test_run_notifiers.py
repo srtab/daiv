@@ -5,19 +5,23 @@ from unittest.mock import patch
 from django.utils import timezone
 
 import pytest
-from notifications.choices import ChannelType, EnvelopeStatus
-from notifications.models import Notification, NotificationDelivery, RunEnvelope
+from notifications.choices import ChannelType, EnvelopeStatus, EventType
+from notifications.models import Notification, NotificationDelivery, RunAudience, RunEnvelope
 from notifications.policy import NOTIFY_WORTHY_STATUSES, RECLASSIFY_MAX_AGE
 from notifications.run_notifiers import (
     ACTIONABLE_CONTEXT_LIMIT,
     MERGE_REQUEST_URLS_CONTEXT_LIMIT,
     NOTABLE_RUNS_CONTEXT_LIMIT,
+    deliver_to_recipients,
     emit_run_notification,
+    resolve_recipients,
 )
+from notifications.tasks import _redrive_run
 from sessions.legs import NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin
 
-from accounts.models import User
+from accounts.models import Role, User
+from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -853,3 +857,191 @@ class TestNeedsInputNotification:
             run, envelope = _classified_run(session, status=EnvelopeStatus.NEEDS_INPUT, user=member_user)
             emit_run_notification(run, envelope)
         assert Notification.objects.filter(recipient=member_user, event_type="job.finished").count() == 2
+
+
+RT_REPO = "acme/infra"
+RT_WHY = "RT's runs on acme/infra reach every admin, so you got this as an admin."
+
+
+@pytest.fixture
+def admins(admin_user):
+    """The active admins, admin and dora; eli is an inactive admin."""
+    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+    return [admin_user, dora]
+
+
+def _account_run(account, *, status=EnvelopeStatus.FAILED, summary="Disk is full", findings=0, scheduled_job=None):
+    origin = SessionOrigin.SCHEDULE if scheduled_job else SessionOrigin.API_JOB
+    session = _session(
+        origin=origin, thread_id=str(uuid.uuid4()), repo_id=RT_REPO, user=account, scheduled_job=scheduled_job
+    )
+    run = _run(session, trigger_type=origin, repo_id=RT_REPO, user=account, finished_at=timezone.now())
+    actionable = [{"id": str(i), "kind": "bug", "label": "x", "ref": "y", "schema_version": 1} for i in range(findings)]
+    return run, RunEnvelope.objects.create(run=run, status=status, summary=summary, actionable=actionable)
+
+
+def _recipients(**filters) -> set[str]:
+    return set(Notification.objects.filter(**filters).values_list("recipient__username", flat=True))
+
+
+@pytest.mark.django_db
+class TestServiceAccountRuns:
+    def test_every_active_admin_hears_the_accounts_run_and_nobody_else(self, service_account, admins, member_user):
+        emit_run_notification(*_account_run(service_account))
+
+        assert _recipients(event_type=EventType.JOB_FINISHED) == {"admin", "dora"}
+
+    def test_a_muted_run_tells_no_one(self, service_account, admins):
+        run, envelope = _account_run(service_account)
+        Run.objects.filter(pk=run.pk).update(muted=True)
+        run.refresh_from_db()
+
+        emit_run_notification(run, envelope)
+
+        assert not Notification.objects.exists()
+
+    def test_its_recipients_are_its_stored_audience(self, service_account, admins, member_user):
+        run, _envelope = _account_run(service_account)
+        RunAudience.objects.create(run=run, user=member_user, fallback=False)
+
+        assert resolve_recipients(run) == {member_user.pk: member_user}
+
+    @pytest.mark.parametrize(
+        ("status", "findings", "subject"),
+        [
+            (EnvelopeStatus.NEEDS_INPUT, 0, "RT needs input on acme/infra"),
+            (EnvelopeStatus.FAILED, 0, "RT failed on acme/infra"),
+            (EnvelopeStatus.FOUND_ISSUES, 2, "RT found 2 issue(s) on acme/infra"),
+            (EnvelopeStatus.NEEDS_ATTENTION, 0, "RT needs attention on acme/infra"),
+        ],
+    )
+    def test_the_subject_names_the_account_and_the_repository(self, service_account, admins, status, findings, subject):
+        emit_run_notification(*_account_run(service_account, status=status, findings=findings))
+
+        assert list(Notification.objects.values_list("subject", flat=True)) == [subject, subject]
+
+    def test_an_all_clear_a_ci_failure_woke_says_the_account_finished(self, service_account, admins):
+        run, envelope = _account_run(service_account, status=EnvelopeStatus.ALL_CLEAR)
+        make_event(run.session, EventKind.CI_FAILED, run=run, state=EventState.HANDLED, wake=True)
+
+        emit_run_notification(run, envelope)
+
+        assert list(Notification.objects.values_list("subject", flat=True)) == ["RT finished on acme/infra"] * 2
+
+    def test_the_admin_fallback_is_told_why(self, service_account, admins):
+        emit_run_notification(*_account_run(service_account))
+
+        notifications = list(Notification.objects.all())
+        assert len(notifications) == 2
+        for notification in notifications:
+            assert notification.body == f"Disk is full\n\n{RT_WHY}"
+            assert notification.context["why"] == RT_WHY
+
+    def test_people_chosen_for_the_run_hear_it_without_a_why(self, service_account, admins, member_user):
+        run, envelope = _account_run(service_account)
+        RunAudience.objects.create(run=run, user=member_user, fallback=False)
+
+        emit_run_notification(run, envelope)
+
+        notification = Notification.objects.get()
+        assert notification.recipient == member_user
+        assert notification.body == "Disk is full"
+        assert "why" not in notification.context
+
+    def test_a_run_of_a_schedule_the_account_owns_reaches_its_audience(self, service_account, admins):
+        schedule = ScheduledJob.objects.create(
+            user=service_account,
+            name="nightly",
+            prompt="p",
+            repos=[{"repo_id": RT_REPO, "ref": ""}],
+            frequency=Frequency.DAILY,
+            time="12:00",
+        )
+
+        emit_run_notification(*_account_run(service_account, scheduled_job=schedule))
+
+        assert _recipients(event_type=EventType.SCHEDULE_FINISHED) == {"admin", "dora"}
+        assert set(Notification.objects.values_list("subject", flat=True)) == {"RT failed on acme/infra"}
+
+    def test_a_persons_run_in_the_accounts_schedule_session_reaches_that_person(
+        self, service_account, admins, member_user
+    ):
+        schedule = ScheduledJob.objects.create(
+            user=service_account, name="nightly", prompt="p", repos=[{"repo_id": RT_REPO, "ref": ""}]
+        )
+        session = _session(
+            origin=SessionOrigin.SCHEDULE,
+            thread_id=str(uuid.uuid4()),
+            repo_id=RT_REPO,
+            user=service_account,
+            scheduled_job=schedule,
+        )
+        run, envelope = _classified_run(
+            session, status=EnvelopeStatus.FAILED, trigger_type=SessionOrigin.CHAT, user=member_user
+        )
+
+        emit_run_notification(run, envelope)
+
+        assert _recipients() == {"member"}
+        run = Run.objects.select_related("envelope", "session__scheduled_job").get(pk=run.pk)
+        with patch("notifications.tasks._notify_classified") as re_emit:
+            assert _redrive_run(run) is False
+        re_emit.assert_not_called()
+
+    def test_it_reaches_the_audience_stored_at_its_end_not_todays_admins(self, service_account, admins, member_user):
+        admin, dora = admins
+        run, envelope = _account_run(service_account)
+        Run.objects.filter(pk=run.pk).update(status=RunStatus.RUNNING)
+        Run.objects.finish(run, RunStatus.FAILED, finished_at=timezone.now())
+        User.objects.filter(pk=admin.pk).update(role=Role.MEMBER)
+        User.objects.filter(pk=member_user.pk).update(role=Role.ADMIN)
+
+        emit_run_notification(Run.objects.select_related("user", "session").get(pk=run.pk), envelope)
+
+        assert _recipients() == {"admin", "dora"}
+
+    def test_a_service_account_recipient_is_skipped_with_a_warning(self, service_account, admin_user, caplog):
+        with caplog.at_level(logging.WARNING, logger="daiv.notifications"):
+            deliver_to_recipients(
+                [service_account, admin_user],
+                source_type="sessions.Run",
+                source_id="42",
+                event_type=EventType.JOB_FINISHED,
+                subject="s",
+                body="b",
+                link_url="/",
+                channels=[],
+                context={},
+            )
+
+        assert _recipients() == {"admin"}
+        assert f"Skipped a notification for sessions.Run=42 to service account pk={service_account.pk}" in caplog.text
+
+    @staticmethod
+    def _classify_batch(runs):
+        for run in runs:
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now())
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, EnvelopeStatus.FAILED))
+
+    def test_a_batch_rollup_tells_the_fallback_why_naming_its_repositories(self, service_account, admins):
+        runs = _make_run_batch(service_account, statuses=[RunStatus.SUCCESSFUL] * 2, repos=["acme/infra", "acme/web"])
+
+        self._classify_batch(runs)
+
+        why = "RT's runs on acme/infra, acme/web reach every admin, so you got this as an admin."
+        rollups = list(Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED))
+        assert {rollup.recipient.username for rollup in rollups} == {"admin", "dora"}
+        for rollup in rollups:
+            assert rollup.body.endswith(f" (of 2 runs).\n\n{why}")
+            assert rollup.context["why"] == why
+
+    def test_a_batch_rollup_reaches_everyone_who_hears_one_of_its_runs(self, service_account, admins, member_user):
+        first, second = _make_run_batch(service_account, statuses=[RunStatus.SUCCESSFUL] * 2)
+        RunAudience.objects.create(run=first, user=member_user, fallback=False)
+        RunAudience.objects.create(run=second, user=admins[1], fallback=False)
+
+        self._classify_batch([first, second])
+
+        assert _recipients(event_type=EventType.JOB_BATCH_FINISHED) == {"member", "dora"}

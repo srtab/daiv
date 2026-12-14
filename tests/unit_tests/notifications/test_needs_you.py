@@ -8,10 +8,13 @@ from django.utils import timezone
 
 import pytest
 from notifications.choices import EnvelopeStatus
-from notifications.models import RunEnvelope
+from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
+from accounts.models import Role, User
+from schedules.models import DispatchError, ScheduledJob
+from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event, make_leg_session
 
 
@@ -159,3 +162,157 @@ class TestRule:
         _pause(_session(member_user, SessionOrigin.PIPELINE_WEBHOOK, days_ago=1, archived_at=timezone.now()))
 
         assert NeedsYou(member_user).count() == 0
+
+
+@pytest.fixture
+def admins(admin_user, member_user):
+    """``admin_user`` and Dora are active admins; Eli is an inactive admin."""
+    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+    return admin_user, dora
+
+
+def _rt_session(service_account, *, status=RunStatus.WAITING_INPUT, audience=None, **fields) -> Session:
+    """RT's session whose newest run has ``status``; ``audience`` stores rows ``(user, fallback)``."""
+    session = _session(service_account, SessionOrigin.API_JOB, status=status, **fields)
+    run = session.runs.get()
+    for user, fallback in audience or ():
+        RunAudience.objects.create(run=run, user=user, fallback=fallback)
+    return session
+
+
+def _heard(user) -> list[tuple[str, str | None, bool]]:
+    return [(item.outcome.key, item.account and item.account.name, item.as_admin) for item in NeedsYou(user).items()]
+
+
+@pytest.mark.django_db
+class TestServiceAccountRuns:
+    def test_its_stored_audience_hears_it_as_admins(self, admins, member_user, service_account):
+        admin, dora = admins
+        _rt_session(service_account, audience=[(admin, True), (dora, True)])
+
+        assert _heard(admin) == _heard(dora) == [("needs-input", "RT", True)]
+        assert NeedsYou(admin).count() == 1
+        assert _heard(member_user) == []
+        assert _heard(service_account) == []
+
+    def test_a_run_ended_with_no_audience_stored_reaches_every_active_admin(self, admins, member_user, service_account):
+        admin, dora = admins
+        _rt_session(service_account)
+
+        assert _heard(admin) == _heard(dora) == [("needs-input", "RT", True)]
+        assert _heard(member_user) == []
+        assert NeedsYou(service_account).count() == 0
+
+    def test_an_unended_run_with_no_audience_is_listed_to_no_one(self, admins, service_account):
+        _rt_session(service_account, status=RunStatus.RUNNING)
+        RunEnvelope.objects.create(run=Run.objects.get(), status=EnvelopeStatus.FOUND_ISSUES)
+
+        assert NeedsYou(admins[0]).count() == 0
+
+    def test_an_admin_promoted_after_it_ended_does_not_hear_it(self, admins, member_user, service_account):
+        admin, _ = admins
+        _rt_session(service_account, audience=[(admin, True)])
+        User.objects.filter(pk=member_user.pk).update(role=Role.ADMIN)
+
+        assert NeedsYou(User.objects.get(pk=member_user.pk)).count() == 0
+
+    def test_a_demoted_member_hears_it_while_they_can_view_the_session(self, admins, member_user, service_account):
+        admin, dora = admins
+        session = _rt_session(service_account, status=RunStatus.FAILED, audience=[(member_user, True)])
+
+        assert NeedsYou(member_user).count() == 0
+        assert _heard(dora) == _heard(admin) == []
+        grant_read_access(member_user, session.repo_id)
+        assert _heard(member_user) == [("failed", "RT", True)]
+        assert _heard(dora) == []
+
+    def test_a_muted_run_still_needs_its_audience(self, admins, service_account):
+        session = _rt_session(service_account, status=RunStatus.FAILED, audience=[(admins[0], True)])
+        Run.objects.filter(session=session).update(muted=True)
+
+        assert _heard(admins[0]) == [("failed", "RT", True)]
+
+    def test_a_newer_run_in_the_session_takes_it_off(self, admins, service_account):
+        admin, dora = admins
+        session = _rt_session(service_account, audience=[(admin, True), (dora, True)], days_ago=1)
+        Run.objects.create(
+            session=session,
+            status=RunStatus.RUNNING,
+            trigger_type=SessionOrigin.CHAT,
+            repo_id=session.repo_id,
+            user=admin,
+        )
+
+        assert NeedsYou(admin).count() == NeedsYou(dora).count() == 0
+
+    def test_the_account_running_its_prompt_again_takes_the_failure_off(self, admins, service_account):
+        admin, _ = admins
+        failed = _rt_session(service_account, status=RunStatus.FAILED, audience=[(admin, True)], days_ago=1)
+        Run.objects.filter(session=failed).update(prompt="Fix the build")
+        retry = _rt_session(service_account, status=RunStatus.RUNNING)
+        Run.objects.filter(session=retry).update(prompt="Fix the build")
+
+        assert NeedsYou(admin).count() == 0
+
+    def test_a_persons_run_is_not_marked(self, admins, service_account):
+        admin, _ = admins
+        _session(admin, SessionOrigin.CHAT, status=RunStatus.FAILED)
+
+        assert _heard(admin) == [("failed", None, False)]
+
+
+@pytest.mark.django_db
+class TestServiceAccountPauses:
+    def test_its_paused_session_reaches_its_audience_as_admins(self, admins, member_user, service_account):
+        admin, dora = admins
+        session = _rt_session(service_account, status=RunStatus.SUCCESSFUL, audience=[(admin, True)], days_ago=1)
+        _pause(session)
+
+        assert _heard(admin) == [("paused", "RT", True)]
+        assert _heard(dora) == []
+        assert NeedsYou(member_user).count() == 0
+
+    def test_a_member_its_audience_run_stores_hears_it_while_they_can_view_the_session(
+        self, admins, member_user, service_account
+    ):
+        session = _rt_session(service_account, status=RunStatus.SUCCESSFUL, audience=[(member_user, True)], days_ago=1)
+        _pause(session)
+
+        assert NeedsYou(member_user).count() == 0
+        grant_read_access(member_user, session.repo_id)
+        assert _heard(member_user) == [("paused", "RT", True)]
+
+    def test_a_paused_session_with_no_ended_run_reaches_every_active_admin(self, admins, service_account):
+        session = _rt_session(service_account, status=RunStatus.RUNNING, days_ago=1)
+        _pause(session)
+
+        assert _heard(admins[0]) == _heard(admins[1]) == [("paused", "RT", True)]
+        assert NeedsYou(admins[1]).count() == 1
+
+
+@pytest.mark.django_db
+class TestServiceAccountSchedules:
+    def _failing(self, owner) -> ScheduledJob:
+        job = ScheduledJob.objects.create(
+            user=owner, name="nightly", prompt="p", repos=[{"repo_id": "acme/infra", "ref": ""}], frequency="daily"
+        )
+        fields = job.record_dispatch_failure(
+            DispatchError.REPO_ACCESS_DENIED, at=timezone.now(), repo_ids=["acme/infra"]
+        )
+        job.save(update_fields=fields)
+        return job
+
+    def test_every_active_admin_hears_it_cant_run(self, admins, member_user, service_account):
+        self._failing(service_account)
+
+        assert _heard(admins[0]) == _heard(admins[1]) == [("cant-run", "RT", True)]
+        assert NeedsYou(admins[1]).count() == 1
+        assert NeedsYou(member_user).count() == 0
+        assert NeedsYou(service_account).count() == 0
+
+    def test_a_persons_failing_schedule_reaches_its_owner_only(self, admins, member_user):
+        self._failing(member_user)
+
+        assert _heard(member_user) == [("cant-run", None, False)]
+        assert NeedsYou(admins[0]).count() == 0

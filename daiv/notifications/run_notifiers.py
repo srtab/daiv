@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 
 from codebase.authorization import viewable_repo_ids
+from notifications.audience import is_fallback, is_service_account_run, resolve_audience, why_line
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EnvelopeStatus
 from notifications.policy import (
@@ -139,7 +140,11 @@ def _batch_duration(rows: list[BatchRow]) -> float | None:
 
 
 def resolve_recipients(run) -> dict[int, object]:
-    if is_schedule_run(run):
+    """Who hears ``run``: a service account's run, its schedule runs included, its stored audience; a schedule run a
+    person owns, its owner and subscribers; any other run the person who started it."""
+    if is_service_account_run(run):
+        return {member.pk: member for member in resolve_audience(run)}
+    if is_schedule_run(run) and not run.session.scheduled_job.user.is_service_account:
         schedule = run.session.scheduled_job
         recipients: dict[int, object] = {schedule.user_id: schedule.user}
         for sub in schedule.subscribers.all():
@@ -150,9 +155,36 @@ def resolve_recipients(run) -> dict[int, object]:
     return {}
 
 
+def resolve_batch_recipients(run, siblings) -> dict[int, object]:
+    """Who hears the rollup of ``run``'s batch: for a service account's batch, everyone who hears one of its runs."""
+    if not is_service_account_run(run):
+        return resolve_recipients(run)
+    recipients: dict[int, object] = {}
+    for sibling in siblings.select_related("user"):
+        for member in resolve_audience(sibling):
+            recipients.setdefault(member.pk, member)
+    return recipients
+
+
+def _account_subject(run, status: str, count: int) -> str:
+    params = {"account": run.user.name, "repo": run.repo_id, "count": count}
+    if status == EnvelopeStatus.FOUND_ISSUES:
+        return _("%(account)s found %(count)d issue(s) on %(repo)s") % params
+    if status == EnvelopeStatus.NEEDS_ATTENTION:
+        return _("%(account)s needs attention on %(repo)s") % params
+    if status == EnvelopeStatus.NEEDS_INPUT:
+        return _("%(account)s needs input on %(repo)s") % params
+    if status == EnvelopeStatus.FAILED:
+        return _("%(account)s failed on %(repo)s") % params
+    if status == EnvelopeStatus.ALL_CLEAR:
+        return _("%(account)s finished on %(repo)s") % params
+    raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
+
+
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
     from sessions.models import RunStatus
 
+    is_account = is_service_account_run(run)
     is_schedule = is_schedule_run(run)
     repo = run.repo_id
     name = run.session.scheduled_job.name if is_schedule else ""
@@ -162,7 +194,9 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
 
     # The caller gates on notifies() first, which lets an all-clear through only for a run a CI failure woke;
     # an unmatched status would leave subject unbound, so the else raises instead of guessing.
-    if is_schedule:
+    if is_account:
+        subject = _account_subject(run, status, count)
+    elif is_schedule:
         params = {"name": name, "owner": owner, "repo": repo, "count": count}
         if status == EnvelopeStatus.FOUND_ISSUES:
             subject = _("'%(name)s' found %(count)d issue(s) on %(repo)s — %(owner)s") % params
@@ -192,6 +226,9 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
             raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
 
     body = envelope.summary or subject
+    why = why_line(run.user, repo) if is_account and is_fallback(run) else ""
+    if why:
+        body = f"{body}\n\n{why}"
     findings, findings_overflow = _actionable_context(envelope)
 
     context = {
@@ -218,6 +255,8 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
         "total_tokens": run.total_tokens,
         "cost_usd": float(run.cost_usd) if run.cost_usd is not None else None,
     }
+    if why:
+        context["why"] = why
     return subject, body, context
 
 
@@ -245,6 +284,9 @@ def _render_batch_payload(
         "%(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, "
         "%(clear)d all-clear (of %(total)d runs)."
     ) % {**agg, "total": total}
+    why = why_line(run.user, _summarize_repos(repo_ids)) if is_service_account_run(run) and is_fallback(run) else ""
+    if why:
+        body = f"{body}\n\n{why}"
 
     notable_runs, notable_runs_overflow = _notable_runs_context(rows)
 
@@ -272,6 +314,8 @@ def _render_batch_payload(
         "total_tokens": usage["total_tokens"],
         "cost_usd": usage["cost_usd"],
     }
+    if why:
+        context["why"] = why
     return subject, body, context
 
 
@@ -301,7 +345,7 @@ def deliver_to_recipients(
     At-least-once-then-deduped: the unique constraint makes a repeat insert raise IntegrityError. A row
     already present under the same key is the benign dedup (raced or re-driven); its absence is a real
     bug. The existence check reuses the insert's key so the two can't diverge. One recipient's failure
-    never blocks the others.
+    never blocks the others. A service account is never a recipient: nobody reads its notifications.
 
     ``session``, the one the notification is about, adds to each recipient's context the URLs of its merge requests
     (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
@@ -310,6 +354,9 @@ def deliver_to_recipients(
     merge_request_links = _session_merge_request_links(session) if session is not None else []
     for recipient in recipients:
         pk = getattr(recipient, "pk", None)
+        if getattr(recipient, "is_service_account", False):
+            logger.warning("Skipped a notification for %s=%s to service account pk=%s", source_type, source_id, pk)
+            continue
         try:
             notify(
                 recipient=recipient,
@@ -356,7 +403,7 @@ def _handle_batch_completion(run, siblings, total: int) -> None:
     if notable == 0 or run.effective_muted:
         return
 
-    recipients = resolve_recipients(run)
+    recipients = resolve_batch_recipients(run, siblings)
     if not recipients:
         logger.warning(
             "Run batch %s completed with no resolvable recipients (run_pk=%s, total=%d)", run.batch_id, run.pk, total

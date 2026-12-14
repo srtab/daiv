@@ -51,3 +51,13 @@ class TestMergeRequestRows:
             Row("Pipeline", "https://ci.example.com/p/100", wide=True, whole_lines=True),
             MR_ROW,
         ]
+
+
+class TestWhyRow:
+    @pytest.mark.parametrize("event_type", list(EVENT_ROWS))
+    def test_why_the_reader_got_it_closes_the_rows(self, event_type):
+        why = "RT's runs on group/repo reach every admin, so you got this as an admin."
+
+        rows = _rows(event_type, merge_request_urls=[MR_URL], why=why)
+
+        assert rows == [*_rows(event_type), MR_ROW, Row("Why", why, wide=True)]

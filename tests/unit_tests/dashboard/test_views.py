@@ -28,7 +28,7 @@ from dashboard.home import NEEDS_YOU_LIMIT
 from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
-from notifications.models import RunEnvelope
+from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou
 from pydantic import HttpUrl
 from sessions.models import (
@@ -635,6 +635,27 @@ class TestNeedsYouPanel:
         _failing_schedule(member_user, failing_since=None, dispatch_error="")
 
         assert _needs_you(member_client)["items"] == []
+
+    def test_a_service_accounts_run_an_admin_hears_as_the_fallback_says_whose_and_why(
+        self, admin_user, admin_client, service_account
+    ):
+        rt = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.MCP_JOB, repo_id="acme/infra", user=service_account
+        )
+        RunAudience.objects.create(run=_add_latest_run(rt, RunStatus.FAILED), user=admin_user, fallback=True)
+        own = _make_session(admin_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=1)
+
+        soup = BeautifulSoup(admin_client.get(reverse("dashboard")).content, "html.parser")
+
+        items = {li.a["href"]: li for li in soup.select('[data-testid="needs-you-items"] li')}
+        rt_item = items[reverse("session_detail", args=[rt.thread_id])]
+        own_item = items[reverse("session_detail", args=[own.thread_id])]
+        glyph = rt_item.select_one('[role="img"]')
+        assert glyph["aria-label"] == "RT (service account)"
+        assert glyph.parent.get_text(strip=True) == "RT"
+        assert rt_item.select_one(".meta-pill").get_text(strip=True) == "As admin"
+        assert own_item.select_one('[role="img"]') is None
+        assert own_item.select_one(".meta-pill") is None
 
     def test_a_teammates_items_do_not_appear(self, admin_user, admin_client, member_user):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)

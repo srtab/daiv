@@ -1,26 +1,32 @@
 """Needs you: what is waiting on a user, derived from the state of their sessions and schedules.
 
 Home's panel, the sidebar badge and the notifications page all read it, so they show the same list and number.
+
+Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
+paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
+session, and every active admin while an ended run has none stored; its failing schedules reach every active admin.
+A service account's own Needs you is empty.
 """
 
 from datetime import datetime, timedelta
+from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
-from django.db.models import Case, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
 
 from sessions.models import InboxEvent, QuietReason, Run, RunStatus, Session, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
 
+from accounts.models import User
 from notifications.choices import EnvelopeStatus
+from notifications.models import RunAudience
 from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, PAUSED, Outcome
 from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Collection
-
-    from accounts.models import User
 
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at MAX_AGE, a schedule when it can run again.
@@ -44,12 +50,20 @@ _OUTCOMES_BY_KEY = {
 }
 
 
+class Account(NamedTuple):
+    """The service account an item comes from, as its glyph reads it."""
+
+    name: str
+
+
 class NeedsYouItem(NamedTuple):
     outcome: Outcome
     title: str
     detail: str
     url: str
     at: datetime | None
+    account: Account | None = None
+    as_admin: bool = False
 
     @property
     def severity(self) -> int:
@@ -57,14 +71,16 @@ class NeedsYouItem(NamedTuple):
 
 
 class NeedsYou:
-    """What is waiting on ``user`` now: their runs that are the newest in their session and left them something to do,
-    their paused sessions and their failing schedules."""
+    """What is waiting on ``user`` now: the runs that are the newest in their session and left them something to do,
+    the paused sessions and the failing schedules they hear. ``as_admin`` marks an item a reader hears only because
+    they are an admin: the admin fallback of a service account's run, or a service account's schedule."""
 
     def __init__(self, user: User):
         self.user = user
         now = timezone.now()
         self._active_since = now - MAX_AGE
         self._rules = self._rules_at(now)
+        self._is_active_admin = user.is_admin and user.is_active
 
     @staticmethod
     def lists_envelope(trigger_type: str, status: str) -> bool:
@@ -83,7 +99,15 @@ class NeedsYou:
                 )
             )
             .order_by("needs_you_rank", "-session__last_active_at")
-            .values("needs_you_outcome", "session_id", "session__title", "session__repo_id", "session__last_active_at")
+            .values(
+                "needs_you_outcome",
+                "session_id",
+                "session__title",
+                "session__repo_id",
+                "session__last_active_at",
+                "account_name",
+                "as_admin",
+            )
         )
         items = [
             self._session_item(
@@ -92,13 +116,23 @@ class NeedsYou:
                 run["session__title"],
                 run["session__repo_id"],
                 run["session__last_active_at"],
+                account_name=run["account_name"],
+                as_admin=run["as_admin"],
             )
             for run in run_rows
         ]
         paused = self._paused_sessions(listed=[run["session_id"] for run in run_rows])
         items += [
-            self._session_item(PAUSED, row["thread_id"], row["title"], row["repo_id"], row["paused_at"])
-            for row in paused.values("thread_id", "title", "repo_id", "paused_at")
+            self._session_item(
+                PAUSED,
+                row["thread_id"],
+                row["title"],
+                row["repo_id"],
+                row["paused_at"],
+                account_name=row["account_name"],
+                as_admin=row["as_admin"],
+            )
+            for row in paused.values("thread_id", "title", "repo_id", "paused_at", "account_name", "as_admin")
         ]
         items += [
             NeedsYouItem(
@@ -107,8 +141,10 @@ class NeedsYou:
                 detail=schedule.dispatch_error_message,
                 url=reverse("schedule_detail", kwargs={"pk": schedule.pk}),
                 at=schedule.failing_since,
+                account=Account(schedule.user.name) if schedule.user.is_service_account else None,
+                as_admin=schedule.user.is_service_account,
             )
-            for schedule in self._failing_schedules()
+            for schedule in self._failing_schedules().select_related("user")
         ]
         items.sort(key=lambda item: (item.severity, -(item.at.timestamp() if item.at else 0)))
         return items
@@ -141,11 +177,43 @@ class NeedsYou:
         ]
         return sorted(rules, key=lambda rule: _SEVERITY[rule[1].key])
 
+    def _service_accounts(self) -> QuerySet[User]:
+        return User.objects.service_accounts()
+
+    @cached_property
+    def _viewable_sessions(self) -> QuerySet[Session] | None:
+        """The sessions the user may view, which a stored audience row needs; ``None`` for an active admin, who views
+        every session. Built only for a reader some run's audience holds, as building it reads the DB."""
+        if self._is_active_admin:
+            return None
+        if not RunAudience.objects.filter(user=self.user).exists():
+            return Session.objects.none()
+        return Session.objects.visible_to(self.user)
+
+    def _heard(self, run_ref: str, *, viewable: Q, ended: Q) -> tuple[Q, Q]:
+        """Whether the user hears the service account's run ``run_ref`` names, and whether as an admin: a member of its
+        stored audience who can view its session (``viewable``), or, while the run is ``ended`` with none stored, an
+        active admin."""
+        member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user))
+        fallback_member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user, fallback=True))
+        if not self._is_active_admin:
+            return member & viewable, Q(fallback_member)
+        unheard = ~Exists(RunAudience.objects.filter(run=OuterRef(run_ref))) & ended
+        return member | unheard, fallback_member | unheard
+
     def _runs(self) -> QuerySet[Run]:
-        """At most one run per session: its newest, when it is the user's and left them something to do."""
+        """At most one run per session: its newest, when the user hears it and it left them something to do. A person
+        hears their own runs; a service account's run reaches its stored audience, or every active admin once it has
+        ended with none."""
+        service_account = Q(user__in=self._service_accounts())
+        viewable = self._viewable_sessions
+        heard, as_admin = self._heard(
+            "pk",
+            viewable=Q() if viewable is None else Q(session__in=viewable),
+            ended=Q(status__in=RunStatus.terminal()),
+        )
         return (
-            Run.objects
-            .started_by(self.user)
+            (Run.objects.started_by(self.user).exclude(service_account) | Run.objects.filter(service_account & heard))
             .filter(
                 session__archived_at__isnull=True,
                 session__parent__isnull=True,
@@ -154,13 +222,16 @@ class NeedsYou:
             .latest_in_session()
             .with_retried(self.user)
             .annotate(
-                needs_you_outcome=Case(*(When(q, then=Value(outcome.key)) for q, outcome in self._rules), default=None)
+                needs_you_outcome=Case(*(When(q, then=Value(outcome.key)) for q, outcome in self._rules), default=None),
+                account_name=Case(When(service_account, then=F("user__name")), default=None),
+                as_admin=Case(When(service_account & as_admin, then=True), default=False, output_field=BooleanField()),
             )
             .filter(needs_you_outcome__isnull=False)
         )
 
     def _paused_sessions(self, *, listed: Collection[str]) -> QuerySet[Session]:
-        """The user's sessions the run limit blocked since a person last ran them, but for the ``listed`` ones."""
+        """The sessions the run limit blocked since a person last ran them, but for the ``listed`` ones: the user's own,
+        and a service account's they hear through its audience run (the newest ended run its account started)."""
         person_runs = (
             Run.objects
             .filter(session=OuterRef("pk"))
@@ -172,29 +243,56 @@ class NeedsYou:
         blocked = InboxEvent.objects.filter(session=OuterRef("pk"), reason=QuietReason.RUN_LIMIT).order_by(
             "-created_at"
         )
+        service_account = Q(user__in=self._service_accounts())
+        viewable = self._viewable_sessions
+        # A session with no ended run of its account's has no audience run; every active admin hears it, as the
+        # session's notices do.
+        heard, as_admin = self._heard(
+            "audience_run_id", viewable=Q() if viewable is None else Q(pk__in=viewable.values("pk")), ended=Q()
+        )
+        own = Q(user=self.user) & ~service_account
         return (
             Session.objects
-            .filter(
-                user=self.user, archived_at__isnull=True, parent__isnull=True, last_active_at__gte=self._active_since
-            )
+            .filter(archived_at__isnull=True, parent__isnull=True, last_active_at__gte=self._active_since)
             .exclude(pk__in=listed)
             .annotate(
+                audience_run_id=Subquery(Run.objects.ended_by_session_owner().values("pk")[:1]),
                 last_person_run_at=Subquery(person_runs.values("created_at")[:1]),
                 paused_at=Subquery(blocked.values("created_at")[:1]),
             )
+            .filter(own | (service_account & heard))
             .filter(paused_at__isnull=False)
             .filter(Q(last_person_run_at__isnull=True) | Q(paused_at__gt=F("last_person_run_at")))
+            .annotate(
+                account_name=Case(When(service_account, then=F("user__name")), default=None),
+                as_admin=Case(When(service_account & as_admin, then=True), default=False, output_field=BooleanField()),
+            )
         )
 
     def _failing_schedules(self) -> QuerySet[ScheduledJob]:
-        return ScheduledJob.objects.filter(user=self.user).failing()
+        """The user's failing schedules, and every service account's when the user is an active admin."""
+        mine = Q(user=self.user) & ~Q(user__in=self._service_accounts())
+        if self._is_active_admin:
+            mine |= Q(user__in=self._service_accounts())
+        return ScheduledJob.objects.filter(mine).failing()
 
     @staticmethod
-    def _session_item(outcome: Outcome, thread_id: str, title: str, repo_id: str, at: datetime | None) -> NeedsYouItem:
+    def _session_item(
+        outcome: Outcome,
+        thread_id: str,
+        title: str,
+        repo_id: str,
+        at: datetime | None,
+        *,
+        account_name: str | None = None,
+        as_admin: bool = False,
+    ) -> NeedsYouItem:
         return NeedsYouItem(
             outcome=outcome,
             title=title or repo_id,
             detail=repo_id if title else "",
             url=reverse("session_detail", kwargs={"thread_id": thread_id}),
             at=at,
+            account=Account(account_name) if account_name is not None else None,
+            as_admin=as_admin,
         )

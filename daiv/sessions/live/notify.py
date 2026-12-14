@@ -5,7 +5,9 @@ state of its own. A delegated session also pokes its parent, whose page lists it
 context: ``session_changed`` from sync code (it waits for the surrounding transaction to commit),
 ``asession_changed`` from async code running in autocommit. ``asidebar_changed`` tells a user's sidebar to refetch
 its lists. ``needs_you=True`` also tells everyone whose Needs you can list the session to recount it, for a change that
-can move it: a run there appearing, finishing or going, or the session being archived.
+can move it: a run there appearing, finishing or going, or the session being archived. Those people are the session's
+owner, its runs' starters and the people stored as its runs' audience (``notifications.RunAudience``, read through
+``Run.audience``), who hear a service account's runs.
 """
 
 from __future__ import annotations
@@ -21,9 +23,18 @@ from core import ui_events
 logger = logging.getLogger("daiv.sessions")
 
 
+def _audience_ids(thread_id: str) -> set[int]:
+    """The people stored as the audience of ``thread_id``'s runs."""
+    from sessions.models import Run
+
+    members = Run.objects.filter(session_id=thread_id, audience__isnull=False).order_by()
+    return set(members.values_list("audience__user_id", flat=True).distinct())
+
+
 def publish_session_changed(thread_id: str, *, needs_you: bool = False) -> None:
     """SYNC ONLY: poke ``thread_id``'s page, then, if that poke went out, its parent's, and with ``needs_you`` the nav
-    of everyone whose Needs you can list the session: its owner and its runs' starters. Never raises."""
+    of everyone whose Needs you can list the session: its owner, its runs' starters and their audience. Never
+    raises."""
     from sessions.models import Run, Session
 
     if not ui_events.publisher.session_changed(thread_id):
@@ -34,8 +45,9 @@ def publish_session_changed(thread_id: str, *, needs_you: bool = False) -> None:
         people: set[int | None] = set()
         # Needs you lists top-level sessions only, so a delegated one has nobody to poke.
         if needs_you and row is not None and not parent_id:
-            starters = Run.objects.filter(session_id=thread_id).order_by().values_list("user_id", flat=True).distinct()
-            people = {owner_id, *starters} - {None}
+            runs = Run.objects.filter(session_id=thread_id).order_by()
+            starters_and_audience = runs.values_list("user_id", "audience__user_id").distinct()
+            people = {owner_id, *(pk for pair in starters_and_audience for pk in pair)} - {None}
     except Error:
         logger.warning(
             "live: lookup failed for thread_id=%s; its parent and people were not poked", thread_id, exc_info=True
@@ -68,6 +80,12 @@ async def aneeds_you_changed(user_id: int | None) -> None:
     await asyncio.to_thread(ui_events.publisher.notifications_changed, user_id)
 
 
+async def aaudience_changed(thread_id: str) -> None:
+    """Poke the nav of the people stored as the audience of ``thread_id``'s runs to recount Needs you now; for async
+    callers. Never raises."""
+    await asyncio.to_thread(_publish_audience_in_thread, thread_id)
+
+
 async def asidebar_changed(user_id: int | None) -> None:
     """Poke ``user_id``'s sidebar now; for async callers."""
     if user_id is None:
@@ -81,3 +99,16 @@ def _publish_in_thread(thread_id: str, needs_you: bool) -> None:
     finally:
         # Runs in an executor thread no request lifecycle closes, so its pooled connection would be held forever.
         close_old_connections()
+
+
+def _publish_audience_in_thread(thread_id: str) -> None:
+    try:
+        members = _audience_ids(thread_id)
+    except Error:
+        logger.warning("live: audience lookup failed for thread_id=%s; it was not poked", thread_id, exc_info=True)
+        return
+    finally:
+        # Runs in an executor thread no request lifecycle closes, so its pooled connection would be held forever.
+        close_old_connections()
+    for user_id in members:
+        ui_events.publisher.notifications_changed(user_id)

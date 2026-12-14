@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.test import TestCase
 
 import pytest
+from notifications.models import RunAudience
 from sessions.executor.lock import stale_cutoff
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
@@ -145,6 +146,15 @@ class TestNeedsYouPokes:
         run = make_run(session, status=RunStatus.READY)
 
         assert self._poked(lambda: Run.objects.update_unfinished(run, status=RunStatus.RUNNING)) == set()
+
+    def test_a_newer_run_also_pokes_the_audience_of_the_runs_before_it(self, session, admin_user, service_account):
+        Session.objects.filter(pk=session.pk).update(user=service_account)
+        asked = make_run(session, status=RunStatus.WAITING_INPUT, user=service_account)
+        RunAudience.objects.create(run=asked, user=admin_user, fallback=True)
+
+        poked = self._poked(lambda: make_run(session, status=RunStatus.QUEUED, user=None))
+
+        assert poked == {service_account.pk, admin_user.pk}
 
     def test_a_delegated_session_does_not_poke(self, session, member_user):
         leg = Session.objects.create(

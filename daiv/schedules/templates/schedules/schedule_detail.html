@@ -241,7 +241,18 @@
 
                     <div class="schedule-card__divider">
                         <div class="schedule-card__row">
+                            {% if object.user.is_service_account %}
+                            <div class="mt-6" data-testid="service-account-subscribers-note">
+                                <p class="field-label">{% translate "Subscribers" %}</p>
+                                <p class="field-help mt-1">
+                                    {% blocktranslate with account=object.user.name %}{{ account }}'s runs reach every admin.{% endblocktranslate %}
+                                    <a href="{% url 'service_account_detail' object.user.pk %}" class="link">{% blocktranslate with account=object.user.name %}Open {{ account }}'s page{% endblocktranslate %}</a>
+                                </p>
+                                {% for error in form.subscribers.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                            </div>
+                            {% else %}
                             {% include "schedules/_subscriber_picker.html" %}
+                            {% endif %}
                             <label class="schedule-card__toggle">
                                 <span class="toggle-switch">
                                     <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"

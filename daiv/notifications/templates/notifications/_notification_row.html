@@ -21,6 +21,7 @@
         <p class="mt-0.5 line-clamp-2 text-xs text-text-muted">{{ notification.body }}</p>
         <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-faint">
           <span class="outcome-label">{{ outcome.label }}</span>
+          {% if notification.context.as_admin %}<span class="meta-pill">{% translate "As admin" %}</span>{% endif %}
           <span>{{ notification.created|timesince }} {% translate "ago" %}</span>
           {% for d in notification.deliveries.all %}
             {% if d.status == "failed" %}

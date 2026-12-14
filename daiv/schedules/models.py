@@ -412,9 +412,10 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
     @property
     def dispatch_error_message(self) -> str:
         if self.is_access_denied:
-            return _("Couldn't confirm the owner's write access to {repos}").format(
-                repos=", ".join(self.dispatch_error_repo_ids)
-            )
+            repos = ", ".join(self.dispatch_error_repo_ids)
+            if self.user_id is not None and self.user.is_service_account:
+                return _("{account} can't reach {repos}").format(account=self.user.name, repos=repos)
+            return _("Couldn't confirm the owner's write access to {repos}").format(repos=repos)
         if self.dispatch_error == DispatchError.UNEXPECTED:
             return str(_("The last run couldn't start because of an unexpected error"))
         return ""

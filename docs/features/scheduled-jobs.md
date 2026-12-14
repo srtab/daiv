@@ -39,7 +39,7 @@ The schedule is active as soon as you save it. To pause it, see [Manage schedule
 | **Cron expression** | The five-field cron expression for a **Custom** schedule. |
 | **Date & time** | The moment a **Once** schedule fires. |
 | **What a run is for** | The schedule's intent: **Watch & find**, **Do & change** or **Report**. The default is **Watch & find**. |
-| **Mute notifications** | Silences all notifications for this schedule's runs, in-app and external. Off by default. The owner still gets the [Schedule can't run](#when-a-schedule-cant-run) notice. |
+| **Mute notifications** | Silences all notifications for this schedule's runs, in-app and external. Off by default. The [Schedule can't run](#when-a-schedule-cant-run) notice still goes out. |
 | **Subscribers** | Other DAIV users who get the finish notifications; see [Subscribers](#subscribers). |
 
 Schedule times are read in the instance's fixed time zone, and a schedule has no time zone of its own; see [Time zone](#time-zone).
@@ -65,7 +65,7 @@ Every minute, DAIV checks for enabled schedules that are due. For each one it:
 2. Records the run time and adds one to the run count.
 3. Works out the next run time from the schedule's frequency. A **Once** schedule retires instead.
 
-If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and tells the owner; see [When a schedule can't run](#when-a-schedule-cant-run).
+If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and sends the **Schedule can't run** notification; see [When a schedule can't run](#when-a-schedule-cant-run).
 
 A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
 
@@ -146,8 +146,10 @@ The bars show only sessions you can open, so a batch an admin started on your sc
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
 - The schedule's row reads **Can't run** and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
-- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access.
+- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](sessions.md#home).
 - A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select **Resume** to try again.
+
+A [service account](../getting-started/accounts.md#service-accounts) reaches only the repositories on its list that DAIV can reach, so on a schedule it owns, the access cause is a repository missing from that list or one DAIV can't reach. The row then reads, for example, `RT can't reach group/project`, and the schedule's page links the service account's page, where an admin adds the repository; otherwise remove the repository from the schedule.
 
 The failing state clears at the next scheduled run that starts, or when you change the schedule's repositories. **Run now** does not clear it.
 
@@ -160,6 +162,8 @@ A schedule's owner can add other DAIV users as subscribers, who get the schedule
 - Does not see the schedule in their own list, and cannot edit, pause, run or delete it.
 
 Only the owner or an admin can change a schedule's subscribers. A subscriber is a person: a [service account](../getting-started/accounts.md#service-accounts) cannot subscribe to a schedule, the subscriber search leaves service accounts out, and DAIV refuses a schedule whose subscribers name one.
+
+A schedule a service account owns takes no subscribers, because every active admin hears its runs. In place of **Add subscriber**, its page reads, for a service account named `RT`, `RT's runs reach every admin.` and links **Open RT's page**. DAIV refuses to save such a schedule with a subscriber, and saving it removes any subscribers it had.
 
 To add a subscriber:
 

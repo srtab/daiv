@@ -89,12 +89,24 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
 
     def __init__(self, *args, owner=None, **kwargs):
         super().__init__(*args, owner=owner, **kwargs)
+        self.owner = owner
         if "subscribers" in self.fields:
             qs = User.objects.people().filter(is_active=True)
             if owner is not None:
                 qs = qs.exclude(pk=owner.pk)
             self.fields["subscribers"].queryset = qs
             self.fields["subscribers"].required = False
+
+    def clean_subscribers(self):
+        """A service account's runs reach every admin, so its schedule takes no subscribers (AD-15)."""
+        subscribers = self.cleaned_data["subscribers"]
+        if subscribers and self.owner is not None and self.owner.is_service_account:
+            raise ValidationError(
+                _("{account}'s runs reach every admin, so its schedules take no subscribers.").format(
+                    account=self.owner.name
+                )
+            )
+        return subscribers
 
     def clean(self):
         return _clear_irrelevant_frequency_fields(super().clean())

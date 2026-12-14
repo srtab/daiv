@@ -86,6 +86,14 @@ class TestUserManager:
         assert service_account.is_service_account
         assert not member_user.is_service_account
 
+    def test_active_admins_leaves_out_inactive_admins_members_and_service_accounts(
+        self, admin_user, member_user, service_account
+    ):
+        second = User.objects.create_user(username="admin2", email="admin2@test.com", role=Role.ADMIN)
+        User.objects.create_user(username="gone", email="gone@test.com", role=Role.ADMIN, is_active=False)
+
+        assert list(User.objects.active_admins()) == [admin_user, second]
+
 
 class TestAPIKeyDaysUntilExpiry:
     NOW = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)

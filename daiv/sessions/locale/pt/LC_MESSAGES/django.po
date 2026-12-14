@@ -1649,3 +1649,14 @@ msgstr "{repo} está listado duas vezes. Um chat aceita cada repositório uma s�
 
 msgid "Auto · per repository"
 msgstr "Auto · por repositório"
+
+msgid "You got this as an admin."
+msgstr "Recebeu isto como administrador."
+
+#, python-format
+msgid "%(account)s's runs on %(repo)s reach every admin."
+msgstr "As execuções de %(account)s em %(repo)s chegam a todos os administradores."
+
+#, python-format
+msgid "Open %(account)s's page"
+msgstr "Abrir a página de %(account)s"

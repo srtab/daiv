@@ -434,3 +434,59 @@ msgstr "há %(since)s"
 
 msgid "Mark unread"
 msgstr "Marcar como não lida"
+
+msgid "fallback"
+msgstr "alternativa"
+
+msgid "Run audience member"
+msgstr "Membro da audiência da execução"
+
+msgid "Run audience members"
+msgstr "Membros da audiência da execução"
+
+#, python-brace-format
+msgid "{account}'s runs on {repos} reach every admin, so you got this as an admin."
+msgstr "As execuções de {account} em {repos} chegam a todos os administradores, por isso recebeu isto como administrador."
+
+#, python-format
+msgid "%(account)s found %(count)d issue(s) on %(repo)s"
+msgstr "%(account)s encontrou %(count)d problema(s) em %(repo)s"
+
+#, python-format
+msgid "%(account)s needs attention on %(repo)s"
+msgstr "%(account)s requer atenção em %(repo)s"
+
+#, python-format
+msgid "%(account)s needs input on %(repo)s"
+msgstr "%(account)s aguarda resposta em %(repo)s"
+
+#, python-format
+msgid "%(account)s failed on %(repo)s"
+msgstr "%(account)s falhou em %(repo)s"
+
+#, python-format
+msgid "%(account)s finished on %(repo)s"
+msgstr "%(account)s terminou em %(repo)s"
+
+#, python-brace-format
+msgid "CI still failing on {account}'s merge request {repo}!{iid}"
+msgstr "A CI continua a falhar no merge request de {account} {repo}!{iid}"
+
+#, python-brace-format
+msgid "DAIV paused {account}'s session on {repo}"
+msgstr "O DAIV pausou a sessão de {account} em {repo}"
+
+#, python-brace-format
+msgid "A scheduled run was skipped because {account} can't reach {repos}: a service account reaches only the repositories on its list that DAIV can reach. Add them on {account}'s page, or remove them from this schedule."
+msgstr "Uma execução agendada foi ignorada porque {account} não consegue aceder a {repos}: uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-os na página de {account} ou remova-os deste agendamento."
+
+#, python-brace-format
+msgid "A scheduled run was skipped because {account} can't reach {repos}: a service account reaches only the repositories on its list that DAIV can reach. Add it on {account}'s page, or remove it from this schedule."
+msgstr "Uma execução agendada foi ignorada porque {account} não consegue aceder a {repos}: uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na página de {account} ou remova-o deste agendamento."
+
+#, python-brace-format
+msgid "{account} owns this schedule, so every admin hears when it can't run."
+msgstr "{account} é o proprietário deste agendamento, por isso todos os administradores são avisados quando não pode ser executado."
+
+msgid "As admin"
+msgstr "Como administrador"

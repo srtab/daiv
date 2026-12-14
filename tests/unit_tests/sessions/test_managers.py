@@ -653,6 +653,36 @@ class TestWithRetried:
 
         assert self._retried(failed, member_user) is True
 
+    def test_the_service_account_running_its_prompt_again_retries_it_for_every_reader(
+        self, admin_user, service_account
+    ):
+        now = timezone.now()
+        failed = _run_at(_session(service_account), now - timedelta(hours=1), prompt="Fix it")
+        _run_at(_session(service_account), now, prompt="Fix it")
+
+        assert self._retried(failed, admin_user) is True
+
+    def test_someone_else_running_a_persons_prompt_does_not_retry_it(self, member_user, admin_user):
+        now = timezone.now()
+        failed = _run_at(_session(member_user), now - timedelta(hours=1), prompt="Fix it")
+        _run_at(_session(admin_user), now, prompt="Fix it")
+
+        assert self._retried(failed, member_user) is False
+
+
+@pytest.mark.django_db
+class TestEndedBySessionOwner:
+    def test_lists_the_owners_ended_runs_newest_first(self, admin_user, service_account):
+        now = timezone.now()
+        session = _session(service_account)
+        older = _run_at(session, now - timedelta(hours=2), status=RunStatus.FAILED)
+        newest = _run_at(session, now - timedelta(hours=1), status=RunStatus.WAITING_INPUT)
+        _run_at(session, now, status=RunStatus.RUNNING)
+        answered = _run_at(session, now, status=RunStatus.SUCCESSFUL)
+        Run.objects.filter(pk=answered.pk).update(user=admin_user)
+
+        assert list(Run.objects.ended_by_session_owner(session.pk, service_account.pk)) == [newest, older]
+
 
 @pytest.mark.django_db
 class TestArchived:

@@ -202,6 +202,18 @@
           <a href="{% url 'session_new_chat' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
         </div>
       {% endif %}
+      {% if fallback_account %}
+        <div class="notice notice--attn mb-4" data-testid="admin-fallback-notice">
+          {% icon "users" "notice__icon" %}
+          <div>
+            <p class="notice__title">{% translate "You got this as an admin." %}</p>
+            <p class="notice__body">
+              {% blocktranslate with account=fallback_account.name repo=session.repo_id %}{{ account }}'s runs on {{ repo }} reach every admin.{% endblocktranslate %}
+              <a href="{% url 'service_account_detail' fallback_account.pk %}" class="link">{% blocktranslate with account=fallback_account.name %}Open {{ account }}'s page{% endblocktranslate %}</a>
+            </p>
+          </div>
+        </div>
+      {% endif %}
 
       <div class="chat-transcript">
         {% if not session %}

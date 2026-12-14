@@ -394,6 +394,23 @@ class TestScheduledJobDispatchFailure:
 
         assert job.dispatch_error_message == expected
 
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        ("owner", "expected"),
+        [
+            ("service_account", "RT can't reach acme/infra, acme/web"),
+            ("member_user", "Couldn't confirm the owner's write access to acme/infra, acme/web"),
+        ],
+    )
+    def test_an_access_denial_names_a_service_account_owner(self, request, owner, expected):
+        job = self._job(
+            user=request.getfixturevalue(owner),
+            dispatch_error=DispatchError.REPO_ACCESS_DENIED,
+            dispatch_error_repo_ids=["acme/infra", "acme/web"],
+        )
+
+        assert job.dispatch_error_message == expected
+
     @pytest.mark.parametrize(
         ("frequency", "is_enabled", "failing", "expected"),
         [

@@ -196,6 +196,8 @@ A job its keys submit on one of [its repositories](#list-a-service-accounts-repo
 
 Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
 
+A service account gets no notifications: every active admin hears it in its place. Admins get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and batches and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions, that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests, or that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions and schedules show in their [Needs you](../features/sessions.md#home), marked **As admin**, and its session's page tells an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: an admin promoted later does not hear it, and one demoted later still gets its notifications.
+
 Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
 ### Create a service account

@@ -9,6 +9,7 @@ from django.utils.translation import gettext as _
 from asgiref.sync import async_to_sync
 from sessions.models import EventKind, InboxEvent, Run, RunStatus
 
+from notifications.audience import is_service_account_session, session_audience, why_line
 from notifications.channels.registry import enabled_channel_types
 from notifications.policy import notification_source_for_watch
 from notifications.run_notifiers import deliver_to_recipients
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sessions.models import MergeRequestOwnership, Session
+
+    from accounts.models import User
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -45,10 +48,20 @@ def _explanation(ownership: MergeRequestOwnership) -> str:
 
 
 def _render_payload(
-    ownership: MergeRequestOwnership, failing_jobs: Sequence[str], pipeline_url: str, explanation: str
+    ownership: MergeRequestOwnership,
+    failing_jobs: Sequence[str],
+    pipeline_url: str,
+    explanation: str,
+    *,
+    account: User | None = None,
 ) -> tuple[str, str, dict]:
     names = ", ".join(failing_jobs) or _("the pipeline")
-    subject = _("CI still failing on {repo}!{iid}").format(repo=ownership.repo_id, iid=ownership.merge_request_iid)
+    if account is not None:
+        subject = _("CI still failing on {account}'s merge request {repo}!{iid}").format(
+            account=account.name, repo=ownership.repo_id, iid=ownership.merge_request_iid
+        )
+    else:
+        subject = _("CI still failing on {repo}!{iid}").format(repo=ownership.repo_id, iid=ownership.merge_request_iid)
     body = _("I stopped after {attempts} attempts and CI is still failing: {names}.").format(
         attempts=ownership.attempts, names=names
     )
@@ -75,16 +88,24 @@ def emit_watch_exhausted(
     with what the last run a CI failure woke on it found (SC-007), when one did.
 
     The caller only reports that the watch gave up; the source key, channels, dedup and payload are decided here so
-    this event behaves like every other one. An ownerless merge request, which webhook-origin sessions often leave,
-    gets the outcome as a merge request comment instead, without the explanation: the run's final message is on the
-    merge request already (:mod:`sessions.inbox.complete`).
+    this event behaves like every other one. A service account's session tells its audience instead of its owner, and
+    never comments. An ownerless merge request, which webhook-origin sessions often leave, gets the outcome as a merge
+    request comment instead, without the explanation: the run's final message is on the merge request already
+    (:mod:`sessions.inbox.complete`).
     """
     from sessions.pipeline_watch.platform import WatchPlatform
 
-    recipient = ownership.owner
-    explanation = _explanation(ownership) if recipient is not None else ""
-    subject, body, context = _render_payload(ownership, failing_jobs, pipeline_url, explanation)
-    if recipient is None:
+    account = session.user if is_service_account_session(session) else None
+    if account is not None:
+        audience = session_audience(session)
+        recipients = audience.members
+        why = why_line(account, ownership.repo_id) if audience.fallback else ""
+    else:
+        recipients = [ownership.owner] if ownership.owner is not None else []
+        why = ""
+    explanation = _explanation(ownership) if recipients else ""
+    subject, body, context = _render_payload(ownership, failing_jobs, pipeline_url, explanation, account=account)
+    if account is None and not recipients:
         note = f"{body} {_('Pipeline: {url}').format(url=pipeline_url)}"
         async_to_sync(WatchPlatform(ownership.repo_id).apost_note)(
             merge_request_iid=ownership.merge_request_iid, body=note
@@ -92,14 +113,17 @@ def emit_watch_exhausted(
         return
 
     source_type, source_id, event_type = notification_source_for_watch(session, sha)
+    body = "\n\n".join(part for part in (body, explanation, why) if part)
+    if why:
+        context["why"] = why
 
     deliver_to_recipients(
-        [recipient],
+        recipients,
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
         subject=subject,
-        body=f"{body}\n\n{explanation}" if explanation else body,
+        body=body,
         link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
         channels=enabled_channel_types(),
         context=context,
