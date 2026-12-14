@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser
 from django.db import Error as DatabaseError
-from django.http import Http404, HttpResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
@@ -99,10 +99,15 @@ class ComparisonView(LandingPageView):
         )
 
 
+_PROJECT_DOMAIN, _PROJECT_TLD = landing.PROJECT_HOST.rsplit(".", 1)
+
+
 class PrivacyView(LandingPageView):
     template_name = "dashboard/privacy.html"
     extra_context = {
-        "contact": landing.PRIVACY_CONTACT,
+        "mailbox": landing.PRIVACY_MAILBOX,
+        "domain": _PROJECT_DOMAIN,
+        "tld": _PROJECT_TLD,
         "updated": landing.PRIVACY_UPDATED,
         "description": landing.PRIVACY_DESCRIPTION,
         "session_cookie": settings.SESSION_COOKIE_NAME,
@@ -113,6 +118,19 @@ class PrivacyView(LandingPageView):
         if not landing.is_project_site():
             raise Http404
         return super().get(request, *args, **kwargs)
+
+
+class _MailtoRedirect(HttpResponseRedirect):
+    allowed_schemes = ["mailto"]
+
+
+class PrivacyContactView(View):
+    """The privacy notice's mail link, so that its page holds no address for scrapers to collect."""
+
+    def get(self, request):
+        if not landing.is_project_site():
+            raise Http404
+        return _MailtoRedirect(f"mailto:{landing.PRIVACY_CONTACT}")
 
 
 def page_not_found(request, exception):

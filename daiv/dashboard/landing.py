@@ -13,7 +13,8 @@ QUICKSTART_URL = f"{DOCS_ROOT}/getting-started/quickstart/"
 DEPLOYMENT_URL = f"{DOCS_ROOT}/getting-started/deployment/"
 
 PROJECT_HOST = urlsplit(CANONICAL_ORIGIN).hostname
-PRIVACY_CONTACT = "privacy@daivagent.com"
+PRIVACY_MAILBOX = "privacy"
+PRIVACY_CONTACT = f"{PRIVACY_MAILBOX}@{PROJECT_HOST}"
 PRIVACY_UPDATED = date(2026, 12, 14)
 PRIVACY_DESCRIPTION = (
     "What daivagent.com and docs.daivagent.com collect when you visit or sign in, who receives it and how to reach us."

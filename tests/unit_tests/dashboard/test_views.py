@@ -163,18 +163,34 @@ class TestHomepage:
 
 @pytest.mark.django_db
 class TestPrivacy:
-    def test_daivagent_com_serves_the_notice(self, monkeypatch):
+    def test_daivagent_com_shows_the_contact_without_writing_it_out(self, monkeypatch):
         monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
 
         response = Client().get(reverse("privacy"))
 
         assert response.status_code == 200
-        assert f'href="mailto:{landing.PRIVACY_CONTACT}"' in response.content.decode()
+        content = response.content.decode()
+        assert landing.PRIVACY_CONTACT not in content
+        soup = BeautifulSoup(content, "html.parser")
+        for decoy in soup.select("a span.hidden"):
+            decoy.decompose()
+        links = soup.find_all("a", href=reverse("privacy_contact"))
+        assert links
+        assert {link.get_text() for link in links} == {landing.PRIVACY_CONTACT}
 
-    def test_another_install_has_no_notice(self, monkeypatch):
+    def test_the_contact_link_opens_a_mail_to_the_address(self, monkeypatch):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
+
+        response = Client().get(reverse("privacy_contact"))
+
+        assert response.status_code == 302
+        assert response["Location"] == f"mailto:{landing.PRIVACY_CONTACT}"
+
+    @pytest.mark.parametrize("name", ["privacy", "privacy_contact"])
+    def test_another_install_has_no_notice(self, monkeypatch, name):
         monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daiv.internal.example"))
 
-        assert Client().get(reverse("privacy")).status_code == 404
+        assert Client().get(reverse(name)).status_code == 404
 
     @pytest.mark.parametrize(
         ("external_url", "linked"), [("https://daivagent.com", True), ("https://daiv.internal.example", False)]

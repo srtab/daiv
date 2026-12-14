@@ -4,7 +4,7 @@ from django.urls import include, path
 from blog.sitemaps import BlogIndexSitemap, BlogPostSitemap
 from configuration.views import SkillModelsView
 from dashboard.sitemaps import ComparisonSitemap, StaticSitemap
-from dashboard.views import ComparisonView, HomepageView, PrivacyView, SkillUsageView
+from dashboard.views import ComparisonView, HomepageView, PrivacyContactView, PrivacyView, SkillUsageView
 from mcp_api.oauth import AuthorizationView, oauth_metadata
 from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
@@ -33,6 +33,7 @@ urlpatterns = [
     path("", HomepageView.as_view(), name="homepage"),
     path("compare/<slug:slug>/", ComparisonView.as_view(), name="comparison"),
     path("privacy/", PrivacyView.as_view(), name="privacy"),
+    path("privacy/contact/", PrivacyContactView.as_view(), name="privacy_contact"),
     path("blog/", include("blog.urls")),
     path("accounts/", include("accounts.urls.allauth")),
     path("accounts/api-keys/", include("accounts.urls.api_keys")),

@@ -37,7 +37,7 @@
             <p>
                 Sandro Rodrigues, in Portugal, runs daivagent.com and docs.daivagent.com for the DAIV open-source
                 project and is responsible for the personal data this notice describes. Write to
-                <a href="mailto:{{ contact }}">{{ contact }}</a> about anything on this page.
+                {% include "dashboard/_privacy_contact.html" %} about anything on this page.
             </p>
             <p>
                 The notice covers these two sites and the accounts on DAIV at daivagent.com. It doesn't cover a DAIV
@@ -132,8 +132,8 @@
             <h2 id="rights">Your rights</h2>
             <p>
                 You can ask for a copy of your data, to correct or delete it, to restrict or object to its use, or to
-                receive it in a portable format. Write to <a href="mailto:{{ contact }}">{{ contact }}</a>; you get an
-                answer within a month. You can also complain to Portugal's data protection authority, the
+                receive it in a portable format. Write to {% include "dashboard/_privacy_contact.html" %} and you get
+                an answer within a month. You can also complain to Portugal's data protection authority, the
                 <a href="https://www.cnpd.pt/" rel="noopener noreferrer">Comissão Nacional de Proteção de Dados</a>.
             </p>
 
