@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import re
 
-from parable import Word
+from parable import Word, _find_cmdsub_end, _skip_backtick
 
 _MAX_WORDS = 1 << 16
 _SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?")
 _DOUBLE_QUOTE_ESCAPES = frozenset('$`"\\\n')
+_PLAIN_WORD = re.compile(r"[^\\'\"{$`]+")
+_DOUBLE_QUOTED_TEXT = re.compile(r'[^"\\$`]+')
 
-#: One character of a word, and whether quoting or an expansion keeps it from brace expansion.
-type _Char = tuple[str, bool]
+#: Text of a word, and whether quoting or an expansion keeps it from brace expansion.
+#: Text it does not keep is one character, so the brace scan sees every ``{``, ``,`` and ``}``.
+type _Piece = tuple[str, bool]
 
 
 class WordExpansionError(Exception):
@@ -41,77 +44,82 @@ class ShellWord:
         Raises:
             WordExpansionError: When braces expand into more than 65536 words.
         """
-        return tuple("".join(char for char, _ in chars) for chars in self._expand_braces(self._read()))
+        if _PLAIN_WORD.fullmatch(self.raw):
+            return (self.raw,)
+        return tuple("".join(text for text, _ in pieces) for pieces in self._expand_braces(self._read()))
 
     def unquoted(self) -> str:
         """The word with quotes and backslashes removed and its braces kept, as a here-string passes it."""
-        return "".join(char for char, _ in self._read())
+        return "".join(text for text, _ in self._read())
 
-    def _read(self) -> list[_Char]:
+    def _read(self) -> list[_Piece]:
         raw = self.raw
-        chars: list[_Char] = []
+        pieces: list[_Piece] = []
         idx = 0
         while idx < len(raw):
             char = raw[idx]
             if char == "\\":
                 if raw[idx + 1 : idx + 2] != "\n":
-                    chars.append((raw[idx + 1 : idx + 2] or "\\", True))
+                    pieces.append((raw[idx + 1 : idx + 2] or "\\", True))
                 idx += 2
             elif char == "'":
-                end = self._closing_quote(idx + 1, escapes=False)
-                chars.append(("", True))
-                chars.extend((c, True) for c in raw[idx + 1 : end])
+                end = raw.find("'", idx + 1)
+                end = len(raw) if end < 0 else end
+                pieces.append((raw[idx + 1 : end], True))
                 idx = end + 1
             elif raw.startswith("$'", idx):
-                end = self._closing_quote(idx + 2, escapes=True)
+                end = self._closing_ansi_c_quote(idx + 2)
                 decoded = Word("")._ansi_c_to_bytes(raw[idx + 2 : end]).decode("utf-8", errors="replace")
-                chars.append(("", True))
-                chars.extend((c, True) for c in decoded)
+                pieces.append((decoded, True))
                 idx = end + 1
             elif char == '"' or raw.startswith('$"', idx):
-                idx = self._read_double_quoted(idx + 2 if char == "$" else idx + 1, chars)
-            elif raw.startswith(("$(", "${"), idx) or char == "`":
+                idx = self._read_double_quoted(idx + 2 if char == "$" else idx + 1, pieces)
+            elif self._starts_expansion(idx):
                 end = self._expansion_end(idx)
-                chars.extend((c, True) for c in raw[idx:end])
+                pieces.append((raw[idx:end], True))
                 idx = end
             else:
-                chars.append((char, False))
+                pieces.append((char, False))
                 idx += 1
-        return chars
+        return pieces
 
-    def _read_double_quoted(self, idx: int, chars: list[_Char]) -> int:
+    def _read_double_quoted(self, idx: int, pieces: list[_Piece]) -> int:
         raw = self.raw
-        chars.append(("", True))
+        text: list[str] = []
         while idx < len(raw) and raw[idx] != '"':
-            if raw[idx] == "\\" and raw[idx + 1 : idx + 2] in _DOUBLE_QUOTE_ESCAPES:
-                if raw[idx + 1] != "\n":
-                    chars.append((raw[idx + 1], True))
+            if run := _DOUBLE_QUOTED_TEXT.match(raw, idx):
+                text.append(run.group())
+                idx = run.end()
+            elif raw[idx] == "\\" and raw[idx + 1 : idx + 2] in _DOUBLE_QUOTE_ESCAPES:
+                text.append("" if raw[idx + 1] == "\n" else raw[idx + 1])
                 idx += 2
-            elif raw.startswith(("$(", "${"), idx) or raw[idx] == "`":
+            elif self._starts_expansion(idx):
                 end = self._expansion_end(idx)
-                chars.extend((c, True) for c in raw[idx:end])
+                text.append(raw[idx:end])
                 idx = end
             else:
-                chars.append((raw[idx], True))
+                text.append(raw[idx])
                 idx += 1
+        pieces.append(("".join(text), True))
         return idx + 1
 
-    def _closing_quote(self, idx: int, *, escapes: bool) -> int:
-        """The index of the ``'`` closing a quote opened before *idx*; with *escapes* (``$'…'``), ``\\'`` does not."""
+    def _closing_ansi_c_quote(self, idx: int) -> int:
+        """The index of the ``'`` closing a ``$'…'`` opened before *idx*, which ``\\'`` does not."""
         raw = self.raw
         while idx < len(raw) and raw[idx] != "'":
-            idx += 2 if escapes and raw[idx] == "\\" else 1
+            idx += 2 if raw[idx] == "\\" else 1
         return idx
+
+    def _starts_expansion(self, idx: int) -> bool:
+        return self.raw.startswith(("$(", "${", "`"), idx)
 
     def _expansion_end(self, idx: int) -> int:
         """The index just past the ``$(…)``, ``${…}`` or backquoted expansion starting at *idx*."""
         raw = self.raw
         if raw[idx] == "`":
-            end = idx + 1
-            while end < len(raw) and raw[end] != "`":
-                end += 2 if raw[end] == "\\" else 1
-            return min(end + 1, len(raw))
-        opening, closing = raw[idx + 1], ")" if raw[idx + 1] == "(" else "}"
+            return _skip_backtick(raw, idx)
+        if raw[idx + 1] == "(":
+            return min(_find_cmdsub_end(raw, idx + 2), len(raw))
         depth = 0
         end = idx + 1
         while end < len(raw):
@@ -123,16 +131,16 @@ class ShellWord:
                 end = raw.find(char, end + 1)
                 if end < 0:
                     return len(raw)
-            elif char == opening:
+            elif char == "{":
                 depth += 1
-            elif char == closing:
+            elif char == "}":
                 depth -= 1
                 if depth == 0:
                     return end + 1
             end += 1
         return len(raw)
 
-    def _expand_braces(self, chars: list[_Char]) -> list[list[_Char]]:
+    def _expand_braces(self, chars: list[_Piece]) -> list[list[_Piece]]:
         for start, (char, protected) in enumerate(chars):
             if char != "{" or protected:
                 continue
@@ -146,7 +154,7 @@ class ShellWord:
                 alternatives = self._sequence(chars[start + 1 : end])
                 if alternatives is None:
                     continue
-            words: list[list[_Char]] = []
+            words: list[list[_Piece]] = []
             for alternative in alternatives:
                 words.extend(self._expand_braces(chars[:start] + alternative + chars[end + 1 :]))
                 if len(words) > _MAX_WORDS:
@@ -155,7 +163,7 @@ class ShellWord:
         return [chars] if chars else []
 
     @staticmethod
-    def _brace_group(chars: list[_Char], start: int) -> tuple[int | None, list[int]]:
+    def _brace_group(chars: list[_Piece], start: int) -> tuple[int | None, list[int]]:
         """The index of the ``}`` closing the ``{`` at *start*, and of its top-level commas."""
         depth = 0
         commas: list[int] = []
@@ -173,7 +181,7 @@ class ShellWord:
                 commas.append(idx)
         return None, commas
 
-    def _sequence(self, chars: list[_Char]) -> list[list[_Char]] | None:
+    def _sequence(self, chars: list[_Piece]) -> list[list[_Piece]] | None:
         """The terms of a ``{x..y[..step]}`` sequence, or ``None`` when *chars* is not one."""
         if any(protected for _, protected in chars):
             return None

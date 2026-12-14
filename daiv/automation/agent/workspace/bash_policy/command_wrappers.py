@@ -156,18 +156,30 @@ class CommandWrapper(ABC):
 
 
 @dataclass(frozen=True)
-class PrefixWrapper(CommandWrapper):
+class OptionsWrapper(CommandWrapper):
+    """
+    A wrapper that reads getopt-style options.
+
+    Attributes:
+        options: Its options.
+    """
+
+    options: Options = field(default_factory=Options)
+
+
+@dataclass(frozen=True)
+class PrefixWrapper(OptionsWrapper):
     """
     A wrapper called as ``NAME [OPTION]... [OPERAND]... [VAR=VALUE]... COMMAND [ARG]...``.
 
+    Its options end at the first word that is not one.
+
     Attributes:
-        options: Its options; they end at the first word that is not one.
         operands: How many operands come before the command, such as ``timeout``'s duration.
         assignments: Whether ``VAR=VALUE`` words come before the command, as for ``env``.
         listing: Options after which it runs nothing, such as ``command -v``.
     """
 
-    options: Options = field(default_factory=Options)
     operands: int = 0
     assignments: bool = False
     listing: frozenset[str] = frozenset()
@@ -180,10 +192,7 @@ class PrefixWrapper(CommandWrapper):
         start, read = self.options.read(argv[0], argv[1:])
         if any(name in self.listing or name in _INFO_FLAGS for name, _ in read):
             return ()
-        words = argv[1 + start :]
-        if len(words) < self.operands:
-            return ()
-        words = words[self.operands :]
+        words = argv[1 + start + self.operands :]
         if self.assignments:
             words = tuple(dropwhile(lambda word: "=" in word, words))
         return words
@@ -269,10 +278,8 @@ class EvalWrapper(CommandWrapper):
 
 
 @dataclass(frozen=True)
-class TrapWrapper(CommandWrapper):
+class TrapWrapper(OptionsWrapper):
     """``trap``, which runs its first operand as a script when a signal the others name arrives."""
-
-    options: Options = field(default_factory=Options)
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
         start, read = self.options.read(argv[0], argv[1:])
@@ -283,10 +290,8 @@ class TrapWrapper(CommandWrapper):
 
 
 @dataclass(frozen=True)
-class AliasWrapper(CommandWrapper):
+class AliasWrapper(OptionsWrapper):
     """``alias``, whose ``NAME=VALUE`` definitions run as scripts where a later command uses them."""
-
-    options: Options = field(default_factory=Options)
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
         start, _ = self.options.read(argv[0], argv[1:])
@@ -295,14 +300,12 @@ class AliasWrapper(CommandWrapper):
 
 
 @dataclass(frozen=True)
-class ScriptWrapper(CommandWrapper):
+class ScriptWrapper(OptionsWrapper):
     """``script``, which runs the script its last ``-c`` or ``--command`` holds, wherever the option is."""
-
-    options: Options = field(default_factory=Options)
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
         _, read = self.options.read(argv[0], argv[1:], permute=True)
-        scripts = [value for name, value in read if name in ("-c", "--command") and value is not None]
+        scripts = [value for name, value in read if name in ("-c", "--command")]
         return WrappedCommand(script=scripts[-1]) if scripts else None
 
 

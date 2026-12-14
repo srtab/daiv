@@ -10,6 +10,7 @@ passes for a word by :mod:`.shell_words`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from itertools import dropwhile
 
@@ -136,8 +137,9 @@ _CHECKED_TEXT = frozenset({
     ("heredoc", "delimiter"),
 })
 
-#: Inside double quotes or arithmetic, single quotes quote nothing: ``"${x:-'$(cmd)'}"`` runs ``cmd``.
 _PARAM_KINDS = frozenset({"param", "param-len", "param-indirect"})
+
+_HEREDOC_ESCAPE = re.compile(r"\\([$`\\\n])")
 
 
 class CommandWalker:
@@ -209,7 +211,7 @@ class CommandWalker:
                 raise CommandParseError(self.source, str(exc)) from None
             if wrapped is None:
                 return
-            if wrapped.reads_stdin or wrapped.script is not None:
+            if not wrapped.argv:
                 script = self._input_script(redirects) if wrapped.reads_stdin else wrapped.script
                 if script is not None:
                     self._walk_tree(self._parse(script))
@@ -219,19 +221,19 @@ class CommandWalker:
 
     def _input_script(self, redirects: list) -> str | None:
         """
-        The script a shell reads from its input: the last here-string or heredoc *redirects* give it,
-        or ``None`` when it reads a file, as ``bash script.sh`` does.
+        The script a shell reads from its input: the text, as bash passes it, of the last here-string or
+        heredoc *redirects* give it, or ``None`` when it reads a file, as ``bash script.sh`` does.
 
         Raises:
             CommandParseError: When its input is a pipe or another file descriptor.
         """
-        stdin = None
-        for redirect in redirects:
-            if self._redirect_fd(redirect) == 0:
-                stdin = redirect
-        if stdin is not None and self._field(stdin, "kind") == "heredoc":
-            return self._field(stdin, "content")
-        if stdin is not None:
+        if stdin_redirects := [redirect for redirect in redirects if self._redirect_fd(redirect) == 0]:
+            stdin = stdin_redirects[-1]
+            if self._field(stdin, "kind") == "heredoc":
+                content = self._field(stdin, "content")
+                if self._field(stdin, "quoted"):
+                    return content
+                return _HEREDOC_ESCAPE.sub(lambda match: "" if match[1] == "\n" else match[1], content)
             op = self._field(stdin, "op").lstrip("0123456789")
             target = self._field(self._field(stdin, "target"), "value")
             if op == "<<<":
@@ -288,6 +290,8 @@ class CommandWalker:
         Whether *text* holds a ``$(`` or a backquote that no backslash escapes, nor single quotes in
         a case pattern or a ``${…}`` that *quotes_protect*; a quoted heredoc runs none.
         """
+        if "`" not in text and "$(" not in text:
+            return False
         kind = getattr(node, "kind", None)
         if kind == "heredoc" and getattr(node, "quoted", False):
             return False

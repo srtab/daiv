@@ -221,6 +221,8 @@ class TestParseCommandWrappers:
             "sh -s 0<<< 'git push'",
             "bash <<'EOF'\ngit push\nEOF",
             "bash <<EOF\ngit push\nEOF",
+            "bash <<EOF\n\\`git push\\`\nEOF",
+            "bash <<EOF\necho \\$(git push)\nEOF",
             "nohup bash < /dev/null <<< 'git push'",
         ],
     )

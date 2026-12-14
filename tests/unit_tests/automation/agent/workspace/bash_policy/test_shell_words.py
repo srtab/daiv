@@ -34,6 +34,10 @@ class TestQuoteRemoval:
     def test_quotes_and_escapes_are_removed_and_expansions_kept_as_written(self, raw, expected):
         assert ShellWord(raw).expand() == (expected,)
 
+    def test_a_command_substitution_is_kept_whole_as_parable_reads_it(self):
+        raw = "$(case x in a) echo {a,b};; esac)"
+        assert ShellWord(raw).expand() == (raw,)
+
     def test_unquoted_keeps_braces(self):
         assert ShellWord("'git push' {a,b}").unquoted() == "git push {a,b}"
 
