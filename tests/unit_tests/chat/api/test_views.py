@@ -913,16 +913,22 @@ async def test_completion_denied_repo_returns_404_and_no_thread(client: TestAsyn
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_completion_as_a_service_account_returns_404_and_no_thread(client: TestAsyncClient, service_account):
+async def test_completion_as_a_service_account_on_an_unlisted_repo_returns_404_and_no_thread(
+    client: TestAsyncClient, service_account
+):
     from django.core.cache import cache
 
     from codebase.authorization import assert_can_run
     from codebase.conf import settings as codebase_settings
-    from codebase.models import RepositoryCatalog
+    from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
     await cache.aclear()
-    await RepositoryCatalog.objects.acreate(
-        provider=codebase_settings.CLIENT.value, slug="group/repo", synced_at=timezone.now()
+    for slug in ("group/repo", "group/listed"):
+        await RepositoryCatalog.objects.acreate(
+            provider=codebase_settings.CLIENT.value, slug=slug, synced_at=timezone.now()
+        )
+    await ServiceAccountRepository.objects.acreate(
+        service_account=service_account, provider=codebase_settings.CLIENT.value, repo_id="group/listed"
     )
     _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
     thread_id = str(uuid.uuid4())

@@ -239,6 +239,14 @@ components:
     backgroundColor: "{colors.surface-3}"
     textColor: "{colors.text-muted}"
     rounded: "{rounded.full}"
+  sa-repo:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.data}"
+  sa-repo-note:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
+    typography: "{typography.caption}"
   chart-series-1:
     backgroundColor: "{colors.series-1}"
   chart-series-2:
@@ -721,6 +729,16 @@ It is `role="img"` named "<name> (service account)", so the glyph never stands f
 its look alone. Every surface that renders `accounts/_avatar.html` shows it with no change of its
 own; a page that draws an avatar inline, such as the schedule page's owner, includes the glyph
 partial for a service account.
+
+### Repository row
+
+One repository on a service account's list, on the service account page
+(`dashboard/service_account_detail.html`; classes in `input.css`): rows of `.sa-repo` in a `.panel-list`
+with `divide-y divide-border`. `.sa-repo__head` holds the `repo` icon in `text-faint`, the slug in
+`.sa-repo__slug` (`sa-repo`: the `data` style in `text-strong`, truncated with its full slug as the title)
+and, at the row's end, a `btn-icon` remove button labelled "Remove <slug>", which opens a confirm dialog.
+When DAIV's fresh catalog no longer holds the repository, `.sa-repo__note` (`sa-repo-note`: `caption` in
+`text-faint`) sits under the slug with the `exclamation-triangle` icon and says that DAIV can't reach it.
 
 ### Notices
 

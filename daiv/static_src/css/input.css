@@ -1465,6 +1465,17 @@ html {
   .avatar--c9 { background-image: linear-gradient(to bottom right, #a855f7, #ec4899); }
 }
 
+/* -- Repository row: one repository on a service account's list ---------- */
+
+@layer components {
+  .sa-repo { @apply px-5 py-3.5; }
+  .sa-repo__head { @apply flex items-center gap-2.5; }
+  .sa-repo__slug { @apply min-w-0 flex-1 truncate font-mono text-xs text-text-strong; }
+  /* Indented past the repo icon and its gap, so the note lines up under the slug. */
+  .sa-repo__note { @apply mt-1.5 ml-[1.625rem] flex items-start gap-1.5 text-[11px] leading-snug text-text-faint; }
+  .sa-repo__note-icon { @apply mt-px h-3.5 w-3.5 shrink-0; }
+}
+
 /* -- Status badge variants ------------------------------------------------ */
 
 @layer components {

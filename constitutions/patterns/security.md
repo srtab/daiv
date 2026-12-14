@@ -28,12 +28,16 @@ here fails closed: when the configuration a check needs is missing, the request 
    system checks fail startup until the active platform's secret is set. A new inbound path
    follows the same pattern. _Prevents_: an unauthenticated request triggering git-platform
    API calls or an agent run.
-6. **Access mirrors the platform.** A user sees a repository only with platform read access,
+6. **Access mirrors the platform.** A person sees a repository only with platform read access,
    and starts runs, chats or schedules on it only with write access
-   (`daiv/codebase/authorization.py`); admins are exempt. A denied repository answers as not
-   found. Every new entry point that names a repository checks access before acting.
+   (`daiv/codebase/authorization.py`); admins are exempt. A service account reaches only the
+   repositories that its admin-kept list names and that DAIV's fresh repository catalog holds;
+   the list narrows the bot user's access and never widens it, and the account sees only the
+   sessions it owns. A denied repository answers as not found. Every new entry point that names
+   a repository checks access before acting.
    _Prevents_: users listing, or running the agent against, repositories they cannot reach on
-   the platform.
+   the platform, and a service account's key reaching every repository the bot user reaches or
+   reading people's sessions.
 7. **Key exchange is hybrid post-quantum.** TLS offers `X25519MLKEM768` first and keeps the
    classical groups as fallback, in both directions: the images stay on an OpenSSL 3.5+ base,
    and no code, image or documented configuration pins a classical-only TLS group list or SSH

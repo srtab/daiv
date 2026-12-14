@@ -69,6 +69,8 @@
                 </div>
                 <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
                     {% if u.is_service_account %}
+                    <span>{% if u.repository_count %}{% blocktranslate count counter=u.repository_count %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}{% else %}{% translate "No repositories" %}{% endif %}</span>
+                    <span>&middot;</span>
                     <span>{% if u.usable_key_count %}{% blocktranslate count counter=u.usable_key_count %}{{ counter }} API key{% plural %}{{ counter }} API keys{% endblocktranslate %}{% else %}No API keys{% endif %}</span>
                     <span>&middot;</span>
                     <span>Created {{ u.date_joined|date:"M j, Y" }}</span>

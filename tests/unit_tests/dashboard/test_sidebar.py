@@ -16,6 +16,8 @@ from notifications.models import Notification
 from sessions.hydration import HydratedThread
 from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
 
+from codebase.authorization import runnable_repo_ids
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from schedules.models import ScheduledJob
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
 from tests.unit_tests.translation_stub import catalog
@@ -457,6 +459,28 @@ class TestSidebarSessionMenu:
             menu = self._menu(member_client)
 
         assert not menu.select('[data-testid="nav-session-archive"]')
+
+    @pytest.mark.parametrize("listed", [False, True])
+    def test_a_service_account_archives_only_on_a_repository_its_list_names(self, service_account, listed):
+        session = make_session(service_account)
+        RepositoryCatalog.objects.create(
+            provider="gitlab",
+            slug=session.repo_id,
+            name="test",
+            default_branch="main",
+            html_url="https://example/daiv/test",
+            synced_at=timezone.now(),
+        )
+        if listed:
+            ServiceAccountRepository.objects.add(service_account, session.repo_id)
+
+        with (
+            patch("dashboard.sidebar.runnable_repo_ids", new=runnable_repo_ids),
+            patch("codebase.authorization._enqueue_sync"),
+        ):
+            (row,), _ = Sidebar(service_account).session_rows()
+
+        assert row.can_archive is listed
 
     def test_archive_asks_with_the_session_archive_url(self, member_user, member_client):
         session = make_session(member_user)

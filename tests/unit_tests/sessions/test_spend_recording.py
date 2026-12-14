@@ -78,6 +78,25 @@ class TestRunSpendRecorder:
         assert (record.user_id, record.trigger_type, record.counts_run) == (member_user.pk, SessionOrigin.CHAT, True)
         assert (record.session_id, record.repo_id, record.occurred_at) == (run.session_id, "g/r", run.created_at)
 
+    async def test_a_service_accounts_run_records_its_spend_under_it(self, service_account):
+        session = await Session.objects.acreate(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="g/r", user=service_account
+        )
+        run = await Run.objects.acreate(
+            session=session,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id="g/r",
+            status=RunStatus.RUNNING,
+            user=service_account,
+        )
+
+        with track_usage_metadata() as handler:
+            async with RunSpendRecorder(str(run.pk), handler):
+                await _model(_message()).ainvoke("a")
+
+        [record] = await _recorded(run.pk)
+        assert record.user_id == service_account.pk
+
     async def test_a_burst_of_calls_coalesces_into_one_write(self, run):
         with track_usage_metadata() as handler:
             recorder = RunSpendRecorder(str(run.pk), handler)

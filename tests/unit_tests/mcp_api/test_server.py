@@ -754,18 +754,24 @@ async def test_list_repositories_error_handling():
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_list_repositories_is_empty_for_a_service_account(service_account):
-    from codebase.conf import settings as codebase_settings
-    from codebase.models import RepositoryCatalog
+async def test_list_repositories_for_a_service_account_holds_only_its_listed_fresh_repositories(service_account):
+    from datetime import timedelta
 
-    await RepositoryCatalog.objects.acreate(
-        provider=codebase_settings.CLIENT.value, slug="group/alpha", name="alpha", synced_at=timezone.now()
-    )
+    from codebase.conf import settings as codebase_settings
+    from codebase.models import RepositoryCatalog, ServiceAccountRepository
+
+    provider = codebase_settings.CLIENT.value
+    for slug, age in (("acme/listed", 0), ("acme/stale", 25), ("acme/unlisted", 0)):
+        await RepositoryCatalog.objects.acreate(
+            provider=provider, slug=slug, name=slug, synced_at=timezone.now() - timedelta(hours=age)
+        )
+    for slug in ("acme/listed", "acme/stale"):
+        await ServiceAccountRepository.objects.acreate(service_account=service_account, provider=provider, repo_id=slug)
 
     with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)):
         data = await list_repositories()
 
-    assert data == {"repositories": [], "next_cursor": None}
+    assert [repo["slug"] for repo in data["repositories"]] == ["acme/listed"]
 
 
 @pytest.mark.django_db(transaction=True)

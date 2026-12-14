@@ -27,8 +27,9 @@ from codebase.authorization import (
     viewable_repo_ids,
     viewable_repo_ids_subquery,
 )
-from codebase.base import RepoAccessLevel
-from codebase.models import RepositoryAccess, RepositoryAccessSyncState, RepositoryCatalog
+from codebase.base import GitPlatform, RepoAccessLevel
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryAccess, RepositoryAccessSyncState, RepositoryCatalog, ServiceAccountRepository
 
 
 @pytest.fixture
@@ -67,9 +68,10 @@ def _catalog(
     topics: list[str] | None = None,
     languages: dict[str, float] | None = None,
     synced_at: datetime | None = None,
+    provider: str = "gitlab",
 ):
     return RepositoryCatalog.objects.create(
-        provider="gitlab",
+        provider=provider,
         slug=slug,
         name=name if name is not None else slug.split("/")[-1],
         default_branch="main",
@@ -668,3 +670,130 @@ class TestIsCatalogued:
 
     def test_an_empty_catalog_holds_nothing(self, db):
         assert is_catalogued("a/b") is False
+
+
+@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+def platform(request):
+    with patch.object(codebase_settings, "CLIENT", request.param):
+        yield request.param.value
+
+
+def _other(provider: str) -> str:
+    return GitPlatform.GITHUB.value if provider == GitPlatform.GITLAB.value else GitPlatform.GITLAB.value
+
+
+def _list(account, provider: str, *slugs: str) -> None:
+    for slug in slugs:
+        ServiceAccountRepository.objects.create(service_account=account, provider=provider, repo_id=slug)
+
+
+_STALE = timedelta(hours=25)
+
+
+class TestServiceAccountReach:
+    def test_it_reaches_a_listed_repository_a_fresh_catalog_row_holds_at_write(
+        self, service_account, fresh_sync, platform
+    ):
+        _catalog("acme/web-shop", provider=platform)
+        _list(service_account, platform, "acme/web-shop")
+
+        assert get_access_level(service_account, "acme/web-shop") == RepoAccessLevel.WRITE
+        assert can_view(service_account, "acme/web-shop")
+        assert can_run(service_account, "acme/web-shop")
+        assert_can_run(service_account, ["acme/web-shop"])
+        assert runnable_repo_ids(service_account, ["acme/web-shop"]) == {"acme/web-shop"}
+        assert viewable_repo_ids(service_account, ["acme/web-shop"]) == {"acme/web-shop"}
+        assert set(viewable_repo_ids_subquery(service_account)) == {"acme/web-shop"}
+
+    @pytest.mark.parametrize("case", ["unlisted", "listed_stale", "empty_catalog", "other_provider_row", "removed"])
+    def test_it_reaches_nothing_outside_its_list_and_the_fresh_catalog(
+        self, service_account, fresh_sync, platform, case
+    ):
+        if case != "empty_catalog":
+            stale = timezone.now() - _STALE if case == "listed_stale" else None
+            _catalog("acme/web-shop", provider=platform, synced_at=stale)
+        if case in ("listed_stale", "empty_catalog", "removed"):
+            _list(service_account, platform, "acme/web-shop")
+        if case == "other_provider_row":
+            _catalog("acme/web-shop", provider=_other(platform))
+            _list(service_account, _other(platform), "acme/web-shop")
+        if case == "removed":
+            ServiceAccountRepository.objects.remove(service_account, "acme/web-shop")
+
+        assert get_access_level(service_account, "acme/web-shop") is None
+        assert not can_view(service_account, "acme/web-shop")
+        assert not can_run(service_account, "acme/web-shop")
+        with pytest.raises(RepositoryAccessDenied) as denied:
+            assert_can_run(service_account, ["acme/web-shop"])
+        assert denied.value.repo_ids == ["acme/web-shop"]
+        assert runnable_repo_ids(service_account, ["acme/web-shop"]) == set()
+        assert viewable_repo_ids(service_account, ["acme/web-shop"]) == set()
+        assert list(viewable_repo_ids_subquery(service_account)) == []
+        assert search_runnable_repositories(service_account, limit=10) == []
+        assert search_viewable_repositories(service_account, limit=10) == []
+
+    def test_it_reaches_a_listed_repository_again_once_its_catalog_row_is_fresh(
+        self, service_account, fresh_sync, platform
+    ):
+        row = _catalog("acme/infra", provider=platform, synced_at=timezone.now() - _STALE)
+        _list(service_account, platform, "acme/infra")
+        assert not can_run(service_account, "acme/infra")
+
+        row.synced_at = timezone.now()
+        row.save(update_fields=["synced_at"])
+
+        assert can_run(service_account, "acme/infra")
+
+    def test_a_platform_link_or_access_row_never_widens_its_reach(self, service_account, fresh_sync):
+        SocialAccount.objects.create(user=service_account, provider="gitlab", uid="777")
+        _grant("777", "acme/secret", RepoAccessLevel.WRITE)
+        _catalog("acme/secret")
+
+        assert get_access_level(service_account, "acme/secret") is None
+        assert runnable_repo_ids(service_account, ["acme/secret"]) == set()
+
+    def test_the_admin_allowance_before_the_first_catalog_sync_does_not_apply(
+        self, service_account, admin_user, fresh_sync
+    ):
+        _list(service_account, "gitlab", "acme/web-shop")
+
+        assert runnable_repo_ids(admin_user, ["acme/web-shop"]) == {"acme/web-shop"}
+        assert runnable_repo_ids(service_account, ["acme/web-shop"]) == set()
+
+    def test_listings_hold_only_its_reach(self, service_account, fresh_sync, platform):
+        _catalog("acme/web-shop", provider=platform, topics=["shop"], languages={"Python": 90.0})
+        _catalog("acme/infra", provider=platform, topics=["ops"], languages={"Go": 90.0})
+        _catalog("acme/stale", provider=platform, synced_at=timezone.now() - _STALE)
+        _list(service_account, platform, "acme/web-shop", "acme/stale")
+
+        assert [r.slug for r in search_runnable_repositories(service_account, limit=10)] == ["acme/web-shop"]
+        assert [r.slug for r in search_viewable_repositories(service_account, limit=10)] == ["acme/web-shop"]
+        facets = runnable_repository_facets(service_account)
+        assert (facets.languages, facets.topics) == ([("Python", 1)], [("shop", 1)])
+        matches = runnable_repository_matches(service_account, candidate_limit=10)
+        assert (matches.total, matches.candidates) == (1, [("acme/web-shop", "main")])
+
+    def test_the_subquery_reads_no_row_while_it_is_built(self, service_account, fresh_sync, django_assert_num_queries):
+        _catalog("acme/web-shop")
+        _list(service_account, "gitlab", "acme/web-shop")
+        cache.set("repo-access:backstop-probe", True, 60)
+
+        with django_assert_num_queries(0):
+            subquery = viewable_repo_ids_subquery(service_account)
+
+        assert list(subquery) == ["acme/web-shop"]
+
+    def test_a_refusal_with_no_sync_ever_started_enqueues_a_backstop_sync(self, service_account, _no_backstop_enqueue):
+        assert not can_run(service_account, "acme/web-shop")
+
+        _no_backstop_enqueue.assert_called()
+
+
+class TestSearchRunnableRepositoriesExclude:
+    def test_excluded_slugs_leave_the_page_before_it_is_cut(self, admin_user, fresh_sync):
+        for slug in ("a/one", "a/two", "a/three", "a/four"):
+            _catalog(slug)
+
+        result = search_runnable_repositories(admin_user, limit=2, exclude=["a/four", "a/one"])
+
+        assert [r.slug for r in result] == ["a/three", "a/two"]

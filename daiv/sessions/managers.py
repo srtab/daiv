@@ -122,12 +122,15 @@ class SessionQuerySet(models.QuerySet["Session"]):
 
     def visible_to(self, user: User) -> models.QuerySet[Session]:
         """Sessions the user may view: ownership OR a repository they can currently read, and never one that fetched a
-        submodule they can't read.
+        submodule they can't read. A service account sees only the sessions whose row it owns, whole, whatever they
+        fetched; never a shared thread it merely ran in.
 
         Adds sessions that ran on a repo with a fresh ``RepositoryAccess`` row to the
         ownership set. SYNC ONLY — resolving the caller's platform identity does a DB read
         at query-build time, so wrap in ``sync_to_async`` when used from an async view.
         """
+        if user.is_service_account:
+            return self.filter(user=user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -349,11 +352,13 @@ class RunQuerySet(models.QuerySet["Run"]):
 class RunManager(models.Manager.from_queryset(RunQuerySet)):
     def visible_to(self, user: User) -> models.QuerySet[Run]:
         """Runs the user may view: ownership OR a repository they can currently read, and never one of a session that
-        fetched a submodule they can't read.
+        fetched a submodule they can't read. A service account sees only the runs it started.
 
         SYNC ONLY (resolves platform identity via a DB read at build time); wrap in
         ``sync_to_async`` when used from an async view.
         """
+        if user.is_service_account:
+            return self.started_by(user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -567,11 +572,14 @@ def _require_terminal(status: str) -> None:
 
 class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
     def visible_to(self, user: User) -> Self:
-        """Records the user may see: everything for admins, else the rule ``RunManager.visible_to`` applies to runs.
+        """Records the user may see: everything for admins, only its own for a service account, else the rule
+        ``RunManager.visible_to`` applies to runs.
 
         A record with no session passes on its repository alone, and one with neither on its person alone.
         SYNC ONLY, like the run rule; wrap in ``sync_to_async`` when used from async code.
         """
+        if user.is_service_account:
+            return self.started_by(user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -617,7 +625,8 @@ class RunFileManager[T: (RunArtifact, ToolResultMedia)](models.Manager[T]):
     """Files a run keeps for people to open: a published artifact, or an image or file a tool result carried."""
 
     def visible_to(self, user: User) -> models.QuerySet[T]:
-        """Rows of the sessions the user may view, whose page shows every run's transcript. SYNC ONLY."""
+        """Rows of the sessions the user may view, whose page shows every run's transcript; a service account's own
+        sessions only, through ``Session.visible_to``. SYNC ONLY."""
         from sessions.models import Session
 
         if user.is_admin:

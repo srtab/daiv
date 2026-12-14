@@ -9,6 +9,8 @@ from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
 
 from accounts.models import APIKey
+from codebase.authorization import runnable_repo_ids
+from codebase.models import ServiceAccountRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -33,9 +35,15 @@ class KeyRow:
         return self.state in ("revoked", "expired")
 
 
+@dataclass(frozen=True)
+class RepositoryRow:
+    repo_id: str
+    reachable: bool
+
+
 class ServiceAccountPage:
-    """A service account's page as ``viewer``, an admin, sees it: its keys with their expiry, and its personal MCP
-    servers in the rows of the MCP servers page."""
+    """A service account's page as ``viewer``, an admin, sees it: its listed repositories, its keys with their expiry,
+    and its personal MCP servers in the rows of the MCP servers page."""
 
     def __init__(self, account: User, *, viewer: User, now: datetime | None = None):
         self.account = account
@@ -43,7 +51,23 @@ class ServiceAccountPage:
         self.now = now or timezone.now()
 
     def context(self) -> dict:
-        return {"key_rows": self.key_rows(), "server_rows": self.server_rows()}
+        return {
+            "repository_rows": self.repository_rows(),
+            "key_rows": self.key_rows(),
+            "server_rows": self.server_rows(),
+        }
+
+    def repository_rows(self) -> list[RepositoryRow]:
+        """The list in the order it was built; a row is reachable while the account may run there, so its note and
+        a job's not-found answer never disagree."""
+        slugs = list(
+            ServiceAccountRepository.objects
+            .listed_for(self.account)
+            .order_by("created_at", "pk")
+            .values_list("repo_id", flat=True)
+        )
+        reachable = runnable_repo_ids(self.account, slugs)
+        return [RepositoryRow(repo_id=slug, reachable=slug in reachable) for slug in slugs]
 
     def key_rows(self) -> list[KeyRow]:
         keys = APIKey.objects.filter(user=self.account).order_by("revoked", "-created")

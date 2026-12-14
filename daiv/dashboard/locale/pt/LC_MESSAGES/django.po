@@ -851,8 +851,8 @@ msgstr "Arquivar"
 msgid "Service account \"%(name)s\" created."
 msgstr "Conta de serviço \"%(name)s\" criada."
 
-msgid "Create an API key for the integration."
-msgstr "Crie uma chave API para a integração."
+msgid "Add the repositories it may work on, then create an API key for the integration."
+msgstr "Adicione os repositórios em que pode trabalhar e depois crie uma chave API para a integração."
 
 msgid "Service account name"
 msgstr "Nome da conta de serviço"
@@ -962,3 +962,48 @@ msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
 
 msgid "Couldn't save. Check your connection and try again."
 msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+#, python-format
+msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
+msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
+
+msgid "Add repository"
+msgstr "Adicionar repositório"
+
+#, python-format
+msgid "DAIV can't reach this repository now. %(name)s's jobs on it answer not found."
+msgstr "O DAIV não consegue chegar a este repositório agora. Os trabalhos de %(name)s nele respondem como não encontrado."
+
+msgid "No repositories yet."
+msgstr "Ainda sem repositórios."
+
+#, python-format
+msgid "Until you add one, every job %(name)s submits answers as not found."
+msgstr "Até adicionar um, todos os trabalhos que %(name)s submete respondem como não encontrado."
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Search repositories..."
+msgstr "Pesquisar repositórios..."
+
+msgid "Could not load repositories."
+msgstr "Não foi possível carregar os repositórios."
+
+#, python-format
+msgid "Remove %(slug)s from %(name)s's list?"
+msgstr "Remover %(slug)s da lista de %(name)s?"
+
+#, python-format
+msgid "%(name)s's jobs on it answer not found until you add it again."
+msgstr "Os trabalhos de %(name)s nele respondem como não encontrado até o voltar a adicionar."
+
+msgid "Remove"
+msgstr "Remover"
+
+#, python-format
+msgid "Remove %(slug)s"
+msgstr "Remover %(slug)s"

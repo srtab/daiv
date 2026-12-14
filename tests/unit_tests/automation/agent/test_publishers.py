@@ -613,6 +613,17 @@ class TestCreateMergeRequestActingUserAssignee:
         assert publisher.client.update_or_create_merge_request.call_args.kwargs["assignee_id"] == 9
         self.resolve.assert_not_awaited()
 
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize("git_platform", [GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+    async def test_a_service_accounts_merge_request_is_left_unassigned(self, service_account, git_platform):
+        publisher = _make_publisher(git_platform=git_platform)
+        publisher.ctx.issue = None
+        publisher.ctx.acting_user_id = service_account.pk
+
+        await publisher._create_merge_request("feature", "Title", "Body", target_branch="main")
+
+        assert publisher.client.update_or_create_merge_request.call_args.kwargs["assignee_id"] is None
+
 
 class TestReferenceFooter:
     def _capture_description(self, publisher):

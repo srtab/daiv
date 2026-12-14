@@ -13,7 +13,7 @@ Use it to run agents from a CI pipeline, chain agent tasks, trigger runs from Sl
 You need:
 
 - A DAIV account with an API key, created as described in [Create an API key](#create-an-api-key). A GitLab CI job or a GitHub Actions workflow can use its [CI identity token](#ci-identity-tokens) instead.
-- Write access to every repository you name in `repos`. A CI identity token is the proof of access for its own repository.
+- Write access to every repository you name in `repos`. A CI identity token is the proof of access for its own repository. A [service account](../getting-started/accounts.md#list-a-service-accounts-repositories)'s key needs each repository on its list and in DAIV's repository catalog instead.
 - For multi-repository sessions (`shared_session`), a daiv-sandbox release with path-scoped egress rules and repository seeding. Deploy the sandbox release first: with an older sandbox the run fails before any command runs, with an error that says so. Single-repository runs are unaffected.
 
 ## Create an API key
@@ -315,7 +315,7 @@ For `POST /api/jobs`:
 |------|------|
 | `400` | The request is invalid: a bad `agent_model` or `agent_thinking_level`; no `agent_model` given and no system default model configured (a model set only in `.daiv.yml` does not count); an unresolvable `environment`; an unknown MCP server in `mcp_overrides`; an invalid `shared_session` list (more entries than the [session limit](../reference/env-variables.md#jobs-api), a repository listed twice, or a per-repository `prompt`); an invalid `thread_id` continuation (an unknown or unowned thread, an archived session, more than one repository for a single-repository session, a `ref` on a multi-repository session, or anything but the main repository alone or the full list in order); a `merge_request` with `shared_session`, `thread_id` or another `repos` entry; or a CI identity token's request for more than one job on its own repository. |
 | `401` | The API key is missing or invalid, or the CI identity token fails a check or already submitted an accepted job. |
-| `404` | A repository in `repos` is not found, or you lack write access to it. The response does not say which one. |
+| `404` | A repository in `repos` is not found, or you lack write access to it, or, with a [service account](../getting-started/accounts.md#list-a-service-accounts-repositories)'s key, it is not on the account's list or not in DAIV's repository catalog. The response does not say which one. |
 | `422` | The body is malformed or has unknown fields, for example `use_max` or `notify_on`, a `references` entry is invalid, or a `merge_request` entry also sets `ref` or `prompt`. |
 | `429` | You exceeded the [rate limit](#rate-limiting). |
 

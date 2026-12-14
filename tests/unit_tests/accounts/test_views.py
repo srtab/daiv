@@ -12,7 +12,8 @@ from django.utils import timezone
 import pytest
 from allauth.mfa.models import Authenticator
 
-from accounts.models import APIKey, Role, User
+from accounts.models import APIKey, Kind, Role, User
+from codebase.models import ServiceAccountRepository
 from tests.unit_tests.htmltree import TextByTestId
 
 
@@ -566,7 +567,10 @@ class TestServiceAccountCreateView:
         response = admin_client.post(reverse("service_account_create"), {"name": "RT"}, follow=True)
 
         assert 'data-testid="service-account-created"' in response.content.decode()
-        assert 'Service account "RT" created. Create an API key for the integration.' in _page_text(response)
+        assert (
+            'Service account "RT" created. Add the repositories it may work on, then create an API key for the '
+            "integration."
+        ) in _page_text(response)
         again = admin_client.get(response.redirect_chain[-1][0])
         assert 'data-testid="service-account-created"' not in again.content.decode()
 
@@ -665,7 +669,7 @@ class TestUserListViewServiceAccounts:
 
         rows = _user_rows(response)
         created = service_account.date_joined.strftime("%b %-d, %Y")
-        assert rows["RT"] == f"RT Service account 1 API key · Created {created} Manage"
+        assert rows["RT"] == f"RT Service account No repositories · 1 API key · Created {created} Manage"
         assert "Member" not in rows["RT"]
         assert "None" not in rows["RT"]
         assert f'href="{reverse("service_account_detail", args=[service_account.pk])}"' in response.content.decode()
@@ -715,6 +719,25 @@ class TestUserListViewServiceAccounts:
 
 
 @pytest.mark.django_db
+class TestUserListViewRepositoryCount:
+    def test_each_row_counts_the_repositories_its_list_names_on_this_platform(self, admin_client, service_account):
+        jira = User.objects.create(username="service_jira", name="Jira", kind=Kind.SERVICE)
+        ops = User.objects.create(username="service_ops", name="Ops", kind=Kind.SERVICE)
+        for slug in ("acme/a", "acme/b", "acme/c"):
+            ServiceAccountRepository.objects.create(service_account=service_account, provider="gitlab", repo_id=slug)
+        ServiceAccountRepository.objects.create(service_account=jira, provider="gitlab", repo_id="acme/a")
+        ServiceAccountRepository.objects.create(service_account=ops, provider="github", repo_id="acme/a")
+        _create_api_key(service_account)
+        _create_api_key(service_account, name="second")
+
+        rows = _user_rows(admin_client.get(reverse("user_list")))
+
+        assert rows["RT"].startswith("RT Service account 3 repositories · 2 API keys · Created")
+        assert rows["Jira"].startswith("Jira Service account 1 repository · No API keys · Created")
+        assert rows["Ops"].startswith("Ops Service account No repositories · No API keys · Created")
+
+
+@pytest.mark.django_db
 class TestUserUpdateViewServiceAccount:
     def test_get_opens_the_service_accounts_page(self, admin_client, service_account):
         response = admin_client.get(reverse("user_update", args=[service_account.pk]))
@@ -743,8 +766,8 @@ class TestUserDeleteViewServiceAccount:
         html = response.content.decode()
         assert "Delete service account" in text
         assert (
-            "Delete RT? This permanently removes RT, its API keys, its MCP servers and its schedules. "
-            "Its sessions stay without an owner. Its spend records stay, under its name."
+            "Delete RT? This permanently removes RT, its API keys, its MCP servers, its schedules and its "
+            "repository list. Its sessions stay without an owner. Its spend records stay, under its name."
         ) in text
         assert "None" not in text[text.index("Delete service account") :]
         assert "Delete user" not in text
@@ -758,10 +781,11 @@ class TestUserDeleteViewServiceAccount:
         assert "Delete user" in text
         assert "member@test.com" in text
 
-    def test_delete_removes_its_keys_and_mcp_servers(self, admin_client, service_account):
+    def test_delete_removes_its_keys_mcp_servers_and_repository_list(self, admin_client, service_account):
         from mcp_connectors.models import MCPServer
 
         _create_api_key(service_account)
+        ServiceAccountRepository.objects.create(service_account=service_account, provider="gitlab", repo_id="acme/a")
         MCPServer.objects.create(
             name="rt-tickets",
             scope=MCPServer.Visibility.USER,
@@ -776,6 +800,7 @@ class TestUserDeleteViewServiceAccount:
         assert not User.objects.filter(pk=service_account.pk).exists()
         assert not APIKey.objects.exists()
         assert not MCPServer.objects.filter(name="rt-tickets").exists()
+        assert not ServiceAccountRepository.objects.exists()
         assert [str(message) for message in get_messages(response.wsgi_request)] == ['Service account "RT" deleted.']
 
 

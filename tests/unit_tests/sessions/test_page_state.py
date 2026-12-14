@@ -7,10 +7,14 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from django.utils import timezone
 
 import pytest
+from asgiref.sync import sync_to_async
 from gitlab.exceptions import GitlabError
 from sessions.hydration import HydratedThread
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
 from sessions.page_state import aload_session_state, turns_payload
+
+from codebase.authorization import runnable_repo_ids
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
 MERGE_REQUEST = {
     "id": 5,
@@ -376,3 +380,33 @@ async def test_a_fetch_shows_references_added_after_the_session_was_loaded(membe
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
     assert [card["key"] for card in turns_payload(state, session)["references"]] == ["PROJ-12"]
+
+
+def _catalog(slug: str) -> None:
+    RepositoryCatalog.objects.create(
+        provider="gitlab",
+        slug=slug,
+        name=slug.split("/")[-1],
+        default_branch="main",
+        html_url=f"https://example/{slug}",
+        synced_at=timezone.now(),
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("listed", [False, True])
+async def test_a_service_account_acts_only_on_a_repository_its_list_names(service_account, listed):
+    session = await _session(service_account, in_flight=False)
+    await sync_to_async(_catalog)(session.repo_id)
+    if listed:
+        await sync_to_async(ServiceAccountRepository.objects.add)(service_account, session.repo_id)
+
+    with (
+        patch("sessions.page_state.ahydrate_thread", _hydration()),
+        patch("sessions.page_state.aget_cached_mr_payload", AsyncMock(return_value=(None, True))),
+        patch("sessions.page_state.runnable_repo_ids", new=runnable_repo_ids),
+        patch("codebase.authorization._enqueue_sync"),
+    ):
+        state = await aload_session_state(session, service_account, always_look_up_merge_request=False)
+
+    assert state.can_act is listed

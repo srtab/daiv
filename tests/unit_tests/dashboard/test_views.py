@@ -48,6 +48,7 @@ from accounts.models import APIKey
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
@@ -1856,7 +1857,7 @@ class TestServiceAccountDetailView:
             "RT",
             "$el.textContent = $event.detail.name",
         )
-        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 7
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 11
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
         assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
 
@@ -1956,3 +1957,81 @@ class TestServiceAccountDetailView:
 
     def test_a_person_is_404(self, admin_client, member_user):
         assert _service_account_page(admin_client, member_user).status_code == 404
+
+
+def _catalog_row(slug, *, synced_at=None, provider="gitlab"):
+    return RepositoryCatalog.objects.create(
+        provider=provider,
+        slug=slug,
+        name=slug.split("/")[-1],
+        default_branch="main",
+        html_url=f"https://example/{slug}",
+        synced_at=synced_at or timezone.now(),
+    )
+
+
+@pytest.mark.django_db
+class TestServiceAccountRepositoriesSection:
+    @pytest.fixture(autouse=True)
+    def _real_access(self):
+        with patch("codebase.authorization._enqueue_sync"):
+            yield
+
+    def test_rows_hold_its_list_in_order_with_what_daiv_can_reach(self, admin_client, service_account):
+        _catalog_row("acme/web-shop")
+        _catalog_row("acme/infra", synced_at=timezone.now() - timedelta(hours=25))
+        for provider, slug in (("gitlab", "acme/web-shop"), ("gitlab", "acme/infra"), ("github", "acme/elsewhere")):
+            ServiceAccountRepository.objects.create(service_account=service_account, provider=provider, repo_id=slug)
+
+        init = _service_account_page(admin_client, service_account).context["page_init"]
+
+        assert init["repositories"] == [
+            {"repo_id": "acme/web-shop", "reachable": True},
+            {"repo_id": "acme/infra", "reachable": False},
+        ]
+        assert init["repositoryAddUrl"] == reverse("api:service_account_repository_add", args=[service_account.pk])
+        assert init["repositoryRemoveUrl"] == reverse(
+            "api:service_account_repository_remove", args=[service_account.pk]
+        )
+        assert init["labels"]["removeRepository"] == "Remove %(slug)s"
+
+    def test_the_section_comes_first_with_its_note_dialog_and_picker(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        content = response.content.decode()
+        text = _text_of(response)
+        assert content.index('id="repositories"') < content.index('id="api-keys"')
+        assert (
+            "Repositories RT reaches only the repositories listed here, and only while DAIV can reach them. "
+            "Anything else answers as not found."
+        ) in text
+        assert "DAIV can't reach this repository now. RT's jobs on it answer not found." in text
+        assert "Remove from RT's list? RT's jobs on it answer not found until you add it again. Cancel Remove" in text
+        assert '<span x-text="removing"></span>' in content
+        assert f'hx-get="{reverse("codebase:picker-repositories")}"' in content
+        assert ':hx-vals="JSON.stringify({ exclude: listedSlugs })"' in content
+
+    def test_an_empty_list_shows_the_pages_only_accent_button(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        page = soup.select_one("[x-data^=serviceAccountPage]")
+        empty = page.select_one("[data-testid=repositories-empty]")
+        assert "x-cloak" not in empty.attrs
+        assert " ".join(empty.get_text(" ").split()) == (
+            "No repositories yet. Until you add one, every job RT submits answers as not found. Add repository"
+        )
+        [accent] = page.select(".btn-accent")
+        assert accent.get_text(strip=True) == "Add repository"
+        assert "x-cloak" in page.select_one("[data-testid=add-repository]").attrs
+
+    def test_a_listed_repository_hides_the_empty_state_until_alpine_runs(self, admin_client, service_account):
+        _catalog_row("acme/web-shop")
+        ServiceAccountRepository.objects.create(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        assert "x-cloak" in soup.select_one("[data-testid=repositories-empty]").attrs
+        assert "x-cloak" not in soup.select_one("[data-testid=add-repository]").attrs

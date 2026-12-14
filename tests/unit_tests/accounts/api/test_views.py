@@ -1,12 +1,16 @@
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.http import urlencode
 
 import pytest
 from bs4 import BeautifulSoup
 
 from accounts.models import Kind, Role, User
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
 
 def _patch(client, account, **payload):
@@ -111,3 +115,96 @@ def test_saving_needs_the_csrf_token_the_page_hands_out(admin_user, service_acco
     accepted = browser.patch(url, data={"is_active": False}, content_type="application/json", HTTP_X_CSRFTOKEN=token)
 
     assert (refused.status_code, accepted.status_code) == (403, 200)
+
+
+def _add(client, account, repo_id):
+    url = reverse("api:service_account_repository_add", args=[account.pk])
+    return client.post(url, data=json.dumps({"repo_id": repo_id}), content_type="application/json")
+
+
+def _remove(client, account, repo_id):
+    url = reverse("api:service_account_repository_remove", args=[account.pk])
+    return client.delete(f"{url}?{urlencode({'repo_id': repo_id})}")
+
+
+def _catalog(slug, *, provider="gitlab", synced_at=None):
+    return RepositoryCatalog.objects.create(
+        provider=provider,
+        slug=slug,
+        name=slug.split("/")[-1],
+        default_branch="main",
+        html_url=f"https://example/{slug}",
+        synced_at=synced_at or timezone.now(),
+    )
+
+
+def _listed(account):
+    return list(ServiceAccountRepository.objects.filter(service_account=account).values_list("repo_id", flat=True))
+
+
+@pytest.mark.django_db
+class TestServiceAccountRepositories:
+    def test_add_lists_a_catalogued_repository_once(self, admin_client, service_account):
+        _catalog("acme/web-shop")
+
+        first = _add(admin_client, service_account, " acme/web-shop ")
+        again = _add(admin_client, service_account, "acme/web-shop")
+
+        assert (first.status_code, first.json()) == (201, {"repo_id": "acme/web-shop", "reachable": True})
+        assert again.status_code == 201
+        assert _listed(service_account) == ["acme/web-shop"]
+
+    @pytest.mark.parametrize("case", ["absent", "stale", "other_provider"])
+    def test_add_refuses_a_repository_daiv_cant_reach(self, admin_client, service_account, case):
+        if case == "stale":
+            _catalog("acme/x", synced_at=timezone.now() - timedelta(hours=25))
+        elif case == "other_provider":
+            _catalog("acme/x", provider="github")
+
+        response = _add(admin_client, service_account, "acme/x")
+
+        assert (response.status_code, response.json()) == (
+            422,
+            {"detail": "DAIV can't reach acme/x, so RT can't list it."},
+        )
+        assert _listed(service_account) == []
+
+    def test_remove_takes_it_off_the_list_and_an_absent_one_is_already_off(self, admin_client, service_account):
+        _catalog("acme/web-shop")
+        _add(admin_client, service_account, "acme/web-shop")
+
+        removed = _remove(admin_client, service_account, "acme/web-shop")
+        absent = _remove(admin_client, service_account, "acme/web-shop")
+
+        assert (removed.status_code, absent.status_code) == (204, 204)
+        assert _listed(service_account) == []
+
+    def test_a_repository_id_is_normalised_like_every_other(self, admin_client, service_account):
+        _catalog("acme/web-shop")
+
+        added = _add(admin_client, service_account, " /acme/web-shop/ ")
+        assert (added.status_code, added.json()["repo_id"]) == (201, "acme/web-shop")
+        assert _listed(service_account) == ["acme/web-shop"]
+
+        assert _remove(admin_client, service_account, "/acme/web-shop").status_code == 204
+        assert _listed(service_account) == []
+
+    @pytest.mark.parametrize("repo_id", ["", " / ", "a" * 256])
+    def test_a_blank_or_overlong_repository_id_is_refused(self, admin_client, service_account, repo_id):
+        assert _add(admin_client, service_account, repo_id).status_code == 422
+        assert _listed(service_account) == []
+
+    def test_a_member_gets_403(self, member_client, service_account):
+        _catalog("acme/web-shop")
+        ServiceAccountRepository.objects.create(service_account=service_account, provider="gitlab", repo_id="acme/a")
+
+        assert _add(member_client, service_account, "acme/web-shop").status_code == 403
+        assert _remove(member_client, service_account, "acme/a").status_code == 403
+        assert _listed(service_account) == ["acme/a"]
+
+    def test_a_person_is_404(self, admin_client, member_user):
+        _catalog("acme/web-shop")
+
+        assert _add(admin_client, member_user, "acme/web-shop").status_code == 404
+        assert _remove(admin_client, member_user, "acme/web-shop").status_code == 404
+        assert not ServiceAccountRepository.objects.exists()

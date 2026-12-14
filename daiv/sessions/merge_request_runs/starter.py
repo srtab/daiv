@@ -298,7 +298,7 @@ class RunStarter:
         reply: Callable[[str], object], caller: Caller, thread_id: str, *, note_id: int | None
     ) -> None:
         """Tell ``caller`` the session ``thread_id`` is archived, once per trigger, so a redelivery posts nothing; a
-        label trigger has no ``note_id`` and is told once a day."""
+        label trigger has no ``note_id`` and is told once a day. A caller with no platform username is not mentioned."""
         logger.info("Ignoring a trigger on session %s: it is archived", thread_id)
         key = f"webhooks:archived-reply:{thread_id}:{note_id or 'label'}"
         if not await cache.aadd(key, True, ARCHIVED_REPLY_TTL):
@@ -307,8 +307,9 @@ class RunStarter:
         @sync_to_async
         def post() -> None:
             url = RunStarter.session_url(thread_id)
+            mention = f"@{caller.username} " if caller.username else ""
             reply(
-                f"@{caller.username} This session is archived, so I won't act on this. Anyone who can run DAIV on "
+                f"{mention}This session is archived, so I won't act on this. Anyone who can run DAIV on "
                 f"this repository can unarchive it: {url}"
             )
 

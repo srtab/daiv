@@ -233,11 +233,24 @@ msgstr "Cancelar"
 msgid "Name it after the integration, such as RT."
 msgstr "Dê-lhe o nome da integração, por exemplo RT."
 
-msgid "Next you add its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
-msgstr "A seguir, adicione as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
+msgid "Next you add the repositories it may work on, its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
+msgstr "A seguir, adicione os repositórios em que pode trabalhar, as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
 
 #, python-format
 msgid "%(counter)s API key"
 msgid_plural "%(counter)s API keys"
 msgstr[0] "%(counter)s chave API"
 msgstr[1] "%(counter)s chaves API"
+
+#, python-format
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgid "No repositories"
+msgstr "Sem repositórios"
+
+#, python-format
+msgid "DAIV can't reach %(repo_id)s, so %(name)s can't list it."
+msgstr "O DAIV não consegue chegar a %(repo_id)s, por isso %(name)s não o pode listar."

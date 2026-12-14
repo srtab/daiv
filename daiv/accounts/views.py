@@ -5,7 +5,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -24,6 +25,7 @@ from accounts.forms import (
     UserUpdateForm,
 )
 from accounts.models import APIKey, Kind, User
+from codebase.models import ServiceAccountRepository
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 
 logger = logging.getLogger(__name__)
@@ -162,7 +164,21 @@ class UserListView(AdminRequiredMixin, FilterView):
     def get_queryset(self):
         now = timezone.now()
         usable = Q(api_keys__revoked=False) & (Q(api_keys__expires_at__isnull=True) | Q(api_keys__expires_at__gt=now))
-        return super().get_queryset().annotate(usable_key_count=Count("api_keys", filter=usable))
+        # A subquery, not a second Count: joining another relation would multiply the key count.
+        listed = (
+            ServiceAccountRepository.objects
+            .on_platform()
+            .filter(service_account=OuterRef("pk"))
+            .order_by()
+            .values("service_account")
+            .annotate(count=Count("pk"))
+            .values("count")
+        )
+        return (
+            super()
+            .get_queryset()
+            .annotate(usable_key_count=Count("api_keys", filter=usable), repository_count=Coalesce(Subquery(listed), 0))
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

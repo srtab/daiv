@@ -39,3 +39,12 @@ class CloneCredentialUnavailableError(RuntimeError):
 
 class ReviewCheckRefused(Exception):  # noqa: N818
     """The platform refused DAIV's review check: no permission."""
+
+
+class RepositoryNotCataloguedError(ValueError):
+    """Raised when a service account's list is asked to add a repository no fresh catalog row on the connected
+    platform holds."""
+
+    def __init__(self, repo_id: str) -> None:
+        super().__init__(f"Repository '{repo_id}' is not in DAIV's catalog.")
+        self.repo_id = repo_id

@@ -1,5 +1,6 @@
 import uuid
 from contextlib import contextmanager
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -15,6 +16,10 @@ from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, Sess
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
+from codebase.authorization import assert_can_run
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.models import Provider, ProviderType
 from core.provider_failures import failure_message
 from core.site_settings import site_settings
@@ -1483,3 +1488,136 @@ class TestCIIdentityPolling:
         run = await self._run(external_provider="gitlab", external_uid="10")
 
         assert (await _ci_client(ci_token()).get(f"/jobs/{run.pk}")).status_code == 404
+
+
+RT_REPO = "acme/web-shop"
+NOT_FOUND = (404, {"detail": "Repository not found or not accessible."})
+
+
+@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=["gitlab", "github"])
+def connected_platform(request):
+    with patch.object(codebase_settings, "CLIENT", request.param):
+        yield request.param.value
+
+
+@pytest.fixture
+async def rt_client(service_account):
+    _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+    return TestAsyncClient(api, headers={"Authorization": f"Bearer {raw}"})
+
+
+@contextmanager
+def _real_access():
+    with patch("sessions.admission.assert_can_run", new=assert_can_run), patch("sessions.queue.run_job_task") as task:
+        task.aenqueue.side_effect = lambda **kwargs: _make_task_row()
+        yield
+
+
+async def _catalog_row(provider: str, slug: str = RT_REPO, *, stale: bool = False) -> RepositoryCatalog:
+    synced_at = timezone.now() - timedelta(hours=25) if stale else timezone.now()
+    return await RepositoryCatalog.objects.acreate(provider=provider, slug=slug, synced_at=synced_at)
+
+
+async def _list(account, provider: str, slug: str = RT_REPO) -> None:
+    await ServiceAccountRepository.objects.acreate(service_account=account, provider=provider, repo_id=slug)
+
+
+def _rt_body() -> dict:
+    return {"repos": [{"repo_id": RT_REPO}], "prompt": "Triage ticket 42"}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestServiceAccountJobs:
+    @pytest.mark.parametrize(
+        ("catalog", "listed", "removed"),
+        [
+            pytest.param("fresh", False, False, id="unlisted"),
+            pytest.param("stale", True, False, id="listed-stale"),
+            pytest.param(None, True, False, id="empty-catalog"),
+            pytest.param("fresh", True, True, id="removed"),
+        ],
+    )
+    async def test_a_repository_out_of_its_reach_answers_not_found(
+        self, service_account, rt_client, connected_platform, catalog, listed, removed
+    ):
+        await _list(service_account, connected_platform, "acme/other")
+        if catalog is not None:
+            await _catalog_row(connected_platform, "acme/other")
+            await _catalog_row(connected_platform, stale=catalog == "stale")
+        if listed:
+            await _list(service_account, connected_platform)
+        if removed:
+            await sync_to_async(ServiceAccountRepository.objects.remove)(service_account, RT_REPO)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+        assert await Run.objects.acount() == 0
+
+    async def test_a_listed_repository_runs_again_once_its_catalog_row_is_fresh(
+        self, service_account, rt_client, connected_platform
+    ):
+        row = await _catalog_row(connected_platform, stale=True)
+        await _list(service_account, connected_platform)
+
+        with _real_access():
+            refused = await rt_client.post("/jobs", json=_rt_body())
+            row.synced_at = timezone.now()
+            await row.asave(update_fields=["synced_at"])
+            accepted = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (refused.status_code, accepted.status_code) == (404, 202)
+
+    async def test_a_job_on_a_listed_repository_runs_as_the_service_account(
+        self, service_account, rt_client, connected_platform
+    ):
+        await _catalog_row(connected_platform)
+        await _list(service_account, connected_platform)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        run = await Run.objects.select_related("session").aget(pk=response.json()["jobs"][0]["job_id"])
+        assert (run.user_id, run.session.user_id) == (service_account.pk, service_account.pk)
+
+    async def test_a_list_row_for_the_other_platform_is_ignored(self, service_account, rt_client):
+        await _catalog_row("gitlab")
+        await _catalog_row("github")
+        await _list(service_account, "github")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+
+    async def test_it_spends_a_rate_limit_bucket_of_its_own(self, service_account, rt_client, authenticated_client):
+        with patch.object(site_settings, "jobs_throttle_rate", "1/hour"), patch("sessions.queue.run_job_task") as task:
+            task.aenqueue.side_effect = lambda **kwargs: _make_task_row()
+            first = await rt_client.post("/jobs", json=_rt_body())
+            second = await rt_client.post("/jobs", json=_rt_body())
+            person = await authenticated_client.post("/jobs", json=_single_repo_body())
+
+        assert (first.status_code, second.status_code, person.status_code) == (202, 429, 202)
+
+    async def test_its_jobs_keep_running_after_the_admin_who_set_it_up_is_deactivated(
+        self, service_account, rt_client, admin_user
+    ):
+        await MCPServer.objects.acreate(
+            name="rt-tickets",
+            scope=MCPServer.Visibility.USER,
+            user=service_account,
+            created_by=admin_user,
+            transport=MCPServer.Transport.HTTP,
+            url="http://rt-tickets",
+        )
+        admin_user.is_active = False
+        await admin_user.asave(update_fields=["is_active"])
+        await _catalog_row("gitlab")
+        await _list(service_account, "gitlab")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202

@@ -47,6 +47,8 @@ DAIV learns what a user can access on the platform only after that user signs in
 
 A periodic sync copies repository membership from the platform, so a permission change on the platform takes effect at the next sync, not immediately. [Git platform](../reference/env-variables.md#git-platform) gives the sync schedule and how long DAIV keeps trusting access data after a sync fails.
 
+A service account has no platform account, so this section does not apply to it: an admin lists the repositories it may work on, as [Service accounts](#service-accounts) describes.
+
 ## Sign in
 
 The login page is at `/accounts/login/`. A user signs in with any of these methods:
@@ -190,7 +192,11 @@ A service account has a name and nothing else a person has:
 - It is never an admin, so its keys never open an admin page or endpoint.
 - It cannot subscribe to a [scheduled job](../features/scheduled-jobs.md#subscribers).
 
-Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
+A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](../features/spend.md), it has its own [rate limit](../features/jobs-api.md#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). The jobs keep working after the person who set it up is deactivated.
+
+Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
+
+Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
 ### Create a service account
 
@@ -200,7 +206,7 @@ Each service account needs a name no other service account has. DAIV ignores let
 2. In the title, enter a name, for example the integration's name.
 3. Select **Create service account**.
 
-DAIV opens the service account's page. Create an API key there for the integration.
+DAIV opens the service account's page. Add the repositories it may work on there, then create an API key for the integration.
 
 ### Rename a service account
 
@@ -209,6 +215,21 @@ DAIV opens the service account's page. Create an API key there for the integrati
 3. Press **Enter**, or leave the field.
 
 DAIV saves the name at once. **Esc** puts the saved name back, and DAIV keeps the saved name when you clear the field or enter another service account's name.
+
+### List a service account's repositories
+
+A service account reaches only the repositories on its list that DAIV can reach: the ones in DAIV's repository catalog, which the access sync keeps. A job its keys submit on any other repository answers `404` on the [Jobs API](../features/jobs-api.md) and the chat API, and a not-found error on the [MCP endpoint](../features/mcp-endpoint.md), as a repository that does not exist would. While the list is empty, every job it submits answers as not found.
+
+To add a repository:
+
+1. On the service account's page, under **Repositories**, select **Add repository**.
+2. Search for the repository and select it.
+
+The picker offers only repositories DAIV can reach, and leaves out the ones already listed.
+
+To remove a repository, select the remove button on its row and confirm. DAIV stops accepting the service account's jobs on it at once; select **Add repository** to list it again.
+
+When DAIV can no longer reach a listed repository, for example after the bot user loses access to it, its row says so, and the service account's jobs on it answer as not found until DAIV can reach it again.
 
 ### Create and revoke a service account's API keys
 
@@ -230,7 +251,7 @@ Deactivate a service account to have DAIV reject its integration's calls at once
 1. On the service account's page, select **Deactivate**.
 2. In the dialog, select **Deactivate**.
 
-The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md). Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
+The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md). Runs it already submitted carry on. Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
 
 ### Give a service account MCP servers
 
@@ -239,7 +260,7 @@ A service account's runs load every global MCP server and its own personal serve
 ### Delete a service account
 
 !!! warning "Deleting a service account cannot be undone"
-    Deleting removes the service account, its API keys, its MCP servers and its schedules. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
+    Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
 
 1. On the service account's page, open the **More actions** menu and select **Delete**.
 2. On the confirmation page, select **Delete service account**.

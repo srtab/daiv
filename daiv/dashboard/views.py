@@ -321,7 +321,8 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
 
 
 class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
-    """A service account's page: its name and active state, its API keys and its personal MCP servers.
+    """A service account's page: its name and active state, its repositories, its API keys and its personal MCP
+    servers.
 
     It lives here, not in ``accounts``, because it lists the account's MCP servers; its writes stay in ``accounts``.
     """
@@ -341,24 +342,32 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
         if just_created:
             del session[ServiceAccountCreateView.created_session_key]
         live_name = format_html('<span x-text="saved">{}</span>', account.name)
+        page = ServiceAccountPage(account, viewer=self.request.user).context()
         context.update(
             just_created=just_created,
             new_key=session.pop("new_api_key", None),
             live_name=live_name,
+            live_removing=format_html('<span x-text="{}"></span>', "removing"),
             key_form=ServiceAccountAPIKeyCreateForm(account=account, account_name=live_name),
             page_init={
                 "url": reverse("api:service_account_update", args=[account.pk]),
                 "csrfToken": get_token(self.request),
                 "name": account.name,
                 "active": account.is_active,
+                "repositories": [
+                    {"repo_id": row.repo_id, "reachable": row.reachable} for row in page["repository_rows"]
+                ],
+                "repositoryAddUrl": reverse("api:service_account_repository_add", args=[account.pk]),
+                "repositoryRemoveUrl": reverse("api:service_account_repository_remove", args=[account.pk]),
                 "labels": {
                     "active": gettext("Active"),
                     "inactive": gettext("Inactive"),
                     "saveError": gettext("Couldn't save. Check your connection and try again."),
                     "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
+                    "removeRepository": gettext("Remove %(slug)s"),
                 },
             },
-            **ServiceAccountPage(account, viewer=self.request.user).context(),
+            **page,
         )
         return context
 
