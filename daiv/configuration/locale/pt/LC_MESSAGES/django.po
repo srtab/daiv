@@ -75,8 +75,8 @@ msgstr "Chave API do serviço de sandbox."
 msgid "OAuth application client secret for the configured Git platform."
 msgstr "Client secret da aplicação OAuth para a plataforma Git configurada."
 
-msgid "Bot user personal access token (X-Auth-Token)."
-msgstr "Token de acesso pessoal do utilizador do bot (X-Auth-Token)."
+msgid "The Rocket.Chat account's personal access token (X-Auth-Token)."
+msgstr "Token de acesso pessoal da conta Rocket.Chat (X-Auth-Token)."
 
 msgid "Bot token issued by @BotFather, in the form 123456:ABC-DEF."
 msgstr "Token do bot emitido pelo @BotFather, no formato 123456:ABC-DEF."

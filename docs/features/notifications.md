@@ -69,7 +69,7 @@ Email and in-app need no setup. Rocket.Chat and Telegram need an administrator t
 
 You need:
 
-- For Rocket.Chat, an administrator who has enabled it in **Settings** → **Configuration** → **Rocket Chat**, with the instance URL, bot user ID and auth token. See [Site configuration](../reference/site-configuration.md#setting-groups).
+- For Rocket.Chat, an administrator who has enabled it in **Settings** → **Configuration** → **Rocket Chat**, with the instance URL, the Rocket.Chat account's ID and auth token. See [Site configuration](../reference/site-configuration.md#setting-groups).
 - For Telegram, an administrator who has enabled it in **Settings** → **Configuration** → **Telegram**, as described in [Set up Telegram](../reference/site-configuration.md#set-up-telegram). Telegram delivery to chats that are already linked needs only outbound internet access, but connecting a new chat needs DAIV reachable from the internet over HTTPS. On an instance without public ingress, you cannot link new chats.
 - Until the channel is enabled, its row does not appear on your channels page.
 

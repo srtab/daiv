@@ -714,7 +714,7 @@ class _SubmoduleWalk:
             sub_repository = self.checkout.client.get_repository(repo_id)
         except Exception:
             logger.exception(
-                "Not checking out the submodule %s of %s: DAIV's account can't read %s",
+                "Not checking out the submodule %s of %s: the bot user can't read %s",
                 full_path,
                 self.repository.slug,
                 repo_id,

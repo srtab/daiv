@@ -162,7 +162,7 @@ You do not have to poll for the question. When a job ends in `WAITING_INPUT`, DA
 
 ## Run a job on a merge request
 
-Name a merge request with `merge_request` on the `repos` entry, in place of `ref`. DAIV runs the prompt with the merge request as its context, on its source branch, the way a mention of DAIV on that merge request would, and posts the run's final message as one comment on the merge request, from DAIV's account. `merge_request` is the GitLab merge request IID or the GitHub pull request number. For example, to review merge request `!42`:
+Name a merge request with `merge_request` on the `repos` entry, in place of `ref`. DAIV runs the prompt with the merge request as its context, on its source branch, the way a mention of DAIV on that merge request would, and posts the run's final message as one comment on the merge request, from DAIV's bot user. `merge_request` is the GitLab merge request IID or the GitHub pull request number. For example, to review merge request `!42`:
 
 ```json
 {

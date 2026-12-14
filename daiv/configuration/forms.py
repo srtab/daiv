@@ -672,7 +672,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "web_search_api_key": _("API key for Tavily web search engine."),
             "sandbox_api_key": _("API key for the sandbox service."),
             "auth_client_secret": _("OAuth application client secret for the configured Git platform."),
-            "rocketchat_auth_token": _("Bot user personal access token (X-Auth-Token)."),
+            "rocketchat_auth_token": _("The Rocket.Chat account's personal access token (X-Auth-Token)."),
             "telegram_bot_token": _("Bot token issued by @BotFather, in the form 123456:ABC-DEF."),
         }
         return labels.get(name, "")

@@ -177,7 +177,7 @@ def test_reject_when_note_by_daiv_itself(monkeypatch_dependencies, stub_client):
     callback = NoteCallback(
         object_kind="note",
         project=Project(id=1, path_with_namespace="group/repo", default_branch="main"),
-        user=User(id=1, username="daiv", name="DAIV", email="daiv@example.com"),  # DAIV user
+        user=User(id=1, username="daiv", name="DAIV", email="daiv@example.com"),  # the bot user
         merge_request=MergeRequest(
             id=10,
             iid=1,

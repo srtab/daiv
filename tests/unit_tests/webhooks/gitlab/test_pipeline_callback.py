@@ -78,7 +78,7 @@ def test_a_pipeline_daiv_triggered_is_still_accepted(monkeypatch_dependencies, s
     """The regression test that matters.
 
     On repos using ephemeral push tokens the publisher pushes with [skip ci] and heals CI as
-    the service account, so the pipeline we must watch is attributed to DAIV itself. Every
+    the bot user, so the pipeline we must watch is attributed to DAIV itself. Every
     other callback in this codebase rejects self-attributed events; copying that here makes
     the whole feature a no-op on exactly those repos. The heal falls back to a branch pipeline
     (source ``api``) when the project's rules refuse an MR one.
