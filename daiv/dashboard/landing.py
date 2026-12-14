@@ -1,13 +1,30 @@
-"""Content of the public homepage that the template shows and its JSON-LD repeats: the FAQ and the social accounts."""
+"""Content of the public pages: the homepage's FAQ and social accounts, also in its JSON-LD, and the privacy notice."""
 
 import re
 from dataclasses import dataclass
+from datetime import date
+from urllib.parse import urlsplit
 
-from daiv import DOCS_URL
+from core.conf import settings as core_settings
+from daiv import CANONICAL_ORIGIN, DOCS_URL
 
 DOCS_ROOT = DOCS_URL.rstrip("/")
 QUICKSTART_URL = f"{DOCS_ROOT}/getting-started/quickstart/"
 DEPLOYMENT_URL = f"{DOCS_ROOT}/getting-started/deployment/"
+
+PROJECT_HOST = urlsplit(CANONICAL_ORIGIN).hostname
+PRIVACY_MAILBOX = "privacy"
+PRIVACY_CONTACT = f"{PRIVACY_MAILBOX}@{PROJECT_HOST}"
+PRIVACY_UPDATED = date(2026, 12, 14)
+PRIVACY_DESCRIPTION = (
+    "What daivagent.com and docs.daivagent.com collect when you visit or sign in, who receives it and how to reach us."
+)
+
+
+def is_project_site() -> bool:
+    """Whether this install is daivagent.com, the one the privacy notice describes, rather than someone else's."""
+    return core_settings.EXTERNAL_URL.host == PROJECT_HOST
+
 
 DEFINITION = (
     "DAIV is an open-source, self-hosted AI coding agent for GitLab and GitHub that turns issues into merge "

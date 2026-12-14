@@ -1,0 +1,2 @@
+{# The hidden span turns the address scrapers read without CSS into one that cannot receive mail. #}
+<a href="{% url 'privacy_contact' %}" rel="nofollow">{{ mailbox }}@{{ domain }}.<span class="hidden">example.</span>{{ tld }}</a>

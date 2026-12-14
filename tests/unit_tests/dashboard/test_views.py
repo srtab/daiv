@@ -29,6 +29,7 @@ from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
 from notifications.needs_you import NeedsYou
+from pydantic import HttpUrl
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
@@ -158,6 +159,55 @@ class TestHomepage:
 
         for comparison in COMPARISONS:
             assert f'href="{reverse("comparison", args=[comparison.slug])}"' in content
+
+
+@pytest.mark.django_db
+class TestPrivacy:
+    def test_daivagent_com_shows_the_contact_without_writing_it_out(self, monkeypatch):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
+
+        response = Client().get(reverse("privacy"))
+
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert landing.PRIVACY_CONTACT not in content
+        soup = BeautifulSoup(content, "html.parser")
+        for decoy in soup.select("a span.hidden"):
+            decoy.decompose()
+        links = soup.find_all("a", href=reverse("privacy_contact"))
+        assert links
+        assert {link.get_text() for link in links} == {landing.PRIVACY_CONTACT}
+
+    def test_the_contact_link_opens_a_mail_to_the_address(self, monkeypatch):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daivagent.com"))
+
+        response = Client().get(reverse("privacy_contact"))
+
+        assert response.status_code == 302
+        assert response["Location"] == f"mailto:{landing.PRIVACY_CONTACT}"
+
+    @pytest.mark.parametrize("name", ["privacy", "privacy_contact"])
+    def test_another_install_has_no_notice(self, monkeypatch, name):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl("https://daiv.internal.example"))
+
+        assert Client().get(reverse(name)).status_code == 404
+
+    @pytest.mark.parametrize(
+        ("external_url", "linked"), [("https://daivagent.com", True), ("https://daiv.internal.example", False)]
+    )
+    @pytest.mark.parametrize("path", ["/", "/this-does-not-exist"], ids=["homepage", "not-found"])
+    def test_footer_links_the_notice_on_daivagent_com_only(self, monkeypatch, external_url, linked, path):
+        monkeypatch.setattr(core_settings, "EXTERNAL_URL", HttpUrl(external_url))
+
+        content = Client().get(path).content.decode()
+
+        footer = BeautifulSoup(content, "html.parser").select_one("footer.landing-footer")
+        assert (footer.find("a", href=reverse("privacy")) is not None) is linked
+
+    def test_signing_out_sets_no_cookie_but_the_session(self, settings, member_client):
+        response = member_client.post(reverse("account_logout"))
+
+        assert set(response.cookies) == {settings.SESSION_COOKIE_NAME}
 
 
 @pytest.mark.django_db
@@ -1383,7 +1433,7 @@ class TestCsrfHeader:
         response = Client().get(path)
 
         assert response.status_code in (200, 404)
-        assert settings.SESSION_COOKIE_NAME not in response.cookies
+        assert not response.cookies
         assert "X-CSRFToken" not in response.content.decode()
 
     def test_a_signed_in_page_sends_htmx_its_csrf_token(self, member_client):
