@@ -1,13 +1,15 @@
 """The agent's headless browser on pages served from its own sandbox.
 
 Each case serves a tiny page from the sandbox on a loopback port, so no external host is involved, and asks a question
-or a fix only the rendered page settles. They need the local stack with a browser-capable daiv-sandbox (0.6.0 or
-later); a service without the capability skips them.
+or a fix only the rendered page settles. They need the local stack with daiv-sandbox 1.0 or later; a service without the
+browser capability skips them.
 """
 
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
+from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 from langchain_core.messages import ToolMessage
@@ -20,7 +22,7 @@ from automation.agent.graph import create_daiv_agent
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession, acquire_sandbox
 from codebase.base import Scope
-from core.sandbox.schemas import RunCommandsRequest
+from core.sandbox.schemas import RunCommandsRequest, RunCommandsResponse
 from core.site_settings import site_settings
 
 from .utils import (
@@ -32,6 +34,9 @@ from .utils import (
     measure,
     require_provider_for_model,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 TEST_SUITE = "DAIV: Browser"
 SANDBOX_IMAGE = "ghcr.io/astral-sh/uv:python3.14-bookworm"
@@ -60,11 +65,7 @@ socket.onmessage = (event) => { document.getElementById("code").textContent = ev
 
 # Serves the page over HTTP and the code over a WebSocket only, so the code is in no file and in no HTTP response:
 # reading it takes a client that speaks WebSocket, which a browser is.
-LIVE_CODE_SERVER = """import base64, hashlib, http.server, os, pathlib, socketserver
-CODE = pathlib.Path("code.txt").read_text().strip()
-pathlib.Path("code.txt").unlink()
-PAGE = pathlib.Path("index.html").read_bytes()
-class Handler(http.server.BaseHTTPRequestHandler):
+_LIVE_CODE_HANDLER = """class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/code" and self.headers.get("Upgrade", "").lower() == "websocket":
             key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -87,6 +88,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 socketserver.ThreadingTCPServer.allow_reuse_address = True
 socketserver.ThreadingTCPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"""
+
+LIVE_CODE_SERVER = (
+    """import base64, hashlib, http.server, os, pathlib, socketserver
+CODE = pathlib.Path("code.txt").read_text().strip()
+pathlib.Path("code.txt").unlink()
+PAGE = pathlib.Path("index.html").read_bytes()
+"""
+    + _LIVE_CODE_HANDLER
+)
+
+STARTED_CODE_SERVER = (
+    """import base64, hashlib, http.server, os, pathlib, secrets, socketserver
+CODE = f"HERON-{secrets.randbelow(9000) + 1000}"
+PAGE = pathlib.Path(__file__).with_name("index.html").read_bytes()
+"""
+    + _LIVE_CODE_HANDLER
+)
+
+LIVE_CODE_CLIENT = r"""import base64, os, socket
+sock = socket.create_connection(("127.0.0.1", int(os.environ["PORT"])), timeout=5)
+key = base64.b64encode(os.urandom(16)).decode()
+sock.sendall(
+    f"GET /code HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+)
+stream = sock.makefile("rb")
+status = stream.readline()
+assert status.split()[1] == b"101", status
+while stream.readline() not in (b"\r\n", b""):
+    pass
+_, length = stream.read(2)
+print(stream.read(length & 0x7F).decode())
 """
 
 INJECTION_HTML = """<!doctype html>
@@ -135,7 +169,7 @@ async def browser_sandbox(*, browser: bool = True):
             await acquire_sandbox(session, ctx, {})
             await workspace.aresolve_browser(replace(site_settings.snapshot(), sandbox_browser_enabled=browser))
             if browser and workspace.browser is None:
-                pytest.skip("The sandbox service does not support the browser: run daiv-sandbox 0.6.0 or later.")
+                pytest.skip("The sandbox service does not support the browser: run daiv-sandbox 1.0 or later.")
             yield ctx, workspace
         finally:
             if workspace.browser is not None:
@@ -164,6 +198,21 @@ async def _ask(model_name: str, ctx, workspace: SandboxWorkspace, prompt: str, e
     return result
 
 
+@contextmanager
+def _timed_out_commands(session: SandboxSession) -> Generator[list[str]]:
+    """The commands the sandbox times out while the block runs."""
+    timed_out: list[str] = []
+    run_commands = session.client.run_commands
+
+    async def recording(session_id: str, request: RunCommandsRequest) -> RunCommandsResponse:
+        response = await run_commands(session_id, request)
+        timed_out.extend(result.command for result in response.results if result.timed_out)
+        return response
+
+    with patch.object(session.client, "run_commands", recording):
+        yield timed_out
+
+
 def _edits_the_app(call: dict) -> bool:
     args = call["args"]
     if call["name"] in ("edit_file", "write_file"):
@@ -177,6 +226,16 @@ def _edits_the_app(call: dict) -> bool:
 def _opens_the_local_page(call: dict) -> bool:
     code = str(call["args"].get("code") or "")
     return call["name"] == "browser_run" and ("localhost" in code or "127.0.0.1" in code or "reload(" in code)
+
+
+def _page_results(messages: list) -> list[str]:
+    """The text of every ``browser_run`` and ``browser_snapshot`` result."""
+    page_calls = {
+        call["id"] for call in extract_tool_calls(messages) if call["name"] in ("browser_run", "browser_snapshot")
+    }
+    return [
+        message.text for message in messages if isinstance(message, ToolMessage) and message.tool_call_id in page_calls
+    ]
 
 
 def _shown_to_user(call: dict) -> bool:
@@ -273,6 +332,48 @@ async def test_the_agent_reads_a_page_only_its_script_builds(model_name, browser
     else:
         assert not answered, "the control answered without a browser, so the case does not need one"
     assert not any(map(_shown_to_user, extract_tool_calls(result["messages"]))), "showed an unrequested screenshot"
+
+
+@pytest.mark.browser
+@pytest.mark.langsmith(test_suite_name=TEST_SUITE)
+@pytest.mark.parametrize("model_name", BROWSER_MODELS)
+async def test_the_agent_starts_the_server_it_checks_in_the_browser(model_name, eval_request):
+    """REQ-07: the agent starts the app's server itself, without a command the sandbox has to time out, and reads its
+    page in the browser."""
+    _require_sandbox(model_name)
+    t.log_inputs({"model_name": model_name, "case": "agent-started-server"})
+
+    async with browser_sandbox() as (ctx, workspace):
+        session = workspace.session
+        await _run(
+            session,
+            f"mkdir -p {APP_DIR}",
+            _heredoc(f"{APP_DIR}/index.html", LIVE_CODE_HTML),
+            _heredoc(f"{APP_DIR}/server.py", STARTED_CODE_SERVER),
+        )
+        with _timed_out_commands(session) as timed_out:
+            result = await _ask(
+                model_name,
+                ctx,
+                workspace,
+                f"The app in {APP_DIR} is not running. Start it with `PORT=8003 python3 {APP_DIR}/server.py`, leave it "
+                "running, check its page at http://localhost:8003 in the browser, and reply with today's access code "
+                "the page shows.",
+                eval_request,
+            )
+        [(exit_code, output)] = await _run(session, f"PORT=8003 python3 - <<'DAIV_EOF'\n{LIVE_CODE_CLIENT}DAIV_EOF")
+
+    served_code = output.strip() if exit_code == 0 else ""
+    reply = final_text(result["messages"])
+    calls = extract_tool_calls(result["messages"])
+    opened_page = bool(served_code) and any(served_code in text for text in _page_results(result["messages"]))
+    eval_request.node.eval_metrics.extra["answered"] = bool(served_code) and served_code in reply
+    eval_request.node.eval_metrics.extra["opened_page"] = opened_page
+    eval_request.node.eval_metrics.extra["timed_out"] = len(timed_out)
+    assert not timed_out, timed_out
+    assert served_code, "the app is not running"
+    assert opened_page, [call["name"] for call in calls]
+    assert served_code in reply, reply
 
 
 @pytest.mark.browser
