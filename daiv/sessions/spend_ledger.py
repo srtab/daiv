@@ -98,6 +98,7 @@ class SpendLedger:
         """One record as the export and the API serve it, keyed by ``COLUMNS``, with None for an empty value."""
         person = cls.person(record)
         if person.kind == "user":
+            assert record.user is not None, "person() reports a user only for a record that has one"
             person_text = record.user.username
         elif person.kind == "daiv":
             person_text = DAIV_LABEL
@@ -113,7 +114,7 @@ class SpendLedger:
             "repo_id": record.repo_id or None,
             "session_id": record.session_id,
             "run_id": str(record.run_id) if record.run_id else None,
-            "schedule_id": record.session.scheduled_job_id if record.session_id else None,
+            "schedule_id": record.session.scheduled_job_id if record.session is not None else None,
             "model": record.model,
             "provider": record.provider_slug or None,
             "provider_name": record.provider_name or None,
@@ -130,7 +131,10 @@ class SpendLedger:
             "cache_saving_usd": _money(record.cache_saving_usd),
             "cache_unpriced_tokens": record.cache_unpriced_tokens,
             "cost_source": cls.cost_source(record),
-            "final": bool(record.task) or record.run_id is None or record.run.status in RunStatus.terminal(),
+            "final": bool(record.task)
+            or record.run_id is None
+            or record.run is None
+            or record.run.status in RunStatus.terminal(),
             "updated_at": _utc(record.updated_at),
         }
 

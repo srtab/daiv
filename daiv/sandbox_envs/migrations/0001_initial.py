@@ -47,7 +47,7 @@ class Migration(migrations.Migration):
                 ("is_default", models.BooleanField(default=False, verbose_name="is default")),
                 (
                     "user",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated]
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.CASCADE,

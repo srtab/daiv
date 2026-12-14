@@ -200,7 +200,7 @@ class Migration(migrations.Migration):
                 ("updated_at", models.DateTimeField(auto_now=True, verbose_name="updated at")),
                 (
                     "author",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated]
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,
@@ -338,7 +338,7 @@ class Migration(migrations.Migration):
                 ("updated_at", models.DateTimeField(auto_now=True, verbose_name="updated at")),
                 (
                     "owner",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated]
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,

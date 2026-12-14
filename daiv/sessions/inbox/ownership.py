@@ -265,7 +265,7 @@ class Ownerships:
         ``row``.
         """
         iid = row.merge_request_iid
-        row.session = Session.objects.create(
+        session = Session.objects.create(
             thread_id=str(uuid.uuid4()),
             origin=SessionOrigin.PIPELINE_WEBHOOK,
             repo_id=row.repo_id,
@@ -274,8 +274,9 @@ class Ownerships:
             title=(title or f"!{iid}")[:MAX_TITLE_LENGTH],
             merge_request_iid=iid,
         )
+        row.session = session
         notice = {
-            "thread_id": row.session.thread_id,
+            "thread_id": session.thread_id,
             "kind": EventKind.NOTICE,
             "source_key": f"ownership-replaced:{iid}",
             "payload": {
@@ -289,7 +290,7 @@ class Ownerships:
             "merge_request_iid": iid,
         }
         transaction.on_commit(partial(self._post_logged, notice))
-        return row.session
+        return session
 
     async def afor_branch(self, source_branch: str) -> MergeRequestOwnership | None:
         """The open ownership of the merge request whose source branch is ``source_branch``."""
@@ -334,6 +335,7 @@ class Ownerships:
                 return
         if (owned := await self.afind_open(ownership.merge_request_iid)) is None:
             return
+        assert owned.session is not None  # find_open makes a session for a deleted owning one
         await Inbox(owned.session.thread_id).apost(
             kind=EventKind.BRANCH_PUSHED,
             source_key=kinds.SourceKey.push(after),
@@ -363,6 +365,7 @@ class Ownerships:
             closed_at=closed_at, merged=merged
         ):
             return False
+        assert owned.session is not None  # find_open makes a session for a deleted owning one
         state = "merged" if merged else "closed"
         try:
             await Inbox(owned.session.thread_id).apost(
@@ -421,6 +424,7 @@ class Ownerships:
         try:
             if (owned := await self.afind_open(merge_request_iid)) is None:
                 return False
+            assert owned.session is not None  # find_open makes a session for a deleted owning one
             await Inbox(owned.session.thread_id).apost(
                 kind=EventKind.NOTICE,
                 source_key=f"mr-reopened:{self.repo_id}:{merge_request_iid}:{timezone.now().timestamp():.0f}",

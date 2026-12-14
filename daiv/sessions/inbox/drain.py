@@ -537,7 +537,9 @@ class _Take:
         if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
             return
         if mention is not None:
-            ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+            iid = mention.merge_request_iid
+            if iid is not None:  # ``mention`` was picked for its truthy merge request IID
+                ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), iid)
         else:
             ReviewEntries.resume(run)
 

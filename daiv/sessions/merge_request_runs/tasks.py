@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from sessions.executor.result import AgentResult
 
 
-@task(dedup=True, dedup_on=("repo_id", "merge_request_id", "request_key"), takes_context=True)  # ty: ignore[no-matching-overload]
+@task(dedup=True, dedup_on=("repo_id", "merge_request_id", "request_key"), takes_context=True)
 async def address_merge_request_task(
     context: TaskContext,
     repo_id: str,

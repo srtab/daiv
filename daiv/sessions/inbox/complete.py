@@ -210,9 +210,10 @@ class RunEnd:
         run = self.run
         by_merge_request: dict[tuple[str, int], list[InboxEvent]] = {}
         for event in mentions:
-            by_merge_request.setdefault((event.effective_repo_id(run.repo_id), event.merge_request_iid), []).append(
-                event
-            )
+            iid = event.merge_request_iid
+            if iid is None:  # a mention always names a merge request; settling only hands over ones that do
+                continue
+            by_merge_request.setdefault((event.effective_repo_id(run.repo_id), iid), []).append(event)
         for (repo_id, iid), events in by_merge_request.items():
             *earlier, latest = events
             try:
@@ -320,7 +321,9 @@ class FailedAttempt:
             {
                 (event.effective_repo_id(session.repo_id), event.merge_request_iid)
                 for event in failures
-                if (session := sessions.get(event.session_id)) is not None and session.user_id is None
+                if (session := sessions.get(event.session_id)) is not None
+                and session.user_id is None
+                and event.merge_request_iid is not None
             },
             MergeRequestReplies.unable_note,
         )
@@ -377,7 +380,12 @@ class MergeRequestReplies:
     ) -> None:
         """Post ``body`` on each merge request one of ``events``, of ``run``'s session, names."""
         cls.comment_on_merge_requests(
-            {(event.effective_repo_id(run.repo_id), event.merge_request_iid) for event in events}, body
+            {
+                (event.effective_repo_id(run.repo_id), event.merge_request_iid)
+                for event in events
+                if event.merge_request_iid is not None
+            },
+            body,
         )
 
     def reply(self, run: Run, *, asker: str) -> str:
@@ -417,8 +425,11 @@ class MergeRequestReplies:
         """Post ``body`` in ``mention``'s thread; returns the id of the posted comment, when the platform gave one."""
         from codebase.clients.base import CommentThread
 
+        iid = mention.merge_request_iid
+        if iid is None:  # a mention always names a merge request; callers only pass ones that do
+            return None
         thread = CommentThread(mention.payload["discussion_id"], on_diff=mention.payload.get("is_diff", False))
-        return self.client.create_merge_request_comment(repo_id, mention.merge_request_iid, body, reply_to=thread)
+        return self.client.create_merge_request_comment(repo_id, iid, body, reply_to=thread)
 
     def reply_url(self, mention: InboxEvent, comment_id: str | None) -> str:
         """The web address of the comment ``comment_id`` posted in ``mention``'s thread: the mention's own address with

@@ -12,7 +12,7 @@ is answered once, linking the session, and a job is told through its outcome, wi
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from asgiref.sync import sync_to_async
 
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from codebase.clients import RepoClient
+    from core.backends.deduplicating import DeduplicatingTask
     from sessions.merge_request_runs.starter import Caller
     from sessions.models import MergeRequestOwnership
 
@@ -65,6 +66,7 @@ class MergeRequestRuns:
         the run that takes it.
         """
         if (ownership := await Ownerships(self.repo_id).afind_open(self.merge_request_iid, title=title)) is not None:
+            assert ownership.session is not None  # find_open makes a session for a deleted owning one
             thread_id = ownership.session.thread_id
             if ownership.session.archived_at is not None:
                 await RunStarter.areply_archived(self._reply_under(mention), caller, thread_id, note_id=mention.note_id)
@@ -73,8 +75,10 @@ class MergeRequestRuns:
             return StartOutcome(thread_id=thread_id, started=created)
         if ref is None:
             ref = await self._afetch_working_branch()
+        # Every task is a DeduplicatingTask at runtime: the configured backend's ``task_class`` builds each one.
+        task = cast("DeduplicatingTask", address_merge_request_task)
         return await self.starter.astart(
-            address_merge_request_task,
+            task,
             caller,
             use_max=use_max,
             task_kwargs={
@@ -113,8 +117,9 @@ class MergeRequestRuns:
         """
         if (ownership := await Ownerships(self.repo_id).afind_open(self.merge_request_iid, title=title)) is not None:
             return await self._apost_job(ownership, caller, request, merge_request_web_url, head_sha)
+        task = cast("DeduplicatingTask", address_merge_request_task)
         return await self.starter.astart(
-            address_merge_request_task,
+            task,
             caller,
             use_max=False,
             task_kwargs={
@@ -145,6 +150,7 @@ class MergeRequestRuns:
         merge_request_web_url: str,
         head_sha: str,
     ) -> StartOutcome:
+        assert ownership.session is not None  # find_open makes a session for a deleted owning one
         thread_id = ownership.session.thread_id
         try:
             run = await MergeRequestJobs(thread_id, self.repo_id, self.merge_request_iid).apost(
@@ -242,6 +248,7 @@ class MergeRequestRuns:
         if use_max:
             payload["agent_model"], payload["agent_thinking_level"] = RunStarter.pinned_model(use_max)
         source_key = self._source_key(comment)
+        assert ownership.session is not None  # find_open makes a session for a deleted owning one
         result = await Inbox(ownership.session.thread_id).apost(
             kind=kind,
             source_key=source_key if kind == EventKind.MENTION else kinds.SourceKey.comment(source_key),

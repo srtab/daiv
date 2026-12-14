@@ -399,6 +399,7 @@ class SandboxFileBackend(BackendProtocol):
         *,
         max_count: int | None = None,
         context_lines: int = 0,
+        ignore_case: bool = False,
     ) -> GrepResult:
         """Regex grep via the sandbox's RE2 search.
 
@@ -407,12 +408,16 @@ class SandboxFileBackend(BackendProtocol):
         ``context_lines`` is accepted for signature parity only — the RPC returns matching lines
         with no surrounding context, and no DAIV caller requests it. ``FsGrepRequest.exclude`` is
         likewise never set (nor by :meth:`aglob`), so both searches get only the sandbox's own
-        default directory pruning.
+        default directory pruning. ``ignore_case`` travels as RE2's inline ``(?i)`` flag, as the
+        request has no case option of its own.
         """
         client, session_id = self._require_bound()
         try:
             resp = await client.fs_grep(
-                session_id, FsGrepRequest(pattern=pattern, path=self._abs(path or "/"), glob=glob)
+                session_id,
+                FsGrepRequest(
+                    pattern=f"(?i){pattern}" if ignore_case else pattern, path=self._abs(path or "/"), glob=glob
+                ),
             )
         except httpx.HTTPError as exc:
             return GrepResult(error=f"Grep '{pattern}': {_fs_transport_failure_text(exc, 'grep', pattern)}")

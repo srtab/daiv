@@ -61,7 +61,9 @@ def up_next_payload(
     )
     queued = {run.pk: run for run in runs if run.status == RunStatus.QUEUED}
     follow_ups = {
-        event.run_id: queued[event.run_id] for event in events if event.kind in OWN_RUN_KINDS and event.run_id in queued
+        event.run_id: queued[event.run_id]
+        for event in events
+        if event.kind in OWN_RUN_KINDS and event.run_id is not None and event.run_id in queued
     }
     not_jobs = inbox_ids | follow_ups.keys()
     jobs = [run for run in queued.values() if run.pk not in not_jobs and run not in waiting]
@@ -86,8 +88,8 @@ def up_next_payload(
             continue
         requester = Requester.of_event(event, session)
         run = by_id.get(event.run_id)
-        if event.run_id in follow_ups:
-            run = follow_ups[event.run_id]
+        if (follow_up := follow_ups.get(event.run_id)) is not None:
+            run = follow_up
         elif run is None or run.ref != ref:
             run = by_key.get((ref, requester)) or run
         key = run.pk if run is not None else (ref, requester)

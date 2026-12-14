@@ -9,7 +9,7 @@ no second reaction.
 import logging
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from asgiref.sync import sync_to_async
 from sessions.merge_request_runs.service import MergeRequestRuns
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from codebase.clients import RepoClient
+    from core.backends.deduplicating import DeduplicatingTask
 
 __all__ = ["Author", "Mention", "dispatch_issue_run", "dispatch_mr_comment", "dispatch_mr_comment_run"]
 
@@ -62,8 +63,10 @@ async def dispatch_issue_run(
 ) -> None:
     """Address an issue, triggered by its DAIV label or, with ``mention``, by a comment on it."""
     note_id, comment_id = (mention.note_id, mention.comment_id) if mention else (None, None)
+    # Every task is a DeduplicatingTask at runtime: the configured backend's ``task_class`` builds each one.
+    task = cast("DeduplicatingTask", address_issue_task if mention else address_issue_label_task)
     outcome = await RunStarter(repo_id=repo_id, scope=Scope.ISSUE, iid=issue_iid).astart(
-        address_issue_task if mention else address_issue_label_task,
+        task,
         await author.acaller(),
         use_max=use_max,
         task_kwargs={"issue_iid": issue_iid, "mention_comment_id": comment_id, "mention_note_id": note_id},

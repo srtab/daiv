@@ -36,10 +36,11 @@ async def _user_from_oauth_token(token: str) -> User | None:
     if oauth_token is None:
         logger.warning("OAuth token not found during user resolution (token may have been revoked)")
         return None
-    if not oauth_token.user.is_active:
-        logger.warning("OAuth token used by an inactive user during user resolution")
+    user = oauth_token.user
+    if user is None or not user.is_active:
+        logger.warning("OAuth token used by a missing or inactive user during user resolution")
         return None
-    return oauth_token.user
+    return user
 
 
 async def _user_from_api_key(token: str) -> User | None:

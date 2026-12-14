@@ -184,7 +184,7 @@ def _repositories(
     else:
         run_url = next((r.merge_request_web_url for r in reversed(runs) if r.merge_request_web_url), "")
         main_mr = {"mr_url": run_url, "mr_iid": session.merge_request_iid, "mr_title": "", "mr_draft": False}
-    rows = [
+    rows: list[dict[str, Any]] = [
         {
             "repo_id": session.repo_id,
             "ref": ref,

@@ -20,6 +20,7 @@ from .errors import SOFT_FAILURES, classify, status_message
 
 with suppress_langchain_beta_warning():
     from langchain.mcp import as_langchain_tool
+    from langchain.mcp.tools import _MCPToolError
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -188,7 +189,8 @@ class MCPCallError(ToolException):
 def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
     """Turn a failed call of ``tool`` into an error ``ToolMessage`` instead of an exception that ends the run.
 
-    ``langchain.mcp`` handles only the results a server marks ``isError``; every other failure escapes the ToolNode.
+    ``langchain.mcp`` reports a result the server marks ``isError`` itself; every other failure of the call it wraps
+    in one generic ``ToolException``, so the failure underneath is classified here, before it escapes the ToolNode.
     """
     if not isinstance(tool, StructuredTool) or tool.coroutine is None or not callable(tool.handle_tool_error):
         raise TypeError(f"langchain.mcp built tool {tool.name!r} in an unexpected shape")
@@ -203,9 +205,13 @@ def _report_call_failures(tool: BaseTool, client: StatusTrackingClient) -> None:
         try:
             with _recording_status(recorder):
                 return await call(**arguments)
-        except ToolException, GraphBubbleUp:
+        except GraphBubbleUp:
             raise
         except Exception as exc:  # never BaseException: CancelledError must propagate
+            if isinstance(exc, _MCPToolError) and isinstance(exc.__cause__, Exception):
+                exc = exc.__cause__
+            if isinstance(exc, ToolException):
+                raise
             failure = classify(_restore_status(recorder, exc) or exc)
             logger.error(
                 "MCP tool %r failed: %s", tool.name, failure.message, exc_info=not failure.kinds <= SOFT_FAILURES
