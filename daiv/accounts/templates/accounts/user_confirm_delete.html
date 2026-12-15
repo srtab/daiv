@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load icon_tags static %}
 
-{% block title %}Delete User — DAIV{% endblock %}
+{% block title %}{% if object.is_service_account %}Delete Service Account{% else %}Delete User{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
@@ -11,13 +11,21 @@
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">Delete user</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object.is_service_account %}Delete service account{% else %}Delete user{% endif %}</h1>
     <p class="page-lede">This action cannot be undone.</p>
 </div>
 
 <div class="notice notice--fail notice--banner mt-8 p-6">
     {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
+        {% if object.is_service_account %}
+        <p class="notice__title">
+            Delete <strong>{{ object.name }}</strong>?
+        </p>
+        <p class="notice__body mt-3">
+            This permanently removes {{ object.name }}, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name.
+        </p>
+        {% else %}
         <p class="notice__title">
             Are you sure you want to delete <strong>{{ object.name|default:object.email }}</strong>?
         </p>
@@ -25,13 +33,14 @@
         <p class="notice__body mt-3">
             This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name.
         </p>
+        {% endif %}
 
         <form method="post" class="mt-6 flex items-center gap-3">
             {% csrf_token %}
             <button type="submit" class="btn-danger">
-                Delete user
+                {% if object.is_service_account %}Delete service account{% else %}Delete user{% endif %}
             </button>
-            <a href="{% url 'user_update' object.pk %}" class="btn-secondary">
+            <a href="{% if object.is_service_account %}{% url 'service_account_detail' object.pk %}{% else %}{% url 'user_update' object.pk %}{% endif %}" class="btn-secondary">
                 Cancel
             </a>
         </form>

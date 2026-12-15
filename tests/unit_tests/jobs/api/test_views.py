@@ -1,5 +1,6 @@
 import uuid
 from contextlib import contextmanager
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -11,17 +12,28 @@ from django_tasks_db.models import DBTaskResult
 from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
 from sessions.executor.tasks import run_job_task
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
+from codebase.authorization import assert_can_run
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.models import Provider, ProviderType
 from core.provider_failures import failure_message
 from core.site_settings import site_settings
 from daiv.api import api
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 from tests.unit_tests.mcp_connectors.helpers import only_servers
-from tests.unit_tests.sessions.conftest import FakeRun, fake_acreate_run, make_artifact, make_task_result
+from tests.unit_tests.sessions.conftest import (
+    FakeRun,
+    fake_acreate_run,
+    grant_access,
+    make_artifact,
+    make_task_result,
+    subscribe,
+)
 
 
 @pytest.fixture
@@ -910,6 +922,25 @@ async def test_submit_job_access_revoked_before_submit_returns_opaque_404(authen
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_submit_job_as_a_service_account_returns_opaque_404(service_account):
+    from codebase.authorization import assert_can_run
+    from codebase.models import RepositoryCatalog
+
+    await RepositoryCatalog.objects.acreate(
+        provider=codebase_settings.CLIENT.value, slug="group/project", synced_at=timezone.now()
+    )
+    _, key = await APIKey.objects.create_key(user=service_account, name="RT key")
+    client = TestAsyncClient(api, headers={"Authorization": f"Bearer {key}"})
+
+    with patch("sessions.admission.assert_can_run", new=assert_can_run):
+        response = await client.post("/jobs", json=_single_repo_body(prompt="p"))
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Repository not found or not accessible."
+    assert await Run.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_submit_job_with_references_persists_them(authenticated_client: TestAsyncClient):
     body = _single_repo_body(
         references=[{"key": "PROJ-9", "provider": "jira", "url": "https://jira.example.com/browse/PROJ-9"}]
@@ -1193,7 +1224,6 @@ async def test_a_job_on_a_merge_request_names_its_caller_by_their_linked_account
 ):
     from allauth.socialaccount.models import SocialAccount
 
-    from codebase.base import GitPlatform
     from codebase.conf import settings as codebase_settings
 
     if extra_data is not None:
@@ -1251,7 +1281,6 @@ def ci_token(mock_repo_client):
     import jwt
 
     from accounts.api.ci_identity import CIIdentityVerifier
-    from codebase.base import GitPlatform
     from codebase.conf import settings as codebase_settings
     from codebase.models import RepositoryCatalog
     from core.conf import settings as core_settings
@@ -1463,3 +1492,341 @@ class TestCIIdentityPolling:
         run = await self._run(external_provider="gitlab", external_uid="10")
 
         assert (await _ci_client(ci_token()).get(f"/jobs/{run.pk}")).status_code == 404
+
+
+RT_REPO = "acme/web-shop"
+NOT_FOUND = (404, {"detail": "Repository not found or not accessible."})
+
+
+@pytest.fixture
+async def rt_client(service_account):
+    _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+    return TestAsyncClient(api, headers={"Authorization": f"Bearer {raw}"})
+
+
+@contextmanager
+def _real_access():
+    with patch("sessions.admission.assert_can_run", new=assert_can_run), patch("sessions.queue.run_job_task") as task:
+        task.aenqueue.side_effect = lambda **kwargs: _make_task_row()
+        yield
+
+
+async def _catalog_row(provider: str, slug: str = RT_REPO, *, stale: bool = False) -> RepositoryCatalog:
+    synced_at = timezone.now() - timedelta(hours=25) if stale else timezone.now()
+    return await RepositoryCatalog.objects.acreate(provider=provider, slug=slug, synced_at=synced_at)
+
+
+async def _list(account, provider: str, slug: str = RT_REPO) -> None:
+    await ServiceAccountRepository.objects.acreate(service_account=account, provider=provider, repo_id=slug)
+
+
+def _rt_body() -> dict:
+    return {"repos": [{"repo_id": RT_REPO}], "prompt": "Triage ticket 42"}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestServiceAccountJobs:
+    @pytest.mark.parametrize(
+        ("catalog", "listed", "removed"),
+        [
+            pytest.param("fresh", False, False, id="unlisted"),
+            pytest.param("stale", True, False, id="listed-stale"),
+            pytest.param(None, True, False, id="empty-catalog"),
+            pytest.param("fresh", True, True, id="removed"),
+        ],
+    )
+    async def test_a_repository_out_of_its_reach_answers_not_found(
+        self, service_account, rt_client, platform, catalog, listed, removed
+    ):
+        await _list(service_account, platform, "acme/other")
+        if catalog is not None:
+            await _catalog_row(platform, "acme/other")
+            await _catalog_row(platform, stale=catalog == "stale")
+        if listed:
+            await _list(service_account, platform)
+        if removed:
+            await sync_to_async(ServiceAccountRepository.objects.remove)(service_account, RT_REPO)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+        assert await Run.objects.acount() == 0
+
+    async def test_a_listed_repository_runs_again_once_its_catalog_row_is_fresh(
+        self, service_account, rt_client, platform
+    ):
+        row = await _catalog_row(platform, stale=True)
+        await _list(service_account, platform)
+
+        with _real_access():
+            refused = await rt_client.post("/jobs", json=_rt_body())
+            row.synced_at = timezone.now()
+            await row.asave(update_fields=["synced_at"])
+            accepted = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (refused.status_code, accepted.status_code) == (404, 202)
+
+    async def test_a_job_on_a_listed_repository_runs_as_the_service_account(self, service_account, rt_client, platform):
+        await _catalog_row(platform)
+        await _list(service_account, platform)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        run = await Run.objects.select_related("session").aget(pk=response.json()["jobs"][0]["job_id"])
+        assert (run.user_id, run.session.user_id) == (service_account.pk, service_account.pk)
+
+    async def test_a_list_row_for_the_other_platform_is_ignored(self, service_account, rt_client):
+        await _catalog_row("gitlab")
+        await _catalog_row("github")
+        await _list(service_account, "github")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+
+    async def test_it_spends_a_rate_limit_bucket_of_its_own(self, service_account, rt_client, authenticated_client):
+        with patch.object(site_settings, "jobs_throttle_rate", "1/hour"), patch("sessions.queue.run_job_task") as task:
+            task.aenqueue.side_effect = lambda **kwargs: _make_task_row()
+            first = await rt_client.post("/jobs", json=_rt_body())
+            second = await rt_client.post("/jobs", json=_rt_body())
+            person = await authenticated_client.post("/jobs", json=_single_repo_body())
+
+        assert (first.status_code, second.status_code, person.status_code) == (202, 429, 202)
+
+    async def test_its_jobs_keep_running_after_the_admin_who_set_it_up_is_deactivated(
+        self, service_account, rt_client, admin_user
+    ):
+        await MCPServer.objects.acreate(
+            name="rt-tickets",
+            scope=MCPServer.Visibility.USER,
+            user=service_account,
+            created_by=admin_user,
+            transport=MCPServer.Transport.HTTP,
+            url="http://rt-tickets",
+        )
+        admin_user.is_active = False
+        await admin_user.asave(update_fields=["is_active"])
+        await _catalog_row("gitlab")
+        await _list(service_account, "gitlab")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+
+
+async def _rt_waiting(service_account, *, submodule: str = "") -> Session:
+    session = await Session.objects.acreate(
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.MCP_JOB, repo_id=RT_REPO, ref="main", user=service_account
+    )
+    await Run.objects.acreate(
+        session=session, trigger_type=SessionOrigin.MCP_JOB, repo_id=RT_REPO, user=service_account,
+        status=RunStatus.WAITING_INPUT,
+    )  # fmt: skip
+    if submodule:
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=RT_REPO, parent_repo_id=RT_REPO, path="lib", repo_id=submodule
+        )
+    return session
+
+
+async def _subscriber_client(service_account, username: str, level: str) -> tuple[User, TestAsyncClient]:
+    user = await User.objects.acreate_user(username=username, email=f"{username}@test.com", password="x")  # noqa: S106
+    await sync_to_async(grant_access)(user, RT_REPO, level)
+    await sync_to_async(subscribe)(service_account, RT_REPO, user)
+    _, raw = await APIKey.objects.create_key(user=user, name="key")
+    return user, TestAsyncClient(api, headers={"Authorization": f"Bearer {raw}"})
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSubscriberFollowUps:
+    async def test_a_subscriber_who_writes_it_continues_a_service_account_s_session_as_themselves(
+        self, service_account, platform
+    ):
+        from notifications.models import RunAudience
+        from notifications.run_notifiers import resolve_recipients
+        from notifications.signals import store_run_audience
+
+        carla, client = await _subscriber_client(service_account, "carla", "write")
+        session = await _rt_waiting(service_account)
+
+        with _real_access():
+            response = await client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == 202
+        run = await Run.objects.select_related("user", "session__user").aget(pk=response.json()["jobs"][0]["job_id"])
+        assert run.user_id == carla.pk
+        run.status = RunStatus.WAITING_INPUT
+        await sync_to_async(store_run_audience)(sender=Run, run=run)
+        assert await sync_to_async(resolve_recipients)(run) == {carla.pk: carla}
+        assert not await RunAudience.objects.aexists()
+
+    @pytest.mark.parametrize(("level", "submodule"), [("read", ""), ("write", "acme/lib")], ids=["reader", "blind"])
+    async def test_a_subscriber_who_can_t_answer_it_gets_thread_not_found(
+        self, service_account, platform, level, submodule
+    ):
+        _user, client = await _subscriber_client(service_account, "bruno", level)
+        session = await _rt_waiting(service_account, submodule=submodule)
+
+        with _real_access():
+            response = await client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == 400
+        assert "thread_id not found" in response.json()["detail"]
+        assert await Run.objects.filter(session=session).acount() == 1
+
+
+SONNET = "openrouter:anthropic/claude-sonnet-5.5"
+HAIKU = "openrouter:anthropic/claude-haiku-4.5"
+
+
+async def _set_defaults(account, model: str = "", level: str = "") -> None:
+    await User.objects.filter(pk=account.pk).aupdate(default_agent_model=model, default_agent_thinking_level=level)
+
+
+async def _job_pins(response) -> tuple[tuple[str, str], tuple[str, str]]:
+    run = await Run.objects.select_related("session").aget(pk=response.json()["jobs"][0]["job_id"])
+    return (run.agent_model, run.agent_thinking_level), (run.session.agent_model, run.session.agent_thinking_level)
+
+
+async def _failing_since(account):
+    return (await User.objects.aget(pk=account.pk)).default_model_failing_since
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+class TestServiceAccountDefaults:
+    @pytest.fixture
+    async def reachable(self, service_account):
+        await _catalog_row("gitlab")
+        await _list(service_account, "gitlab")
+
+    @pytest.fixture
+    async def admins(self, admin_user):
+        dora = await User.objects.acreate_user(username="dora", email="dora@test.com", role="admin")
+        await User.objects.acreate_user(username="ivo", email="ivo@test.com", role="admin", is_active=False)
+        return {admin_user.pk, dora.pk}
+
+    @pytest.mark.parametrize(
+        ("defaults", "sent", "expected"),
+        [
+            pytest.param(("", "high"), {}, ("", "high"), id="level-only"),
+            pytest.param((SONNET, "high"), {}, (SONNET, "high"), id="model-and-level"),
+            pytest.param((SONNET, "high"), {"agent_model": HAIKU}, (HAIKU, "high"), id="own-model"),
+            pytest.param(
+                (SONNET, "high"), {"agent_model": HAIKU, "agent_thinking_level": "low"}, (HAIKU, "low"), id="own-both"
+            ),
+        ],
+    )
+    async def test_a_new_job_takes_the_defaults_it_leaves_empty(
+        self, service_account, rt_client, reachable, defaults, sent, expected
+    ):
+        await _set_defaults(service_account, *defaults)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body() | sent)
+
+        assert response.status_code == 202
+        assert await _job_pins(response) == (expected, expected)
+
+    async def test_its_default_model_serves_when_the_site_has_none(self, service_account, rt_client, reachable):
+        await _set_defaults(service_account, SONNET)
+
+        with _real_access(), patch.multiple(site_settings, agent_model_name=""):
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        assert (await _job_pins(response))[0] == (SONNET, "")
+
+    async def test_without_a_default_model_or_a_site_default_it_is_refused_as_a_person_is(
+        self, service_account, rt_client, reachable
+    ):
+        await _set_defaults(service_account, "", "high")
+
+        with _real_access(), patch.multiple(site_settings, agent_model_name=""):
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 400
+        assert "no system default is configured" in response.json()["detail"]
+
+    async def test_an_unusable_default_refuses_the_job_and_tells_every_active_admin_once(
+        self, service_account, rt_client, reachable, admins, caplog
+    ):
+        from notifications.choices import EventType
+        from notifications.models import Notification
+
+        await _set_defaults(service_account, "off:model-x", "high")
+
+        with _real_access():
+            first = await rt_client.post("/jobs", json=_rt_body())
+            second = await rt_client.post("/jobs", json=_rt_body())
+
+        detail = (
+            "RT's default model, off:model-x, can't be used now, and the job names no agent_model. Pass agent_model, "
+            "or ask an admin to pick another default model on RT's page."
+        )
+        assert [(r.status_code, r.json()) for r in (first, second)] == [(400, {"detail": detail})] * 2
+        assert (await Run.objects.acount(), await Session.objects.acount()) == (0, 0)
+        assert await _failing_since(service_account) is not None
+        notified = Notification.objects.filter(event_type=EventType.SERVICE_ACCOUNT_MODEL_REFUSED)
+        assert sorted([pk async for pk in notified.values_list("recipient_id", flat=True)]) == sorted(admins)
+        logged = [r for r in caplog.records if r.name == "daiv.sessions" and r.levelname == "ERROR"]
+        assert [r.getMessage() for r in logged] == [
+            f"Service account RT (pk {service_account.pk}) can't run: its default model off:model-x can't be used"
+        ]
+
+    async def test_a_repository_out_of_reach_answers_not_found_and_opens_no_streak(
+        self, service_account, rt_client, admins
+    ):
+        from notifications.models import Notification
+
+        await _catalog_row("gitlab")
+        await _set_defaults(service_account, "off:model-x")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+        assert await _failing_since(service_account) is None
+        assert not await Notification.objects.aexists()
+
+    async def test_a_job_with_its_own_model_or_a_follow_up_runs_and_leaves_the_streak_open(
+        self, service_account, rt_client, reachable
+    ):
+        await _set_defaults(service_account, "off:model-x")
+        with _real_access():
+            await rt_client.post("/jobs", json=_rt_body())
+        started = await _failing_since(service_account)
+        session = await _rt_waiting(service_account)
+
+        with _real_access():
+            own = await rt_client.post("/jobs", json=_rt_body() | {"agent_model": HAIKU})
+            follow_up = await rt_client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert (own.status_code, follow_up.status_code) == (202, 202)
+        assert await _failing_since(service_account) == started
+        assert await Session.objects.filter(pk=session.pk, agent_model="").aexists()
+
+    async def test_a_job_accepted_on_the_default_ends_the_streak(self, service_account, rt_client, reachable):
+        await _set_defaults(service_account, "off:model-x")
+        with _real_access():
+            await rt_client.post("/jobs", json=_rt_body())
+        await Provider.objects.filter(slug="off").aupdate(is_enabled=True)
+        await sync_to_async(Provider.invalidate_cache)()
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        assert await _failing_since(service_account) is None
+
+    async def test_a_persons_job_takes_no_defaults_and_keeps_its_order(self, authenticated_client):
+        with patch.multiple(site_settings, agent_model_name=""), patch("sessions.admission.assert_can_run") as access:
+            response = await authenticated_client.post("/jobs", json=_single_repo_body())
+
+        assert response.status_code == 400
+        access.assert_not_called()

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import time
+from functools import cached_property
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
-from django.http import HttpResponseBadRequest, HttpResponseRedirect, JsonResponse
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -17,6 +18,7 @@ from django.views.generic import RedirectView
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
 
+from accounts.models import User
 from core.encryption import DecryptionError
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.utils import safe_next
@@ -67,12 +69,21 @@ class MCPServerListView(LoginRequiredMixin, FilterView):
 
 
 class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
-    """The server page, empty. An admin picks who the server is for; what a member adds is always theirs."""
+    """The server page, empty. An admin picks who the server is for; what a member adds is always theirs.
+
+    With ``?owner=<pk>``, from a service account's page, the owner is locked to that service account (admins only).
+    """
 
     http_method_names = ["get", "post"]
     template_name = "mcp_connectors/server_page.html"
 
+    @cached_property
+    def owner(self) -> User | None:
+        return _requested_owner(self.request)
+
     def _scope(self) -> str:
+        if self.owner is not None:
+            return MCPServer.Visibility.USER
         data = self.request.POST if self.request.method == "POST" else self.request.GET
         return _requested_scope(self.request.user, data.get("scope"))
 
@@ -84,11 +95,12 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
 
     def get(self, request):
         scope = self._scope()
-        return self._render(MCPServerForm(user=request.user, scope=scope), self._formset(scope=scope), scope=scope)
+        form = MCPServerForm(user=self.owner or request.user, scope=scope)
+        return self._render(form, self._formset(scope=scope), scope=scope)
 
     def post(self, request):
         scope = self._scope()
-        form = MCPServerForm(request.POST, user=request.user, scope=scope)
+        form = MCPServerForm(request.POST, user=self.owner or request.user, scope=scope)
         formset = self._formset(request.POST, scope=scope)
         form_ok, formset_ok = form.is_valid(), formset.is_valid()
         if not (form_ok and formset_ok):
@@ -101,23 +113,37 @@ class MCPServerCreateView(BreadcrumbMixin, LoginRequiredMixin, View):
         return redirect("mcp_connectors:detail", pk=obj.pk)
 
     def get_breadcrumbs(self) -> list[Breadcrumb]:
+        if self.owner is not None:
+            return [
+                Breadcrumb(label=_("Users"), url=reverse("user_list")),
+                Breadcrumb(label=self.owner.name, url=reverse("service_account_detail", args=[self.owner.pk])),
+                Breadcrumb(label=_("Add MCP server"), url=None),
+            ]
         return [
             Breadcrumb(label=_("MCP servers"), url=reverse("mcp_connectors:list")),
             Breadcrumb(label=_("New server"), url=None),
         ]
 
     def _render(self, form, formset, *, scope, status=200):
-        can_pick_scope = self.request.user.is_admin
+        can_pick_scope = self.request.user.is_admin and self.owner is None
         if can_pick_scope:
             _offer_every_header_mode(formset)
         list_url = reverse("mcp_connectors:list")
+        if self.owner is not None:
+            self.request.nav_view_name = "user_list"
+            cancel_url = reverse("service_account_detail", args=[self.owner.pk])
+        elif scope == MCPServer.Visibility.GLOBAL:
+            cancel_url = f"{list_url}?scope=global"
+        else:
+            cancel_url = list_url
         context = self.get_context_data(
             form=form,
             formset=formset,
             scope=scope,
             can_pick_scope=can_pick_scope,
-            cancel_url=f"{list_url}?scope=global" if scope == MCPServer.Visibility.GLOBAL else list_url,
-            **ServerPage(self.request.user, scope=scope).context(form),
+            owner=self.owner,
+            cancel_url=cancel_url,
+            **ServerPage(self.request.user, scope=scope, owner=self.owner).context(form),
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -131,13 +157,17 @@ class MCPServerGlobalRedirectView(LoginRequiredMixin, RedirectView):
 
 class MCPServerNameCheckView(LoginRequiredMixin, View):
     """Whether a new server could take ``?name=``, checked as the create form checks it. A member always asks as
-    "user", so the answer never covers another member's servers."""
+    "user", so the answer never covers another member's servers; an admin's ``?owner=`` asks among a service
+    account's."""
 
     http_method_names = ["get"]
 
     def get(self, request):
-        scope = _requested_scope(request.user, request.GET.get("scope"))
-        if problem := name_problem(request.GET.get("name", ""), scope=scope, user=request.user):
+        owner = _requested_owner(request)
+        scope = (
+            MCPServer.Visibility.USER if owner is not None else _requested_scope(request.user, request.GET.get("scope"))
+        )
+        if problem := name_problem(request.GET.get("name", ""), scope=scope, user=owner or request.user):
             return JsonResponse({"ok": False, "error": problem})
         return JsonResponse({"ok": True})
 
@@ -290,7 +320,9 @@ class MCPServerTestView(LoginRequiredMixin, View):
     Login-required. The stored-secret borrow (matched by the ``name`` POST param
     against a saved row) follows the probe's scope: an admin's ``?scope=global``
     probe resolves secrets only from the GLOBAL row; any other probe only from the
-    requester's OWN ``scope=user`` row (see ``_resolve_borrowable``). A
+    requester's OWN ``scope=user`` row, or, for an admin's ``?owner=<pk>`` probe, from
+    that service account's ``scope=user`` row (see ``_resolve_borrowable``); ``owner``
+    is refused as on the create page (404 unless a service account, 403 unless admin). A
     ``mode=env_ref`` header in the probe payload is rejected for non-admins so an
     unsaved probe cannot read host env vars either. Every probe connects only to public addresses,
     as the runtime does for a personal server, so the endpoint cannot scan the internal network;
@@ -299,6 +331,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request):
+        owner = _requested_owner(request)
         try:
             transport = MCPServer._meta.get_field("transport").clean(request.POST.get("transport"), None)
             url = MCPServer._meta.get_field("url").clean(request.POST.get("url", "").strip(), None)
@@ -316,7 +349,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
         global_probe = request.user.is_admin and request.GET.get("scope") == MCPServer.Visibility.GLOBAL
         name = request.POST.get("name")
         if name:
-            obj = self._resolve_borrowable(request.user, name, global_probe=global_probe)
+            obj = self._resolve_borrowable(request.user, name, global_probe=global_probe, owner=owner or request.user)
             if obj is not None:
                 try:
                     existing_headers = obj.headers or []
@@ -351,13 +384,20 @@ class MCPServerTestView(LoginRequiredMixin, View):
         return JsonResponse(result, status=200)
 
     @staticmethod
-    def _resolve_borrowable(user, name, *, global_probe: bool):
+    def _resolve_borrowable(user, name, *, global_probe: bool, owner):
         """The saved row whose stored secret this probe may borrow: the GLOBAL row named ``name`` for an admin's
-        global probe, else only the requester's own user-scoped row of that name. A probe never borrows across
-        scopes, so a personal server's URL never receives a global secret, and no one borrows another member's."""
+        global probe, else ``owner``'s user-scoped row of that name, only when ``user`` may edit it (their own, or
+        a service account's for an admin). A probe never borrows across scopes, so a personal server's URL never
+        receives a global secret, and no one borrows another member's."""
         if global_probe:
             return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.GLOBAL).first()
-        return MCPServer.objects.filter(name=name, scope=MCPServer.Visibility.USER, user=user).first()
+        server = (
+            MCPServer.objects
+            .select_related("user")
+            .filter(name=name, scope=MCPServer.Visibility.USER, user=owner)
+            .first()
+        )
+        return server if server is not None and server.editable_by(user) else None
 
 
 def _existing_headers_for_formset(obj: MCPServer) -> tuple[list[dict], bool]:
@@ -395,6 +435,22 @@ def _offer_every_header_mode(formset) -> None:
     formset.form_kwargs = {**formset.form_kwargs, "literal_only": False}
     for form in formset.forms:
         form.fields["mode"].widget.choices = MCPServer.HeaderMode.choices
+
+
+def _requested_owner(request) -> User | None:
+    """The service account ``?owner=`` names, for a new server locked to it; None when no owner is named.
+
+    Anything but a service account is a 404, and anyone but an admin gets a ``PermissionDenied``.
+    """
+    raw = request.GET.get("owner")
+    if not raw:
+        return None
+    account = User.objects.service_accounts().filter(pk=int(raw)).first() if raw.isdecimal() else None
+    if account is None:
+        raise Http404("Not found")
+    if not request.user.is_admin:
+        raise PermissionDenied("Admin required")
+    return account
 
 
 def _requested_scope(user, requested: str | None) -> str:

@@ -47,6 +47,8 @@ from core.models import (
     PROVIDERS_CACHE_KEY,
     SITE_CONFIGURATION_CACHE_KEY,
     WEB_FETCH_AUTH_HEADERS_CACHE_KEY,
+    Provider,
+    ProviderType,
     WebFetchAuthHeader,
 )
 from core.sandbox.capabilities import CAPABILITIES_CACHE_KEY
@@ -689,6 +691,35 @@ def member_user(db):
         password="testpass123",  # noqa: S106
         role=Role.MEMBER,
     )
+
+
+@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+def platform(request):
+    """The connected git platform, each in turn."""
+    with patch.object(codebase_settings, "CLIENT", request.param):
+        yield request.param
+
+
+@pytest.fixture
+def service_account(db):
+    """A service account named RT, created as ``ServiceAccountCreateView`` creates one."""
+    return AccountUser.objects.create_service_account("RT")
+
+
+@pytest.fixture
+def model_providers(db):
+    """Providers a default model can name: ``openrouter`` serves, ``off`` is disabled and ``nokey`` has no API key."""
+    Provider.objects.filter(slug__in=["openrouter", "off", "nokey"]).delete()
+    rows = {
+        "openrouter": {"api_key": "sk-test", "is_enabled": True},
+        "off": {"api_key": "sk-test", "is_enabled": False},
+        "nokey": {"api_key": "", "is_enabled": True},
+    }
+    for slug, fields in rows.items():
+        Provider.objects.create(slug=slug, provider_type=ProviderType.OPENROUTER, **fields)
+    Provider.invalidate_cache()
+    yield
+    Provider.invalidate_cache()
 
 
 @pytest.fixture

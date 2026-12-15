@@ -1,15 +1,25 @@
 import re
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.test import Client
+from django.db import IntegrityError
+from django.test import Client, TestCase
 from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
 
 import pytest
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
+from bs4 import BeautifulSoup
+from notifications.needs_you import NeedsYou
 
-from accounts.models import APIKey, Role, User
+from accounts.models import APIKey, Kind, Role, User
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryAccess, ServiceAccountRepository
+from tests.unit_tests.htmltree import TextByTestId
 
 
 @pytest.fixture
@@ -432,6 +442,30 @@ class TestPasskeyLogin:
 
 
 @pytest.mark.django_db
+class TestConfirmLoginCodePage:
+    def test_back_to_sign_in_abandons_the_pending_code(self):
+        # While a code is pending, allauth redirects the login page back to this one.
+        client = Client(enforce_csrf_checks=True)
+
+        def submit(page, form):
+            data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
+            return client.post(form.get("action") or page.request["PATH_INFO"], data, follow=True)
+
+        login_page = client.get(reverse("account_login"))
+        email_form = BeautifulSoup(login_page.content, "html.parser").select_one('form[data-login-method="email"]')
+        email_form.select_one("#email")["value"] = "typo@test.com"
+        confirm_page = submit(login_page, email_form)
+        assert confirm_page.request["PATH_INFO"] == reverse("account_confirm_login_code")
+
+        back = BeautifulSoup(confirm_page.content, "html.parser").find("button", string="Back to sign in")
+        assert back is not None
+        landed = submit(confirm_page, back.find_parent("form"))
+
+        assert landed.status_code == 200
+        assert landed.request["PATH_INFO"] == reverse("account_login")
+
+
+@pytest.mark.django_db
 class TestPasskeyManagementPages:
     def test_list_requires_login(self):
         response = Client().get(reverse("mfa_list_webauthn"))
@@ -516,3 +550,579 @@ class TestUserPasskeysResetView:
     def test_member_gets_403(self, member_client, admin_user):
         response = member_client.post(reverse("user_passkeys_reset", args=[admin_user.pk]))
         assert response.status_code == 403
+
+
+def _page_text(response) -> str:
+    """The response's text, tags stripped and whitespace collapsed, with no space left before punctuation."""
+    text = " ".join(re.sub(r"<[^>]+>", " ", response.content.decode()).split())
+    return re.sub(r" ([?.,])", r"\1", text)
+
+
+def _user_rows(response) -> dict[str, str]:
+    """Each users-list row's text, keyed by its first word."""
+    return {text.split(" ")[0]: text for text in TextByTestId.of(response.content.decode(), "user-row")}
+
+
+@pytest.mark.django_db
+class TestServiceAccountCreateView:
+    def test_page_asks_for_a_name_only(self, admin_client):
+        response = admin_client.get(reverse("service_account_create"))
+
+        html = response.content.decode()
+        assert response.status_code == 200
+        assert 'name="name"' in html
+        assert 'name="email"' not in html
+        assert 'name="role"' not in html
+        assert 'placeholder="Name this service account"' in html
+        text = _page_text(response)
+        assert "Users › Create service account" in text
+        assert "Name it after the integration, such as RT." in text
+        assert response.context["nav_active_section"] == "users"
+
+    def test_creates_a_service_account_without_email_role_password_or_mail(self, admin_client):
+        response = admin_client.post(reverse("service_account_create"), {"name": "RT"})
+
+        account = User.objects.service_accounts().get()
+        assert response.status_code == 302
+        assert response.url == reverse("service_account_detail", args=[account.pk])
+        assert account.name == "RT"
+        assert account.email is None
+        assert account.role == Role.MEMBER
+        assert not account.has_usable_password()
+        assert account.username.startswith("service_")
+        assert mail.outbox == []
+
+    def test_its_page_shows_the_creation_notice_once(self, admin_client):
+        response = admin_client.post(reverse("service_account_create"), {"name": "RT"}, follow=True)
+
+        assert 'data-testid="service-account-created"' in response.content.decode()
+        assert (
+            'Service account "RT" created. Add the repositories it may work on, then create an API key for the '
+            "integration."
+        ) in _page_text(response)
+        again = admin_client.get(response.redirect_chain[-1][0])
+        assert 'data-testid="service-account-created"' not in again.content.decode()
+
+    def test_name_is_stripped(self, admin_client):
+        admin_client.post(reverse("service_account_create"), {"name": "  RT  "})
+
+        assert User.objects.service_accounts().get().name == "RT"
+
+    @pytest.mark.parametrize("name", ["", "   "])
+    def test_empty_name_is_refused(self, admin_client, name):
+        response = admin_client.post(reverse("service_account_create"), {"name": name})
+
+        assert response.status_code == 200
+        assert "Enter a name." in _page_text(response)
+        assert not User.objects.service_accounts().exists()
+
+    @pytest.mark.parametrize("name", ["RT", "rt", " rT "])
+    def test_another_service_accounts_name_is_refused_ignoring_case(self, admin_client, service_account, name):
+        response = admin_client.post(reverse("service_account_create"), {"name": name})
+
+        assert response.status_code == 200
+        assert "Another service account is named RT." in _page_text(response)
+        assert User.objects.service_accounts().count() == 1
+
+    def test_a_lost_race_is_answered_as_a_duplicate(self, admin_client, service_account):
+        with patch("accounts.forms.ServiceAccountNameForm.clean_name", lambda form: form.cleaned_data["name"]):
+            response = admin_client.post(reverse("service_account_create"), {"name": "rt"})
+
+        assert response.status_code == 200
+        assert "Another service account is named RT." in _page_text(response)
+        assert User.objects.service_accounts().count() == 1
+
+    def test_a_second_service_account_under_another_name(self, admin_client, service_account):
+        admin_client.post(reverse("service_account_create"), {"name": "Jira sync"})
+
+        assert sorted(User.objects.service_accounts().values_list("name", "email")) == [
+            ("Jira sync", None),
+            ("RT", None),
+        ]
+
+
+@pytest.mark.django_db
+class TestServiceAccountRoutesRefuseMembers:
+    @pytest.mark.parametrize(
+        ("method", "url_name", "kwargs"),
+        [
+            ("get", "service_account_create", {}),
+            ("post", "service_account_create", {}),
+            ("post", "service_account_api_key_create", {"pk": "account"}),
+            ("post", "service_account_api_key_revoke", {"pk": "account", "key_pk": "key"}),
+            ("get", "user_update", {"pk": "account"}),
+            ("post", "user_update", {"pk": "account"}),
+            ("get", "user_delete", {"pk": "account"}),
+            ("post", "user_delete", {"pk": "account"}),
+        ],
+    )
+    def test_member_gets_403(self, member_client, service_account, method, url_name, kwargs):
+        api_key, _ = _create_api_key(service_account)
+        ids = {"account": service_account.pk, "key": api_key.pk}
+        url = reverse(url_name, kwargs={name: ids[value] for name, value in kwargs.items()})
+
+        response = getattr(member_client, method)(url, {"name": "Jira sync", "role": Role.ADMIN})
+
+        assert response.status_code == 403
+        assert User.objects.filter(pk=service_account.pk, name="RT", role=Role.MEMBER).exists()
+        assert APIKey.objects.filter(user=service_account).count() == 1
+
+
+@pytest.mark.django_db
+class TestUserCreateViewNeedsAnEmail:
+    def test_a_person_without_an_email_is_refused(self, admin_client):
+        response = admin_client.post(reverse("user_create"), {"name": "No Email", "email": "", "role": Role.MEMBER})
+
+        assert response.status_code == 200
+        assert "email" in response.context["form"].errors
+        assert not User.objects.filter(name="No Email").exists()
+        assert mail.outbox == []
+
+
+@pytest.mark.django_db
+class TestUserListViewServiceAccounts:
+    def test_header_offers_create_service_account_beside_create_user(self, admin_client):
+        html = admin_client.get(reverse("user_list")).content.decode()
+
+        assert "Manage who has access to DAIV, and the service accounts integrations run as." in html
+        secondary = html.index(f'href="{reverse("service_account_create")}" class="btn-secondary"')
+        accent = html.index(f'href="{reverse("user_create")}" class="btn-accent"')
+        assert secondary < accent
+
+    def test_service_account_row_shows_its_pill_keys_and_creation_date(
+        self, admin_client, member_user, service_account
+    ):
+        _create_api_key(service_account)
+
+        response = admin_client.get(reverse("user_list"))
+
+        rows = _user_rows(response)
+        created = service_account.date_joined.strftime("%b %-d, %Y")
+        assert rows["RT"] == f"RT Service account No repositories · 1 API key · Created {created} Manage"
+        assert "Member" not in rows["RT"]
+        assert "None" not in rows["RT"]
+        assert f'href="{reverse("service_account_detail", args=[service_account.pk])}"' in response.content.decode()
+        assert rows["member@test.com"].startswith("member@test.com Member member@test.com")
+
+    def test_key_count_counts_only_keys_that_still_work(self, admin_client, service_account):
+        _create_api_key(service_account, name="working")
+        _create_api_key(service_account, name="never")
+        revoked, _ = _create_api_key(service_account, name="revoked")
+        expired, _ = _create_api_key(service_account, name="expired")
+        APIKey.objects.filter(pk=revoked.pk).update(revoked=True)
+        APIKey.objects.filter(pk=expired.pk).update(expires_at=timezone.now() - timedelta(days=1))
+
+        assert "2 API keys" in _user_rows(admin_client.get(reverse("user_list")))["RT"]
+
+    def test_service_account_with_no_usable_key(self, admin_client, service_account):
+        assert "No API keys" in _user_rows(admin_client.get(reverse("user_list")))["RT"]
+
+    def test_inactive_service_account_shows_the_inactive_badge(self, admin_client, service_account):
+        service_account.is_active = False
+        service_account.save(update_fields=["is_active"])
+
+        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith("RT Service account Inactive")
+
+    @pytest.mark.parametrize(
+        ("is_active", "expected"), [(True, "RT Service account Can't run"), (False, "RT Service account Inactive No")]
+    )
+    def test_a_failing_default_model_shows_cant_run_only_while_active(
+        self, admin_client, service_account, is_active, expected
+    ):
+        User.objects.filter(pk=service_account.pk).update(
+            is_active=is_active, default_agent_model="off:model-x", default_model_failing_since=timezone.now()
+        )
+
+        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith(expected)
+
+    @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
+    def test_an_alerting_key_adds_no_badge_to_its_row(self, admin_client, service_account, expires_in):
+        api_key, _ = _create_api_key(service_account)
+        APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + expires_in)
+
+        row = _user_rows(admin_client.get(reverse("user_list")))["RT"]
+
+        assert row.startswith("RT Service account No repositories")
+
+    def test_service_account_filter_lists_only_service_accounts(self, admin_client, admin_user, service_account):
+        response = admin_client.get(reverse("user_list"), {"role": "service"})
+
+        assert list(response.context["users"]) == [service_account]
+
+    def test_member_filter_lists_only_people(self, admin_client, admin_user, member_user, service_account):
+        response = admin_client.get(reverse("user_list"), {"role": "member"})
+
+        assert list(response.context["users"]) == [member_user]
+
+    def test_service_account_filter_without_service_accounts_offers_to_create_one(self, admin_client, member_user):
+        response = admin_client.get(reverse("user_list"), {"role": "service"})
+
+        text = _page_text(response)
+        assert "No service accounts yet. Create one for each integration that calls DAIV." in text
+        assert text.count("Create service account") == 2
+
+    def test_kind_nav_offers_service_account(self, admin_client):
+        html = admin_client.get(reverse("user_list"), {"role": "service"}).content.decode()
+
+        assert 'aria-label="Kind"' in html
+        assert re.search(r'href="\?role=service"\s+class="segmented-nav__item" aria-current="page"', html)
+
+
+@pytest.mark.django_db
+class TestUserListViewRepositoryCount:
+    def test_each_row_counts_the_repositories_its_list_names_on_this_platform(self, admin_client, service_account):
+        jira = User.objects.create(username="service_jira", name="Jira", kind=Kind.SERVICE)
+        ops = User.objects.create(username="service_ops", name="Ops", kind=Kind.SERVICE)
+        for slug in ("acme/a", "acme/b", "acme/c"):
+            ServiceAccountRepository.objects.create(service_account=service_account, provider="gitlab", repo_id=slug)
+        ServiceAccountRepository.objects.create(service_account=jira, provider="gitlab", repo_id="acme/a")
+        ServiceAccountRepository.objects.create(service_account=ops, provider="github", repo_id="acme/a")
+        _create_api_key(service_account)
+        _create_api_key(service_account, name="second")
+
+        rows = _user_rows(admin_client.get(reverse("user_list")))
+
+        assert rows["RT"].startswith("RT Service account 3 repositories · 2 API keys · Created")
+        assert rows["Jira"].startswith("Jira Service account 1 repository · No API keys · Created")
+        assert rows["Ops"].startswith("Ops Service account No repositories · No API keys · Created")
+
+
+@pytest.mark.django_db
+class TestUserUpdateViewServiceAccount:
+    def test_get_opens_the_service_accounts_page(self, admin_client, service_account):
+        response = admin_client.get(reverse("user_update", args=[service_account.pk]))
+
+        assert response.status_code == 302
+        assert response.url == reverse("service_account_detail", args=[service_account.pk])
+
+    def test_post_saves_no_role_or_email(self, admin_client, service_account):
+        response = admin_client.post(
+            reverse("user_update", args=[service_account.pk]),
+            {"name": "Renamed", "email": "x@y.z", "role": Role.ADMIN, "is_active": "true"},
+        )
+
+        assert response.status_code == 302
+        assert response.url == reverse("service_account_detail", args=[service_account.pk])
+        service_account.refresh_from_db()
+        assert (service_account.name, service_account.email, service_account.role) == ("RT", None, Role.MEMBER)
+
+
+@pytest.mark.django_db
+class TestUserDeleteViewServiceAccount:
+    def test_page_names_the_service_account_and_shows_no_email(self, admin_client, service_account):
+        response = admin_client.get(reverse("user_delete", args=[service_account.pk]))
+
+        text = _page_text(response)
+        html = response.content.decode()
+        assert "Delete service account" in text
+        assert (
+            "Delete RT? This permanently removes RT, its API keys, its MCP servers, its schedules and its "
+            "repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under "
+            "its name."
+        ) in text
+        assert "None" not in text[text.index("Delete service account") :]
+        assert "Delete user" not in text
+        page = reverse("service_account_detail", args=[service_account.pk])
+        assert response.context["breadcrumbs"][1] == {"label": "RT", "url": page}
+        assert f'href="{page}" class="btn-secondary"' in html
+
+    def test_person_page_is_unchanged(self, admin_client, member_user):
+        text = _page_text(admin_client.get(reverse("user_delete", args=[member_user.pk])))
+
+        assert "Delete user" in text
+        assert "member@test.com" in text
+
+    def test_delete_removes_its_keys_mcp_servers_and_repository_list(self, admin_client, service_account):
+        from mcp_connectors.models import MCPServer
+
+        _create_api_key(service_account)
+        ServiceAccountRepository.objects.create(service_account=service_account, provider="gitlab", repo_id="acme/a")
+        MCPServer.objects.create(
+            name="rt-tickets",
+            scope=MCPServer.Visibility.USER,
+            user=service_account,
+            transport=MCPServer.Transport.HTTP,
+            url="https://rt.example.com/mcp",
+        )
+
+        response = admin_client.post(reverse("user_delete", args=[service_account.pk]))
+
+        assert response.status_code == 302
+        assert not User.objects.filter(pk=service_account.pk).exists()
+        assert not APIKey.objects.exists()
+        assert not MCPServer.objects.filter(name="rt-tickets").exists()
+        assert not ServiceAccountRepository.objects.exists()
+        assert [str(message) for message in get_messages(response.wsgi_request)] == ['Service account "RT" deleted.']
+
+
+@pytest.mark.django_db
+class TestServiceAccountAPIKeyCreateView:
+    def _create(self, client, account, **data):
+        return client.post(
+            reverse("service_account_api_key_create", args=[account.pk]), {"name": "RT production", **data}
+        )
+
+    def test_creates_a_key_the_service_account_owns(self, admin_client, admin_user, service_account):
+        response = self._create(admin_client, service_account)
+
+        page = reverse("service_account_detail", args=[service_account.pk])
+        assert response.status_code == 302
+        assert response.url == page
+        api_key = APIKey.objects.get()
+        assert (api_key.user, api_key.name, api_key.expires_at) == (service_account, "RT production", None)
+        shown = admin_client.get(page).content.decode()
+        assert 'data-testid="new-api-key"' in shown
+        assert api_key.prefix in shown
+        assert 'data-testid="new-api-key"' not in admin_client.get(page).content.decode()
+
+    @pytest.mark.parametrize("days", [30, 90, 365])
+    def test_expiry_choice_sets_when_the_key_expires(self, admin_client, service_account, days):
+        before = timezone.now()
+
+        self._create(admin_client, service_account, expires_in=str(days))
+
+        expires_at = APIKey.objects.get().expires_at
+        assert before + timedelta(days=days) <= expires_at <= timezone.now() + timedelta(days=days)
+
+    def test_an_unknown_expiry_choice_is_refused(self, admin_client, service_account):
+        response = self._create(admin_client, service_account, expires_in="7")
+
+        assert not APIKey.objects.exists()
+        assert any("7 is not one of the available choices" in str(m) for m in get_messages(response.wsgi_request))
+
+    def test_a_failed_create_shows_the_api_keys_pages_error(self, admin_client, service_account):
+        with patch.object(APIKey.objects, "create", side_effect=IntegrityError):
+            response = self._create(admin_client, service_account)
+
+        messages = [str(m) for m in get_messages(response.wsgi_request)]
+        assert messages == ["Failed to create API key due to a conflict. Please try again."]
+        assert response.url == reverse("service_account_detail", args=[service_account.pk])
+
+    def test_a_person_is_404(self, admin_client, member_user):
+        assert self._create(admin_client, member_user).status_code == 404
+        assert not APIKey.objects.exists()
+
+
+@pytest.mark.django_db
+class TestServiceAccountAPIKeyRevokeView:
+    def test_revokes_its_key_and_keeps_it_listed(self, admin_client, service_account):
+        api_key, _ = _create_api_key(service_account, name="RT test")
+
+        response = admin_client.post(
+            reverse("service_account_api_key_revoke", args=[service_account.pk, api_key.pk]), follow=True
+        )
+
+        api_key.refresh_from_db()
+        assert api_key.revoked
+        assert "RT test Revoked" in _page_text(response)
+
+    def test_another_accounts_key_is_not_found_as_on_the_api_keys_page(
+        self, admin_client, service_account, member_user
+    ):
+        api_key, _ = _create_api_key(member_user)
+
+        response = admin_client.post(reverse("service_account_api_key_revoke", args=[service_account.pk, api_key.pk]))
+
+        assert response.url == reverse("service_account_detail", args=[service_account.pk])
+        assert [str(m) for m in get_messages(response.wsgi_request)] == ["API key not found."]
+        api_key.refresh_from_db()
+        assert not api_key.revoked
+
+
+@pytest.mark.django_db
+class TestServiceAccountsStayOffPeoplesPages:
+    def test_api_keys_page_offers_no_expiry_choice(self, member_client):
+        assert 'name="expires_in"' not in member_client.get(reverse("api_keys")).content.decode()
+
+    def test_passkey_reset_is_404_for_a_service_account(self, admin_client, service_account):
+        response = admin_client.post(reverse("user_passkeys_reset", args=[service_account.pk]))
+
+        assert response.status_code == 404
+
+
+@pytest.mark.django_db
+class TestServiceAccountSubscriberPickerView:
+    @pytest.fixture
+    def web_shop(self, service_account, platform):
+        return ServiceAccountRepository.objects.create(
+            service_account=service_account, provider=platform.value, repo_id="acme/web-shop"
+        )
+
+    def _person(self, username: str, name: str, *, level: str | None = None, linked: bool = True) -> User:
+        person = User.objects.create_user(username=username, email=f"{username}@test.com", name=name)
+        if linked:
+            SocialAccount.objects.create(user=person, provider=codebase_settings.CLIENT.value, uid=f"uid-{username}")
+        if level is not None:
+            RepositoryAccess.objects.create(
+                provider=codebase_settings.CLIENT.value,
+                uid=f"uid-{username}",
+                username=username,
+                repo_id="acme/web-shop",
+                access_level=level,
+                synced_at=timezone.now(),
+            )
+        return person
+
+    def _pick(self, client, account, **params):
+        url = reverse("service_account_subscriber_picker", args=[account.pk])
+        return client.get(url, {"repo_id": "acme/web-shop", **params})
+
+    def test_a_one_letter_search_lists_who_may_subscribe_and_greys_who_cant(
+        self, admin_client, service_account, web_shop, platform
+    ):
+        bruno = self._person("bruno", "Bruno Reis", level="read")
+        brenda = self._person("brenda", "Brenda Lopes")
+        bernardo = self._person("bernardo", "Bernardo Lima", linked=False)
+
+        response = self._pick(admin_client, service_account, q="b")
+
+        assert response.status_code == 200
+        soup = BeautifulSoup(response.content, "html.parser")
+        rows = {
+            " ".join(row.select_one(".sa-pop__name").get_text().split()): row
+            for row in soup.select("[data-testid=subscriber-option]")
+        }
+        assert list(rows) == ["Bernardo Lima", "Brenda Lopes", "Bruno Reis"]
+        unlinked = "No GitHub account linked" if platform == GitPlatform.GITHUB else "No GitLab account linked"
+        for name, person, why in (
+            ("Bernardo Lima", bernardo, unlinked),
+            ("Brenda Lopes", brenda, "Can't read acme/web-shop"),
+        ):
+            row = rows[name]
+            assert row["aria-disabled"] == "true"
+            assert "@click" not in row.attrs
+            reason = soup.find(id=row["aria-describedby"])
+            assert reason.get_text(strip=True) == why
+            assert f"subscriber-why-{person.pk}" == row["aria-describedby"]
+        assert "aria-disabled" not in rows["Bruno Reis"].attrs
+        assert f"addSubscriber({{ id: {bruno.pk}," in rows["Bruno Reis"]["@click"]
+        assert rows["Bruno Reis"].select_one(".sa-pop__hint").get_text(strip=True) == "bruno@test.com · read-only"
+
+    def test_the_admin_may_find_themself_but_not_the_excluded(
+        self, admin_client, admin_user, service_account, web_shop
+    ):
+        bia = self._person("bia", "Bia Costa", level="write")
+
+        response = self._pick(admin_client, service_account, q="a", exclude=f"{bia.pk},x,²")
+
+        html = response.content.decode()
+        assert f"addSubscriber({{ id: {admin_user.pk}," in html
+        assert f"id: {bia.pk}," not in html
+
+    def test_caps_results_at_picker_limit(self, admin_client, service_account, web_shop):
+        from accounts.views import PICKER_USERS_LIMIT
+
+        User.objects.bulk_create([
+            User(username=f"alice{i:02d}", email=f"a{i}@t.com", is_active=True) for i in range(PICKER_USERS_LIMIT + 2)
+        ])
+
+        response = self._pick(admin_client, service_account, q="ali")
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        assert len(soup.select("[data-testid=subscriber-option]")) == PICKER_USERS_LIMIT
+
+    def test_an_empty_query_lists_nobody(self, admin_client, service_account, web_shop):
+        self._person("bia", "Bia Costa", level="write")
+
+        response = self._pick(admin_client, service_account, q="  ")
+
+        assert "No users found." in response.content.decode()
+
+    def test_a_member_is_refused(self, member_client, service_account, web_shop):
+        assert self._pick(member_client, service_account, q="b").status_code == 403
+
+    def test_an_unlisted_repository_or_a_person_is_not_found(
+        self, admin_client, service_account, member_user, web_shop
+    ):
+        url = reverse("service_account_subscriber_picker", args=[service_account.pk])
+
+        assert admin_client.get(url, {"repo_id": "acme/infra", "q": "b"}).status_code == 404
+        assert self._pick(admin_client, member_user, q="b").status_code == 404
+
+
+def _poked(change) -> tuple[object, set[int]]:
+    """What ``change`` returns, and whose Needs you count it pokes once its transaction commits."""
+    with (
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+        TestCase.captureOnCommitCallbacks(execute=True),
+    ):
+        result = change()
+    return result, {c.args[0] for c in publish.call_args_list}
+
+
+@pytest.mark.django_db
+class TestServiceAccountKeyAlertsClear:
+    """RT's key "RT production" alerts every active admin: ``admin`` and ``dora``; ``eli`` is an inactive admin."""
+
+    @pytest.fixture
+    def admins(self, admin_user):
+        User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+        return admin_user, User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+
+    @pytest.fixture
+    def expiring(self, service_account):
+        api_key, _ = _create_api_key(service_account, name="RT production")
+        APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + timedelta(days=10))
+        return api_key
+
+    @staticmethod
+    def _listed(admins) -> list[int]:
+        return [NeedsYou(admin).count() for admin in admins]
+
+    def test_a_newer_key_keeps_the_item_and_revoking_the_old_one_clears_it_for_every_active_admin(
+        self, admin_client, admins, service_account, expiring
+    ):
+        admin_client.post(
+            reverse("service_account_api_key_create", args=[service_account.pk]),
+            {"name": "RT production 2027", "expires_in": "365"},
+        )
+        assert APIKey.objects.filter(user=service_account).count() == 2
+        assert self._listed(admins) == [1, 1]
+
+        _, poked = _poked(
+            lambda: admin_client.post(reverse("service_account_api_key_revoke", args=[service_account.pk, expiring.pk]))
+        )
+
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    def test_revoking_it_from_the_api_keys_page_clears_it_too(self, admin_client, admins, expiring):
+        _, poked = _poked(lambda: admin_client.post(reverse("api_key_revoke", args=[expiring.pk])))
+
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    def test_revoking_a_key_that_raises_no_alert_pokes_no_one(self, admin_client, admins, service_account):
+        api_key, _ = _create_api_key(service_account, name="RT forever")
+
+        _, poked = _poked(
+            lambda: admin_client.post(reverse("service_account_api_key_revoke", args=[service_account.pk, api_key.pk]))
+        )
+
+        api_key.refresh_from_db()
+        assert api_key.revoked
+        assert poked == set()
+
+    def test_deleting_the_account_clears_its_items_for_every_active_admin(
+        self, admin_client, admins, service_account, expiring
+    ):
+        response, poked = _poked(lambda: admin_client.post(reverse("user_delete", args=[service_account.pk])))
+
+        assert response.status_code == 302
+        assert not APIKey.objects.exists()
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    @pytest.mark.parametrize("inactive_with_an_expiring_key", [False, True], ids=["no-alert", "inactive"])
+    def test_deleting_an_account_that_lists_nothing_pokes_no_one(
+        self, admin_client, admins, service_account, inactive_with_an_expiring_key
+    ):
+        if inactive_with_an_expiring_key:
+            api_key, _ = _create_api_key(service_account)
+            APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + timedelta(days=10))
+            User.objects.filter(pk=service_account.pk).update(is_active=False)
+
+        response, poked = _poked(lambda: admin_client.post(reverse("user_delete", args=[service_account.pk])))
+
+        assert response.status_code == 302
+        assert poked == set()

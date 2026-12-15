@@ -4,12 +4,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from allauth.socialaccount.models import SocialAccount
 from notifications.choices import EventType
-from notifications.models import Notification
+from notifications.models import Notification, RunAudience
 from notifications.policy import SOURCE_SESSION
 from sessions.inbox.policy import WakePolicy
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
+from accounts.models import User
+from codebase.models import RepositoryAccess
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -96,3 +99,61 @@ def test_the_sessions_merge_requests_the_owner_can_read_travel_with_the_notice(m
     context = Notification.objects.get().context
     assert context["merge_request_urls"] == ["https://git/group/repo/-/merge_requests/3"]
     assert context["merge_request_urls_overflow"] == 0
+
+
+PAUSED = (
+    "DAIV ran 3 times in a row on this session without anyone asking, so it stopped acting on CI failures and "
+    "delegated jobs there. They're still remembered. Send a message or mention DAIV to pick it up again."
+)
+
+
+def test_a_service_accounts_session_tells_every_active_admin_why(service_account, admins, member_user):
+    why = "No subscriber of group/repo can read it, so every admin got this. Add a subscriber on RT's page."
+    session = _session(service_account)
+    _block(session, minutes_ago=1)
+
+    WakePolicy(session).report_run_limit()
+
+    notifications = list(Notification.objects.select_related("recipient"))
+    assert {notification.recipient.username for notification in notifications} == {"admin", "dora"}
+    for notification in notifications:
+        assert notification.subject == "DAIV paused RT's session on group/repo"
+        assert notification.body == f"{PAUSED}\n\n{why}"
+        assert notification.context["why"] == why
+
+
+def test_subscribers_of_a_service_accounts_last_ended_run_are_told_why_and_no_admin_is(
+    service_account, admins, member_user
+):
+    carla = User.objects.create_user(username="carla", email="carla@test.com")
+    SocialAccount.objects.create(user=carla, provider="gitlab", uid="uid-carla")
+    RepositoryAccess.objects.create(
+        provider="gitlab",
+        uid="uid-carla",
+        username="carla",
+        repo_id="group/repo",
+        access_level="write",
+        synced_at=timezone.now(),
+    )
+    grant_read_access(member_user, "group/repo")
+    session = _session(service_account)
+    run = Run.objects.create(
+        session=session,
+        trigger_type=SessionOrigin.API_JOB,
+        repo_id="group/repo",
+        status=RunStatus.SUCCESSFUL,
+        user=service_account,
+        created_at=timezone.now() - timedelta(minutes=20),
+    )
+    RunAudience.objects.bulk_create([RunAudience(run=run, user=p, fallback=False) for p in (carla, member_user)])
+    _block(session, minutes_ago=5)
+
+    WakePolicy(session).report_run_limit()
+
+    subscribed = "You get RT's runs on group/repo because an admin subscribed you."
+    read_only = f"{subscribed} You can read this session; answering needs write access."
+    told = {n.recipient.username: (n.body, n.context["why"]) for n in Notification.objects.select_related("recipient")}
+    assert told == {
+        "carla": (f"{PAUSED}\n\n{subscribed}", subscribed),
+        "member": (f"{PAUSED}\n\n{read_only}", read_only),
+    }

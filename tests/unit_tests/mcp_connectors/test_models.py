@@ -105,9 +105,27 @@ def test_scoped_get_global_requires_admin(member_user, admin_user):
 def test_scoped_get_user_is_owner_only(member_user, admin_user):
     s = _user_server(member_user)
     assert MCPServer.objects.scoped_get(member_user, s.pk) == s
-    # Admins cannot EDIT another user's personal server.
+    # Admins cannot EDIT a person's personal server.
     with pytest.raises(Http404):
         MCPServer.objects.scoped_get(admin_user, s.pk)
+
+
+@pytest.mark.django_db
+def test_scoped_get_opens_a_service_accounts_server_to_an_admin_only(member_user, admin_user, service_account):
+    s = _user_server(service_account)
+    assert MCPServer.objects.scoped_get(admin_user, s.pk) == s
+    with pytest.raises(PermissionDenied):
+        MCPServer.objects.scoped_get(member_user, s.pk)
+
+
+@pytest.mark.django_db
+def test_manageable_get_refuses_a_member_a_service_accounts_server_with_permission_denied(
+    member_user, admin_user, service_account
+):
+    s = _user_server(service_account)
+    assert MCPServer.objects.manageable_get(admin_user, s.pk) == s
+    with pytest.raises(PermissionDenied):
+        MCPServer.objects.manageable_get(member_user, s.pk)
 
 
 @pytest.mark.django_db
@@ -244,11 +262,16 @@ def test_status_check_constraint_rejects_unknown_value():
 
 
 @pytest.fixture
-def three_servers(member_user, admin_user):
+def servers_by_kind(member_user, admin_user, service_account):
     from accounts.models import User
 
     other = User.objects.create_user(username="other", email="other@example.com")
-    return {"global": _global("pg"), "own": _user_server(member_user, "own"), "theirs": _user_server(other, "theirs")}
+    return {
+        "global": _global("pg"),
+        "own": _user_server(member_user, "own"),
+        "theirs": _user_server(other, "theirs"),
+        "service": _user_server(service_account, "service"),
+    }
 
 
 @pytest.mark.django_db
@@ -258,33 +281,46 @@ def three_servers(member_user, admin_user):
         ("admin", "global", True, True, True),
         ("admin", "own", False, True, True),
         ("admin", "theirs", False, True, True),
+        ("admin", "service", True, True, True),
         ("member", "global", False, False, False),
         ("member", "own", True, True, True),
         ("member", "theirs", False, False, False),
+        ("member", "service", False, False, False),
     ],
 )
 def test_permission_predicates(
-    request, three_servers, admin_user, member_user, viewer, target, editable, manageable, details
+    request, servers_by_kind, admin_user, member_user, viewer, target, editable, manageable, details
 ):
     user = admin_user if viewer == "admin" else member_user
-    server = three_servers[target]
+    server = servers_by_kind[target]
     assert server.editable_by(user) is editable
     assert server.manageable_by(user) is manageable
     assert server.details_visible_to(user) is details
 
 
 @pytest.mark.django_db
-def test_viewable_get_opens_global_and_own_for_a_member(three_servers, member_user):
-    assert MCPServer.objects.viewable_get(member_user, three_servers["global"].pk) == three_servers["global"]
-    assert MCPServer.objects.viewable_get(member_user, three_servers["own"].pk) == three_servers["own"]
+def test_viewable_get_opens_global_and_own_for_a_member(servers_by_kind, member_user):
+    assert MCPServer.objects.viewable_get(member_user, servers_by_kind["global"].pk) == servers_by_kind["global"]
+    assert MCPServer.objects.viewable_get(member_user, servers_by_kind["own"].pk) == servers_by_kind["own"]
 
 
 @pytest.mark.django_db
-def test_viewable_get_hides_another_members_server(three_servers, member_user):
+def test_viewable_get_hides_another_members_server(servers_by_kind, member_user):
     with pytest.raises(Http404):
-        MCPServer.objects.viewable_get(member_user, three_servers["theirs"].pk)
+        MCPServer.objects.viewable_get(member_user, servers_by_kind["theirs"].pk)
 
 
 @pytest.mark.django_db
-def test_viewable_get_opens_any_server_for_an_admin(three_servers, admin_user):
-    assert MCPServer.objects.viewable_get(admin_user, three_servers["theirs"].pk) == three_servers["theirs"]
+def test_viewable_get_opens_any_server_for_an_admin(servers_by_kind, admin_user):
+    assert MCPServer.objects.viewable_get(admin_user, servers_by_kind["theirs"].pk) == servers_by_kind["theirs"]
+
+
+@pytest.mark.django_db
+def test_viewable_get_refuses_a_member_a_service_accounts_server_with_permission_denied(servers_by_kind, member_user):
+    with pytest.raises(PermissionDenied):
+        MCPServer.objects.viewable_get(member_user, servers_by_kind["service"].pk)
+
+
+@pytest.mark.django_db
+def test_viewable_get_opens_a_service_accounts_server_for_an_admin(servers_by_kind, admin_user):
+    assert MCPServer.objects.viewable_get(admin_user, servers_by_kind["service"].pk) == servers_by_kind["service"]

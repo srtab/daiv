@@ -1,6 +1,9 @@
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
 import pytest
 
-from accounts.forms import UserCreateForm, UserUpdateForm
+from accounts.forms import ServiceAccountNameForm, UserCreateForm, UserUpdateForm
 from accounts.models import Role, User
 
 
@@ -49,6 +52,15 @@ class TestUserUpdateForm:
             requesting_user=admin_user,
         )
         assert form.is_valid()
+
+    def test_email_required(self, member_user, admin_user):
+        form = UserUpdateForm(
+            data={"name": "Updated", "email": "", "role": Role.MEMBER, "is_active": True},
+            instance=member_user,
+            requesting_user=admin_user,
+        )
+        assert not form.is_valid()
+        assert "email" in form.errors
 
     def test_cannot_deactivate_self(self, admin_user):
         form = UserUpdateForm(
@@ -100,3 +112,16 @@ class TestUserUpdateForm:
         )
         assert not form.is_valid()
         assert "role" in form.errors
+
+
+@pytest.mark.django_db
+class TestServiceAccountNameForm:
+    def test_clash_is_found_through_lower_as_the_unique_index_compares(self, service_account):
+        with CaptureQueriesContext(connection) as queries:
+            message = ServiceAccountNameForm().taken_message("rT")
+
+        assert message == "Another service account is named RT."
+        assert 'LOWER("accounts_user"."name")' in queries[-1]["sql"]
+
+    def test_its_own_name_is_no_clash_on_rename(self, service_account):
+        assert ServiceAccountNameForm(account=service_account).taken_message("rt") is None

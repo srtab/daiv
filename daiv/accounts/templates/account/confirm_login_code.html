@@ -53,9 +53,13 @@
             </div>
         </form>
 
-        <p class="animate-fade-up mt-6 text-center text-[14px]" style="animation-delay: 220ms">
-            <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
-        </p>
+        {# Not a link: allauth redirects the login page back here until logout drops the pending code. #}
+        <form method="post" action="{% url 'account_logout' %}"
+              class="animate-fade-up mt-6 text-center text-[14px]" style="animation-delay: 220ms">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'account_login' %}">
+            <button type="submit" class="auth-link">Back to sign in</button>
+        </form>
     </div>
 </div>
 {% endblock content %}

@@ -443,9 +443,7 @@ class GitChangePublisher:
                 merge_request.draft,
             )
         if suppress_bot_pipeline:
-            await self._trigger_service_account_pipeline(
-                merge_request, pushed_sha or None, branch_only=created_merge_request
-            )
+            await self._trigger_bot_user_pipeline(merge_request, pushed_sha or None, branch_only=created_merge_request)
 
         return PublishOutcome(
             merge_request=merge_request,
@@ -528,11 +526,11 @@ class GitChangePublisher:
             )
             return None
 
-    async def _trigger_service_account_pipeline(
+    async def _trigger_bot_user_pipeline(
         self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool = False
     ) -> None:
-        """Create the MR's CI pipeline as the service account (which can read private cross-project
-        CI includes), used after a ``-o ci.skip`` push suppressed the ephemeral bot's pipeline.
+        """Create the MR's CI pipeline as the bot user (which can read private cross-project
+        CI includes), used after a ``-o ci.skip`` push suppressed the token's bot's pipeline.
 
         On a push to an already-open merge request that push is the sole trigger, and ``ci.skip``
         suppresses its merge-request pipeline along with its branch one. Opening an MR triggers a
@@ -549,24 +547,24 @@ class GitChangePublisher:
         the whole publish. Because the push was skip-ci'd, a failed trigger leaves the MR with no
         pipeline — surface that loudly (error log for Sentry) and visibly (an MR note), never
         silently. A refusal by the project's CI rules is not a failure (see
-        :meth:`_create_service_account_pipeline`). A single attempt per pipeline source only:
+        :meth:`_create_bot_user_pipeline`). A single attempt per pipeline source only:
         creating one is a non-idempotent POST and python-gitlab may already retry transient errors,
         so we add no retry multiplier of our own.
         """
         try:
-            triggered = await self._create_service_account_pipeline(merge_request, pushed_sha, branch_only=branch_only)
+            triggered = await self._create_bot_user_pipeline(merge_request, pushed_sha, branch_only=branch_only)
             if triggered is None:
                 return
             if pushed_sha is None:
                 logger.warning(
-                    "Triggered CI pipeline %s for MR !%s without a pushed commit to verify it against",
+                    "Triggered CI pipeline %s for MR !%s as the bot user, without a pushed commit to verify it against",
                     triggered.pipeline.id,
                     merge_request.merge_request_id,
                 )
             elif not triggered.head_synced:
                 # WARNING, not ERROR: the MR note below is what actually reaches whoever has to re-run the pipeline.
                 logger.warning(
-                    "CI pipeline %s for MR !%s could not be confirmed to run on the pushed commit %s.",
+                    "CI pipeline %s for MR !%s as the bot user could not be confirmed to run on the pushed commit %s.",
                     triggered.pipeline.id,
                     merge_request.merge_request_id,
                     pushed_sha,
@@ -578,21 +576,21 @@ class GitChangePublisher:
                 )
             else:
                 logger.info(
-                    "Triggered CI pipeline %s for MR !%s as the service account, on the pushed commit %s",
+                    "Triggered CI pipeline %s for MR !%s as the bot user, on the pushed commit %s",
                     triggered.pipeline.id,
                     merge_request.merge_request_id,
                     pushed_sha,
                 )
         except Exception:
             logger.exception(
-                "Could not trigger the CI pipeline for MR !%s as the service account; posting a note",
+                "Could not trigger the CI pipeline for MR !%s as the bot user; posting a note",
                 merge_request.merge_request_id,
             )
             await self._note_pipeline_problem(
                 merge_request, "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
             )
 
-    async def _create_service_account_pipeline(
+    async def _create_bot_user_pipeline(
         self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool
     ) -> TriggeredPipeline | None:
         """The MR's pipeline, or its source branch's when the project's CI rules refuse an MR one (or

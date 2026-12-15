@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
+from uuid import uuid4
 
+from django.contrib.auth.models import UserManager as DjangoUserManager
 from django.db import models
 from django.utils import timezone
 
@@ -16,6 +19,53 @@ if TYPE_CHECKING:
 logger = logging.getLogger("daiv.accounts")
 
 T = TypeVar("T", bound="APIKey")
+
+SERVICE_ACCOUNT_Q = models.Q(kind="service")
+PERSON_Q = models.Q(kind="person")
+ACTIVE_ADMIN_Q = models.Q(role="admin", is_active=True)
+EXPIRES_SOON_DAYS = 14
+
+
+class UserQuerySet(models.QuerySet["User"]):
+    """The only readers of ``User.kind`` besides ``User.is_service_account``; subqueries use the ``Q`` beside them."""
+
+    def service_accounts(self) -> UserQuerySet:
+        return self.filter(SERVICE_ACCOUNT_Q)
+
+    def people(self) -> UserQuerySet:
+        return self.filter(PERSON_Q)
+
+    def active_admins(self) -> UserQuerySet:
+        return self.filter(ACTIVE_ADMIN_Q).order_by("pk")
+
+    def active_matching(self, query: str) -> UserQuerySet:
+        """Active users whose username, email or name holds ``query``, by username, as the user pickers list them."""
+        holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
+        return self.filter(holds, is_active=True).order_by("username")
+
+
+class UserManager(DjangoUserManager["User"]):
+    use_in_migrations = True
+
+    def get_queryset(self) -> UserQuerySet:
+        return UserQuerySet(self.model, using=self._db)
+
+    def service_accounts(self) -> UserQuerySet:
+        return self.get_queryset().service_accounts()
+
+    def people(self) -> UserQuerySet:
+        return self.get_queryset().people()
+
+    def active_admins(self) -> UserQuerySet:
+        return self.get_queryset().active_admins()
+
+    def create_service_account(self, name: str) -> User:
+        """A service account named ``name``, which no password signs in. Raises ``IntegrityError`` when another one
+        has the name, ignoring case."""
+        account = self.model(username=f"service_{uuid4().hex[:12]}", name=name, kind="service")
+        account.set_unusable_password()
+        account.save(using=self._db)
+        return account
 
 
 class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046
@@ -49,6 +99,17 @@ class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046
             logger.warning("API key used by an inactive user")
             return None
         return api_key
+
+    def alerting(self, now: datetime) -> models.QuerySet:
+        """Service accounts' unrevoked keys in their last ``EXPIRES_SOON_DAYS`` days at ``now``, or past their expiry;
+        callers that list or notify them keep the active accounts'."""
+        from accounts.models import User
+
+        return self.filter(
+            user__in=User.objects.service_accounts(),
+            revoked=False,
+            expires_at__lte=now + timedelta(days=EXPIRES_SOON_DAYS),
+        )
 
     def get_usable_keys(self) -> models.QuerySet:
         return self.filter(

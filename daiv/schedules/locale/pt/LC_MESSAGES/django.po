@@ -595,3 +595,37 @@ msgstr "Desativado em"
 
 #~ msgid "Create blank schedule"
 #~ msgstr "Criar agendamento em branco"
+
+#, python-brace-format
+msgid "{account} can't reach {repos}"
+msgstr "{account} não consegue aceder a {repos}"
+
+#, python-brace-format
+msgid "{account}'s runs reach the subscribers on {account}'s page, so its schedules take no subscribers."
+msgstr "As execuções de {account} chegam aos subscritores na página de {account}, por isso os seus agendamentos não aceitam subscritores."
+
+#, python-format
+msgid "%(account)s's runs reach the subscribers on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>."
+msgstr "As execuções de %(account)s chegam aos subscritores na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a>."
+
+#, python-format
+msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add them on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove them from this schedule below."
+msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-os na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-os deste agendamento abaixo."
+
+#, python-format
+msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add it on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove it from this schedule below."
+msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-o deste agendamento abaixo."
+
+msgid "Owner's default model unavailable"
+msgstr "Modelo predefinido do proprietário indisponível"
+
+msgid "dispatch error model"
+msgstr "modelo do erro de despacho"
+
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available"
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
+
+#, python-format
+msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."
+msgstr "O modelo predefinido de %(account)s, %(model)s, já não está disponível. Escolha outro na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou defina um modelo neste agendamento."

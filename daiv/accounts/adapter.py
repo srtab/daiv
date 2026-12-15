@@ -1,5 +1,9 @@
 import logging
 
+from django.contrib import messages
+from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core.exceptions import SignupClosedException
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
@@ -29,6 +33,17 @@ class AccountAdapter(DefaultAccountAdapter):
         losing the device would lock the account out of every other login method.
         """
         return [stage for stage in super().get_login_stages() if stage != self.MFA_AUTHENTICATE_STAGE]
+
+    def pre_login(self, request, user, **kwargs):
+        """Refuse a service account in every sign-in flow: it authenticates only with its API keys."""
+        if getattr(user, "is_service_account", False):
+            from allauth.account.internal.stagekit import clear_login
+
+            clear_login(request)
+            logger.warning("Refused sign-in for service account pk=%s", user.pk)
+            messages.error(request, _("This account can't sign in."))
+            return redirect("account_login")
+        return super().pre_login(request, user, **kwargs)
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """

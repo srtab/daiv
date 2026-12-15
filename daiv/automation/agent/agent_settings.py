@@ -2,7 +2,8 @@
 
 This docstring is the precedence table. Inputs are listed highest first; for the model chain the first matching branch
 wins. "Repo" is a value ``.daiv.yml`` sets (in ``model_fields_set``; a null or empty model or fallback and a null
-attempt cap count as unset), else the site's. Every chain drops blank model names.
+attempt cap count as unset), else the site's. Every chain drops blank model names. A service account's default model
+and thinking level arrive as the run override, filled where its new session is admitted.
 
  1. Agent model chain: exact chain (``model_names``) → run override: ``[override, repo model, repo fallback]`` →
     ``use_max``: ``[site max, repo model, repo fallback]`` → default: ``[repo model, repo fallback]``, raising

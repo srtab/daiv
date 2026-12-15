@@ -8,8 +8,9 @@ from django.test import TestCase
 
 import pytest
 from asgiref.sync import sync_to_async
-from sessions.live.notify import asession_changed, publish_session_changed, session_changed
-from sessions.models import Session, SessionOrigin
+from notifications.models import RunAudience
+from sessions.live.notify import aaudience_changed, asession_changed, publish_session_changed, session_changed
+from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 PUBLISH = "core.ui_events.publisher.session_changed"
 
@@ -90,5 +91,34 @@ class TestAsessionChanged:
     async def test_no_thread_id_is_a_no_op(self):
         with patch(PUBLISH) as publish:
             await asession_changed(None)
+
+        publish.assert_not_called()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestAaudienceChanged:
+    async def test_it_pokes_each_member_of_the_sessions_stored_audiences_once(self, admin_user, member_user):
+        def _audience():
+            session = _session(user=member_user)
+            for _ in range(2):
+                run = Run.objects.create(
+                    session=session, status=RunStatus.FAILED, trigger_type=SessionOrigin.UI_JOB, repo_id="acme/api"
+                )
+                RunAudience.objects.create(run=run, user=admin_user, fallback=True)
+            return session
+
+        session = await sync_to_async(_audience)()
+
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
+            await aaudience_changed(session.thread_id)
+
+        assert publish.call_args_list == [call(admin_user.pk)]
+
+    async def test_a_failed_lookup_pokes_no_one(self):
+        with (
+            patch("sessions.live.notify._audience_ids", side_effect=DatabaseError("gone")),
+            patch("core.ui_events.publisher.notifications_changed") as publish,
+        ):
+            await aaudience_changed("thread")
 
         publish.assert_not_called()

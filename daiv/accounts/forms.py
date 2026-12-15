@@ -1,15 +1,72 @@
+from datetime import timedelta
 from uuid import uuid4
 
 from django import forms
+from django.db.models import Value
+from django.db.models.functions import Lower
+from django.utils import timezone
+from django.utils.html import format_html
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import APIKey, Role, User
+
+ENTER_A_NAME = _("Enter a name.")
 
 
 class APIKeyCreateForm(forms.ModelForm):
     class Meta:
         model = APIKey
         fields = ["name"]
+
+
+class ServiceAccountAPIKeyCreateForm(APIKeyCreateForm):
+    EXPIRY_CHOICES = [
+        ("", _("Never expires")),
+        ("30", _("In 30 days")),
+        ("90", _("In 90 days")),
+        ("365", _("In 1 year")),
+    ]
+
+    expires_in = forms.ChoiceField(label=_("Expires"), choices=EXPIRY_CHOICES, required=False)
+
+    def __init__(self, *args, account: User, account_name: str | None = None, **kwargs):
+        """``account_name`` names the account in the help text, as markup a page can update; its plain name else."""
+        super().__init__(*args, **kwargs)
+        self.fields["expires_in"].help_text = format_html(
+            gettext("{account}'s calls fail once the key expires. Create the next key before then."),
+            account=account_name or account.name,
+        )
+
+    def expires_at(self):
+        days = self.cleaned_data.get("expires_in")
+        return timezone.now() + timedelta(days=int(days)) if days else None
+
+
+class ServiceAccountNameForm(forms.Form):
+    """A service account's name, on create and on rename (``account``): required, and unique ignoring case."""
+
+    name = forms.CharField(max_length=128, error_messages={"required": ENTER_A_NAME})
+
+    def __init__(self, *args, account: User | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.account = account
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        if message := self.taken_message(name):
+            raise forms.ValidationError(message)
+        return name
+
+    def taken_message(self, name: str) -> str | None:
+        """The error for another service account already named ``name``, compared through ``LOWER`` as the unique
+        index compares names."""
+        clashes = User.objects.service_accounts().alias(lower_name=Lower("name")).filter(lower_name=Lower(Value(name)))
+        if self.account is not None:
+            clashes = clashes.exclude(pk=self.account.pk)
+        if existing := clashes.first():
+            return _("Another service account is named %(name)s.") % {"name": existing.name}
+        return None
 
 
 class UserCreateForm(forms.ModelForm):

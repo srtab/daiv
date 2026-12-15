@@ -34,17 +34,27 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
 const picker = components.agentPicker(args);
-picker.$watch = () => {};
+const watchers = {};
+const dispatched = [];
+picker.$watch = (key, cb) => (watchers[key] = [...(watchers[key] || []), cb]);
+picker.$dispatch = (name, detail) => dispatched.push([name, detail]);
 picker.$nextTick = (cb) => cb();
 picker.$refs = {};
 picker.init();
-for (const [method, ...params] of actions) picker[method](...params);
+for (const [method, ...params] of actions) {
+  if (method === "setOpen") {
+    const was = picker.open;
+    picker.open = params[0];
+    (watchers.open || []).forEach((cb) => cb(picker.open, was));
+  } else picker[method](...params);
+}
 
 process.stdout.write(JSON.stringify({
   thinkingLevel: picker.thinkingLevel,
   agentModelValue: picker.agentModelValue,
   pillName: picker.pillLabel.name,
   effortDots: picker.pillLabel.effortDots,
+  dispatched,
 }));
 """
 
@@ -111,3 +121,32 @@ def test_a_stored_off_seeds_the_picker_with_off():
     state = drive(initialThinkingLevel="off")
     assert state["thinkingLevel"] == "off"
     assert state["effortDots"] == 0
+
+
+def test_closing_the_popover_dispatches_the_closed_event_with_the_pick():
+    state = drive(
+        [["setOpen", True], ["selectEffort", "high"], ["setOpen", False], ["setOpen", False]],
+        initialAgentModel="anthropic:claude-opus-4-1",
+        closedEvent="agent-picker-closed",
+    )
+    assert state["dispatched"] == [
+        ["agent-picker-closed", {"model": "anthropic:claude-opus-4-1", "thinking_level": "high"}]
+    ]
+
+
+def test_no_closed_event_is_dispatched_unless_asked_for():
+    state = drive([["setOpen", True], ["setOpen", False]])
+    assert state["dispatched"] == []
+
+
+@pytest.mark.parametrize(
+    ("spec", "level", "expected"),
+    [
+        ("anthropic:claude-opus-4-1", "low", ("anthropic:claude-opus-4-1", "low")),
+        ("", "", ("", "")),
+        ("claude-opus-4-1", "", ("", "")),
+    ],
+)
+def test_set_selection_replaces_the_pick(spec, level, expected):
+    state = drive([["setSelection", spec, level]], initialAgentModel="anthropic:claude-sonnet-4-6")
+    assert (state["agentModelValue"], state["thinkingLevel"]) == expected

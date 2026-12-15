@@ -11,6 +11,9 @@ import pytest
 from bs4 import BeautifulSoup
 from memory.models import MemoryObservation, ObservationCategory, ObservationStatus, RepositoryMemory
 
+from codebase.authorization import can_view, viewable_repo_ids
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
+
 
 def _ss(memory_enabled=True):
     """Stub of the site-settings singleton for the memory views."""
@@ -442,3 +445,31 @@ def test_list_htmx_returns_results_fragment(client, member_user):
     names = [t.name for t in frag.templates]
     assert "memory/_list_results.html" in names
     assert "memory/list.html" not in names
+
+
+@pytest.mark.django_db
+def test_a_service_account_sees_only_the_memory_of_repositories_its_list_names(client, service_account):
+    for slug in ("acme/listed", "acme/unlisted"):
+        RepositoryCatalog.objects.create(
+            provider="gitlab",
+            slug=slug,
+            name=slug.split("/")[-1],
+            default_branch="main",
+            html_url=f"https://example/{slug}",
+            synced_at=timezone.now(),
+        )
+        MemoryObservation.objects.create(repo_id=slug, category=ObservationCategory.PITFALL, content="c" * 20)
+    ServiceAccountRepository.objects.add(service_account, "acme/listed")
+    client.force_login(service_account)
+
+    with (
+        patch("memory.views.can_view", new=can_view),
+        patch("memory.views.viewable_repo_ids", new=viewable_repo_ids),
+        patch("codebase.authorization._enqueue_sync"),
+    ):
+        listing = client.get(reverse("memory:list"))
+        listed = client.get(reverse("memory:detail", args=["acme/listed"]))
+        unlisted = client.get(reverse("memory:detail", args=["acme/unlisted"]))
+
+    assert [row["repo_id"] for row in listing.context["page_obj"]] == ["acme/listed"]
+    assert (listed.status_code, unlisted.status_code) == (200, 404)

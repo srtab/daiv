@@ -19,7 +19,7 @@ logger = logging.getLogger("daiv.schedules")
 
 
 def _record_dispatch_failure(
-    schedule: ScheduledJob, now: datetime, error: DispatchError, repo_ids: Sequence[str] = ()
+    schedule: ScheduledJob, now: datetime, error: DispatchError, repo_ids: Sequence[str] = (), model: str = ""
 ) -> None:
     """Record a failed dispatch and send ``schedule_dispatch_failed`` once it commits.
 
@@ -30,7 +30,7 @@ def _record_dispatch_failure(
     try:
         with transaction.atomic():
             schedule.refresh_from_db()
-            failure_fields = schedule.record_dispatch_failure(error, at=now, repo_ids=repo_ids)
+            failure_fields = schedule.record_dispatch_failure(error, at=now, repo_ids=repo_ids, model=model)
             advance_fields = schedule.advance_after_dispatch(after=now)
             schedule.save(update_fields=["modified", *failure_fields, *advance_fields])
     except Exception:
@@ -45,6 +45,7 @@ def _record_dispatch_failure(
                     failing_since=Coalesce("failing_since", models.Value(now)),
                     dispatch_error=error,
                     dispatch_error_repo_ids=list(repo_ids),
+                    dispatch_error_model=model,
                     modified=now,
                 )
         except Exception:
@@ -65,7 +66,7 @@ def dispatch_scheduled_jobs_cron_task():
     does not roll back updates for other schedules.
     """
     from sandbox_envs.selection import resolve_repo_envs
-    from sessions.admission import RepoAccessError
+    from sessions.admission import RepoAccessError, UnusableDefaultModelError, fill_account_defaults
     from sessions.models import SessionOrigin
     from sessions.services import RepoTarget, submit_batch_runs
 
@@ -92,6 +93,7 @@ def dispatch_scheduled_jobs_cron_task():
         for schedule in due_schedules:
             error: DispatchError | None = None
             repo_ids: Sequence[str] = ()
+            model = ""
             try:
                 with transaction.atomic():
                     repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in schedule.repos]
@@ -102,12 +104,15 @@ def dispatch_scheduled_jobs_cron_task():
                             str(schedule.sandbox_environment_id) if schedule.sandbox_environment_id else None
                         ),
                     )
+                    defaults = fill_account_defaults(schedule.user, schedule.agent_model, schedule.agent_thinking_level)
+                    if defaults.default_unusable:
+                        raise UnusableDefaultModelError(schedule.user, defaults.default_model)
                     result = submit_batch_runs(
                         user=schedule.user,
                         prompt=schedule.prompt,
                         repos=repos,
-                        agent_model=schedule.agent_model,
-                        agent_thinking_level=schedule.agent_thinking_level,
+                        agent_model=defaults.agent_model,
+                        agent_thinking_level=defaults.agent_thinking_level,
                         trigger_type=SessionOrigin.SCHEDULE,
                         scheduled_job=schedule,
                         mcp_overrides=schedule.mcp_overrides,
@@ -136,6 +141,14 @@ def dispatch_scheduled_jobs_cron_task():
                     err.repo_ids,
                 )
                 error, repo_ids = DispatchError.REPO_ACCESS_DENIED, err.repo_ids
+            except UnusableDefaultModelError as err:
+                logger.warning(
+                    "Scheduled job pk=%d (%s) skipped: its owner's default model %s can't be used",
+                    schedule.pk,
+                    schedule.name,
+                    err.model,
+                )
+                error, model = DispatchError.DEFAULT_MODEL_UNUSABLE, err.model
             except Exception:
                 logger.exception("Failed to dispatch scheduled job pk=%d (%s)", schedule.pk, schedule.name)
                 error = DispatchError.UNEXPECTED
@@ -160,7 +173,7 @@ def dispatch_scheduled_jobs_cron_task():
                 dispatched += 1
             else:
                 failed += 1
-                _record_dispatch_failure(schedule, now, error, repo_ids)
+                _record_dispatch_failure(schedule, now, error, repo_ids, model)
 
     if dispatched:
         logger.info("Dispatched %d scheduled job(s)", dispatched)

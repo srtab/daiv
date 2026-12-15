@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from unittest.mock import ANY, Mock, patch
 
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 import pytest
 from bs4 import BeautifulSoup
@@ -14,7 +16,7 @@ from gitlab.exceptions import GitlabError
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from accounts.models import User
-from codebase.authorization import RepositoryFacets, RepositoryMatches
+from codebase.authorization import RepositoryFacets, RepositoryMatches, can_view
 
 
 def _cat(slug: str, name: str | None = None, default_branch: str = "main", languages: dict | None = None):
@@ -54,7 +56,9 @@ class TestRepoPickerView:
         resp = logged_in_client.get(reverse("codebase:picker-repositories"))
 
         assert resp.status_code == 200
-        mock_search.assert_called_once_with(ANY, search="", topics=None, language="", limit=11, after_slug="")
+        mock_search.assert_called_once_with(
+            ANY, search="", topics=None, language="", limit=11, after_slug="", exclude=[]
+        )
         assert b"acme/api" in resp.content
         assert b"acme/web" in resp.content
 
@@ -65,7 +69,9 @@ class TestRepoPickerView:
 
         logged_in_client.get(reverse("codebase:picker-repositories") + "?q=foo")
 
-        mock_search.assert_called_once_with(ANY, search="foo", topics=None, language="", limit=11, after_slug="")
+        mock_search.assert_called_once_with(
+            ANY, search="foo", topics=None, language="", limit=11, after_slug="", exclude=[]
+        )
 
     @patch("codebase.views.search_runnable_repositories", autospec=True)
     def test_renders_rows_in_returned_order(self, mock_search, logged_in_client):
@@ -119,7 +125,7 @@ class TestRepoPickerView:
         resp = logged_in_client.get(reverse("codebase:picker-repositories") + "?q=acme&after=acme/r09")
 
         mock_search.assert_called_once_with(
-            ANY, search="acme", topics=None, language="", limit=11, after_slug="acme/r09"
+            ANY, search="acme", topics=None, language="", limit=11, after_slug="acme/r09", exclude=[]
         )
         body = resp.content.decode()
         assert "<ul>" not in body
@@ -157,7 +163,9 @@ class TestRepoPickerFilters:
 
         logged_in_client.get(reverse("codebase:picker-repositories") + "?language=Python&topic=api")
 
-        mock_search.assert_called_once_with(ANY, search="", topics=["api"], language="Python", limit=11, after_slug="")
+        mock_search.assert_called_once_with(
+            ANY, search="", topics=["api"], language="Python", limit=11, after_slug="", exclude=[]
+        )
 
     @patch("codebase.views.runnable_repository_matches", autospec=True)
     @patch("codebase.views.search_runnable_repositories", autospec=True)
@@ -339,7 +347,72 @@ class TestBranchPickerView:
         instance.list_branches.assert_called_once_with("group/subgroup/repo", search=None, limit=10)
 
 
+class TestRepoPickerExclude:
+    @patch("codebase.views.search_runnable_repositories", autospec=True)
+    def test_exclude_is_forwarded_and_carried_to_the_next_page(self, mock_search, logged_in_client):
+        mock_search.return_value = [_cat(f"acme/r{i:02d}") for i in range(11)]
+
+        resp = logged_in_client.get(reverse("codebase:picker-repositories") + "?exclude=acme/web, acme/api")
+
+        mock_search.assert_called_once_with(
+            ANY, search="", topics=None, language="", limit=11, after_slug="", exclude=["acme/web", "acme/api"]
+        )
+        assert "exclude=acme%2Fweb%2Cacme%2Fapi" in resp.content.decode()
+
+    def test_excluded_repositories_leave_every_page(self, admin_client):
+        for i in range(12):
+            row = _cat(f"acme/r{i:02d}")
+            row.synced_at = timezone.now()
+            row.save()
+
+        first = admin_client.get(reverse("codebase:picker-repositories") + "?exclude=acme/r00,acme/r11").content
+        second = admin_client.get(
+            reverse("codebase:picker-repositories") + "?exclude=acme/r00,acme/r11&after=acme/r10"
+        ).content
+
+        assert b"acme/r00" not in first
+        assert b"acme/r01" in first
+        assert b"intersect once" not in first
+        assert b"acme/r11" not in second
+
+    def test_exclude_is_not_capped_like_a_selection(self, admin_client):
+        slugs = [f"acme/r{i:02d}" for i in range(22)]
+        for slug in slugs:
+            row = _cat(slug)
+            row.synced_at = timezone.now()
+            row.save()
+
+        resp = admin_client.get(reverse("codebase:picker-repositories") + "?exclude=" + ",".join(slugs[:21]))
+
+        body = resp.content.decode()
+        assert set(re.findall(r"acme/r\d\d", body)) == {"acme/r21"}
+        assert body.count("<li") == 1
+
+
 class TestPickerAuthorization:
+    @patch("codebase.views.RepoClient")
+    @pytest.mark.parametrize(("listed", "status"), [(False, 404), (True, 200)], ids=["unlisted", "listed"])
+    def test_branch_picker_for_a_service_account_follows_its_list(
+        self, mock_repo_client, service_account, listed, status
+    ):
+        from codebase.models import ServiceAccountRepository
+
+        mock_repo_client.create_instance.return_value.list_branches.return_value = ["main"]
+        row = _cat("acme/web-shop")
+        row.synced_at = timezone.now()
+        row.save()
+        if listed:
+            ServiceAccountRepository.objects.create(
+                service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+            )
+        client = Client()
+        client.force_login(service_account)
+
+        with patch("codebase.views.can_view", new=can_view), patch("codebase.authorization._enqueue_sync"):
+            resp = client.get(reverse("codebase:picker-branches", args=["acme/web-shop"]))
+
+        assert resp.status_code == status
+
     @patch("codebase.views.RepoClient")
     def test_branch_picker_hidden_repo_404(self, mock_repo_client, logged_in_client):
         with patch("codebase.views.can_view", new=Mock(return_value=False)):

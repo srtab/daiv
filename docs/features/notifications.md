@@ -20,12 +20,17 @@ These events cover runs and schedules:
 
 | Event | When it fires | Recipients |
 |-------|---------------|------------|
-| **Job finished** (`job.finished`) | A single agent run finishes with an outcome that notifies. | The user who started the run. |
-| **Job batch finished** (`job_batch.finished`) | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run. | The batch owner and, for a [scheduled](scheduled-jobs.md) batch, its subscribers. |
-| **Schedule finished** (`schedule.finished`) | A run of a [scheduled job](scheduled-jobs.md) finishes with an outcome that notifies. | The schedule's owner and subscribers. |
-| **Schedule can't run** (`schedule_dispatch.failed`) | A [scheduled job](scheduled-jobs.md#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted. | The schedule's owner. |
+| **Job finished** (`job.finished`) | A single agent run finishes with an outcome that notifies. | The user who started the run. For a [service account](../getting-started/accounts.md#service-accounts)'s run, the people who hear it: the eligible subscribers of its repository, or every active admin when it has none. |
+| **Job batch finished** (`job_batch.finished`) | Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run. | The batch owner and, for a [scheduled](scheduled-jobs.md) batch, its subscribers. For a service account's batch, everyone who hears one of its runs that notifies. |
+| **Schedule finished** (`schedule.finished`) | A run of a [scheduled job](scheduled-jobs.md) finishes with an outcome that notifies. | The schedule's owner and subscribers. For a schedule a service account owns, the people who hear the run, as for **Job finished**. |
+| **Schedule can't run** (`schedule_dispatch.failed`) | A [scheduled job](scheduled-jobs.md#when-a-schedule-cant-run) fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted. | The schedule's owner, or every active admin for a schedule a service account owns. |
+| **Service account can't run** (`service_account_model.refused`) | DAIV refuses a [service account](../getting-started/accounts.md#a-service-account-that-cant-run)'s job because its default model can't be used. DAIV sends it once until the service account can run again. | Every active admin. |
+| **Service account key expiring** (`service_account_key.expiring`) | An active [service account](../getting-started/accounts.md#when-a-service-accounts-key-is-about-to-expire)'s API key enters its last 14 days. DAIV sends it once per key. | Every active admin. |
+| **Service account key expired** (`service_account_key.expired`) | An active service account's API key expires. DAIV sends it once per key, also for a key that had already expired when DAIV first found it. | Every active admin. |
 
 A batch is a group of runs that share a batch ID, for example a scheduled job that fans out across several repositories. For a multi-run batch, DAIV suppresses the per-run notifications and sends one **Job batch finished** rollup once the last run has finished. The rollup says how many runs notified and how many were all-clear. A run waiting for an answer counts as notifying, and the rollup lists it right after the failures.
+
+A service account's batch sends each recipient a rollup of their own: its counts, repositories, duration, tokens and cost cover only the runs that recipient hears. Someone who hears only all-clear runs of the batch gets no rollup.
 
 Other notifications, such as the one DAIV sends when [pipeline watch](pipeline-watch.md#notifications) runs out of attempts, are described with their features.
 
@@ -41,6 +46,13 @@ DAIV reaches you through channels. In-app notifications are always on. Email, Ro
 | **Telegram** | A direct message from the DAIV bot. | An administrator has enabled Telegram, and you have connected your chat. |
 
 A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.
+
+The subject of a **Job finished** or **Schedule finished** notification about a service account's run names the service account, such as `RT needs input on group/project`. A notification about a service account's runs ends with why you got it, which Rocket.Chat and Telegram show as a **Why** row:
+
+- A subscriber reads `You get RT's runs on group/project because an admin subscribed you.` When they can read the repository but not write it, it adds `You can read this session; answering needs write access.`
+- An admin who got it because no subscriber can read the repository reads `No subscriber of group/project can read it, so every admin got this. Add a subscriber on RT's page.`
+
+A batch rollup can carry both lines, one for the repositories you are subscribed to and one for those that reached every admin.
 
 An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read, newest first: up to 5, then how many more. **Job finished**, **Schedule finished**, [**CI still failing**](pipeline-watch.md#notifications) and the message that DAIV [paused the session](sessions.md#the-session-inbox) list them after the message's other details. A **Job batch finished** rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.
 
@@ -69,7 +81,7 @@ Email and in-app need no setup. Rocket.Chat and Telegram need an administrator t
 
 You need:
 
-- For Rocket.Chat, an administrator who has enabled it in **Settings** → **Configuration** → **Rocket Chat**, with the instance URL, bot user ID and auth token. See [Site configuration](../reference/site-configuration.md#setting-groups).
+- For Rocket.Chat, an administrator who has enabled it in **Settings** → **Configuration** → **Rocket Chat**, with the instance URL, the Rocket.Chat account's ID and auth token. See [Site configuration](../reference/site-configuration.md#setting-groups).
 - For Telegram, an administrator who has enabled it in **Settings** → **Configuration** → **Telegram**, as described in [Set up Telegram](../reference/site-configuration.md#set-up-telegram). Telegram delivery to chats that are already linked needs only outbound internet access, but connecting a new chat needs DAIV reachable from the internet over HTTPS. On an instance without public ingress, you cannot link new chats.
 - Until the channel is enabled, its row does not appear on your channels page.
 

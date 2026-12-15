@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -8,6 +8,7 @@ from django.views.generic.base import ContextMixin
 class Breadcrumb(TypedDict):
     label: str
     url: str | None
+    rename_event: NotRequired[str]
 
 
 class AdminRequiredMixin(LoginRequiredMixin):

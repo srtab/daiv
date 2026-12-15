@@ -15,7 +15,8 @@ from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 
-TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "daiv" / "configuration" / "templates"
+DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
+TEMPLATES_DIR = DAIV_DIR / "configuration" / "templates"
 TEMPLATE_REFERENCE = re.compile(r"""\{%\s*(?:include|extends)\s+["']([^"']+)["']""")
 STATIC_REFERENCE = re.compile(r"""\{%\s*static\s+["']([^"']+)["']""")
 
@@ -1481,6 +1482,37 @@ class TestTelegramGroupPage:
 
     def test_members_are_denied(self, member_client):
         assert member_client.get(self.URL).status_code == 403
+
+
+ROCKETCHAT_RENAMED_MSGIDS = {
+    "core": ("Rocket.Chat account ID", "The Rocket.Chat account's _id, sent as the X-User-Id header."),
+    "configuration": ("The Rocket.Chat account's personal access token (X-Auth-Token).",),
+}
+
+
+@pytest.mark.django_db
+class TestRocketChatGroupPage:
+    URL = reverse("site_configuration", kwargs={"group_key": "rocketchat"})
+
+    def test_the_settings_name_the_rocket_chat_account(self, admin_client):
+        text = BeautifulSoup(admin_client.get(self.URL).content, "html.parser").get_text()
+
+        for msgid in (*ROCKETCHAT_RENAMED_MSGIDS["core"], *ROCKETCHAT_RENAMED_MSGIDS["configuration"]):
+            assert msgid in text
+        assert "bot user" not in text.lower()
+
+    @pytest.mark.parametrize(
+        ("app", "msgid"), [(app, msgid) for app, msgids in ROCKETCHAT_RENAMED_MSGIDS.items() for msgid in msgids]
+    )
+    def test_the_portuguese_catalog_names_the_rocket_chat_account(self, app, msgid):
+        catalog = (DAIV_DIR / app / "locale" / "pt" / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+        entry = re.search(rf'^((?:#.*\n)*)msgid "{re.escape(msgid)}"\nmsgstr "(.*)"$', catalog, re.MULTILINE)
+
+        assert entry, f"{app}'s pt catalog has no entry for {msgid!r}"
+        flags, msgstr = entry.groups()
+        assert "fuzzy" not in flags
+        assert "conta Rocket.Chat" in msgstr
+        assert "utilizador do bot" not in msgstr
 
 
 def _template_sources() -> dict[str, str]:

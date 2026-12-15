@@ -35,7 +35,8 @@ from sessions.queue import ENQUEUE_FAILED_PREFIX, EnqueueFailure, amark_failed_a
 from sessions.review_entries import ReviewEntries
 
 from accounts.models import APIKey
-from codebase.authorization import RepositoryAccessDenied
+from codebase.authorization import RepositoryAccessDenied, assert_can_run
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import make_task_result
 from tests.unit_tests.sessions.inbox.conftest import (
@@ -483,6 +484,37 @@ class TestAccess:
         assert (await Run.objects.aget(pk=next_run.pk)).status == RunStatus.FAILED
         run = await Run.objects.aget(session=session, status=RunStatus.READY)
         assert (run.user_id, (await _state(failure)).run_id) == (admin_user.pk, run.pk)
+
+    @pytest.mark.parametrize("listed", [False, True])
+    async def test_a_service_account_runs_only_on_a_repository_its_list_names(self, enqueue, service_account, listed):
+        session = await amake_session(user=service_account)
+        await RepositoryCatalog.objects.acreate(
+            provider="gitlab",
+            slug=session.repo_id,
+            name="repo",
+            default_branch="main",
+            html_url="https://example/repo",
+            synced_at=timezone.now(),
+        )
+        if listed:
+            await sync_to_async(ServiceAccountRepository.objects.add)(service_account, session.repo_id)
+        next_run = await _queued_next_run(session, user=service_account)
+        event = await amake_event(session, run=next_run)
+
+        with (
+            patch("sessions.admission.assert_can_run", new=assert_can_run),
+            patch("codebase.authorization._enqueue_sync"),
+        ):
+            await Drain(session.thread_id).astart()
+
+        stored = await _state(event)
+        if listed:
+            assert (stored.state, stored.run_id) == (EventState.TAKEN, next_run.pk)
+            enqueue.assert_awaited_once()
+        else:
+            assert (stored.state, stored.failure) == (EventState.FAILED, EventFailure.ACCESS_DENIED)
+            assert (await Run.objects.aget(pk=next_run.pk)).status == RunStatus.FAILED
+            enqueue.assert_not_awaited()
 
     async def test_an_owner_with_access_starts_the_run(self, enqueue, admin_user):
         session = await amake_session(user=admin_user)

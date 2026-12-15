@@ -29,7 +29,6 @@ from django.utils.translation import gettext_lazy, pgettext_lazy
 from asgiref.sync import sync_to_async
 
 from automation.agent.references import PLATFORM_ISSUE_PROVIDERS, RefProvider
-from codebase.authorization import can_run
 from codebase.base import GitPlatform
 from codebase.clients.base import PLATFORM_ERRORS
 from codebase.conf import settings as codebase_settings
@@ -48,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from accounts.models import User
+    from sessions.continuation import Continuation
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -66,23 +66,12 @@ def _ci_label(status: str) -> str:
     }[status]
 
 
-def retry_for(
-    session: Session, runs: list[Run], turns: list[dict[str, Any]], user: User, *, can_act: bool | None = None
-) -> str:
-    """SYNC ONLY: ``retry_message`` for a ``user`` the chat endpoint lets post to ``session``, else empty.
-
-    ``can_act`` is ``can_run`` on the session's main repository, for a caller that already has it; the chat endpoint
-    also needs it on every extra repository of a multi-repository session.
-    """
+def retry_for(runs: list[Run], turns: list[dict[str, Any]], continuation: Continuation) -> str:
+    """SYNC ONLY: ``retry_message`` for a viewer who can continue the session, else empty, so Retry is offered exactly
+    where the composer is."""
     if not (message := retry_message(turns, runs)):
         return ""
-    if can_act is None:
-        can_act = can_run(user, session.repo_id)
-    if not can_act or not Session.objects.by_owner(user).filter(pk=session.pk).exists():
-        return ""
-    if not all(can_run(user, repo_id) for repo_id in session.repo_ids()[1:]):
-        return ""
-    return message
+    return message if continuation.allowed else ""
 
 
 def latest_run_payload(runs: list[Run], retry: str) -> dict[str, str] | None:

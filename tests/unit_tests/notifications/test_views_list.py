@@ -276,3 +276,20 @@ class TestNotificationRow:
         row = self._row(member_client, notification)
 
         assert row.select_one("button") is None
+
+    def test_a_row_heard_as_an_admin_says_so(self, admin_client, admin_user):
+        heard_as_admin, own = (
+            Notification.objects.create(
+                recipient=admin_user,
+                event_type=EventType.JOB_FINISHED,
+                source_id=source_id,
+                subject="s",
+                body="b",
+                link_url="/",
+                context=context,
+            )
+            for source_id, context in (("1", {"as_admin": True}), ("2", {}))
+        )
+
+        assert self._row(admin_client, heard_as_admin).select_one(".meta-pill").get_text(strip=True) == "As admin"
+        assert self._row(admin_client, own).select_one(".meta-pill") is None

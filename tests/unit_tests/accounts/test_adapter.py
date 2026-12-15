@@ -1,6 +1,10 @@
+import logging
+import re
 from unittest.mock import Mock, patch
 
+from django.contrib.messages import get_messages
 from django.core import mail
+from django.urls import reverse
 
 import pytest
 from pydantic import SecretStr
@@ -278,3 +282,63 @@ class TestSocialAccountAdapterListApps:
         result = adapter.list_apps(Mock())
         assert result[0].settings["gitlab_url"] == "https://gitlab.com"
         assert result[0].settings["gitlab_server_url"] == ""
+
+
+def _refusals(caplog, account) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and record.getMessage() == f"Refused sign-in for service account pk={account.pk}"
+    ]
+
+
+@pytest.mark.django_db
+class TestAccountAdapterPreLogin:
+    """Every sign-in flow reaches ``pre_login``, which refuses a service account."""
+
+    def test_email_code_sign_in_is_refused(self, client, service_account, caplog):
+        from allauth.account.models import EmailAddress
+
+        EmailAddress.objects.create(user=service_account, email="rt@example.com", verified=True, primary=True)
+        client.post(reverse("account_request_login_code"), {"email": "rt@example.com"})
+        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
+
+        with caplog.at_level(logging.WARNING, logger="accounts.adapter"):
+            response = client.post(reverse("account_confirm_login_code"), {"code": code})
+
+        assert response.status_code == 302
+        assert response.url == reverse("account_login")
+        assert "_auth_user_id" not in client.session
+        assert len(_refusals(caplog, service_account)) == 1
+        assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
+
+    def test_passkey_sign_in_is_refused(self, client, service_account, caplog):
+        from allauth.mfa.models import Authenticator
+
+        passkey = Authenticator.objects.create(
+            user=service_account, type=Authenticator.Type.WEBAUTHN, data={"name": "RT key", "credential": {}}
+        )
+
+        with (
+            patch("allauth.mfa.webauthn.forms.LoginWebAuthnForm.clean_credential", return_value=passkey),
+            caplog.at_level(logging.WARNING, logger="accounts.adapter"),
+        ):
+            response = client.post(reverse("mfa_login_webauthn"), {"credential": '{"id": "rt-key"}'})
+
+        assert response.status_code == 302
+        assert response.url == reverse("account_login")
+        assert "_auth_user_id" not in client.session
+        assert len(_refusals(caplog, service_account)) == 1
+
+    def test_a_person_still_signs_in_by_email_code(self, client, member_user, caplog):
+        from allauth.account.models import EmailAddress
+
+        EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
+        client.post(reverse("account_request_login_code"), {"email": member_user.email})
+        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
+
+        response = client.post(reverse("account_confirm_login_code"), {"code": code})
+
+        assert client.session["_auth_user_id"] == str(member_user.pk)
+        assert response.url == "/dashboard/"

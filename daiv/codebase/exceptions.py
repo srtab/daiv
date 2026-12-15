@@ -39,3 +39,25 @@ class CloneCredentialUnavailableError(RuntimeError):
 
 class ReviewCheckRefused(Exception):  # noqa: N818
     """The platform refused DAIV's review check: no permission."""
+
+
+class RepositoryNotCataloguedError(ValueError):
+    """Raised when a service account's list is asked to add a repository no fresh catalog row on the connected
+    platform holds."""
+
+    def __init__(self, repo_id: str) -> None:
+        super().__init__(f"Repository '{repo_id}' is not in DAIV's catalog.")
+        self.repo_id = repo_id
+
+
+class SubscriptionRefusedError(ValueError):
+    """Raised when a person can't subscribe to a repository on a service account's list; ``reason`` is
+    ``SERVICE_ACCOUNT``, ``INACTIVE`` or ``UNREADABLE``."""
+
+    SERVICE_ACCOUNT = "service_account"
+    INACTIVE = "inactive"
+    UNREADABLE = "unreadable"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"Subscription refused: {reason}.")
+        self.reason = reason

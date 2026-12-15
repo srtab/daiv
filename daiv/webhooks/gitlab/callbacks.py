@@ -403,7 +403,7 @@ class PipelineCallback(GitLabCallback):
         A child pipeline is not accepted: it runs on its parent's ref and commit, and the merge request's result is
         its parent's, which a ``strategy: depend`` child reaches.
 
-        Deliberately does *not* reject pipelines attributed to DAIV: the service-account
+        Deliberately does *not* reject pipelines attributed to DAIV: the bot user's
         heal on ephemeral-token repos makes those the ones worth watching.
         """
         return (

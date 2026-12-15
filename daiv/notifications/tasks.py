@@ -18,9 +18,11 @@ from sessions.legs import Leg
 from sessions.live.notify import aneeds_you_changed
 from sessions.models import Run, RunStatus, SessionOrigin
 
+from accounts.models import APIKey
 from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_QUEUE_INTERACTIVE
 from core.site_settings import site_settings
 from core.utils import locked_task
+from notifications.audience import audience_ids
 from notifications.channels.registry import get_channel
 from notifications.choices import DeliveryStatus, EnvelopeStatus
 from notifications.classification.envelopes import build_actionable_item, validate_actionable
@@ -34,7 +36,8 @@ from notifications.policy import (
     within_relevance_window,
     woken_by_ci_failure,
 )
-from notifications.run_notifiers import emit_run_notification, resolve_recipients
+from notifications.run_notifiers import emit_run_notification, resolve_batch_recipients, resolve_recipients
+from notifications.service_account_notifiers import emit_key_expiry
 from schedules.models import Intent
 
 logger = logging.getLogger("daiv.notifications")
@@ -199,7 +202,11 @@ async def classify_run_task(run_id: str) -> None:
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)
         # After notifying, so the notification's own poke and this one reach the reader as one burst.
         if NeedsYou.lists_envelope(run.trigger_type, status):
-            await aneeds_you_changed(run.user_id)
+            if run.service_account is not None:
+                for member_id in await sync_to_async(audience_ids, thread_sensitive=True)(run):
+                    await aneeds_you_changed(member_id)
+            else:
+                await aneeds_you_changed(run.user_id)
 
     if run.status == RunStatus.FAILED and (label := Leg.not_run_label(run)) is not None:
         await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=label, actionable=[])
@@ -353,11 +360,6 @@ def _redrive_run(run: Run) -> bool:
         return False
     if not notifies(run, run.envelope.status):
         return False
-    # Skip only when EVERY expected recipient already has a row. A partial fan-out — a crash between
-    # the per-recipient commits — must still be re-driven for the recipients that missed out.
-    expected = set(resolve_recipients(run))
-    if not expected:
-        return False
     # Resolve the notification key exactly as the emit did: a single-repo submit carries a
     # batch_id but is delivered per-run (the rollup needs >1 sibling). Keying it as a batch here
     # would look up a rollup that never exists and re-emit it on every tick.
@@ -372,6 +374,14 @@ def _redrive_run(run: Run) -> bool:
             return False
     else:
         total = 1
+    # Skip only when EVERY expected recipient already has a row. A partial fan-out — a crash between
+    # the per-recipient commits — must still be re-driven for the recipients that missed out.
+    if total > 1:
+        expected = set(resolve_batch_recipients(run, Run.objects.by_batch(run.batch_id)))
+    else:
+        expected = set(resolve_recipients(run))
+    if not expected:
+        return False
     source_type, source_id, event_type = notification_source_for_run(run, total)
     if expected.issubset(_delivered(source_type, source_id, event_type)):
         return False
@@ -454,6 +464,18 @@ def redrive_missing_notifications_cron_task():
 
     if redriven:
         logger.info("redrive_missing_notifications: re-emitted the notification for %d run(s)", redriven)
+
+
+@cron("*/15 * * * *")
+@task
+@locked_task(key="notify-expiring-keys")
+def notify_expiring_keys_cron_task():
+    """Tell every active admin about each active service account's unrevoked key in its last days or past its expiry,
+    once per key and stage; a notice lost to an error, or a stage reached while the account was inactive, goes out at
+    the next check that finds the key."""
+    now = timezone.now()
+    for key in APIKey.objects.alerting(now).filter(user__is_active=True).select_related("user"):
+        emit_key_expiry(key, now)
 
 
 @cron("*/15 * * * *")

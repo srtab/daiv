@@ -318,6 +318,11 @@ class Session(models.Model):
                 links.setdefault(link["url"], link)
         return list(links.values())
 
+    @property
+    def service_account(self) -> User | None:
+        """The service account that owns the session, or ``None`` when a person or nobody does."""
+        return self.user if self.user is not None and self.user.is_service_account else None
+
     def repo_ids(self) -> list[str]:
         """Every repository of the session, the main one first."""
         return [self.repo_id, *self.extra_repositories.values_list("repo_id", flat=True)]
@@ -735,6 +740,11 @@ class Run(models.Model):
         if not links and self.merge_request_web_url:
             links = [{"repo_id": self.repo_id, "url": self.merge_request_web_url}]
         return links
+
+    @property
+    def service_account(self) -> User | None:
+        """The service account that started the run, or ``None`` when a person or nobody did."""
+        return self.user if self.user is not None and self.user.is_service_account else None
 
     @property
     def acting_user_id(self) -> int | None:

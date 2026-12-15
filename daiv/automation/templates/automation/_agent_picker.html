@@ -84,6 +84,11 @@ Parameters:
 - default_hint (default False)       — settings only: while nothing is picked, a "default" word beside
                                        the pill and a muted name, so the placeholder reads as what
                                        serves instead rather than as a picked model.
+- closed_event (default "")          — DOM event the picker dispatches, bubbling, each time its popover
+                                       closes, with ``{model, thinking_level}``: for a page that saves
+                                       the pick itself.
+- stale_expr (default "")            — Alpine expression in the caller's scope that marks the pill stale
+                                       in place of ``stale``, for a page whose stale state changes live.
 
 The caller is responsible for loading ``automation/js/agent-picker.js`` (deferred).
 {% endcomment %}
@@ -135,7 +140,8 @@ The caller is responsible for loading ``automation/js/agent-picker.js`` (deferre
         defaultThinkingLevel: "{{ default_thinking|default:''|escapejs }}",
         placeholderLabel: "{{ placeholder_label|default:''|escapejs }}",
         seedDefault: {% if seed_default|default_if_none:True %}true{% else %}false{% endif %},
-        required: {% if required|default_if_none:True %}true{% else %}false{% endif %}
+        required: {% if required|default_if_none:True %}true{% else %}false{% endif %},
+        closedEvent: "{{ closed_event|default:''|escapejs }}"
      })'
      class="relative inline-flex{% if default_hint %} items-center gap-2{% endif %}">
 
@@ -146,16 +152,24 @@ The caller is responsible for loading ``automation/js/agent-picker.js`` (deferre
     <button type="button"
             @click.stop="toggle()"
             :aria-expanded="open"
+            {% if stale_expr %}
+            :title="({{ stale_expr }}) ? '{% translate "This model is no longer available — pick another."|escapejs %}' : pillLabel.name"
+            :class="{ '{% if variant == 'label' %}model-label--stale{% else %}agent-pill--stale{% endif %}': {{ stale_expr }} }"
+            {% else %}
             :title="{% if stale %}'{% translate "This model is no longer available — pick another."|escapejs %}'{% else %}pillLabel.name{% endif %}"
-            class="{% if variant == 'label' %}model-label model-label--button{% if stale %} model-label--stale{% endif %}{% else %}agent-pill{% if stale %} agent-pill--stale{% endif %}{% endif %}">
+            {% endif %}
+            class="{% if variant == 'label' %}model-label model-label--button{% if stale and not stale_expr %} model-label--stale{% endif %}{% else %}agent-pill{% if stale and not stale_expr %} agent-pill--stale{% endif %}{% endif %}">
         {% if variant == "label" %}
         <span class="model-label__name" x-text="pillLabel.name"></span>
         <span class="model-label__effort" x-show="thinkingLevel" x-cloak x-text="thinkingLevel"></span>
-        {% if stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
+        {% if stale_expr %}<span class="agent-pill__stale-marker" aria-hidden="true" x-show="{{ stale_expr }}" x-cloak>!</span>
+        {% elif stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
         {% else %}
-        {% if not stale %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
+        {% if stale_expr %}<span class="contents" x-show="!({{ stale_expr }})">{% icon "cpu-chip" "agent-pill__icon" %}</span>
+        {% elif not stale %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
         <span class="agent-pill__name" x-text="pillLabel.name"{% if default_hint %} :class="{ 'agent-pill__name--default': !agentModelValue }"{% endif %}></span>
-        {% if stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
+        {% if stale_expr %}<span class="agent-pill__stale-marker" aria-hidden="true" x-show="{{ stale_expr }}" x-cloak>!</span>
+        {% elif stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
         <span class="agent-pill__effort" x-show="pillLabel.effortDots > 0" x-cloak>
             {% icon "bolt" "agent-pill__effort-icon" %}
             <template x-for="i in 5" :key="i">

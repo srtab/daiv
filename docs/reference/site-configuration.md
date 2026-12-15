@@ -35,7 +35,7 @@ The configuration has the following groups, organized by category.
 | **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory and CPU limits. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
 | **Jobs** | Runtime | Per-user rate limit for [Jobs API](../features/jobs-api.md) submissions (e.g. `20/hour`), and how many repositories one shared session can hold (default `5`). |
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
-| **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, bot user ID and auth token. |
+| **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
 | **Telegram** | Integrations | Offer Telegram as a notification channel, with the bot token from @BotFather. See [Set up Telegram](#set-up-telegram). |
 | **Authentication** | Integrations | OAuth login with your Git platform: the login toggle, open signup, the OAuth client ID and secret and, for GitLab, the instance URLs. See [Turn on OAuth login](#turn-on-oauth-login). |
 

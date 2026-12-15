@@ -27,6 +27,9 @@ as far as the next reader is concerned.
 | Repository memory | What DAIV remembers about a repository (`MemoryEntry`, `RepositoryMemory`) | notes |
 | Consolidation | Folding a repository's pending memory observations into its entries (`consolidate_memory_task`); *dreaming* is its feature name, used to introduce it | summarization |
 | Bot label | An issue or merge/pull request label that hands work to DAIV: `daiv`, `daiv-max`, `daiv-auto` | tag |
+| Bot user | DAIV's own account on the git platform, whose token DAIV clones, comments and publishes with | service account, DAIV's user, DAIV's account |
+| Service account | A non-human DAIV account an admin creates for an integration: it signs in through no flow, owns the runs its API keys submit, and reaches only the repositories on its list | service user, integration user, bot |
+| Rocket.Chat account | The Rocket.Chat account DAIV posts notifications as, whose `_id` and personal access token the Rocket Chat settings hold | bot user |
 | Schedule | A saved job that submits runs on a cron schedule, or once | cron job |
 | Inbox event | Something that happened which concerns a Session: a CI result, a mention, a queued chat message, a follow-up job, a leg follow-up, a delegated batch finishing (`InboxEvent`). It wakes the agent or is only remembered | message, notification |
 | Needs you | What is waiting on a person now, derived from their sessions and schedules: a question, a failure, a paused session or a finding of a job they started (`notifications.needs_you.NeedsYou`). Home, the **Notifications** badge and the notifications page show it | inbox, to-do |

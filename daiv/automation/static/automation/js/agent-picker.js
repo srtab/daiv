@@ -40,6 +40,9 @@
  *   changeEvent:          string — window event name fired on selection change.
  *                                  Defaults to ``"daiv:agent-changed"``; pass ``""`` to
  *                                  disable (settings form has no consumer).
+ *   closedEvent:          string — DOM event dispatched from the picker, bubbling, each time
+ *                                  its popover closes, with ``{model, thinking_level}``.
+ *                                  ``""`` (the default) dispatches none.
  */
 const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
 
@@ -64,6 +67,7 @@ document.addEventListener("alpine:init", () => {
         seedDefault = true,
         required = true,
         changeEvent = "daiv:agent-changed",
+        closedEvent = "",
     } = {}) => ({
         providers: [...providers],
         catalogUrl,
@@ -78,6 +82,7 @@ document.addEventListener("alpine:init", () => {
         defaultThinkingLevel,
         placeholderLabel,
         changeEvent,
+        closedEvent,
         LEVELS: EFFORT_LEVELS,
         _announceOpen: null,
 
@@ -89,13 +94,10 @@ document.addEventListener("alpine:init", () => {
             // settings we leave the input empty so an unchanged form persists
             // NULL ("use the configured default"). Split on the FIRST colon so
             // model names containing ``:`` (rare but valid) survive.
-            const seed = initialAgentModel || (seedDefault ? defaultAgentModel : "");
-            if (seed && seed.includes(":")) {
-                const idx = seed.indexOf(":");
-                this.selectedProvider = seed.slice(0, idx);
-                this.modelName = seed.slice(idx + 1);
-            }
-            this.thinkingLevel = initialThinkingLevel || (seedDefault ? defaultThinkingLevel : "");
+            this.setSelection(
+                initialAgentModel || (seedDefault ? defaultAgentModel : ""),
+                initialThinkingLevel || (seedDefault ? defaultThinkingLevel : ""),
+            );
 
             // ``setCustomValidity`` is sticky — once set, it persists until cleared even
             // after ``agentModelValue`` flips to a valid spec. Watch the computed and
@@ -107,6 +109,13 @@ document.addEventListener("alpine:init", () => {
                 this._dispatchChange();
             });
             this.$watch("thinkingLevel", () => this._dispatchChange());
+            if (this.closedEvent) {
+                this.$watch("open", (isOpen, wasOpen) => {
+                    if (wasOpen && !isOpen) {
+                        this.$dispatch(this.closedEvent, {model: this.agentModelValue, thinking_level: this.thinkingLevel});
+                    }
+                });
+            }
 
             // Propagate the seeded default to listeners. Alpine ``$watch`` does not fire
             // on init, so a user who submits without touching the picker would otherwise
@@ -182,6 +191,14 @@ document.addEventListener("alpine:init", () => {
                 // Surface in devtools — the in-UI hint is dismissable and easy to miss.
                 console.error("agent picker: catalog fetch failed", err);
             }
+        },
+
+        setSelection(spec, level) {
+            // A spec without a ``provider:`` prefix can't be seeded and leaves the picker unselected.
+            const idx = spec ? spec.indexOf(":") : -1;
+            this.selectedProvider = idx > 0 ? spec.slice(0, idx) : "";
+            this.modelName = idx > 0 ? spec.slice(idx + 1) : "";
+            this.thinkingLevel = level || "";
         },
 
         selectProvider(slug) {

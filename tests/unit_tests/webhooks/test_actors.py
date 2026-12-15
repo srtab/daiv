@@ -77,8 +77,8 @@ class TestAPlatformFailure:
 
         assert [r.levelno for r in caplog.records] == [logging.WARNING]
 
-    def test_a_404_on_a_repository_daivs_account_no_longer_reaches_is_an_error(self, caplog):
-        """The platform answers 404 for what DAIV's account can't see, even on a public repository."""
+    def test_a_404_on_a_repository_the_bot_user_no_longer_reaches_is_an_error(self, caplog):
+        """The platform answers 404 for what the bot user can't see, even on a public repository."""
         client = stub_client()
         client.get_issue_note.side_effect = GitlabGetError("404 Not found", response_code=404)
 
@@ -87,7 +87,7 @@ class TestAPlatformFailure:
 
         [record] = caplog.records
         assert record.levelno == logging.ERROR
-        assert f"{REPO_ID} isn't among the repositories DAIV's account reaches" in record.getMessage()
+        assert f"{REPO_ID} isn't among the repositories the bot user reaches" in record.getMessage()
         client.get_repository.assert_not_called()
 
     def test_any_other_failure_reading_a_comment_is_an_error(self, caplog):

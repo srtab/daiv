@@ -46,7 +46,7 @@ def grant(uid: int, repo_id: str, level: RepoAccessLevel) -> None:
 
 
 def catalogue(repo_id: str) -> None:
-    """Record ``repo_id`` among the repositories DAIV's account reaches, as the access sync would."""
+    """Record ``repo_id`` among the repositories the bot user reaches, as the access sync would."""
     RepositoryCatalog.objects.create(provider=codebase_settings.CLIENT.value, slug=repo_id, synced_at=timezone.now())
 
 

@@ -7,6 +7,7 @@ from notifications.models import Notification, NotificationDelivery, UserChannel
 from pydantic import SecretStr
 from sessions.models import MergeRequestOwnership, Session, SessionOrigin
 
+from accounts.models import Role, User
 from schedules.models import Frequency, ScheduledJob
 
 
@@ -14,6 +15,14 @@ def actionable_item(item_id: str = "f1", **overrides) -> dict:
     item = build_actionable_item(id=item_id, kind="finding", label="Fix the bug", ref="app/module.py:10")
     item.update(overrides)
     return item
+
+
+@pytest.fixture
+def admins(admin_user):
+    """The active admins, admin and dora; eli is an inactive admin."""
+    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+    return [admin_user, dora]
 
 
 @pytest.fixture

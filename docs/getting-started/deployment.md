@@ -634,7 +634,7 @@ volumes:
 5.  Include the full URL with the scheme (for example `https://daiv.example.com`). Your GitLab sends webhooks to this URL, so it must be able to reach it.
 6.  Generate a random password for the database, such as the output of `openssl rand -hex 16`.
 7.  Set to your GitLab instance URL (for example `https://gitlab.com`).
-8.  The personal access token of DAIV's own GitLab user, with the `api` scope and the Maintainer role on your projects. Use a dedicated account: DAIV ignores comments written by the account its token belongs to. See [Platform setup](platform-setup.md#gitlab-token-role-and-webhooks).
+8.  The personal access token of DAIV's bot user, the GitLab user DAIV comments and pushes as, with the `api` scope and the Maintainer role on your projects. Use a dedicated account: DAIV ignores comments written by the account its token belongs to. See [Platform setup](platform-setup.md#gitlab-token-role-and-webhooks).
 9.  Generate a random webhook secret for GitLab webhook validation, such as the output of `openssl rand -hex 32`.
 10. An OpenRouter API key for LLM access. DAIV copies it into its database on the first start. To change it later, edit the provider under **Configuration** → **Providers** in the dashboard; see [LLM providers](llm-providers.md).
 11. The SMTP server DAIV sends sign-in codes through. Without one, replace the three `EMAIL_*` lines with `EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend` and read the codes from `docker compose logs app`.

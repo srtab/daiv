@@ -1,0 +1,32 @@
+{% load i18n %}
+<ul>
+{% for candidate in candidates %}
+  {% with user=candidate.user %}
+  <li>
+    {% if candidate.selectable %}
+    {% with chip=candidate.chip %}
+    <button type="button" class="sa-pop__opt" data-testid="subscriber-option"
+            @click="addSubscriber({ id: {{ chip.id }}, name: '{{ chip.name|escapejs }}', initials: '{{ chip.initials|escapejs }}', color_index: {{ chip.color_index }}, tag: '{{ chip.tag|escapejs }}', warn: false })">
+      {% include "accounts/_avatar.html" %}
+      <span class="sa-pop__body">
+        <span class="sa-pop__name">{{ chip.name }}</span>
+        <span class="sa-pop__hint">{{ candidate.hint }}</span>
+      </span>
+    </button>
+    {% endwith %}
+    {% else %}
+    <button type="button" class="sa-pop__opt" aria-disabled="true" aria-describedby="subscriber-why-{{ user.pk }}"
+            data-testid="subscriber-option">
+      {% include "accounts/_avatar.html" %}
+      <span class="sa-pop__body">
+        <span class="sa-pop__name">{{ user }}</span>
+        <span class="sa-pop__why" id="subscriber-why-{{ user.pk }}">{{ candidate.reason }}</span>
+      </span>
+    </button>
+    {% endif %}
+  </li>
+  {% endwith %}
+{% empty %}
+  <li class="picker-popover__empty">{% translate "No users found." %}</li>
+{% endfor %}
+</ul>

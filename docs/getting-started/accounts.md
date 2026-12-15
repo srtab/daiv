@@ -1,5 +1,5 @@
 ---
-description: "How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, and managing users."
+description: "How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, managing users, and service accounts for integrations."
 ---
 
 # Accounts and roles
@@ -20,6 +20,7 @@ DAIV has two roles. New users are members.
 | Revoke API keys | Their own | Any user's key |
 | Manage notification channels | Their own | Their own |
 | **Users**: create, edit and delete users | No | Yes |
+| **Service accounts**: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers | No | Yes |
 | **Configuration**: edit the site configuration | No | Yes |
 | **Schedule templates**: create, edit and delete them | No | Yes |
 | **Skills**: open the skills dashboard | No | Yes |
@@ -31,7 +32,7 @@ The admin-only pages are under **Admin** in the sidebar's **Settings** menu, the
 
 ## Repository access
 
-A member sees and acts on a repository only when they have access to it on the connected Git platform, GitLab or GitHub. DAIV mirrors each user's repository membership from the platform and checks it before it shows or runs anything on a repository. There is no separate DAIV-side permission to manage. Admins skip these checks, but they too can start runs only on repositories DAIV can work on: the ones the sync lists, where its GitLab user is a Maintainer or its GitHub App is installed. Until the first sync has run, admins can start runs on any repository.
+A member sees and acts on a repository only when they have access to it on the connected Git platform, GitLab or GitHub. DAIV mirrors each user's repository membership from the platform and checks it before it shows or runs anything on a repository. There is no separate DAIV-side permission to manage. Admins skip these checks, but they too can start runs only on repositories DAIV can work on: the ones the sync lists, where the bot user is a Maintainer on GitLab or DAIV's GitHub App is installed. Until the first sync has run, admins can start runs on any repository.
 
 DAIV checks two tiers, matched to the platform's own roles:
 
@@ -45,6 +46,8 @@ A repository a user cannot read never appears in a listing. A repository they ca
 DAIV learns what a user can access on the platform only after that user signs in with their Git platform account once, and matches the platform account to the DAIV user by email. A user an admin created, who has only ever signed in with an email code, has no repository access until they sign in with GitLab or GitHub once.
 
 A periodic sync copies repository membership from the platform, so a permission change on the platform takes effect at the next sync, not immediately. [Git platform](../reference/env-variables.md#git-platform) gives the sync schedule and how long DAIV keeps trusting access data after a sync fails.
+
+A service account has no platform account, so this section does not apply to it: an admin lists the repositories it may work on, as [Service accounts](#service-accounts) describes.
 
 ## Sign in
 
@@ -139,7 +142,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](../reference/mana
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role.
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts).
 
 ### Create a user
 
@@ -177,6 +180,150 @@ Delete a user only when you will never restore their access. Deactivating keeps 
 1. Under **Admin** → **Users**, select the user.
 2. Select **Delete user**.
 3. On the confirmation page, select **Delete user**.
+
+## Service accounts
+
+A service account is a DAIV account for an integration rather than for a person. The integration calls DAIV with the service account's API keys, and the service account keeps working when the person who set it up leaves.
+
+A service account has a name and nothing else a person has:
+
+- It has no email address, no password and no role. DAIV sends it no email.
+- It signs in through no flow: DAIV refuses an email code, a Git platform sign-in and a passkey for it. It authenticates only with its API keys.
+- It is never an admin, so its keys never open an admin page or endpoint.
+- It cannot subscribe to a [scheduled job](../features/scheduled-jobs.md#subscribers).
+
+A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](../features/spend.md), it has its own [rate limit](../features/jobs-api.md#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). A job of its that starts a new session runs on its [default model and thinking level](#set-a-service-accounts-default-model-and-thinking-level) where the job names none. The jobs keep working after the person who set it up is deactivated.
+
+Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
+
+A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:
+
+- The run's eligible subscribers: the people [subscribed](#subscribe-people-to-a-service-accounts-repositories) to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.
+- When none is eligible, every active admin, marked **As admin**.
+
+They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.
+
+Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
+
+### Create a service account
+
+Each service account needs a name no other service account has. DAIV ignores letter case when it compares names, so `RT` and `rt` are the same name.
+
+1. Under **Admin** → **Users**, select **Create service account**.
+2. In the title, enter a name, for example the integration's name.
+3. Select **Create service account**.
+
+DAIV opens the service account's page. Add the repositories it may work on there, then create an API key for the integration.
+
+### Rename a service account
+
+1. Under **Admin** → **Users**, select **Manage** on the service account's row.
+2. In the title of its page, change the name.
+3. Press **Enter**, or leave the field.
+
+DAIV saves the name at once. **Esc** puts the saved name back, and DAIV keeps the saved name when you clear the field or enter another service account's name.
+
+### List a service account's repositories
+
+A service account reaches only the repositories on its list that DAIV can reach: the ones in DAIV's repository catalog, which the access sync keeps. A job its keys submit on any other repository answers `404` on the [Jobs API](../features/jobs-api.md) and the chat API, and a not-found error on the [MCP endpoint](../features/mcp-endpoint.md), as a repository that does not exist would. While the list is empty, every job it submits answers as not found.
+
+To add a repository:
+
+1. On the service account's page, under **Repositories**, select **Add repository**.
+2. Search for the repository and select it.
+
+The picker offers only repositories DAIV can reach, and leaves out the ones already listed.
+
+To remove a repository, select the remove button on its row and confirm. DAIV stops accepting the service account's jobs on it at once; select **Add repository** to list it again.
+
+When DAIV can no longer reach a listed repository, for example after the bot user loses access to it, its row says so, and the service account's jobs on it answer as not found until DAIV can reach it again.
+
+### Subscribe people to a service account's repositories
+
+Each repository on a service account's list has its own subscribers: the people who hear the service account's runs on it. A run with no [eligible](#service-accounts) subscriber reaches every active admin instead. A subscriber who can write every repository of the service account's session can also [answer it](../features/sessions.md#who-can-answer-a-session), as themselves.
+
+To subscribe someone:
+
+1. On the service account's page, under **Repositories**, select **Add subscriber** on the repository's row, or the add button beside its subscribers.
+2. Search for the person by name, email or username, and select them.
+
+The picker lists active people only, never a service account or someone already subscribed. A person who can't subscribe stays in the list, greyed, with the reason: **No GitLab account linked** or **No GitHub account linked** when they have not signed in with the connected Git platform, or `Can't read` and the repository when they can't read it. Someone who can read but not write it can subscribe, marked **read-only**.
+
+To unsubscribe someone, select the remove button on their chip. DAIV saves each change at once.
+
+A subscriber's chip shows what they can do on the repository now:
+
+- **read-only**: they can read it but not write it.
+- **can't read now**: they lost read access, or their Git platform account is no longer linked. They don't hear its runs until they can read it again.
+- **inactive**: their account is deactivated. They don't hear its runs until it is active again.
+
+A subscription stays when its person loses access or is deactivated, so they hear the runs again once they are back. Under the row, a note says when every admin hears its runs: **No subscribers** when it has none, and **No subscriber can read this repository now** when none of its subscribers can.
+
+Removing a repository from the list removes its subscribers too: the remove dialog names them.
+
+### Create and revoke a service account's API keys
+
+To create a key:
+
+1. On the service account's page, under **API keys**, enter a name for the key.
+2. In **Expires**, select **Never expires**, **In 30 days**, **In 90 days** or **In 1 year**.
+3. Select **Create key**.
+4. Copy the key into the integration.
+
+DAIV shows the whole key only once. Each row in **API keys** shows when the key expires. In its last 14 days, a key's row reads **Expires in** and the days left. Once a key expires, DAIV rejects it and marks its row **Expired**: create the next key before then.
+
+To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
+
+### When a service account's key is about to expire
+
+Every 15 minutes, DAIV checks the keys of the active service accounts. Every active admin gets a [notification](../features/notifications.md#what-produces-a-notification) when a key enters its last 14 days, and another when it expires. Each names the service account, the key and its expiry date, and opens the account's page at **API keys**. Each key alerts on its own: two keys that expire together send two notifications of each kind. A key that has already expired when DAIV first finds it sends only the second notification.
+
+While a key is in its last 14 days, every active admin's [Needs you](../features/sessions.md#home) lists a **Key expiring** item for it, with the days left as the key's row counts them. Once the key expires, a **Key expired** item takes its place. The key's row is the only mark on the account's page: its header and its row under **Admin** → **Users** show nothing more.
+
+DAIV raises no alert for a revoked key, a key that never expires or a person's key. To clear a key's alert, create the next key, put it in the integration, then revoke the old key. Creating the next key doesn't clear the alert, because only revoking the old one shows that the integration no longer uses it.
+
+While a service account is inactive, its keys raise no alert and their items leave **Needs you**. When you activate it again, the items come back, and the next check sends only the notifications a key hasn't sent yet, such as the expired notification of a key that expired while the account was inactive. Deleting a service account deletes its keys and their items.
+
+### Set a service account's default model and thinking level
+
+A service account's default model and thinking level run the new sessions its jobs start, ahead of each repository's [`.daiv.yml` models](../customization/repository-config.md#model-overrides), unless a job names its own `agent_model` or `agent_thinking_level`. A job that continues a session, with `thread_id` or on a merge request a session already owns, keeps that session's model. A schedule the service account owns runs on them at its scheduled times where the schedule names no model or thinking level; **Run now** doesn't use them. With nothing set, the account's jobs choose their model as a person's do: `.daiv.yml`, then the site default.
+
+1. On the service account's page, under **Model**, select the model pill.
+2. Select a provider and a model, a thinking level, or both.
+3. Close the picker.
+
+DAIV saves both values when you close the picker with a change, and a change reaches only the sessions the account starts afterwards. With only a thinking level set, the pill shows **default**, **Repository or site default** and the level. To clear both, select **Use the default**.
+
+DAIV keeps the saved values and shows **DAIV can't use** and the model under the pill when you pick a model it can't use now: one whose provider is switched off or has no API key, or one it can't parse.
+
+### A service account that can't run
+
+While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](../features/jobs-api.md#error-responses) and the chat API, and an error on the [MCP endpoint](../features/mcp-endpoint.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as [When a schedule can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run) describes.
+
+On the first refused job, every active admin gets one [notification](../features/notifications.md#what-produces-a-notification) naming the account and the model, and a **Can't run** item in their [Needs you](../features/sessions.md#home) that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a **Can't run** badge and a banner saying since when, its **Model** pill is marked stale, and its row under **Admin** → **Users** shows **Can't run**. An inactive service account shows **Inactive** and none of these.
+
+The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.
+
+### Deactivate a service account
+
+Deactivate a service account to have DAIV reject its integration's calls at once, for example when a key leaks.
+
+1. On the service account's page, select **Deactivate**.
+2. In the dialog, select **Deactivate**.
+
+The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md). Runs it already submitted carry on. Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
+
+### Give a service account MCP servers
+
+A service account's runs load every global MCP server and its own personal servers, never a person's. To add one, select **Add server** under **MCP servers** on its page. [Personal servers](../customization/mcp-tools.md#personal-servers) describes what every admin can change on them.
+
+### Delete a service account
+
+!!! warning "Deleting a service account cannot be undone"
+    Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
+
+1. On the service account's page, open the **More actions** menu and select **Delete**.
+2. On the confirmation page, select **Delete service account**.
 
 ## Account pages
 
