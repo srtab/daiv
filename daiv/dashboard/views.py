@@ -321,8 +321,8 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
 
 
 class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
-    """A service account's page: its name and active state, its repositories, its API keys and its personal MCP
-    servers.
+    """A service account's page: its name and active state, its repositories, its API keys, its default model and
+    its personal MCP servers.
 
     It lives here, not in ``accounts``, because it lists the account's MCP servers; its writes stay in ``accounts``.
     """
@@ -342,7 +342,8 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
         if just_created:
             del session[ServiceAccountCreateView.created_session_key]
         live_name = format_html('<span x-text="saved">{}</span>', account.name)
-        page = ServiceAccountPage(account, viewer=self.request.user).context()
+        page_view = ServiceAccountPage(account, viewer=self.request.user)
+        page = page_view.context()
         context.update(
             just_created=just_created,
             new_key=session.pop("new_api_key", None),
@@ -362,9 +363,14 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
                 "repositoryRemoveUrl": reverse("api:service_account_repository_remove", args=[account.pk]),
                 "subscriberAddUrl": reverse("api:service_account_subscriber_add", args=[account.pk]),
                 "subscriberRemoveUrl": reverse("api:service_account_subscriber_remove", args=[account.pk]),
+                "modelUrl": reverse("api:service_account_model_update", args=[account.pk]),
+                "model": page_view.default_model,
+                "thinkingLevel": account.default_agent_thinking_level,
+                "cantRun": account.default_model_failing_since is not None,
                 "labels": {
                     "active": gettext("Active"),
                     "inactive": gettext("Inactive"),
+                    "cantRun": gettext("Can't run"),
                     "saveError": gettext("Couldn't save. Check your connection and try again."),
                     "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
                     "removeRepository": gettext("Remove %(slug)s"),

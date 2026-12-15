@@ -35,7 +35,7 @@ The scrip is fire-and-forget. It submits the job with a 5-second socket timeout 
 - A DAIV deployment that the RT host can reach, with the [jobs API](../../features/jobs-api.md).
 - A DAIV admin account: only admins manage [service accounts](../../getting-started/accounts.md#service-accounts).
 - An RT MCP server that authenticates as an RT user with rights to **comment** on the target queues. A dedicated `daiv-bot` RT user keeps the comments clearly attributed. When the server runs on an internal network, an admin first opens that network to personal servers, as [Personal servers](../../customization/mcp-tools.md#personal-servers) describes.
-- A system default model in DAIV, or an `agent_model` in the scrip's request. The scrip sends no `agent_model`, and DAIV refuses a job with `400` when no model is available (see [Error responses](../../features/jobs-api.md#error-responses)).
+- A model for RT's jobs: a default model on RT's service account, a system default model in DAIV, or an `agent_model` in the scrip's request. The scrip sends no `agent_model`, and DAIV refuses a job with `400` when no model is available (see [Error responses](../../features/jobs-api.md#error-responses)).
 
 ## Set up RT's service account
 
@@ -49,6 +49,7 @@ RT runs on a DAIV [service account](../../getting-started/accounts.md#service-ac
 3. On each repository's row, subscribe the people who should answer RT's questions there, as [Subscribe people to a service account's repositories](../../getting-started/accounts.md#subscribe-people-to-a-service-accounts-repositories) describes.
 4. On its page, under **MCP servers**, add the RT MCP server, as [Give a service account MCP servers](../../getting-started/accounts.md#give-a-service-account-mcp-servers) describes.
 5. On its page, under **API keys**, create a key for the scrip and copy it, as [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys) describes.
+6. On its page, under **Model**, set RT's thinking level, for example `high`, and optionally its model, as [Set a service account's default model and thinking level](../../getting-started/accounts.md#set-a-service-accounts-default-model-and-thinking-level) describes. With no model set there, each repository's `.daiv.yml` model, then the system default, runs RT's tickets.
 
 ## Configure RT
 
@@ -122,7 +123,7 @@ If no comment appears, check the session's detail page: the agent may have faile
 | `queue '<name>' in Applies-To but missing from QUEUE_REPO_MAP` | **Applies To** and the inline map drifted apart | Add the queue to `%QUEUE_REPO_MAP` with its repository, or remove it from **Applies To** |
 | `failed to submit job … 401` | Wrong, expired or revoked DAIV API key | On RT's service account's page, create a new key, put it in `RT_SiteConfig.pm`, and revoke the old one (see [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys)) |
 | `failed to submit job … 404` | The repository is missing from RT's service account's list, or DAIV can't reach it | Add the repository on the service account's page (see [List a service account's repositories](../../getting-started/accounts.md#list-a-service-accounts-repositories)) |
-| `failed to submit job … 400` | The request names no `agent_model`, and DAIV has no system default model | Set a system default model, or add `agent_model` to the scrip's request. A model set only in `.daiv.yml` does not count |
+| `failed to submit job … 400` | The request names no `agent_model`, and RT's service account and DAIV have no default model; or RT's default model can't be used now, for example because its provider is switched off | Set a model in the **Model** section of RT's service account's page, set a system default model, or add `agent_model` to the scrip's request. A model set only in `.daiv.yml` does not count. While RT's default model can't be used, every active admin gets a notification and a **Can't run** item, as [A service account that can't run](../../getting-started/accounts.md#a-service-account-that-cant-run) describes |
 | `rate-limited for ticket … 429` (warning) | The jobs API rate limit was exceeded | Raise the rate (see [Rate limiting](../../features/jobs-api.md#rate-limiting)), or give a queue that needs its own rate limit its own service account (see [Cost considerations](#cost-considerations)). The scrip logs it at `warning`, so you can alert on `error` only |
 | `failed to submit job … <other non-2xx>` | DAIV returned a 4xx or 5xx other than a rate limit | Check the DAIV sessions list and access log. The log line holds the status line and body |
 | `exception in triage scrip: daiv-triage timeout` | The 10-second hard ceiling tripped, usually on DNS resolution or a stalled TLS handshake | Check DNS and the network from the RT host to `$DAIV_URL`, and the certificate chain if you use HTTPS |
@@ -131,11 +132,11 @@ If no comment appears, check the session's detail page: the agent may have faile
 
 ## Cost considerations
 
-The scrip sends `agent_thinking_level: high`, which asks for high reasoning effort. This gives better triage and costs more. The scrip sends no `agent_model`, so the run uses the model DAIV resolves for the repository (see [Model overrides](../../customization/repository-config.md#model-overrides)). To force the most capable model, also send an explicit `agent_model` in the scrip. See the [request fields](../../features/jobs-api.md#request-fields) of the jobs API.
+RT's thinking level and model are set on its service account, in the **Model** section, not in the scrip. A high thinking level gives better triage and costs more. With no model set on the account, the run uses the model DAIV resolves for the repository (see [Model overrides](../../customization/repository-config.md#model-overrides)). To run RT's tickets on the most capable model, set that model in the **Model** section. A change there reaches only the sessions RT starts afterwards.
 
 For high-volume queues:
 
-- Lower or omit `agent_thinking_level` in the scrip body for a cheaper first pass.
+- Lower or clear the thinking level in the **Model** section of RT's service account's page for a cheaper first pass.
 - Give a queue that needs its own rate limit its own service account, set up as [Set up RT's service account](#set-up-rts-service-account) describes, so one busy queue cannot use up another's allowance. The jobs API applies one site-wide rate to each account separately, and you cannot set it lower for one account (see [Rate limiting](../../features/jobs-api.md#rate-limiting)).
 
 ## Files

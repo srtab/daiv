@@ -192,7 +192,7 @@ A service account has a name and nothing else a person has:
 - It is never an admin, so its keys never open an admin page or endpoint.
 - It cannot subscribe to a [scheduled job](../features/scheduled-jobs.md#subscribers).
 
-A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](../features/spend.md), it has its own [rate limit](../features/jobs-api.md#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). The jobs keep working after the person who set it up is deactivated.
+A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](../features/spend.md), it has its own [rate limit](../features/jobs-api.md#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). A job of its that starts a new session runs on its [default model and thinking level](#set-a-service-accounts-default-model-and-thinking-level) where the job names none. The jobs keep working after the person who set it up is deactivated.
 
 Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
 
@@ -273,6 +273,26 @@ To create a key:
 DAIV shows the whole key only once. Each row in **API keys** shows when the key expires. In its last 14 days, a key's row reads **Expires in** and the days left. Once a key expires, DAIV rejects it and marks its row **Expired**: create the next key before then.
 
 To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
+
+### Set a service account's default model and thinking level
+
+A service account's default model and thinking level run the new sessions its jobs start, ahead of each repository's [`.daiv.yml` models](../customization/repository-config.md#model-overrides), unless a job names its own `agent_model` or `agent_thinking_level`. A job that continues a session, with `thread_id` or on a merge request a session already owns, keeps that session's model. A schedule the service account owns runs on them at its scheduled times where the schedule names no model or thinking level; **Run now** doesn't use them. With nothing set, the account's jobs choose their model as a person's do: `.daiv.yml`, then the site default.
+
+1. On the service account's page, under **Model**, select the model pill.
+2. Select a provider and a model, a thinking level, or both.
+3. Close the picker.
+
+DAIV saves both values when you close the picker with a change, and a change reaches only the sessions the account starts afterwards. With only a thinking level set, the pill shows **default**, **Repository or site default** and the level. To clear both, select **Use the default**.
+
+DAIV keeps the saved values and shows **DAIV can't use** and the model under the pill when you pick a model it can't use now: one whose provider is switched off or has no API key, or one it can't parse.
+
+### A service account that can't run
+
+While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](../features/jobs-api.md#error-responses) and the chat API, and an error on the [MCP endpoint](../features/mcp-endpoint.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as [When a schedule can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run) describes.
+
+On the first refused job, every active admin gets one [notification](../features/notifications.md#what-produces-a-notification) naming the account and the model, and a **Can't run** item in their [Needs you](../features/sessions.md#home) that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a **Can't run** badge and a banner saying since when, its **Model** pill is marked stale, and its row under **Admin** → **Users** shows **Can't run**. An inactive service account shows **Inactive** and none of these.
+
+The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.
 
 ### Deactivate a service account
 

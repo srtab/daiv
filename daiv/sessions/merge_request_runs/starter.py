@@ -209,8 +209,9 @@ class RunStarter:
         Nothing starts when the enqueue finds an earlier trigger's task, which has its ``Run`` already, or when the
         session is archived, which ``reply`` answers; with no ``reply`` nothing is posted.
 
-        The run uses the job's model when it names one, else the model ``use_max`` pins, and the job's environment
-        when it has one, else the repository's environment for no one in particular.
+        The run uses the job's model and thinking level, a level alone included, unless it names no model and
+        ``use_max`` pins the site's max ones; and the job's environment when it has one, else the repository's
+        environment for no one in particular.
 
         A failed session or ``Run`` write rolls the enqueue back and raises, so the platform redelivers the event.
         """
@@ -227,7 +228,7 @@ class RunStarter:
             sandbox_env = await resolve_env_for_run(user=None, repo_id=self.repo_id)
             sandbox_environment_id = str(sandbox_env.id) if sandbox_env is not None else None
         agent_model, agent_thinking_level = (request.agent_model, request.agent_thinking_level) if request else ("", "")
-        if not agent_model:
+        if use_max and not agent_model:
             agent_model, agent_thinking_level = self.pinned_model(use_max)
 
         @sync_to_async

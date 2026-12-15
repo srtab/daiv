@@ -47,6 +47,8 @@ from core.models import (
     PROVIDERS_CACHE_KEY,
     SITE_CONFIGURATION_CACHE_KEY,
     WEB_FETCH_AUTH_HEADERS_CACHE_KEY,
+    Provider,
+    ProviderType,
     WebFetchAuthHeader,
 )
 from core.sandbox.capabilities import CAPABILITIES_CACHE_KEY
@@ -686,6 +688,22 @@ def service_account(db):
     account.set_unusable_password()
     account.save()
     return account
+
+
+@pytest.fixture
+def model_providers(db):
+    """Providers a default model can name: ``openrouter`` serves, ``off`` is disabled and ``nokey`` has no API key."""
+    Provider.objects.filter(slug__in=["openrouter", "off", "nokey"]).delete()
+    rows = {
+        "openrouter": {"api_key": "sk-test", "is_enabled": True},
+        "off": {"api_key": "sk-test", "is_enabled": False},
+        "nokey": {"api_key": "", "is_enabled": True},
+    }
+    for slug, fields in rows.items():
+        Provider.objects.create(slug=slug, provider_type=ProviderType.OPENROUTER, **fields)
+    Provider.invalidate_cache()
+    yield
+    Provider.invalidate_cache()
 
 
 @pytest.fixture

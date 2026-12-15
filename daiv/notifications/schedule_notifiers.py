@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING
+
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -5,12 +7,13 @@ from django.utils.translation import gettext as _
 
 from sessions.models import SessionOrigin
 
-from accounts.models import User
 from notifications.channels.registry import enabled_channel_types
-from notifications.models import Notification
-from notifications.policy import notification_source_for_schedule_failure
+from notifications.policy import notification_source_for_schedule_failure, unnotified_admins
 from notifications.run_notifiers import deliver_to_recipients, notification_exists
 from schedules.models import ScheduledJob
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 
 def _account_unreachable_cause(account: User, repo_ids: list[str]) -> str:
@@ -35,6 +38,11 @@ def _render_payload(schedule: ScheduledJob) -> tuple[str, str, dict]:
 
     if schedule.is_access_denied and account is not None:
         cause = _account_unreachable_cause(account, repo_ids)
+    elif schedule.is_default_model_unusable:
+        cause = _(
+            "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a "
+            "model on this schedule."
+        ).format(account=schedule.user.name, model=schedule.dispatch_error_model)
     elif schedule.is_access_denied:
         cause = _(
             "A scheduled run was skipped because DAIV couldn't confirm that you have write access to {repos}. "
@@ -75,11 +83,6 @@ def _render_payload(schedule: ScheduledJob) -> tuple[str, str, dict]:
     return subject, body, context
 
 
-def _unnotified_admins(source_type: str, source_id: str, event_type) -> list[User]:
-    notified = Notification.objects.filter(source_type=source_type, source_id=source_id, event_type=event_type)
-    return list(User.objects.active_admins().exclude(pk__in=notified.values("recipient_id")))
-
-
 def emit_schedule_dispatch_failed(schedule_pk: int) -> None:
     """Tell the schedule owner that its dispatches are failing, once per failing streak; every active admin instead
     when a service account owns the schedule.
@@ -94,7 +97,7 @@ def emit_schedule_dispatch_failed(schedule_pk: int) -> None:
 
     source_type, source_id, event_type = notification_source_for_schedule_failure(schedule)
     if schedule.user.is_service_account:
-        recipients = _unnotified_admins(source_type, source_id, event_type)
+        recipients = unnotified_admins(source_type, source_id, event_type)
         if not recipients:
             return
     elif notification_exists(schedule.user, source_type, source_id, event_type):

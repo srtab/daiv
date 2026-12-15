@@ -376,7 +376,17 @@ class TestScheduledJobDispatchFailure:
         fields = job.clear_dispatch_failure()
 
         assert (job.failing_since, job.dispatch_error, job.dispatch_error_repo_ids) == (None, "", [])
-        assert set(fields) == {"failing_since", "dispatch_error", "dispatch_error_repo_ids"}
+        assert set(fields) == {"failing_since", "dispatch_error", "dispatch_error_repo_ids", "dispatch_error_model"}
+
+    def test_an_unusable_default_model_keeps_the_model_until_another_failure(self):
+        job = self._job()
+
+        job.record_dispatch_failure(DispatchError.DEFAULT_MODEL_UNUSABLE, at=timezone.now(), model="off:model-x")
+        recorded = (job.dispatch_error_model, job.is_default_model_unusable)
+        job.record_dispatch_failure(DispatchError.UNEXPECTED, at=timezone.now())
+
+        assert recorded == ("off:model-x", True)
+        assert (job.dispatch_error_model, job.is_default_model_unusable) == ("", False)
 
     def test_clearing_without_a_streak_mutates_nothing(self):
         assert self._job().clear_dispatch_failure() == []

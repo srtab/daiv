@@ -615,3 +615,17 @@ msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só 
 #, python-format
 msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add it on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove it from this schedule below."
 msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-o deste agendamento abaixo."
+
+msgid "Owner's default model unavailable"
+msgstr "Modelo predefinido do proprietário indisponível"
+
+msgid "dispatch error model"
+msgstr "modelo do erro de despacho"
+
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available"
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
+
+#, python-format
+msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."
+msgstr "O modelo predefinido de %(account)s, %(model)s, já não está disponível. Escolha outro na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou defina um modelo neste agendamento."

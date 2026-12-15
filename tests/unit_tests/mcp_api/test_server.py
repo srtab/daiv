@@ -780,7 +780,9 @@ class TestMCPThreadContinuation:
         with (
             patch("sessions.queue.run_job_task") as mock_task,
             _patch_acreate(),
-            patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=MagicMock(pk=1))),
+            patch(
+                "mcp_api.server.get_current_user", new=AsyncMock(return_value=MagicMock(pk=1, is_service_account=False))
+            ),
             patch("sessions.admission.aresolve_repo_envs", new=AsyncMock(side_effect=lambda **kw: kw["repos"])),
         ):
             mock_task.aenqueue = AsyncMock(return_value=_mock_task())

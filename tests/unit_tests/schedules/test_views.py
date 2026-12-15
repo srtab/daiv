@@ -953,6 +953,21 @@ class TestScheduleFailingState:
         )
         assert "write access" not in banner
 
+    def test_banner_names_a_service_accounts_unusable_default_model(self, rt_schedule):
+        rt_schedule.record_dispatch_failure(
+            DispatchError.DEFAULT_MODEL_UNUSABLE, at=datetime(2026, 10, 1, 8, 30, tzinfo=UTC), model="off:model-x"
+        )
+
+        soup = BeautifulSoup(self._banner(rt_schedule), "html.parser")
+
+        assert _text(soup.select_one(".notice__body")) == (
+            "RT's default model, off:model-x, is no longer available. Pick another on RT's page, or set a model on "
+            "this schedule."
+        )
+        assert soup.select_one(".notice__body a")["href"] == reverse(
+            "service_account_detail", args=[rt_schedule.user_id]
+        )
+
 
 @pytest.mark.django_db
 class TestScheduleNextRunsView:

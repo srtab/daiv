@@ -70,6 +70,7 @@ def test_a_batch_shows_the_worst_status_any_run_reached(counts, expected):
 def test_the_watch_and_dispatch_notices_have_their_own_outcomes():
     assert outcome_for(_notification(EventType.PIPELINE_WATCH_EXHAUSTED)) == CI_STILL_FAILING
     assert outcome_for(_notification(EventType.SCHEDULE_DISPATCH_FAILED)) == CANT_RUN
+    assert outcome_for(_notification(EventType.SERVICE_ACCOUNT_MODEL_REFUSED)) == CANT_RUN
     assert CI_STILL_FAILING.tone == CANT_RUN.tone == "fail"
 
 

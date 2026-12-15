@@ -123,6 +123,44 @@ class TestAJobOnAMergeRequestNoSessionOwns:
         kwargs = (await DBTaskResult.objects.aget(pk=run.task_result_id)).args_kwargs["kwargs"]
         assert (kwargs["references"], kwargs["mcp_overrides"]) == ([{"key": "PROJ-1"}], {"grafana": "on"})
 
+    @pytest.mark.usefixtures("model_providers")
+    async def test_a_service_accounts_job_opening_the_session_takes_its_defaults(self, client, service_account):
+        sonnet = "openrouter:anthropic/claude-sonnet-5.5"
+        service_account.default_agent_model, service_account.default_agent_thinking_level = sonnet, "high"
+
+        outcome = await MergeRequestRuns(client, "group/repo", 7).astart_job(
+            Caller(user=service_account), _request(), title="Feature", ref="feat"
+        )
+
+        run = await Run.objects.select_related("session").aget(pk=outcome.run.pk)
+        kwargs = (await DBTaskResult.objects.aget(pk=run.task_result_id)).args_kwargs["kwargs"]
+        assert (run.agent_model, run.agent_thinking_level) == (sonnet, "high")
+        assert (run.session.agent_model, run.session.agent_thinking_level) == (sonnet, "high")
+        assert (kwargs["agent_model"], kwargs["agent_thinking_level"]) == (sonnet, "high")
+
+    @pytest.mark.usefixtures("model_providers")
+    async def test_a_service_accounts_job_on_an_unusable_default_model_starts_nothing(self, client, service_account):
+        from sessions.admission import UnusableDefaultModelError
+
+        service_account.default_agent_model = "off:model-x"
+        await service_account.asave(update_fields=["default_agent_model"])
+
+        with pytest.raises(UnusableDefaultModelError):
+            await MergeRequestRuns(client, "group/repo", 7).astart_job(
+                Caller(user=service_account), _request(), title="Feature", ref="feat"
+            )
+
+        assert not await Run.objects.aexists()
+        assert not await Session.objects.aexists()
+
+    async def test_a_job_naming_only_a_level_keeps_it_on_its_run_and_the_session(self, client, member_user):
+        outcome = await MergeRequestRuns(client, "group/repo", 7).astart_job(
+            Caller(user=member_user), _request(agent_thinking_level="high"), title="Feature", ref="feat"
+        )
+
+        run = await Run.objects.select_related("session").aget(pk=outcome.run.pk)
+        assert (run.agent_model, run.agent_thinking_level, run.session.agent_thinking_level) == ("", "high", "high")
+
     async def test_a_repeated_request_key_starts_one_run(self, client):
         runs = MergeRequestRuns(client, "group/repo", 7)
 
@@ -206,6 +244,18 @@ class TestAJobOnAnOwnedMergeRequest:
         assert (payload["references"], payload["mcp_switches"]) == ([{"key": "PROJ-1"}], {"grafana": True})
         assert payload["sandbox_environment_id"] == "env-1"
         assert "mcp_overrides" not in payload
+
+    @pytest.mark.usefixtures("model_providers")
+    async def test_a_service_accounts_job_takes_none_of_its_defaults(self, client, owned, service_account):
+        service_account.default_agent_model, service_account.default_agent_thinking_level = "off:model-x", "high"
+
+        outcome = await MergeRequestRuns(client, "group/repo", 7).astart_job(
+            Caller(user=service_account), _request(), title="F", ref=owned.source_branch
+        )
+
+        run = await Run.objects.aget(pk=outcome.run.pk)
+        assert (run.agent_model, run.agent_thinking_level) == ("", "")
+        assert "agent_model" not in (await InboxEvent.objects.aget(run=run)).payload
 
     async def test_an_archived_owner_posts_nothing(self, client, owned):
         await Session.objects.filter(pk=owned.session_id).aupdate(archived_at=timezone.now())

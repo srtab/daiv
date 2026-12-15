@@ -1,5 +1,5 @@
 """Drive ``service-account-page.js``'s Alpine state under node: the inline name field, Deactivate / Activate, the
-Repositories list and each repository's subscribers."""
+Repositories list and each repository's subscribers, and the Model section."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { src, saveError, keyPlaceholder, steps, name = "RT", repositories = [] } = JSON.parse(readFileSync(0, "utf8"));
+const { src, saveError, keyPlaceholder, steps, name = "RT", repositories = [], model = {} } = JSON.parse(
+  readFileSync(0, "utf8"),
+);
 const fetches = [];
 const dispatched = [];
 const pending = [];
@@ -31,6 +33,9 @@ const triggered = [];
 const listeners = {};
 const joined = [];
 const errors = [];
+const pickerSets = [];
+const models = [];
+const pickerRoot = {};
 const sandbox = {
   document: { title: `${name} — DAIV` },
   requestAnimationFrame: (cb) => cb(),
@@ -44,6 +49,11 @@ const sandbox = {
       },
     },
     pickerError: { showIn: (list) => errors.push(list.id), row: () => ({}) },
+    Alpine: {
+      $data: (element) => ({
+        setSelection: (spec, level) => pickerSets.push([element === pickerRoot, spec, level]),
+      }),
+    },
   },
   fetch: (url, options) => {
     const body = options.body === undefined ? null : JSON.parse(options.body);
@@ -64,6 +74,8 @@ const page = sandbox.window.serviceAccountPage({
   repositoryRemoveUrl: "/api/users/service-accounts/7/repositories",
   subscriberAddUrl: "/api/users/service-accounts/7/subscribers",
   subscriberRemoveUrl: "/api/users/service-accounts/7/subscribers",
+  modelUrl: "/api/configuration/service-accounts/7/model",
+  ...model,
   labels: {
     saveError,
     keyPlaceholder,
@@ -87,6 +99,7 @@ Object.assign(page, {
     removeDialog: { showModal: () => dialog.push("open"), close: () => dialog.push("close") },
     repoSearch: { focus: () => focused.push("repoSearch") },
     repoPickerList: { id: "repo-picker-list" },
+    modelPicker: { firstElementChild: pickerRoot },
     subscriberSearch: { value: "stale", focus: () => focused.push("subscriberSearch") },
     subscriberPickerList: { id: "subscriber-picker-list", replaceChildren: () => triggered.push("cleared") },
     repositories: {
@@ -118,6 +131,8 @@ for (const [action, value] of steps) {
   else if (action === "subscribe") page.addSubscriber(value);
   else if (action === "unsubscribe") page.removeSubscriber(...value);
   else if (action === "htmx") listeners[value[0]]({ target: page.$refs[value[1]] });
+  else if (action === "closed") page.saveModel(value);
+  else if (action === "useDefault") page.useDefaultModel();
   else if (action === "respond") {
     const [status, body] = value;
     pending.shift().resolve({ ok: status < 400, status, json: async () => body });
@@ -135,6 +150,8 @@ for (const [action, value] of steps) {
   const { rowSaving, subscriberPickerOpen: pickerOpen, subscriberRepo: repo, subscriberExclude: exclude } = page;
   subs.push({ chips, tags, rowSaving, pickerOpen, repo, exclude, loading: page.subscriberLoading });
   placeholders.push(page.keyPlaceholder);
+  const { savedModel, savedThinkingLevel, modelError, cantRun, status, modelSet } = page;
+  models.push({ savedModel, savedThinkingLevel, modelError, cantRun, status, modelSet, saving });
 }
 const { title } = sandbox.document;
 const labels = repositories.map(({ repo_id }) => page.removeLabel(repo_id));
@@ -152,7 +169,10 @@ const subscribers = {
   addLabel: page.addSubscriberLabel("acme/web-shop"),
   saved: page._savedRepositories.map((repo) => [repo.repo_id, repo.subscribers.map((p) => p.name)]),
 };
-process.stdout.write(JSON.stringify({ ...out, ...wiring, dialog, repos, labels, pickable, picker, ...subscribers }));
+const modelSection = { models, pickerSets };
+process.stdout.write(
+  JSON.stringify({ ...out, ...wiring, dialog, repos, labels, pickable, picker, ...subscribers, ...modelSection }),
+);
 """
 
 
@@ -163,7 +183,7 @@ def _repository(slug, reachable, subscribers=None):
     return repository
 
 
-def _run(*steps, name="RT", repositories=()):
+def _run(*steps, name="RT", repositories=(), model=None):
     payload = {
         "src": str(SERVICE_ACCOUNT_PAGE_JS),
         "saveError": SAVE_ERROR,
@@ -171,6 +191,7 @@ def _run(*steps, name="RT", repositories=()):
         "steps": list(steps),
         "name": name,
         "repositories": [_repository(*repository) for repository in repositories],
+        "model": model or {},
     }
     return run_node(HARNESS, payload)
 
@@ -639,3 +660,105 @@ def test_the_remove_dialog_names_the_rows_subscribers_and_none_when_it_has_none(
 
     assert named["removalNote"] == "Removing it also unsubscribes Carla Mendes and Bruno Reis."
     assert empty["removalNote"] == ""
+
+
+MODEL_URL = "/api/configuration/service-accounts/7/model"
+SONNET = "openrouter:anthropic/claude-sonnet-5.5"
+
+
+def _model_saved(model, level, cant_run=False):
+    return ("respond", [200, {"agent_model": model, "agent_thinking_level": level, "cant_run": cant_run}])
+
+
+def test_closing_the_picker_on_a_change_saves_the_model_and_level_with_the_picker_locked():
+    result = _run(("closed", {"model": SONNET, "thinking_level": "high"}), _model_saved(SONNET, "high"))
+
+    assert result["fetches"] == [
+        {
+            "url": MODEL_URL,
+            "method": "PATCH",
+            "body": {"agent_model": SONNET, "agent_thinking_level": "high"},
+            "csrf": "tok",
+        }
+    ]
+    assert [state["saving"] for state in result["models"]] == ["model", None]
+    assert result["models"][-1] == {
+        "savedModel": SONNET,
+        "savedThinkingLevel": "high",
+        "modelError": "",
+        "cantRun": False,
+        "status": "active",
+        "modelSet": True,
+        "saving": None,
+    }
+    assert result["pickerSets"] == [[True, SONNET, "high"]]
+
+
+def test_closing_the_picker_unchanged_sends_nothing():
+    result = _run(
+        ("closed", {"model": SONNET, "thinking_level": "high"}), model={"model": SONNET, "thinkingLevel": "high"}
+    )
+
+    assert result["fetches"] == []
+
+
+def test_a_level_alone_is_saved_and_counts_as_set():
+    result = _run(("closed", {"model": "", "thinking_level": "high"}), _model_saved("", "high"))
+
+    assert result["fetches"][0]["body"] == {"agent_model": "", "agent_thinking_level": "high"}
+    assert (result["models"][0]["modelSet"], result["models"][-1]["modelSet"]) == (False, True)
+
+
+def test_use_the_default_clears_the_picker_and_both_values():
+    result = _run(("useDefault", None), _model_saved("", ""), model={"model": SONNET, "thinkingLevel": "high"})
+
+    assert result["fetches"][0]["body"] == {"agent_model": "", "agent_thinking_level": ""}
+    assert result["pickerSets"] == [[True, "", ""], [True, "", ""]]
+    assert (result["models"][-1]["savedModel"], result["models"][-1]["modelSet"]) == ("", False)
+
+
+def test_a_refused_model_shows_the_message_and_puts_the_saved_values_back():
+    message = "DAIV can't use off:model-x now. Pick another model."
+    result = _run(
+        ("closed", {"model": "off:model-x", "thinking_level": "low"}),
+        ("respond", [422, {"detail": message}]),
+        model={"model": SONNET, "thinkingLevel": "high"},
+    )
+
+    assert result["models"][-1]["modelError"] == message
+    assert (result["models"][-1]["savedModel"], result["models"][-1]["savedThinkingLevel"]) == (SONNET, "high")
+    assert result["pickerSets"] == [[True, SONNET, "high"]]
+    assert result["toasts"] == []
+
+
+def test_a_failed_model_save_shows_the_toast_and_puts_the_saved_values_back():
+    for failure in (("respond", [500, {}]), ("offline", None)):
+        result = _run(("closed", {"model": SONNET, "thinking_level": ""}), failure)
+
+        assert result["toasts"] == [[SAVE_ERROR, "error"]]
+        assert result["pickerSets"] == [[True, "", ""]]
+        assert result["models"][-1]["saving"] is None
+        assert result["models"][-1]["savedModel"] == ""
+
+
+def test_a_pick_while_another_save_runs_sends_nothing_and_puts_the_saved_values_back():
+    result = _run(("active", False), ("closed", {"model": SONNET, "thinking_level": ""}))
+
+    assert [fetch["body"] for fetch in result["fetches"]] == [{"is_active": False}]
+    assert result["pickerSets"] == [[True, "", ""]]
+
+
+def test_a_saved_model_ends_the_cant_run_state():
+    result = _run(
+        ("closed", {"model": SONNET, "thinking_level": ""}),
+        _model_saved(SONNET, ""),
+        model={"model": "off:model-x", "cantRun": True},
+    )
+
+    assert [(state["cantRun"], state["status"]) for state in result["models"]] == [(True, "cantRun"), (False, "active")]
+
+
+def test_inactive_outranks_cant_run():
+    result = _run(("active", False), ("respond", [200, {"name": "RT", "is_active": False}]), model={"cantRun": True})
+
+    assert result["models"][-1]["status"] == "inactive"

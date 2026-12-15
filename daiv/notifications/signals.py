@@ -10,7 +10,15 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from sessions.models import Run, RunStatus, SessionOrigin
-from sessions.signal_defs import batch_viewed, inbox_paused, run_ended, run_finished, session_viewed, watch_exhausted
+from sessions.signal_defs import (
+    batch_viewed,
+    default_model_refused,
+    inbox_paused,
+    run_ended,
+    run_finished,
+    session_viewed,
+    watch_exhausted,
+)
 
 from accounts.models import User
 from notifications.audience import is_service_account_run, resolve_audience
@@ -19,6 +27,7 @@ from notifications.inbox_notifiers import emit_inbox_paused
 from notifications.models import Notification, RunAudience, UserChannelBinding, publish_unread_changed
 from notifications.policy import about_batch, about_schedule, about_session, woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
+from notifications.service_account_notifiers import emit_default_model_refused
 from notifications.tasks import classify_run_task
 from notifications.watch_notifiers import emit_watch_exhausted
 from schedules.models import ScheduledJob
@@ -128,6 +137,16 @@ def on_schedule_dispatch_failed(sender, schedule_pk, **kwargs) -> None:
         emit_schedule_dispatch_failed(schedule_pk)
     except Exception:
         logger.exception("on_schedule_dispatch_failed: unexpected error for schedule=%s", schedule_pk)
+
+
+@receiver(default_model_refused, dispatch_uid="notifications.on_default_model_refused")
+def on_default_model_refused(sender, account, model, **kwargs) -> None:
+    """Tell every active admin a service account's job was refused for its default model; swallow errors so the
+    signal never propagates."""
+    try:
+        emit_default_model_refused(account.pk, model)
+    except Exception:
+        logger.exception("on_default_model_refused: unexpected error for account=%s", account.pk)
 
 
 @receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")

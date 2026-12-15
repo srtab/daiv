@@ -509,3 +509,26 @@ msgstr "Lote de %(account)s: %(notable)d/%(total)d precisam de atenção — %(r
 #, python-format
 msgid "%(total)d of %(account)s's runs on your repositories: %(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear."
 msgstr "%(total)d execuções de %(account)s nos seus repositórios: %(found)d encontraram problemas, %(needs_input)d à espera de resposta, %(needs)d precisam de atenção, %(failed)d falharam, %(clear)d sem problemas."
+
+msgid "Service account can't run"
+msgstr "A conta de serviço não pode executar"
+
+#, python-format
+msgid "Default model %(model)s is no longer available"
+msgstr "O modelo predefinido %(model)s já não está disponível"
+
+#, python-format
+msgid "since %(at)s"
+msgstr "desde %(at)s"
+
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a model on this schedule."
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível. Escolha outro na página de {account} ou defina um modelo neste agendamento."
+
+#, python-format
+msgid "%(account)s can't run: its default model is unavailable"
+msgstr "%(account)s não pode executar: o seu modelo predefinido está indisponível"
+
+#, python-format
+msgid "DAIV refused a new job from %(account)s: its default model, %(model)s, is no longer available, and the job named none. %(account)s's new jobs that name no model fail until you pick another model or go back to the default."
+msgstr "O DAIV recusou uma nova tarefa de %(account)s: o seu modelo predefinido, %(model)s, já não está disponível, e a tarefa não indicava nenhum. As novas tarefas de %(account)s que não indiquem um modelo falham até escolher outro modelo ou voltar à predefinição."

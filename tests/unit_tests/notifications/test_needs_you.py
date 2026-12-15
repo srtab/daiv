@@ -341,3 +341,35 @@ class TestServiceAccountSchedules:
 
         assert _heard(member_user) == [("cant-run", None, False)]
         assert NeedsYou(admins[0]).count() == 0
+
+
+@pytest.mark.django_db
+class TestServiceAccountCantRun:
+    @staticmethod
+    def _failing(account, *, is_active=True):
+        User.objects.filter(pk=account.pk).update(
+            default_agent_model="off:model-x", default_model_failing_since=timezone.now(), is_active=is_active
+        )
+
+    def test_every_active_admin_hears_it_once_with_its_model_and_start(self, admins, member_user, service_account):
+        self._failing(service_account)
+
+        [item] = NeedsYou(admins[1]).items()
+
+        assert _heard(admins[0]) == _heard(admins[1]) == [("cant-run", "RT", False)]
+        assert (item.title, item.detail, item.url, item.since) == (
+            "RT",
+            "Default model off:model-x is no longer available",
+            reverse("service_account_detail", args=[service_account.pk]),
+            True,
+        )
+        assert item.at == User.objects.get(pk=service_account.pk).default_model_failing_since
+        assert NeedsYou(admins[0]).count() == 1
+        assert NeedsYou(member_user).count() == 0
+
+    def test_an_inactive_account_or_a_closed_streak_lists_nothing(self, admins, service_account):
+        self._failing(service_account, is_active=False)
+        assert NeedsYou(admins[0]).count() == 0
+
+        User.objects.filter(pk=service_account.pk).update(is_active=True, default_model_failing_since=None)
+        assert _heard(admins[0]) == []

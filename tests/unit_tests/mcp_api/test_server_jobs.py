@@ -716,6 +716,34 @@ class TestServiceAccountSubmitJob:
         run = await Run.objects.select_related("session").aget(pk=result["jobs"][0]["job_id"])
         assert (run.user_id, run.session.user_id) == (service_account.pk, service_account.pk)
 
+    @pytest.mark.usefixtures("model_providers")
+    async def test_its_default_model_fills_a_new_job_and_an_unusable_one_refuses_it(self, service_account):
+        from mcp_api.server import submit_job
+
+        await self._listed(service_account, "acme/web-shop")
+        sonnet = "openrouter:anthropic/claude-sonnet-5.5"
+        results = []
+        for model in (sonnet, "off:model-x"):
+            service_account.default_agent_model, service_account.default_agent_thinking_level = model, "high"
+            await service_account.asave(update_fields=["default_agent_model", "default_agent_thinking_level"])
+            with (
+                patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)),
+                patch("sessions.admission.assert_can_run", new=assert_can_run),
+                patch("sessions.queue.run_job_task") as task,
+            ):
+                task.aenqueue = AsyncMock(return_value=await sync_to_async(make_task_result)(status="READY"))
+                results.append(
+                    json.loads(await submit_job(repos=[{"repo_id": "acme/web-shop", "ref": None}], prompt="x"))
+                )
+
+        run = await Run.objects.select_related("session").aget(pk=results[0]["jobs"][0]["job_id"])
+        assert (run.session.agent_model, run.session.agent_thinking_level) == (sonnet, "high")
+        assert results[1] == {
+            "error": "RT's default model, off:model-x, can't be used now, and the job names no agent_model. Pass "
+            "agent_model, or ask an admin to pick another default model on RT's page."
+        }
+        assert await Run.objects.acount() == 1
+
     async def test_list_jobs_leaves_out_an_admins_run_in_its_session(self, service_account, admin_user):
         from mcp_api.server import list_jobs
 

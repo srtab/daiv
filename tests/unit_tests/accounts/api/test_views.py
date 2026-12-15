@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import urlencode
@@ -75,6 +76,22 @@ class TestServiceAccountUpdate:
         assert _patch(admin_client, service_account, is_active=True).json() == {"name": "RT", "is_active": True}
         service_account.refresh_from_db()
         assert service_account.is_active
+
+    @pytest.mark.parametrize(("failing", "expected"), [(True, True), (False, False)])
+    def test_switching_an_account_off_or_on_pokes_the_admins_only_while_it_cant_run(
+        self, admin_client, admin_user, service_account, failing, expected
+    ):
+        if failing:
+            User.objects.filter(pk=service_account.pk).update(default_model_failing_since=timezone.now())
+
+        for is_active in (False, True):
+            with (
+                patch("core.ui_events.publisher.notifications_changed") as publish,
+                TestCase.captureOnCommitCallbacks(execute=True),
+            ):
+                assert _patch(admin_client, service_account, is_active=is_active).status_code == 200
+
+            assert ({c.args[0] for c in publish.call_args_list} == {admin_user.pk}) is expected
 
     def test_a_role_or_email_is_ignored(self, admin_client, service_account):
         response = _patch(admin_client, service_account, role=Role.ADMIN, email="rt@example.com", is_superuser=True)

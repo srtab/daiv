@@ -1046,3 +1046,37 @@ msgstr "Remover %(name)s dos subscritores de %(slug)s"
 #, python-format
 msgid "Removing it also unsubscribes %(names)s."
 msgstr "Removê-lo também cancela a subscrição de %(names)s."
+
+msgid "Can't run"
+msgstr "Não pode executar"
+
+#, python-format
+msgid "%(name)s can't start new sessions. DAIV has refused its new jobs since %(since)s."
+msgstr "%(name)s não pode iniciar novas sessões. O DAIV recusa as suas novas tarefas desde %(since)s."
+
+#, python-format
+msgid "Its default model, %(model)s, is no longer available, and those jobs named no model of their own. Follow-ups on %(name)s's existing sessions still run."
+msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas tarefas não indicavam um modelo próprio. As continuações nas sessões existentes de %(name)s continuam a ser executadas."
+
+msgid "Pick another model below, or go back to the default. The next job then runs."
+msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
+
+msgid "Model"
+msgstr "Modelo"
+
+#, python-format
+msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
+msgstr "As novas sessões que %(name)s inicia são executadas com este modelo e nível de raciocínio, à frente do .daiv.yml de cada repositório, a menos que a tarefa indique os seus. As tarefas de continuação mantêm o modelo da sua sessão. Sem nada definido aqui, decide o .daiv.yml e depois a predefinição do site."
+
+msgid "Default model and thinking level"
+msgstr "Modelo e nível de raciocínio predefinidos"
+
+msgid "Repository or site default"
+msgstr "Predefinição do repositório ou do site"
+
+msgid "Use the default"
+msgstr "Usar a predefinição"
+
+#, python-format
+msgid "%(model)s is no longer available. DAIV refuses every new job from %(name)s that names no model until you pick another or go back to the default."
+msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas tarefas de %(name)s que não indiquem um modelo até escolher outro ou voltar à predefinição."

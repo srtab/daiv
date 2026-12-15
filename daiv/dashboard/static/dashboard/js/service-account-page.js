@@ -1,10 +1,11 @@
 /**
  * A service account's page: the inline name field, Deactivate / Activate, the Repositories list and each repository's
- * subscribers, each saved on its own, its control disabled while the save runs. A refused name (422) shows the
- * server's message under the field; any other failure shows a toast, a refused repository's or subscriber's message or
- * the save error, and puts the saved value back. The repository picker's rows are `codebase/_repo_picker_options.html`,
- * which call `toggleRepo` and its siblings here; the subscriber picker's are `accounts/_subscriber_picker_list.html`,
- * which call `addSubscriber`.
+ * subscribers, and the Model section's default model and thinking level, each saved on its own, its control disabled
+ * while the save runs. A refused name or model (422) shows the server's message under the field; any other failure
+ * shows a toast, a refused repository's or subscriber's message or the save error, and puts the saved value back. The
+ * repository picker's rows are `codebase/_repo_picker_options.html`, which call `toggleRepo` and its siblings here; the
+ * subscriber picker's are `accounts/_subscriber_picker_list.html`, which call `addSubscriber`. The model picker
+ * (`automation/_agent_picker.html`) dispatches `agent-picker-closed`, which calls `saveModel`.
  */
 (function () {
   class SaveRefused extends Error {}
@@ -24,6 +25,10 @@
     repositoryRemoveUrl = "",
     subscriberAddUrl = "",
     subscriberRemoveUrl = "",
+    modelUrl = "",
+    model = "",
+    thinkingLevel = "",
+    cantRun = false,
     labels,
   }) {
     return {
@@ -31,6 +36,10 @@
       saved: name,
       draft: name,
       active,
+      cantRun,
+      savedModel: model,
+      savedThinkingLevel: thinkingLevel,
+      modelError: "",
       saving: null,
       nameError: "",
       repositories: repositories.map(copyRepository),
@@ -144,6 +153,57 @@
         } finally {
           this.saving = null;
         }
+      },
+
+      get status() {
+        if (!this.active) return "inactive";
+        return this.cantRun ? "cantRun" : "active";
+      },
+
+      get modelSet() {
+        return Boolean(this.savedModel || this.savedThinkingLevel);
+      },
+
+      async saveModel({ model = "", thinking_level = "" } = {}) {
+        if (model === this.savedModel && thinking_level === this.savedThinkingLevel) return;
+        if (this.saving) {
+          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
+          return;
+        }
+        this.saving = "model";
+        this.modelError = "";
+        try {
+          const response = await this._request("PATCH", modelUrl, {
+            agent_model: model,
+            agent_thinking_level: thinking_level,
+          });
+          if (response.status === 422) {
+            this.modelError = (await response.json()).detail ?? "";
+            this._setModelPicker(this.savedModel, this.savedThinkingLevel);
+            return;
+          }
+          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          const saved = await response.json();
+          this.savedModel = saved.agent_model;
+          this.savedThinkingLevel = saved.agent_thinking_level;
+          this.cantRun = saved.cant_run;
+          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
+        } catch {
+          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
+          window.showToast(this.labels.saveError, "error");
+        } finally {
+          this.saving = null;
+        }
+      },
+
+      useDefaultModel() {
+        this._setModelPicker("", "");
+        this.saveModel({ model: "", thinking_level: "" });
+      },
+
+      _setModelPicker(model, thinkingLevel) {
+        const root = this.$refs.modelPicker?.firstElementChild;
+        if (root) window.Alpine.$data(root).setSelection(model, thinkingLevel);
       },
 
       get listedSlugs() {

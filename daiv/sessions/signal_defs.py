@@ -32,3 +32,7 @@ session_viewed = Signal()
 # Sent (``send_robust``) when a person opens the sessions list filtered to one batch. Arguments: batch_id
 # (uuid.UUID), user (User).
 batch_viewed = Signal()
+
+# Sent (``asend_robust``) by admission when it refuses a service account's job for its unusable default model.
+# Arguments: account (User, its failure streak open), model (str, the default model).
+default_model_refused = Signal()

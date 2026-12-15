@@ -14,7 +14,9 @@ from django.db import transaction
 from django.forms.models import BaseModelFormSet, modelformset_factory
 from django.utils.translation import gettext_lazy as _
 
+from accounts.models import User
 from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_model_spec, parse_model_spec
+from automation.agent.validators import is_usable_default
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
@@ -1110,3 +1112,27 @@ class _ProviderFormset(BaseModelFormSet):
 def build_provider_formset():
     """Factory for the Provider model formset."""
     return modelformset_factory(Provider, form=ProviderForm, formset=_ProviderFormset, extra=0, can_delete=True)
+
+
+class ServiceAccountModelForm(forms.ModelForm):
+    """A service account's default model and thinking level, from the Model section of its page. A model DAIV can't
+    use now is refused, so the saved defaults stay; a save ends the account's failure streak."""
+
+    class Meta:
+        model = User
+        fields = ("default_agent_model", "default_agent_thinking_level")
+
+    def clean_default_agent_model(self) -> str:
+        model = (self.cleaned_data.get("default_agent_model") or "").strip()
+        if model and not is_usable_default(model):
+            raise forms.ValidationError(
+                _("DAIV can't use %(model)s now. Pick another model."), code="unusable", params={"model": model}
+            )
+        return canonical_model_spec(model)
+
+    def save(self, commit: bool = True) -> User:
+        account = super().save(commit=False)
+        if commit:
+            account.save(update_fields=list(self.Meta.fields))
+            account.end_default_model_streak()
+        return account

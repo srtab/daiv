@@ -15,6 +15,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
+from django.utils.html import escapejs
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -44,7 +45,7 @@ from sessions.models import (
 )
 from sessions.spend_ledger import COLUMNS
 
-from accounts.models import APIKey
+from accounts.models import APIKey, User
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
@@ -656,6 +657,23 @@ class TestNeedsYouPanel:
         assert rt_item.select_one(".meta-pill").get_text(strip=True) == "As admin"
         assert own_item.select_one('[role="img"]') is None
         assert own_item.select_one(".meta-pill") is None
+
+    def test_a_service_account_that_cant_run_shows_since_when_and_no_as_admin_pill(
+        self, admin_user, admin_client, service_account
+    ):
+        started = timezone.make_aware(datetime(2026, 12, 12, 9, 14))
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="off:model-x", default_model_failing_since=started
+        )
+
+        soup = BeautifulSoup(admin_client.get(reverse("dashboard")).content, "html.parser")
+
+        [item] = soup.select('[data-testid="needs-you-items"] li')
+        assert item.a["href"] == reverse("service_account_detail", args=[service_account.pk])
+        assert item.select_one('[data-outcome="cant-run"]') is not None
+        assert "since Dec 12, 09:14" in item.get_text(" ", strip=True)
+        assert "Default model off:model-x is no longer available" in item.get_text(" ", strip=True)
+        assert item.select_one(".meta-pill") is None
 
     def test_a_teammates_items_do_not_appear(self, admin_user, admin_client, member_user):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -1878,7 +1896,7 @@ class TestServiceAccountDetailView:
             "RT",
             "$el.textContent = $event.detail.name",
         )
-        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 12
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 16
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
         assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
 
@@ -1903,6 +1921,84 @@ class TestServiceAccountDetailView:
         html = _service_account_page(admin_client, service_account).content.decode()
 
         assert TextByTestId.of(html, "service-account-status") == ["Inactive"]
+
+    @pytest.mark.parametrize(
+        ("is_active", "failing", "badge", "banner"),
+        [(True, False, "Active", False), (True, True, "Can't run", True), (False, True, "Inactive", False)],
+    )
+    def test_the_header_badge_and_banner_follow_the_default_models_streak(
+        self, admin_client, service_account, is_active, failing, badge, banner
+    ):
+        User.objects.filter(pk=service_account.pk).update(
+            is_active=is_active,
+            default_agent_model="off:model-x",
+            default_model_failing_since=timezone.make_aware(datetime(2026, 12, 12, 9, 14)) if failing else None,
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        soup = BeautifulSoup(html, "html.parser")
+        notice = soup.select_one('[data-testid="cant-run-banner"]')
+        section = soup.select_one('[data-testid="service-account-model"]')
+        assert TextByTestId.of(html, "service-account-status") == [badge]
+        assert notice["x-show"] == "cantRun && active"
+        assert ("x-cloak" not in notice.attrs) is banner
+        assert response.context["page_init"]["cantRun"] is failing
+        assert "agent-pill--stale': cantRun && active }" in section.select_one("button.agent-pill")[":class"]
+        assert section.select_one('.field-error[x-show="!modelError && cantRun && active"]') is not None
+
+    def test_the_cant_run_banner_and_stale_error_name_the_model(self, admin_client, service_account):
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="off:model-x",
+            default_model_failing_since=timezone.make_aware(datetime(2026, 12, 12, 9, 14)),
+        )
+
+        text = _text_of(_service_account_page(admin_client, service_account))
+
+        assert "RT can't start new sessions. DAIV has refused its new jobs since Dec 12, 09:14." in text
+        assert (
+            "Its default model, off:model-x, is no longer available, and those jobs named no model of their own. "
+            "Follow-ups on RT's existing sessions still run."
+        ) in text
+        assert (
+            "off:model-x is no longer available. DAIV refuses every new job from RT that names no model until you "
+            "pick another or go back to the default."
+        ) in text
+
+    def test_the_model_section_seeds_the_picker_with_the_saved_defaults(self, admin_client, service_account):
+        sonnet = "openrouter:anthropic/claude-sonnet-5.5"
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model=sonnet, default_agent_thinking_level="high"
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        section = soup.select_one('[data-testid="service-account-model"]')
+        picker = section.select_one("[x-data^=agentPicker]")["x-data"]
+        init = response.context["page_init"]
+        assert section["@agent-picker-closed"] == "saveModel($event.detail)"
+        assert section.select_one("fieldset")[":disabled"] == "saving === 'model'"
+        assert f'initialAgentModel: "{escapejs(sonnet)}"' in picker
+        assert 'initialThinkingLevel: "high"' in picker
+        assert f'closedEvent: "{escapejs("agent-picker-closed")}"' in picker
+        assert f'placeholderLabel: "{escapejs("Repository or site default")}"' in picker
+        assert "seedDefault: false" in picker
+        assert section.select_one("button.agent-pill")[":class"] == "{ 'agent-pill--stale': cantRun && active }"
+        assert "x-cloak" not in section.select_one('[data-testid="model-use-default"]').attrs
+        assert init["modelUrl"] == reverse("api:service_account_model_update", args=[service_account.pk])
+        assert (init["model"], init["thinkingLevel"], init["cantRun"]) == (sonnet, "high", False)
+        assert (
+            "New sessions RT starts run on this model and thinking level, ahead of each repository's .daiv.yml, "
+            "unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, "
+            ".daiv.yml decides, then the site default."
+        ) in _text_of(response)
+
+    def test_with_nothing_set_use_the_default_is_hidden(self, admin_client, service_account):
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        assert "x-cloak" in soup.select_one('[data-testid="model-use-default"]').attrs
 
     def test_empty_sections(self, admin_client, service_account):
         text = _text_of(_service_account_page(admin_client, service_account))

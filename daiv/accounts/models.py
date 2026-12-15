@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+from functools import partial
 from math import ceil
 from typing import TYPE_CHECKING, ClassVar
 
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from django_extensions.db.models import TimeStampedModel
 
 from accounts.managers import PERSON_Q, SERVICE_ACCOUNT_Q, APIKeyManager, UserManager
+from core import ui_events
+from core.models import ThinkingLevelChoices
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -31,6 +35,11 @@ class User(AbstractUser):
     name = models.CharField(_("name"), max_length=128, blank=True)
     role = models.CharField(_("role"), max_length=10, choices=Role.choices, default=Role.MEMBER)
     kind = models.CharField(_("kind"), max_length=10, choices=Kind.choices, default=Kind.PERSON)
+    default_agent_model = models.CharField(_("default agent model"), max_length=255, blank=True, default="")
+    default_agent_thinking_level = models.CharField(
+        _("default agent thinking level"), max_length=20, blank=True, default="", choices=ThinkingLevelChoices.choices
+    )
+    default_model_failing_since = models.DateTimeField(_("default model failing since"), null=True, blank=True)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -49,6 +58,15 @@ class User(AbstractUser):
             models.UniqueConstraint(
                 Lower("name"), condition=SERVICE_ACCOUNT_Q, name="accounts_service_account_name_unique"
             ),
+            models.CheckConstraint(
+                condition=SERVICE_ACCOUNT_Q
+                | (
+                    models.Q(default_agent_model="")
+                    & models.Q(default_agent_thinking_level="")
+                    & models.Q(default_model_failing_since__isnull=True)
+                ),
+                name="accounts_person_has_no_defaults",
+            ),
         ]
 
     @property
@@ -58,6 +76,42 @@ class User(AbstractUser):
     @property
     def is_service_account(self) -> bool:
         return self.kind == Kind.SERVICE
+
+    @property
+    def cant_run(self) -> bool:
+        """An active service account whose default model DAIV refuses its new jobs for."""
+        return self.is_service_account and self.is_active and self.default_model_failing_since is not None
+
+    def open_default_model_streak(self) -> bool:
+        """Start the failure streak of this service account's default model unless one is open; returns whether it
+        started. ``default_model_failing_since`` is reloaded either way, as it keys the admins' notice."""
+        accounts = User.objects.service_accounts().filter(pk=self.pk)
+        opened = bool(
+            accounts.filter(default_model_failing_since__isnull=True).update(default_model_failing_since=timezone.now())
+        )
+        self.default_model_failing_since = accounts.values_list("default_model_failing_since", flat=True).first()
+        if opened:
+            self.poke_active_admins()
+        return opened
+
+    def end_default_model_streak(self) -> bool:
+        """End the failure streak of this service account's default model; returns whether one was open."""
+        ended = bool(
+            User.objects.filter(pk=self.pk, default_model_failing_since__isnull=False).update(
+                default_model_failing_since=None
+            )
+        )
+        self.default_model_failing_since = None
+        if ended:
+            self.poke_active_admins()
+        return ended
+
+    @staticmethod
+    def poke_active_admins() -> None:
+        """Have every active admin's readers recount Needs you once the caller's transaction commits: a queryset
+        update sends no ``post_save``."""
+        for admin_pk in User.objects.active_admins().values_list("pk", flat=True):
+            transaction.on_commit(partial(ui_events.publisher.notifications_changed, admin_pk))
 
     def save(self, *args, **kwargs):
         # normalize_email turns None into "", and a second "" would break the email's unique constraint.

@@ -67,6 +67,7 @@ class Notification(TimeStampedModel):
                         EventType.PIPELINE_WATCH_EXHAUSTED,
                         EventType.SCHEDULE_DISPATCH_FAILED,
                         EventType.INBOX_PAUSED,
+                        EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
                     ]
                 ),
                 name="notif_unique_per_source_recipient",

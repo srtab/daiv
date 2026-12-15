@@ -256,3 +256,28 @@ async def test_aresolve_mcp_overrides_applies_the_switches_on_top_of_the_threads
 @pytest.mark.parametrize("switches", [None, {}])
 async def test_aresolve_mcp_overrides_skips_the_pool_when_nothing_is_switched(switches):
     assert await aresolve_mcp_overrides(Mock(), switches) is None
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+@pytest.mark.parametrize(
+    ("thread_id", "target"),
+    [
+        pytest.param("t-1", RepoTarget(repo_id="a/b"), id="follow-up"),
+        pytest.param(None, RepoTarget(repo_id="a/b", merge_request_iid=7), id="merge-request"),
+    ],
+)
+async def test_aadmit_fills_no_defaults_for_a_job_that_may_join_a_session(service_account, thread_id, target):
+    service_account.default_agent_model, service_account.default_agent_thinking_level = "off:model-x", "high"
+
+    admission = await aadmit(
+        user=service_account,
+        repos=[target],
+        agent_model=None,
+        agent_thinking_level=None,
+        environment=None,
+        thread_id=thread_id,
+    )
+
+    assert (admission.agent_model, admission.agent_thinking_level) == ("", "")
+    assert service_account.default_model_failing_since is None

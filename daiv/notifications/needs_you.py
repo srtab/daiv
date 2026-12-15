@@ -4,8 +4,9 @@ Home's panel, the sidebar badge and the notifications page all read it, so they 
 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
-session, and every active admin while an ended run has none stored; its failing schedules reach every active admin.
-A service account's own Needs you is empty.
+session, and every active admin while an ended run has none stored; its failing schedules, and an active one that
+can't run because DAIV refuses its new jobs for its default model, reach every active admin. A service account's own
+Needs you is empty.
 """
 
 from datetime import datetime, timedelta
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from sessions.models import InboxEvent, QuietReason, Run, RunStatus, Session, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
@@ -64,6 +66,8 @@ class NeedsYouItem(NamedTuple):
     at: datetime | None
     account: Account | None = None
     as_admin: bool = False
+    since: bool = False
+    """``at`` is when the state began, shown as "since <date>" rather than as how long ago."""
 
     @property
     def severity(self) -> int:
@@ -146,13 +150,30 @@ class NeedsYou:
             )
             for schedule in self._failing_schedules().select_related("user")
         ]
+        items += [
+            NeedsYouItem(
+                outcome=CANT_RUN,
+                title=account.name,
+                detail=_("Default model %(model)s is no longer available") % {"model": account.default_agent_model},
+                url=reverse("service_account_detail", kwargs={"pk": account.pk}),
+                at=account.default_model_failing_since,
+                account=Account(account.name),
+                since=True,
+            )
+            for account in self._cant_run_accounts()
+        ]
         items.sort(key=lambda item: (item.severity, -(item.at.timestamp() if item.at else 0)))
         return items
 
     def count(self) -> int:
         """How many items :meth:`items` would list, without building them."""
         listed = list(self._runs().values_list("session_id", flat=True))
-        return len(listed) + self._paused_sessions(listed=listed).count() + self._failing_schedules().count()
+        return (
+            len(listed)
+            + self._paused_sessions(listed=listed).count()
+            + self._failing_schedules().count()
+            + self._cant_run_accounts().count()
+        )
 
     @staticmethod
     def _rules_at(now: datetime) -> list[tuple[Q, Outcome]]:
@@ -275,6 +296,12 @@ class NeedsYou:
         if self._is_active_admin:
             mine |= Q(user__in=self._service_accounts())
         return ScheduledJob.objects.filter(mine).failing()
+
+    def _cant_run_accounts(self) -> QuerySet[User]:
+        """The active service accounts whose default model DAIV refuses their new jobs for, for an active admin."""
+        if not self._is_active_admin:
+            return User.objects.none()
+        return self._service_accounts().filter(is_active=True, default_model_failing_since__isnull=False).order_by("pk")
 
     @staticmethod
     def _session_item(

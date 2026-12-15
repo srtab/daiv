@@ -85,6 +85,10 @@ def _inbox_paused(ctx: dict) -> list[Row]:
     ]
 
 
+def _service_account_model_refused(ctx: dict) -> list[Row]:
+    return [Row("Account", ctx.get("account") or "—"), Row("Default model", ctx.get("model") or "—", wide=True)]
+
+
 EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.JOB_FINISHED: _job_finished,
     EventType.SCHEDULE_FINISHED: _schedule_finished,
@@ -92,6 +96,7 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.PIPELINE_WATCH_EXHAUSTED: _pipeline_watch_exhausted,
     EventType.SCHEDULE_DISPATCH_FAILED: _schedule_dispatch_failed,
     EventType.INBOX_PAUSED: _inbox_paused,
+    EventType.SERVICE_ACCOUNT_MODEL_REFUSED: _service_account_model_refused,
 }
 
 

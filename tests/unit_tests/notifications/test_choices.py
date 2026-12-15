@@ -20,3 +20,4 @@ def test_every_deduped_event_type_is_in_the_unique_constraint():
     covered = set(dict(constraint.condition.children)["event_type__in"])
 
     assert EventType.INBOX_PAUSED in covered
+    assert EventType.SERVICE_ACCOUNT_MODEL_REFUSED in covered

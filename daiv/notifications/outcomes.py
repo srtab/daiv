@@ -3,7 +3,7 @@
 A per-run notification is keyed on its run (``source_type == SOURCE_RUN``), and that run's
 ``RunEnvelope`` is written once and never updated, so its status is the outcome the notification
 was sent for; the context also stores it, for when the run is deleted. A batch rollup stores
-its per-status counts; the watch and dispatch notices have a single outcome each.
+its per-status counts; the watch, dispatch and refused-job notices have a single outcome each.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def outcome_for(notification: Notification, envelope_status: str | None = None) 
     """The outcome to show on ``notification``'s row; ``envelope_status`` is its run's, when per-run."""
     if notification.event_type == EventType.PIPELINE_WATCH_EXHAUSTED:
         return CI_STILL_FAILING
-    if notification.event_type == EventType.SCHEDULE_DISPATCH_FAILED:
+    if notification.event_type in (EventType.SCHEDULE_DISPATCH_FAILED, EventType.SERVICE_ACCOUNT_MODEL_REFUSED):
         return CANT_RUN
 
     context = notification.context or {}

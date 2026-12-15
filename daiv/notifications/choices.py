@@ -24,6 +24,7 @@ class EventType(models.TextChoices):
     PIPELINE_WATCH_EXHAUSTED = "pipeline_watch.exhausted", _("Pipeline watch gave up")
     SCHEDULE_DISPATCH_FAILED = "schedule_dispatch.failed", _("Schedule can't run")
     INBOX_PAUSED = "inbox.paused", _("Session paused after runs in a row")
+    SERVICE_ACCOUNT_MODEL_REFUSED = "service_account_model.refused", _("Service account can't run")
 
 
 class EnvelopeStatus(models.TextChoices):

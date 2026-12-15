@@ -1,3 +1,4 @@
+from configuration.api.views import configuration_router
 from dashboard.api.views import nav_router
 from jobs.api.views import jobs_router
 from mcp_api.api.views import oauth_router
@@ -16,6 +17,7 @@ api = NinjaAPI(version=__version__, title="Daiv API", docs_url="/docs/", urls_na
 api.add_router("/automation", automation_router)
 api.add_router("/codebase", webhooks_router)
 api.add_router("/chat", chat_router)
+api.add_router("/configuration", configuration_router)
 api.add_router("/jobs", jobs_router)
 api.add_router("/nav", nav_router)
 api.add_router("/notifications", notifications_router)

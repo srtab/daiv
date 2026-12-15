@@ -698,6 +698,18 @@ class TestUserListViewServiceAccounts:
 
         assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith("RT Service account Inactive")
 
+    @pytest.mark.parametrize(
+        ("is_active", "expected"), [(True, "RT Service account Can't run"), (False, "RT Service account Inactive No")]
+    )
+    def test_a_failing_default_model_shows_cant_run_only_while_active(
+        self, admin_client, service_account, is_active, expected
+    ):
+        User.objects.filter(pk=service_account.pk).update(
+            is_active=is_active, default_agent_model="off:model-x", default_model_failing_since=timezone.now()
+        )
+
+        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith(expected)
+
     def test_service_account_filter_lists_only_service_accounts(self, admin_client, admin_user, service_account):
         response = admin_client.get(reverse("user_list"), {"role": "service"})
 

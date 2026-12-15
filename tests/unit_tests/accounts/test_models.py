@@ -1,6 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.utils import timezone
 
 import pytest
 
@@ -74,6 +77,92 @@ class TestServiceAccountConstraints:
         User.objects.create_user(username="rt-person", email="rt@example.com", name="RT")
 
         assert User.objects.filter(name="RT").count() == 2
+
+
+@pytest.mark.django_db
+class TestAccountDefaults:
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("default_agent_model", "openrouter:anthropic/claude-sonnet-5.5"),
+            ("default_agent_thinking_level", "high"),
+            ("default_model_failing_since", timezone.now()),
+        ],
+    )
+    def test_database_refuses_defaults_on_a_person(self, member_user, field, value):
+        setattr(member_user, field, value)
+
+        with pytest.raises(IntegrityError, match="accounts_person_has_no_defaults"), transaction.atomic():
+            member_user.save()
+
+    def test_a_service_account_keeps_its_defaults(self, service_account):
+        service_account.default_agent_model = "openrouter:anthropic/claude-sonnet-5.5"
+        service_account.default_agent_thinking_level = "high"
+        service_account.save()
+
+        service_account.refresh_from_db()
+        assert service_account.default_agent_thinking_level == "high"
+
+    @pytest.mark.parametrize(
+        ("is_active", "failing", "expected"), [(True, True, True), (False, True, False), (True, False, False)]
+    )
+    def test_cant_run_while_active_with_an_open_streak(self, service_account, is_active, failing, expected):
+        service_account.is_active = is_active
+        service_account.default_model_failing_since = timezone.now() if failing else None
+
+        assert service_account.cant_run is expected
+
+
+@pytest.mark.django_db
+class TestDefaultModelStreak:
+    @pytest.fixture
+    def dora(self, admin_user):
+        User.objects.create_user(username="ivo", email="ivo@test.com", role=Role.ADMIN, is_active=False)
+        return User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+
+    @staticmethod
+    def _poked(change):
+        with (
+            patch("core.ui_events.publisher.notifications_changed") as publish,
+            TestCase.captureOnCommitCallbacks(execute=True),
+        ):
+            result = change()
+        return result, sorted(c.args[0] for c in publish.call_args_list)
+
+    def test_opening_stamps_the_start_once_and_pokes_every_active_admin_once(self, service_account, admin_user, dora):
+        opened, poked = self._poked(service_account.open_default_model_streak)
+        started = service_account.default_model_failing_since
+        again, poked_again = self._poked(User.objects.get(pk=service_account.pk).open_default_model_streak)
+
+        assert (opened, again) == (True, False)
+        assert poked == sorted([admin_user.pk, dora.pk])
+        assert poked_again == []
+        service_account.refresh_from_db()
+        assert service_account.default_model_failing_since == started
+
+    def test_a_stale_copy_takes_the_open_streaks_start(self, service_account):
+        service_account.open_default_model_streak()
+        stale = User.objects.get(pk=service_account.pk)
+        stale.default_model_failing_since = None
+
+        assert stale.open_default_model_streak() is False
+        assert stale.default_model_failing_since == service_account.default_model_failing_since
+
+    def test_ending_clears_the_start_once_and_pokes_every_active_admin(self, service_account, admin_user, dora):
+        service_account.open_default_model_streak()
+
+        ended, poked = self._poked(service_account.end_default_model_streak)
+        again, poked_again = self._poked(service_account.end_default_model_streak)
+
+        assert (ended, again) == (True, False)
+        assert (poked, poked_again) == (sorted([admin_user.pk, dora.pk]), [])
+        service_account.refresh_from_db()
+        assert service_account.default_model_failing_since is None
+
+    def test_a_person_never_opens_one(self, member_user):
+        assert member_user.open_default_model_streak() is False
+        member_user.refresh_from_db()
+        assert member_user.default_model_failing_since is None
 
 
 @pytest.mark.django_db

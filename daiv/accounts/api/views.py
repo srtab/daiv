@@ -58,7 +58,7 @@ class ServiceAccountSubscriberIn(Schema):
     user_id: int
 
 
-def _service_account_for_admin(request: HttpRequest, pk: int) -> User:
+def service_account_for_admin(request: HttpRequest, pk: int) -> User:
     """The service account ``pk``, for an admin: 403 for anyone else, 404 when ``pk`` is not a service account."""
     if not request.auth.is_admin:  # ty: ignore[missing-attribute]
         raise HttpError(403, "Admin required")
@@ -68,7 +68,7 @@ def _service_account_for_admin(request: HttpRequest, pk: int) -> User:
 @users_router.patch("/service-accounts/{pk}", response=ServiceAccountOut, url_name="service_account_update")
 def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccountIn):
     """Rename a service account or switch it on or off, from its page. Other keys, a role or an email, are ignored."""
-    account = _service_account_for_admin(request, pk)
+    account = service_account_for_admin(request, pk)
     fields = []
     if payload.name is not None:
         form = ServiceAccountNameForm({"name": payload.name}, account=account)
@@ -76,6 +76,7 @@ def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccoun
             raise HttpError(422, str(form.errors["name"][0]))
         account.name = form.cleaned_data["name"]
         fields.append("name")
+    was_cant_run = account.cant_run
     if payload.is_active is not None:
         account.is_active = payload.is_active
         fields.append("is_active")
@@ -83,6 +84,8 @@ def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccoun
         try:
             with transaction.atomic():
                 account.save(update_fields=fields)
+                if account.cant_run != was_cant_run:
+                    account.poke_active_admins()
         except IntegrityError:
             message = ServiceAccountNameForm(account=account).taken_message(account.name)
             if message is None:
@@ -99,7 +102,7 @@ def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccoun
 def service_account_repository_add(request: HttpRequest, pk: int, payload: ServiceAccountRepositoryIn):
     """List a repository on a service account, from its page; listing it again changes nothing. A repository DAIV's
     fresh catalog does not hold is refused with 422."""
-    account = _service_account_for_admin(request, pk)
+    account = service_account_for_admin(request, pk)
     try:
         row = ServiceAccountRepository.objects.add(account, payload.repo_id)
     except RepositoryNotCataloguedError:
@@ -113,7 +116,7 @@ def service_account_repository_add(request: HttpRequest, pk: int, payload: Servi
 )
 def service_account_repository_remove(request: HttpRequest, pk: int, repo_id: str):
     """Take ``repo_id`` off a service account's list; one it doesn't list is already off."""
-    account = _service_account_for_admin(request, pk)
+    account = service_account_for_admin(request, pk)
     ServiceAccountRepository.objects.remove(account, normalize_repo_id(repo_id))
     return 204, None
 
@@ -134,7 +137,7 @@ def service_account_subscriber_add(request: HttpRequest, pk: int, payload: Servi
     """Subscribe a person to a repository on a service account's list, from its page; subscribing them again changes
     nothing. 404 for a repository it doesn't list or an unknown user; 422 for a service account, an inactive person or
     one who can't read the repository."""
-    account = _service_account_for_admin(request, pk)
+    account = service_account_for_admin(request, pk)
     row = get_object_or_404(ServiceAccountRepository.objects.listed_for(account), repo_id=payload.repo_id)
     user = get_object_or_404(User, pk=payload.user_id)
     try:
@@ -149,7 +152,7 @@ def service_account_subscriber_add(request: HttpRequest, pk: int, payload: Servi
 )
 def service_account_subscriber_remove(request: HttpRequest, pk: int, repo_id: str, user_id: int):
     """Unsubscribe a person from a repository on a service account's list; one who isn't subscribed is already off."""
-    account = _service_account_for_admin(request, pk)
+    account = service_account_for_admin(request, pk)
     row = ServiceAccountRepository.objects.listed_for(account).filter(repo_id=normalize_repo_id(repo_id)).first()
     if row is not None:
         row.unsubscribe(user_id)

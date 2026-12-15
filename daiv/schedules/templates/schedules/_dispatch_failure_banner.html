@@ -20,6 +20,12 @@
             {% endif %}
         </p>
         <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>
+        {% elif schedule.is_default_model_unusable %}
+        {% url 'service_account_detail' schedule.user.pk as account_url %}
+        <p class="notice__body mt-1 break-words">
+            {% blocktranslate with account=schedule.user.name model=schedule.dispatch_error_model %}{{ account }}'s default model, {{ model }}, is no longer available. Pick another on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>, or set a model on this schedule.{% endblocktranslate %}
+        </p>
+        <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>
         {% elif schedule.is_access_denied %}
         <p class="notice__body mt-1 break-words">
             {% blocktranslate %}DAIV couldn't confirm that the owner, {{ owner }}, has write access to {{ repos }}. Schedules run with their owner's repository permissions.{% endblocktranslate %}

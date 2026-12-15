@@ -1689,3 +1689,155 @@ class TestSubscriberFollowUps:
         assert response.status_code == 400
         assert "thread_id not found" in response.json()["detail"]
         assert await Run.objects.filter(session=session).acount() == 1
+
+
+SONNET = "openrouter:anthropic/claude-sonnet-5.5"
+HAIKU = "openrouter:anthropic/claude-haiku-4.5"
+
+
+async def _set_defaults(account, model: str = "", level: str = "") -> None:
+    await User.objects.filter(pk=account.pk).aupdate(default_agent_model=model, default_agent_thinking_level=level)
+
+
+async def _job_pins(response) -> tuple[tuple[str, str], tuple[str, str]]:
+    run = await Run.objects.select_related("session").aget(pk=response.json()["jobs"][0]["job_id"])
+    return (run.agent_model, run.agent_thinking_level), (run.session.agent_model, run.session.agent_thinking_level)
+
+
+async def _failing_since(account):
+    return (await User.objects.aget(pk=account.pk)).default_model_failing_since
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+class TestServiceAccountDefaults:
+    @pytest.fixture
+    async def reachable(self, service_account):
+        await _catalog_row("gitlab")
+        await _list(service_account, "gitlab")
+
+    @pytest.fixture
+    async def admins(self, admin_user):
+        dora = await User.objects.acreate_user(username="dora", email="dora@test.com", role="admin")
+        await User.objects.acreate_user(username="ivo", email="ivo@test.com", role="admin", is_active=False)
+        return {admin_user.pk, dora.pk}
+
+    @pytest.mark.parametrize(
+        ("defaults", "sent", "expected"),
+        [
+            pytest.param(("", "high"), {}, ("", "high"), id="level-only"),
+            pytest.param((SONNET, "high"), {}, (SONNET, "high"), id="model-and-level"),
+            pytest.param((SONNET, "high"), {"agent_model": HAIKU}, (HAIKU, "high"), id="own-model"),
+            pytest.param(
+                (SONNET, "high"), {"agent_model": HAIKU, "agent_thinking_level": "low"}, (HAIKU, "low"), id="own-both"
+            ),
+        ],
+    )
+    async def test_a_new_job_takes_the_defaults_it_leaves_empty(
+        self, service_account, rt_client, reachable, defaults, sent, expected
+    ):
+        await _set_defaults(service_account, *defaults)
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body() | sent)
+
+        assert response.status_code == 202
+        assert await _job_pins(response) == (expected, expected)
+
+    async def test_its_default_model_serves_when_the_site_has_none(self, service_account, rt_client, reachable):
+        await _set_defaults(service_account, SONNET)
+
+        with _real_access(), patch.multiple(site_settings, agent_model_name=""):
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        assert (await _job_pins(response))[0] == (SONNET, "")
+
+    async def test_without_a_default_model_or_a_site_default_it_is_refused_as_a_person_is(
+        self, service_account, rt_client, reachable
+    ):
+        await _set_defaults(service_account, "", "high")
+
+        with _real_access(), patch.multiple(site_settings, agent_model_name=""):
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 400
+        assert "no system default is configured" in response.json()["detail"]
+
+    async def test_an_unusable_default_refuses_the_job_and_tells_every_active_admin_once(
+        self, service_account, rt_client, reachable, admins, caplog
+    ):
+        from notifications.choices import EventType
+        from notifications.models import Notification
+
+        await _set_defaults(service_account, "off:model-x", "high")
+
+        with _real_access():
+            first = await rt_client.post("/jobs", json=_rt_body())
+            second = await rt_client.post("/jobs", json=_rt_body())
+
+        detail = (
+            "RT's default model, off:model-x, can't be used now, and the job names no agent_model. Pass agent_model, "
+            "or ask an admin to pick another default model on RT's page."
+        )
+        assert [(r.status_code, r.json()) for r in (first, second)] == [(400, {"detail": detail})] * 2
+        assert (await Run.objects.acount(), await Session.objects.acount()) == (0, 0)
+        assert await _failing_since(service_account) is not None
+        notified = Notification.objects.filter(event_type=EventType.SERVICE_ACCOUNT_MODEL_REFUSED)
+        assert sorted([pk async for pk in notified.values_list("recipient_id", flat=True)]) == sorted(admins)
+        logged = [r for r in caplog.records if r.name == "daiv.sessions" and r.levelname == "ERROR"]
+        assert [r.getMessage() for r in logged] == [
+            f"Service account RT (pk {service_account.pk}) can't run: its default model off:model-x can't be used"
+        ]
+
+    async def test_a_repository_out_of_reach_answers_not_found_and_opens_no_streak(
+        self, service_account, rt_client, admins
+    ):
+        from notifications.models import Notification
+
+        await _catalog_row("gitlab")
+        await _set_defaults(service_account, "off:model-x")
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert (response.status_code, response.json()) == NOT_FOUND
+        assert await _failing_since(service_account) is None
+        assert not await Notification.objects.aexists()
+
+    async def test_a_job_with_its_own_model_or_a_follow_up_runs_and_leaves_the_streak_open(
+        self, service_account, rt_client, reachable
+    ):
+        await _set_defaults(service_account, "off:model-x")
+        with _real_access():
+            await rt_client.post("/jobs", json=_rt_body())
+        started = await _failing_since(service_account)
+        session = await _rt_waiting(service_account)
+
+        with _real_access():
+            own = await rt_client.post("/jobs", json=_rt_body() | {"agent_model": HAIKU})
+            follow_up = await rt_client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert (own.status_code, follow_up.status_code) == (202, 202)
+        assert await _failing_since(service_account) == started
+        assert await Session.objects.filter(pk=session.pk, agent_model="").aexists()
+
+    async def test_a_job_accepted_on_the_default_ends_the_streak(self, service_account, rt_client, reachable):
+        await _set_defaults(service_account, "off:model-x")
+        with _real_access():
+            await rt_client.post("/jobs", json=_rt_body())
+        await Provider.objects.filter(slug="off").aupdate(is_enabled=True)
+        await sync_to_async(Provider.invalidate_cache)()
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body())
+
+        assert response.status_code == 202
+        assert await _failing_since(service_account) is None
+
+    async def test_a_persons_job_takes_no_defaults_and_keeps_its_order(self, authenticated_client):
+        with patch.multiple(site_settings, agent_model_name=""), patch("sessions.admission.assert_can_run") as access:
+            response = await authenticated_client.post("/jobs", json=_single_repo_body())
+
+        assert response.status_code == 400
+        access.assert_not_called()

@@ -65,6 +65,8 @@
                     {% endif %}
                     {% if not u.is_active %}
                     <span class="status-badge status-badge-failed">Inactive</span>
+                    {% elif u.cant_run %}
+                    <span class="status-badge status-badge-failed">{% translate "Can't run" %}</span>
                     {% endif %}
                 </div>
                 <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">

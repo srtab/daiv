@@ -289,3 +289,15 @@ msgstr "%(person)s está inativo, por isso %(person)s não pode subscrever %(rep
 #, python-format
 msgid "%(person)s can't read %(repo)s, so %(person)s can't subscribe to it."
 msgstr "%(person)s não consegue ler %(repo)s, por isso %(person)s não o pode subscrever."
+
+msgid "default agent model"
+msgstr "modelo de agente predefinido"
+
+msgid "default agent thinking level"
+msgstr "nível de raciocínio predefinido do agente"
+
+msgid "default model failing since"
+msgstr "modelo predefinido a falhar desde"
+
+msgid "Can't run"
+msgstr "Não pode executar"

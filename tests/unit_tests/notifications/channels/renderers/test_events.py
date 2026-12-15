@@ -52,6 +52,11 @@ class TestMergeRequestRows:
             MR_ROW,
         ]
 
+    def test_a_refused_service_account_names_itself_and_its_default_model(self):
+        rows = _rows(EventType.SERVICE_ACCOUNT_MODEL_REFUSED, account="RT", model="off:model-x")
+
+        assert rows == [Row("Account", "RT"), Row("Default model", "off:model-x", wide=True)]
+
 
 class TestWhyRow:
     @pytest.mark.parametrize("event_type", list(EVENT_ROWS))

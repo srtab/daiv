@@ -10,6 +10,8 @@ from mcp_connectors.models import MCPServer
 
 from accounts.models import APIKey
 from accounts.subscribers import RepositorySubscribers
+from automation.agent.model_spec import canonical_model_spec
+from automation.picker.context import agent_picker_context
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
 
@@ -45,7 +47,7 @@ class RepositoryRow:
 
 class ServiceAccountPage:
     """A service account's page as ``viewer``, an admin, sees it: its listed repositories, its keys with their expiry,
-    and its personal MCP servers in the rows of the MCP servers page."""
+    its default model and thinking level, and its personal MCP servers in the rows of the MCP servers page."""
 
     def __init__(self, account: User, *, viewer: User, now: datetime | None = None):
         self.account = account
@@ -56,8 +58,20 @@ class ServiceAccountPage:
         return {
             "repository_rows": self.repository_rows(),
             "key_rows": self.key_rows(),
+            "model_picker": self.model_picker(),
             "server_rows": self.server_rows(),
         }
+
+    @property
+    def default_model(self) -> str:
+        """The account's default model as the picker seeds it, ``provider:model``."""
+        return canonical_model_spec(self.account.default_agent_model)
+
+    def model_picker(self) -> dict:
+        """The Model section's picker, seeded with the account's defaults."""
+        return agent_picker_context(
+            initial_model=self.default_model, initial_thinking_level=self.account.default_agent_thinking_level
+        )
 
     def repository_rows(self) -> list[RepositoryRow]:
         """The list in the order it was built, each row with its subscribers' chips; a row is reachable while the
