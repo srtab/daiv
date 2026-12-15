@@ -3,7 +3,15 @@ import uuid
 import pytest
 from notifications.choices import EnvelopeStatus, EventType
 from notifications.models import Notification, RunEnvelope
-from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, attach_outcomes, outcome_for
+from notifications.outcomes import (
+    CANT_RUN,
+    CI_STILL_FAILING,
+    ENVELOPE_OUTCOMES,
+    KEY_EXPIRED,
+    KEY_EXPIRING,
+    attach_outcomes,
+    outcome_for,
+)
 from notifications.policy import SOURCE_BATCH, SOURCE_RUN
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
@@ -72,6 +80,17 @@ def test_the_watch_and_dispatch_notices_have_their_own_outcomes():
     assert outcome_for(_notification(EventType.SCHEDULE_DISPATCH_FAILED)) == CANT_RUN
     assert outcome_for(_notification(EventType.SERVICE_ACCOUNT_MODEL_REFUSED)) == CANT_RUN
     assert CI_STILL_FAILING.tone == CANT_RUN.tone == "fail"
+
+
+def test_a_key_alert_shows_its_stage_with_the_key_icon():
+    assert outcome_for(_notification(EventType.SERVICE_ACCOUNT_KEY_EXPIRING, context={"status_tone": "warning"})) == (
+        KEY_EXPIRING
+    )
+    assert outcome_for(_notification(EventType.SERVICE_ACCOUNT_KEY_EXPIRED, context={"status_tone": "failure"})) == (
+        KEY_EXPIRED
+    )
+    assert (str(KEY_EXPIRING.label), KEY_EXPIRING.icon, KEY_EXPIRING.tone) == ("Key expiring", "key", "found")
+    assert (str(KEY_EXPIRED.label), KEY_EXPIRED.icon, KEY_EXPIRED.tone) == ("Key expired", "key", "fail")
 
 
 @pytest.mark.django_db

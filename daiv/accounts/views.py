@@ -143,8 +143,7 @@ class APIKeyActions:
         if api_key.revoked:
             messages.info(self.request, f"API key '{api_key.name}' was already revoked.")
             return
-        api_key.revoked = True
-        api_key.save(update_fields=["revoked"])
+        api_key.revoke()
         messages.success(self.request, f"API key '{api_key.name}' revoked.")
 
 
@@ -319,6 +318,13 @@ class UserDeleteView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, D
             messages.error(request, "Cannot delete the last admin. Promote another user first.")
             return redirect("user_list")
         return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        alerting = self.object.is_service_account and self.object.is_active and self.object.lists_admin_alerts()
+        response = super().form_valid(form)
+        if alerting:
+            User.poke_active_admins()
+        return response
 
     def get_success_message(self, cleaned_data: dict) -> str:
         if self.object.is_service_account:

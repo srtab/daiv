@@ -106,6 +106,11 @@ class User(AbstractUser):
             self.poke_active_admins()
         return ended
 
+    def lists_admin_alerts(self) -> bool:
+        """Whether this account puts items in the admins' Needs you while active: a failing default model, or a key in
+        its last days or past its expiry."""
+        return self.default_model_failing_since is not None or self.api_keys.alerting(timezone.now()).exists()
+
     @staticmethod
     def poke_active_admins() -> None:
         """Have every active admin's readers recount Needs you once the caller's transaction commits: a queryset
@@ -149,6 +154,14 @@ class APIKey(TimeStampedModel):
 
     def __str__(self):
         return f"{self.name} ({self.user})"
+
+    def revoke(self) -> None:
+        """Revoke the key, and have the admins recount Needs you when it was alerting them."""
+        alerting = APIKey.objects.alerting(timezone.now()).filter(pk=self.pk).exists()
+        self.revoked = True
+        self.save(update_fields=["revoked"])
+        if alerting:
+            User.poke_active_admins()
 
     def days_until_expiry(self, now: datetime) -> int | None:
         """Whole days left at ``now``, rounded up: 0 once expired, None when the key never expires."""

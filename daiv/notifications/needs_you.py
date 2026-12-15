@@ -5,8 +5,8 @@ Home's panel, the sidebar badge and the notifications page all read it, so they 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
 session, and every active admin while an ended run has none stored; its failing schedules, and an active one that
-can't run because DAIV refuses its new jobs for its default model, reach every active admin. A service account's own
-Needs you is empty.
+can't run because DAIV refuses its new jobs for its default model, reach every active admin, as does each unrevoked key
+of an active one in its last ``EXPIRES_SOON_DAYS`` days or past its expiry. A service account's own Needs you is empty.
 """
 
 from datetime import datetime, timedelta
@@ -16,15 +16,26 @@ from typing import TYPE_CHECKING, NamedTuple
 from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from sessions.models import InboxEvent, QuietReason, Run, RunStatus, Session, SessionOrigin
 from sessions.pipeline_watch.store import gave_up
 
-from accounts.models import User
+from accounts.managers import EXPIRES_SOON_DAYS
+from accounts.models import APIKey, User
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience
-from notifications.outcomes import CANT_RUN, CI_STILL_FAILING, ENVELOPE_OUTCOMES, PAUSED, Outcome
+from notifications.outcomes import (
+    CANT_RUN,
+    CI_STILL_FAILING,
+    ENVELOPE_OUTCOMES,
+    KEY_EXPIRED,
+    KEY_EXPIRING,
+    PAUSED,
+    Outcome,
+)
 from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
@@ -42,8 +53,8 @@ _FINDINGS = (EnvelopeStatus.FOUND_ISSUES, EnvelopeStatus.NEEDS_ATTENTION)
 # Not EnvelopeStatus.worst_first(): a question blocks a run and takes seconds to answer, so it leads the list.
 _RANKS: tuple[tuple[str, ...], ...] = (
     (EnvelopeStatus.NEEDS_INPUT,),
-    (EnvelopeStatus.FAILED, CI_STILL_FAILING.key, CANT_RUN.key, PAUSED.key),
-    (EnvelopeStatus.FOUND_ISSUES,),
+    (EnvelopeStatus.FAILED, CI_STILL_FAILING.key, CANT_RUN.key, PAUSED.key, KEY_EXPIRED.key),
+    (EnvelopeStatus.FOUND_ISSUES, KEY_EXPIRING.key),
     (EnvelopeStatus.NEEDS_ATTENTION,),
 )
 _SEVERITY: dict[str, int] = {key: rank for rank, keys in enumerate(_RANKS) for key in keys}
@@ -68,6 +79,8 @@ class NeedsYouItem(NamedTuple):
     as_admin: bool = False
     since: bool = False
     """``at`` is when the state began, shown as "since <date>" rather than as how long ago."""
+    time: str = ""
+    """A ready time phrase, shown in place of ``at``'s."""
 
     @property
     def severity(self) -> int:
@@ -81,9 +94,9 @@ class NeedsYou:
 
     def __init__(self, user: User):
         self.user = user
-        now = timezone.now()
-        self._active_since = now - MAX_AGE
-        self._rules = self._rules_at(now)
+        self.now = timezone.now()
+        self._active_since = self.now - MAX_AGE
+        self._rules = self._rules_at(self.now)
         self._is_active_admin = user.is_admin and user.is_active
 
     @staticmethod
@@ -162,6 +175,7 @@ class NeedsYou:
             )
             for account in self._cant_run_accounts()
         ]
+        items += [self._key_item(key) for key in self._alerting_keys()]
         items.sort(key=lambda item: (item.severity, -(item.at.timestamp() if item.at else 0)))
         return items
 
@@ -173,6 +187,7 @@ class NeedsYou:
             + self._paused_sessions(listed=listed).count()
             + self._failing_schedules().count()
             + self._cant_run_accounts().count()
+            + self._alerting_keys().count()
         )
 
     @staticmethod
@@ -302,6 +317,44 @@ class NeedsYou:
         if not self._is_active_admin:
             return User.objects.none()
         return self._service_accounts().filter(is_active=True, default_model_failing_since__isnull=False).order_by("pk")
+
+    def _alerting_keys(self) -> QuerySet[APIKey]:
+        """The active service accounts' unrevoked keys in their last days or past their expiry, for an active admin."""
+        if not self._is_active_admin:
+            return APIKey.objects.none()
+        return (
+            APIKey.objects
+            .alerting(self.now)
+            .filter(user__is_active=True)
+            .select_related("user")
+            .order_by("expires_at", "pk")
+        )
+
+    def _key_item(self, key: APIKey) -> NeedsYouItem:
+        """A key's item: "Key expiring" with the days the key row counts, or "Key expired" since its expiry."""
+        params = {"key": key.name, "date": date_format(timezone.localtime(key.expires_at), "M j, Y")}
+        account = key.user.name
+        url = reverse("service_account_detail", kwargs={"pk": key.user_id}) + "#api-keys"
+        days = key.days_until_expiry(self.now)
+        if not days:
+            return NeedsYouItem(
+                outcome=KEY_EXPIRED,
+                title=account,
+                detail=_('API key "%(key)s" expired %(date)s') % params,
+                url=url,
+                at=key.expires_at,
+                account=Account(account),
+                time=_("since %(date)s") % params,
+            )
+        return NeedsYouItem(
+            outcome=KEY_EXPIRING,
+            title=account,
+            detail=_('API key "%(key)s" expires %(date)s') % params,
+            url=url,
+            at=key.expires_at - timedelta(days=EXPIRES_SOON_DAYS),
+            account=Account(account),
+            time=ngettext("in %(days)d day", "in %(days)d days", days) % {"days": days},
+        )
 
     @staticmethod
     def _session_item(

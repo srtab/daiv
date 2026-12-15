@@ -10,8 +10,9 @@ from django.utils.http import urlencode
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.needs_you import NeedsYou
 
-from accounts.models import Kind, Role, User
+from accounts.models import APIKey, Kind, Role, User
 from codebase.models import RepositoryAccess, RepositoryCatalog, ServiceAccountRepository
 
 
@@ -92,6 +93,29 @@ class TestServiceAccountUpdate:
                 assert _patch(admin_client, service_account, is_active=is_active).status_code == 200
 
             assert ({c.args[0] for c in publish.call_args_list} == {admin_user.pk}) is expected
+
+    def test_switching_an_account_with_an_expiring_key_off_or_on_hides_or_lists_its_item_and_pokes_the_admins(
+        self, admin_client, admin_user, service_account
+    ):
+        dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account,
+            name="RT production",
+            prefix=prefix,
+            hashed_key=hashed,
+            expires_at=timezone.now() + timedelta(days=10),
+        )
+
+        for is_active, listed in ((False, 0), (True, 1)):
+            with (
+                patch("core.ui_events.publisher.notifications_changed") as publish,
+                TestCase.captureOnCommitCallbacks(execute=True),
+            ):
+                assert _patch(admin_client, service_account, is_active=is_active).status_code == 200
+
+            assert {c.args[0] for c in publish.call_args_list} == {admin_user.pk, dora.pk}
+            assert [NeedsYou(admin).count() for admin in (admin_user, dora)] == [listed, listed]
 
     def test_a_role_or_email_is_ignored(self, admin_client, service_account):
         response = _patch(admin_client, service_account, role=Role.ADMIN, email="rt@example.com", is_superuser=True)

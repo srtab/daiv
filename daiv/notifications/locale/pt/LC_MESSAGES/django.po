@@ -532,3 +532,49 @@ msgstr "%(account)s não pode executar: o seu modelo predefinido está indispon�
 #, python-format
 msgid "DAIV refused a new job from %(account)s: its default model, %(model)s, is no longer available, and the job named none. %(account)s's new jobs that name no model fail until you pick another model or go back to the default."
 msgstr "O DAIV recusou uma nova tarefa de %(account)s: o seu modelo predefinido, %(model)s, já não está disponível, e a tarefa não indicava nenhum. As novas tarefas de %(account)s que não indiquem um modelo falham até escolher outro modelo ou voltar à predefinição."
+
+msgid "Service account key expiring"
+msgstr "Chave da conta de serviço a expirar"
+
+msgid "Service account key expired"
+msgstr "Chave da conta de serviço expirada"
+
+msgid "Key expiring"
+msgstr "Chave a expirar"
+
+msgid "Key expired"
+msgstr "Chave expirada"
+
+#, python-format
+msgid "%(account)s's API key \"%(key)s\" expired on %(date)s"
+msgstr "A chave API \"%(key)s\" de %(account)s expirou a %(date)s"
+
+#, python-format
+msgid "%(account)s's API key \"%(key)s\" expired on %(date)s. DAIV now rejects %(account)s's calls that use it, and %(account)s's scrip doesn't show errors. If the integration still uses it, create a new key on %(account)s's page and put it in the integration. Then revoke this key."
+msgstr "A chave API \"%(key)s\" de %(account)s expirou a %(date)s. O DAIV rejeita agora as chamadas de %(account)s que a usam, e o scrip de %(account)s não mostra erros. Se a integração ainda a usar, crie uma nova chave na página de %(account)s e coloque-a na integração. Depois, revogue esta chave."
+
+#, python-format
+msgid "%(account)s's API key \"%(key)s\" expires on %(date)s"
+msgstr "A chave API \"%(key)s\" de %(account)s expira a %(date)s"
+
+#, python-format
+msgid "%(account)s's API key \"%(key)s\" expires on %(date)s. After that, DAIV rejects %(account)s's calls that use it, and %(account)s's scrip doesn't show errors. Create a new key on %(account)s's page, put it in the integration, then revoke this one."
+msgstr "A chave API \"%(key)s\" de %(account)s expira a %(date)s. Depois disso, o DAIV rejeita as chamadas de %(account)s que a usam, e o scrip de %(account)s não mostra erros. Crie uma nova chave na página de %(account)s, coloque-a na integração e depois revogue esta."
+
+#, python-format
+msgid "API key \"%(key)s\" expired %(date)s"
+msgstr "Chave API \"%(key)s\" expirou a %(date)s"
+
+#, python-format
+msgid "since %(date)s"
+msgstr "desde %(date)s"
+
+#, python-format
+msgid "API key \"%(key)s\" expires %(date)s"
+msgstr "Chave API \"%(key)s\" expira a %(date)s"
+
+#, python-format
+msgid "in %(days)d day"
+msgid_plural "in %(days)d days"
+msgstr[0] "daqui a %(days)d dia"
+msgstr[1] "daqui a %(days)d dias"

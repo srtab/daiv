@@ -200,3 +200,40 @@ class TestAPIKeyDaysUntilExpiry:
     )
     def test_whole_days_left_rounded_up(self, expires_at, expected):
         assert APIKey(expires_at=expires_at).days_until_expiry(self.NOW) == expected
+
+
+def _key(user, *, expires_at=None, revoked=False):
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    return APIKey.objects.create(
+        user=user, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=expires_at, revoked=revoked
+    )
+
+
+@pytest.mark.django_db
+class TestAPIKeyAlerting:
+    NOW = datetime(2027, 2, 24, 12, 0, tzinfo=UTC)
+
+    @pytest.mark.parametrize(
+        ("expires_at", "alerting", "days_left"),
+        [
+            (NOW + timedelta(days=14), True, 14),
+            (NOW + timedelta(days=14, seconds=1), False, 15),
+            (NOW, True, 0),
+            (NOW - timedelta(days=30), True, 0),
+            (None, False, None),
+        ],
+        ids=["14-days", "14-days-and-a-second", "at-expiry", "long-expired", "never-expires"],
+    )
+    def test_a_service_accounts_key_alerts_in_the_days_its_row_counts_as_expiring_and_past_its_expiry(
+        self, service_account, expires_at, alerting, days_left
+    ):
+        key = _key(service_account, expires_at=expires_at)
+
+        assert list(APIKey.objects.alerting(self.NOW)) == ([key] if alerting else [])
+        assert key.days_until_expiry(self.NOW) == days_left
+
+    def test_a_revoked_key_or_a_persons_key_never_alerts(self, service_account, member_user):
+        _key(service_account, expires_at=self.NOW, revoked=True)
+        _key(member_user, expires_at=self.NOW)
+
+        assert not APIKey.objects.alerting(self.NOW).exists()

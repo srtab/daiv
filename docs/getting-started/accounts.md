@@ -274,6 +274,16 @@ DAIV shows the whole key only once. Each row in **API keys** shows when the key 
 
 To revoke a key, select **Revoke** on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked **Revoked**.
 
+### When a service account's key is about to expire
+
+Every 15 minutes, DAIV checks the keys of the active service accounts. Every active admin gets a [notification](../features/notifications.md#what-produces-a-notification) when a key enters its last 14 days, and another when it expires. Each names the service account, the key and its expiry date, and opens the account's page at **API keys**. Each key alerts on its own: two keys that expire together send two notifications of each kind. A key that has already expired when DAIV first finds it sends only the second notification.
+
+While a key is in its last 14 days, every active admin's [Needs you](../features/sessions.md#home) lists a **Key expiring** item for it, with the days left as the key's row counts them. Once the key expires, a **Key expired** item takes its place. The key's row is the only mark on the account's page: its header and its row under **Admin** → **Users** show nothing more.
+
+DAIV raises no alert for a revoked key, a key that never expires or a person's key. To clear a key's alert, create the next key, put it in the integration, then revoke the old key. Creating the next key doesn't clear the alert, because only revoking the old one shows that the integration no longer uses it.
+
+While a service account is inactive, its keys raise no alert and their items leave **Needs you**. When you activate it again, the items come back, and the next check sends only the notifications a key hasn't sent yet, such as the expired notification of a key that expired while the account was inactive. Deleting a service account deletes its keys and their items.
+
 ### Set a service account's default model and thinking level
 
 A service account's default model and thinking level run the new sessions its jobs start, ahead of each repository's [`.daiv.yml` models](../customization/repository-config.md#model-overrides), unless a job names its own `agent_model` or `agent_thinking_level`. A job that continues a session, with `thread_id` or on a merge request a session already owns, keeps that session's model. A schedule the service account owns runs on them at its scheduled times where the schedule names no model or thinking level; **Run now** doesn't use them. With nothing set, the account's jobs choose their model as a person's do: `.daiv.yml`, then the site default.

@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.db import IntegrityError
-from django.test import Client
+from django.test import Client, TestCase
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
@@ -13,6 +13,7 @@ import pytest
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.needs_you import NeedsYou
 
 from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
@@ -710,6 +711,15 @@ class TestUserListViewServiceAccounts:
 
         assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith(expected)
 
+    @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
+    def test_an_alerting_key_adds_no_badge_to_its_row(self, admin_client, service_account, expires_in):
+        api_key, _ = _create_api_key(service_account)
+        APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + expires_in)
+
+        row = _user_rows(admin_client.get(reverse("user_list")))["RT"]
+
+        assert row.startswith("RT Service account No repositories")
+
     def test_service_account_filter_lists_only_service_accounts(self, admin_client, admin_user, service_account):
         response = admin_client.get(reverse("user_list"), {"role": "service"})
 
@@ -1009,3 +1019,91 @@ class TestServiceAccountSubscriberPickerView:
 
         assert admin_client.get(url, {"repo_id": "acme/infra", "q": "b"}).status_code == 404
         assert self._pick(admin_client, member_user, q="b").status_code == 404
+
+
+def _poked(change) -> tuple[object, set[int]]:
+    """What ``change`` returns, and whose Needs you count it pokes once its transaction commits."""
+    with (
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+        TestCase.captureOnCommitCallbacks(execute=True),
+    ):
+        result = change()
+    return result, {c.args[0] for c in publish.call_args_list}
+
+
+@pytest.mark.django_db
+class TestServiceAccountKeyAlertsClear:
+    """RT's key "RT production" alerts every active admin: ``admin`` and ``dora``; ``eli`` is an inactive admin."""
+
+    @pytest.fixture
+    def admins(self, admin_user):
+        User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+        return admin_user, User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+
+    @pytest.fixture
+    def expiring(self, service_account):
+        api_key, _ = _create_api_key(service_account, name="RT production")
+        APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + timedelta(days=10))
+        return api_key
+
+    @staticmethod
+    def _listed(admins) -> list[int]:
+        return [NeedsYou(admin).count() for admin in admins]
+
+    def test_a_newer_key_keeps_the_item_and_revoking_the_old_one_clears_it_for_every_active_admin(
+        self, admin_client, admins, service_account, expiring
+    ):
+        admin_client.post(
+            reverse("service_account_api_key_create", args=[service_account.pk]),
+            {"name": "RT production 2027", "expires_in": "365"},
+        )
+        assert APIKey.objects.filter(user=service_account).count() == 2
+        assert self._listed(admins) == [1, 1]
+
+        _, poked = _poked(
+            lambda: admin_client.post(reverse("service_account_api_key_revoke", args=[service_account.pk, expiring.pk]))
+        )
+
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    def test_revoking_it_from_the_api_keys_page_clears_it_too(self, admin_client, admins, expiring):
+        _, poked = _poked(lambda: admin_client.post(reverse("api_key_revoke", args=[expiring.pk])))
+
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    def test_revoking_a_key_that_raises_no_alert_pokes_no_one(self, admin_client, admins, service_account):
+        api_key, _ = _create_api_key(service_account, name="RT forever")
+
+        _, poked = _poked(
+            lambda: admin_client.post(reverse("service_account_api_key_revoke", args=[service_account.pk, api_key.pk]))
+        )
+
+        api_key.refresh_from_db()
+        assert api_key.revoked
+        assert poked == set()
+
+    def test_deleting_the_account_clears_its_items_for_every_active_admin(
+        self, admin_client, admins, service_account, expiring
+    ):
+        response, poked = _poked(lambda: admin_client.post(reverse("user_delete", args=[service_account.pk])))
+
+        assert response.status_code == 302
+        assert not APIKey.objects.exists()
+        assert self._listed(admins) == [0, 0]
+        assert poked == {admin.pk for admin in admins}
+
+    @pytest.mark.parametrize("inactive_with_an_expiring_key", [False, True], ids=["no-alert", "inactive"])
+    def test_deleting_an_account_that_lists_nothing_pokes_no_one(
+        self, admin_client, admins, service_account, inactive_with_an_expiring_key
+    ):
+        if inactive_with_an_expiring_key:
+            api_key, _ = _create_api_key(service_account)
+            APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + timedelta(days=10))
+            User.objects.filter(pk=service_account.pk).update(is_active=False)
+
+        response, poked = _poked(lambda: admin_client.post(reverse("user_delete", args=[service_account.pk])))
+
+        assert response.status_code == 302
+        assert poked == set()

@@ -18,6 +18,7 @@ from sessions.legs import Leg
 from sessions.live.notify import aneeds_you_changed
 from sessions.models import Run, RunStatus, SessionOrigin
 
+from accounts.models import APIKey
 from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_QUEUE_INTERACTIVE
 from core.site_settings import site_settings
 from core.utils import locked_task
@@ -36,6 +37,7 @@ from notifications.policy import (
     woken_by_ci_failure,
 )
 from notifications.run_notifiers import emit_run_notification, resolve_batch_recipients, resolve_recipients
+from notifications.service_account_notifiers import emit_key_expiry
 from schedules.models import Intent
 
 logger = logging.getLogger("daiv.notifications")
@@ -462,6 +464,18 @@ def redrive_missing_notifications_cron_task():
 
     if redriven:
         logger.info("redrive_missing_notifications: re-emitted the notification for %d run(s)", redriven)
+
+
+@cron("*/15 * * * *")
+@task
+@locked_task(key="notify-expiring-keys")
+def notify_expiring_keys_cron_task():
+    """Tell every active admin about each active service account's unrevoked key in its last days or past its expiry,
+    once per key and stage; a notice lost to an error, or a stage reached while the account was inactive, goes out at
+    the next check that finds the key."""
+    now = timezone.now()
+    for key in APIKey.objects.alerting(now).filter(user__is_active=True).select_related("user"):
+        emit_key_expiry(key, now)
 
 
 @cron("*/15 * * * *")

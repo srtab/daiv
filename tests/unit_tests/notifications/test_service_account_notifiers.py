@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from django.db import IntegrityError, transaction
@@ -10,10 +10,10 @@ import pytest
 from notifications.choices import EventType
 from notifications.models import Notification
 from notifications.policy import SOURCE_USER
-from notifications.service_account_notifiers import emit_default_model_refused
+from notifications.service_account_notifiers import emit_default_model_refused, emit_key_expiry
 from notifications.services import notify
 
-from accounts.models import Role, User
+from accounts.models import APIKey, Role, User
 
 pytestmark = pytest.mark.django_db
 
@@ -128,3 +128,35 @@ def test_a_person_or_a_missing_account_tells_no_one(admins, member_user):
     emit_default_model_refused(999_999, "off:model-x")
 
     assert not Notification.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("now", "event_type"),
+    [
+        (FAILING_SINCE - timedelta(days=1), EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+        (FAILING_SINCE, EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+    ],
+    ids=["expiring", "expired"],
+)
+def test_a_second_key_alert_per_admin_and_stage_is_refused_by_the_database(service_account, admins, now, event_type):
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    key = APIKey.objects.create(
+        user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
+    )
+    emit_key_expiry(key, now)
+    row = Notification.objects.get(recipient=admins[0])
+
+    assert row.event_type == event_type
+    with (
+        pytest.raises(IntegrityError, match="notif_unique_per_source_recipient|UNIQUE constraint failed"),
+        transaction.atomic(),
+    ):
+        Notification.objects.create(
+            recipient=admins[0],
+            event_type=row.event_type,
+            source_type=row.source_type,
+            source_id=row.source_id,
+            subject="s",
+            body="b",
+            link_url="/",
+        )

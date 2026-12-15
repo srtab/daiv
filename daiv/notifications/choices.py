@@ -25,6 +25,9 @@ class EventType(models.TextChoices):
     SCHEDULE_DISPATCH_FAILED = "schedule_dispatch.failed", _("Schedule can't run")
     INBOX_PAUSED = "inbox.paused", _("Session paused after runs in a row")
     SERVICE_ACCOUNT_MODEL_REFUSED = "service_account_model.refused", _("Service account can't run")
+    # "expiring", not a past participle: "expired" names the key's second stage.
+    SERVICE_ACCOUNT_KEY_EXPIRING = "service_account_key.expiring", _("Service account key expiring")
+    SERVICE_ACCOUNT_KEY_EXPIRED = "service_account_key.expired", _("Service account key expired")
 
 
 class EnvelopeStatus(models.TextChoices):

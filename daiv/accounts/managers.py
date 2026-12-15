@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
 
 from django.contrib.auth.models import UserManager as DjangoUserManager
@@ -21,6 +22,7 @@ T = TypeVar("T", bound="APIKey")
 SERVICE_ACCOUNT_Q = models.Q(kind="service")
 PERSON_Q = models.Q(kind="person")
 ACTIVE_ADMIN_Q = models.Q(role="admin", is_active=True)
+EXPIRES_SOON_DAYS = 14
 
 
 class UserQuerySet(models.QuerySet["User"]):
@@ -83,6 +85,17 @@ class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046
             logger.warning("API key used by an inactive user")
             return None
         return api_key
+
+    def alerting(self, now: datetime) -> models.QuerySet:
+        """Service accounts' unrevoked keys in their last ``EXPIRES_SOON_DAYS`` days at ``now``, or past their expiry;
+        callers that list or notify them keep the active accounts'."""
+        from accounts.models import User
+
+        return self.filter(
+            user__in=User.objects.service_accounts(),
+            revoked=False,
+            expires_at__lte=now + timedelta(days=EXPIRES_SOON_DAYS),
+        )
 
     def get_usable_keys(self) -> models.QuerySet:
         return self.filter(

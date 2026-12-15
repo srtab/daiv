@@ -68,6 +68,8 @@ class Notification(TimeStampedModel):
                         EventType.SCHEDULE_DISPATCH_FAILED,
                         EventType.INBOX_PAUSED,
                         EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
+                        EventType.SERVICE_ACCOUNT_KEY_EXPIRING,
+                        EventType.SERVICE_ACCOUNT_KEY_EXPIRED,
                     ]
                 ),
                 name="notif_unique_per_source_recipient",

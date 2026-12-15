@@ -89,6 +89,18 @@ def _service_account_model_refused(ctx: dict) -> list[Row]:
     return [Row("Account", ctx.get("account") or "—"), Row("Default model", ctx.get("model") or "—", wide=True)]
 
 
+def _service_account_key_expiring(ctx: dict) -> list[Row]:
+    return [*_key_rows(ctx), Row("Expires", ctx.get("date") or "—")]
+
+
+def _service_account_key_expired(ctx: dict) -> list[Row]:
+    return [*_key_rows(ctx), Row("Expired", ctx.get("date") or "—")]
+
+
+def _key_rows(ctx: dict) -> list[Row]:
+    return [Row("Account", ctx.get("account") or "—"), Row("API key", ctx.get("key") or "—")]
+
+
 EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.JOB_FINISHED: _job_finished,
     EventType.SCHEDULE_FINISHED: _schedule_finished,
@@ -97,6 +109,8 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.SCHEDULE_DISPATCH_FAILED: _schedule_dispatch_failed,
     EventType.INBOX_PAUSED: _inbox_paused,
     EventType.SERVICE_ACCOUNT_MODEL_REFUSED: _service_account_model_refused,
+    EventType.SERVICE_ACCOUNT_KEY_EXPIRING: _service_account_key_expiring,
+    EventType.SERVICE_ACCOUNT_KEY_EXPIRED: _service_account_key_expired,
 }
 
 

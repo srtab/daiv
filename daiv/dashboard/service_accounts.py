@@ -8,6 +8,7 @@ from django.utils import timezone
 from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
 
+from accounts.managers import EXPIRES_SOON_DAYS
 from accounts.models import APIKey
 from accounts.subscribers import RepositorySubscribers
 from automation.agent.model_spec import canonical_model_spec
@@ -21,8 +22,6 @@ if TYPE_CHECKING:
     from mcp_connectors.listing import ServerRow
 
     from accounts.models import User
-
-EXPIRES_SOON_DAYS = 14
 
 KeyState = Literal["revoked", "expired", "expiring", "dated", "never"]
 

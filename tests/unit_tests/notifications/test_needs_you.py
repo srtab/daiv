@@ -7,12 +7,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from dashboard.service_accounts import ServiceAccountPage
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
-from notifications.needs_you import NeedsYou
+from notifications.needs_you import NeedsYou, NeedsYouItem
+from notifications.outcomes import ENVELOPE_OUTCOMES, KEY_EXPIRED, KEY_EXPIRING
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
-from accounts.models import Role, User
+from accounts.models import APIKey, Role, User
 from schedules.models import DispatchError, ScheduledJob
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event, make_leg_session
@@ -373,3 +375,100 @@ class TestServiceAccountCantRun:
 
         User.objects.filter(pk=service_account.pk).update(is_active=True, default_model_failing_since=None)
         assert _heard(admins[0]) == []
+
+
+def _key(user, name="RT production", *, expires_at, revoked=False) -> APIKey:
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    return APIKey.objects.create(
+        user=user, name=name, prefix=prefix, hashed_key=hashed, expires_at=expires_at, revoked=revoked
+    )
+
+
+def _date(at: datetime) -> str:
+    return timezone.localtime(at).strftime("%b %-d, %Y")
+
+
+@pytest.mark.django_db
+class TestServiceAccountKeys:
+    def test_every_active_admin_lists_a_key_in_its_last_14_days_once(self, admins, member_user, service_account):
+        expires_at = timezone.now() + timedelta(days=14)
+        _key(service_account, expires_at=expires_at)
+
+        [item] = NeedsYou(admins[1]).items()
+
+        assert _heard(admins[0]) == _heard(admins[1]) == [("key-expiring", "RT", False)]
+        assert (item.outcome, item.title, item.detail, item.url, item.time) == (
+            KEY_EXPIRING,
+            "RT",
+            f'API key "RT production" expires {_date(expires_at)}',
+            reverse("service_account_detail", args=[service_account.pk]) + "#api-keys",
+            "in 14 days",
+        )
+        assert NeedsYou(admins[0]).count() == 1
+        assert NeedsYou(member_user).count() == 0
+        assert NeedsYou(User.objects.get(username="eli")).count() == 0
+
+    @pytest.mark.parametrize("left", [timedelta(days=14), timedelta(days=9, hours=1), timedelta(minutes=5)])
+    def test_its_days_are_the_ones_the_key_row_shows(self, admins, service_account, left):
+        reading = NeedsYou(admins[0])
+        _key(service_account, expires_at=reading.now + left)
+
+        [item] = reading.items()
+        [row] = ServiceAccountPage(service_account, viewer=admins[0], now=reading.now).key_rows()
+
+        assert row.state == "expiring"
+        assert item.time == (f"in {row.days_left} days" if row.days_left > 1 else "in 1 day")
+
+    def test_an_expired_key_lists_one_expired_item_in_place_of_the_expiring_one(self, admins, service_account):
+        expires_at = timezone.now() - timedelta(days=2)
+        _key(service_account, expires_at=expires_at)
+
+        [item] = NeedsYou(admins[0]).items()
+
+        assert (item.outcome, item.title, item.detail, item.time, item.at) == (
+            KEY_EXPIRED,
+            "RT",
+            f'API key "RT production" expired {_date(expires_at)}',
+            f"since {_date(expires_at)}",
+            expires_at,
+        )
+        assert item.url == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
+        assert NeedsYou(admins[0]).count() == 1
+
+    def test_two_keys_in_their_last_days_list_one_item_each(self, admins, service_account):
+        _key(service_account, expires_at=timezone.now() + timedelta(days=3))
+        _key(service_account, "RT staging", expires_at=timezone.now() - timedelta(days=1))
+
+        assert sorted(item.detail.split('"')[1] for item in NeedsYou(admins[0]).items()) == [
+            "RT production",
+            "RT staging",
+        ]
+        assert NeedsYou(admins[0]).count() == 2
+
+    def test_no_item_for_a_key_that_never_expires_is_revoked_is_a_persons_or_is_15_days_out(
+        self, admins, member_user, service_account
+    ):
+        _key(service_account, "never", expires_at=None)
+        _key(service_account, "revoked", expires_at=timezone.now() + timedelta(days=1), revoked=True)
+        _key(member_user, "member's", expires_at=timezone.now() + timedelta(days=1))
+        _key(service_account, "later", expires_at=timezone.now() + timedelta(days=15))
+
+        assert _heard(admins[0]) == []
+        assert NeedsYou(admins[0]).count() == 0
+
+    def test_an_inactive_accounts_keys_list_nothing_until_it_is_active_again(self, admins, service_account):
+        _key(service_account, expires_at=timezone.now() + timedelta(days=3))
+        User.objects.filter(pk=service_account.pk).update(is_active=False)
+        assert NeedsYou(admins[0]).count() == 0
+        assert _heard(admins[0]) == []
+
+        User.objects.filter(pk=service_account.pk).update(is_active=True)
+
+        assert _heard(admins[0]) == [("key-expiring", "RT", False)]
+
+    def test_an_expired_key_ranks_with_failures_and_an_expiring_one_with_findings(self):
+        def severity(outcome):
+            return NeedsYouItem(outcome=outcome, title="", detail="", url="", at=None).severity
+
+        assert severity(KEY_EXPIRED) == severity(ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED])
+        assert severity(KEY_EXPIRING) == severity(ENVELOPE_OUTCOMES[EnvelopeStatus.FOUND_ISSUES])

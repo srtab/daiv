@@ -57,6 +57,15 @@ class TestMergeRequestRows:
 
         assert rows == [Row("Account", "RT"), Row("Default model", "off:model-x", wide=True)]
 
+    @pytest.mark.parametrize(
+        ("event_type", "label"),
+        [(EventType.SERVICE_ACCOUNT_KEY_EXPIRING, "Expires"), (EventType.SERVICE_ACCOUNT_KEY_EXPIRED, "Expired")],
+    )
+    def test_a_key_alert_names_the_account_the_key_and_its_date(self, event_type, label):
+        rows = _rows(event_type, account="RT", key="RT production", date="Mar 10, 2027")
+
+        assert rows == [Row("Account", "RT"), Row("API key", "RT production"), Row(label, "Mar 10, 2027")]
+
 
 class TestWhyRow:
     @pytest.mark.parametrize("event_type", list(EVENT_ROWS))

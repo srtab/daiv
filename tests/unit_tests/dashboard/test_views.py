@@ -675,6 +675,36 @@ class TestNeedsYouPanel:
         assert "Default model off:model-x is no longer available" in item.get_text(" ", strip=True)
         assert item.select_one(".meta-pill") is None
 
+    @pytest.mark.parametrize(
+        ("expires_in", "outcome", "tone", "detail", "time"),
+        [
+            (timedelta(days=14), "key-expiring", "found", 'Key expiring API key "RT production" expires', "in 14 days"),
+            (timedelta(days=-3), "key-expired", "fail", 'Key expired API key "RT production" expired', "since {date}"),
+        ],
+        ids=["expiring", "expired"],
+    )
+    def test_a_service_accounts_key_shows_its_stage_key_icon_glyph_and_time_and_no_as_admin_pill(
+        self, admin_user, admin_client, service_account, expires_in, outcome, tone, detail, time
+    ):
+        expires_at = timezone.now() + expires_in
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=expires_at
+        )
+        date = timezone.localtime(expires_at).strftime("%b %-d, %Y")
+
+        response = admin_client.get(reverse("dashboard"))
+
+        [item] = BeautifulSoup(response.content, "html.parser").select('[data-testid="needs-you-items"] li')
+        text = item.get_text(" ", strip=True)
+        assert item.a["href"] == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
+        assert f"outcome--{tone}" in item.a["class"]
+        assert item.select_one(f'[data-outcome="{outcome}"] span[style*="icons/key.svg"]') is not None
+        assert text == f"RT {detail} {date} RT {time.format(date=date)}"
+        assert item.select_one('[role="img"]')["aria-label"] == "RT (service account)"
+        assert item.select_one(".meta-pill") is None
+        assert response.context["needs_you"]["see_all"] == []
+
     def test_a_teammates_items_do_not_appear(self, admin_user, admin_client, member_user):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
         _classified_session(member_user, EnvelopeStatus.FOUND_ISSUES)
@@ -1947,6 +1977,29 @@ class TestServiceAccountDetailView:
         assert response.context["page_init"]["cantRun"] is failing
         assert "agent-pill--stale': cantRun && active }" in section.select_one("button.agent-pill")[":class"]
         assert section.select_one('.field-error[x-show="!modelError && cantRun && active"]') is not None
+
+    @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
+    def test_an_alerting_key_marks_only_its_row(self, admin_client, service_account, expires_in):
+        from notifications.tasks import notify_expiring_keys_cron_task
+
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account,
+            name="RT production",
+            prefix=prefix,
+            hashed_key=hashed,
+            expires_at=timezone.now() + expires_in,
+        )
+        notify_expiring_keys_cron_task.func()
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        assert TextByTestId.of(html, "service-account-status") == ["Active"]
+        assert BeautifulSoup(html, "html.parser").select_one('[data-testid="cant-run-banner"]').has_attr("x-cloak")
+        assert response.context["page_init"]["cantRun"] is False
+        service_account.refresh_from_db()
+        assert service_account.default_model_failing_since is None
 
     def test_the_cant_run_banner_and_stale_error_name_the_model(self, admin_client, service_account):
         User.objects.filter(pk=service_account.pk).update(

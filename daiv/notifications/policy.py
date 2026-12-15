@@ -23,6 +23,7 @@ SOURCE_BATCH = "sessions.Batch"
 SOURCE_SESSION = "sessions.Session"
 SOURCE_SCHEDULE = "schedules.ScheduledJob"
 SOURCE_USER = "accounts.User"
+SOURCE_API_KEY = "accounts.APIKey"
 
 # Recency floor so a first deploy of universal classification never sweeps every historical webhook/job
 # run into paid classification; the notification relevance window reuses this same value.
@@ -143,6 +144,12 @@ def notification_source_for_default_model_refused(account) -> tuple[str, str, Ev
         f"{account.pk}:{account.default_model_failing_since.isoformat()}",
         EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
     )
+
+
+def notification_source_for_key_expiry(key, *, expired: bool) -> tuple[str, str, EventType]:
+    """The key a service account's API key alert is deduped on: one notice per key and stage, expiring or expired."""
+    event_type = EventType.SERVICE_ACCOUNT_KEY_EXPIRED if expired else EventType.SERVICE_ACCOUNT_KEY_EXPIRING
+    return SOURCE_API_KEY, str(key.pk), event_type
 
 
 def unnotified_admins(source_type: str, source_id: str, event_type: EventType) -> list:
