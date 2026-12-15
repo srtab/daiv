@@ -1,5 +1,5 @@
 {% extends "configuration/site_configuration.html" %}
-{% load configuration_tags icon_tags %}
+{% load configuration_tags i18n icon_tags %}
 
 {% block group_content %}
 {% for warning in group_warnings %}
@@ -66,7 +66,16 @@
                 {% endif %}
                 {% endwith %}
                 {% endif %}
+                {% if field_name == "sandbox_browser_enabled" and sandbox_status.clock_warning %}
+                <div class="notice notice--found">
+                    {% icon "exclamation-triangle" "notice__icon" %}
+                    <p>{% blocktranslate trimmed with clock_warning=sandbox_status.clock_warning %}The sandbox service reports: {{ clock_warning }}{% endblocktranslate %}</p>
+                </div>
+                {% endif %}
             {% endfor %}
+            {% if sandbox_status.runtime %}
+                {% include "configuration/_sandbox_runtime.html" %}
+            {% endif %}
             {% if subagent_models_form %}
                 {% include "configuration/_agent_subagent_models_section.html" %}
             {% endif %}

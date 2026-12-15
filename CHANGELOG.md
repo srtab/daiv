@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
 - Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))

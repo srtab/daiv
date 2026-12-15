@@ -198,6 +198,16 @@ msgstr "Ainda não obtido — guarde este grupo com um token de bot válido, ou 
 msgid "Read from Telegram with getMe, not typed. The connect link on the notification channels page needs it."
 msgstr "Lido do Telegram com getMe, não escrito à mão. O link de ligação na página de canais de notificação precisa dele."
 
+msgid "Sandbox runtime"
+msgstr "Runtime da sandbox"
+
+msgid "Reported by the sandbox node that answered, not set here. <code class=\"font-mono\">runsc</code> is gVisor; <code class=\"font-mono\">runc</code> shares the host kernel with the code the agent runs."
+msgstr "Indicado pelo nó da sandbox que respondeu, não definido aqui. <code class=\"font-mono\">runsc</code> é o gVisor; <code class=\"font-mono\">runc</code> partilha o kernel do anfitrião com o código que o agente executa."
+
+#, python-format
+msgid "The sandbox service reports: %(clock_warning)s"
+msgstr "O serviço de sandbox indica: %(clock_warning)s"
+
 msgid "Per-domain auth headers"
 msgstr "Cabeçalhos de autenticação por domínio"
 

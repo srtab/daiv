@@ -26,7 +26,7 @@ Only the main agent drives the browser. Subagents do not get the browser tools.
 
 ## Turn it on
 
-The browser needs daiv-sandbox 0.6.0 or later, and a sandbox environment with a base image. An administrator turns on the site's setting, and the environment's owner turns on its field. Instead of the first three steps, an administrator can set `DAIV_SANDBOX_BROWSER_ENABLED=true`, which locks the setting.
+The browser needs daiv-sandbox 1.0 or later, and a sandbox environment with a base image. An administrator turns on the site's setting, and the environment's owner turns on its field. Instead of the first three steps, an administrator can set `DAIV_SANDBOX_BROWSER_ENABLED=true`, which locks the setting.
 
 1. As an administrator, in the sidebar select **Settings** → **Configuration** → **Sandbox**.
 2. Turn on **Browser**.
@@ -39,7 +39,7 @@ The change applies from the next run that starts, and never replaces a session's
 
 When the site's **Browser** setting is off, the environment form shows `The site's Browser setting is off, so this has no effect yet.` under **On**.
 
-When **Browser** is on but the sandbox service is older than 0.6.0, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and **Settings** → **Configuration** → **Sandbox** shows `The sandbox service does not support the browser, so runs get no browser tools. Upgrade daiv-sandbox to 0.6.0 or later.`
+When **Browser** is on but the sandbox service does not support the browser, runs get no browser tools, as if it were off. DAIV logs the cause at ERROR, and **Settings** → **Configuration** → **Sandbox** shows `The sandbox service does not support the browser, so runs get no browser tools.` The same page warns about a sandbox service older than 1.0, and shows a clock warning the service reports under **Browser**, as [Sandbox service status](sandbox.md#sandbox-service-status) describes.
 
 ## What the browser can reach
 

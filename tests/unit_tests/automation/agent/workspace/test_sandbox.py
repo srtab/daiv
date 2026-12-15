@@ -12,7 +12,13 @@ from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.sandbox_backend import DOWNLOAD_TOO_LARGE, SandboxFileBackend
 from automation.agent.workspace.session import SandboxSession
 from core.sandbox.capabilities import NO_BROWSER_MESSAGE
-from core.sandbox.schemas import RunCommandResult, RunCommandsResponse, SandboxCapabilities
+from core.sandbox.schemas import (
+    RunCommandResult,
+    RunCommandsResponse,
+    SandboxCapabilities,
+    SandboxNodeStatus,
+    SandboxVersion,
+)
 from tests.unit_tests.conftest import FakeSandboxClient, acquired_session, sandbox_spec, site_snapshot
 
 
@@ -178,6 +184,17 @@ async def test_a_run_gets_the_browser_when_the_switch_the_field_and_the_service_
     assert workspace.browser.session is workspace.session
 
 
+async def test_an_old_or_degraded_sandbox_still_gives_the_run_its_browser():
+    workspace = _browser_workspace()
+    client = workspace.session.client
+    client.version = SandboxVersion(version="v0.6.1")
+    client.node_status = SandboxNodeStatus(runtime="runc", clock_warning="clocksource is hpet")
+
+    await workspace.aresolve_browser(site_snapshot(sandbox_browser_enabled=True))
+
+    assert isinstance(workspace.browser, SandboxBrowser)
+
+
 async def test_the_site_switch_off_keeps_the_browser_away_from_an_environment_that_turns_it_on():
     workspace = _browser_workspace()
 
@@ -213,7 +230,8 @@ async def test_a_service_that_cannot_be_asked_gives_no_browser():
     assert workspace.browser is None
 
 
-async def test_a_service_without_the_capability_gives_no_browser_and_logs_why(caplog):
+async def test_a_service_without_the_capability_gives_no_browser_and_logs_why(caplog, monkeypatch):
+    monkeypatch.setenv("DAIV_SANDBOX_BROWSER_ENABLED", "true")
     workspace = _browser_workspace(capability=False)
 
     with caplog.at_level(logging.ERROR, logger="daiv.sandbox"):

@@ -5,8 +5,22 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
 ## Upgrade from 3.0.0
 
-Two changes need steps before you upgrade: who can trigger DAIV, and which hosts DAIV may reach.
-Update the deployment together with DAIV.
+Three changes need steps: the sandbox service's version, who can trigger DAIV, and which hosts
+DAIV may reach. Do each step before you upgrade, unless the step says to do it after. Update the
+rest of the deployment together with DAIV.
+
+### Upgrade the sandbox service to 1.0
+
+DAIV now requires daiv-sandbox 1.0 or later. Runs still start on an older sandbox, but DAIV logs
+an error each time it finds one.
+
+1. Run `ghcr.io/srtab/daiv-sandbox:1.0`, as the samples in
+   [Deployment](https://docs.daivagent.com/latest/getting-started/deployment/) do. To move an
+   older sandbox, follow [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md).
+2. At least 5 minutes after you upgrade DAIV, in **Settings** → **Configuration** → **Sandbox**,
+   check that the page shows no `DAIV requires daiv-sandbox 1.0 or later` warning. The page
+   reflects the sandbox service within 5 minutes, and until then can show an answer from before
+   the upgrade, without a version.
 
 ### Check who can trigger DAIV
 
@@ -56,16 +70,14 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
 
 ### Bring the deployment up to date
 
-1. Move daiv-sandbox from 0.6.x to 1.0, following
-   [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md).
-2. If you copied the deployment guide's Nginx configuration, remove its
+1. If you copied the deployment guide's Nginx configuration, remove its
    `add_header Strict-Transport-Security` line. DAIV sends that header itself.
-3. If you copied the guide's Compose or Swarm example, stop port 8000 from being reachable from
+2. If you copied the guide's Compose or Swarm example, stop port 8000 from being reachable from
    outside the server. Otherwise clients can skip Nginx and set the `X-Forwarded-Proto` header
    DAIV trusts.
    - With Compose, publish it as `127.0.0.1:8000:8000`.
    - With Swarm, block it in your cloud provider's firewall, because Swarm ignores a host IP.
-4. On GitHub, to show a running `/code-review` as a check run, give the GitHub App the **Checks**
+3. On GitHub, to show a running `/code-review` as a check run, give the GitHub App the **Checks**
    permission with **Read & Write** access, and accept it on each installation.
 
 ## Upgrade from 2.0.0
