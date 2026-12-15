@@ -1066,6 +1066,28 @@ msgid_plural "{count} MRs"
 msgstr[0] "{count} MR"
 msgstr[1] "{count} MRs"
 
+#, python-format
+msgid "You can read this session. Answering it needs write access to %(repos)s."
+msgstr "Pode ler esta sessão. Responder-lhe exige acesso de escrita a %(repos)s."
+
+msgid "and"
+msgstr "e"
+
+msgid "You can read this session. Only admins can answer it."
+msgstr "Pode ler esta sessão. Só os administradores lhe podem responder."
+
+#, python-format
+msgid "You can read this session. Only %(account)s's subscribers with write access, and admins, can answer it."
+msgstr "Pode ler esta sessão. Só os subscritores de %(account)s com acesso de escrita, e os administradores, lhe podem responder."
+
+#, python-format
+msgid "You can read this session. Only %(owner)s and admins can answer it."
+msgstr "Pode ler esta sessão. Só %(owner)s e os administradores lhe podem responder."
+
+#, python-format
+msgid "Started by %(account)s"
+msgstr "Iniciada por %(account)s"
+
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"
 

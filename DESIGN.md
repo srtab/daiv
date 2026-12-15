@@ -1009,7 +1009,8 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
 
 `sessions/_session_details.html` is the session page's home for repositories, merge requests, CI,
 external references, environment and usage; the header (`_session_topbar.html`) keeps only title,
-status and the `⋯` menu.
+status and the `⋯` menu. On a service account's session the status line adds `.session-topbar__owner`:
+the account's glyph and "Started by <account>" in 12px `text-text-muted`.
 
 - **Column or sheet.** From 1100px (`WIDE` in `session-page.js`) it is an always-open column with
   no title and no close button; below that it is a sheet, opened by the header's `.session-summary`
@@ -1036,6 +1037,16 @@ status and the `⋯` menu.
 - **Shared classes.** `.ci-dot`, `.ci-tone--<tone>` and `.draft-badge` are neutral: the header summary
   and the cards both use them. `.leg-tag` is the repository card's `__tag` pill for a leg follow-up, the
   same on the Delegated jobs card, the details panel and the call's table.
+
+### Chat composer
+
+The session page's sticky `.chat-dock` (`chat/_composer.html`) holds the composer, with the progress
+drawer tucked behind its top edge. A viewer who can't continue the session gets a read-only bar in the
+composer's place: a `.chat-archived` bar, as an archived session's, with the `lock-closed` icon, the
+reason in `#session-read-only-reason` (each question option's `aria-describedby` names it) and, while
+the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the drawer closes its own
+bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
+above the composer: 12px in `text-faint`.
 
 ### Prose / Markdown Content
 

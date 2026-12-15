@@ -12,7 +12,7 @@ from django_tasks_db.models import DBTaskResult
 from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
 from sessions.executor.tasks import run_job_task
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
@@ -26,7 +26,14 @@ from core.site_settings import site_settings
 from daiv.api import api
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 from tests.unit_tests.mcp_connectors.helpers import only_servers
-from tests.unit_tests.sessions.conftest import FakeRun, fake_acreate_run, make_artifact, make_task_result
+from tests.unit_tests.sessions.conftest import (
+    FakeRun,
+    fake_acreate_run,
+    grant_access,
+    make_artifact,
+    make_task_result,
+    subscribe,
+)
 
 
 @pytest.fixture
@@ -1621,3 +1628,64 @@ class TestServiceAccountJobs:
             response = await rt_client.post("/jobs", json=_rt_body())
 
         assert response.status_code == 202
+
+
+async def _rt_waiting(service_account, *, submodule: str = "") -> Session:
+    session = await Session.objects.acreate(
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.MCP_JOB, repo_id=RT_REPO, ref="main", user=service_account
+    )
+    await Run.objects.acreate(
+        session=session, trigger_type=SessionOrigin.MCP_JOB, repo_id=RT_REPO, user=service_account,
+        status=RunStatus.WAITING_INPUT,
+    )  # fmt: skip
+    if submodule:
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=RT_REPO, parent_repo_id=RT_REPO, path="lib", repo_id=submodule
+        )
+    return session
+
+
+async def _subscriber_client(service_account, username: str, level: str) -> tuple[User, TestAsyncClient]:
+    user = await User.objects.acreate_user(username=username, email=f"{username}@test.com", password="x")  # noqa: S106
+    await sync_to_async(grant_access)(user, RT_REPO, level)
+    await sync_to_async(subscribe)(service_account, RT_REPO, user)
+    _, raw = await APIKey.objects.create_key(user=user, name="key")
+    return user, TestAsyncClient(api, headers={"Authorization": f"Bearer {raw}"})
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSubscriberFollowUps:
+    async def test_a_subscriber_who_writes_it_continues_a_service_account_s_session_as_themselves(
+        self, service_account, connected_platform
+    ):
+        from notifications.models import RunAudience
+        from notifications.run_notifiers import resolve_recipients
+        from notifications.signals import store_run_audience
+
+        carla, client = await _subscriber_client(service_account, "carla", "write")
+        session = await _rt_waiting(service_account)
+
+        with _real_access():
+            response = await client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == 202
+        run = await Run.objects.select_related("user", "session__user").aget(pk=response.json()["jobs"][0]["job_id"])
+        assert run.user_id == carla.pk
+        run.status = RunStatus.WAITING_INPUT
+        await sync_to_async(store_run_audience)(sender=Run, run=run)
+        assert await sync_to_async(resolve_recipients)(run) == {carla.pk: carla}
+        assert not await RunAudience.objects.aexists()
+
+    @pytest.mark.parametrize(("level", "submodule"), [("read", ""), ("write", "acme/lib")], ids=["reader", "blind"])
+    async def test_a_subscriber_who_can_t_answer_it_gets_thread_not_found(
+        self, service_account, connected_platform, level, submodule
+    ):
+        _user, client = await _subscriber_client(service_account, "bruno", level)
+        session = await _rt_waiting(service_account, submodule=submodule)
+
+        with _real_access():
+            response = await client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == 400
+        assert "thread_id not found" in response.json()["detail"]
+        assert await Run.objects.filter(session=session).acount() == 1

@@ -24,11 +24,13 @@ from sessions.models import (
 )
 from sessions.signal_defs import run_ended, run_finished
 
+from accounts.models import Role, User
+from codebase.base import GitPlatform
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core import worker_liveness
 from core.constants import CANCELLED_BY_COORDINATOR_MESSAGE
 from schedules.models import ScheduledJob
-from tests.unit_tests.sessions.conftest import grant_read_access, hold_slot, make_task_result
+from tests.unit_tests.sessions.conftest import grant_access, grant_read_access, hold_slot, make_task_result, subscribe
 
 
 def _create_run(*, status: str = RunStatus.RUNNING, trigger_type: str = SessionOrigin.PIPELINE_WEBHOOK) -> Run:
@@ -842,3 +844,116 @@ class TestServiceAccountVisibility:
 
         assert not Session.objects.visible_to(service_account).filter(pk=persons.pk).exists()
         assert Session.objects.visible_to(member_user).filter(pk=persons.pk).exists()
+
+
+def _person(username: str, role: str = Role.MEMBER) -> User:
+    return User.objects.create_user(username=username, email=f"{username}@test.com", password="x", role=role)  # noqa: S106
+
+
+def _owns(user: User, session: Session) -> tuple[bool, bool]:
+    return (
+        Session.objects.by_owner(user).filter(pk=session.pk).exists(),
+        Session.objects.owned_by(user).filter(pk=session.pk).exists(),
+    )
+
+
+@pytest.mark.django_db
+class TestSubscriberOwnership:
+    @pytest.fixture
+    def rt_session(self, service_account, platform) -> Session:
+        subscribe(service_account, "acme/shared")
+        subscribe(service_account, "acme/web-shop")
+        return Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.MCP_JOB, repo_id="acme/web-shop", user=service_account
+        )
+
+    @pytest.mark.parametrize(("level", "owns"), [("write", True), ("read", False)])
+    def test_a_subscriber_owns_it_while_they_write_its_repository(self, service_account, rt_session, level, owns):
+        carla = _person("carla")
+        grant_access(carla, "acme/web-shop", level)
+        subscribe(service_account, "acme/web-shop", carla)
+
+        assert _owns(carla, rt_session) == (owns, owns)
+        assert Session.objects.visible_to(carla).filter(pk=rt_session.pk).exists()
+
+    def test_writing_it_without_a_subscription_on_the_connected_platform_owns_nothing(
+        self, service_account, rt_session, platform
+    ):
+        rui = _person("rui")
+        grant_access(rui, "acme/web-shop")
+        other = GitPlatform.GITHUB.value if platform == GitPlatform.GITLAB.value else GitPlatform.GITLAB.value
+        row = ServiceAccountRepository.objects.create(
+            service_account=service_account, provider=other, repo_id="acme/web-shop"
+        )
+        row.subscribers.add(rui)
+
+        assert _owns(rui, rt_session) == (False, False)
+
+    def test_a_subscription_to_an_extra_repository_only_owns_nothing(self, service_account, rt_session):
+        SessionRepository.objects.create(session=rt_session, position=1, repo_id="acme/shared")
+        dora = _person("dora")
+        grant_access(dora, "acme/web-shop")
+        grant_access(dora, "acme/shared")
+        subscribe(service_account, "acme/shared", dora)
+
+        assert _owns(dora, rt_session) == (False, False)
+
+    @pytest.mark.parametrize(("level", "owns"), [("write", True), ("read", False)])
+    def test_it_takes_write_on_every_repository_of_the_session(self, service_account, rt_session, level, owns):
+        SessionRepository.objects.create(session=rt_session, position=1, repo_id="acme/shared")
+        carla = _person("carla")
+        grant_access(carla, "acme/web-shop")
+        grant_access(carla, "acme/shared", level)
+        subscribe(service_account, "acme/web-shop", carla)
+
+        assert _owns(carla, rt_session) == (owns, owns)
+
+    @pytest.mark.parametrize(("level", "owns"), [("read", True), (None, False)])
+    def test_it_takes_read_on_every_submodule_the_session_fetched(self, service_account, rt_session, level, owns):
+        SessionSubmodule.objects.create(
+            session=rt_session,
+            root_repo_id="acme/web-shop",
+            parent_repo_id="acme/web-shop",
+            path="lib",
+            repo_id="acme/lib",
+        )
+        carla = _person("carla")
+        grant_access(carla, "acme/web-shop")
+        if level:
+            grant_access(carla, "acme/lib", level)
+        subscribe(service_account, "acme/web-shop", carla)
+
+        assert _owns(carla, rt_session) == (owns, owns)
+
+    @pytest.mark.parametrize("subscribed", [True, False])
+    def test_an_admin_holds_it_in_mine_only_by_subscribing(self, service_account, rt_session, admin_user, subscribed):
+        if subscribed:
+            subscribe(service_account, "acme/web-shop", admin_user)
+
+        assert _owns(admin_user, rt_session) == (True, subscribed)
+
+    def test_a_person_s_session_on_the_repository_is_not_a_subscriber_s(self, service_account, rt_session):
+        carla, dora = _person("carla"), _person("dora")
+        grant_access(carla, "acme/web-shop")
+        subscribe(service_account, "acme/web-shop", carla)
+        doras = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.CHAT, repo_id="acme/web-shop", user=dora
+        )
+
+        assert _owns(carla, doras) == (False, False)
+
+    @pytest.mark.parametrize("who", ["member_user", "admin_user", "service_account"])
+    def test_the_ownership_filters_build_with_no_query(self, request, django_assert_num_queries, who):
+        user = request.getfixturevalue(who)
+
+        with django_assert_num_queries(0):
+            Session.objects.by_owner(user)
+            Session.objects.owned_by(user)
+
+    @pytest.mark.django_db(transaction=True)
+    async def test_async_code_can_ask_whether_a_subscriber_owns_it(self, service_account, rt_session):
+        carla = await sync_to_async(_person)("carla")
+        await sync_to_async(grant_access)(carla, "acme/web-shop")
+        await sync_to_async(subscribe)(service_account, "acme/web-shop", carla)
+
+        assert await Session.objects.by_owner(carla).filter(pk=rt_session.pk).aexists()

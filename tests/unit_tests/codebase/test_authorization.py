@@ -20,6 +20,7 @@ from codebase.authorization import (
     is_catalogued,
     platform_account_can_view,
     platform_account_can_write,
+    readable_repo_ids_subquery,
     repository_standings,
     runnable_repo_ids,
     runnable_repository_facets,
@@ -28,6 +29,7 @@ from codebase.authorization import (
     search_viewable_repositories,
     viewable_repo_ids,
     viewable_repo_ids_subquery,
+    writable_repo_ids_subquery,
 )
 from codebase.base import GitPlatform, RepoAccessLevel
 from codebase.conf import settings as codebase_settings
@@ -852,3 +854,66 @@ class TestRepositoryStandings:
         standings = repository_standings([stale, odd], "acme/web-shop")
 
         assert standings == {stale.pk: RepositoryStanding.UNREADABLE, odd.pk: RepositoryStanding.UNREADABLE}
+
+
+def _grant_on(provider: str, uid: str, repo_id: str, level: RepoAccessLevel, synced_at: datetime | None = None):
+    RepositoryAccess.objects.create(
+        provider=provider,
+        uid=uid,
+        username="u",
+        repo_id=repo_id,
+        access_level=level,
+        synced_at=synced_at or timezone.now(),
+    )
+
+
+class TestLazyRepoIdSubqueries:
+    def test_a_person_writes_and_reads_their_fresh_rows_on_the_connected_platform(
+        self, member_user, fresh_sync, platform
+    ):
+        SocialAccount.objects.create(user=member_user, provider=platform, uid="101")
+        _grant_on(platform, "101", "a/write", RepoAccessLevel.WRITE)
+        _grant_on(platform, "101", "a/read", RepoAccessLevel.READ)
+        _grant_on(platform, "101", "a/stale", RepoAccessLevel.WRITE, synced_at=timezone.now() - _STALE)
+        _grant_on(_other(platform), "101", "a/other", RepoAccessLevel.WRITE)
+
+        assert set(writable_repo_ids_subquery(member_user)) == {"a/write"}
+        assert set(readable_repo_ids_subquery(member_user)) == {"a/write", "a/read"}
+
+    def test_they_follow_the_platform_link_access_checks_pick(self, member_user, fresh_sync):
+        SocialAccount.objects.create(user=member_user, provider="gitlab", uid="101")
+        SocialAccount.objects.create(user=member_user, provider="gitlab", uid="202")
+        _grant("101", "a/first", RepoAccessLevel.WRITE)
+        _grant("202", "a/second", RepoAccessLevel.WRITE)
+
+        assert set(writable_repo_ids_subquery(member_user)) == {"a/first"}
+        assert set(readable_repo_ids_subquery(member_user)) == {"a/first"}
+        assert (can_run(member_user, "a/first"), can_run(member_user, "a/second")) == (True, False)
+
+    def test_an_unlinked_person_has_none(self, member_user, fresh_sync):
+        _grant("101", "a/write", RepoAccessLevel.WRITE)
+
+        assert list(writable_repo_ids_subquery(member_user)) == []
+        assert list(readable_repo_ids_subquery(member_user)) == []
+
+    def test_a_service_account_s_are_its_reach(self, service_account, fresh_sync, platform):
+        _catalog("acme/web-shop", provider=platform)
+        _catalog("acme/infra", provider=platform)
+        _list(service_account, platform, "acme/web-shop")
+
+        assert set(writable_repo_ids_subquery(service_account)) == {"acme/web-shop"}
+        assert set(readable_repo_ids_subquery(service_account)) == {"acme/web-shop"}
+
+    @pytest.mark.parametrize("who", ["person", "service_account"])
+    def test_building_them_reads_no_row(
+        self, linked_member, service_account, fresh_sync, django_assert_num_queries, who
+    ):
+        user = linked_member if who == "person" else service_account
+        _grant("101", "a/write", RepoAccessLevel.WRITE)
+        _catalog("a/write")
+        _list(service_account, "gitlab", "a/write")
+
+        with django_assert_num_queries(0):
+            writable, readable = writable_repo_ids_subquery(user), readable_repo_ids_subquery(user)
+
+        assert (list(writable), list(readable)) == (["a/write"], ["a/write"])

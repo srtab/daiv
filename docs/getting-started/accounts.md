@@ -240,7 +240,7 @@ When DAIV can no longer reach a listed repository, for example after the bot use
 
 ### Subscribe people to a service account's repositories
 
-Each repository on a service account's list has its own subscribers: the people who hear the service account's runs on it. A run with no [eligible](#service-accounts) subscriber reaches every active admin instead.
+Each repository on a service account's list has its own subscribers: the people who hear the service account's runs on it. A run with no [eligible](#service-accounts) subscriber reaches every active admin instead. A subscriber who can write every repository of the service account's session can also [answer it](../features/sessions.md#who-can-answer-a-session), as themselves.
 
 To subscribe someone:
 

@@ -28,9 +28,10 @@ from sessions.signal_defs import run_finished
 from sessions.turns import tool_call_segment
 
 from accounts.models import User
-from codebase.base import Job, MergeRequest, Pipeline
+from codebase.base import GitPlatform, Job, MergeRequest, Pipeline
 from codebase.base import User as PlatformUser
-from codebase.models import RepositoryAccess
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryAccess, ServiceAccountRepository
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import site_snapshot
 
@@ -42,6 +43,34 @@ if TYPE_CHECKING:
 def _no_cached_merge_requests():
     """The session page caches merge request lookups per repository branch, which tests share."""
     cache.clear()
+
+
+@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+def platform(request):
+    """The connected git platform, each in turn."""
+    with patch.object(codebase_settings, "CLIENT", request.param):
+        yield request.param.value
+
+
+def grant_access(user, repo_id: str, level: str = "write") -> None:
+    """SYNC ONLY: ``user``'s link on the connected platform and a fresh ``RepositoryAccess`` row at ``level``."""
+    provider, uid = codebase_settings.CLIENT.value, f"uid-{user.username}"
+    SocialAccount.objects.get_or_create(user=user, provider=provider, uid=uid)
+    RepositoryAccess.objects.update_or_create(
+        provider=provider,
+        uid=uid,
+        repo_id=repo_id,
+        defaults={"username": user.username, "access_level": level, "synced_at": timezone.now()},
+    )
+
+
+def subscribe(account, repo_id: str, *people) -> ServiceAccountRepository:
+    """SYNC ONLY: list ``repo_id`` on ``account`` on the connected platform and subscribe ``people`` to it."""
+    row, _created = ServiceAccountRepository.objects.get_or_create(
+        service_account=account, provider=codebase_settings.CLIENT.value, repo_id=repo_id
+    )
+    row.subscribers.add(*people)
+    return row
 
 
 def grant_read_access(user, repo_id: str) -> None:

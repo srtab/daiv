@@ -254,6 +254,23 @@ class TestServiceAccountRuns:
 
         assert NeedsYou(admin).count() == NeedsYou(dora).count() == 0
 
+    def test_a_subscriber_s_answer_takes_it_off_for_every_subscriber(self, member_user, service_account):
+        bruno = User.objects.create_user(username="bruno", email="bruno@test.com", password="x")  # noqa: S106
+        session = _rt_session(service_account, audience=[(member_user, False), (bruno, False)], days_ago=1)
+        for subscriber in (member_user, bruno):
+            grant_read_access(subscriber, session.repo_id)
+        assert NeedsYou(member_user).count() == NeedsYou(bruno).count() == 1
+
+        Run.objects.create(
+            session=session,
+            status=RunStatus.RUNNING,
+            trigger_type=SessionOrigin.CHAT,
+            repo_id=session.repo_id,
+            user=member_user,
+        )
+
+        assert NeedsYou(member_user).count() == NeedsYou(bruno).count() == 0
+
     def test_the_account_running_its_prompt_again_takes_the_failure_off(self, admins, service_account):
         admin, _ = admins
         failed = _rt_session(service_account, status=RunStatus.FAILED, audience=[(admin, True)], days_ago=1)

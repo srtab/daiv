@@ -52,6 +52,29 @@ def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> 
     return ~models.Exists(unreadable)
 
 
+def _subscriber_q(user: User) -> models.Q:
+    """Sessions of a service account whose list subscribes ``user`` to their main repository, while ``user`` writes
+    every repository of the session and reads every submodule it fetched (AD-7, INV-5); an admin, who writes
+    everywhere, needs only the subscription. Builds with no DB read."""
+    from codebase.authorization import readable_repo_ids_subquery, writable_repo_ids_subquery
+    from codebase.models import ServiceAccountRepository
+
+    subscribed = models.Q(
+        models.Exists(
+            ServiceAccountRepository.objects.on_platform().filter(
+                service_account=models.OuterRef("user"), repo_id=models.OuterRef("repo_id"), subscribers=user
+            )
+        )
+    )
+    if user.is_admin:
+        return subscribed
+    return (
+        subscribed
+        & _readable_repos_q(writable_repo_ids_subquery(user), "pk")
+        & _reads_fetched_submodules_q(readable_repo_ids_subquery(user), "pk")
+    )
+
+
 _NEWEST_FIRST = ("-created_at", "-id")
 
 
@@ -82,7 +105,7 @@ def _session_runs_newest_first(session: models.OuterRef) -> models.QuerySet[Run]
 
 class SessionQuerySet(models.QuerySet["Session"]):
     def _owner_q(self, user: User) -> models.Q:
-        """Ownership predicate shared by ``by_owner``/``visible_to``.
+        """Ownership predicate shared by ``owned_by``/``visible_to``.
 
         A user owns a session when they own the session row, started it through a git
         platform account they linked, subscribe to its schedule, or started any of its runs
@@ -101,20 +124,26 @@ class SessionQuerySet(models.QuerySet["Session"]):
         )
 
     def owned_by(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user owns, admins included: the session list's "Mine" scope.
+        """Sessions the user owns, admins included: the session list's "Mine" scope and the app sidebar's list.
 
         Unlike :meth:`by_owner` this is a view filter, not a visibility boundary, so an admin's
-        "Mine" is their own sessions rather than everything they may see.
+        "Mine" is their own sessions, and the service accounts' they subscribe to, rather than
+        everything they may see. Beyond ``_owner_q``, a service account's session is owned by the
+        subscribers of its main repository who write every repository of it and read every submodule
+        it fetched (``_subscriber_q``); ``visible_to`` needs no such branch, since its readers see
+        those sessions already. Builds with no DB read.
         """
-        return self.filter(self._owner_q(user))
+        return self.filter(self._owner_q(user) | _subscriber_q(user))
 
     def by_owner(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user owns (ownership only).
+        """Sessions the user owns (ownership only), or every session for an admin.
 
-        This is the visibility boundary for thread continuation / API lookups. It builds
-        with no platform-identity DB read, so it is safe to construct inside async query
-        chains (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the
-        broader "can view" surface that also includes repo-read access.
+        This is the boundary for continuing a session: chat, Stop, Retry and ``thread_id``
+        jobs. A write subscriber of a service account's session passes it only while they write
+        every repository and read every fetched submodule of it. It builds with no DB read, so
+        it is safe to construct inside async query chains
+        (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the broader
+        "can view" surface that also includes repo-read access.
         """
         if user.is_admin:
             return self.all()

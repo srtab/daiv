@@ -43,7 +43,7 @@ def _card(result=QUESTION_DELIVERED, args=None):
 
 BODY = """
 const { turns, script } = payload;
-const chat = registry.chat({ endpoint: "/api/chat" });
+const chat = registry.chat({ endpoint: "/api/chat", ...payload.config });
 chat.turns = turns;
 chat.thread = { thread_id: "t1", repo_id: "r", ref: "main" };
 chat.$nextTick = (cb) => cb();
@@ -80,13 +80,13 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
-def _drive(script, *, segment=None, extra_turns=()):
+def _drive(script, *, segment=None, extra_turns=(), config=None):
     turns = [
         {"id": "u-1", "role": "user", "segments": [{"type": "text", "content": "migrate"}]},
         {"id": "a-1", "role": "assistant", "segments": [segment or _card()]},
         *extra_turns,
     ]
-    return run_chat_stream(BODY, {"turns": turns, "script": script})
+    return run_chat_stream(BODY, {"turns": turns, "script": script, "config": config or {}})
 
 
 def test_a_delivered_question_in_the_last_turn_is_an_open_card():
@@ -114,6 +114,12 @@ def test_archiving_closes_the_card_and_the_composer():
     out = _drive([{"op": "read", "key": "before"}, {"op": "archived", "value": True}, {"op": "read", "key": "after"}])
     assert (out["before"]["open"], out["before"]["canSend"]) == (True, True)
     assert (out["after"]["open"], out["after"]["canSend"], out["after"]["answered"]) == (False, False, False)
+
+
+@pytest.mark.parametrize(("read_only", "usable"), [(True, False), (False, True)])
+def test_a_read_only_session_closes_the_card_and_the_composer(read_only, usable):
+    out = _drive([{"op": "read", "key": "s"}], config={"readOnly": read_only})
+    assert (out["s"]["open"], out["s"]["canSend"]) == (usable, usable)
 
 
 def test_answer_composes_one_line_per_question():

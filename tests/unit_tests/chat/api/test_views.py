@@ -1,19 +1,24 @@
 import asyncio
 import uuid
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.utils import timezone
 
 import pytest
+from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
+from codebase.authorization import assert_can_run
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
 from daiv.api import api
-from tests.unit_tests.sessions.conftest import active_holder
+from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
 
@@ -2020,3 +2025,134 @@ async def test_spend_route_404s_another_users_session(client: TestAsyncClient, a
     resp = await client.get(f"/chat/spend?thread_id={session.thread_id}", headers=_auth_headers(raw))
 
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# A service account's session, answered by its subscribers
+# ---------------------------------------------------------------------------
+
+WEB_SHOP = "acme/web-shop"
+
+
+@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+def platform(request):
+    with patch.object(codebase_settings, "CLIENT", request.param):
+        yield request.param.value
+
+
+@pytest.fixture
+def real_run_access():
+    with patch("sessions.admission.assert_can_run", new=assert_can_run), patch("codebase.authorization._enqueue_sync"):
+        yield
+
+
+async def _rt_thread(service_account, *, submodule: str = "") -> Session:
+    session = await Session.objects.acreate(
+        origin=SessionOrigin.MCP_JOB, thread_id=str(uuid.uuid4()), user=service_account, repo_id=WEB_SHOP, ref="main"
+    )
+    await Run.objects.acreate(
+        session=session,
+        trigger_type=SessionOrigin.MCP_JOB,
+        repo_id=WEB_SHOP,
+        user=service_account,
+        status=RunStatus.WAITING_INPUT,
+    )
+    if submodule:
+        await SessionSubmodule.objects.acreate(
+            session=session, root_repo_id=WEB_SHOP, parent_repo_id=WEB_SHOP, path="lib", repo_id=submodule
+        )
+    return session
+
+
+async def _person(service_account, username: str, *, level: str = "", subscribed: bool = False) -> tuple[User, str]:
+    user = await User.objects.acreate_user(username=username, email=f"{username}@example.com", password="x")  # noqa: S106
+    if level:
+        await sync_to_async(grant_access)(user, WEB_SHOP, level)
+    await sync_to_async(subscribe)(service_account, WEB_SHOP, *([user] if subscribed else []))
+    _key, raw = await APIKey.objects.create_key(user=user, name="Test")
+    return user, raw
+
+
+async def _answer(client: TestAsyncClient, raw: str, session: Session):
+    return await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId=session.thread_id),
+        headers=_auth_headers(raw, **{"X-Repo-ID": WEB_SHOP, "X-Ref": "main"}),
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_subscriber_who_writes_it_answers_a_service_account_s_session_as_themselves(
+    client: TestAsyncClient, service_account, platform, real_run_access, fake_redis, captured_runs, patched_streamer
+):
+    from django.core.cache import cache
+
+    from core.api.throttling import JobsRateThrottle
+
+    await cache.aclear()
+    carla, raw = await _person(service_account, "carla", level="write", subscribed=True)
+    session = await _rt_thread(service_account)
+
+    response = await _answer(client, raw, session)
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    run = await Run.objects.filter(session=session).exclude(user=service_account).aget()
+    assert run.user_id == carla.pk
+    assert SpendRecord.person_fields(run)["user_id"] == carla.pk
+    assert patched_streamer.call_args.kwargs["user_id"] == carla.pk
+    throttle = JobsRateThrottle()
+    assert await cache.aget(throttle.get_cache_key(SimpleNamespace(auth=carla)))
+    assert await cache.aget(throttle.get_cache_key(SimpleNamespace(auth=service_account))) is None
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("level", "subscribed", "submodule", "status"),
+    [
+        pytest.param("read", True, "", 404, id="read-only-subscriber"),
+        pytest.param("read", False, "", 404, id="reader"),
+        pytest.param("write", False, "", 403, id="writer-not-subscribed"),
+        pytest.param("write", True, "acme/lib", 403, id="subscriber-blind-to-a-submodule"),
+    ],
+)
+async def test_who_can_t_answer_it_is_refused_without_a_run(
+    client: TestAsyncClient,
+    service_account,
+    platform,
+    real_run_access,
+    fake_redis,
+    captured_runs,
+    patched_streamer,
+    level,
+    subscribed,
+    submodule,
+    status,
+):
+    from django.core.cache import cache
+
+    await cache.aclear()
+    _user, raw = await _person(service_account, "viewer", level=level, subscribed=subscribed)
+    session = await _rt_thread(service_account, submodule=submodule)
+
+    response = await _answer(client, raw, session)
+
+    assert response.status_code == status
+    assert captured_runs == []
+    assert await Run.objects.filter(session=session).acount() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("level", "status"), [("write", 200), ("read", 404)])
+async def test_a_subscriber_stops_its_run_only_while_they_write_it(
+    client: TestAsyncClient, service_account, real_run_access, fake_redis, level, status
+):
+    _user, raw = await _person(service_account, "viewer", level=level, subscribed=True)
+    session = await _rt_thread(service_account)
+    await Session.objects.filter(pk=session.pk).aupdate(active_run_id="r-9")
+
+    response = await client.post(
+        "/chat/cancel", json={"thread_id": session.thread_id, "run_id": "r-9"}, headers=_auth_headers(raw)
+    )
+
+    assert response.status_code == status

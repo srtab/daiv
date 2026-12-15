@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import Q, Subquery
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
@@ -250,6 +250,34 @@ def viewable_repo_ids_subquery(user: User):
     if uid is None:
         return RepositoryAccess.objects.none().values_list("repo_id", flat=True)
     return _fresh_rows(uid).values_list("repo_id", flat=True)
+
+
+def writable_repo_ids_subquery(user: User):
+    """A lazy ``repo_id`` values-queryset of the repos the user can write (fresh WRITE); a service account's is its
+    reach.
+
+    Unlike :func:`viewable_repo_ids_subquery` it matches the user's platform account inside the subquery, the one
+    ``_identity`` picks, and probes no backstop, so building it reads no row and async code may build it. Callers MUST
+    handle admins first, as with :func:`viewable_repo_ids_subquery`.
+    """
+    return _lazy_repo_ids(user, write=True)
+
+
+def readable_repo_ids_subquery(user: User):
+    """:func:`writable_repo_ids_subquery` at READ or above."""
+    return _lazy_repo_ids(user, write=False)
+
+
+def _lazy_repo_ids(user: User, *, write: bool):
+    from allauth.socialaccount.models import SocialAccount
+
+    if user.is_service_account:
+        return _service_account_reach(user)
+    uid = SocialAccount.objects.filter(user=user, provider=_provider()).order_by("pk").values("uid")[:1]
+    rows = RepositoryAccess.objects.fresh().filter(provider=_provider(), uid=Subquery(uid))
+    if write:
+        rows = rows.filter(access_level=RepoAccessLevel.WRITE)
+    return rows.values_list("repo_id", flat=True)
 
 
 def platform_account_can_view(uid: str, repo_id: str) -> bool:

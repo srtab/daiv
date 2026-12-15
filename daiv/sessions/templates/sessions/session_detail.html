@@ -118,6 +118,7 @@
          {% endcomment %}
          sessionLive: {{ is_in_flight|yesno:"true,false" }},
          archived: {{ archived|yesno:"true,false" }},
+         readOnly: {{ read_only_reason|yesno:"true,false" }},
          diffInDetails: {{ session|yesno:"true,false" }},
          waitingSince: "{{ waiting_since|default:''|escapejs }}",
          csrfToken: "{{ csrf_token|escapejs }}",

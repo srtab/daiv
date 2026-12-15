@@ -202,7 +202,6 @@ async def test_the_retry_follows_the_run_access_the_state_reports(member_user):
         patch("sessions.page_state.ahydrate_thread", _hydration()),
         patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
         patch("sessions.page_state.runnable_repo_ids", Mock(return_value=set())),
-        patch("sessions.header.can_run", Mock(return_value=True)),
     ):
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 

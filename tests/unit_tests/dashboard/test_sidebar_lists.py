@@ -19,6 +19,7 @@ from sessions.models import MergeRequestOwnership, MergeRequestState, RunStatus,
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
+from tests.unit_tests.sessions.conftest import grant_access, subscribe
 
 
 @pytest.mark.django_db
@@ -50,6 +51,16 @@ class TestSessionRows:
         rows, _ = Sidebar(admin_user).session_rows()
 
         assert [row.thread_id for row in rows] == [own.thread_id]
+
+    @pytest.mark.parametrize(("level", "listed"), [("write", True), ("read", False)])
+    def test_lists_a_service_account_s_session_a_subscriber_writes(self, member_user, service_account, level, listed):
+        rt_session = make_session(service_account)
+        grant_access(member_user, rt_session.repo_id, level)
+        subscribe(service_account, rt_session.repo_id, member_user)
+
+        rows, _ = Sidebar(member_user).session_rows()
+
+        assert [row.thread_id for row in rows] == ([rt_session.thread_id] if listed else [])
 
     def test_caps_at_limit_and_reports_more(self, member_user):
         for minutes_ago in range(SESSIONS_PAGE):

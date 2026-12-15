@@ -624,6 +624,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
                 "context_usage": None,
                 "session_spend": None,
                 "header": None,
+                "read_only_reason": "",
+                "runs_as_you": False,
             })
             return ctx
 
@@ -638,6 +640,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["waiting_since"] = waiting_since.isoformat() if waiting_since else ""
         ctx["turns"] = state.turns
         ctx["can_act"] = state.can_act
+        ctx["read_only_reason"] = state.read_only_reason
+        ctx["runs_as_you"] = state.runs_as_you
         ctx["header"] = state.header
         ctx["archived"] = session.archived_at is not None
         ctx["max_title_length"] = MAX_TITLE_LENGTH

@@ -1039,6 +1039,7 @@ chat.turns = [
 ];
 Object.assign(chat, payload.state, { _activeRun: { threadId: "t1", runId: "live" } });
 chat.draftMessage = payload.draft;
+if (payload.typed) hooks.onPost = () => { chat.draftMessage = payload.typed; };
 const canSend = chat.canSend();
 await chat.submit();
 process.stdout.write(JSON.stringify({
@@ -1060,6 +1061,7 @@ chat.destroy();
 MID_RUN_PRELUDE = """
 const sent = [];
 const toasts = [];
+const hooks = {};
 """
 
 
@@ -1071,16 +1073,16 @@ QUEUED_REPLY = {
 
 
 def _send_mid_run(
-    state: dict, reply: dict = QUEUED_REPLY, *, status: int = 200, draft: str = "Also add a test"
+    state: dict, reply: dict = QUEUED_REPLY, *, status: int = 200, draft: str = "Also add a test", typed: str = ""
 ) -> dict:
     fetch = (
-        "fetch: async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); "
+        "fetch: async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); hooks.onPost?.(); "
         f"return {{ ok: {str(status < 400).lower()}, status: {status}, statusText: '', "
         f"json: async () => ({json.dumps(reply)}), text: async () => '' }}; }},"
     )
     return run_chat_stream(
         MID_RUN_BODY,
-        {"state": state, "draft": draft},
+        {"state": state, "draft": draft, "typed": typed},
         prelude=REACTIVITY + EVENT_SOURCE + MID_RUN_PRELUDE,
         extra_globals=GLOBALS + " EventSource: FakeEventSource, setTimeout, " + fetch,
     )
@@ -1126,11 +1128,25 @@ def test_a_message_queued_mid_run_carries_the_tools_selection_once_touched(touch
     assert [body["forwardedProps"] for body in out["sent"]] == [expected]
 
 
-def test_a_refused_mid_run_message_comes_back_to_the_draft():
-    out = _send_mid_run({"streaming": True}, {"detail": "Thread not found"}, status=403)
+STALE_THREAD = "You can't answer this session now. Reload the page to see why."
+BUSY_THREAD = "Another run is already in progress for this thread. Wait for it to finish, or try again."
+
+
+@pytest.mark.parametrize(
+    ("status", "toast"), [(403, STALE_THREAD), (404, STALE_THREAD), (409, BUSY_THREAD)], ids=["403", "404", "409"]
+)
+def test_a_refused_mid_run_message_comes_back_to_the_draft(status, toast):
+    out = _send_mid_run({"streaming": True}, {"detail": "Thread not found"}, status=status)
 
     assert (out["draft"], out["provisional"], out["streaming"], out["reloads"]) == ("Also add a test", [], True, 0)
-    assert [level for _message, level in out["toasts"]] == ["error"]
+    assert out["toasts"] == [[toast, "error"]]
+
+
+def test_a_refused_mid_run_message_goes_back_above_what_was_typed_meanwhile():
+    out = _send_mid_run({"streaming": True}, {"detail": "Thread not found"}, status=403, typed="And a changelog")
+
+    assert out["draft"] == "Also add a test\n\nAnd a changelog"
+    assert out["toasts"] == [[STALE_THREAD, "error"]]
 
 
 WITHDRAWN_BODY = """
@@ -1434,10 +1450,10 @@ SEND_GLOBALS = (
 SEND_EVENT_SOURCE = EVENT_SOURCE.replace("constructor() {", "constructor() { constructed += 1;")
 
 
-def _send(scenario: str, *, extra_globals: str = SEND_GLOBALS) -> dict:
+def _send(scenario: str, *, extra_globals: str = SEND_GLOBALS, payload: dict | None = None) -> dict:
     return run_chat_stream(
         SEND_BODY.replace("__SCENARIO__", scenario),
-        {},
+        payload or {},
         prelude=SEND_PRELUDE + SEND_EVENT_SOURCE,
         extra_globals=extra_globals,
     )
@@ -1501,6 +1517,56 @@ process.stdout.write(JSON.stringify({ whilePosting, afterPost }));
 """)
 
     assert out == {"whilePosting": 0, "afterPost": 1}
+
+
+REFUSED_SEND_SCENARIO = """
+const toasts = [];
+sandbox.window.showToast = (message, level) => toasts.push([message, level]);
+chat.turns = payload.turns;
+const seg = chat.turns[1].segments[0];
+chat.setQuestionText(seg, 0, "Retry");
+const send = { composer: () => chat.submit(), answer: () => chat.answerQuestion(seg), skip: () => chat.skipQuestion() };
+await send[payload.via]();
+process.stdout.write(JSON.stringify({
+  turns: chat.turns.map((t) => t.id),
+  failed: chat.turns.filter((t) => t.role === "run_status").map((t) => [t.status, t.message]),
+  draft: chat.draftMessage,
+  toasts,
+}));
+"""
+
+
+def _refused_send(status: int, *, via: str = "composer") -> dict:
+    fetch = (
+        f"fetch: async () => ({{ ok: false, status: {status}, "
+        "json: async () => ({ detail: 'Bad ref' }), clone() { return this; } }),"
+    )
+    return _send(
+        REFUSED_SEND_SCENARIO,
+        extra_globals="EventSource: FakeEventSource, setTimeout, " + fetch,
+        payload={"turns": [user("u1"), asst("a1", question("q1"))], "via": via},
+    )
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_message_the_session_no_longer_takes_comes_back_to_the_draft(status):
+    out = _refused_send(status)
+
+    assert out == {"turns": ["u1", "a1"], "failed": [], "draft": "hello", "toasts": [[STALE_THREAD, "error"]]}
+
+
+@pytest.mark.parametrize("via", ["answer", "skip"])
+def test_a_refused_answer_to_a_question_is_dropped_and_leaves_the_draft_alone(via):
+    out = _refused_send(403, via=via)
+
+    assert out == {"turns": ["u1", "a1"], "failed": [], "draft": "hello", "toasts": [[STALE_THREAD, "error"]]}
+
+
+@pytest.mark.parametrize(("status", "message"), [(409, BUSY_THREAD), (400, "Bad ref")], ids=["409", "400"])
+def test_a_send_refused_for_another_reason_keeps_its_failed_marker(status, message):
+    out = _refused_send(status)
+
+    assert (out["failed"], out["toasts"]) == ([["failed", message]], [])
 
 
 SERVED_STATE = {

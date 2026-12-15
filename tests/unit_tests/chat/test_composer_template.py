@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from tests.unit_tests.chat.chat_pages import create_session, render_new_chat, render_thread
 from tests.unit_tests.chat.chat_stream_driver import CHAT_STREAM_JS
 from tests.unit_tests.htmltree import ElementStack
+from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.test_picker_popovers import INPUT_CSS, SURFACE_CONTAINERS, X_SHOW
 from tests.unit_tests.test_template_comments import DAIV_DIR
@@ -133,6 +134,27 @@ def test_an_archived_session_hides_the_drawer_with_the_composer(member_client, m
 
     assert wrapper < html.index('class="chat-composer"')
     assert html.count('x-show="!archived"') == 1
+
+
+@pytest.mark.django_db
+def test_the_read_only_bar_takes_the_composer_s_place_below_the_drawer(member_client, member_user, admin_user):
+    """The drawer still names the run's step for a viewer who can't answer; only the form gives way to the bar."""
+    grant_read_access(member_user, "group/project")
+    html = render_thread(member_client, create_session(admin_user))
+    dock = BeautifulSoup(html, "html.parser").select_one(".chat-dock")
+
+    wrapper = dock.select_one('[x-show="!archived"]')
+    assert [child["class"][0] for child in wrapper.find_all(recursive=False)] == ["progress-drawer", "chat-archived"]
+    assert dock.select_one(".chat-composer") is None
+
+
+@pytest.mark.django_db
+def test_the_new_chat_page_keeps_its_composer(member_client):
+    soup = BeautifulSoup(render_new_chat(member_client), "html.parser")
+
+    assert soup.select_one(".chat-composer") is not None
+    assert soup.select_one('[data-testid="composer-read-only"], [data-testid="composer-runs-as-you"]') is None
+    assert not soup.select_one('[x-show="!archived"]').has_attr("x-cloak")
 
 
 @pytest.mark.django_db
