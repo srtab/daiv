@@ -10,7 +10,7 @@ from django_extensions.db.models import TimeStampedModel
 
 from codebase.base import RepoAccessLevel
 from codebase.conf import settings as codebase_settings
-from codebase.exceptions import RepositoryNotCataloguedError
+from codebase.exceptions import RepositoryNotCataloguedError, SubscriptionRefusedError
 
 if TYPE_CHECKING:
     from accounts.models import User
@@ -286,7 +286,7 @@ class ServiceAccountRepository(models.Model):
     (``codebase.authorization``).
 
     ``repo_id`` is a slug, not a key to ``RepositoryCatalog``, so a catalog row that drops out for a sync cycle leaves
-    the list as it was.
+    the list as it was. Its ``subscribers`` are the people who hear the account's runs on it, while they can read it.
     """
 
     service_account = models.ForeignKey(
@@ -295,6 +295,12 @@ class ServiceAccountRepository(models.Model):
     provider = models.CharField(_("provider"), max_length=10, choices=PlatformType.choices)
     repo_id = models.CharField(_("repository ID"), max_length=255)
     created_at = models.DateTimeField(_("created at"), auto_now_add=True)
+    subscribers = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="service_account_subscriptions",
+        blank=True,
+        verbose_name=_("subscribers"),
+    )
 
     objects = ServiceAccountRepositoryManager()
 
@@ -310,3 +316,23 @@ class ServiceAccountRepository(models.Model):
 
     def __str__(self) -> str:
         return f"{self.service_account_id} -> {self.provider}:{self.repo_id}"
+
+    def subscribe(self, user: User) -> None:
+        """Subscribe ``user``; subscribing them again keeps the one subscription. A subscription grants no view, and
+        stays while its person is inactive or can't read the repository.
+
+        Raises:
+            SubscriptionRefusedError: ``user`` is a service account, is inactive or can't read the repository.
+        """
+        from codebase.authorization import can_view
+
+        if user.is_service_account:
+            raise SubscriptionRefusedError(SubscriptionRefusedError.SERVICE_ACCOUNT)
+        if not user.is_active:
+            raise SubscriptionRefusedError(SubscriptionRefusedError.INACTIVE)
+        if not can_view(user, self.repo_id):
+            raise SubscriptionRefusedError(SubscriptionRefusedError.UNREADABLE)
+        self.subscribers.add(user)
+
+    def unsubscribe(self, user_id: int) -> None:
+        self.subscribers.remove(user_id)

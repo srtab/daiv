@@ -247,6 +247,31 @@ components:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.text-faint}"
     typography: "{typography.caption}"
+  sa-chip:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.full}"
+  sa-chip-tag:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
+    typography: "{typography.data}"
+  sa-chip-tag-warn:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.status-found}"
+    typography: "{typography.data}"
+  sa-add:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.full}"
+  sa-pop-why:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.status-found}"
+    typography: "{typography.caption}"
+  sa-pop-foot:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
   chart-series-1:
     backgroundColor: "{colors.series-1}"
   chart-series-2:
@@ -739,6 +764,25 @@ with `divide-y divide-border`. `.sa-repo__head` holds the `repo` icon in `text-f
 and, at the row's end, a `btn-icon` remove button labelled "Remove <slug>", which opens a confirm dialog.
 When DAIV's fresh catalog no longer holds the repository, `.sa-repo__note` (`sa-repo-note`: `caption` in
 `text-faint`) sits under the slug with the `exclamation-triangle` icon and says that DAIV can't reach it.
+Under the head, `.sa-repo__subs` lines up with the slug: the `.sa-repo__label` "Subscribers", a chip per
+subscriber and the add button. A note follows when admins hear the row's runs: the `users` icon when nobody
+subscribes, the `exclamation-triangle` icon in `status-found` (`.sa-repo__note-icon--warn`) when no subscriber can.
+
+### Subscriber chips and picker
+
+A subscriber chip (`.sa-chip`, `sa-chip`) is a `rounded-full` chip on `surface-2` inside a `border` hairline: the
+person's `.avatar--sm`, their name, an optional `.sa-chip__tag` (`sa-chip-tag`: the tag in mono `data` at 11px,
+`text-faint`) and a `.sa-chip__x` button labelled "Remove <person> from <repository>'s subscribers". The warning
+variant `.sa-chip--warn` tints the border and the tag `status-found` (`sa-chip-tag-warn`) and keeps the name in `text`,
+so the state reads from the tag's words ("can't read now", "inactive"), never from colour alone. `.sa-add`
+(`sa-add`) is the chip-sized add button, a dashed `border` in `text-muted`; it reads "Add subscriber" while the row is
+empty and is the icon-only `.sa-add--icon` beside chips, labelled "Add subscriber to <repository>" either way.
+
+The subscriber picker is a `.picker-popover` anchored under that button, one per page. Its rows are `.sa-pop__opt`:
+the avatar, the name and the email under it. A person who can't subscribe stays in the list, focusable, with
+`aria-disabled="true"` and the reason in `.sa-pop__why` (`sa-pop-why`: `caption` in `status-found`) as the row's
+`aria-describedby`; the avatar dims and the name turns `text-muted`, never the whole row, so the reason stays legible.
+`.sa-pop__foot` (`sa-pop-foot`, 12px in `text-faint`) closes the list with who can appear in it.
 
 ### Notices
 

@@ -1654,8 +1654,8 @@ msgid "You got this as an admin."
 msgstr "Recebeu isto como administrador."
 
 #, python-format
-msgid "%(account)s's runs on %(repo)s reach every admin."
-msgstr "As execuções de %(account)s em %(repo)s chegam a todos os administradores."
+msgid "No subscriber of %(repo)s can read it, so DAIV asked every admin. Add a subscriber on %(account)s's page so the right person hears next time."
+msgstr "Nenhum subscritor de %(repo)s o consegue ler, por isso o DAIV perguntou a todos os administradores. Adicione um subscritor na página de %(account)s para que a pessoa certa seja avisada da próxima vez."
 
 #, python-format
 msgid "Open %(account)s's page"

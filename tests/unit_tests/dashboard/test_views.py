@@ -1878,7 +1878,7 @@ class TestServiceAccountDetailView:
             "RT",
             "$el.textContent = $event.detail.name",
         )
-        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 11
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 12
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
         assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
 
@@ -2007,8 +2007,8 @@ class TestServiceAccountRepositoriesSection:
         init = _service_account_page(admin_client, service_account).context["page_init"]
 
         assert init["repositories"] == [
-            {"repo_id": "acme/web-shop", "reachable": True},
-            {"repo_id": "acme/infra", "reachable": False},
+            {"repo_id": "acme/web-shop", "reachable": True, "subscribers": []},
+            {"repo_id": "acme/infra", "reachable": False, "subscribers": []},
         ]
         assert init["repositoryAddUrl"] == reverse("api:service_account_repository_add", args=[service_account.pk])
         assert init["repositoryRemoveUrl"] == reverse(
@@ -2031,6 +2031,65 @@ class TestServiceAccountRepositoriesSection:
         assert '<span x-text="removing"></span>' in content
         assert f'hx-get="{reverse("codebase:picker-repositories")}"' in content
         assert ':hx-vals="JSON.stringify({ exclude: listedSlugs })"' in content
+
+    def test_each_row_holds_its_subscribers_chips_and_the_page_their_endpoints(
+        self, admin_client, service_account, member_user
+    ):
+        _catalog_row("acme/web-shop")
+        row = ServiceAccountRepository.objects.create(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+        row.subscribers.add(member_user)
+
+        init = _service_account_page(admin_client, service_account).context["page_init"]
+
+        [repository] = init["repositories"]
+        [chip] = repository["subscribers"]
+        assert (chip["id"], chip["name"], chip["tag"], chip["warn"]) == (
+            member_user.pk,
+            "member",
+            "can't read now",
+            True,
+        )
+        assert init["subscriberAddUrl"] == reverse("api:service_account_subscriber_add", args=[service_account.pk])
+        assert init["subscriberRemoveUrl"] == reverse(
+            "api:service_account_subscriber_remove", args=[service_account.pk]
+        )
+        assert {key: init["labels"][key] for key in ("addSubscriber", "removeSubscriber", "removalNote")} == {
+            "addSubscriber": "Add subscriber to %(slug)s",
+            "removeSubscriber": "Remove %(name)s from %(slug)s's subscribers",
+            "removalNote": "Removing it also unsubscribes %(names)s.",
+        }
+
+    def test_the_section_says_who_hears_and_holds_one_subscriber_picker(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        text = _text_of(response)
+        assert (
+            "Anything else answers as not found. Each one's subscribers hear about RT's runs there; with no subscriber "
+            "who can read it, every admin does."
+        ) in text
+        [picker] = soup.select("[data-testid=subscriber-picker]")
+        search = picker.select_one("input[type=search]")
+        assert search["hx-get"] == reverse("service_account_subscriber_picker", args=[service_account.pk])
+        assert search[":hx-vals"] == "JSON.stringify({ repo_id: subscriberRepo, exclude: subscriberExclude })"
+        assert search["hx-trigger"] == "input[this.value.trim().length >= 1] delay:200ms, search"
+        assert picker.select_one("#subscriber-picker-list")["data-error-message"] == "Could not load users."
+        assert " ".join(picker.select_one(".sa-pop__foot").get_text().split()) == (
+            "Only people who can read the repository can subscribe. Service accounts never appear here."
+        )
+        assert soup.select_one("#remove-repository-dialog-body [data-testid=removal-note]")["x-text"] == "removalNote"
+
+    def test_a_rows_subscribers_have_one_add_button_and_notes_for_when_admins_hear(self, admin_client, service_account):
+        content = _service_account_page(admin_client, service_account).content.decode()
+
+        row = content[content.index('data-testid="repository-row"') : content.index('data-testid="repositories-empty"')]
+        assert row.count(":data-add-subscriber=") == 1
+        assert 'x-show="!repo.subscribers.length"' in row
+        assert "Add subscriber" in row
+        assert "No subscribers, so every admin hears about" in row
+        assert "No subscriber can read this repository now, so every admin hears about" in row
 
     def test_an_empty_list_shows_the_pages_only_accent_button(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)

@@ -196,7 +196,12 @@ A job its keys submit on one of [its repositories](#list-a-service-accounts-repo
 
 Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
 
-A service account gets no notifications: every active admin hears it in its place. Admins get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and batches and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions, that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests, or that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions and schedules show in their [Needs you](../features/sessions.md#home), marked **As admin**, and its session's page tells an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: an admin promoted later does not hear it, and one demoted later still gets its notifications.
+A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:
+
+- The run's eligible subscribers: the people [subscribed](#subscribe-people-to-a-service-accounts-repositories) to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.
+- When none is eligible, every active admin, marked **As admin**.
+
+They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.
 
 Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
@@ -233,6 +238,29 @@ To remove a repository, select the remove button on its row and confirm. DAIV st
 
 When DAIV can no longer reach a listed repository, for example after the bot user loses access to it, its row says so, and the service account's jobs on it answer as not found until DAIV can reach it again.
 
+### Subscribe people to a service account's repositories
+
+Each repository on a service account's list has its own subscribers: the people who hear the service account's runs on it. A run with no [eligible](#service-accounts) subscriber reaches every active admin instead.
+
+To subscribe someone:
+
+1. On the service account's page, under **Repositories**, select **Add subscriber** on the repository's row, or the add button beside its subscribers.
+2. Search for the person by name, email or username, and select them.
+
+The picker lists active people only, never a service account or someone already subscribed. A person who can't subscribe stays in the list, greyed, with the reason: **No GitLab account linked** or **No GitHub account linked** when they have not signed in with the connected Git platform, or `Can't read` and the repository when they can't read it. Someone who can read but not write it can subscribe, marked **read-only**.
+
+To unsubscribe someone, select the remove button on their chip. DAIV saves each change at once.
+
+A subscriber's chip shows what they can do on the repository now:
+
+- **read-only**: they can read it but not write it.
+- **can't read now**: they lost read access, or their Git platform account is no longer linked. They don't hear its runs until they can read it again.
+- **inactive**: their account is deactivated. They don't hear its runs until it is active again.
+
+A subscription stays when its person loses access or is deactivated, so they hear the runs again once they are back. Under the row, a note says when every admin hears its runs: **No subscribers** when it has none, and **No subscriber can read this repository now** when none of its subscribers can.
+
+Removing a repository from the list removes its subscribers too: the remove dialog names them.
+
 ### Create and revoke a service account's API keys
 
 To create a key:
@@ -262,7 +290,7 @@ A service account's runs load every global MCP server and its own personal serve
 ### Delete a service account
 
 !!! warning "Deleting a service account cannot be undone"
-    Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
+    Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner, and its [spend records](../features/spend.md) stay under its name.
 
 1. On the service account's page, open the **More actions** menu and select **Delete**.
 2. On the confirmation page, select **Delete service account**.

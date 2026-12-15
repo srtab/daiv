@@ -512,7 +512,7 @@ class TestScheduleUpdateViewSubscribers:
         note = soup.select_one('[data-testid="service-account-subscribers-note"]')
         assert soup.select_one('select[name="subscribers"]') is None
         assert "Add subscriber" not in response.content.decode()
-        assert _text(note) == "Subscribers RT's runs reach every admin. Open RT's page"
+        assert _text(note) == "Subscribers RT's runs reach the subscribers on RT's page."
         assert note.select_one("a")["href"] == reverse("service_account_detail", args=[rt_schedule.user_id])
 
     def test_saving_a_service_accounts_schedule_with_a_subscriber_is_refused(
@@ -537,7 +537,7 @@ class TestScheduleUpdateViewSubscribers:
             '[data-testid="service-account-subscribers-note"]'
         )
         assert _text(note.select_one(".field-error")) == (
-            "RT's runs reach every admin, so its schedules take no subscribers."
+            "RT's runs reach the subscribers on RT's page, so its schedules take no subscribers."
         )
         assert not rt_schedule.subscribers.exists()
 

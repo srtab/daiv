@@ -4,6 +4,7 @@ from accounts.views import (
     ServiceAccountAPIKeyCreateView,
     ServiceAccountAPIKeyRevokeView,
     ServiceAccountCreateView,
+    ServiceAccountSubscriberPickerView,
     UserCreateView,
     UserDeleteView,
     UserListView,
@@ -17,6 +18,11 @@ urlpatterns = [
     path("", UserListView.as_view(), name="user_list"),
     path("create/", UserCreateView.as_view(), name="user_create"),
     path("service-accounts/create/", ServiceAccountCreateView.as_view(), name="service_account_create"),
+    path(
+        "service-accounts/<int:pk>/subscribers/picker/",
+        ServiceAccountSubscriberPickerView.as_view(),
+        name="service_account_subscriber_picker",
+    ),
     path("<int:pk>/api-keys/create/", ServiceAccountAPIKeyCreateView.as_view(), name="service_account_api_key_create"),
     path(
         "<int:pk>/api-keys/<int:key_pk>/revoke/",

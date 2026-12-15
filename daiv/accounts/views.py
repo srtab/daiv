@@ -25,6 +25,8 @@ from accounts.forms import (
     UserUpdateForm,
 )
 from accounts.models import APIKey, Kind, User
+from accounts.subscribers import RepositorySubscribers
+from codebase.base import normalize_repo_id
 from codebase.models import ServiceAccountRepository
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 
@@ -33,6 +35,11 @@ logger = logging.getLogger(__name__)
 
 PICKER_USERS_LIMIT = 10
 PICKER_USERS_MIN_QUERY = 2
+
+
+def _excluded_ids(request) -> set[int]:
+    """The user ids ``?exclude=`` lists, comma-separated; anything but a number is skipped."""
+    return {int(part) for part in request.GET.get("exclude", "").split(",") if part.strip().isdecimal()}
 
 
 class UserPickerView(LoginRequiredMixin, TemplateView):
@@ -50,11 +57,7 @@ class UserPickerView(LoginRequiredMixin, TemplateView):
             context["users"] = []
             return context
 
-        exclude_ids: set[int] = {self.request.user.pk}
-        for part in self.request.GET.get("exclude", "").split(","):
-            stripped = part.strip()
-            if stripped.isdigit():
-                exclude_ids.add(int(stripped))
+        exclude_ids = {self.request.user.pk, *_excluded_ids(self.request)}
 
         users = User.objects.people() if self.request.GET.get("people") == "1" else User.objects.all()
         context["users"] = (
@@ -64,6 +67,27 @@ class UserPickerView(LoginRequiredMixin, TemplateView):
             .exclude(pk__in=exclude_ids)
             .only("pk", "username", "name", "email", "kind")
             .order_by("username")[:PICKER_USERS_LIMIT]
+        )
+        return context
+
+
+class ServiceAccountSubscriberPickerView(AdminRequiredMixin, TemplateView):
+    """HTMX fragment: up to ``PICKER_USERS_LIMIT`` active people matching ``?q=`` (one character is enough) whom an
+    admin may subscribe to ``?repo_id=`` on a service account's list, less the ids in ``?exclude=`` and its subscribers.
+    A person who can't read the repository is listed greyed, with why. 404 for an account or repository not listed."""
+
+    template_name = "accounts/_subscriber_picker_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        account = get_object_or_404(User.objects.service_accounts(), pk=self.kwargs["pk"])
+        repo_id = normalize_repo_id(self.request.GET.get("repo_id", ""))
+        row = get_object_or_404(ServiceAccountRepository.objects.listed_for(account), repo_id=repo_id)
+        query = self.request.GET.get("q", "").strip()
+        context["candidates"] = (
+            RepositorySubscribers(row).candidates(query, exclude=_excluded_ids(self.request), limit=PICKER_USERS_LIMIT)
+            if query
+            else []
         )
         return context
 

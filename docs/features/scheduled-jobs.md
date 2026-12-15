@@ -163,7 +163,7 @@ A schedule's owner can add other DAIV users as subscribers, who get the schedule
 
 Only the owner or an admin can change a schedule's subscribers. A subscriber is a person: a [service account](../getting-started/accounts.md#service-accounts) cannot subscribe to a schedule, the subscriber search leaves service accounts out, and DAIV refuses a schedule whose subscribers name one.
 
-A schedule a service account owns takes no subscribers, because every active admin hears its runs. In place of **Add subscriber**, its page reads, for a service account named `RT`, `RT's runs reach every admin.` and links **Open RT's page**. DAIV refuses to save such a schedule with a subscriber, and saving it removes any subscribers it had.
+A schedule a service account owns takes no subscribers, because its runs reach the people [subscribed to its repositories](../getting-started/accounts.md#subscribe-people-to-a-service-accounts-repositories) on the service account's page. In place of **Add subscriber**, its page reads, for a service account named `RT`, `RT's runs reach the subscribers on RT's page.`, which links to that page. DAIV refuses to save such a schedule with a subscriber, and saving it removes any subscribers it had.
 
 To add a subscriber:
 

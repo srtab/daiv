@@ -196,6 +196,14 @@ class TestServiceAccountRuns:
         assert _heard(member_user) == []
         assert _heard(service_account) == []
 
+    def test_a_subscriber_hears_it_not_as_an_admin_and_no_admin_does(self, admins, member_user, service_account):
+        admin, dora = admins
+        session = _rt_session(service_account, audience=[(member_user, False)])
+        grant_read_access(member_user, session.repo_id)
+
+        assert _heard(member_user) == [("needs-input", "RT", False)]
+        assert _heard(admin) == _heard(dora) == []
+
     def test_a_run_ended_with_no_audience_stored_reaches_every_active_admin(self, admins, member_user, service_account):
         admin, dora = admins
         _rt_session(service_account)

@@ -15,6 +15,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 import pytest
+from allauth.socialaccount.models import SocialAccount
 from asgiref.sync import sync_to_async
 from notifications.choices import ChannelType
 from notifications.models import Notification, RunAudience
@@ -22,6 +23,8 @@ from notifications.services import create_notification
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import Role, User
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryAccess, ServiceAccountRepository
 from schedules.models import Frequency, ScheduledJob
 
 
@@ -174,6 +177,23 @@ class TestServiceAccountPokes:
         poked = self._poked(lambda: Run.objects.finish(run, RunStatus.FAILED, finished_at=timezone.now()))
 
         assert poked - {service_account.pk} == {admin_user.pk, dora.pk}
+
+    def test_its_run_ending_pokes_its_subscriber_and_no_admin(self, admin_user, dora, member_user, service_account):
+        provider = codebase_settings.CLIENT.value
+        SocialAccount.objects.create(user=member_user, provider=provider, uid="uid-member")
+        RepositoryAccess.objects.create(
+            provider=provider, uid="uid-member", repo_id="acme/infra", access_level="read", synced_at=timezone.now()
+        )
+        row = ServiceAccountRepository.objects.create(
+            service_account=service_account, provider=provider, repo_id="acme/infra"
+        )
+        row.subscribers.add(member_user)
+        run = self._run(service_account)
+
+        poked = self._poked(lambda: Run.objects.finish(run, RunStatus.FAILED, finished_at=timezone.now()))
+
+        assert member_user.pk in poked
+        assert not poked & {admin_user.pk, dora.pk}
 
     @pytest.mark.django_db(transaction=True)
     async def test_its_run_ending_off_the_event_loop_pokes_every_active_admin(self, admin_user, dora, service_account):

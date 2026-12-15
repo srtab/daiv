@@ -123,7 +123,9 @@ class TestScheduledJobCreateFormSubscribers:
         form = ScheduledJobCreateForm(data=_valid_data(subscribers=[member_user.pk]), owner=service_account)
 
         assert not form.is_valid()
-        assert form.errors["subscribers"] == ["RT's runs reach every admin, so its schedules take no subscribers."]
+        assert form.errors["subscribers"] == [
+            "RT's runs reach the subscribers on RT's page, so its schedules take no subscribers."
+        ]
 
     def test_a_service_accounts_schedule_without_subscribers_is_valid(self, service_account):
         form = ScheduledJobCreateForm(data=_valid_data(), owner=service_account)

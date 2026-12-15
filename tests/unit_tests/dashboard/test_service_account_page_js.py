@@ -1,5 +1,5 @@
-"""Drive ``service-account-page.js``'s Alpine state under node: the inline name field, Deactivate / Activate and the
-Repositories list."""
+"""Drive ``service-account-page.js``'s Alpine state under node: the inline name field, Deactivate / Activate, the
+Repositories list and each repository's subscribers."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ const prevented = [];
 const placeholders = [];
 const dialog = [];
 const repos = [];
+const subs = [];
 const triggered = [];
 const listeners = {};
 const joined = [];
@@ -61,8 +62,22 @@ const page = sandbox.window.serviceAccountPage({
   repositories,
   repositoryAddUrl: "/api/users/service-accounts/7/repositories",
   repositoryRemoveUrl: "/api/users/service-accounts/7/repositories",
-  labels: { saveError, keyPlaceholder, removeRepository: "Remove %(slug)s" },
+  subscriberAddUrl: "/api/users/service-accounts/7/subscribers",
+  subscriberRemoveUrl: "/api/users/service-accounts/7/subscribers",
+  labels: {
+    saveError,
+    keyPlaceholder,
+    removeRepository: "Remove %(slug)s",
+    addSubscriber: "Add subscriber to %(slug)s",
+    removeSubscriber: "Remove %(name)s from %(slug)s's subscribers",
+    removalNote: "Removing it also unsubscribes %(names)s.",
+  },
 });
+const subscriberButton = { getBoundingClientRect: () => ({ bottom: 160, right: 760 }) };
+const addButtons = repositories.map(({ repo_id }) => ({
+  dataset: { addSubscriber: repo_id },
+  focus: () => focused.push(`addSubscriber:${repo_id}`),
+}));
 Object.assign(page, {
   $nextTick: (cb) => cb(),
   $refs: {
@@ -72,7 +87,12 @@ Object.assign(page, {
     removeDialog: { showModal: () => dialog.push("open"), close: () => dialog.push("close") },
     repoSearch: { focus: () => focused.push("repoSearch") },
     repoPickerList: { id: "repo-picker-list" },
-    repositories: { getBoundingClientRect: () => ({ top: 100, right: 800 }) },
+    subscriberSearch: { value: "stale", focus: () => focused.push("subscriberSearch") },
+    subscriberPickerList: { id: "subscriber-picker-list", replaceChildren: () => triggered.push("cleared") },
+    repositories: {
+      getBoundingClientRect: () => ({ top: 100, right: 800 }),
+      querySelectorAll: (selector) => (selector === "[data-add-subscriber]" ? addButtons : []),
+    },
   },
   $el: { addEventListener: (event, cb) => { listeners[event] = cb; } },
   $dispatch: (event, detail) => dispatched.push([event, detail]),
@@ -94,6 +114,9 @@ for (const [action, value] of steps) {
   else if (action === "open") page.openRepoPicker({ getBoundingClientRect: () => ({ bottom: 140, right: 780 }) });
   else if (action === "escapePicker") page.escapeRepoPicker();
   else if (action === "otherSurfaceOpens") joined.forEach((close) => close());
+  else if (action === "openSubscribers") page.openSubscriberPicker(value, subscriberButton);
+  else if (action === "subscribe") page.addSubscriber(value);
+  else if (action === "unsubscribe") page.removeSubscriber(...value);
   else if (action === "htmx") listeners[value[0]]({ target: page.$refs[value[1]] });
   else if (action === "respond") {
     const [status, body] = value;
@@ -105,6 +128,12 @@ for (const [action, value] of steps) {
   const listed = page.repositories.map(({ repo_id, reachable }) => [repo_id, reachable]);
   const { listedSlugs: slugs, pickerOpen: open, repoLoading: loading } = page;
   repos.push({ repoSaving, removing, listed, slugs, open, loading });
+  const names = (repo) => [repo.repo_id, repo.subscribers.map((person) => person.name)];
+  const chips = Object.fromEntries(page.repositories.map(names));
+  const tagged = (repo) => [repo.repo_id, repo.subscribers.map(({ tag, warn }) => [tag, warn])];
+  const tags = Object.fromEntries(page.repositories.map(tagged));
+  const { rowSaving, subscriberPickerOpen: pickerOpen, subscriberRepo: repo, subscriberExclude: exclude } = page;
+  subs.push({ chips, tags, rowSaving, pickerOpen, repo, exclude, loading: page.subscriberLoading });
   placeholders.push(page.keyPlaceholder);
 }
 const { title } = sandbox.document;
@@ -113,8 +142,25 @@ const pickable = ["isRepoSelected", "isRepoPressed", "canToggleRepo", "selection
 const out = { fetches, toasts, focused, prevented, dispatched, seen, placeholders, title };
 const picker = { open: page.pickerOpen, anchor: page.pickerAnchor, loading: page.repoLoading, triggered };
 const wiring = { errors, joined: joined.length };
-process.stdout.write(JSON.stringify({ ...out, ...wiring, dialog, repos, labels, pickable, picker }));
+const subscribers = {
+  subs,
+  anchor: page.subscriberAnchor,
+  removalNote: page.removalNote,
+  notes: page.repositories.map((repo) => page.rowNote(repo)),
+  locked: page.repositories.map((repo) => page.subscriberLocked(repo.repo_id)),
+  chipLabel: page.removeSubscriberLabel("Bruno Reis", "acme/web-shop"),
+  addLabel: page.addSubscriberLabel("acme/web-shop"),
+  saved: page._savedRepositories.map((repo) => [repo.repo_id, repo.subscribers.map((p) => p.name)]),
+};
+process.stdout.write(JSON.stringify({ ...out, ...wiring, dialog, repos, labels, pickable, picker, ...subscribers }));
 """
+
+
+def _repository(slug, reachable, subscribers=None):
+    repository = {"repo_id": slug, "reachable": reachable}
+    if subscribers is not None:
+        repository["subscribers"] = subscribers
+    return repository
 
 
 def _run(*steps, name="RT", repositories=()):
@@ -124,7 +170,7 @@ def _run(*steps, name="RT", repositories=()):
         "keyPlaceholder": KEY_PLACEHOLDER,
         "steps": list(steps),
         "name": name,
-        "repositories": [{"repo_id": slug, "reachable": reachable} for slug, reachable in repositories],
+        "repositories": [_repository(*repository) for repository in repositories],
     }
     return run_node(HARNESS, payload)
 
@@ -422,3 +468,174 @@ def test_the_pickers_exclude_follows_the_saved_list():
 
     assert result["repos"][1]["slugs"] == "acme/infra,acme/web-shop"
     assert result["repos"][-1]["slugs"] == "acme/web-shop"
+
+
+SUBSCRIBERS_URL = "/api/users/service-accounts/7/subscribers"
+
+
+def _chip(pk, name, *, tag="", warn=False):
+    return {"id": pk, "name": name, "initials": name[:2].upper(), "color_index": 1, "tag": tag, "warn": warn}
+
+
+CARLA = _chip(3, "Carla Mendes")
+BRUNO = _chip(4, "Bruno Reis")
+
+
+def test_the_subscriber_picker_opens_for_one_row_with_an_empty_search_and_shuts_the_repo_picker():
+    result = _run(("open", None), ("openSubscribers", "acme/web-shop"), repositories=[("acme/web-shop", True, [CARLA])])
+
+    assert result["subs"][-1] == {
+        "chips": {"acme/web-shop": ["Carla Mendes"]},
+        "tags": {"acme/web-shop": [["", False]]},
+        "rowSaving": "",
+        "pickerOpen": True,
+        "repo": "acme/web-shop",
+        "exclude": "3",
+        "loading": False,
+    }
+    assert result["repos"][-1]["open"] is False
+    assert result["anchor"] == {"top": 60, "right": 40}
+    assert result["picker"]["triggered"] == ["announce", "refresh", "announce", "cleared"]
+    assert result["focused"] == ["repoSearch", "subscriberSearch"]
+
+
+def test_another_surface_or_the_repo_picker_shuts_the_subscriber_picker():
+    displaced = _run(
+        ("openSubscribers", "acme/web-shop"), ("otherSurfaceOpens", None), repositories=[("acme/web-shop", True)]
+    )
+    replaced = _run(("openSubscribers", "acme/web-shop"), ("open", None), repositories=[("acme/web-shop", True)])
+
+    assert displaced["joined"] == 1
+    assert displaced["subs"][-1]["pickerOpen"] is False
+    assert (replaced["subs"][-1]["pickerOpen"], replaced["repos"][-1]["open"]) == (False, True)
+
+
+def test_adding_a_subscriber_shows_the_chip_locks_its_row_then_takes_the_servers_chip():
+    server_chip = {**BRUNO, "tag": "read-only"}
+
+    result = _run(
+        ("openSubscribers", "acme/web-shop"),
+        ("subscribe", BRUNO),
+        ("respond", [201, server_chip]),
+        repositories=[("acme/web-shop", True, [CARLA]), ("acme/infra", True, [])],
+    )
+
+    assert result["fetches"] == [
+        {"url": SUBSCRIBERS_URL, "method": "POST", "body": {"repo_id": "acme/web-shop", "user_id": 4}, "csrf": "tok"}
+    ]
+    assert result["subs"][1]["pickerOpen"] is False
+    assert result["subs"][1]["rowSaving"] == "acme/web-shop"
+    assert result["subs"][1]["chips"]["acme/web-shop"] == ["Carla Mendes", "Bruno Reis"]
+    assert result["subs"][1]["tags"]["acme/web-shop"] == [["", False], ["", False]]
+    assert result["subs"][-1]["rowSaving"] == ""
+    assert result["subs"][-1]["tags"]["acme/web-shop"] == [["", False], ["read-only", False]]
+    assert result["saved"] == [["acme/web-shop", ["Carla Mendes", "Bruno Reis"]], ["acme/infra", []]]
+    assert result["focused"][-1] == "addSubscriber:acme/web-shop"
+    assert result["toasts"] == []
+
+
+def test_a_subscriber_save_locks_every_rows_buttons_and_takes_no_second_subscriber_change():
+    result = _run(
+        ("openSubscribers", "acme/web-shop"),
+        ("subscribe", BRUNO),
+        ("unsubscribe", ["acme/web-shop", 3]),
+        ("unsubscribe", ["acme/infra", 3]),
+        ("openSubscribers", "acme/infra"),
+        repositories=[("acme/web-shop", True, [CARLA]), ("acme/infra", True, [CARLA])],
+    )
+
+    assert len(result["fetches"]) == 1
+    assert result["locked"] == [True, True]
+    assert result["subs"][-1]["pickerOpen"] is False
+
+
+def test_a_refused_subscriber_is_taken_off_with_the_servers_message():
+    detail = "Brenda Lopes can't read acme/web-shop, so Brenda Lopes can't subscribe to it."
+
+    result = _run(
+        ("openSubscribers", "acme/web-shop"),
+        ("subscribe", _chip(5, "Brenda Lopes")),
+        ("respond", [422, {"detail": detail}]),
+        repositories=[("acme/web-shop", True, [CARLA])],
+    )
+
+    assert result["subs"][-1]["chips"] == {"acme/web-shop": ["Carla Mendes"]}
+    assert result["toasts"] == [[detail, "error"]]
+
+
+def test_a_failed_subscriber_save_restores_the_rows_saved_chips_and_says_so():
+    for failure in (("respond", [500, {}]), ("offline", None)):
+        added = _run(
+            ("openSubscribers", "acme/web-shop"),
+            ("subscribe", BRUNO),
+            failure,
+            repositories=[("acme/web-shop", True, [CARLA])],
+        )
+        removed = _run(("unsubscribe", ["acme/web-shop", 3]), failure, repositories=[("acme/web-shop", True, [CARLA])])
+
+        for result in (added, removed):
+            assert result["subs"][-1]["chips"] == {"acme/web-shop": ["Carla Mendes"]}
+            assert result["subs"][-1]["rowSaving"] == ""
+            assert result["toasts"] == [[SAVE_ERROR, "error"]]
+
+
+def test_removing_a_subscriber_asks_nothing_deletes_and_focuses_the_rows_add_button():
+    result = _run(
+        ("unsubscribe", ["acme/web-shop", 3]),
+        ("respond", [204, None]),
+        repositories=[("acme/infra", True, []), ("acme/web-shop", True, [CARLA, BRUNO])],
+    )
+
+    assert result["dialog"] == []
+    assert result["fetches"] == [
+        {"url": f"{SUBSCRIBERS_URL}?repo_id=acme%2Fweb-shop&user_id=3", "method": "DELETE", "body": None, "csrf": "tok"}
+    ]
+    assert result["subs"][0]["rowSaving"] == "acme/web-shop"
+    assert result["subs"][-1]["chips"] == {"acme/infra": [], "acme/web-shop": ["Bruno Reis"]}
+    assert result["focused"] == ["addSubscriber:acme/web-shop"]
+
+
+def test_the_subscriber_picker_list_requests_are_tracked_and_a_failed_search_says_so():
+    loaded = _run(
+        ("openSubscribers", "acme/web-shop"),
+        ("htmx", ["htmx:beforeRequest", "subscriberSearch"]),
+        ("htmx", ["htmx:afterSwap", "subscriberPickerList"]),
+        repositories=[("acme/web-shop", True)],
+    )
+    failed = _run(
+        ("openSubscribers", "acme/web-shop"),
+        ("htmx", ["htmx:beforeRequest", "subscriberSearch"]),
+        ("htmx", ["htmx:responseError", "subscriberSearch"]),
+        repositories=[("acme/web-shop", True)],
+    )
+
+    assert [state["loading"] for state in loaded["subs"]] == [False, True, False]
+    assert (failed["subs"][-1]["loading"], failed["errors"]) == (False, ["subscriber-picker-list"])
+
+
+def test_each_rows_note_says_when_every_admin_hears():
+    result = _run(
+        repositories=[
+            ("acme/infra", True, []),
+            ("acme/billing-api", True, [_chip(6, "Dinis Sá", tag="can't read now", warn=True)]),
+            ("acme/web-shop", True, [CARLA, _chip(7, "Eva Rocha", tag="inactive", warn=True)]),
+            ("acme/legacy", True),
+        ]
+    )
+
+    assert result["notes"] == ["none", "ineligible", "", "none"]
+
+
+def test_the_labels_name_the_person_and_the_repository_as_written():
+    result = _run()
+
+    assert result["chipLabel"] == "Remove Bruno Reis from acme/web-shop's subscribers"
+    assert result["addLabel"] == "Add subscriber to acme/web-shop"
+
+
+def test_the_remove_dialog_names_the_rows_subscribers_and_none_when_it_has_none():
+    named = _run(("askRemove", "acme/web-shop"), repositories=[("acme/web-shop", True, [CARLA, BRUNO])])
+    empty = _run(("askRemove", "acme/infra"), repositories=[("acme/infra", True, [])])
+
+    assert named["removalNote"] == "Removing it also unsubscribes Carla Mendes and Bruno Reis."
+    assert empty["removalNote"] == ""

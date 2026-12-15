@@ -9,6 +9,7 @@ from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
 
 from accounts.models import APIKey
+from accounts.subscribers import RepositorySubscribers
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
 
@@ -39,6 +40,7 @@ class KeyRow:
 class RepositoryRow:
     repo_id: str
     reachable: bool
+    subscribers: list[dict]
 
 
 class ServiceAccountPage:
@@ -58,16 +60,21 @@ class ServiceAccountPage:
         }
 
     def repository_rows(self) -> list[RepositoryRow]:
-        """The list in the order it was built; a row is reachable while the account may run there, so its note and
-        a job's not-found answer never disagree."""
-        slugs = list(
+        """The list in the order it was built, each row with its subscribers' chips; a row is reachable while the
+        account may run there, so its note and a job's not-found answer never disagree."""
+        rows = list(
             ServiceAccountRepository.objects
             .listed_for(self.account)
+            .prefetch_related("subscribers")
             .order_by("created_at", "pk")
-            .values_list("repo_id", flat=True)
         )
-        reachable = runnable_repo_ids(self.account, slugs)
-        return [RepositoryRow(repo_id=slug, reachable=slug in reachable) for slug in slugs]
+        reachable = runnable_repo_ids(self.account, [row.repo_id for row in rows])
+        return [
+            RepositoryRow(
+                repo_id=row.repo_id, reachable=row.repo_id in reachable, subscribers=RepositorySubscribers(row).chips()
+            )
+            for row in rows
+        ]
 
     def key_rows(self) -> list[KeyRow]:
         keys = APIKey.objects.filter(user=self.account).order_by("revoked", "-created")

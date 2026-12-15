@@ -98,13 +98,13 @@ class ScheduledJobCreateForm(AgentRunFieldsMixin, forms.ModelForm):
             self.fields["subscribers"].required = False
 
     def clean_subscribers(self):
-        """A service account's runs reach every admin, so its schedule takes no subscribers (AD-15)."""
+        """A service account's runs reach the subscribers on its page, so its schedule takes none (AD-15)."""
         subscribers = self.cleaned_data["subscribers"]
         if subscribers and self.owner is not None and self.owner.is_service_account:
             raise ValidationError(
-                _("{account}'s runs reach every admin, so its schedules take no subscribers.").format(
-                    account=self.owner.name
-                )
+                _(
+                    "{account}'s runs reach the subscribers on {account}'s page, so its schedules take no subscribers."
+                ).format(account=self.owner.name)
             )
         return subscribers
 

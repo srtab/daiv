@@ -3,8 +3,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from django.urls import reverse
+from django.utils import timezone
 
 import pytest
+from allauth.socialaccount.models import SocialAccount
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EventType
 from notifications.models import Notification, RunAudience
@@ -22,6 +24,7 @@ from sessions.models import (
 )
 
 from accounts.models import Role, User
+from codebase.models import RepositoryAccess
 from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
 
 pytestmark = pytest.mark.django_db
@@ -241,7 +244,7 @@ class TestRecipient:
         assert "https://ci.example.com/p/100" in note.await_args.kwargs["body"]
 
 
-RT_WHY = "RT's runs on acme/infra reach every admin, so you got this as an admin."
+RT_WHY = "No subscriber of acme/infra can read it, so every admin got this. Add a subscriber on RT's page."
 STOPPED = "I stopped after 3 attempts and CI is still failing: tests, lint."
 
 
@@ -301,7 +304,18 @@ class TestServiceAccountSession:
         note.assert_not_awaited()
         assert Notification.objects.count() == 2
 
-    def test_people_chosen_for_its_last_ended_run_are_told_without_a_why(self, account_ownership, admins, member_user):
+    def test_a_subscriber_of_its_last_ended_run_is_told_why_and_no_admin_is(
+        self, account_ownership, admins, member_user
+    ):
+        SocialAccount.objects.create(user=member_user, provider="gitlab", uid="uid-member")
+        RepositoryAccess.objects.create(
+            provider="gitlab",
+            uid="uid-member",
+            username="member",
+            repo_id="acme/infra",
+            access_level="write",
+            synced_at=timezone.now(),
+        )
         run = Run.objects.create(
             session=account_ownership.session,
             trigger_type=SessionOrigin.API_JOB,
@@ -313,7 +327,8 @@ class TestServiceAccountSession:
 
         _emit(account_ownership)
 
+        subscribed = "You get RT's runs on acme/infra because an admin subscribed you."
         notification = Notification.objects.get()
         assert notification.recipient == member_user
-        assert notification.body == STOPPED
-        assert "why" not in notification.context
+        assert notification.body == f"{STOPPED}\n\n{subscribed}"
+        assert notification.context["why"] == subscribed

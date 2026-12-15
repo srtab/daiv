@@ -254,3 +254,38 @@ msgstr "Sem repositórios"
 #, python-format
 msgid "DAIV can't reach %(repo_id)s, so %(name)s can't list it."
 msgstr "O DAIV não consegue chegar a %(repo_id)s, por isso %(name)s não o pode listar."
+
+msgid "inactive"
+msgstr "inativo"
+
+msgid "can't read now"
+msgstr "sem leitura agora"
+
+msgid "read-only"
+msgstr "só leitura"
+
+msgid "No GitHub account linked"
+msgstr "Sem conta GitHub associada"
+
+msgid "No GitLab account linked"
+msgstr "Sem conta GitLab associada"
+
+#, python-format
+msgid "Can't read %(repo)s"
+msgstr "Não consegue ler %(repo)s"
+
+#, python-format
+msgid "%(email)s · read-only"
+msgstr "%(email)s · só leitura"
+
+#, python-format
+msgid "%(person)s is a service account, so it can't subscribe to %(repo)s."
+msgstr "%(person)s é uma conta de serviço, por isso não pode subscrever %(repo)s."
+
+#, python-format
+msgid "%(person)s is inactive, so %(person)s can't subscribe to %(repo)s."
+msgstr "%(person)s está inativo, por isso %(person)s não pode subscrever %(repo)s."
+
+#, python-format
+msgid "%(person)s can't read %(repo)s, so %(person)s can't subscribe to it."
+msgstr "%(person)s não consegue ler %(repo)s, por isso %(person)s não o pode subscrever."

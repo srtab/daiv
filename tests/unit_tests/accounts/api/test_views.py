@@ -7,10 +7,11 @@ from django.utils import timezone
 from django.utils.http import urlencode
 
 import pytest
+from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
 
 from accounts.models import Kind, Role, User
-from codebase.models import RepositoryCatalog, ServiceAccountRepository
+from codebase.models import RepositoryAccess, RepositoryCatalog, ServiceAccountRepository
 
 
 def _patch(client, account, **payload):
@@ -150,7 +151,10 @@ class TestServiceAccountRepositories:
         first = _add(admin_client, service_account, " acme/web-shop ")
         again = _add(admin_client, service_account, "acme/web-shop")
 
-        assert (first.status_code, first.json()) == (201, {"repo_id": "acme/web-shop", "reachable": True})
+        assert (first.status_code, first.json()) == (
+            201,
+            {"repo_id": "acme/web-shop", "reachable": True, "subscribers": []},
+        )
         assert again.status_code == 201
         assert _listed(service_account) == ["acme/web-shop"]
 
@@ -208,3 +212,116 @@ class TestServiceAccountRepositories:
         assert _add(admin_client, member_user, "acme/web-shop").status_code == 404
         assert _remove(admin_client, member_user, "acme/web-shop").status_code == 404
         assert not ServiceAccountRepository.objects.exists()
+
+
+def _subscribe(client, account, repo_id, user_id):
+    url = reverse("api:service_account_subscriber_add", args=[account.pk])
+    payload = {"repo_id": repo_id, "user_id": user_id}
+    return client.post(url, data=json.dumps(payload), content_type="application/json")
+
+
+def _unsubscribe(client, account, repo_id, user_id):
+    url = reverse("api:service_account_subscriber_remove", args=[account.pk])
+    return client.delete(f"{url}?{urlencode({'repo_id': repo_id, 'user_id': user_id})}")
+
+
+def _reader(username: str, name: str, level: str = "write", **fields) -> User:
+    person = User.objects.create_user(username=username, email=f"{username}@test.com", name=name, **fields)
+    SocialAccount.objects.create(user=person, provider="gitlab", uid=f"uid-{username}")
+    if level:
+        RepositoryAccess.objects.create(
+            provider="gitlab",
+            uid=f"uid-{username}",
+            username=username,
+            repo_id="acme/web-shop",
+            access_level=level,
+            synced_at=timezone.now(),
+        )
+    return person
+
+
+def _subscribers(account) -> list[str]:
+    row = ServiceAccountRepository.objects.get(service_account=account, repo_id="acme/web-shop")
+    return sorted(row.subscribers.values_list("username", flat=True))
+
+
+@pytest.mark.django_db
+class TestServiceAccountSubscribers:
+    @pytest.fixture(autouse=True)
+    def web_shop(self, service_account):
+        return ServiceAccountRepository.objects.create(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+
+    def test_add_answers_the_chip_once_and_remove_takes_it_off(self, admin_client, service_account):
+        bruno = _reader("bruno", "Bruno Reis", level="read")
+
+        first = _subscribe(admin_client, service_account, "acme/web-shop", bruno.pk)
+        again = _subscribe(admin_client, service_account, "acme/web-shop", bruno.pk)
+
+        assert first.status_code == 201
+        chip = first.json()
+        assert {key: chip[key] for key in ("id", "name", "initials", "tag", "warn")} == {
+            "id": bruno.pk,
+            "name": "Bruno Reis",
+            "initials": "BR",
+            "tag": "read-only",
+            "warn": False,
+        }
+        assert (again.status_code, again.json()) == (201, chip)
+        assert _subscribers(service_account) == ["bruno"]
+
+        removed = _unsubscribe(admin_client, service_account, "acme/web-shop", bruno.pk)
+        absent = _unsubscribe(admin_client, service_account, "acme/web-shop", bruno.pk)
+
+        assert (removed.status_code, absent.status_code) == (204, 204)
+        assert _subscribers(service_account) == []
+
+    def test_a_listed_repository_added_again_answers_its_subscribers(self, admin_client, service_account, web_shop):
+        _catalog("acme/web-shop")
+        web_shop.subscribers.add(_reader("carla", "Carla Mendes"))
+
+        response = _add(admin_client, service_account, "acme/web-shop")
+
+        assert [chip["name"] for chip in response.json()["subscribers"]] == ["Carla Mendes"]
+
+    @pytest.mark.parametrize(
+        ("who", "detail"),
+        [
+            ("unreadable", "Brenda Lopes can't read acme/web-shop, so Brenda Lopes can't subscribe to it."),
+            ("inactive", "Eva Rocha is inactive, so Eva Rocha can't subscribe to acme/web-shop."),
+            ("service_account", "RT is a service account, so it can't subscribe to acme/web-shop."),
+        ],
+    )
+    def test_a_refusal_says_why(self, admin_client, service_account, who, detail):
+        user = {
+            "unreadable": lambda: _reader("brenda", "Brenda Lopes", level=""),
+            "inactive": lambda: _reader("eva", "Eva Rocha", is_active=False),
+            "service_account": lambda: service_account,
+        }[who]()
+
+        response = _subscribe(admin_client, service_account, "acme/web-shop", user.pk)
+
+        assert (response.status_code, response.json()) == (422, {"detail": detail})
+        assert _subscribers(service_account) == []
+
+    def test_an_unlisted_repository_or_an_unknown_user_is_404(self, admin_client, service_account):
+        carla = _reader("carla", "Carla Mendes")
+
+        assert _subscribe(admin_client, service_account, "acme/infra", carla.pk).status_code == 404
+        assert _subscribe(admin_client, service_account, "acme/web-shop", 999_999).status_code == 404
+        assert _subscribers(service_account) == []
+
+    def test_a_member_gets_403(self, member_client, service_account, web_shop):
+        carla = _reader("carla", "Carla Mendes")
+        web_shop.subscribers.add(carla)
+
+        assert _subscribe(member_client, service_account, "acme/web-shop", carla.pk).status_code == 403
+        assert _unsubscribe(member_client, service_account, "acme/web-shop", carla.pk).status_code == 403
+        assert _subscribers(service_account) == ["carla"]
+
+    def test_a_person_is_404(self, admin_client, member_user):
+        carla = _reader("carla", "Carla Mendes")
+
+        assert _subscribe(admin_client, member_user, "acme/web-shop", carla.pk).status_code == 404
+        assert _unsubscribe(admin_client, member_user, "acme/web-shop", carla.pk).status_code == 404

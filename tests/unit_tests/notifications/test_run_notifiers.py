@@ -1,10 +1,14 @@
+import json
 import logging
 import uuid
 from unittest.mock import patch
 
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 import pytest
+from allauth.socialaccount.models import SocialAccount
+from notifications.channels.renderers import rocketchat, telegram
 from notifications.choices import ChannelType, EnvelopeStatus, EventType
 from notifications.models import Notification, NotificationDelivery, RunAudience, RunEnvelope
 from notifications.policy import NOTIFY_WORTHY_STATUSES, RECLASSIFY_MAX_AGE
@@ -14,6 +18,7 @@ from notifications.run_notifiers import (
     NOTABLE_RUNS_CONTEXT_LIMIT,
     deliver_to_recipients,
     emit_run_notification,
+    resolve_batch_recipients,
     resolve_recipients,
 )
 from notifications.tasks import _redrive_run
@@ -21,6 +26,7 @@ from sessions.legs import NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import Role, User
+from codebase.models import RepositoryAccess
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
@@ -860,7 +866,7 @@ class TestNeedsInputNotification:
 
 
 RT_REPO = "acme/infra"
-RT_WHY = "RT's runs on acme/infra reach every admin, so you got this as an admin."
+RT_WHY = "No subscriber of acme/infra can read it, so every admin got this. Add a subscriber on RT's page."
 
 
 @pytest.fixture
@@ -883,6 +889,20 @@ def _account_run(account, *, status=EnvelopeStatus.FAILED, summary="Disk is full
 
 def _recipients(**filters) -> set[str]:
     return set(Notification.objects.filter(**filters).values_list("recipient__username", flat=True))
+
+
+def _person(username: str, repo_id: str, level: str) -> User:
+    person = User.objects.create_user(username=username, email=f"{username}@test.com")
+    SocialAccount.objects.create(user=person, provider="gitlab", uid=f"uid-{username}")
+    RepositoryAccess.objects.create(
+        provider="gitlab",
+        uid=f"uid-{username}",
+        username=username,
+        repo_id=repo_id,
+        access_level=level,
+        synced_at=timezone.now(),
+    )
+    return person
 
 
 @pytest.mark.django_db
@@ -938,16 +958,20 @@ class TestServiceAccountRuns:
             assert notification.body == f"Disk is full\n\n{RT_WHY}"
             assert notification.context["why"] == RT_WHY
 
-    def test_people_chosen_for_the_run_hear_it_without_a_why(self, service_account, admins, member_user):
-        run, envelope = _account_run(service_account)
-        RunAudience.objects.create(run=run, user=member_user, fallback=False)
+    def test_each_subscriber_is_told_why_and_a_reader_that_answering_needs_write(self, service_account, admins):
+        carla, bruno = _person("carla", RT_REPO, "write"), _person("bruno", RT_REPO, "read")
+        run, envelope = _account_run(service_account, status=EnvelopeStatus.NEEDS_INPUT, summary="Which branch?")
+        RunAudience.objects.bulk_create([RunAudience(run=run, user=p, fallback=False) for p in (carla, bruno)])
 
         emit_run_notification(run, envelope)
 
-        notification = Notification.objects.get()
-        assert notification.recipient == member_user
-        assert notification.body == "Disk is full"
-        assert "why" not in notification.context
+        subscribed = "You get RT's runs on acme/infra because an admin subscribed you."
+        read_only = f"{subscribed} You can read this session; answering needs write access."
+        bodies = {n.recipient.username: (n.body, n.context["why"]) for n in Notification.objects.all()}
+        assert bodies == {
+            "carla": (f"Which branch?\n\n{subscribed}", subscribed),
+            "bruno": (f"Which branch?\n\n{read_only}", read_only),
+        }
 
     def test_a_run_of_a_schedule_the_account_owns_reaches_its_audience(self, service_account, admins):
         schedule = ScheduledJob.objects.create(
@@ -1030,12 +1054,39 @@ class TestServiceAccountRuns:
 
         self._classify_batch(runs)
 
-        why = "RT's runs on acme/infra, acme/web reach every admin, so you got this as an admin."
+        why = (
+            "No subscriber of acme/infra, acme/web can read them, so every admin got this. Add a subscriber on RT's "
+            "page."
+        )
         rollups = list(Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED))
         assert {rollup.recipient.username for rollup in rollups} == {"admin", "dora"}
         for rollup in rollups:
-            assert rollup.body.endswith(f" (of 2 runs).\n\n{why}")
+            assert rollup.subject == "RT's batch: 2/2 need a look — acme/infra, acme/web"
+            assert rollup.body == (
+                "2 of RT's runs on your repositories: 0 found issues, 0 waiting for input, 0 need attention, "
+                f"2 failed, 0 all-clear.\n\n{why}"
+            )
             assert rollup.context["why"] == why
+
+    def test_a_batch_of_a_schedule_the_account_owns_names_the_schedule(self, service_account, admins):
+        schedule = ScheduledJob.objects.create(
+            user=service_account,
+            name="nightly",
+            prompt="p",
+            repos=[{"repo_id": "acme/infra", "ref": ""}, {"repo_id": "acme/web", "ref": ""}],
+        )
+        runs = _make_run_batch(
+            service_account,
+            statuses=[RunStatus.SUCCESSFUL] * 2,
+            repos=["acme/infra", "acme/web"],
+            scheduled_job=schedule,
+        )
+
+        self._classify_batch(runs)
+
+        rollups = Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED)
+        assert {rollup.recipient.username for rollup in rollups} == {"admin", "dora"}
+        assert set(rollups.values_list("subject", flat=True)) == {"'nightly' batch: 2/2 need a look — RT"}
 
     def test_a_batch_rollup_reaches_everyone_who_hears_one_of_its_runs(self, service_account, admins, member_user):
         first, second = _make_run_batch(service_account, statuses=[RunStatus.SUCCESSFUL] * 2)
@@ -1045,3 +1096,130 @@ class TestServiceAccountRuns:
         self._classify_batch([first, second])
 
         assert _recipients(event_type=EventType.JOB_BATCH_FINISHED) == {"member", "dora"}
+
+
+@pytest.mark.django_db
+class TestServiceAccountBatch:
+    """RT's batch: Carla and Bruno subscribe to web-shop, which asks; infra fails and billing-api is all-clear, so
+    every admin hears those two."""
+
+    @pytest.fixture
+    def batch(self, service_account, admins):
+        carla, bruno = _person("carla", "acme/web-shop", "write"), _person("bruno", "acme/web-shop", "read")
+        web_shop, infra, billing = _make_run_batch(
+            service_account,
+            statuses=[RunStatus.SUCCESSFUL] * 3,
+            repos=["acme/web-shop", "acme/infra", "acme/billing-api"],
+        )
+        Run.objects.filter(pk=web_shop.pk).update(input_tokens=10, output_tokens=5, total_tokens=15, cost_usd="0.25")
+        Run.objects.filter(pk=infra.pk).update(input_tokens=100, output_tokens=50, total_tokens=150, cost_usd="2")
+        RunAudience.objects.bulk_create([
+            RunAudience(run=web_shop, user=carla, fallback=False),
+            RunAudience(run=web_shop, user=bruno, fallback=False),
+            *[RunAudience(run=run, user=admin, fallback=True) for run in (infra, billing) for admin in admins],
+        ])
+        statuses = {
+            web_shop: EnvelopeStatus.NEEDS_INPUT,
+            infra: EnvelopeStatus.FAILED,
+            billing: EnvelopeStatus.ALL_CLEAR,
+        }
+        for run, status in statuses.items():
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now())
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, status, summary=f"{run.repo_id} summary"))
+        return web_shop
+
+    def test_each_member_hears_one_rollup_over_their_runs_only(self, batch):
+        rollups = {
+            n.recipient.username: n for n in Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED)
+        }
+
+        assert set(rollups) == {"carla", "bruno", "admin", "dora"}
+        subscribed = "You get RT's runs on acme/web-shop because an admin subscribed you."
+        for name in ("carla", "bruno"):
+            rollup = rollups[name]
+            assert rollup.subject == "RT's batch: 1/1 need a look — acme/web-shop"
+            assert rollup.body == (
+                "1 of RT's runs on your repositories: 0 found issues, 1 waiting for input, 0 need attention, "
+                f"0 failed, 0 all-clear.\n\n{subscribed}"
+            )
+            assert [row["label"] for row in rollup.context["notable_runs"]] == ["acme/web-shop"]
+            assert (rollup.context["repo_ids"], rollup.context["total"]) == (["acme/web-shop"], 1)
+            assert (rollup.context["total_tokens"], rollup.context["cost_usd"]) == (15, 0.25)
+        fallback = (
+            "No subscriber of acme/billing-api, acme/infra can read them, so every admin got this. Add a subscriber "
+            "on RT's page."
+        )
+        for name in ("admin", "dora"):
+            rollup = rollups[name]
+            assert rollup.subject == "RT's batch: 1/2 need a look — acme/billing-api, acme/infra"
+            assert rollup.body == (
+                "2 of RT's runs on your repositories: 0 found issues, 0 waiting for input, 0 need attention, "
+                f"1 failed, 1 all-clear.\n\n{fallback}"
+            )
+            assert [row["label"] for row in rollup.context["notable_runs"]] == ["acme/infra"]
+            assert rollup.context["repo_ids"] == ["acme/billing-api", "acme/infra"]
+            assert (rollup.context["total_tokens"], rollup.context["cost_usd"]) == (150, 2.0)
+        assert len({rollup.source_id for rollup in rollups.values()}) == 1
+
+    def test_a_member_heard_as_subscriber_and_as_fallback_reads_both_lines(self, service_account, admins):
+        admin = admins[0]
+        web_shop, infra = _make_run_batch(
+            service_account, statuses=[RunStatus.SUCCESSFUL] * 2, repos=["acme/web-shop", "acme/infra"]
+        )
+        RunAudience.objects.bulk_create([
+            RunAudience(run=web_shop, user=admin, fallback=False),
+            RunAudience(run=infra, user=admin, fallback=True),
+        ])
+        for run in (web_shop, infra):
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now())
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, EnvelopeStatus.FAILED))
+
+        rollup = Notification.objects.get(event_type=EventType.JOB_BATCH_FINISHED, recipient=admin)
+        why = (
+            "You get RT's runs on acme/web-shop because an admin subscribed you. No subscriber of acme/infra can "
+            "read it, so every admin got this. Add a subscriber on RT's page."
+        )
+        assert rollup.body.endswith(f"all-clear.\n\n{why}")
+        assert rollup.context["why"] == why
+
+    def test_every_channel_shows_a_member_only_their_repositories_counts_and_spend(self, batch):
+        for rollup in Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED):
+            context = {"notification": rollup, "link_absolute_url": ""}
+            rocketchat_text, attachments = rocketchat.render(rollup)
+            rendered = " ".join([
+                render_to_string("notifications/emails/notification.html", context),
+                render_to_string("notifications/emails/notification.txt", context),
+                rocketchat_text,
+                json.dumps(attachments),
+                telegram.render(rollup)[0],
+            ])
+            web_shop = ["acme/web-shop", "10 in · 5 out", "$0.25"]
+            elsewhere = ["acme/infra", "acme/billing-api", "100 in · 50 out", "$2.00"]
+            shown, hidden = (
+                (web_shop, elsewhere) if rollup.recipient.username in ("carla", "bruno") else (elsewhere, web_shop)
+            )
+            assert [word for word in shown if word not in rendered] == [], rollup.recipient.username
+            assert [word for word in hidden if word in rendered] == [], rollup.recipient.username
+
+    def test_a_member_whose_runs_are_all_clear_gets_no_rollup_and_redrive_expects_none(self, service_account, admins):
+        carla = _person("carla", "acme/web-shop", "write")
+        web_shop, infra = _make_run_batch(
+            service_account, statuses=[RunStatus.SUCCESSFUL] * 2, repos=["acme/web-shop", "acme/infra"]
+        )
+        RunAudience.objects.create(run=web_shop, user=carla, fallback=False)
+        RunAudience.objects.bulk_create([RunAudience(run=infra, user=admin, fallback=True) for admin in admins])
+        for run, status in ((web_shop, EnvelopeStatus.ALL_CLEAR), (infra, EnvelopeStatus.FAILED)):
+            Run.objects.filter(pk=run.pk).update(finished_at=timezone.now())
+            run.refresh_from_db()
+            emit_run_notification(run, _classify(run, status))
+
+        assert _recipients(event_type=EventType.JOB_BATCH_FINISHED) == {"admin", "dora"}
+        assert set(resolve_batch_recipients(infra, Run.objects.by_batch(infra.batch_id))) == {
+            admin.pk for admin in admins
+        }
+        infra = Run.objects.select_related("envelope", "user", "session").get(pk=infra.pk)
+        with patch("notifications.tasks._notify_classified") as re_emit:
+            assert _redrive_run(infra) is False
+        re_emit.assert_not_called()

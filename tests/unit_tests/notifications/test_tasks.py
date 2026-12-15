@@ -1216,3 +1216,24 @@ async def test_classification_records_its_spend_for_the_run():
         run.session_id,
         run.repo_id,
     )
+
+
+@pytest.mark.django_db
+def test_redrive_of_a_service_accounts_batch_expects_no_rollup_for_a_member_whose_runs_are_all_clear(
+    service_account, member_user, two_admins
+):
+    admin, dora = two_admins
+    batch_id = uuid.uuid4()
+    failed = _classified_finished_run(service_account, batch_id=batch_id)
+    clear = _classified_finished_run(service_account, status=EnvelopeStatus.ALL_CLEAR, batch_id=batch_id)
+    RunAudience.objects.bulk_create([RunAudience(run=failed, user=a, fallback=True) for a in (admin, dora)])
+    RunAudience.objects.create(run=clear, user=member_user, fallback=False)
+    for recipient in (admin, dora):
+        _delivered_to(
+            recipient, source_type="sessions.Batch", source_id=str(batch_id), event_type=EventType.JOB_BATCH_FINISHED
+        )
+
+    with patch("notifications.tasks._notify_classified") as re_emit:
+        assert _redrive_run(failed) is False
+
+    re_emit.assert_not_called()

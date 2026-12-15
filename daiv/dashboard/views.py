@@ -355,16 +355,22 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
                 "name": account.name,
                 "active": account.is_active,
                 "repositories": [
-                    {"repo_id": row.repo_id, "reachable": row.reachable} for row in page["repository_rows"]
+                    {"repo_id": row.repo_id, "reachable": row.reachable, "subscribers": row.subscribers}
+                    for row in page["repository_rows"]
                 ],
                 "repositoryAddUrl": reverse("api:service_account_repository_add", args=[account.pk]),
                 "repositoryRemoveUrl": reverse("api:service_account_repository_remove", args=[account.pk]),
+                "subscriberAddUrl": reverse("api:service_account_subscriber_add", args=[account.pk]),
+                "subscriberRemoveUrl": reverse("api:service_account_subscriber_remove", args=[account.pk]),
                 "labels": {
                     "active": gettext("Active"),
                     "inactive": gettext("Inactive"),
                     "saveError": gettext("Couldn't save. Check your connection and try again."),
                     "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
                     "removeRepository": gettext("Remove %(slug)s"),
+                    "addSubscriber": gettext("Add subscriber to %(slug)s"),
+                    "removeSubscriber": gettext("Remove %(name)s from %(slug)s's subscribers"),
+                    "removalNote": gettext("Removing it also unsubscribes %(names)s."),
                 },
             },
             **page,

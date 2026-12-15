@@ -11,6 +11,7 @@ from codebase.authorization import (
     RepositoryAccessDenied,
     RepositoryFacets,
     RepositoryMatches,
+    RepositoryStanding,
     assert_can_run,
     assert_catalogued,
     can_run,
@@ -19,6 +20,7 @@ from codebase.authorization import (
     is_catalogued,
     platform_account_can_view,
     platform_account_can_write,
+    repository_standings,
     runnable_repo_ids,
     runnable_repository_facets,
     runnable_repository_matches,
@@ -797,3 +799,56 @@ class TestSearchRunnableRepositoriesExclude:
         result = search_runnable_repositories(admin_user, limit=2, exclude=["a/four", "a/one"])
 
         assert [r.slug for r in result] == ["a/three", "a/two"]
+
+
+class TestRepositoryStandings:
+    def _person(self, django_user_model, username: str, provider: str | None, level: RepoAccessLevel | None = None):
+        person = django_user_model.objects.create_user(username=username, email=f"{username}@test.com")
+        if provider is not None:
+            SocialAccount.objects.create(user=person, provider=provider, uid=f"uid-{username}")
+        if level is not None:
+            RepositoryAccess.objects.create(
+                provider=provider,
+                uid=f"uid-{username}",
+                username=username,
+                repo_id="acme/web-shop",
+                access_level=level,
+                synced_at=timezone.now(),
+            )
+        return person
+
+    def test_each_user_stands_on_their_access_on_the_connected_platform(
+        self, django_user_model, admin_user, service_account, fresh_sync, platform, django_assert_max_num_queries
+    ):
+        carla = self._person(django_user_model, "carla", platform, RepoAccessLevel.WRITE)
+        bruno = self._person(django_user_model, "bruno", platform, RepoAccessLevel.READ)
+        brenda = self._person(django_user_model, "brenda", platform)
+        bernardo = self._person(django_user_model, "bernardo", None)
+        elsewhere = self._person(django_user_model, "elsewhere", _other(platform))
+        _catalog("acme/web-shop", provider=platform)
+        _list(service_account, platform, "acme/web-shop")
+        users = [carla, bruno, brenda, bernardo, elsewhere, admin_user, service_account]
+        cache.set("repo-access:backstop-probe", True, 60)
+
+        with django_assert_max_num_queries(3):
+            standings = repository_standings(users, "acme/web-shop")
+
+        assert standings == {
+            carla.pk: RepositoryStanding.WRITE,
+            bruno.pk: RepositoryStanding.READ,
+            brenda.pk: RepositoryStanding.UNREADABLE,
+            bernardo.pk: RepositoryStanding.UNLINKED,
+            elsewhere.pk: RepositoryStanding.UNLINKED,
+            admin_user.pk: RepositoryStanding.WRITE,
+            service_account.pk: RepositoryStanding.WRITE,
+        }
+
+    def test_a_stale_row_or_an_unknown_level_cant_read(self, django_user_model, fresh_sync):
+        stale = self._person(django_user_model, "stale", "gitlab")
+        _grant("uid-stale", "acme/web-shop", RepoAccessLevel.WRITE, synced_at=timezone.now() - _STALE)
+        odd = self._person(django_user_model, "odd", "gitlab")
+        _grant("uid-odd", "acme/web-shop", "owner")
+
+        standings = repository_standings([stale, odd], "acme/web-shop")
+
+        assert standings == {stale.pk: RepositoryStanding.UNREADABLE, odd.pk: RepositoryStanding.UNREADABLE}

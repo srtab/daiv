@@ -1474,6 +1474,40 @@ html {
   /* Indented past the repo icon and its gap, so the note lines up under the slug. */
   .sa-repo__note { @apply mt-1.5 ml-[1.625rem] flex items-start gap-1.5 text-[11px] leading-snug text-text-faint; }
   .sa-repo__note-icon { @apply mt-px h-3.5 w-3.5 shrink-0; }
+  .sa-repo__note-icon--warn { @apply text-status-found; }
+  .sa-repo__subs { @apply mt-2.5 ml-[1.625rem] flex flex-wrap items-center gap-1.5; }
+  .sa-repo__label { @apply mr-1 text-[12px] text-text-faint; }
+
+  .sa-chip {
+    @apply inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-2 py-0.5 pr-0.5 pl-1
+      text-[13px] font-medium text-text;
+  }
+  .sa-chip--warn { border-color: var(--edge-found); }
+  .sa-chip__tag { @apply font-mono text-[11px] text-text-faint; }
+  .sa-chip--warn .sa-chip__tag { @apply text-status-found; }
+  .sa-chip__x {
+    @apply rounded-full px-1.5 leading-none text-text-faint transition-colors duration-(--motion-fast)
+      hover:text-text disabled:cursor-default disabled:opacity-50;
+  }
+  .sa-add {
+    @apply inline-flex h-[26px] items-center gap-1.5 rounded-full border border-dashed border-border px-2.5
+      text-[13px] font-medium text-text-muted transition-colors duration-(--motion-fast)
+      hover:border-(--edge-strong) hover:text-text disabled:cursor-default disabled:opacity-50;
+  }
+  .sa-add--icon { @apply w-[26px] justify-center px-0; }
+
+  .sa-pop__opt {
+    @apply flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[14px] text-text hover:bg-surface-3;
+  }
+  /* Greyed by the avatar and the name, never by opacity on the row, so the reason stays AA-legible. */
+  .sa-pop__opt[aria-disabled="true"] { @apply cursor-not-allowed hover:bg-transparent; }
+  .sa-pop__opt[aria-disabled="true"] .avatar { @apply opacity-50; }
+  .sa-pop__body { @apply min-w-0 flex-1; }
+  .sa-pop__name { @apply block truncate text-text-strong; }
+  .sa-pop__opt[aria-disabled="true"] .sa-pop__name { @apply text-text-muted; }
+  .sa-pop__hint { @apply block truncate text-[12px] text-text-faint; }
+  .sa-pop__why { @apply block text-[11px] leading-snug text-status-found; }
+  .sa-pop__foot { @apply mt-2 border-t border-border px-2 pt-2 text-[12px] text-text-faint; }
 }
 
 /* -- Status badge variants ------------------------------------------------ */

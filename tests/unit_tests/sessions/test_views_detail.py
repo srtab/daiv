@@ -2190,7 +2190,10 @@ def test_an_admin_the_fallback_reached_is_told_why(admin_client, admin_user, ser
     notice = _fallback_notice(_get_detail(admin_client, session))
 
     assert _words(notice.select_one(".notice__title")) == "You got this as an admin."
-    assert _words(notice.select_one(".notice__body")) == "RT's runs on acme/infra reach every admin. Open RT's page"
+    assert _words(notice.select_one(".notice__body")) == (
+        "No subscriber of acme/infra can read it, so DAIV asked every admin. Add a subscriber on RT's page so the "
+        "right person hears next time. Open RT's page"
+    )
     assert notice.select_one("a")["href"] == reverse("service_account_detail", args=[service_account.pk])
 
 

@@ -445,8 +445,8 @@ msgid "Run audience members"
 msgstr "Membros da audiência da execução"
 
 #, python-brace-format
-msgid "{account}'s runs on {repos} reach every admin, so you got this as an admin."
-msgstr "As execuções de {account} em {repos} chegam a todos os administradores, por isso recebeu isto como administrador."
+msgid "You get {account}'s runs on {repos} because an admin subscribed you."
+msgstr "Recebe as execuções de {account} em {repos} porque um administrador o subscreveu."
 
 #, python-format
 msgid "%(account)s found %(count)d issue(s) on %(repo)s"
@@ -490,3 +490,22 @@ msgstr "{account} é o proprietário deste agendamento, por isso todos os admini
 
 msgid "As admin"
 msgstr "Como administrador"
+
+msgid "You can read this session; answering needs write access."
+msgstr "Pode ler esta sessão; responder exige acesso de escrita."
+
+#, python-brace-format
+msgid "No subscriber of {repos} can read them, so every admin got this. Add a subscriber on {account}'s page."
+msgstr "Nenhum subscritor de {repos} os consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
+
+#, python-brace-format
+msgid "No subscriber of {repos} can read it, so every admin got this. Add a subscriber on {account}'s page."
+msgstr "Nenhum subscritor de {repos} o consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
+
+#, python-format
+msgid "%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s"
+msgstr "Lote de %(account)s: %(notable)d/%(total)d precisam de atenção — %(repos)s"
+
+#, python-format
+msgid "%(total)d of %(account)s's runs on your repositories: %(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear."
+msgstr "%(total)d execuções de %(account)s nos seus repositórios: %(found)d encontraram problemas, %(needs_input)d à espera de resposta, %(needs)d precisam de atenção, %(failed)d falharam, %(clear)d sem problemas."

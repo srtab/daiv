@@ -4,6 +4,7 @@ import logging
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from django.core.cache import cache
@@ -78,7 +79,12 @@ def _fresh_rows(uid: str):
     Centralizes the provider + identity + freshness scoping shared by every authorization
     query so no call site can drift on the security-load-bearing freshness filter.
     """
-    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid=uid)
+    return _fresh_rows_of([uid])
+
+
+def _fresh_rows_of(uids: Iterable[str]):
+    """:func:`_fresh_rows` for several uids at once."""
+    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid__in=uids)
 
 
 def _maybe_enqueue_backstop() -> None:
@@ -464,6 +470,56 @@ def runnable_repository_matches(
         if len(candidates) < limit:
             candidates.append((slug, default_branch))
     return RepositoryMatches(total=total, candidates=candidates, matching_selected=matching_selected)
+
+
+class RepositoryStanding(StrEnum):
+    """What a user may do on one repository, as the subscriber picker and chips say it."""
+
+    WRITE = "write"
+    READ = "read"
+    UNREADABLE = "unreadable"
+    UNLINKED = "unlinked"
+
+
+def repository_standings(users: Iterable[User], repo_id: str) -> dict[int, RepositoryStanding]:
+    """Each user's standing on ``repo_id`` by pk, reading the people's links and access rows in one query each: a
+    person with no platform account linked on the connected platform is ``UNLINKED``; an admin is ``WRITE``; a service
+    account stands on its reach."""
+    from allauth.socialaccount.models import SocialAccount
+
+    users = list(users)
+    _maybe_enqueue_backstop()
+    standings: dict[int, RepositoryStanding] = {}
+    people = []
+    for user in users:
+        if user.is_admin:
+            standings[user.pk] = RepositoryStanding.WRITE
+        elif user.is_service_account:
+            reached = _service_account_reach(user).filter(slug=repo_id).exists()
+            standings[user.pk] = RepositoryStanding.WRITE if reached else RepositoryStanding.UNREADABLE
+        else:
+            people.append(user)
+    if not people:
+        return standings
+    # dict() keeps the last uid per user: the lowest pk, as `_identity`'s `.first()` picks.
+    uids = dict(
+        SocialAccount.objects
+        .filter(user_id__in=[person.pk for person in people], provider=_provider())
+        .order_by("-pk")
+        .values_list("user_id", "uid")
+    )
+    levels = dict(_fresh_rows_of(uids.values()).filter(repo_id=repo_id).values_list("uid", "access_level"))
+    for person in people:
+        uid = uids.get(person.pk)
+        if uid is None:
+            standings[person.pk] = RepositoryStanding.UNLINKED
+        elif levels.get(uid) == RepoAccessLevel.WRITE:
+            standings[person.pk] = RepositoryStanding.WRITE
+        elif levels.get(uid) == RepoAccessLevel.READ:
+            standings[person.pk] = RepositoryStanding.READ
+        else:
+            standings[person.pk] = RepositoryStanding.UNREADABLE
+    return standings
 
 
 # Only the wrappers with async call sites are exported; add more via ``sync_to_async`` as needed.

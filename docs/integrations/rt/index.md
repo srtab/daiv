@@ -39,15 +39,16 @@ The scrip is fire-and-forget. It submits the job with a 5-second socket timeout 
 
 ## Set up RT's service account
 
-RT runs on a DAIV [service account](../../getting-started/accounts.md#service-accounts): the scrip submits its jobs with the service account's API key, so they keep working when the person who set them up leaves. RT's runs show under the service account's name, with its own rate limit, and load the RT MCP server as one of its personal servers rather than a global one, so no person's run can comment on tickets through it. When one of RT's runs asks a question or fails, every active admin hears it, as [Service accounts](../../getting-started/accounts.md#service-accounts) describes.
+RT runs on a DAIV [service account](../../getting-started/accounts.md#service-accounts): the scrip submits its jobs with the service account's API key, so they keep working when the person who set them up leaves. RT's runs show under the service account's name, with its own rate limit, and load the RT MCP server as one of its personal servers rather than a global one, so no person's run can comment on tickets through it. When one of RT's runs asks a question or fails, the eligible people subscribed to its repository hear it, or every active admin when none is eligible, as [Service accounts](../../getting-started/accounts.md#service-accounts) describes.
 
 !!! warning "DAIV shows an API key once"
     The key has the form `prefix.secret`. Store it when you create it: you cannot retrieve it later.
 
 1. Under **Admin** → **Users**, create a service account for RT, for example named `RT`, as [Create a service account](../../getting-started/accounts.md#create-a-service-account) describes.
 2. On its page, under **Repositories**, add every repository you map in `%QUEUE_REPO_MAP`, as [List a service account's repositories](../../getting-started/accounts.md#list-a-service-accounts-repositories) describes.
-3. On its page, under **MCP servers**, add the RT MCP server, as [Give a service account MCP servers](../../getting-started/accounts.md#give-a-service-account-mcp-servers) describes.
-4. On its page, under **API keys**, create a key for the scrip and copy it, as [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys) describes.
+3. On each repository's row, subscribe the people who should answer RT's questions there, as [Subscribe people to a service account's repositories](../../getting-started/accounts.md#subscribe-people-to-a-service-accounts-repositories) describes.
+4. On its page, under **MCP servers**, add the RT MCP server, as [Give a service account MCP servers](../../getting-started/accounts.md#give-a-service-account-mcp-servers) describes.
+5. On its page, under **API keys**, create a key for the scrip and copy it, as [Create and revoke a service account's API keys](../../getting-started/accounts.md#create-and-revoke-a-service-accounts-api-keys) describes.
 
 ## Configure RT
 

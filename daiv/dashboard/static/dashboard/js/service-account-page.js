@@ -1,11 +1,18 @@
 /**
- * A service account's page: the inline name field, Deactivate / Activate and the Repositories list, each saved on its
- * own, its control disabled while the save runs. A refused name (422) shows the server's message under the field; any
- * other failure shows a toast, a refused repository's message or the save error, and puts the saved value back.
- * The picker's rows are `codebase/_repo_picker_options.html`, which call `toggleRepo` and its siblings here.
+ * A service account's page: the inline name field, Deactivate / Activate, the Repositories list and each repository's
+ * subscribers, each saved on its own, its control disabled while the save runs. A refused name (422) shows the
+ * server's message under the field; any other failure shows a toast, a refused repository's or subscriber's message or
+ * the save error, and puts the saved value back. The repository picker's rows are `codebase/_repo_picker_options.html`,
+ * which call `toggleRepo` and its siblings here; the subscriber picker's are `accounts/_subscriber_picker_list.html`,
+ * which call `addSubscriber`.
  */
 (function () {
   class SaveRefused extends Error {}
+
+  const copyRepository = (repo) => ({
+    ...repo,
+    subscribers: (repo.subscribers ?? []).map((person) => ({ ...person })),
+  });
 
   function serviceAccountPage({
     url,
@@ -15,6 +22,8 @@
     repositories = [],
     repositoryAddUrl = "",
     repositoryRemoveUrl = "",
+    subscriberAddUrl = "",
+    subscriberRemoveUrl = "",
     labels,
   }) {
     return {
@@ -24,22 +33,32 @@
       active,
       saving: null,
       nameError: "",
-      repositories: repositories.map((repo) => ({ ...repo })),
-      _savedRepositories: repositories.map((repo) => ({ ...repo })),
+      repositories: repositories.map(copyRepository),
+      _savedRepositories: repositories.map(copyRepository),
       repoSaving: false,
       removing: "",
       pickerOpen: false,
       pickerAnchor: null,
       repoLoading: false,
+      rowSaving: "",
+      subscriberPickerOpen: false,
+      subscriberAnchor: null,
+      subscriberRepo: "",
+      subscriberLoading: false,
       _announceOpen: null,
 
       init() {
-        this._announceOpen = window.surfaceGroup.join(() => this.closeRepoPicker());
+        this._announceOpen = window.surfaceGroup.join(() => {
+          this.closeRepoPicker();
+          this.closeSubscriberPicker();
+        });
         this.$el.addEventListener("htmx:beforeRequest", (event) => {
           if (event.target === this.$refs.repoSearch) this.repoLoading = true;
+          if (event.target === this.$refs.subscriberSearch) this.subscriberLoading = true;
         });
         this.$el.addEventListener("htmx:afterSwap", (event) => {
           if (event.target === this.$refs.repoPickerList) this.repoLoading = false;
+          if (event.target === this.$refs.subscriberPickerList) this.subscriberLoading = false;
         });
         for (const name of ["htmx:sendError", "htmx:responseError"]) {
           this.$el.addEventListener(name, (event) => this._pickerRequestFailed(event.target));
@@ -157,6 +176,7 @@
 
       openRepoPicker(trigger = null) {
         if (this.repoSaving) return;
+        this.closeSubscriberPicker();
         this.pickerAnchor = trigger ? this._anchorUnder(trigger) : null;
         this.pickerOpen = true;
         this._announceOpen();
@@ -197,13 +217,16 @@
         if (target === this.$refs.repoSearch) {
           this.repoLoading = false;
           window.pickerError.showIn(this.$refs.repoPickerList);
+        } else if (target === this.$refs.subscriberSearch) {
+          this.subscriberLoading = false;
+          window.pickerError.showIn(this.$refs.subscriberPickerList);
         } else if (target?.matches?.("[data-picker-sentinel]")) {
           target.replaceWith(window.pickerError.row(target));
         }
       },
 
       _restoreRepositories(error) {
-        this.repositories = this._savedRepositories.map((repo) => ({ ...repo }));
+        this.repositories = this._savedRepositories.map(copyRepository);
         window.showToast(error instanceof SaveRefused ? error.message : this.labels.saveError, "error");
       },
 
@@ -216,17 +239,17 @@
         if (this.repoSaving || this.repositories.some((repo) => repo.repo_id === slug)) return;
         this.closeRepoPicker();
         this.repoSaving = true;
-        this.repositories = [...this.repositories, { repo_id: slug, reachable: true }];
+        this.repositories = [...this.repositories, { repo_id: slug, reachable: true, subscribers: [] }];
         try {
           const response = await this._request("POST", repositoryAddUrl, { repo_id: slug });
           if (response.status === 422) throw await this._refusal(response);
           if (!response.ok) throw new Error(`save failed: ${response.status}`);
-          const { repo_id, reachable } = await response.json();
+          const { repo_id, reachable, subscribers } = await response.json();
           this._savedRepositories = [
             ...this._savedRepositories.filter((repo) => repo.repo_id !== repo_id),
-            { repo_id, reachable },
+            copyRepository({ repo_id, reachable, subscribers }),
           ];
-          this.repositories = this._savedRepositories.map((repo) => ({ ...repo }));
+          this.repositories = this._savedRepositories.map(copyRepository);
         } catch (error) {
           this._restoreRepositories(error);
         } finally {
@@ -236,9 +259,17 @@
       },
 
       confirmRemove(slug) {
-        if (this.repoSaving) return;
+        if (this.repoSaving || this.rowSaving === slug) return;
         this.removing = slug;
         this.$refs.removeDialog.showModal();
+      },
+
+      get removalNote() {
+        const repo = this.repositories.find((row) => row.repo_id === this.removing);
+        if (!repo?.subscribers.length) return "";
+        const names = repo.subscribers.map((person) => person.name);
+        const list = new Intl.ListFormat(document.documentElement?.lang || undefined, { type: "conjunction" });
+        return this.labels.removalNote.replace("%(names)s", () => list.format(names));
       },
 
       async removeRepository() {
@@ -253,13 +284,137 @@
           );
           if (!response.ok) throw new Error(`save failed: ${response.status}`);
           this._savedRepositories = this._savedRepositories.filter((repo) => repo.repo_id !== slug);
-          this.repositories = this._savedRepositories.map((repo) => ({ ...repo }));
+          this.repositories = this._savedRepositories.map(copyRepository);
         } catch (error) {
           this._restoreRepositories(error);
         } finally {
           this.repoSaving = false;
           this.removing = "";
           this._focusAddRepository();
+        }
+      },
+
+      addSubscriberLabel(slug) {
+        return this.labels.addSubscriber.replace("%(slug)s", () => slug);
+      },
+
+      removeSubscriberLabel(person, slug) {
+        return this.labels.removeSubscriber.replace("%(name)s", () => person).replace("%(slug)s", () => slug);
+      },
+
+      subscriberLocked(slug) {
+        return this.repoSaving || Boolean(this.rowSaving);
+      },
+
+      rowNote(repo) {
+        if (!repo.subscribers.length) return "none";
+        return repo.subscribers.every((person) => person.warn) ? "ineligible" : "";
+      },
+
+      get subscriberExclude() {
+        const repo = this.repositories.find((row) => row.repo_id === this.subscriberRepo);
+        return (repo?.subscribers ?? []).map((person) => person.id).join(",");
+      },
+
+      // One subscriber save at a time: another row's save would hand `rowSaving` over before this one ends.
+      openSubscriberPicker(slug, trigger = null) {
+        if (this.subscriberLocked(slug) || this.rowSaving) return;
+        this.closeRepoPicker();
+        this.subscriberRepo = slug;
+        this.subscriberAnchor = trigger ? this._anchorUnder(trigger) : null;
+        this.subscriberPickerOpen = true;
+        this._announceOpen();
+        this.$nextTick(() => {
+          const input = this.$refs.subscriberSearch;
+          if (input) {
+            input.value = "";
+            requestAnimationFrame(() => input.focus({ preventScroll: true }));
+          }
+          this.$refs.subscriberPickerList?.replaceChildren();
+          this.subscriberLoading = false;
+        });
+      },
+
+      closeSubscriberPicker() {
+        this.subscriberPickerOpen = false;
+      },
+
+      escapeSubscriberPicker() {
+        if (!this.subscriberPickerOpen) return;
+        this.closeSubscriberPicker();
+        this._focusAddSubscriber(this.subscriberRepo);
+      },
+
+      _focusAddSubscriber(slug) {
+        // Read before the tick: `$refs` resolves from the clicked element, and a removed chip detaches its button.
+        const rows = this.$refs.repositories;
+        this.$nextTick(() => {
+          const buttons = rows?.querySelectorAll?.("[data-add-subscriber]") ?? [];
+          [...buttons].find((button) => button.dataset.addSubscriber === slug)?.focus();
+        });
+      },
+
+      _setSubscribers(slug, subscribers) {
+        this.repositories = this.repositories.map((repo) =>
+          repo.repo_id === slug ? { ...repo, subscribers } : repo,
+        );
+      },
+
+      _savedSubscribers(slug) {
+        const saved = this._savedRepositories.find((repo) => repo.repo_id === slug);
+        return (saved?.subscribers ?? []).map((person) => ({ ...person }));
+      },
+
+      _saveSubscribers(slug, subscribers) {
+        this._savedRepositories = this._savedRepositories.map((repo) =>
+          repo.repo_id === slug ? { ...repo, subscribers: subscribers.map((person) => ({ ...person })) } : repo,
+        );
+        this._setSubscribers(slug, this._savedSubscribers(slug));
+      },
+
+      _restoreSubscribers(slug, error) {
+        this._setSubscribers(slug, this._savedSubscribers(slug));
+        window.showToast(error instanceof SaveRefused ? error.message : this.labels.saveError, "error");
+      },
+
+      async addSubscriber(person) {
+        const slug = this.subscriberRepo;
+        this.closeSubscriberPicker();
+        const repo = this.repositories.find((row) => row.repo_id === slug);
+        if (!repo || this.rowSaving || this.repoSaving || repo.subscribers.some((chip) => chip.id === person.id)) return;
+        this.rowSaving = slug;
+        this._setSubscribers(slug, [...repo.subscribers, { ...person }]);
+        try {
+          const response = await this._request("POST", subscriberAddUrl, { repo_id: slug, user_id: person.id });
+          if (response.status === 422) throw await this._refusal(response);
+          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          const chip = await response.json();
+          const saved = this._savedSubscribers(slug).filter((other) => other.id !== chip.id);
+          this._saveSubscribers(slug, [...saved, chip]);
+        } catch (error) {
+          this._restoreSubscribers(slug, error);
+        } finally {
+          this.rowSaving = "";
+          this._focusAddSubscriber(slug);
+        }
+      },
+
+      async removeSubscriber(slug, id) {
+        if (this.rowSaving || this.repoSaving) return;
+        this.rowSaving = slug;
+        try {
+          const query = `repo_id=${encodeURIComponent(slug)}&user_id=${encodeURIComponent(id)}`;
+          const response = await this._request("DELETE", `${subscriberRemoveUrl}?${query}`);
+          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          this._saveSubscribers(
+            slug,
+            this._savedSubscribers(slug).filter((person) => person.id !== id),
+          );
+        } catch (error) {
+          this._restoreSubscribers(slug, error);
+        } finally {
+          this.rowSaving = "";
+          this._focusAddSubscriber(slug);
         }
       },
     };

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
@@ -9,10 +10,10 @@ from django.utils.translation import gettext as _
 from asgiref.sync import async_to_sync
 from sessions.models import EventKind, InboxEvent, Run, RunStatus
 
-from notifications.audience import is_service_account_session, session_audience, why_line
+from notifications.audience import is_service_account_session, reader_why, session_audience
 from notifications.channels.registry import enabled_channel_types
 from notifications.policy import notification_source_for_watch
-from notifications.run_notifiers import deliver_to_recipients
+from notifications.run_notifiers import deliver_to_audience, deliver_to_recipients
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -96,13 +97,9 @@ def emit_watch_exhausted(
     from sessions.pipeline_watch.platform import WatchPlatform
 
     account = session.user if is_service_account_session(session) else None
-    if account is not None:
-        audience = session_audience(session)
-        recipients = audience.members
-        why = why_line(account, ownership.repo_id) if audience.fallback else ""
-    else:
-        recipients = [ownership.owner] if ownership.owner is not None else []
-        why = ""
+    audience = session_audience(session) if account is not None else None
+    owners = [ownership.owner] if ownership.owner is not None else []
+    recipients = audience.members if audience is not None else owners
     explanation = _explanation(ownership) if recipients else ""
     subject, body, context = _render_payload(ownership, failing_jobs, pipeline_url, explanation, account=account)
     if account is None and not recipients:
@@ -113,19 +110,20 @@ def emit_watch_exhausted(
         return
 
     source_type, source_id, event_type = notification_source_for_watch(session, sha)
-    body = "\n\n".join(part for part in (body, explanation, why) if part)
-    if why:
-        context["why"] = why
-
-    deliver_to_recipients(
-        recipients,
-        source_type=source_type,
-        source_id=source_id,
-        event_type=event_type,
-        subject=subject,
-        body=body,
-        link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
-        channels=enabled_channel_types(),
-        context=context,
-        session=session,
-    )
+    body = "\n\n".join(part for part in (body, explanation) if part)
+    key = {
+        "source_type": source_type,
+        "source_id": source_id,
+        "event_type": event_type,
+        "subject": subject,
+        "body": body,
+        "link_url": reverse("session_detail", kwargs={"thread_id": session.thread_id}),
+        "channels": enabled_channel_types(),
+        "context": context,
+        "session": session,
+    }
+    if account is not None and audience is not None:
+        why_for = partial(reader_why, account, session.repo_id, fallback=audience.fallback)
+        deliver_to_audience(recipients, why_for, **key)
+    else:
+        deliver_to_recipients(recipients, **key)

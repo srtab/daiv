@@ -56,7 +56,7 @@ class TestMergeRequestRows:
 class TestWhyRow:
     @pytest.mark.parametrize("event_type", list(EVENT_ROWS))
     def test_why_the_reader_got_it_closes_the_rows(self, event_type):
-        why = "RT's runs on group/repo reach every admin, so you got this as an admin."
+        why = "No subscriber of group/repo can read it, so every admin got this. Add a subscriber on RT's page."
 
         rows = _rows(event_type, merge_request_urls=[MR_URL], why=why)
 

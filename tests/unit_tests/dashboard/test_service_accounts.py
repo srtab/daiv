@@ -7,6 +7,7 @@ from dashboard.service_accounts import ServiceAccountPage
 from mcp_connectors.models import MCPServer
 
 from accounts.models import APIKey
+from codebase.models import ServiceAccountRepository
 
 
 def _key(account, name, *, days=None, revoked=False, now=None):
@@ -108,3 +109,22 @@ class TestServiceAccountPageServerRows:
         [row] = ServiceAccountPage(service_account, viewer=admin_user).server_rows()
 
         assert row.meta == "rt.example.com/mcp · HTTP"
+
+
+@pytest.mark.django_db
+class TestServiceAccountPageRepositoryRows:
+    def test_each_row_carries_its_subscribers_chips_by_name(self, service_account, admin_user, member_user):
+        for slug in ("acme/web-shop", "acme/infra"):
+            row = ServiceAccountRepository.objects.create(
+                service_account=service_account, provider="gitlab", repo_id=slug
+            )
+            if slug == "acme/web-shop":
+                row.subscribers.add(member_user, admin_user)
+
+        rows = ServiceAccountPage(service_account, viewer=admin_user).repository_rows()
+
+        assert [(row.repo_id, [chip["name"] for chip in row.subscribers]) for row in rows] == [
+            ("acme/web-shop", ["admin", "member"]),
+            ("acme/infra", []),
+        ]
+        assert [(chip["tag"], chip["warn"]) for chip in rows[0].subscribers] == [("", False), ("can't read now", True)]

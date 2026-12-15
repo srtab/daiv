@@ -1007,3 +1007,42 @@ msgstr "Remover"
 #, python-format
 msgid "Remove %(slug)s"
 msgstr "Remover %(slug)s"
+
+#, python-format
+msgid "Each one's subscribers hear about %(name)s's runs there; with no subscriber who can read it, every admin does."
+msgstr "Os subscritores de cada um são avisados das execuções de %(name)s nele; sem nenhum subscritor que o consiga ler, são avisados todos os administradores."
+
+msgid "Subscribers"
+msgstr "Subscritores"
+
+msgid "Add subscriber"
+msgstr "Adicionar subscritor"
+
+#, python-format
+msgid "No subscribers, so every admin hears about %(name)s's runs here."
+msgstr "Sem subscritores, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+#, python-format
+msgid "No subscriber can read this repository now, so every admin hears about %(name)s's runs here."
+msgstr "Nenhum subscritor consegue ler este repositório agora, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+msgid "Search users by name, email, or username..."
+msgstr "Pesquisar utilizadores por nome, email ou nome de utilizador..."
+
+msgid "Could not load users."
+msgstr "Não foi possível carregar os utilizadores."
+
+msgid "Only people who can read the repository can subscribe. Service accounts never appear here."
+msgstr "Só pode subscrever quem consegue ler o repositório. As contas de serviço nunca aparecem aqui."
+
+#, python-format
+msgid "Add subscriber to %(slug)s"
+msgstr "Adicionar subscritor a %(slug)s"
+
+#, python-format
+msgid "Remove %(name)s from %(slug)s's subscribers"
+msgstr "Remover %(name)s dos subscritores de %(slug)s"
+
+#, python-format
+msgid "Removing it also unsubscribes %(names)s."
+msgstr "Removê-lo também cancela a subscrição de %(names)s."

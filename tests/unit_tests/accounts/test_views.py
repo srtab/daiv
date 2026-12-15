@@ -11,9 +11,13 @@ from django.utils import timezone
 
 import pytest
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
+from bs4 import BeautifulSoup
 
 from accounts.models import APIKey, Kind, Role, User
-from codebase.models import ServiceAccountRepository
+from codebase.base import GitPlatform
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.htmltree import TextByTestId
 
 
@@ -767,7 +771,8 @@ class TestUserDeleteViewServiceAccount:
         assert "Delete service account" in text
         assert (
             "Delete RT? This permanently removes RT, its API keys, its MCP servers, its schedules and its "
-            "repository list. Its sessions stay without an owner. Its spend records stay, under its name."
+            "repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under "
+            "its name."
         ) in text
         assert "None" not in text[text.index("Delete service account") :]
         assert "Delete user" not in text
@@ -887,3 +892,108 @@ class TestServiceAccountsStayOffPeoplesPages:
         response = admin_client.post(reverse("user_passkeys_reset", args=[service_account.pk]))
 
         assert response.status_code == 404
+
+
+@pytest.mark.django_db
+class TestServiceAccountSubscriberPickerView:
+    @pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+    def platform(self, request):
+        with patch.object(codebase_settings, "CLIENT", request.param):
+            yield request.param
+
+    @pytest.fixture
+    def web_shop(self, service_account, platform):
+        return ServiceAccountRepository.objects.create(
+            service_account=service_account, provider=platform.value, repo_id="acme/web-shop"
+        )
+
+    def _person(self, username: str, name: str, *, level: str | None = None, linked: bool = True) -> User:
+        person = User.objects.create_user(username=username, email=f"{username}@test.com", name=name)
+        if linked:
+            SocialAccount.objects.create(user=person, provider=codebase_settings.CLIENT.value, uid=f"uid-{username}")
+        if level is not None:
+            RepositoryAccess.objects.create(
+                provider=codebase_settings.CLIENT.value,
+                uid=f"uid-{username}",
+                username=username,
+                repo_id="acme/web-shop",
+                access_level=level,
+                synced_at=timezone.now(),
+            )
+        return person
+
+    def _pick(self, client, account, **params):
+        url = reverse("service_account_subscriber_picker", args=[account.pk])
+        return client.get(url, {"repo_id": "acme/web-shop", **params})
+
+    def test_a_one_letter_search_lists_who_may_subscribe_and_greys_who_cant(
+        self, admin_client, service_account, web_shop, platform
+    ):
+        bruno = self._person("bruno", "Bruno Reis", level="read")
+        brenda = self._person("brenda", "Brenda Lopes")
+        bernardo = self._person("bernardo", "Bernardo Lima", linked=False)
+
+        response = self._pick(admin_client, service_account, q="b")
+
+        assert response.status_code == 200
+        soup = BeautifulSoup(response.content, "html.parser")
+        rows = {
+            " ".join(row.select_one(".sa-pop__name").get_text().split()): row
+            for row in soup.select("[data-testid=subscriber-option]")
+        }
+        assert list(rows) == ["Bernardo Lima", "Brenda Lopes", "Bruno Reis"]
+        unlinked = "No GitHub account linked" if platform == GitPlatform.GITHUB else "No GitLab account linked"
+        for name, person, why in (
+            ("Bernardo Lima", bernardo, unlinked),
+            ("Brenda Lopes", brenda, "Can't read acme/web-shop"),
+        ):
+            row = rows[name]
+            assert row["aria-disabled"] == "true"
+            assert "@click" not in row.attrs
+            reason = soup.find(id=row["aria-describedby"])
+            assert reason.get_text(strip=True) == why
+            assert f"subscriber-why-{person.pk}" == row["aria-describedby"]
+        assert "aria-disabled" not in rows["Bruno Reis"].attrs
+        assert f"addSubscriber({{ id: {bruno.pk}," in rows["Bruno Reis"]["@click"]
+        assert rows["Bruno Reis"].select_one(".sa-pop__hint").get_text(strip=True) == "bruno@test.com · read-only"
+
+    def test_the_admin_may_find_themself_but_not_the_excluded(
+        self, admin_client, admin_user, service_account, web_shop
+    ):
+        bia = self._person("bia", "Bia Costa", level="write")
+
+        response = self._pick(admin_client, service_account, q="a", exclude=f"{bia.pk},x,²")
+
+        html = response.content.decode()
+        assert f"addSubscriber({{ id: {admin_user.pk}," in html
+        assert f"id: {bia.pk}," not in html
+
+    def test_caps_results_at_picker_limit(self, admin_client, service_account, web_shop):
+        from accounts.views import PICKER_USERS_LIMIT
+
+        User.objects.bulk_create([
+            User(username=f"alice{i:02d}", email=f"a{i}@t.com", is_active=True) for i in range(PICKER_USERS_LIMIT + 2)
+        ])
+
+        response = self._pick(admin_client, service_account, q="ali")
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        assert len(soup.select("[data-testid=subscriber-option]")) == PICKER_USERS_LIMIT
+
+    def test_an_empty_query_lists_nobody(self, admin_client, service_account, web_shop):
+        self._person("bia", "Bia Costa", level="write")
+
+        response = self._pick(admin_client, service_account, q="  ")
+
+        assert "No users found." in response.content.decode()
+
+    def test_a_member_is_refused(self, member_client, service_account, web_shop):
+        assert self._pick(member_client, service_account, q="b").status_code == 403
+
+    def test_an_unlisted_repository_or_a_person_is_not_found(
+        self, admin_client, service_account, member_user, web_shop
+    ):
+        url = reverse("service_account_subscriber_picker", args=[service_account.pk])
+
+        assert admin_client.get(url, {"repo_id": "acme/infra", "q": "b"}).status_code == 404
+        assert self._pick(admin_client, member_user, q="b").status_code == 404
