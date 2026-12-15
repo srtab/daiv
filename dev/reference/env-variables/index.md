@@ -143,12 +143,12 @@ With `EMAIL_BACKEND` set to `django.core.mail.backends.console.EmailBackend`, DA
 
 Enabling the **Rocket Chat** group offers Rocket.Chat as a notification channel that users can opt into.
 
-| Variable                     | Description                                                  | Default  | Example                  |
-| ---------------------------- | ------------------------------------------------------------ | -------- | ------------------------ |
-| `DAIV_ROCKETCHAT_ENABLED`    | Offer Rocket.Chat as a notification channel for users        | `false`  | `true`                   |
-| `DAIV_ROCKETCHAT_URL`        | Base URL of your Rocket.Chat instance                        | *(none)* | `https://rc.example.com` |
-| `DAIV_ROCKETCHAT_USER_ID`    | The bot user's `_id`, sent as the `X-User-Id` header         | *(none)* | `abc123userid`           |
-| `DAIV_ROCKETCHAT_AUTH_TOKEN` | The bot user's auth token, sent as the `X-Auth-Token` header | *(none)* |                          |
+| Variable                     | Description                                                             | Default  | Example                  |
+| ---------------------------- | ----------------------------------------------------------------------- | -------- | ------------------------ |
+| `DAIV_ROCKETCHAT_ENABLED`    | Offer Rocket.Chat as a notification channel for users                   | `false`  | `true`                   |
+| `DAIV_ROCKETCHAT_URL`        | Base URL of your Rocket.Chat instance                                   | *(none)* | `https://rc.example.com` |
+| `DAIV_ROCKETCHAT_USER_ID`    | The Rocket.Chat account's `_id`, sent as the `X-User-Id` header         | *(none)* | `abc123userid`           |
+| `DAIV_ROCKETCHAT_AUTH_TOKEN` | The Rocket.Chat account's auth token, sent as the `X-Auth-Token` header | *(none)* |                          |
 
 ### Telegram
 

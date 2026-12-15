@@ -1856,26 +1856,42 @@
 <tr>
 <td><strong>Job finished</strong> (<code>job.finished</code>)</td>
 <td>A single agent run finishes with an outcome that notifies.</td>
-<td>The user who started the run.</td>
+<td>The user who started the run. For a <a href="../../getting-started/accounts/#service-accounts">service account</a>'s run, the people who hear it: the eligible subscribers of its repository, or every active admin when it has none.</td>
 </tr>
 <tr>
 <td><strong>Job batch finished</strong> (<code>job_batch.finished</code>)</td>
 <td>Every run in a multi-run batch has finished. DAIV sends one rollup, not one message per run.</td>
-<td>The batch owner and, for a <a href="../scheduled-jobs/">scheduled</a> batch, its subscribers.</td>
+<td>The batch owner and, for a <a href="../scheduled-jobs/">scheduled</a> batch, its subscribers. For a service account's batch, everyone who hears one of its runs that notifies.</td>
 </tr>
 <tr>
 <td><strong>Schedule finished</strong> (<code>schedule.finished</code>)</td>
 <td>A run of a <a href="../scheduled-jobs/">scheduled job</a> finishes with an outcome that notifies.</td>
-<td>The schedule's owner and subscribers.</td>
+<td>The schedule's owner and subscribers. For a schedule a service account owns, the people who hear the run, as for <strong>Job finished</strong>.</td>
 </tr>
 <tr>
 <td><strong>Schedule can't run</strong> (<code>schedule_dispatch.failed</code>)</td>
 <td>A <a href="../scheduled-jobs/#when-a-schedule-cant-run">scheduled job</a> fails to start a run. DAIV sends it once per failing streak, even when the schedule is muted.</td>
-<td>The schedule's owner.</td>
+<td>The schedule's owner, or every active admin for a schedule a service account owns.</td>
+</tr>
+<tr>
+<td><strong>Service account can't run</strong> (<code>service_account_model.refused</code>)</td>
+<td>DAIV refuses a <a href="../../getting-started/accounts/#a-service-account-that-cant-run">service account</a>'s job because its default model can't be used. DAIV sends it once until the service account can run again.</td>
+<td>Every active admin.</td>
+</tr>
+<tr>
+<td><strong>Service account key expiring</strong> (<code>service_account_key.expiring</code>)</td>
+<td>An active <a href="../../getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire">service account</a>'s API key enters its last 14 days. DAIV sends it once per key.</td>
+<td>Every active admin.</td>
+</tr>
+<tr>
+<td><strong>Service account key expired</strong> (<code>service_account_key.expired</code>)</td>
+<td>An active service account's API key expires. DAIV sends it once per key, also for a key that had already expired when DAIV first found it.</td>
+<td>Every active admin.</td>
 </tr>
 </tbody>
 </table>
 <p>A batch is a group of runs that share a batch ID, for example a scheduled job that fans out across several repositories. For a multi-run batch, DAIV suppresses the per-run notifications and sends one <strong>Job batch finished</strong> rollup once the last run has finished. The rollup says how many runs notified and how many were all-clear. A run waiting for an answer counts as notifying, and the rollup lists it right after the failures.</p>
+<p>A service account's batch sends each recipient a rollup of their own: its counts, repositories, duration, tokens and cost cover only the runs that recipient hears. Someone who hears only all-clear runs of the batch gets no rollup.</p>
 <p>Other notifications, such as the one DAIV sends when <a href="../pipeline-watch/#notifications">pipeline watch</a> runs out of attempts, are described with their features.</p>
 <h2 id="channels">Channels</h2>
 <p>DAIV reaches you through channels. In-app notifications are always on. Email, Rocket.Chat and Telegram are external channels, and your administrator decides which of the last two appear.</p>
@@ -1911,6 +1927,12 @@
 </tbody>
 </table>
 <p>A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.</p>
+<p>The subject of a <strong>Job finished</strong> or <strong>Schedule finished</strong> notification about a service account's run names the service account, such as <code>RT needs input on group/project</code>. A notification about a service account's runs ends with why you got it, which Rocket.Chat and Telegram show as a <strong>Why</strong> row:</p>
+<ul>
+<li>A subscriber reads <code>You get RT's runs on group/project because an admin subscribed you.</code> When they can read the repository but not write it, it adds <code>You can read this session; answering needs write access.</code></li>
+<li>An admin who got it because no subscriber can read the repository reads <code>No subscriber of group/project can read it, so every admin got this. Add a subscriber on RT's page.</code></li>
+</ul>
+<p>A batch rollup can carry both lines, one for the repositories you are subscribed to and one for those that reached every admin.</p>
 <p>An email, Rocket.Chat or Telegram message about one session also links the merge requests its runs worked on, in any of its repositories and submodules, merged and closed ones included. It lists only those on repositories you can read, newest first: up to 5, then how many more. <strong>Job finished</strong>, <strong>Schedule finished</strong>, <a href="../pipeline-watch/#notifications"><strong>CI still failing</strong></a> and the message that DAIV <a href="../sessions/#the-session-inbox">paused the session</a> list them after the message's other details. A <strong>Job batch finished</strong> rollup lists none, and a session without a merge request you can read gets no list. Telegram messages show no link preview.</p>
 <h3 id="the-in-app-list">The in-app list</h3>
 <p>DAIV writes an in-app entry for each run whose outcome notifies, and none for an all-clear run.</p>
@@ -1931,7 +1953,7 @@
 <p>Email and in-app need no setup. Rocket.Chat and Telegram need an administrator to enable them first, and you then connect your own account on the channels page.</p>
 <p>You need:</p>
 <ul>
-<li>For Rocket.Chat, an administrator who has enabled it in <strong>Settings</strong> → <strong>Configuration</strong> → <strong>Rocket Chat</strong>, with the instance URL, bot user ID and auth token. See <a href="../../reference/site-configuration/#setting-groups">Site configuration</a>.</li>
+<li>For Rocket.Chat, an administrator who has enabled it in <strong>Settings</strong> → <strong>Configuration</strong> → <strong>Rocket Chat</strong>, with the instance URL, the Rocket.Chat account's ID and auth token. See <a href="../../reference/site-configuration/#setting-groups">Site configuration</a>.</li>
 <li>For Telegram, an administrator who has enabled it in <strong>Settings</strong> → <strong>Configuration</strong> → <strong>Telegram</strong>, as described in <a href="../../reference/site-configuration/#set-up-telegram">Set up Telegram</a>. Telegram delivery to chats that are already linked needs only outbound internet access, but connecting a new chat needs DAIV reachable from the internet over HTTPS. On an instance without public ingress, you cannot link new chats.</li>
 <li>Until the channel is enabled, its row does not appear on your channels page.</li>
 </ul>
@@ -2009,7 +2031,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:49:33 UTC">December 13, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 04:02:58 UTC">December 15, 2026</span>
   </span>
 
     

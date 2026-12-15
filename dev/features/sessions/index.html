@@ -706,6 +706,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#who-can-answer-a-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who can answer a session
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sessions-and-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1931,6 +1942,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#who-can-answer-a-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who can answer a session
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sessions-and-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2375,6 +2397,38 @@
 <p>Your own sessions are listed in the <a href="#the-app-sidebar">app sidebar</a>. The search icon beside its <strong>Sessions</strong> heading opens the full list (<code>/dashboard/sessions/</code>), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.</p>
 <h2 id="who-can-see-a-session">Who can see a session</h2>
 <p>Admins see every session on every repository. Other users see their own sessions, sessions on repositories they can read on the Git platform, the sessions started by a GitLab or GitHub account they signed in to DAIV with (matched by the account's id, not its username), and the sessions of <a href="../scheduled-jobs/">scheduled jobs</a> they subscribe to. The same scoping applies to a session's page, its live updates and its retries.</p>
+<h2 id="who-can-answer-a-session">Who can answer a session</h2>
+<p>Answering a session means sending it a message, answering its question, retrying its failed run or sending it a <a href="../jobs-api/#answer-a-question">follow-up job</a>. You can answer a session you own while you can write every repository of it. You own the sessions you started, through DAIV or through a GitLab or GitHub account you signed in with, and the sessions of the <a href="../scheduled-jobs/">scheduled jobs</a> you subscribe to. Admins can answer every session. <strong>Stop</strong> needs only ownership, so an owner who lost write access can still stop a run.</p>
+<p>A <a href="../../getting-started/accounts/#service-accounts">service account's</a> session is also yours when you <a href="../../getting-started/accounts/#subscribe-people-to-a-service-accounts-repositories">subscribe</a> to its main repository on the service account's list, write every repository of the session and read every submodule DAIV checked out in it. An admin who subscribes needs only the subscription. Your reply runs as you, not as the service account: the new run is yours, it counts against your spend and your rate limit, and it uses your own MCP servers. The page says so above the message box: <code>Your reply runs as you: your spend, your rate limit and your MCP servers.</code></p>
+<p>When you can see a session but not answer it, a bar with a lock takes the message box's place and says why, and the question card's options are disabled:</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>The bar says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You own the session, or subscribe to its main repository, but can't write one of its repositories</td>
+<td><code>You can read this session. Answering it needs write access to &lt;repositories&gt;.</code></td>
+</tr>
+<tr>
+<td>A service account started the session</td>
+<td><code>You can read this session. Only &lt;service account&gt;'s subscribers with write access, and admins, can answer it.</code></td>
+</tr>
+<tr>
+<td>Another person owns the session</td>
+<td><code>You can read this session. Only &lt;owner&gt; and admins can answer it.</code></td>
+</tr>
+<tr>
+<td>Nobody owns the session, such as one a webhook started, or its service account was deleted</td>
+<td><code>You can read this session. Only admins can answer it.</code></td>
+</tr>
+</tbody>
+</table>
+<p>If you own the session, the bar keeps <strong>Stop</strong> while a run is in flight.</p>
+<p>If you lose the right to answer while the page is open, DAIV refuses what you send and the page says <code>You can't answer this session now. Reload the page to see why.</code> A message you typed goes back to the message box. Reload the page to see the bar.</p>
 <h2 id="sessions-and-runs">Sessions and runs</h2>
 <p>A session is the conversation. It has a repository, a ref, an origin (how it was first triggered), a title, and an optional link to an issue, a merge request, a schedule or a user.</p>
 <p>A run is one agent execution inside a session. Retries, chat turns and API submissions that continue the session each add a run to the same session.</p>
@@ -2454,23 +2508,26 @@
 <h2 id="the-app-sidebar">The app sidebar</h2>
 <p>The sidebar lists your sessions, so any of them is one click away from every page:</p>
 <ul>
-<li><strong>Sessions</strong>: your own sessions, most recently active first, 8 at a time. <strong>Show more</strong> adds 8, up to 80; past that it opens the sessions list. A pulsing dot marks a running session, a diamond one waiting for your input, and a red edge one that failed; other sessions have no mark. An icon on the right shows that the session has a merge request: green while it is open, grey once merged, red if closed. Hover a row to see when the session was last active and to show its <strong>⋯</strong> menu (on a touch screen <strong>⋯</strong> is always there): open the merge request, copy the session's link, open it in a new tab, or archive it. The session you are viewing is always in the list. Sessions a schedule started are listed under their schedule instead. Beside the heading, the search icon (shortcut <code>/</code>) opens the sessions list with its search box focused, and <strong>+</strong> starts a chat.</li>
+<li><strong>Sessions</strong>: your own sessions, most recently active first, 8 at a time. <strong>Show more</strong> adds 8, up to 80; past that it opens the sessions list. A pulsing dot marks a running session, a diamond one waiting for your input, and a red edge one that failed; other sessions have no mark. An icon on the right shows that the session has a merge request: green while it is open, grey once merged, red if closed. Hover a row to see when the session was last active and to show its <strong>⋯</strong> menu (on a touch screen <strong>⋯</strong> is always there): open the merge request, copy the session's link, open it in a new tab, or archive it. The session you are viewing is always in the list. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can <a href="#who-can-answer-a-session">answer</a> them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut <code>/</code>) opens the sessions list with its search box focused, and <strong>+</strong> starts a chat.</li>
 <li><strong>Scheduled</strong>: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days, each with its next run. Expand one for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. <strong>All runs</strong> lists every session of the schedule, and the list icon beside the heading opens the schedules page. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it.</li>
 <li><strong>Settings</strong>, the cog beside your account, slides in the pages you set up once (<strong>Sandbox environments</strong>, <strong>MCP servers</strong> and <strong>Memory</strong>, under <strong>Agent setup</strong>, and for admins <strong>Users</strong>, <strong>Configuration</strong>, <strong>Schedule templates</strong> and <strong>Skills</strong>, under <strong>Admin</strong>) along with the documentation links. Nothing changes on the page until you pick one. <strong>Back</strong> (or Escape) slides your sessions back in.</li>
 </ul>
 <p>The lists update as runs start and finish, without a reload. Where the sidebar narrows to icons, <strong>+</strong> starts a chat, the magnifier opens the session search, and <strong>Sessions</strong> and <strong>Scheduled</strong> open their pages.</p>
 <p>To see more of long titles, drag the sidebar's right edge to widen it, or focus the edge and use the arrow keys; double-click the edge to reset it. This browser remembers the width. The sidebar never takes so much room that the page beside it gets cramped, so on smaller windows it widens less.</p>
 <h2 id="home">Home</h2>
-<p><strong>Home</strong> (<code>/dashboard/</code>) opens with <strong>Needs you</strong>: what is waiting on you, up to 8 items. Questions come first, then failures (<strong>Failed</strong>, <strong>CI still failing</strong>, <strong>Can't run</strong>, <strong>Paused</strong>), then <strong>Found issues</strong>, then <strong>Needs attention</strong>; newest first within each. The <strong>Needs you</strong> tab of the <a href="../notifications/#the-in-app-list">notifications page</a> lists every item, and the number next to <strong>Notifications</strong> in the sidebar counts them.</p>
+<p><strong>Home</strong> (<code>/dashboard/</code>) opens with <strong>Needs you</strong>: what is waiting on you, up to 8 items. Questions come first, then failures (<strong>Failed</strong>, <strong>CI still failing</strong>, <strong>Can't run</strong>, <strong>Paused</strong>, <strong>Key expired</strong>), then <strong>Found issues</strong> and <strong>Key expiring</strong>, then <strong>Needs attention</strong>; newest first within each. The <strong>Needs you</strong> tab of the <a href="../notifications/#the-in-app-list">notifications page</a> lists every item, and the number next to <strong>Notifications</strong> in the sidebar counts them.</p>
 <ul>
 <li><strong>Needs input</strong>: your session's latest run asked you a question. The item leaves when you answer.</li>
 <li><strong>Failed</strong>: your session's latest run failed. The item leaves once a newer run starts in the session (<strong>Retry</strong> starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in <strong>Sessions</strong>. A run you cancelled does not count.</li>
 <li><strong>CI still failing</strong>: DAIV's CI watch on a merge request gave up. The item shows for 7 days.</li>
-<li><strong>Can't run</strong>: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it.</li>
+<li><strong>Can't run</strong>: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose <a href="../../getting-started/accounts/#a-service-account-that-cant-run">default model can't be used</a>, saying since when; it leaves when an admin saves the account's model or a job of the account runs on its default model again.</li>
 <li><strong>Paused</strong>: DAIV stopped waking one of your sessions on its own after <a href="#the-session-inbox">runs in a row that nobody asked for</a>. The item leaves when you send a message or start a run in the session.</li>
+<li><strong>Key expired</strong>: for an admin, an active service account's API key <a href="../../getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire">has expired</a>. The item says since when, and leaves when an admin revokes the key.</li>
 <li><strong>Found issues</strong> and <strong>Needs attention</strong>: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.</li>
+<li><strong>Key expiring</strong>: for an admin, an active service account's API key <a href="../../getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire">expires within 14 days</a>. The item shows the days left, and leaves when an admin revokes the key; once the key expires, <strong>Key expired</strong> takes its place.</li>
 </ul>
 <p>A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as <strong>Needs input</strong>. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.</p>
+<p>A <a href="../../getting-started/accounts/#service-accounts">service account's</a> sessions show in the <strong>Needs you</strong> of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. Its failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's. Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an <strong>As admin</strong> pill, except the account's own <strong>Can't run</strong>, <strong>Key expiring</strong> and <strong>Key expired</strong> items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.</p>
 <p>Below <strong>Needs you</strong>, Home shows <strong>Your week</strong>: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (<strong>Changed code</strong>, <strong>Done, no changes</strong>, <strong>Needed you</strong>, <strong>Failed</strong>), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the <a href="#the-app-sidebar">app sidebar</a>.</p>
 <p>Last comes <strong>Ways to use DAIV</strong>: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (<strong>New session</strong>). Fold it away with <strong>Hide</strong>; this browser remembers. A user who has not started a run yet sees only <strong>Needs you</strong> and <strong>Ways to use DAIV</strong>.</p>
 <p>Team statistics are on <strong>Insights</strong>, linked as <strong>Team insights</strong> at the top of Home.</p>
@@ -2492,7 +2549,7 @@
 <li>The latest run's model and the session's run spend, then how long ago the session was last active, such as <code>5m</code>, <code>3h</code>, <code>13d</code> or <code>3w</code>, and the owner. Hover over the model for its provider, over the time for the date and time, and over the owner for their name. The run's duration is on the session's page. Run spend is the priced cost of the session's runs, the figure its <strong>Spend</strong> section totals; background spend is left out.</li>
 </ul>
 <p>An API or MCP job that continues a busy session does not start at once. It joins the session's next run for its branch, shown as <strong>Queued</strong>, which starts when the current run ends (<a href="#the-session-inbox">The session inbox</a> describes how).</p>
-<p>The list shows your own sessions (<strong>Mine</strong>) or everyone's you can see (<strong>Everyone</strong>). A link that carries a repository, merge request, schedule, batch or spend filter opens on <strong>Everyone</strong>.</p>
+<p>The list shows your own sessions (<strong>Mine</strong>) or everyone's you can see (<strong>Everyone</strong>). <strong>Mine</strong> includes a service account's sessions you can <a href="#who-can-answer-a-session">answer</a> as its subscriber; a subscriber who can only read them finds them under <strong>Everyone</strong> and in <strong>Needs you</strong> on <strong>Home</strong>. A link that carries a repository, merge request, schedule, batch or spend filter opens on <strong>Everyone</strong>.</p>
 <h3 id="filter-the-list">Filter the list</h3>
 <p>Search matches a session's title or repository. <strong>Filter</strong> (or the <code>F</code> key) opens the list of filters; pick one to see its values, and pick a value to apply it. Type in the box at the top of the menu to find a filter. <strong>Repository</strong>, <strong>Spent by</strong>, <strong>Model</strong> and <strong>Provider</strong> list their 50 most recently used values; type to find any other.</p>
 <table>
@@ -2600,7 +2657,7 @@
 <h2 id="session-detail">Session detail</h2>
 <p>Select a session to open its page (<code>/dashboard/sessions/&lt;thread_id&gt;/</code>), which holds:</p>
 <ul>
-<li><strong>Header</strong>: the session's title (rename it with the pencil, when you can run agents on the repository), its status, and a <strong>⋯</strong> menu with <strong>Copy session link</strong>, the linked issue and, when you can run agents on the repository, <strong>Archive</strong> or <strong>Unarchive</strong> (<a href="#archived-sessions">archived sessions</a>).</li>
+<li><strong>Header</strong>: the session's title (rename it with the pencil, when you can run agents on the repository), its status, <strong>Started by</strong> and the service account's name on a service account's session, and a <strong>⋯</strong> menu with <strong>Copy session link</strong>, the linked issue and, when you can run agents on the repository, <strong>Archive</strong> or <strong>Unarchive</strong> (<a href="#archived-sessions">archived sessions</a>).</li>
 <li><strong>Transcript</strong>: the conversation, streaming live while a run is active, whatever started it (chat, job, webhook or schedule). Reopening the page rejoins the stream: a fresh load replays the run from its start, and an automatic reconnect replays only what you missed.</li>
 <li><strong>Up next</strong>: at the end of the conversation, what the session does next, in order. It lists each run still to start, as whom, with the requests that start it, then the updates the next run is told (<a href="#the-session-inbox">The session inbox</a> describes them). A CI failure or finished delegated batch that DAIV does not act on says why, such as <code>not fixing: out of attempts</code>. A request DAIV could not handle shows in the conversation as a <code>not handled</code> line with the reason. A run DAIV started itself opens with the message it received, and <strong>Show request</strong> expands the full prompt the run got.</li>
 <li><strong>Sidebar</strong>: repositories and merge requests, CI, the environment, usage and outputs.</li>
@@ -2730,7 +2787,7 @@
 <li><strong>Progress</strong>: when the agent plans with a todo list, a strip behind the message box names the step the run is on, and opens into the list.</li>
 <li><strong>Files changed</strong>: the same strip lists the files the agent created or changed, with the lines added and removed. Select a file to jump to the tool call that touched it.</li>
 </ul>
-<p>Only one run can be in flight per session at a time. While a run streams, select <strong>Stop</strong> to cancel it on the server. If DAIV has not started answering yet, <strong>Stop</strong> takes your message back: it leaves the conversation, the agent never sees it, and its text returns to the message box. Refreshing the page or losing the connection does not stop the run, because reopening the session rejoins the live stream. <strong>Stop</strong> is offered to the session's owner, on chat runs and on the runs a job or the session's inbox started. A run that a webhook started on an issue or merge request that no session owns streams without it.</p>
+<p>Only one run can be in flight per session at a time. While a run streams, select <strong>Stop</strong> to cancel it on the server. If DAIV has not started answering yet, <strong>Stop</strong> takes your message back: it leaves the conversation, the agent never sees it, and its text returns to the message box. Refreshing the page or losing the connection does not stop the run, because reopening the session rejoins the live stream. <strong>Stop</strong> is offered to the session's owner (<a href="#who-can-answer-a-session">Who can answer a session</a>), on chat runs and on the runs a job or the session's inbox started. A run that a webhook started on an issue or merge request that no session owns streams without it.</p>
 <p>A message you send while the session is busy is not refused. It shows as <strong>Pending</strong> and waits for the session's next run, which starts as soon as the current one ends and answers it together with anything else that arrived meanwhile. The page follows that run when it starts. <a href="#the-session-inbox">The session inbox</a> describes the rule.</p>
 <h3 id="model-thinking-level-and-sandbox-environment">Model, thinking level and sandbox environment</h3>
 <p>Each session pins three choices, set before your first message and fixed afterwards:</p>
@@ -2773,7 +2830,7 @@
 </ol>
 <p>DAIV sends all your answers as one message, one line per question, and a question you left blank is sent as <code>No preference</code>. The agent starts a new run on the same session that picks up where it left off. You can also type a reply in the message box instead of using the card.</p>
 <p>To decline the whole card, select <strong>Skip</strong> in step 4. The agent carries on with reasonable defaults, states the assumptions it made, and does not ask the same questions again.</p>
-<p>The card is interactive only on the session's last turn, and only while no run is in flight. Once answered, it stays visible but inert: the options are disabled, the free-text field and the buttons are hidden, the options your answer picked stay highlighted, even after a reload, and your answer shows as the next message.</p>
+<p>The card is interactive only on the session's last turn, only while no run is in flight, and only when you can <a href="#who-can-answer-a-session">answer the session</a>. Once answered, it stays visible but inert: the options are disabled, the free-text field and the buttons are hidden, the options your answer picked stay highlighted, even after a reload, and your answer shows as the next message.</p>
 <p>For job runs (a dashboard <a href="#hand-off-a-task">hand-off</a>, the <a href="../jobs-api/">jobs API</a> or <a href="../mcp-endpoint/">MCP</a>) and <a href="../scheduled-jobs/">scheduled</a> runs, DAIV also sends a <a href="../notifications/">notification</a> that lists the questions. Chat runs do not notify, and webhook runs rely on the question comment on the issue or merge request, which mentions you.</p>
 <h2 id="hand-off-a-task">Hand off a task</h2>
 <p>A hand-off gives a task to the agent without a chat: you describe the task, DAIV runs it in one background session per repository, in parallel, and you are notified when each ends. You need access to at least one repository that DAIV serves.</p>
@@ -2826,7 +2883,7 @@
 <p>When a session's latest run fails, its failure marker in the transcript has a <strong>Retry</strong> button.</p>
 <p>You can retry when all of these hold:</p>
 <ul>
-<li>You own the session, can run agents on its repository, and the session is not archived.</li>
+<li>You can <a href="#who-can-answer-a-session">answer the session</a>, and it is not archived.</li>
 <li>The failed run is the newest one, and no run is working or queued.</li>
 <li>The run was a chat turn, or an API, MCP, UI or scheduled run. A webhook run, a run delegated by another session, or a <a href="../jobs-api/#run-a-job-on-a-merge-request">job on a merge request</a> reports back through its own flow and does not offer <strong>Retry</strong>.</li>
 </ul>
@@ -2869,7 +2926,7 @@
 <li>A session that an issue or merge request comment starts is owned by the DAIV account linked to the comment author's GitLab or GitHub account. Until that account is linked, it has no owner, and once it is linked, its sessions and runs, the merge requests those sessions own and its requests still waiting pass to that user.</li>
 <li>A run that DAIV woke for a CI failure acts as the session's owner. A run that resumes a finished delegated batch acts as the user who delegated it, muted when their run was.</li>
 </ul>
-<p>DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.</p>
+<p>DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner, or the people who hear the session's runs when a <a href="../../getting-started/accounts/#service-accounts">service account</a> owns it. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.</p>
 <h2 id="linking-back-to-sessions">Linking back to sessions</h2>
 <p>This applies to every session origin, wherever the agent commits.</p>
 <p>When DAIV opens a merge request, its description carries a <strong>view sessions</strong> link. The link opens the <strong>Sessions</strong> list filtered to that request, so it covers every session that worked on it, the one that opened it and each later one that addressed a review comment, and it keeps working as sessions are added. A session that produced several requests cannot tell which one the reader came from, so the link then opens the producing session's transcript instead, and so it does before any request is known.</p>
@@ -2929,7 +2986,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 03:01:22 UTC">December 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 04:02:58 UTC">December 15, 2026</span>
   </span>
 
     

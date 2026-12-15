@@ -23,8 +23,8 @@ Can't create a second account?
 
 Use a token from your own account, and label issues `daiv-auto` instead of `daiv` in [Get your first merge request](#get-your-first-merge-request): DAIV then plans and implements without waiting for an approval comment. You won't be able to talk to DAIV in comments.
 
-1. Create a user for DAIV, for example `daiv`. On GitLab.com, sign up a second account; on a self-managed GitLab, an admin creates it under **Admin** → **Users** → **New user**.
-1. In your project, add that user with the **Maintainer** role under **Manage** → **Members** → **Invite members**. DAIV only sets up webhooks on projects where its user is a Maintainer or Owner.
+1. Create a user for DAIV, for example `daiv`. On GitLab.com, sign up a second account; on a self-managed GitLab, an admin creates it under **Admin** → **Users** → **New user**. This user is DAIV's bot user.
+1. In your project, add that user with the **Maintainer** role under **Manage** → **Members** → **Invite members**. DAIV only sets up webhooks on projects where the bot user is a Maintainer or Owner.
 1. Sign in to GitLab as that user.
 1. Select your avatar → **Edit profile** → **Access tokens**, and create a personal access token with the `api` scope.
 1. Copy the token. GitLab shows it once.
@@ -70,7 +70,7 @@ Then replace the first four values. `<gitlab-token>` and `<openrouter-api-key>` 
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DAIV_EXTERNAL_URL`          | The URL GitLab can reach DAIV at, without a trailing slash (see [Before you start](#before-you-start))                                                                    |
 | `CODEBASE_GITLAB_URL`        | Your GitLab's URL, as DAIV's containers reach it                                                                                                                          |
-| `CODEBASE_GITLAB_AUTH_TOKEN` | The token of DAIV's GitLab user, from [Create a GitLab account for DAIV](#create-a-gitlab-account-for-daiv)                                                               |
+| `CODEBASE_GITLAB_AUTH_TOKEN` | The token of the bot user, from [Create a GitLab account for DAIV](#create-a-gitlab-account-for-daiv)                                                                     |
 | `OPENROUTER_API_KEY`         | Your OpenRouter API key. DAIV reads it once, on the first start; see [Provider API keys](https://docs.daivagent.com/dev/getting-started/llm-providers/#provider-api-keys) |
 
 Create `docker-compose.yml` next to it:
@@ -221,7 +221,7 @@ DAIV's session cookie, which also carries the CSRF token, is a secure cookie, so
 
 ## Connect your GitLab project
 
-DAIV adds a webhook to every project its user maintains within five minutes. To add it now:
+DAIV adds a webhook to every project the bot user maintains within five minutes. To add it now:
 
 1. Run [`setup_webhooks`](https://docs.daivagent.com/dev/reference/management-commands/#setup_webhooks):
 
@@ -238,20 +238,20 @@ DAIV adds a webhook to every project its user maintains within five minutes. To 
 1. In the project, create an issue, for example *Add a `hello_world()` function that returns "Hello, world!"*.
 1. Add the `daiv` label to the issue. If the project has no `daiv` label yet, create it from the label picker.
 1. Wait for the plan. DAIV reacts to the issue with the eyes emoji (👀) within seconds, and posts an implementation plan as a comment, usually within a minute.
-1. Approve the plan with a comment that mentions DAIV's user, for example `@daiv proceed`.
+1. Approve the plan with a comment that mentions the bot user, for example `@daiv proceed`.
 1. Wait for the merge request. DAIV implements the plan and opens a merge request, usually within a few minutes. The first run takes longer while the sandbox pulls its image.
 
 See [Issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md) for what else you can do on an issue.
 
 ## Troubleshooting
 
-| Symptom                                       | Likely cause                                                         | Fix                                                                                                                                                                                                                                           |
-| --------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nothing happens after you add the label       | The webhook is missing, or GitLab can't reach `DAIV_EXTERNAL_URL`    | Run `setup_webhooks` as in [Connect your GitLab project](#connect-your-gitlab-project) and check that DAIV's user is a Maintainer. Under **Settings** → **Webhooks** → **Edit** → **Recent events**, GitLab shows each delivery and its error |
-| DAIV ignores your comment                     | You commented as DAIV's own user, or didn't mention its username     | Comment from your own account and mention DAIV's user                                                                                                                                                                                         |
-| DAIV comments *An unexpected error occurred*  | The run failed                                                       | `docker compose logs worker sandbox` shows the error                                                                                                                                                                                          |
-| Sign-in fails with *Server Error (500)*       | DAIV couldn't send the sign-in email                                 | Keep `EMAIL_BACKEND` as above, or configure SMTP as in [Deployment](https://docs.daivagent.com/dev/getting-started/deployment/index.md)                                                                                                       |
-| Sign-in fails with *CSRF verification failed* | You opened DAIV over plain HTTP on an address other than `localhost` | See [Sign in](#sign-in)                                                                                                                                                                                                                       |
+| Symptom                                       | Likely cause                                                             | Fix                                                                                                                                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing happens after you add the label       | The webhook is missing, or GitLab can't reach `DAIV_EXTERNAL_URL`        | Run `setup_webhooks` as in [Connect your GitLab project](#connect-your-gitlab-project) and check that the bot user is a Maintainer. Under **Settings** → **Webhooks** → **Edit** → **Recent events**, GitLab shows each delivery and its error |
+| DAIV ignores your comment                     | You commented as the bot user, or didn't mention the bot user's username | Comment from your own account and mention the bot user                                                                                                                                                                                         |
+| DAIV comments *An unexpected error occurred*  | The run failed                                                           | `docker compose logs worker sandbox` shows the error                                                                                                                                                                                           |
+| Sign-in fails with *Server Error (500)*       | DAIV couldn't send the sign-in email                                     | Keep `EMAIL_BACKEND` as above, or configure SMTP as in [Deployment](https://docs.daivagent.com/dev/getting-started/deployment/index.md)                                                                                                        |
+| Sign-in fails with *CSRF verification failed* | You opened DAIV over plain HTTP on an address other than `localhost`     | See [Sign in](#sign-in)                                                                                                                                                                                                                        |
 
 ## Remove DAIV
 

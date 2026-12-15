@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, and managing users.">
+        <meta name="description" content="How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, managing users, and service accounts for integrations.">
       
       
         <meta name="author" content="Sandro Rodrigues">
@@ -644,6 +644,144 @@
     <span class="md-ellipsis">
       
         Delete a user
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#service-accounts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Service accounts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Service accounts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rename-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rename a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#list-a-service-accounts-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        List a service account's repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subscribe-people-to-a-service-accounts-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subscribe people to a service account's repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#create-and-revoke-a-service-accounts-api-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create and revoke a service account's API keys
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-service-accounts-key-is-about-to-expire" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a service account's key is about to expire
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-a-service-accounts-default-model-and-thinking-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set a service account's default model and thinking level
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-service-account-that-cant-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A service account that can't run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deactivate-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deactivate a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#give-a-service-account-mcp-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Give a service account MCP servers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delete-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delete a service account
       
     </span>
   </a>
@@ -1930,6 +2068,144 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#service-accounts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Service accounts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Service accounts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#create-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rename-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rename a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#list-a-service-accounts-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        List a service account's repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subscribe-people-to-a-service-accounts-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subscribe people to a service account's repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#create-and-revoke-a-service-accounts-api-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create and revoke a service account's API keys
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-service-accounts-key-is-about-to-expire" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a service account's key is about to expire
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#set-a-service-accounts-default-model-and-thinking-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Set a service account's default model and thinking level
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-service-account-that-cant-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A service account that can't run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deactivate-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deactivate a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#give-a-service-account-mcp-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Give a service account MCP servers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delete-a-service-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delete a service account
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#account-pages" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2069,6 +2345,11 @@
 <td>Yes</td>
 </tr>
 <tr>
+<td><strong>Service accounts</strong>: create, rename, deactivate and delete them, and manage their API keys and personal MCP servers</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
 <td><strong>Configuration</strong>: edit the site configuration</td>
 <td>No</td>
 <td>Yes</td>
@@ -2102,7 +2383,7 @@
 </table>
 <p>The admin-only pages are under <strong>Admin</strong> in the sidebar's <strong>Settings</strong> menu, the cog beside your account.</p>
 <h2 id="repository-access">Repository access</h2>
-<p>A member sees and acts on a repository only when they have access to it on the connected Git platform, GitLab or GitHub. DAIV mirrors each user's repository membership from the platform and checks it before it shows or runs anything on a repository. There is no separate DAIV-side permission to manage. Admins skip these checks, but they too can start runs only on repositories DAIV can work on: the ones the sync lists, where its GitLab user is a Maintainer or its GitHub App is installed. Until the first sync has run, admins can start runs on any repository.</p>
+<p>A member sees and acts on a repository only when they have access to it on the connected Git platform, GitLab or GitHub. DAIV mirrors each user's repository membership from the platform and checks it before it shows or runs anything on a repository. There is no separate DAIV-side permission to manage. Admins skip these checks, but they too can start runs only on repositories DAIV can work on: the ones the sync lists, where the bot user is a Maintainer on GitLab or DAIV's GitHub App is installed. Until the first sync has run, admins can start runs on any repository.</p>
 <p>DAIV checks two tiers, matched to the platform's own roles:</p>
 <table>
 <thead>
@@ -2128,6 +2409,7 @@
 <p>A repository a user cannot read never appears in a listing. A repository they can read but not write to appears, and DAIV rejects their run, chat and schedule attempts with a "not accessible" message.</p>
 <p>DAIV learns what a user can access on the platform only after that user signs in with their Git platform account once, and matches the platform account to the DAIV user by email. A user an admin created, who has only ever signed in with an email code, has no repository access until they sign in with GitLab or GitHub once.</p>
 <p>A periodic sync copies repository membership from the platform, so a permission change on the platform takes effect at the next sync, not immediately. <a href="../../reference/env-variables/#git-platform">Git platform</a> gives the sync schedule and how long DAIV keeps trusting access data after a sync fails.</p>
+<p>A service account has no platform account, so this section does not apply to it: an admin lists the repositories it may work on, as <a href="#service-accounts">Service accounts</a> describes.</p>
 <h2 id="sign-in">Sign in</h2>
 <p>The login page is at <code>/accounts/login/</code>. A user signs in with any of these methods:</p>
 <ul>
@@ -2201,7 +2483,7 @@
 </ol>
 <p><a href="../deployment/">Deployment</a> covers the first-run setup, including email.</p>
 <h2 id="manage-users">Manage users</h2>
-<p>Admins manage users under <strong>Admin</strong> → <strong>Users</strong>, at <code>/accounts/users/</code>. The list searches by name or email address and filters by role.</p>
+<p>Admins manage users under <strong>Admin</strong> → <strong>Users</strong>, at <code>/accounts/users/</code>. The list searches by name or email address and filters by role or to <a href="#service-accounts">service accounts</a>.</p>
 <h3 id="create-a-user">Create a user</h3>
 <ol>
 <li>Under <strong>Admin</strong> → <strong>Users</strong>, select <strong>Create user</strong>.</li>
@@ -2234,6 +2516,112 @@
 <li>Under <strong>Admin</strong> → <strong>Users</strong>, select the user.</li>
 <li>Select <strong>Delete user</strong>.</li>
 <li>On the confirmation page, select <strong>Delete user</strong>.</li>
+</ol>
+<h2 id="service-accounts">Service accounts</h2>
+<p>A service account is a DAIV account for an integration rather than for a person. The integration calls DAIV with the service account's API keys, and the service account keeps working when the person who set it up leaves.</p>
+<p>A service account has a name and nothing else a person has:</p>
+<ul>
+<li>It has no email address, no password and no role. DAIV sends it no email.</li>
+<li>It signs in through no flow: DAIV refuses an email code, a Git platform sign-in and a passkey for it. It authenticates only with its API keys.</li>
+<li>It is never an admin, so its keys never open an admin page or endpoint.</li>
+<li>It cannot subscribe to a <a href="../../features/scheduled-jobs/#subscribers">scheduled job</a>.</li>
+</ul>
+<p>A job its keys submit on one of <a href="#list-a-service-accounts-repositories">its repositories</a> runs as the service account. Its runs show under its name in <a href="../../features/spend/">spend</a>, it has its own <a href="../../features/jobs-api/#rate-limiting">rate limit</a> bucket at the site's jobs rate, and its runs load its own <a href="#give-a-service-account-mcp-servers">MCP servers</a>. A job of its that starts a new session runs on its <a href="#set-a-service-accounts-default-model-and-thinking-level">default model and thinking level</a> where the job names none. The jobs keep working after the person who set it up is deactivated.</p>
+<p>Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.</p>
+<p>A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:</p>
+<ul>
+<li>The run's eligible subscribers: the people <a href="#subscribe-people-to-a-service-accounts-repositories">subscribed</a> to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.</li>
+<li>When none is eligible, every active admin, marked <strong>As admin</strong>.</li>
+</ul>
+<p>They get the <a href="../../features/notifications/#what-produces-a-notification">notifications</a> of its runs and of the runs of the <a href="../../features/scheduled-jobs/#subscribers">schedules it owns</a>, a batch summary over the runs they hear, and the notices that DAIV <a href="../../features/sessions/#the-session-inbox">paused</a> one of its sessions or that the <a href="../../features/pipeline-watch/#notifications">CI watch</a> gave up on one of its merge requests. Every active admin gets the notice that one of its schedules <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">can't run</a>. Its sessions show in their <a href="../../features/sessions/#home">Needs you</a>, and its session's page tells an admin who heard it as an admin <strong>You got this as an admin.</strong> DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.</p>
+<p>Only admins manage service accounts. Under <strong>Admin</strong> → <strong>Users</strong>, a service account's row shows a <strong>Service account</strong> pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The <strong>Service account</strong> filter lists only service accounts, and the <strong>Member</strong> filter lists only people.</p>
+<h3 id="create-a-service-account">Create a service account</h3>
+<p>Each service account needs a name no other service account has. DAIV ignores letter case when it compares names, so <code>RT</code> and <code>rt</code> are the same name.</p>
+<ol>
+<li>Under <strong>Admin</strong> → <strong>Users</strong>, select <strong>Create service account</strong>.</li>
+<li>In the title, enter a name, for example the integration's name.</li>
+<li>Select <strong>Create service account</strong>.</li>
+</ol>
+<p>DAIV opens the service account's page. Add the repositories it may work on there, then create an API key for the integration.</p>
+<h3 id="rename-a-service-account">Rename a service account</h3>
+<ol>
+<li>Under <strong>Admin</strong> → <strong>Users</strong>, select <strong>Manage</strong> on the service account's row.</li>
+<li>In the title of its page, change the name.</li>
+<li>Press <strong>Enter</strong>, or leave the field.</li>
+</ol>
+<p>DAIV saves the name at once. <strong>Esc</strong> puts the saved name back, and DAIV keeps the saved name when you clear the field or enter another service account's name.</p>
+<h3 id="list-a-service-accounts-repositories">List a service account's repositories</h3>
+<p>A service account reaches only the repositories on its list that DAIV can reach: the ones in DAIV's repository catalog, which the access sync keeps. A job its keys submit on any other repository answers <code>404</code> on the <a href="../../features/jobs-api/">Jobs API</a> and the chat API, and a not-found error on the <a href="../../features/mcp-endpoint/">MCP endpoint</a>, as a repository that does not exist would. While the list is empty, every job it submits answers as not found.</p>
+<p>To add a repository:</p>
+<ol>
+<li>On the service account's page, under <strong>Repositories</strong>, select <strong>Add repository</strong>.</li>
+<li>Search for the repository and select it.</li>
+</ol>
+<p>The picker offers only repositories DAIV can reach, and leaves out the ones already listed.</p>
+<p>To remove a repository, select the remove button on its row and confirm. DAIV stops accepting the service account's jobs on it at once; select <strong>Add repository</strong> to list it again.</p>
+<p>When DAIV can no longer reach a listed repository, for example after the bot user loses access to it, its row says so, and the service account's jobs on it answer as not found until DAIV can reach it again.</p>
+<h3 id="subscribe-people-to-a-service-accounts-repositories">Subscribe people to a service account's repositories</h3>
+<p>Each repository on a service account's list has its own subscribers: the people who hear the service account's runs on it. A run with no <a href="#service-accounts">eligible</a> subscriber reaches every active admin instead. A subscriber who can write every repository of the service account's session can also <a href="../../features/sessions/#who-can-answer-a-session">answer it</a>, as themselves.</p>
+<p>To subscribe someone:</p>
+<ol>
+<li>On the service account's page, under <strong>Repositories</strong>, select <strong>Add subscriber</strong> on the repository's row, or the add button beside its subscribers.</li>
+<li>Search for the person by name, email or username, and select them.</li>
+</ol>
+<p>The picker lists active people only, never a service account or someone already subscribed. A person who can't subscribe stays in the list, greyed, with the reason: <strong>No GitLab account linked</strong> or <strong>No GitHub account linked</strong> when they have not signed in with the connected Git platform, or <code>Can't read</code> and the repository when they can't read it. Someone who can read but not write it can subscribe, marked <strong>read-only</strong>.</p>
+<p>To unsubscribe someone, select the remove button on their chip. DAIV saves each change at once.</p>
+<p>A subscriber's chip shows what they can do on the repository now:</p>
+<ul>
+<li><strong>read-only</strong>: they can read it but not write it.</li>
+<li><strong>can't read now</strong>: they lost read access, or their Git platform account is no longer linked. They don't hear its runs until they can read it again.</li>
+<li><strong>inactive</strong>: their account is deactivated. They don't hear its runs until it is active again.</li>
+</ul>
+<p>A subscription stays when its person loses access or is deactivated, so they hear the runs again once they are back. Under the row, a note says when every admin hears its runs: <strong>No subscribers</strong> when it has none, and <strong>No subscriber can read this repository now</strong> when none of its subscribers can.</p>
+<p>Removing a repository from the list removes its subscribers too: the remove dialog names them.</p>
+<h3 id="create-and-revoke-a-service-accounts-api-keys">Create and revoke a service account's API keys</h3>
+<p>To create a key:</p>
+<ol>
+<li>On the service account's page, under <strong>API keys</strong>, enter a name for the key.</li>
+<li>In <strong>Expires</strong>, select <strong>Never expires</strong>, <strong>In 30 days</strong>, <strong>In 90 days</strong> or <strong>In 1 year</strong>.</li>
+<li>Select <strong>Create key</strong>.</li>
+<li>Copy the key into the integration.</li>
+</ol>
+<p>DAIV shows the whole key only once. Each row in <strong>API keys</strong> shows when the key expires. In its last 14 days, a key's row reads <strong>Expires in</strong> and the days left. Once a key expires, DAIV rejects it and marks its row <strong>Expired</strong>: create the next key before then.</p>
+<p>To revoke a key, select <strong>Revoke</strong> on its row and confirm. DAIV rejects the key at once and keeps it in the list, marked <strong>Revoked</strong>.</p>
+<h3 id="when-a-service-accounts-key-is-about-to-expire">When a service account's key is about to expire</h3>
+<p>Every 15 minutes, DAIV checks the keys of the active service accounts. Every active admin gets a <a href="../../features/notifications/#what-produces-a-notification">notification</a> when a key enters its last 14 days, and another when it expires. Each names the service account, the key and its expiry date, and opens the account's page at <strong>API keys</strong>. Each key alerts on its own: two keys that expire together send two notifications of each kind. A key that has already expired when DAIV first finds it sends only the second notification.</p>
+<p>While a key is in its last 14 days, every active admin's <a href="../../features/sessions/#home">Needs you</a> lists a <strong>Key expiring</strong> item for it, with the days left as the key's row counts them. Once the key expires, a <strong>Key expired</strong> item takes its place. The key's row is the only mark on the account's page: its header and its row under <strong>Admin</strong> → <strong>Users</strong> show nothing more.</p>
+<p>DAIV raises no alert for a revoked key, a key that never expires or a person's key. To clear a key's alert, create the next key, put it in the integration, then revoke the old key. Creating the next key doesn't clear the alert, because only revoking the old one shows that the integration no longer uses it.</p>
+<p>While a service account is inactive, its keys raise no alert and their items leave <strong>Needs you</strong>. When you activate it again, the items come back, and the next check sends only the notifications a key hasn't sent yet, such as the expired notification of a key that expired while the account was inactive. Deleting a service account deletes its keys and their items.</p>
+<h3 id="set-a-service-accounts-default-model-and-thinking-level">Set a service account's default model and thinking level</h3>
+<p>A service account's default model and thinking level run the new sessions its jobs start, ahead of each repository's <a href="../../customization/repository-config/#model-overrides"><code>.daiv.yml</code> models</a>, unless a job names its own <code>agent_model</code> or <code>agent_thinking_level</code>. A job that continues a session, with <code>thread_id</code> or on a merge request a session already owns, keeps that session's model. A schedule the service account owns runs on them at its scheduled times where the schedule names no model or thinking level; <strong>Run now</strong> doesn't use them. With nothing set, the account's jobs choose their model as a person's do: <code>.daiv.yml</code>, then the site default.</p>
+<ol>
+<li>On the service account's page, under <strong>Model</strong>, select the model pill.</li>
+<li>Select a provider and a model, a thinking level, or both.</li>
+<li>Close the picker.</li>
+</ol>
+<p>DAIV saves both values when you close the picker with a change, and a change reaches only the sessions the account starts afterwards. With only a thinking level set, the pill shows <strong>default</strong>, <strong>Repository or site default</strong> and the level. To clear both, select <strong>Use the default</strong>.</p>
+<p>DAIV keeps the saved values and shows <strong>DAIV can't use</strong> and the model under the pill when you pick a model it can't use now: one whose provider is switched off or has no API key, or one it can't parse.</p>
+<h3 id="a-service-account-that-cant-run">A service account that can't run</h3>
+<p>While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no <code>agent_model</code>: <code>400</code> on the <a href="../../features/jobs-api/#error-responses">Jobs API</a> and the chat API, and an error on the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">When a schedule can't run</a> describes.</p>
+<p>On the first refused job, every active admin gets one <a href="../../features/notifications/#what-produces-a-notification">notification</a> naming the account and the model, and a <strong>Can't run</strong> item in their <a href="../../features/sessions/#home">Needs you</a> that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a <strong>Can't run</strong> badge and a banner saying since when, its <strong>Model</strong> pill is marked stale, and its row under <strong>Admin</strong> → <strong>Users</strong> shows <strong>Can't run</strong>. An inactive service account shows <strong>Inactive</strong> and none of these.</p>
+<p>The state ends when an admin saves the account's model, another one or <strong>Use the default</strong>, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.</p>
+<h3 id="deactivate-a-service-account">Deactivate a service account</h3>
+<p>Deactivate a service account to have DAIV reject its integration's calls at once, for example when a key leaks.</p>
+<ol>
+<li>On the service account's page, select <strong>Deactivate</strong>.</li>
+<li>In the dialog, select <strong>Deactivate</strong>.</li>
+</ol>
+<p>The page shows <strong>Inactive</strong>. While a service account is inactive, DAIV rejects all its API keys on the <a href="../../features/jobs-api/">Jobs API</a>, the chat, sessions and spend APIs and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. Runs it already submitted carry on. Select <strong>Activate</strong> to accept its keys again; revoked and expired keys stay rejected.</p>
+<h3 id="give-a-service-account-mcp-servers">Give a service account MCP servers</h3>
+<p>A service account's runs load every global MCP server and its own personal servers, never a person's. To add one, select <strong>Add server</strong> under <strong>MCP servers</strong> on its page. <a href="../../customization/mcp-tools/#personal-servers">Personal servers</a> describes what every admin can change on them.</p>
+<h3 id="delete-a-service-account">Delete a service account</h3>
+<div class="admonition warning">
+<p class="admonition-title">Deleting a service account cannot be undone</p>
+<p>Deleting removes the service account, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner, and its <a href="../../features/spend/">spend records</a> stay under its name.</p>
+</div>
+<ol>
+<li>On the service account's page, open the <strong>More actions</strong> menu and select <strong>Delete</strong>.</li>
+<li>On the confirmation page, select <strong>Delete service account</strong>.</li>
 </ol>
 <h2 id="account-pages">Account pages</h2>
 <p>Every signed-in user, member or admin, has these pages. All but <strong>Home</strong> open from the account menu at the bottom of the sidebar.</p>
@@ -2314,7 +2702,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 09:09:03 UTC">December 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 04:02:58 UTC">December 15, 2026</span>
   </span>
 
     

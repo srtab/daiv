@@ -2022,12 +2022,12 @@
 <tr>
 <td><code>agent_model</code></td>
 <td>no</td>
-<td>Override the model, as <code>provider_slug:model_name</code>, for example <code>openrouter:anthropic/claude-sonnet-5.5</code>. The provider slug must match an enabled provider. Without it, DAIV uses the repository's <code>models.agent</code> model, else the system default.</td>
+<td>Override the model, as <code>provider_slug:model_name</code>, for example <code>openrouter:anthropic/claude-sonnet-5.5</code>. The provider slug must match an enabled provider. Without it, a <a href="../../getting-started/accounts/#set-a-service-accounts-default-model-and-thinking-level">service account</a>'s job that starts a new session uses the account's default model, when it has one; otherwise DAIV uses the repository's <code>models.agent</code> model, else the system default. While a service account's default model can't be used, its jobs that start a new session without <code>agent_model</code> return an error.</td>
 </tr>
 <tr>
 <td><code>agent_thinking_level</code></td>
 <td>no</td>
-<td>Reasoning effort: <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code>. Without it, DAIV uses the repository's <code>models.agent</code> thinking level, else the system default.</td>
+<td>Reasoning effort: <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code>. Without it, a service account's job that starts a new session uses the account's default thinking level, when it has one; otherwise DAIV uses the repository's <code>models.agent</code> thinking level, else the system default.</td>
 </tr>
 <tr>
 <td><code>muted</code></td>
@@ -2047,7 +2047,7 @@
 <tr>
 <td><code>thread_id</code></td>
 <td>no</td>
-<td>Continue an existing thread, by the UUID from an earlier <code>submit_job</code> or <code>get_job_status</code> response. <code>repos</code> must hold exactly one repository (a multi-repository session also accepts its full list, in order), whose latest activity is yours. An <a href="../sessions/#archived-sessions">archived session</a> cannot be continued. This is also how you answer a <code>WAITING_INPUT</code> job: submit the answer as <code>prompt</code> with the same <code>thread_id</code>. If the session is busy, the job joins its next run for the job's branch and comes back <code>QUEUED</code>; jobs that join the same next run share its <code>job_id</code> (see <a href="../jobs-api/#job-lifecycle">Job lifecycle</a>).</td>
+<td>Continue an existing thread, by the UUID from an earlier <code>submit_job</code> or <code>get_job_status</code> response. <code>repos</code> must hold exactly one repository (a multi-repository session also accepts its full list, in order), and you must own the session (<a href="../sessions/#who-can-answer-a-session">Who can answer a session</a>). An <a href="../sessions/#archived-sessions">archived session</a> cannot be continued. This is also how you answer a <code>WAITING_INPUT</code> job: submit the answer as <code>prompt</code> with the same <code>thread_id</code>. If the session is busy, the job joins its next run for the job's branch and comes back <code>QUEUED</code>; jobs that join the same next run share its <code>job_id</code> (see <a href="../jobs-api/#job-lifecycle">Job lifecycle</a>).</td>
 </tr>
 <tr>
 <td><code>references</code></td>
@@ -2169,7 +2169,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 23:35:17 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
   </span>
 
     

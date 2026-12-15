@@ -1856,8 +1856,8 @@
 <p>Use a token from your own account, and label issues <code>daiv-auto</code> instead of <code>daiv</code> in <a href="#get-your-first-merge-request">Get your first merge request</a>: DAIV then plans and implements without waiting for an approval comment. You won't be able to talk to DAIV in comments.</p>
 </div>
 <ol>
-<li>Create a user for DAIV, for example <code>daiv</code>. On GitLab.com, sign up a second account; on a self-managed GitLab, an admin creates it under <strong>Admin</strong> → <strong>Users</strong> → <strong>New user</strong>.</li>
-<li>In your project, add that user with the <strong>Maintainer</strong> role under <strong>Manage</strong> → <strong>Members</strong> → <strong>Invite members</strong>. DAIV only sets up webhooks on projects where its user is a Maintainer or Owner.</li>
+<li>Create a user for DAIV, for example <code>daiv</code>. On GitLab.com, sign up a second account; on a self-managed GitLab, an admin creates it under <strong>Admin</strong> → <strong>Users</strong> → <strong>New user</strong>. This user is DAIV's bot user.</li>
+<li>In your project, add that user with the <strong>Maintainer</strong> role under <strong>Manage</strong> → <strong>Members</strong> → <strong>Invite members</strong>. DAIV only sets up webhooks on projects where the bot user is a Maintainer or Owner.</li>
 <li>Sign in to GitLab as that user.</li>
 <li>Select your avatar → <strong>Edit profile</strong> → <strong>Access tokens</strong>, and create a personal access token with the <code>api</code> scope.</li>
 <li>Copy the token. GitLab shows it once.</li>
@@ -1921,7 +1921,7 @@
 </tr>
 <tr>
 <td><code>CODEBASE_GITLAB_AUTH_TOKEN</code></td>
-<td>The token of DAIV's GitLab user, from <a href="#create-a-gitlab-account-for-daiv">Create a GitLab account for DAIV</a></td>
+<td>The token of the bot user, from <a href="#create-a-gitlab-account-for-daiv">Create a GitLab account for DAIV</a></td>
 </tr>
 <tr>
 <td><code>OPENROUTER_API_KEY</code></td>
@@ -2157,7 +2157,7 @@
 <li>Select <strong>Verify &amp; sign in</strong>.</li>
 </ol>
 <h2 id="connect-your-gitlab-project">Connect your GitLab project</h2>
-<p>DAIV adds a webhook to every project its user maintains within five minutes. To add it now:</p>
+<p>DAIV adds a webhook to every project the bot user maintains within five minutes. To add it now:</p>
 <ol>
 <li>
 <p>Run <a href="../../reference/management-commands/#setup_webhooks"><code>setup_webhooks</code></a>:</p>
@@ -2174,7 +2174,7 @@
 <li>In the project, create an issue, for example <em>Add a <code>hello_world()</code> function that returns "Hello, world!"</em>.</li>
 <li>Add the <code>daiv</code> label to the issue. If the project has no <code>daiv</code> label yet, create it from the label picker.</li>
 <li>Wait for the plan. DAIV reacts to the issue with the eyes emoji (👀) within seconds, and posts an implementation plan as a comment, usually within a minute.</li>
-<li>Approve the plan with a comment that mentions DAIV's user, for example <code>@daiv proceed</code>.</li>
+<li>Approve the plan with a comment that mentions the bot user, for example <code>@daiv proceed</code>.</li>
 <li>Wait for the merge request. DAIV implements the plan and opens a merge request, usually within a few minutes. The first run takes longer while the sandbox pulls its image.</li>
 </ol>
 <p>See <a href="../../features/issue-addressing/">Issue addressing</a> for what else you can do on an issue.</p>
@@ -2191,12 +2191,12 @@
 <tr>
 <td>Nothing happens after you add the label</td>
 <td>The webhook is missing, or GitLab can't reach <code>DAIV_EXTERNAL_URL</code></td>
-<td>Run <code>setup_webhooks</code> as in <a href="#connect-your-gitlab-project">Connect your GitLab project</a> and check that DAIV's user is a Maintainer. Under <strong>Settings</strong> → <strong>Webhooks</strong> → <strong>Edit</strong> → <strong>Recent events</strong>, GitLab shows each delivery and its error</td>
+<td>Run <code>setup_webhooks</code> as in <a href="#connect-your-gitlab-project">Connect your GitLab project</a> and check that the bot user is a Maintainer. Under <strong>Settings</strong> → <strong>Webhooks</strong> → <strong>Edit</strong> → <strong>Recent events</strong>, GitLab shows each delivery and its error</td>
 </tr>
 <tr>
 <td>DAIV ignores your comment</td>
-<td>You commented as DAIV's own user, or didn't mention its username</td>
-<td>Comment from your own account and mention DAIV's user</td>
+<td>You commented as the bot user, or didn't mention the bot user's username</td>
+<td>Comment from your own account and mention the bot user</td>
 </tr>
 <tr>
 <td>DAIV comments <em>An unexpected error occurred</em></td>
@@ -2261,7 +2261,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 10:56:49 UTC">December 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 01:43:33 UTC">December 14, 2026</span>
   </span>
 
     

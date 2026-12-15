@@ -24,7 +24,7 @@ The steps below give the same flow in text.
 1. **DAIV receives a merge event.** GitLab sends a `merge_request` webhook with `action: merge`; GitHub sends a `pull_request` webhook with `action: closed` and `merged: true`.
 1. **DAIV checks the target branch.** It records only merges into the repository's default branch, and ignores merges into feature or release branches.
 1. **DAIV fetches the data.** A background task fetches the merge's diff statistics and its commit list from the platform API.
-1. **DAIV attributes the lines.** It compares each commit's author email with DAIV's bot commit email, and splits the lines added and removed into DAIV's and people's.
+1. **DAIV attributes the lines.** It compares each commit's author email with the bot user's commit email, and splits the lines added and removed into DAIV's and people's.
 1. **DAIV shows the totals.** The **Code velocity** section of the **Insights** page uses the same period filter as the agent activity counters: **Today**, **7 days**, **30 days**, **90 days** or **All time**, with **7 days** as the default.
 
 If a platform call fails, DAIV still records the merge. When only the diff statistics fail, DAIV takes the lines changed from the sum over the commits; a figure whose own fetch failed stays at zero.

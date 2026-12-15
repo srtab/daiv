@@ -10,7 +10,7 @@ DAIV runs on your own servers with Docker Compose or Docker Swarm. You choose th
 - [Quickstart](https://docs.daivagent.com/dev/getting-started/quickstart/index.md): Try DAIV in about 15 minutes: run it on one Linux machine with Docker Compose, connect a GitLab project, and turn a labelled issue into a merge request.
 - [Deployment](https://docs.daivagent.com/dev/getting-started/deployment/index.md): Deploy a self-hosted DAIV instance with Docker Swarm or Docker Compose: PostgreSQL, Redis, the DAIV app, worker, scheduler and sandbox.
 - [Platform setup](https://docs.daivagent.com/dev/getting-started/platform-setup/index.md): Connect DAIV to GitLab (GitLab.com or self-hosted) or GitHub so it can address issues, review merge and pull requests, and react to webhooks.
-- [Accounts and roles](https://docs.daivagent.com/dev/getting-started/accounts/index.md): How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, and managing users.
+- [Accounts and roles](https://docs.daivagent.com/dev/getting-started/accounts/index.md): How sign-in works in the DAIV dashboard: admin and member roles, Git platform OAuth, one-time email codes or passkeys, the first admin, managing users, and service accounts for integrations.
 - [LLM providers](https://docs.daivagent.com/dev/getting-started/llm-providers/index.md): Configure the LLM providers DAIV runs on (OpenRouter, OpenAI, Anthropic, Google Gemini or a custom provider) and how models are specified.
 
 ## Features

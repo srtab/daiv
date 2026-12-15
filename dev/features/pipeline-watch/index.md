@@ -76,7 +76,7 @@ The steps below give the same flow in text.
 
 1. **A run that pushes nothing** explains, without giving up. No push means no new pipeline, so the session shows CI as failing with a link to that run's explanation, and you receive its summary as a run notification. Retrying the same pipeline by hand does not wake the session again: the commit was already examined. If the retry passes, the session shows CI passing.
 
-1. **Attempts spent.** When a failure on a new DAIV commit finds no attempts left, the merge request's owner is notified once for that commit. A run a person starts that publishes to the merge request gives the attempts back.
+1. **Attempts spent.** When a failure on a new DAIV commit finds no attempts left, the merge request's owner is notified once for that commit, or the people who hear the session's runs when a service account owns it (see [Notifications](#notifications)). A run a person starts that publishes to the merge request gives the attempts back.
 
 1. **Reconciler.** A cron task runs every 10 minutes and re-reads the CI of each watched merge request nothing was heard of for 30 minutes, whatever it last reported, so a missed webhook (a manual retry's, say) is repaired. On GitLab it reads the branch's latest pipeline; on GitHub, the latest run of each workflow on the branch's head commit. A pipeline already judged in its status is skipped without reading its jobs. Nothing expires: the watch observes until the merge request is merged or closed. Each tick re-reads at most 200 branches, the longest-quiet first, and a branch it could not read is tried again on the next tick.
 
@@ -121,7 +121,7 @@ ______________________________________________________________________
 
 ## Notifications
 
-Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
+Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
 
 ______________________________________________________________________
 

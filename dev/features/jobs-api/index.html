@@ -2273,7 +2273,7 @@
 <p>You need:</p>
 <ul>
 <li>A DAIV account with an API key, created as described in <a href="#create-an-api-key">Create an API key</a>. A GitLab CI job or a GitHub Actions workflow can use its <a href="#ci-identity-tokens">CI identity token</a> instead.</li>
-<li>Write access to every repository you name in <code>repos</code>. A CI identity token is the proof of access for its own repository.</li>
+<li>Write access to every repository you name in <code>repos</code>. A CI identity token is the proof of access for its own repository. A <a href="../../getting-started/accounts/#list-a-service-accounts-repositories">service account</a>'s key needs each repository on its list and in DAIV's repository catalog instead.</li>
 <li>For multi-repository sessions (<code>shared_session</code>), a daiv-sandbox release with path-scoped egress rules and repository seeding. Deploy the sandbox release first: with an older sandbox the run fails before any command runs, with an error that says so. Single-repository runs are unaffected.</li>
 </ul>
 <h2 id="create-an-api-key">Create an API key</h2>
@@ -2436,10 +2436,10 @@
 <p>Poll the new <code>job_id</code>. DAIV starts a new run that continues the agent's work from where it stopped.</p>
 </li>
 </ol>
-<p>The <code>thread_id</code> rules in <a href="#request-fields">Request fields</a> apply to the answer too: <code>repos</code> has exactly one entry, or for a <a href="#continuing-a-multi-repository-session">multi-repository session</a> the main repository alone or the session's full list, and the thread's most recent run must be yours.</p>
+<p>The <code>thread_id</code> rules in <a href="#request-fields">Request fields</a> apply to the answer too: <code>repos</code> has exactly one entry, or for a <a href="#continuing-a-multi-repository-session">multi-repository session</a> the main repository alone or the session's full list, and you must own the session (<a href="../sessions/#who-can-answer-a-session">Who can answer a session</a>).</p>
 <p>You do not have to poll for the question. When a job ends in <code>WAITING_INPUT</code>, DAIV sends you a <a href="../notifications/">notification</a> listing the questions, unless you muted it or the job asked on a merge request, mentioning you (<a href="#run-a-job-on-a-merge-request">Run a job on a merge request</a>). For a multi-repository batch, the run counts in the batch rollup, and appears in the email and Rocket.Chat versions, once every repository's run has settled.</p>
 <h2 id="run-a-job-on-a-merge-request">Run a job on a merge request</h2>
-<p>Name a merge request with <code>merge_request</code> on the <code>repos</code> entry, in place of <code>ref</code>. DAIV runs the prompt with the merge request as its context, on its source branch, the way a mention of DAIV on that merge request would, and posts the run's final message as one comment on the merge request, from DAIV's account. <code>merge_request</code> is the GitLab merge request IID or the GitHub pull request number. For example, to review merge request <code>!42</code>:</p>
+<p>Name a merge request with <code>merge_request</code> on the <code>repos</code> entry, in place of <code>ref</code>. DAIV runs the prompt with the merge request as its context, on its source branch, the way a mention of DAIV on that merge request would, and posts the run's final message as one comment on the merge request, from DAIV's bot user. <code>merge_request</code> is the GitLab merge request IID or the GitHub pull request number. For example, to review merge request <code>!42</code>:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">JSON</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-6-1">1</a></span>
 <span class="normal"><a href="#__codelineno-6-2">2</a></span>
 <span class="normal"><a href="#__codelineno-6-3">3</a></span>
@@ -2598,13 +2598,13 @@
 <td><code>agent_model</code></td>
 <td>string</td>
 <td>no</td>
-<td>The model for this batch. DAIV rejects an invalid model and thinking-level combination with <code>400</code>.</td>
+<td>The model for this batch. DAIV rejects an invalid model and thinking-level combination with <code>400</code>. When a <a href="../../getting-started/accounts/#set-a-service-accounts-default-model-and-thinking-level">service account</a>'s job that starts a new session omits it, the job runs on the account's default model, when the account has one.</td>
 </tr>
 <tr>
 <td><code>agent_thinking_level</code></td>
 <td>string</td>
 <td>no</td>
-<td>The agent's reasoning effort: <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code>. DAIV rejects an invalid combination with <code>400</code>.</td>
+<td>The agent's reasoning effort: <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code>. DAIV rejects an invalid combination with <code>400</code>. When a service account's job that starts a new session omits it, the job runs at the account's default thinking level, when the account has one.</td>
 </tr>
 <tr>
 <td><code>muted</code></td>
@@ -2628,7 +2628,7 @@
 <td><code>thread_id</code></td>
 <td>string (UUID)</td>
 <td>no</td>
-<td>Continue an existing thread. <code>repos</code> must hold exactly one entry (a <a href="#continuing-a-multi-repository-session">multi-repository session</a> also accepts its full list), the thread's most recent run must be yours, and the session must not be an <a href="../sessions/#archived-sessions">archived session</a>; otherwise DAIV returns <code>400</code>. If the session is busy, the job joins the session's next run for its branch in <code>QUEUED</code> state, which starts once the current run ends; see <a href="#job-lifecycle">Job lifecycle</a>.</td>
+<td>Continue an existing thread. <code>repos</code> must hold exactly one entry (a <a href="#continuing-a-multi-repository-session">multi-repository session</a> also accepts its full list), you must own the session (<a href="../sessions/#who-can-answer-a-session">Who can answer a session</a>), and the session must not be an <a href="../sessions/#archived-sessions">archived session</a>; otherwise DAIV returns <code>400</code>. If the session is busy, the job joins the session's next run for its branch in <code>QUEUED</code> state, which starts once the current run ends; see <a href="#job-lifecycle">Job lifecycle</a>.</td>
 </tr>
 <tr>
 <td><code>references</code></td>
@@ -2711,7 +2711,7 @@
 <tbody>
 <tr>
 <td><code>400</code></td>
-<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given and no system default model configured (a model set only in <code>.daiv.yml</code> does not count); an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more entries than the <a href="../../reference/env-variables/#jobs-api">session limit</a>, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, an archived session, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; or a CI identity token's request for more than one job on its own repository.</td>
+<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given and no system default model configured (a model set only in <code>.daiv.yml</code> does not count); no <code>agent_model</code> given for a service account's new session while the account's <a href="../../getting-started/accounts/#a-service-account-that-cant-run">default model can't be used</a>; an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more entries than the <a href="../../reference/env-variables/#jobs-api">session limit</a>, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, an archived session, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; or a CI identity token's request for more than one job on its own repository.</td>
 </tr>
 <tr>
 <td><code>401</code></td>
@@ -2719,7 +2719,7 @@
 </tr>
 <tr>
 <td><code>404</code></td>
-<td>A repository in <code>repos</code> is not found, or you lack write access to it. The response does not say which one.</td>
+<td>A repository in <code>repos</code> is not found, or you lack write access to it, or, with a <a href="../../getting-started/accounts/#list-a-service-accounts-repositories">service account</a>'s key, it is not on the account's list or not in DAIV's repository catalog. The response does not say which one.</td>
 </tr>
 <tr>
 <td><code>422</code></td>
@@ -3029,7 +3029,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 23:35:17 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
   </span>
 
     

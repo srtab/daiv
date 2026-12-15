@@ -2297,7 +2297,7 @@
 <ul>
 <li>One <code>.gitmodules</code> entry alone declares its path.</li>
 <li>Its URL is on the run's git platform: an HTTPS or SSH URL on the same host, or a relative URL. DAIV fetches it over HTTPS whatever the URL's scheme, and never contacts another host or uses another protocol.</li>
-<li>Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's account is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.</li>
+<li>Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's bot user is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.</li>
 <li>The person the run belongs to can read the repository, as DAIV's repository access records it. DAIV records members only, so a public or internal repository counts only for its members. For a run a DAIV user started, the rules that decide which repositories that user sees apply; for a label, mention or pipeline from a platform account, that account's access applies; for a run DAIV starts on its own, the session owner's.</li>
 </ul>
 <p>Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an <code>lfs.url</code> in the repository's <code>.lfsconfig</code> is ignored. In a sandbox, DAIV downloads it when it starts the session's sandbox, and a later turn that reuses that sandbox keeps what was downloaded then. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.</p>
@@ -2324,6 +2324,7 @@
 <p>The model for a run comes from the first source in this list that sets one, highest priority first:</p>
 <ol>
 <li><strong>A model picked for the run</strong>, in the agent picker or as <code>agent_model</code> through the API and MCP.</li>
+<li><strong>A service account's default model</strong>, for a job of that account that starts a new session and names no model, set in the <strong>Model</strong> section of the account's page (see <a href="../../getting-started/accounts/#service-accounts">Service accounts</a>).</li>
 <li><strong>The <code>daiv-max</code> issue label</strong>, described in <a href="../../features/issue-addressing/#max-mode">Issue addressing</a>. Max mode uses the site's max thinking level, not <code>thinking_level</code>.</li>
 <li><strong>The <code>models</code> section of <code>.daiv.yml</code>.</strong></li>
 <li><strong>Site settings</strong>: environment variables or the Site Configuration page.</li>
@@ -2361,7 +2362,7 @@
 </tr>
 </tbody>
 </table>
-<p>A model picked for a single run is tried first, with the model and fallback above after it, and a thinking level picked for a run beats <code>thinking_level</code>.</p>
+<p>A model picked for a single run is tried first, with the model and fallback above after it, and a thinking level picked for a run beats <code>thinking_level</code>. A service account's default model and thinking level count as picked for the runs of the sessions its jobs start.</p>
 <h3 id="diff-to-metadata">Diff to metadata</h3>
 <p>The diff to metadata agent generates pull request titles, descriptions and commit messages from diffs.</p>
 <table>
@@ -2495,7 +2496,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 00:14:17 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
   </span>
 
     
