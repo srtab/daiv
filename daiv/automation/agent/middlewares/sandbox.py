@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Annotated, NotRequired
+from typing import TYPE_CHECKING, Annotated, NotRequired, cast
 
 import httpx
 from langchain.agents.middleware import AgentMiddleware, AgentState, ModelRequest, ModelResponse
@@ -43,10 +43,10 @@ BASH_TOOL_NAME = "bash"
 BASH_DEFAULT_TIMEOUT = 300
 
 BASH_TOOL_DESCRIPTION = """\
-Executes a bash command in a persistent shell session.
+Executes a bash command in a fresh shell.
 
 Session behavior:
-- Environment persists across invocations (e.g., exported variables remain).
+- Environment does NOT persist: each invocation runs in a fresh shell, so a variable you `export` is gone in the next one. Set what a command needs in the same invocation (`FOO=1 make test`).
 - Working directory does NOT persist: each invocation starts in the repository root `/workspace/repo` (PWD resets). You may also read/write elsewhere under `/workspace` (e.g. the `/workspace/tmp` scratchpad) using absolute paths.
 
 **CRITICAL (PWD resets):** Do NOT rely on `cd`. Maintain context using absolute paths.
@@ -61,7 +61,6 @@ Result format:
 
 Intended use:
 - Terminal operations: running tests, builds, linters/formatters, package managers, and git inspection.
-- Network access may be disabled depending on installation; assume offline unless explicitly required by the user.
 - Docker is often unavailable; do not use it unless explicitly requested by the user (and never build/push/run containers or images).
 
 Do NOT use bash for file operations when dedicated tools exist:
@@ -71,11 +70,11 @@ Do NOT use bash for file operations when dedicated tools exist:
 - Read files: use `read_file` (not cat/head/tail)
 - Edit files: use `edit_file` (not sed/awk)
 - Write files: use `write_file` (not echo/heredocs)
+- The file tools only reach the workspace: for a file outside it (e.g. an installed package, or a path they reject as out-of-workspace), bash is the right tool.
 
 Do NOT use bash to bypass dedicated tools:
 - Do not invoke `gitlab`, `gh`, `python -m gitlab`, `gh api`, or direct platform API calls from bash.
-- Do not use bash as a fallback when a dedicated tool rejects an action due to validation, permissions, unsupported scope, or policy.
-- Bash is not a workaround transport for dedicated-tool failures.
+- Do not use bash, Python subprocesses or `curl` as a fallback when a dedicated tool (for example `gitlab`, `gh`, `web_search` or `web_fetch`) rejects an action due to validation, permissions, unsupported scope, or policy: use another dedicated tool, or stop and explain the limitation.
 
 Before executing commands that create new files/directories:
 1) Verify the parent directory with the `ls` tool (to ensure the target location is correct).
@@ -86,13 +85,13 @@ Command rules:
 - Prefer single-purpose commands.
 - For dependent steps that must run in one invocation, chain with `&&`.
 - Use `;` only when later steps should run even if earlier ones fail.
-- Avoid interactive commands and background processes.
+- Avoid interactive commands.
+- A dev server, watcher or other process that does not exit on its own holds the call until it times out. Start it detached instead: `setsid nohup <cmd> > <log> 2>&1 < /dev/null &`, with `<log>` under `/workspace/tmp`. `<cmd>` is a program and its arguments, so environment variables go before `setsid`; when the process needs its own directory, a `cd <dir> &&` goes before them too, the one exception to avoiding `cd` (`cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev > /workspace/tmp/dev.log 2>&1 < /dev/null &`). Read `<log>` before you rely on the process. Run every other command in the foreground.
 - Do not use newlines to separate commands (newlines are OK inside quoted strings).
 
 Safety boundaries:
 - Writes must stay strictly within the workspace; do not touch parent directories or $HOME, and do not follow symlinks that exit the workspace.
-- Avoid high-impact/system-level actions or unscoped destructive operations.
-- Do not access or print secrets/credentials (e.g., `.env`, tokens, SSH keys).
+- Avoid high-impact or system-level actions.
 - No DB schema changes/migrations/seeds.
 - No Docker image/container build/push/run actions.
 """  # noqa: E501
@@ -122,79 +121,52 @@ def _bash_tool_description(default_timeout: int, max_timeout: int) -> str:
     )
 
 
-def is_bare_timeout_notice(result: RunCommandResult, timeout: int) -> bool:
-    """Whether ``result`` is daiv-sandbox 0.5.0's timeout, which sets no ``timed_out`` and leaves only its notice."""
-    return result.exit_code == SANDBOX_TIMEOUT_EXIT_CODE and result.output == f"Command timed out after {timeout}s"
-
-
 def _explain_sandbox_timeout(result: RunCommandResult, timeout: int, max_timeout: int) -> RunCommandResult:
     """Tell the agent what to do about a command the sandbox timed out.
 
-    Exit 124 from the command itself (``timeout 5 make``) is left untouched. daiv-sandbox 0.5.0 sets no
-    ``timed_out`` and leaves the command running, so its bare notice is recognised by its text.
+    Exit 124 from the command itself (``timeout 5 make``) is left untouched.
     """
+    if not result.timed_out:
+        return result
     if timeout < max_timeout:
         next_step = f"If it needs longer, run it again with a larger `timeout` (at most {max_timeout} seconds)"
     else:
         next_step = f"{max_timeout} seconds is the maximum `timeout`, so narrow the command down"
     advice = f"{next_step}; for a test suite, run a subset of the tests instead."
-    if result.timed_out:
-        return result.model_copy(update={"output": f"{result.output}\n{advice}"})
-    if is_bare_timeout_notice(result, timeout):
-        output = (
-            f"Command timed out after {timeout}s and may still be running in the sandbox. Stop it (for example "
-            f"with `pkill -f`) before you run it again, or the two runs overlap. {advice}"
-        )
-        return result.model_copy(update={"output": output})
-    return result
+    return result.model_copy(update={"output": f"{result.output}\n{advice}"})
 
 
-SANDBOX_SYSTEM_PROMPT = f"""\
+_NO_NETWORK_LINE = (
+    "- The sandbox has no general network access: package installs and downloads fail, so verify with what is "
+    "already installed.\n"
+)
+
+
+def sandbox_system_prompt(*, networked: bool) -> str:
+    """The bash and scratchpad sections of the system prompt; *networked* is the run's sandbox network setting."""
+    network = "" if networked else _NO_NETWORK_LINE
+    return f"""\
 ## Bash tool
 
 You can use `{BASH_TOOL_NAME}` to execute shell commands in the workspace for verification and tooling (tests/builds/linters/package managers) and for git INSPECTION (status/diff/log/show).
 
-Key constraint:
-- The shell session persists, but the working directory resets each invocation. Avoid `cd` and use absolute paths.
-
 Decision rules:
 - If you can verify something quickly by running a command, do so instead of guessing.
 - Prefer small, targeted commands; avoid “decorative” command output or extra commands used only for formatting.
-- When you need to install project dependencies, first look for the project's manifest or lockfile (e.g., setup.py, pyproject.toml, package.json, Cargo.toml, go.mod, environment.yml) and use the ecosystem's standard bulk install command. Only install individual packages as a fallback.
-
-Use dedicated tools when available:
-- Use `ls`, `glob`, `grep`, `read_file`, `edit_file`, `write_file` instead of doing file listing/search/read/edit/write in bash.
-
-Result interpretation:
-- Successful calls return a JSON object with `commands` (per-command results: `command`, `output`, `exit_code`).
-- Always check each `exit_code` and treat non-zero codes or Python tracebacks in `output` as failures that require investigation or fixes.
-- If the tool returns a plain string starting with `error:` instead of JSON, treat it as a sandbox/tool failure, not as a passing check.
+- When the project's test or dev dependencies are missing, install them all in one batch with the ecosystem's standard bulk install command, from its manifest or lockfile (e.g., setup.py, pyproject.toml, package.json, Cargo.toml, go.mod, environment.yml), not one ImportError at a time. Install individual packages only as a fallback.
 
 Infrastructure failure policy:
 - The bash tool reports infrastructure problems (not command results) as a string starting with `error:`. Read it: some say the problem is temporary and invite a single retry of the same command; others say the tool is unavailable for the rest of the conversation. Follow the instruction the error gives you.
 - Stop invoking `{BASH_TOOL_NAME}` once an error says the tool is unavailable, OR once the same `error:` string occurs on two consecutive commands. After that, switch to static reasoning only (code reading/search) and clearly mention that you cannot run commands.
 
-Dedicated-tool failure policy:
-- If a dedicated tool (for example `gitlab`, `gh`, `web_search`, or `web_fetch`) exists for the task, do NOT use bash to reproduce or bypass that tool.
-- If a dedicated tool fails due to validation, permissions, unsupported scope, or policy, do NOT retry the same action with bash, Python subprocesses, `curl`, or the underlying CLI.
-- Do not use bash to invoke `gitlab`, `gh`, `python -m gitlab`, `gh api`, or direct platform API calls as a workaround.
-- If a dedicated tool fails, either use another explicitly supported dedicated tool or stop and explain the limitation.
-
 Environment awareness:
 - The sandbox is a minimal container. Common tools (test runners, package managers, linters) may not be installed.
-- If a command fails with "command not found", do NOT search for the binary (e.g., with `which`, `find`, or `type`) or retry with a different package manager or runner (e.g., switching from `uv` to `pipenv` to raw `python`). Accept the tool is unavailable and verify your changes using other means (linting, type-checking, code review).
-- If a command runs but fails due to missing infrastructure (database connection refused, environment variables, ModuleNotFoundError after dependency install), do not retry with a different approach. The sandbox lacks the required runtime environment — fall back to static verification instead.
-
+{network}
 Git repository layout:
 - Only the source branch is checked out locally; target branches (e.g., `main`) exist as remote-tracking refs only. Use `origin/<branch>` for any target — `git diff origin/main...HEAD`, not `git diff main...HEAD`. The bare-name form fails with `fatal: ambiguous argument`.
 - Run `git branch -a` if you need to confirm what refs are available.
 
-Safety / boundaries (never do these):
-- Do not access or print secrets/credentials.
-- Do not run destructive or system-level commands.
-- Assume offline unless the user explicitly asks for network-dependent actions.
-
-Git: use it only to inspect (status/diff/log/show), and to merge a branch in when asked, as the Git context section describes. Never commit, push, cherry-pick, rebase, reset, stash, switch branches (`git switch`, `git checkout`), change git config or discard all working-tree changes, even if the user asks; the harness commits and pushes your edits. Restore a single file with `git restore <path>`.
+Git: use it only to inspect (status/diff/log/show), and to merge a branch in when asked, as the Git context section describes. Never commit, push, cherry-pick, rebase, reset, stash, switch branches (`git switch`, `git checkout`), change git config or discard all working-tree changes, even if the user asks. Restore a single file with `git restore <path>`.
 
 ## Scratchpad (`/workspace/tmp`)
 `/workspace/tmp` is an ephemeral per-run scratchpad shared between your file tools and bash. Use it for temporary scripts, generated data, fetched inputs, and intermediate step outputs. Files under `/workspace/tmp` are NEVER committed and are discarded when the run ends. Anything that must reach the merge/pull request must be written under the repository working directory (`/workspace/repo`) instead, never `/workspace/tmp`."""  # noqa: E501
@@ -422,7 +394,7 @@ class SandboxMiddleware(AgentMiddleware):
                 int | None, "Seconds to let the command run; 0 means the maximum. Omit to use the default."
             ] = None,
         ) -> str:
-            """Run a Bash command in the persistent shell session of this run."""
+            """Run a Bash command in a fresh shell in this run's sandbox."""
             denial_error = _check_command_policy(command, runtime)
             if denial_error:
                 return denial_error
@@ -464,4 +436,6 @@ class SandboxMiddleware(AgentMiddleware):
         Returns:
             The model response from the handler.
         """
-        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + SANDBOX_SYSTEM_PROMPT))
+        sandbox = cast("RuntimeCtx", request.runtime.context).sandbox
+        prompt = sandbox_system_prompt(networked=sandbox is not None and sandbox.egress is not None)
+        return await handler(request.override(system_prompt=request.system_prompt + "\n\n" + prompt))

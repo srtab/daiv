@@ -78,13 +78,6 @@ sets up once, and for admins the instance's own.
       {% icon "beaker" "h-4 w-4 shrink-0" %}
       <span class="sidebar__collapsible">{% translate "Skills" %}</span>
     </a>
-
-    <a href="{% url 'mcp_connectors:global_list' %}"
-       title="{% translate 'Global MCP servers' %}"
-       class="sidebar__nav-item {% nav_active 'mcp_servers_global' %}">
-      {% icon "puzzle-piece" "h-4 w-4 shrink-0" %}
-      <span class="sidebar__collapsible">{% translate "Global MCP servers" %}</span>
-    </a>
   </div>
   {% endif %}
 

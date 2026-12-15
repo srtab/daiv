@@ -26,11 +26,14 @@ class Row:
 
     ``wide`` marks a value whose length is not bounded by construction (a list, free text, a URL):
     Rocket Chat gives it a full-width field, Telegram fits it into the budget its other rows leave.
+    ``whole_lines`` marks a wide value Telegram must not cut inside a line, as a URL would break: it keeps each
+    line whole or drops it with everything after it.
     """
 
     label: str
     value: str
     wide: bool = False
+    whole_lines: bool = False
 
 
 def compose_plain_text(notification: Notification) -> str:
@@ -99,6 +102,18 @@ def repo_list(repo_ids: list[str]) -> str:
     if overflow > 0:
         parts.append(f"… and {overflow} more")
     return " · ".join(parts)
+
+
+def merge_request_rows(ctx: dict) -> list[Row]:
+    """The session's merge request URLs as one wide row, one URL per line; none when the context carries none."""
+    urls = ctx.get("merge_request_urls") or []
+    if not urls:
+        return []
+    lines = list(urls)
+    if (overflow := ctx.get("merge_request_urls_overflow") or 0) > 0:
+        lines.append(f"… and {overflow} more")
+    label = "Merge request" if len(urls) == 1 else "Merge requests"
+    return [Row(label, "\n".join(lines), wide=True, whole_lines=True)]
 
 
 def link_of(notification: Notification) -> str:

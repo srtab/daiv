@@ -1,5 +1,5 @@
 """A coordinator's leg follow-up on the leg's side: a ``leg_follow_up`` inbox event posted with a QUEUED delegated run
-of its own (``specs/002-delegated-leg-follow-ups``).
+of its own.
 
 The run carries the delegate call's ``batch_id``, so the batch counts the leg follow-up from the moment it is posted,
 and status, cancel and the coordinator's resume cover it as they cover a new leg. It is not a next run: its trigger type

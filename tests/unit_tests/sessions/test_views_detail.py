@@ -80,15 +80,25 @@ def _hydration(messages):
 
 
 # ---------------------------------------------------------------------------
-# session_new (chooser) + session_new_chat (empty state)
+# session_new_chat (empty state) and the pages it replaced
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_session_new_requires_login(client):
-    resp = client.get(reverse("session_new"))
-    assert resp.status_code == 302
-    assert "login" in resp["Location"].lower()
+def test_old_new_pages_redirect_to_the_composer(member_client):
+    chat = reverse("session_new_chat")
+    for name, location in (("session_new", chat), ("runs:agent_run_new", f"{chat}?mode=handoff")):
+        resp = member_client.get(reverse(name))
+        assert resp.status_code == 301
+        assert resp["Location"] == location
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("query", "mode"), [("", "chat"), ("?mode=handoff", "handoff"), ("?mode=bogus", "chat")])
+def test_session_new_chat_preselects_the_mode_the_url_names(member_client, query, mode):
+    resp = member_client.get(reverse("session_new_chat") + query)
+
+    assert resp.context["workspace_mode"] == mode
 
 
 @pytest.mark.django_db
@@ -138,6 +148,15 @@ class _Ancestors(ElementStack):
 
 
 @pytest.mark.django_db
+def test_the_new_chat_workspace_card_is_the_shared_frame(member_client):
+    empty_thread = HydratedThread([], False, None, None, None)
+    with patch("sessions.page_state.ahydrate_thread", AsyncMock(return_value=empty_thread)):
+        response = member_client.get(reverse("session_new_chat"))
+
+    assert "core/_workspace_card.html" in [template.name for template in response.templates]
+
+
+@pytest.mark.django_db
 def test_session_new_chat_shows_the_workspace_card(member_client):
     card = str(
         BeautifulSoup(render_new_chat(member_client), "html.parser").select_one('[data-testid="workspace-card"]')
@@ -146,7 +165,40 @@ def test_session_new_chat_shows_the_workspace_card(member_client):
     assert "Workspace" in card and "up to 5 repositories" in card
     assert "maxRepos: 5" in card and "uniqueRepos: true" in card and escapejs("daiv:chat-repo-changed") in card
     assert "Environment" in card and escapejs("daiv:env-changed") in card
-    assert "(autoEnvLabel) || 'Auto'" in card
+    assert "(workspaceAutoEnvLabel) || 'Auto'" in card
+
+
+@pytest.mark.django_db
+def test_the_new_chat_card_has_a_mode_row_with_both_caps(member_client):
+    soup = BeautifulSoup(render_new_chat(member_client), "html.parser")
+    card = soup.select_one('[data-testid="workspace-card"]')
+
+    radios = card.select('input[type="radio"][name="workspace_mode"]')
+    assert [(radio["value"], radio.has_attr("checked")) for radio in radios] == [("chat", True), ("handoff", False)]
+    assert "up to 5 repositories" in str(card) and "up to 20 repositories" in str(card)
+    assert '@daiv:workspace-limits.window="applyLimits($event.detail)"' in str(card)
+    page = str(soup)
+    assert "maxChatRepos: 5" in page and "maxHandoffRepos: 20" in page
+    assert f'batchEndpoint: "{reverse("api:chat_batches")}"' in page
+    assert f'sessionsUrl: "{reverse("session_list")}"' in page
+
+
+@pytest.mark.django_db
+def test_the_chat_cap_follows_the_setting(member_client):
+    with patch("sessions.views.max_session_repositories", return_value=3):
+        card = str(
+            BeautifulSoup(render_new_chat(member_client), "html.parser").select_one('[data-testid="workspace-card"]')
+        )
+
+    assert "up to 3 repositories" in card and "maxRepos: 3" in card
+
+
+@pytest.mark.django_db
+def test_a_session_page_has_no_mode_row(member_client, member_user):
+    html = _get_detail(member_client, _create_session(user=member_user)).content.decode()
+
+    assert 'name="workspace_mode"' not in html
+    assert "maxChatRepos" not in html
 
 
 @pytest.mark.django_db
@@ -177,17 +229,6 @@ def test_a_session_page_has_no_workspace_card(member_client, member_user):
 
     assert 'data-testid="workspace-card"' not in html
     assert "chat-hero" not in html
-
-
-@pytest.mark.django_db
-def test_session_new_renders_chooser_with_both_paths(member_client):
-    resp = member_client.get(reverse("session_new"))
-    assert resp.status_code == 200
-    content = resp.content.decode()
-    # The chooser links to both destinations — the guidance lives at the fork.
-    assert reverse("session_new_chat") in content
-    assert reverse("runs:agent_run_new") in content
-    assert "Background run" in content
 
 
 # ---------------------------------------------------------------------------
@@ -2101,3 +2142,24 @@ def test_a_delegated_jobs_page_hides_a_parent_the_viewer_cannot_see(member_clien
     html = resp.content.decode()
     assert "Delegated by" not in html and "Someone else" not in html
     assert "Delegated Run" in _details(resp)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("client_fixture", "shown"), [("member_client", False), ("admin_client", True)])
+def test_the_composer_names_a_global_servers_switched_off_tools_to_admins_only(request, client_fixture, shown):
+    from mcp_connectors.models import MCPServer
+
+    from tests.unit_tests.mcp_connectors.helpers import make_server
+
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server(
+        "filtered",
+        discovered_tools=[{"name": "loaded_tool", "read_only": True}, {"name": "switched_off_tool", "read_only": True}],
+        tools_synced_at=timezone.now(),
+        tool_filter_mode=MCPServer.FilterMode.ALLOW,
+        tool_filter_items=["loaded_tool"],
+    )
+    with patch("sessions.page_state.ahydrate_thread", _null_hydration()):
+        body = request.getfixturevalue(client_fixture).get(reverse("session_new_chat")).content.decode()
+    assert "loaded_tool" in body
+    assert ("switched_off_tool" in body) is shown

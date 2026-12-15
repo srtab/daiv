@@ -125,10 +125,9 @@ async def test_run_checks_keeps_declared_command_and_output_tail(fake_bash):
     ("result", "timed_out"),
     [
         (RunCommandResult(command="make test", output="", exit_code=124, timed_out=True), True),
-        (RunCommandResult(command="make test", output="Command timed out after 630s", exit_code=124), True),
         (RunCommandResult(command="timeout 60 make test", output="", exit_code=124), False),
     ],
-    ids=["sandbox-flag", "sandbox-notice", "the-commands-own-timeout"],
+    ids=["sandbox-flag", "the-commands-own-timeout"],
 )
 async def test_run_checks_tells_the_sandbox_timeout_from_the_commands_own(fake_bash, result, timed_out):
     fake_bash.results = [result]

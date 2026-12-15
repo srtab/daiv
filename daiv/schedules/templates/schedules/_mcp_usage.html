@@ -1,0 +1,15 @@
+<section class="panel recent-runs" aria-labelledby="mcp-usage-title">
+    <div class="recent-runs__head">
+        <h2 id="mcp-usage-title" class="label-caps text-text-faint">{{ title }}</h2>
+    </div>
+    <ul class="recent-runs__list">
+        {% for schedule in schedules %}
+        <li>
+            <a href="{% url 'schedule_detail' schedule.pk %}" class="recent-runs__item">
+                <div class="schedule-row__name">{{ schedule.name }}</div>
+                <div class="schedule-row__meta">{{ schedule.frequency_summary }}</div>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+</section>

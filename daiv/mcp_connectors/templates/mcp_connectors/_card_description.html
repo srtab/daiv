@@ -1,0 +1,7 @@
+{% load i18n %}
+<section class="panel schedule-card">
+    <h2 class="schedule-card__title"><label for="{{ form.description.id_for_label }}">{% translate "Description" %}</label></h2>
+    <div class="mt-3.5">{{ form.description }}</div>
+    <p class="field-help">{% translate "Tells people what this server is for. The agent doesn’t see it." %}</p>
+    {% for error in form.description.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+</section>

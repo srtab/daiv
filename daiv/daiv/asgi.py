@@ -9,8 +9,10 @@ For more information on this file, see
 https://docs.djangoproject.com/en/stable/howto/deployment/asgi/
 """
 
+import asyncio
 import logging
 import os
+import signal
 import threading
 from typing import TYPE_CHECKING
 
@@ -21,11 +23,17 @@ from asgiref.sync import sync_to_async
 from starlette.responses import JSONResponse
 
 if TYPE_CHECKING:
-    from starlette.types import ASGIApp, Receive, Scope, Send
+    from types import FrameType
+
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "daiv.settings.production")
 
 logger = logging.getLogger("daiv.asgi")
+
+# Interrupted chat runs get this long to record their end; with the server's own exit it fits in
+# Docker's default 10s stop grace period.
+CHAT_RUN_END_TIMEOUT_S = 5.0
 
 # Django ASGI application must be initialized before importing MCP server
 # to ensure Django apps are loaded.
@@ -69,10 +77,14 @@ def _is_mcp_path(path: str) -> bool:
 
 
 class Application:
-    """Combined ASGI application that dispatches MCP paths to the MCP server, everything else to Django."""
+    """Combined ASGI application that dispatches MCP paths to the MCP server, everything else to Django.
+
+    It also closes the process's SSE streams and interrupts its chat runs when the server is told to exit.
+    """
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
+            receive = self._acting_on_lifespan(receive)
             # Forward lifespan events to the MCP Starlette app, which manages
             # the session manager startup/shutdown via its built-in lifespan.
             try:
@@ -102,6 +114,52 @@ class Application:
             await _dispatch_with_connection_management(mcp_app, scope, receive, send)
         else:
             await django_application(scope, receive, send)
+
+    def _acting_on_lifespan(self, receive: Receive) -> Receive:
+        """``receive`` for the lifespan protocol, acting on each message before the MCP app gets it: at startup, stop
+        the live work as soon as an exit signal arrives; at shutdown, stop it and wait for the interrupted runs."""
+
+        async def receive_and_act() -> Message:
+            message = await receive()
+            if message["type"] == "lifespan.startup":
+                self._stop_live_work_on_exit_signals()
+            elif message["type"] == "lifespan.shutdown":
+                from chat.api.runner import supervisor
+                from core.sse import open_streams
+
+                open_streams.close_all()
+                await supervisor.shutdown(timeout=CHAT_RUN_END_TIMEOUT_S)
+            return message
+
+        return receive_and_act
+
+    def _stop_live_work_on_exit_signals(self) -> None:
+        """Chain onto the server's SIGINT and SIGTERM handlers, which uvicorn installs before the lifespan starts.
+
+        The lifespan's shutdown comes only after every open response has finished, too late for streams that never
+        finish on their own. A signal left to its default action is not chained: it ends the process at once.
+        """
+        if threading.current_thread() is not threading.main_thread():
+            return
+        loop = asyncio.get_running_loop()
+        for exit_signal in (signal.SIGINT, signal.SIGTERM):
+            server_handler = signal.getsignal(exit_signal)
+            if not callable(server_handler):
+                continue
+
+            def handler(signum: int, frame: FrameType | None, server_handler=server_handler) -> None:
+                loop.call_soon_threadsafe(self._stop_live_work)
+                server_handler(signum, frame)
+
+            signal.signal(exit_signal, handler)
+
+    @staticmethod
+    def _stop_live_work() -> None:
+        from chat.api.runner import supervisor
+        from core.sse import open_streams
+
+        open_streams.close_all()
+        supervisor.interrupt_all()
 
 
 async def _dispatch_with_connection_management(app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:

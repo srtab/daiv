@@ -72,7 +72,7 @@ def emit_schedule_dispatch_failed(schedule_pk: int) -> None:
         event_type=event_type,
         subject=subject,
         body=body,
-        link_url=reverse("schedule_update", args=[schedule.pk]),
+        link_url=reverse("schedule_detail", args=[schedule.pk]),
         channels=enabled_channel_types(),
         context=context,
     )

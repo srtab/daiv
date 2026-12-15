@@ -20,6 +20,7 @@ CHAT_STREAM_JS = JS_DIR / "chat-stream.js"
 TRANSCRIPT_LABELS_JS = JS_DIR / "transcript-labels.js"
 TOOL_RENDERERS_JS = JS_DIR / "tool-renderers.js"
 TRANSCRIPT_BLOCKS_JS = JS_DIR / "transcript-blocks.js"
+MCP_SELECTION_JS = DAIV_DIR / "mcp_connectors" / "static" / "mcp_connectors" / "js" / "mcp-selection.js"
 
 DIFF_STUB = """{
   diffLines: (a, b) => {
@@ -152,7 +153,7 @@ for (const src of payload.sources) vm.runInContext(readFileSync(src, "utf8"), sa
 // __BODY__
 """.replace("__DIFF_STUB__", DIFF_STUB)
 
-_SOURCES = [TRANSCRIPT_LABELS_JS, TOOL_RENDERERS_JS, TRANSCRIPT_BLOCKS_JS, CHAT_STREAM_JS]
+_SOURCES = [TRANSCRIPT_LABELS_JS, TOOL_RENDERERS_JS, TRANSCRIPT_BLOCKS_JS, MCP_SELECTION_JS, CHAT_STREAM_JS]
 
 
 def run_chat_stream(body: str, payload: dict, *, prelude: str = "", extra_globals: str = "") -> Any:

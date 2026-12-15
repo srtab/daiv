@@ -9,7 +9,6 @@ from sandbox_envs.models import SandboxEnvironment, Visibility
 from sessions.admission import AdmissionError, RepoAccessError
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
 from sessions.multi_repo import (
-    MAX_REPOS_PER_SESSION,
     THREAD_NOT_FOUND,
     FetchedSubmodule,
     SharedSessionError,
@@ -21,6 +20,7 @@ from sessions.multi_repo import (
     apersist_submodule_state,
     arecord_fetched_submodules,
     asubmit_jobs,
+    max_session_repositories,
     validate_shared_repos,
 )
 from sessions.services import RepoTarget
@@ -92,16 +92,34 @@ async def test_load_extra_repos_is_ordered_by_position(member_user, enqueue):
     ("repos", "continuation", "match"),
     [
         ([RepoTarget("g/a"), RepoTarget("g/a")], False, ""),
-        ([RepoTarget(f"g/r{i}") for i in range(MAX_REPOS_PER_SESSION + 1)], False, ""),
         ([], False, ""),
         ([RepoTarget("g/app"), RepoTarget("g/mod", prompt="other")], False, r"repos\[\]\.prompt"),
         ([RepoTarget("g/app", "other")], True, "cannot set a ref"),
     ],
-    ids=["dup", "many", "empty", "per-repository-prompt", "ref-on-continuation"],
+    ids=["dup", "empty", "per-repository-prompt", "ref-on-continuation"],
 )
 def test_rejects_an_invalid_shared_session(repos, continuation, match):
     with pytest.raises(SharedSessionError, match=match):
         validate_shared_repos(repos, continuation=continuation)
+
+
+@pytest.mark.parametrize(("configured", "expected"), [(3, 3), (5, 5), (1, 2), (50, 20)])
+def test_the_session_limit_is_the_setting_clamped_to_two_and_twenty(configured, expected):
+    with patch("sessions.multi_repo.site_settings", MagicMock(jobs_max_session_repositories=configured)):
+        assert max_session_repositories() == expected
+
+
+def test_a_new_shared_session_over_the_limit_is_refused():
+    with (
+        patch("sessions.multi_repo.site_settings", MagicMock(jobs_max_session_repositories=3)),
+        pytest.raises(SharedSessionError, match="at most 3 repositories"),
+    ):
+        validate_shared_repos([RepoTarget(f"g/r{i}") for i in range(4)], continuation=False)
+
+
+def test_a_continuation_over_a_lowered_limit_is_accepted():
+    with patch("sessions.multi_repo.site_settings", MagicMock(jobs_max_session_repositories=2)):
+        validate_shared_repos([RepoTarget(f"g/r{i}") for i in range(4)], continuation=True)
 
 
 async def test_every_repositorys_references_join_the_session(member_user, enqueue):
@@ -237,6 +255,22 @@ async def test_access_checked_for_every_repo(member_user, enqueue):
 
     assert list(check.call_args.args[1]) == ["g/app", "g/mod"]
     assert await Run.objects.acount() == 0
+
+
+async def test_a_jobs_continuation_keeps_its_full_list_after_the_limit_is_lowered(member_user, enqueue):
+    thread_id = await _new_session(member_user)
+    await Run.objects.filter(session_id=thread_id).aupdate(status=RunStatus.SUCCESSFUL)
+    full_list = [RepoTarget("g/app"), RepoTarget("g/mod"), RepoTarget("g/lib")]
+
+    with (
+        patch("sessions.multi_repo.site_settings", MagicMock(jobs_max_session_repositories=2)),
+        patch("sessions.admission.assert_can_run"),
+        patch("automation.agent.validators.ensure_agent_model_available"),
+    ):
+        result = await _submit_jobs(member_user, full_list, shared=True, thread_id=thread_id)
+
+    (run,) = result.runs
+    assert run.session_id == thread_id
 
 
 async def test_continuation_rechecks_access_on_every_stored_repo(member_user, enqueue):

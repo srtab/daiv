@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -6,7 +6,7 @@ from django.utils import timezone
 
 import pytest
 
-from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
+from schedules.models import FIRED_ONE_OFF, DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 
 
 @pytest.mark.django_db
@@ -235,6 +235,7 @@ class TestScheduledJobToScheduleKwargs:
             "frequency": Frequency.ONCE,
             "cron_expression": "",
             "time": None,
+            "days_of_week": [],
             "run_at": future,
             "agent_model": "openrouter:anthropic/claude-opus-4.6",
             "agent_thinking_level": "high",
@@ -442,3 +443,133 @@ def test_failing_selects_the_schedules_is_failing_holds_for(member_user):
     job("healthy")
 
     assert set(ScheduledJob.objects.failing()) == {retired, older}
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"frequency": Frequency.HOURLY}, "Every hour"),
+        ({"frequency": Frequency.WEEKDAYS, "time": time(9, 0)}, "Weekdays at 09:00"),
+        ({"frequency": Frequency.CUSTOM, "cron_expression": "0 17 * * 5"}, "Custom: 0 17 * * 5"),
+        ({"frequency": Frequency.ONCE, "run_at": datetime(2026, 12, 3, 14, 0, tzinfo=UTC)}, "Once: Dec 3, 14:00"),
+    ],
+)
+def test_job_frequency_summary(settings, fields, expected):
+    settings.TIME_ZONE = "UTC"
+
+    assert ScheduledJob(**fields).frequency_summary == expected
+
+
+def test_job_repos_summary_counts_the_rest():
+    job = ScheduledJob(
+        repos=[{"repo_id": "srtab/daiv", "ref": ""}, {"repo_id": "a/b", "ref": ""}, {"repo_id": "c/d", "ref": ""}]
+    )
+
+    assert job.repos_summary == "srtab/daiv +2 more"
+
+
+@pytest.mark.django_db
+def test_fired_one_off_selects_the_schedules_is_fired_one_off_holds_for(member_user):
+    def job(name, **fields):
+        return ScheduledJob.objects.create(
+            user=member_user, name=name, prompt="p", repos=[{"repo_id": "a/b", "ref": ""}], **fields
+        )
+
+    fired = job("fired", frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+    job("pending", frequency=Frequency.ONCE, run_at=timezone.now() + timedelta(days=1))
+    job("recurring", frequency=Frequency.HOURLY, run_count=3)
+
+    assert list(ScheduledJob.objects.filter(FIRED_ONE_OFF)) == [fired]
+
+
+@pytest.mark.parametrize(("days", "cron"), [([1], "30 9 * * 1"), ([1, 4], "30 9 * * 1,4"), ([0, 6], "30 9 * * 0,6")])
+def test_weekly_cron_uses_days_of_week(days, cron):
+    job = ScheduledJob(frequency=Frequency.WEEKLY, time=time(9, 30), days_of_week=days)
+
+    assert job.get_effective_cron() == cron
+
+
+def _weekly_job(user, days):
+    return ScheduledJob(
+        user=user,
+        name="n",
+        prompt="p",
+        repos=[{"repo_id": "a/b", "ref": ""}],
+        frequency=Frequency.WEEKLY,
+        time=time(9),
+        days_of_week=days,
+    )
+
+
+@pytest.mark.django_db
+def test_weekly_requires_a_day(member_user):
+    with pytest.raises(ValidationError) as exc:
+        _weekly_job(member_user, []).full_clean()
+
+    assert exc.value.message_dict["days_of_week"] == ["Pick at least one day."]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("days", [[7], [-1], ["1"], [1, 1], [True], "1"])
+def test_days_of_week_rejects_bad_values(member_user, days):
+    with pytest.raises(ValidationError) as exc:
+        _weekly_job(member_user, days).full_clean()
+
+    assert "days_of_week" in exc.value.message_dict
+
+
+@pytest.mark.django_db
+def test_clean_sorts_days_of_week(member_user):
+    job = _weekly_job(member_user, [4, 1])
+    job.full_clean()
+
+    assert job.days_of_week == [1, 4]
+
+
+@pytest.mark.parametrize(
+    ("days", "expected"),
+    [
+        ([1], "Weekly on Mon at 09:00"),
+        ([1, 4], "Weekly on Mon, Thu at 09:00"),
+        ([0, 1, 2, 3, 4, 5, 6], "Daily at 09:00"),
+        ([1, 2, 3, 4, 5], "Weekdays at 09:00"),
+        ([6, 0], "Weekly on Sat, Sun at 09:00"),
+    ],
+)
+def test_weekly_frequency_summary(days, expected):
+    job = ScheduledJob(frequency=Frequency.WEEKLY, time=time(9), days_of_week=days)
+
+    assert job.frequency_summary == expected
+
+
+@pytest.mark.django_db
+def test_days_of_week_migration_sets_monday_on_weekly_rows(member_user):
+    from importlib import import_module
+
+    from django.apps import apps
+
+    migration = import_module("schedules.migrations.0022_days_of_week")
+    common = {"user": member_user, "prompt": "p", "repos": [{"repo_id": "a/b", "ref": ""}], "time": time(9)}
+    weekly = ScheduledJob.objects.create(name="w", frequency=Frequency.WEEKLY, **common)
+    daily = ScheduledJob.objects.create(name="d", frequency=Frequency.DAILY, **common)
+    template = ScheduleTemplate.objects.create(name="t", prompt="p", frequency=Frequency.WEEKLY, time=time(9))
+
+    migration.weekly_on_mondays(apps, None)
+
+    weekly.refresh_from_db()
+    daily.refresh_from_db()
+    template.refresh_from_db()
+    assert (weekly.days_of_week, daily.days_of_week, template.days_of_week) == ([1], [], [1])
+
+
+@pytest.mark.parametrize(
+    ("fields", "paused"),
+    [
+        ({"is_enabled": False}, True),
+        ({"is_enabled": True}, False),
+        ({"is_enabled": False, "frequency": Frequency.ONCE, "run_count": 1}, False),
+        ({"is_enabled": False, "frequency": Frequency.ONCE, "failing_since": datetime(2026, 12, 1, tzinfo=UTC)}, False),
+    ],
+)
+def test_is_paused_leaves_out_fired_and_failing_one_offs(fields, paused):
+    assert ScheduledJob(**({"frequency": Frequency.DAILY} | fields)).is_paused is paused

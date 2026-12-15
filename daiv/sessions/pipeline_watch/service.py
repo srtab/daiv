@@ -195,6 +195,7 @@ class PipelineWatch:
             return
         try:
             if (owned := await Ownerships(self.repo_id).afind_open(ownership.merge_request_iid)) is not None:
+                assert owned.session is not None  # find_open makes a session for a deleted owning one
                 await self._apost(ownership=owned, session=owned.session, report=report)
         except Exception:
             previous = (ownership.last_pipeline_id, ownership.last_pipeline_status)

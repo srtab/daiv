@@ -49,6 +49,19 @@ def truncate_escaped(escaped: str, limit: int) -> str:
     return head + _ELLIPSIS
 
 
+def fit_whole_lines(escaped_lines: list[str], limit: int) -> list[str]:
+    """The leading lines whose newline-joined text fits ``limit`` characters; the first that does not, and every
+    line after it, are dropped rather than cut."""
+    kept: list[str] = []
+    length = 0
+    for line in escaped_lines:
+        length += len(line) + (1 if kept else 0)
+        if length > limit:
+            break
+        kept.append(line)
+    return kept
+
+
 def esc(value: object) -> str:
     """HTML-escape any interpolated value. ``quote=False`` — these never land in an attribute."""
     return html.escape("" if value is None else str(value), quote=False)
@@ -68,7 +81,8 @@ def render(notification: Notification) -> tuple[str, dict] | None:
     Telegram answers an over-length message with a 400 the channel files as permanent, losing the
     message, so every region is capped: the subject and each short row to a fixed budget, then the
     wide rows and the summary — the extra area — each to whatever of ``TG_MAX_CHARS`` is still left.
-    An extra row that no longer fits at all is dropped.
+    An extra row that no longer fits at all is dropped. A ``whole_lines`` row keeps the lines that fit whole; when it
+    keeps none the next rows still get the room, and when it keeps some the message ends there.
     """
     rows = event_rows(notification)
     if rows is None:
@@ -88,5 +102,14 @@ def render(notification: Notification) -> tuple[str, dict] | None:
         prefix = f"{text}\n<b>{esc(row.label)}:</b> "
         if len(prefix) >= TG_MAX_CHARS:
             break
-        text = prefix + truncate_escaped(esc(row.value), TG_MAX_CHARS - len(prefix))
+        if not row.whole_lines:
+            text = prefix + truncate_escaped(esc(row.value), TG_MAX_CHARS - len(prefix))
+            continue
+        lines = [esc(line) for line in row.value.split("\n")]
+        kept = fit_whole_lines(lines, TG_MAX_CHARS - len(prefix))
+        if not kept:
+            continue
+        text = prefix + "\n".join(kept)
+        if len(kept) < len(lines):
+            break
     return text, _keyboard(notification)

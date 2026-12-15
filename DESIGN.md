@@ -465,9 +465,17 @@ adds the overlay link and the ⋯ menu.
 
 ### Workspace card
 
-The new-chat page's setup card (`chat/_workspace_card.html`, classes `.workspace-card*` in `input.css`):
+The new-chat page's setup card, also the schedule page's (`core/_workspace_card.html`, filled by
+`chat/_workspace_card.html` and `schedules/_workspace_card.html`; classes `.workspace-card*` in `input.css`):
 a titled card holding the repository list (`codebase/_repo_picker.html`, `variant="card"`) and, below a
-divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). It is static markup
+divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="field"`). The new-chat card
+opens with a **Mode** field above the list: a `.segmented-nav` of **Chat** and **Hand off** radios, then a
+`.workspace-card__help` line saying what the mode does. The mode sets the list's cap, shown in the hint
+("up to N repositories"), and whether order means anything: Chat takes up to the site's shared-session
+limit, each repository once, with a **Main** tag; Hand off takes up to 20 and drops the tag. Switching
+never trims the list: Chat is disabled while the list doesn't fit, and the help line, in the
+`--warn` colour, says what to remove. At the cap, a `.workspace-card__note` under **Add repository**
+says so. The send button shows a bolt while Send hands off. It is static markup
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or
 transform, so the popovers it hosts are not trapped in a stacking context. On phones a row's branch button
 wraps under the repository name.
@@ -578,8 +586,11 @@ for this**: a viewport breakpoint can't see the shell beside it — the sidebar 
 64px rail from `md:` and 17rem to 32rem from `lg:`, so the content area a `sm:`/`lg:` rule
 switches on is never the width the rule names. The same wrap — grow the
 details, floor them, let the controls fall below — is how list rows with trailing
-controls stack (`mcp_connectors/_server_list.html`), and it adapts per row when the
-controls are conditional.
+controls stack (`mcp_connectors/_server_row.html`), and it adapts per row when the
+controls are conditional. Below `sm` that row also drops its fixed column widths: the name
+takes the first line and the owner, tools and status strip shrinks beside the menu on the
+second. A viewport switch is safe there because no sidebar is on screen below `md:`, so the
+width `sm` names is the content's, less the gutters.
 
 ### Segmented Nav
 
@@ -665,6 +676,23 @@ that Tab reaches.
 - A link is `.link` (accent, accent-bright on hover); a secondary action is `.btn-surface`, as
   tall as a filter control.
 
+### Run strip
+
+A schedule's last runs on the schedule list (`dashboard/_run_strip.html`, `.run-strip*` in `input.css`): 14 bars,
+oldest on the left, each one firing of the schedule (one run per repository, sharing a batch). A schedule with fewer
+firings is padded on the left with empty slots.
+
+- **Tones.** `.run-strip__bar--<tone>`, keyed by the outcome's tone: `clear`, `found` (found issues or needs
+  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `done` (`text-muted`, a run
+  finished before it was classified) and `empty` (`text-faint` at 22%). The colour encodes the outcome only.
+- **Hover card.** `.chart-card.run-strip__card`, opened by CSS `:hover` below the bar and centred: the firing's time,
+  its outcome with a tone square, then the repository and the run's summary, or the repository count and one line per
+  outcome, worst first. Its footer says what a click opens, so clickability never rides on colour. The hovered row is
+  raised so its card sits above the rows below; the panel has no `overflow-hidden`.
+- **Keyboard.** Bars are links with `tabindex="-1"` and `aria-hidden`; the strip is `role="img"` with a summary
+  label. Keyboard users reach the runs through the row's ⋯ menu.
+- **Paused.** A paused row dims its bars, never the strip or the row: opacity there would fade the hover cards too.
+
 ### Badges / Pills
 
 A neutral chip is `.meta-pill`; a status is `.status-badge` with its tone, the status colour as
@@ -709,14 +737,54 @@ take no classes. The standard field template is
 </div>
 ```
 
-A choice of a few options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
+A choice of a few short options is a `.segmented-nav` (§Segmented Nav) whose items are `<label>`s
 around `sr-only` radios: the checked one fills `surface-3` through `:has(:checked)`, so it needs
-no script. A bound field renders it through `core/_segmented_field.html`.
+no script. A bound field renders it through `core/_segmented_field.html`. When each option needs
+a line saying what it does, the choice is a row of choice cards instead (§Choice cards).
 
 ```html
 <div class="segmented-nav">
     <label class="segmented-nav__item"><input type="radio" name="scope" value="user" class="sr-only" checked> Personal</label>
     <label class="segmented-nav__item"><input type="radio" name="scope" value="global" class="sr-only"> Everyone</label>
+</div>
+```
+
+### Choice cards
+
+A form's choice of two or three options that each need a line of explanation: when an MCP server
+loads, who it is for. `.choice-cards` stacks the cards on mobile and sets three columns from `sm:`
+(`.choice-cards--2` for two). Each `.choice-card` is a `<label>` on `ground` around a visible
+radio (`.choice-card__input`, which keeps the global focus ring), a `.choice-card__title` and a
+`.choice-card__desc`. The checked card takes an `accent` border on `surface-2` through
+`:has(:checked)`, so it needs no script; a disabled one drops the pointer cursor.
+
+```html
+<div class="choice-cards choice-cards--2" role="radiogroup" aria-labelledby="who-title">
+    <label class="choice-card">
+        <input type="radio" name="scope" value="user" class="choice-card__input" checked>
+        <span>
+            <span class="choice-card__title">Just me</span>
+            <span class="choice-card__desc">Loads only in runs you start.</span>
+        </span>
+    </label>
+    <label class="choice-card">…</label>
+</div>
+```
+
+### Field group
+
+A select and an input that read as one field: an MCP server's transport and URL, a header's mode
+and value. `.field-group` draws one `ground` well with the `border-border` edge; the select sits
+first on `surface-2`, in mono, with its own chevron and a divider after it, and the input takes
+the rest. The group draws the focus state (an `accent` border and ring on `:focus-within`), so the
+controls inside drop their own ring. Each control needs a label: the field's visible label names
+one, an `aria-label` or `sr-only` label the other.
+
+```html
+<label for="id_url" class="field-label">Server URL</label>
+<div class="field-group mt-1.5">
+    <select name="transport" aria-label="Transport">…</select>
+    <input type="url" id="id_url" name="url">
 </div>
 ```
 
@@ -842,8 +910,9 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   not `sidebar__` hooks.
 - **New chat.** The `+` in the Sessions heading starts a chat (`session_new_chat`); the
   rail, which hides that heading, shows its own `+` above Sessions, and the mobile top bar a
-  teal one. A background run (`runs:agent_run_new`) starts from the Sessions list's New
-  button, through the `session_new` chooser, or from Home's Ways to use DAIV.
+  teal one. The Sessions list's New button and Home's Ways to use DAIV open the same page, whose
+  Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
+  URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
   overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
 - **Only the lists scroll.** The `<aside>` and `<nav>` carry no `overflow` — the scroller

@@ -1,5 +1,4 @@
-"""What a session does when the merge request of a submodule it published merges or closes
-(``specs/006-submodules-and-lfs/research.md`` R21).
+"""What a session does when the merge request of a submodule it published merges or closes.
 
 A merge marks each ``SessionSubmodule`` row holding that merge request ``merge_pending``, which counts as live work
 (``SessionQuerySet.without_live_work``), so no merge archives its session meanwhile, and enqueues

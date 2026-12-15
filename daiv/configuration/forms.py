@@ -322,6 +322,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "pipeline_watch_max_attempts",
             "verification_enabled",
             "jobs_throttle_rate",
+            "jobs_max_session_repositories",
             "auth_login_enabled",
             "auth_signup_open",
             "auth_client_id",

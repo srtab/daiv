@@ -15,20 +15,22 @@ HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { src, args, actions } = JSON.parse(readFileSync(0, "utf8"));
+const { src, args, actions, rootRect } = JSON.parse(readFileSync(0, "utf8"));
 const components = {};
 const listeners = {};
 const requests = [];
 const filterRequests = [];
 const changes = [];
 const observations = [];
-const input = () => ({
+const focused = [];
+const frames = [];
+const input = (name) => ({
   value: "", attributes: {},
-  focus() {},
+  focus() { focused.push(name); },
   setAttribute(name, value) { this.attributes[name] = value; },
 });
 const refs = {
-  repoSearch: input(), branchSearch: input(), repoFilters: input(),
+  repoSearch: input("repoSearch"), branchSearch: input("branchSearch"), repoFilters: input("repoFilters"),
   repoPickerList: { innerHTML: "", scrollTop: 0 },
   branchPickerList: { innerHTML: "", scrollTop: 0 },
 };
@@ -41,6 +43,7 @@ const sandbox = {
   surfaceGroup: { join: () => () => {} },
   pickerError: { showIn: (list) => { list.innerHTML = "error"; }, row: () => ({}) },
   setTimeout: () => 1, clearTimeout() {},
+  requestAnimationFrame: (cb) => frames.push(cb),
   CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
   dispatchEvent: (event) => changes.push(event.detail),
   htmx: {
@@ -61,6 +64,7 @@ const picker = components.promptBox(args);
 picker.$refs = refs;
 picker.$nextTick = (cb) => cb();
 picker.$el = { addEventListener: (name, cb) => { listeners[name] = cb; } };
+picker.$root = { getBoundingClientRect: () => rootRect };
 picker.init();
 
 for (const [method, ...params] of actions) {
@@ -70,12 +74,13 @@ for (const [method, ...params] of actions) {
     listeners["htmx:afterSwap"]({ target: refs.repoPickerList });
   } else if (method === "scroll") refs.repoPickerList.scrollTop = params[0];
   else if (method === "set") picker[params[0]] = params[1];
+  else if (method === "frame") frames.splice(0).forEach((cb) => cb());
   else if (method === "event") {
     listeners[params[0]]({ target: params[1] === "sentinel" ? sentinel : refs[params[1]] });
   } else if (method === "observe") {
     const [name, ...values] = params;
     observations.push(picker[name]?.(...values) ?? null);
-  } else picker[method](...params);
+  } else picker[method](...params.map((p) => p?.rect ? { getBoundingClientRect: () => p.rect } : p));
 }
 process.stdout.write(JSON.stringify({
   repos: picker.repos, popover: picker.popover, editingIndex: picker.editingIndex, conflictIndex: picker.conflictIndex,
@@ -84,6 +89,7 @@ process.stdout.write(JSON.stringify({
   scrollTop: refs.repoPickerList.scrollTop, requests, changes, observations, filterRequests,
   selectAllRow: picker.selectAllRow, selectAllNote: picker.selectAllNote, selectAllData: picker.selectAllData,
   language: picker.language, topic: picker.topic, filterMenu: picker.filterMenu,
+  focused, branchAnchor: picker.branchAnchor, maxRepos: picker.maxRepos, showMain: picker.showMain,
 }));
 """
 
@@ -112,6 +118,7 @@ def drive(actions: list[list], **overrides) -> dict:
             "src": str(PROMPT_BOX_JS),
             "args": {"maxRepos": 20, "onChangeEvent": "repos-changed", **LABELS, **overrides},
             "actions": actions,
+            "rootRect": {"top": 100, "right": 700},
         },
     )
 
@@ -206,6 +213,49 @@ def test_reaching_the_limit_keeps_the_picker_open_and_blocks_further_additions()
     assert state["repos"] == [{"slug": "acme/api", "ref": "main"}, {"slug": "acme/web", "ref": "main"}]
     assert len(state["changes"]) == 2
     assert state["observations"] == [False]
+
+
+def test_applying_a_higher_limit_reopens_adding_and_hides_main():
+    state = drive(
+        [
+            ["observe", "canSelectRepo", "acme/extra", "main"],
+            ["applyLimits", {"maxRepos": 20, "uniqueRepos": False, "showMain": False}],
+            ["observe", "canSelectRepo", "acme/extra", "main"],
+        ],
+        maxRepos=2,
+        initialRepos=[{"repo_id": "acme/api", "ref": "main"}, {"repo_id": "acme/web", "ref": "main"}],
+    )
+
+    assert state["observations"] == [False, True]
+    assert state["maxRepos"] == 20
+    assert state["showMain"] is False
+
+
+def test_unique_repositories_follow_the_applied_limits():
+    initial = [{"repo_id": "acme/api", "ref": "main"}]
+    relaxed = drive(
+        [
+            ["applyLimits", {"maxRepos": 20, "uniqueRepos": False, "showMain": False}],
+            ["openRepoPicker"],
+            ["setRepo", "acme/api", "dev"],
+        ],
+        uniqueRepos=True,
+        initialRepos=initial,
+    )
+    refused = drive(
+        [
+            ["applyLimits", {"maxRepos": 5, "uniqueRepos": True, "showMain": True}],
+            ["openRepoPicker"],
+            ["setRepo", "acme/api", "dev"],
+        ],
+        uniqueRepos=False,
+        initialRepos=initial,
+    )
+
+    assert relaxed["repos"] == [{"slug": "acme/api", "ref": "main"}, {"slug": "acme/api", "ref": "dev"}]
+    assert refused["repos"] == [{"slug": "acme/api", "ref": "main"}]
+    assert refused["conflictIndex"] == 0
+    assert refused["showMain"] is True
 
 
 def test_single_repository_choice_still_closes_the_picker():
@@ -591,3 +641,31 @@ def test_pressed_state_follows_what_a_click_would_do(overrides, expected):
     )
 
     assert state["observations"] == expected
+
+
+@pytest.mark.parametrize(("opener", "search"), [("openBranchPicker", "branchSearch"), ("openRepoPicker", "repoSearch")])
+def test_a_picker_focuses_its_search_in_the_frame_that_shows_it(opener, search):
+    """x-show reveals the popover on the next animation frame; focusing any earlier hits a hidden input."""
+    repos = [{"repo_id": "acme/api", "ref": "main"}]
+
+    assert drive([[opener, 0]], initialRepos=repos)["focused"] == []
+    assert drive([[opener, 0], ["frame"]], initialRepos=repos)["focused"] == [search]
+
+
+def test_the_branch_picker_opens_under_the_button_that_opened_it():
+    button = {"rect": {"bottom": 140, "right": 670}}
+
+    state = drive([["openBranchPicker", 0, button]], initialRepos=[{"repo_id": "acme/api", "ref": "main"}])
+
+    assert state["branchAnchor"] == {"top": 40, "right": 30}
+
+
+def test_the_branch_picker_opened_without_a_button_keeps_its_own_place():
+    button = {"rect": {"bottom": 140, "right": 670}}
+
+    state = drive(
+        [["openBranchPicker", 0, button], ["closePopover"], ["openBranchPicker", 0]],
+        initialRepos=[{"repo_id": "acme/api", "ref": "main"}],
+    )
+
+    assert state["branchAnchor"] is None

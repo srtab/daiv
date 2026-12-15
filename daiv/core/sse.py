@@ -3,12 +3,14 @@
 Three endpoints stream SSE to the browser — the chat run tail
 (``chat.api.views``), the session status stream (``sessions.views``) and the nav
 badges (``dashboard.api.views``). They differ in what they put on the wire, not in
-how it is framed, so the response wrapper, the frame syntax and the duration cap
-live here rather than being restated per endpoint.
+how it is framed, so the response wrapper, the frame syntax, the duration cap and
+closing every stream when the process shuts down live here rather than being
+restated per endpoint.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -21,7 +23,7 @@ from django.http import StreamingHttpResponse
 from asgiref.sync import sync_to_async
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Callable, Coroutine, Iterable
+    from collections.abc import AsyncIterable, AsyncIterator, Callable, Coroutine, Iterable
 
 # Bounds how long one connection occupies a worker. What the cap means to the client is
 # each endpoint's own business: chat and nav close silently so EventSource reconnects
@@ -72,10 +74,53 @@ def sse_response(frames: Iterable[str] | AsyncIterable[str]) -> StreamingHttpRes
     )
 
 
+class OpenStreams:
+    """The SSE streams open in this process, so its shutdown can end them all at once.
+
+    The server holds its exit until every response has finished, and a stream otherwise runs to its duration cap,
+    past the container's stop grace period. A stream ended this way closes silently, as at the cap, and the browser
+    reconnects to the next process.
+    """
+
+    def __init__(self) -> None:
+        self._waits: set[asyncio.Timeout] = set()
+        self._closing = False
+
+    async def until_closed(self, frames: AsyncIterator[str]) -> AsyncGenerator[str]:
+        """Yield ``frames`` until :meth:`close_all`, which interrupts the wait for the next one."""
+        while not self._closing:
+            wait = asyncio.timeout(None)
+            self._waits.add(wait)
+            try:
+                async with wait:
+                    frame = await anext(frames, None)
+            except TimeoutError:
+                if wait.expired():
+                    return
+                raise
+            finally:
+                self._waits.discard(wait)
+            if frame is None:
+                return
+            yield frame
+
+    def close_all(self) -> None:
+        """End every open stream, and any opened from now on before its first frame. Call it on the event loop."""
+        if self._closing:
+            return
+        self._closing = True
+        now = asyncio.get_running_loop().time()
+        for wait in self._waits:
+            wait.reschedule(now)
+
+
+open_streams = OpenStreams()
+
+
 async def _request_connection_released(frames: AsyncGenerator[str]) -> AsyncGenerator[str]:
     await sync_to_async(close_old_connections)()
-    async with aclosing(frames):
-        async for frame in frames:
+    async with aclosing(frames), aclosing(open_streams.until_closed(frames)) as relayed:
+        async for frame in relayed:
             yield frame
 
 

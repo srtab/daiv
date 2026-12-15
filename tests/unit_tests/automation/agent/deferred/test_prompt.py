@@ -64,3 +64,9 @@ class TestBuildDeferredToolsBlock:
         block = build_deferred_tools_block(index)
 
         assert "call `tool_search` again" in block
+
+    def test_dispatch_block_explains_call_tool(self):
+        index = DeferredToolsIndex([_make_tool("gitlab", "GitLab API")])
+
+        assert "`call_tool`" not in build_deferred_tools_block(index)
+        assert "Run a loaded tool with `call_tool`" in build_deferred_tools_block(index, dispatch=True)

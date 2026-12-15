@@ -1,4 +1,5 @@
 import json
+import re
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -7,10 +8,10 @@ import pytest
 from git import Repo
 
 from automation.agent.middlewares.sandbox import (
-    SANDBOX_SYSTEM_PROMPT,
     BashFailure,
     SandboxMiddleware,
     _run_bash_commands,
+    sandbox_system_prompt,
 )
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxEgressUnavailableError, SandboxSession, acquire_sandbox
@@ -157,6 +158,31 @@ class TestBashTool:
         assert "300 seconds" in bash_tool.description
         assert "900" in bash_tool.description
 
+    def test_the_tool_description_says_to_start_a_dev_server_detached(self):
+        description = _bash_tool_with_fake_client(Mock()).description
+
+        assert "`setsid nohup <cmd> > <log> 2>&1 < /dev/null &`" in description
+        assert "so environment variables go before `setsid`" in description
+        assert "a `cd <dir> &&` goes before them too, the one exception to avoiding `cd`" in description
+        assert "`cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev" in description
+        assert "Avoid interactive commands." in description
+        negation = re.compile(r"\b(avoid|not|don't|do not|never|no)\b")
+        lines = description.lower().splitlines()
+        assert not [line for line in lines if "background" in line and negation.search(line)]
+
+    def test_the_tool_says_the_environment_does_not_persist_between_invocations(self):
+        description = _bash_tool_with_fake_client(Mock()).description
+
+        assert "Environment does NOT persist" in description
+        assert "Set what a command needs in the same invocation (`FOO=1 make test`)." in description
+        prompts = sandbox_system_prompt(networked=True) + sandbox_system_prompt(networked=False)
+        persistence_claims = [
+            line
+            for line in (description + prompts).splitlines()
+            if re.search(r"\bpersist(s|ent)?\b", line, re.IGNORECASE) and "NOT persist" not in line
+        ]
+        assert not persistence_claims
+
     async def test_a_killed_command_keeps_its_output_and_says_what_to_do_next(self):
         killed = RunCommandResult(
             command="pytest",
@@ -176,21 +202,18 @@ class TestBashTool:
         assert "may still be running" not in result["output"]
         assert set(result) == {"command", "output", "exit_code"}
 
-    async def test_an_older_sandboxs_timeout_says_the_command_may_still_be_running(self):
+    async def test_a_bare_exit_124_that_reads_like_a_timeout_is_left_alone(self):
+        """Only ``timed_out`` marks the sandbox's own timeout, never the output's text."""
         response = RunCommandsResponse(
-            results=[RunCommandResult(command="pytest", output="Command timed out after 300s", exit_code=124)]
+            results=[RunCommandResult(command="pytest", output="Command timed out after 120s", exit_code=124)]
         )
         client = Mock()
         client.run_commands = AsyncMock(return_value=response)
         bash_tool = _bash_tool_with_fake_client(client)
 
-        output = await bash_tool.coroutine(command="pytest", runtime=_make_bash_runtime(Mock()))
+        output = await bash_tool.coroutine(command="pytest", runtime=_make_bash_runtime(Mock()), timeout=120)
 
-        result = json.loads(output)["commands"][0]
-        assert result["exit_code"] == 124
-        assert "may still be running" in result["output"]
-        assert "Stop it" in result["output"]
-        assert "at most 600 seconds" in result["output"]
+        assert json.loads(output)["commands"][0]["output"] == "Command timed out after 120s"
 
     async def test_a_command_timed_out_at_the_maximum_is_told_to_narrow_down(self):
         killed = RunCommandResult(
@@ -472,10 +495,16 @@ class TestRunBashCommands:
 
 
 class TestSandboxMiddleware:
-    async def test_awrap_model_call_appends_sandbox_system_prompt(self, tmp_path: Path):
+    @pytest.mark.parametrize(
+        ("egress", "networked"),
+        [pytest.param(None, False, id="network-off"), pytest.param(EgressConfigRequest(), True, id="network-on")],
+    )
+    async def test_awrap_model_call_appends_sandbox_system_prompt(
+        self, tmp_path: Path, egress: EgressConfigRequest | None, networked: bool
+    ):
         from langchain.agents.middleware import ModelRequest, ModelResponse
 
-        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"))
+        runtime = _make_agent_runtime(repo_working_dir=str(tmp_path / "repoX"), spec=sandbox_spec(egress=egress))
 
         middleware = _make_middleware()
 
@@ -491,15 +520,17 @@ class TestSandboxMiddleware:
         _ = await middleware.awrap_model_call(request, handler)
         assert seen_prompt is not None
         assert seen_prompt.startswith("base prompt")
-        assert SANDBOX_SYSTEM_PROMPT in seen_prompt
+        assert sandbox_system_prompt(networked=networked) in seen_prompt
+        assert ("no general network access" in seen_prompt) is not networked
 
 
 def test_sandbox_prompt_uses_workspace_paths():
     """The bash + scratchpad prompt blocks point at the /workspace layout (not /repo, /scratch)."""
-    from automation.agent.middlewares.sandbox import BASH_TOOL_DESCRIPTION, SANDBOX_SYSTEM_PROMPT
+    from automation.agent.middlewares.sandbox import BASH_TOOL_DESCRIPTION
 
-    assert "/workspace/tmp" in SANDBOX_SYSTEM_PROMPT
-    assert "/scratch" not in SANDBOX_SYSTEM_PROMPT
+    prompt = sandbox_system_prompt(networked=True)
+    assert "/workspace/tmp" in prompt
+    assert "/scratch" not in prompt
     assert "/workspace/repo" in BASH_TOOL_DESCRIPTION
     assert "/repos/" not in BASH_TOOL_DESCRIPTION
 

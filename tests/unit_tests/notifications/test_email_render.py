@@ -4,6 +4,7 @@ The batch payload dropped the raw-status keys the pill used to read, so batch em
 status row entirely; the pill is now driven by an aggregate ``status_tone``. These render the real
 templates the way ``EmailChannel.send`` does and assert the pill colour and label per tone."""
 
+import re
 from types import SimpleNamespace
 
 from django.template.loader import render_to_string
@@ -187,3 +188,39 @@ def test_html_email_keeps_multi_question_lines_apart():
     notif = SimpleNamespace(subject="s", body="Scope: what should it cover?\nDeadline: when is it due?", context={})
     html = render_to_string("notifications/emails/notification.html", {"notification": notif, "link_absolute_url": ""})
     assert "Scope: what should it cover?<br>Deadline: when is it due?" in html
+
+
+MR_URLS = [f"https://git.example.com/group/repo/-/merge_requests/{n}?a=1&b={n}" for n in range(5)]
+
+
+def test_one_merge_request_is_linked_after_the_events_own_rows():
+    html, text = _render({
+        "repo_id": "group/repo",
+        "duration_seconds": 47,
+        "merge_request_urls": MR_URLS[:1],
+        "merge_request_urls_overflow": 0,
+    })
+    href = MR_URLS[0].replace("&", "&amp;")
+    assert f'<a href="{href}"' in html
+    assert html.index("Duration") < html.index(f'<a href="{href}"')
+    assert re.search(r">\s*Merge request\s*<", html)
+    assert text.index("Repository: group/repo\nDuration: ") < text.index(f"Merge request:\n  - {MR_URLS[0]}\n")
+
+
+def test_several_merge_requests_are_each_linked_and_the_rest_counted():
+    html, text = _render({"merge_request_urls": MR_URLS, "merge_request_urls_overflow": 2})
+    for url in MR_URLS:
+        assert f'<a href="{url.replace("&", "&amp;")}"' in html
+        assert f"  - {url}\n" in text
+    assert "Merge requests" in html
+    assert "Merge requests:\n" in text
+    assert "… and 2 more" in html
+    assert "… and 2 more" in text
+
+
+def test_no_merge_request_leaves_both_bodies_unchanged():
+    ctx = {"status_label": "Failed", "status_tone": "failure", "repo_id": "group/repo"}
+    assert _render({**ctx, "merge_request_urls": [], "merge_request_urls_overflow": 0}) == _render(ctx)
+    html, text = _render(ctx)
+    assert "Merge request" not in html
+    assert "Merge request" not in text

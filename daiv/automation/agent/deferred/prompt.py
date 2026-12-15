@@ -26,17 +26,28 @@ Notes:
 </example>"""  # noqa: E501
 
 
-def build_deferred_tools_block(index: DeferredToolsIndex) -> str:
+_DISPATCH_INSTRUCTIONS = """\
+Deferred tools never join your tool list, even once loaded. Run a loaded tool with `call_tool`: pass its exact name and its arguments as a JSON object matching the schema `tool_search` returned.
+
+<example>
+{"name": "call_tool", "arguments": {"name": "gitlab", "arguments": {"project_id": "group/repo", "iid": 12}}}
+</example>"""  # noqa: E501
+
+
+def build_deferred_tools_block(index: DeferredToolsIndex, *, dispatch: bool = False) -> str:
     """Render the deferred-tools advertisement appended to the system prompt.
 
     The output is intentionally independent of which tools have already been loaded.
     Anthropic hashes the cached prefix in tools → system → messages order, so a per-call
     change to the system block invalidates the cache from the system block onward — in
     observed traces ~22k tokens of fresh cache creation per deferred-tool load.
+
+    ``dispatch`` adds how to run a loaded tool through ``call_tool``.
     """
     lines = [f"{entry.name}: {entry.summary}" for entry in index.deferred_entries()]
     if not lines:
         return ""
 
     body = "\n".join(lines)
-    return f"{_INSTRUCTIONS}\n\n<available-deferred-tools>\n{body}\n</available-deferred-tools>"
+    instructions = f"{_INSTRUCTIONS}\n\n{_DISPATCH_INSTRUCTIONS}" if dispatch else _INSTRUCTIONS
+    return f"{instructions}\n\n<available-deferred-tools>\n{body}\n</available-deferred-tools>"

@@ -74,7 +74,7 @@ class Migration(migrations.Migration):
                 ("enabled", models.BooleanField(default=True, verbose_name="enabled")),
                 (
                     "created_by",
-                    models.ForeignKey(
+                    models.ForeignKey(  # ty: ignore[deprecated]
                         blank=True,
                         null=True,
                         on_delete=django.db.models.deletion.SET_NULL,

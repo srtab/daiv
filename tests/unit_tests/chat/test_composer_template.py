@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 
 from tests.unit_tests.chat.chat_pages import create_session, render_new_chat, render_thread
 from tests.unit_tests.chat.chat_stream_driver import CHAT_STREAM_JS
@@ -55,6 +56,19 @@ def test_send_is_icon_only(member_client, member_user):
     assert "composer-send" in html
     assert "icons/arrow-up.svg" in html
     assert "chat-composer__btn" not in html
+
+
+@pytest.mark.django_db
+def test_a_new_session_can_send_as_a_hand_off(member_client, member_user):
+    """The hand-off bolt and placeholder ship only where there is no session yet; which shows is Alpine's call."""
+    hero = render_new_chat(member_client)
+    thread = render_thread(member_client, create_session(member_user))
+
+    def send(html: str) -> str:
+        return str(BeautifulSoup(html, "html.parser").select_one('button.composer-send[type="submit"]'))
+
+    assert "icons/bolt.svg" in send(hero) and "Describe the task to hand off…" in hero
+    assert "icons/bolt.svg" not in send(thread) and "Describe the task to hand off…" not in thread
 
 
 @pytest.mark.django_db

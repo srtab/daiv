@@ -16,22 +16,14 @@ logger = logging.getLogger("daiv.dashboard")
 _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
     "dashboard": {"dashboard"},
     "insights": {"insights", "insights_spend"},
-    "sessions": {
-        "session_list",
-        "session_new",
-        "session_new_chat",
-        "session_detail",
-        "session_stream",
-        "session_run_download_md",
-        # ``runs`` namespace (include(..., namespace="runs")) — match.view_name is prefixed,
-        # so the bare name would never highlight the sidebar on the "Start a run" page.
-        "runs:agent_run_new",
-    },
+    "sessions": {"session_list", "session_new_chat", "session_detail", "session_stream", "session_run_download_md"},
     "artifacts": {"artifact_list", "session_artifact_detail", "session_artifact_raw"},
     "schedules": {
         "schedule_list",
         "schedule_create",
         "schedule_update",
+        "schedule_detail",
+        "schedule_next_runs",
         "schedule_delete",
         "schedule_toggle",
         "schedule_run_now",
@@ -82,16 +74,14 @@ _SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
     # Only page-rendering routes need a section for sidebar highlighting. The endpoints that only
     # return JSON (``test``) or redirect (``toggle``, ``refresh_tools``) never render a sidebar, so
     # they are omitted; ``delete`` stays because its GET renders a confirmation page.
-    "mcp_servers": {"mcp_connectors:list", "mcp_connectors:create", "mcp_connectors:edit", "mcp_connectors:delete"},
-    "mcp_servers_global": {"mcp_connectors:global_list", "mcp_connectors:global_create"},
+    "mcp_servers": {"mcp_connectors:list", "mcp_connectors:create", "mcp_connectors:detail", "mcp_connectors:delete"},
 }
 
 SECTION_URL_NAMES: dict[str, set[str]] = {**_MAIN_SECTION_URL_NAMES, **_SETTINGS_SECTION_URL_NAMES}
 
 
 def _resolve_active_section(request) -> str:
-    # A view may borrow another URL's section — needed where one URL serves rows of
-    # several sections (e.g. mcp_connectors:edit renders global AND personal rows).
+    # A view may borrow another URL's section by setting ``request.nav_view_name``.
     match = getattr(request, "resolver_match", None)
     view_name = getattr(request, "nav_view_name", None) or (match.view_name if match else "")
     for section_key, names in SECTION_URL_NAMES.items():

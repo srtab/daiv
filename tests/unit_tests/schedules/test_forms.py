@@ -369,3 +369,36 @@ class TestScheduledJobUpdateFormDispatchFailure:
         job.refresh_from_db()
         assert job.failing_since is not None
         assert job.dispatch_error == DispatchError.REPO_ACCESS_DENIED
+
+
+@pytest.mark.django_db
+class TestWeeklyDaysOfWeek:
+    def test_weekly_form_without_days_is_invalid(self, member_user):
+        form = ScheduledJobCreateForm(data=_valid_data(frequency="weekly", time="09:00"), owner=member_user)
+
+        assert not form.is_valid()
+        assert form.errors["days_of_week"] == ["Pick at least one day."]
+
+    def test_weekly_form_saves_sorted_days(self, member_user):
+        form = ScheduledJobCreateForm(
+            data=_valid_data(frequency="weekly", time="09:00", days_of_week=["4", "1"]), owner=member_user
+        )
+        assert form.is_valid(), form.errors
+        job = form.save(commit=False)
+        job.user = member_user
+        job.save()
+
+        job.refresh_from_db()
+        assert job.days_of_week == [1, 4]
+
+    def test_daily_form_drops_days(self, member_user):
+        form = ScheduledJobCreateForm(data=_valid_data(days_of_week=["4"]), owner=member_user)
+
+        assert form.is_valid(), form.errors
+        assert form.cleaned_data["days_of_week"] == []
+
+    def test_template_form_accepts_days(self):
+        form = ScheduleTemplateForm(data=_valid_template_data(frequency="weekly", days_of_week=["5", "2"]))
+        assert form.is_valid(), form.errors
+
+        assert form.save().days_of_week == [2, 5]

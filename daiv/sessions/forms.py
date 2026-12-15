@@ -11,11 +11,12 @@ from __future__ import annotations
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from mcp_connectors.selection import build_selection_pool, diff_selection, effective_selection, parse_server_names
+from mcp_connectors.selection import diff_selection, effective_selection, parse_server_names, pool_from_rows
+from mcp_connectors.services import deduped_pool_rows
 from sandbox_envs.models import SandboxEnvironment
 
 from core.models import ThinkingLevelChoices
-from sessions.admission import AdmissionError, assert_repo_access, check_agent_override
+from sessions.admission import AdmissionError, RepoAccessError, assert_repo_access, check_agent_override
 from sessions.validators import validate_repo_list
 
 
@@ -54,7 +55,7 @@ class MCPSelectionField(forms.JSONField):
     non-list-of-str and returns ``None`` for an absent value, which ``clean()`` reads as "leave the
     stored selection alone" — collapsing it to ``[]`` would let an unpopulated input (Alpine
     blocked, a scripted POST, a surface that doesn't render the picker) disable every server.
-    ``prepare_value`` returns the list itself, not a JSON string: ``mcp_picker_context`` reads
+    ``prepare_value`` returns the list itself, not a JSON string: ``form_mcp_sheet_context`` reads
     ``BoundField.value()`` and expects a list."""
 
     widget = forms.HiddenInput
@@ -111,7 +112,8 @@ class AgentRunFieldsMixin(forms.Form):
         # Pool is scoped to the run/schedule OWNER, not the editing admin, so an admin
         # editing a member's schedule sees the member's USER-scoped servers.
         self.mcp_owner = owner or user
-        self.mcp_pool = build_selection_pool(getattr(self.mcp_owner, "pk", None))
+        self.mcp_rows = deduped_pool_rows(getattr(self.mcp_owner, "pk", None))
+        self.mcp_pool = pool_from_rows(self.mcp_rows)
         # ``mcp_overrides`` is for the instance-less forms (a copied schedule prefills from its
         # source); ``ModelForm`` subclasses fall back to the row being edited. Resolved once and
         # unconditionally: ``clean()`` reads it too, and a bound form has to agree with an unbound one.
@@ -133,8 +135,8 @@ class AgentRunFieldsMixin(forms.Form):
         if self.user is not None and repos:
             try:
                 assert_repo_access(self.user, [entry["repo_id"] for entry in repos])
-            except AdmissionError as err:
-                self.add_error("repos", str(err))
+            except RepoAccessError as err:
+                self.add_error("repos", err.named())
 
         # Absent leaves the stored selection alone, matching the chat endpoint
         # (``chat/api/views.py``); an empty list is a real answer and still diffs.
@@ -143,7 +145,3 @@ class AgentRunFieldsMixin(forms.Form):
             diff_selection(set(submitted), self.mcp_pool) if submitted is not None else self.stored_mcp_overrides
         )
         return cleaned
-
-
-class AgentRunCreateForm(AgentRunFieldsMixin, forms.Form):
-    """Validate 'Start a run' submissions. Orchestration lives in ``sessions.services``."""

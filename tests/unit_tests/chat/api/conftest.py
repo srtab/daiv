@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
+from accounts.models import APIKey, User
+
 
 @pytest.fixture
 def captured_runs():
@@ -26,3 +28,15 @@ def captured_runs():
 
     with patch("chat.api.runner.supervisor.spawn", side_effect=_spawn):
         yield tasks
+
+
+@pytest.fixture
+async def authed():
+    """Return (APIKey, raw_key, user) for authenticated tests."""
+    user = await User.objects.acreate_user(
+        username="chatuser",
+        email="chat@example.com",
+        password="testpass123",  # noqa: S106
+    )
+    key_obj, raw = await APIKey.objects.create_key(user=user, name="Test")
+    return key_obj, raw, user

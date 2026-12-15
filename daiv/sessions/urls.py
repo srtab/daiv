@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from sessions.views import (
     RunArtifactDetailView,
@@ -7,7 +8,6 @@ from sessions.views import (
     SessionDetailView,
     SessionListView,
     SessionMergeRequestRedirectView,
-    SessionNewView,
     SessionRepoChoicesView,
     SessionSpendChoicesView,
     SessionStreamView,
@@ -17,7 +17,7 @@ from sessions.views import (
 urlpatterns = [
     path("", SessionListView.as_view(), name="session_list"),
     # Specific "new/*" and "stream/" routes precede the slug catch-all so they match first.
-    path("new/", SessionNewView.as_view(), name="session_new"),
+    path("new/", RedirectView.as_view(pattern_name="session_new_chat", permanent=True), name="session_new"),
     path("new/chat/", SessionDetailView.as_view(), name="session_new_chat"),
     path("stream/", SessionStreamView.as_view(), name="session_stream"),
     path("spend-choices/<str:key>/", SessionSpendChoicesView.as_view(), name="session_spend_choices"),

@@ -36,7 +36,7 @@ async def _run(*, published_mr: MergeRequest | None, cloned_ref: str, persist_ra
     """Drive an issue run to completion; returns the persist mock, the result and the agent."""
     agent = addressor_agent(
         return_value={"messages": [AIMessage(content="done")]},
-        state_values={"merge_request": published_mr, "code_changes": published_mr is not None},
+        state_values={"merge_request": published_mr, "published": published_mr is not None},
     )
     ctx = SimpleNamespace(
         config=MagicMock(),

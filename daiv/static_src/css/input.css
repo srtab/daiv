@@ -594,7 +594,7 @@
   }
 }
 
-a, button, [role="button"] {
+a, button:not(:disabled), [role="button"] {
   cursor: pointer;
 }
 
@@ -911,12 +911,8 @@ html {
 
 
   .btn-icon {
-    @apply rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted transition duration-(--motion-fast)
-           hover:bg-surface-3 hover:text-text-strong;
-  }
-
-  .mcp-tool-list__scroll {
-    @apply max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-ground p-1;
+    @apply inline-flex items-center justify-center rounded-lg border border-border bg-surface-2 p-1.5 text-text-muted
+           transition duration-(--motion-fast) hover:bg-surface-3 hover:text-text-strong;
   }
 
   .mcp-tool-row {
@@ -945,19 +941,179 @@ html {
     @apply text-status-found;
   }
 
-  /* Compact name pills for the exposed-tools list on the servers page. The body stays neutral so a
-     row of pills never competes with the status badges above it; read/write is a border tint only. */
-  .mcp-tool-pill,
   .suggestion-chip {
     @apply inline-flex items-center rounded-md border border-border bg-surface-3 px-2 py-0.5 font-mono text-xs text-text;
   }
 
-  .mcp-tool-pill--ro {
-    border-color: var(--edge-clear);
+  .mcp-tool-row__switch {
+    @apply mt-px shrink-0;
+  }
+  .mcp-tool-row--static {
+    @apply cursor-default hover:bg-transparent;
   }
 
-  .mcp-tool-pill--rw {
-    border-color: var(--edge-found);
+  .mcp-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 8px;
+    align-items: start;
+  }
+  .mcp-header-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  @media (width >= theme(--breakpoint-sm)) {
+    .mcp-header-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 32px;
+    }
+    .mcp-header-row > :nth-child(2) {
+      grid-column: auto;
+      grid-row: auto;
+    }
+  }
+  .mcp-header-row__remove {
+    @apply mt-1.25;
+  }
+  .mcp-headers--literal-only option[value="env_ref"] {
+    display: none;
+  }
+
+  .mcp-test {
+    @apply mt-4.5 flex flex-wrap items-center justify-end gap-3;
+  }
+  .mcp-test__ok {
+    @apply text-sm text-status-clear;
+  }
+  .mcp-test__error {
+    @apply min-w-0 text-sm text-status-fail;
+  }
+  .mcp-test__run {
+    @apply inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .mcp-tools {
+    @apply pb-2;
+  }
+  .mcp-tools__count {
+    @apply ml-1.5 font-mono text-[12px] font-normal tabular-nums text-text-faint;
+  }
+  .mcp-tools__controls {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .mcp-tools__filter {
+    @apply h-8.5 w-50 max-w-full py-0 text-[13px];
+  }
+  .mcp-tools__list {
+    @apply -mx-2 mt-3;
+  }
+  .mcp-tools__none {
+    @apply mt-3 text-[13px] text-text-muted;
+  }
+  .mcp-tools__foot {
+    @apply flex flex-wrap items-center justify-between gap-3 pt-3 pb-1.5;
+  }
+  .mcp-tools__more {
+    @apply text-[13px];
+  }
+  .segmented-nav--sm .segmented-nav__item {
+    @apply px-2.5 py-1 text-[12.5px];
+  }
+
+  .mcp-checks {
+    @apply pb-1.5;
+  }
+  .mcp-check {
+    @apply flex items-start gap-2.5 px-5 py-2.5 text-[13px];
+  }
+  .mcp-check__dot {
+    @apply mt-1.5;
+  }
+  .mcp-check__title {
+    @apply block text-text;
+  }
+  .mcp-check__detail {
+    @apply block font-mono text-[12px] text-text-faint;
+  }
+
+  /* The server list: `schedule-row` rows whose owner, tools and status columns start at the same x on every row
+     from `sm` up; below it the strip shares the second line with the menu and its columns shrink to fit. */
+  .mcp-list__search {
+    @apply relative min-w-50 flex-1 basis-60;
+  }
+  .owner-picker {
+    @apply relative;
+  }
+  .owner-btn {
+    @apply inline-flex h-10.5 max-w-full items-center gap-2 rounded-xl border border-border bg-surface-2 px-3 text-[13px]
+      text-text-muted transition-colors hover:text-text;
+  }
+  .owner-btn__label {
+    @apply max-w-[220px] truncate;
+  }
+  .owner-opt {
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[14px] text-text hover:bg-surface-3;
+  }
+  .owner-opt[aria-pressed="true"] {
+    @apply bg-surface-3 text-text-strong;
+  }
+  .owner-opt__name {
+    @apply min-w-0 flex-1 truncate;
+  }
+  .owner-opt__count {
+    @apply shrink-0 font-mono text-[12px] text-text-faint;
+  }
+  .owner-pop__hint {
+    @apply px-2 pt-1.5 text-[12px] text-text-faint;
+  }
+  .owner-pop__options {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  .mcp-row__tile {
+    @apply font-mono text-[13px] font-semibold;
+  }
+  .mcp-row__title {
+    @apply flex min-w-0 items-center gap-2;
+  }
+  .schedule-row.mcp-row {
+    --mcp-owner-min: --spacing(8);
+    --mcp-tools-min: --spacing(5);
+    --mcp-strip-gap: --spacing(3);
+    @apply max-sm:gap-x-3;
+  }
+  .mcp-row .schedule-row__main {
+    @apply max-sm:basis-full;
+  }
+  .mcp-row .schedule-row__status {
+    @apply max-sm:min-w-0 max-sm:flex-1 max-sm:gap-x-(--mcp-strip-gap);
+  }
+  .mcp-row__owner {
+    @apply flex w-30 shrink-0 items-center gap-2 text-[13px] text-text-muted max-sm:min-w-(--mcp-owner-min)
+      max-sm:flex-1;
+  }
+  .mcp-row__tools {
+    @apply w-26 shrink-0 font-mono text-[12px] tabular-nums text-text-muted max-sm:w-auto
+      max-sm:min-w-(--mcp-tools-min) max-sm:shrink max-sm:truncate;
+  }
+  /* Below `sm` the state never shrinks, so the count takes the overflow down to its minimum; the cap leaves the
+     owner's and the count's minimums and the two gaps, and a long reason truncates there. */
+  .mcp-row__state {
+    @apply flex w-49 shrink-0 items-center gap-2 font-mono text-[12px] text-text-muted max-sm:w-auto
+      max-sm:max-w-[calc(100%-var(--mcp-owner-min)-var(--mcp-tools-min)-2*var(--mcp-strip-gap))];
+  }
+  .mcp-row__state--fail {
+    @apply text-status-fail;
+  }
+  .mcp-row__state--warn {
+    @apply text-status-found;
+  }
+  .mcp-row__menu-label {
+    @apply label-caps px-3 pt-1.5 pb-1 text-text-faint;
+  }
+  .mcp-row__menu-section {
+    @apply mt-1 border-t border-border pt-1;
+  }
+  .mcp-row__menu .card__menu-item:disabled {
+    @apply cursor-default bg-transparent text-text-strong;
   }
 }
 
@@ -1011,12 +1167,9 @@ html {
 /* -- Shared page and form parts ------------------------------------------ */
 
 @layer components {
-  /* The standard static card; a linked card adds hover with `panel--link`. */
+  /* The standard static card. */
   .panel {
     @apply rounded-2xl border border-border bg-surface-2 p-6;
-  }
-  .panel--link {
-    @apply transition-colors duration-200 hover:bg-surface-3;
   }
 
   /* The one-line description under a page's `<h1>`. */
@@ -1032,6 +1185,71 @@ html {
   }
   .field-error {
     @apply mt-1.5 text-[13px] text-status-fail;
+  }
+
+  /* A select and an input read as one field. The group takes the focus ring, so the controls inside drop theirs. */
+  .field-group {
+    display: flex;
+    align-items: stretch;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-ground);
+    transition: border-color 200ms;
+  }
+  .field-group:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-accent);
+  }
+  .field-group :focus-visible {
+    outline: none;
+  }
+  .field-group select {
+    flex: none;
+    width: auto;
+    border: 0;
+    border-right: 1px solid var(--color-border);
+    border-radius: 0;
+    appearance: none;
+    background: var(--color-surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b0' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='m19.5 8.25-7.5 7.5-7.5-7.5'/%3E%3C/svg%3E") no-repeat right 12px center / 14px 14px;
+    padding: 8px 34px 8px 14px;
+    @apply font-mono text-[13px] leading-normal font-medium;
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .field-group input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .choice-cards {
+    @apply mt-3.5 grid gap-2.5 sm:grid-cols-3;
+  }
+  .choice-cards--2 {
+    @apply sm:grid-cols-2;
+  }
+  .choice-card {
+    @apply flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-ground px-3.5 py-3
+      transition-colors duration-(--motion-fast);
+  }
+  .choice-card:has(:checked) {
+    @apply border-accent bg-surface-2;
+  }
+  .choice-card:has(:disabled) {
+    @apply cursor-default;
+  }
+  .choice-card__input {
+    @apply mt-0.75 shrink-0;
+  }
+  .choice-card__title {
+    @apply block text-[14px] font-medium text-text-strong;
+  }
+  .choice-card__desc {
+    @apply block text-[12.5px] text-text-muted;
   }
 
   /* An inline message box: neutral fill, the tone on the icon and a tinted border, so no text
@@ -2017,7 +2235,7 @@ html {
   }
   button.repo-chip__remove:hover { color: var(--color-text); }
 
-  /* Workspace card — `chat/_workspace_card.html`: a new chat's repositories and environment. */
+  /* Workspace card — `core/_workspace_card.html`: a new chat's or a schedule's repositories and environment. */
   .workspace-card {
     margin-top: 12px;
     padding: 14px 10px 8px;
@@ -2059,6 +2277,34 @@ html {
     align-items: center;
     gap: 8px;
     padding: 6px 10px;
+  }
+
+  .workspace-card__error {
+    padding: 0 10px;
+  }
+
+  .workspace-card__mode {
+    justify-self: start;
+  }
+
+  /* What the chosen mode does, under the Mode pills. */
+  .workspace-card__help {
+    grid-column: 2;
+    margin-top: -2px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+  }
+
+  .workspace-card__help--warn {
+    color: var(--color-status-found);
+  }
+
+  /* Under Add repository once the list is at the mode's cap. */
+  .workspace-card__note {
+    padding: 2px 10px 6px 34px;
+    font-size: 12px;
+    color: var(--color-text-faint);
   }
 
   .workspace-card__label {
@@ -5163,6 +5409,21 @@ html {
   }
   .picker-popover--wide { width: 340px; }
   .picker-popover--inset { left: 12px; }
+  @media (width >= 1100px) {
+    .picker-popover--owner {
+      left: auto;
+      right: 0;
+      width: 300px;
+    }
+  }
+  /* Under the button that opened it, right edges aligned; the bottom sheet below 1100px ignores it. */
+  @media (width >= 1100px) {
+    .picker-popover--anchored {
+      top: var(--picker-anchor-top);
+      left: auto;
+      right: var(--picker-anchor-right);
+    }
+  }
 
   /* A picker's head exists only in its sheet form, which covers the trigger that would
      otherwise dismiss it; the sheets in the composer are always sheets, so theirs is
@@ -5901,9 +6162,191 @@ html {
 /* -- Schedules and the background-run form ------------------------------- */
 
 @layer components {
-  .card--failing {
-    border-color: var(--edge-fail);
+  /* A row of the schedule list. The row is one link (`__link`, under everything); its controls and strip sit above
+     it. A hovered row, or one whose menu is open (`--raised`), is lifted so its hover card and menu overlap the rows
+     below it rather than slide under them; an open menu stays above a hovered row too. */
+  .schedule-row {
+    @apply relative flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-5 py-3.5 transition-colors
+      duration-(--motion-fast) last:border-b-0 hover:z-30 hover:bg-surface-3;
   }
+  .schedule-row--raised { @apply z-40; }
+  .schedule-row__link { @apply absolute inset-0; }
+  .schedule-row__main { @apply flex min-w-0 grow basis-64 items-center gap-3; }
+  .schedule-row__tile {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-ground text-text-muted;
+  }
+  .schedule-row__name { @apply truncate text-[14px] font-medium text-text-strong; }
+  .schedule-row__meta { @apply truncate font-mono text-[12px] text-text-faint; }
+  .schedule-row__error { @apply mt-1 flex items-start gap-1.5 text-[12px] text-status-fail; }
+  .schedule-row--muted .schedule-row__tile { @apply text-text-faint; }
+  .schedule-row--muted .schedule-row__name { @apply text-text-muted; }
+  .schedule-row__status { @apply flex shrink-0 items-center gap-x-5; }
+  /* Fixed widths so every row's strip and slot start at the same x. */
+  .schedule-row__people { @apply flex w-16 shrink-0 items-center justify-end; }
+  .schedule-row__next {
+    @apply flex w-28 shrink-0 items-center gap-2 font-mono text-[12px] tabular-nums text-text-muted;
+  }
+  .schedule-row__next--fail { @apply text-status-fail; }
+  .schedule-row__actions { @apply relative z-10 ml-auto flex shrink-0 items-center gap-1.5; }
+  .schedule-row__run { @apply h-8 py-0 disabled:cursor-not-allowed disabled:opacity-50; }
+  .schedule-row__toggle { @apply size-8 p-0; }
+
+  /* The schedule list's header line: how many schedules, and how many are in each state. */
+  .list-summary {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3;
+  }
+  .list-summary__counts {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] tabular-nums text-text-muted;
+  }
+  .list-summary__count { @apply inline-flex items-center gap-1.5; }
+
+  /* A schedule's last runs, oldest to newest: one bar per firing, its tone the firing's outcome. A paused schedule
+     dims its bars, never the strip, whose opacity would fade the bars' hover cards too. */
+  .run-strip { @apply relative z-10 flex items-center; }
+  /* A link column wider than its bar, so the bar is easier to hit. Bars stay out of the Tab order: 14 a row would
+     be hundreds of stops, so keyboard users reach the runs through the row's menu. */
+  .run-strip__slot,
+  .run-strip__link { @apply relative flex h-6 w-[9px] items-center justify-center; }
+  .run-strip__bar { @apply h-4 w-1.5 rounded-[2px] transition-transform duration-(--motion-fast); }
+  .run-strip__link:hover .run-strip__bar { @apply scale-y-125; }
+  /* The hover card: `.chart-card`'s surface, opened below its bar and centred so the panel's edges never clip it. */
+  .run-strip__card { @apply top-full left-1/2 z-30 mt-2 hidden -translate-x-1/2; }
+  .run-strip__link:hover .run-strip__card { @apply block; }
+  .run-strip__card-time { @apply text-[13px] font-semibold text-text-strong; }
+  .run-strip__card-outcome { @apply mt-1.5 flex items-center gap-2 text-[12px] text-text; }
+  .run-strip__card-repos { @apply mt-2 font-mono text-[11px] text-text-muted; }
+  .run-strip__card-summary { @apply mt-1 line-clamp-2 text-[12px] text-text-muted; }
+  .run-strip__card-breakdown { @apply mt-1 flex flex-col gap-1; }
+  .run-strip__card-count { @apply flex items-center gap-2 text-[12px] text-text; }
+  .run-strip__card-footer { @apply mt-2.5 border-t border-border pt-2 text-[11px] text-text-muted; }
+  .run-strip__tone { @apply inline-block h-2 w-2 shrink-0 rounded-[2px]; }
+  .run-strip--paused .run-strip__bar { opacity: 0.5; }
+  .run-strip__bar--clear { @apply bg-status-clear; }
+  .run-strip__bar--found { @apply bg-status-found; }
+  .run-strip__bar--attn { @apply bg-status-attn; }
+  .run-strip__bar--fail { @apply bg-status-fail; }
+  .run-strip__bar--done { @apply bg-text-muted; }
+  .run-strip__bar--running {
+    @apply bg-status-attn;
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  .run-strip__bar--empty { background-color: color-mix(in srgb, var(--color-text-faint) 22%, transparent); }
+  .run-strip__legend {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-2.5 text-[11px] text-text-faint;
+  }
+  .run-strip__key { @apply inline-flex items-center gap-1.5; }
+  .run-strip__swatch { @apply h-2.5 w-1.5 rounded-[2px]; }
+
+  /* The schedule page's header: the intent tile, the name as an input set like the page title, its status, a meta
+     line. The input keeps no box until it is hovered or focused, so it reads as the heading. */
+  .schedule-head__identity { @apply flex items-start gap-3.5; }
+  .schedule-head__tile {
+    @apply mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2
+      text-text-muted;
+  }
+  .schedule-head__line { @apply flex flex-wrap items-center gap-x-3 gap-y-1; }
+  .schedule-head__name {
+    @apply -mx-1.5 h-auto w-auto max-w-full min-w-[12ch] rounded-lg border-transparent bg-transparent px-1.5 py-0
+      text-2xl font-bold field-sizing-content tracking-tight text-text-strong shadow-none transition-colors
+      placeholder:font-normal placeholder:text-text-faint hover:bg-surface-2 focus:bg-surface-2
+      disabled:bg-transparent;
+  }
+  .schedule-head__badge { @apply inline-flex shrink-0 items-center gap-1.5; }
+  .schedule-head__meta { @apply mt-1 font-mono text-[12px] text-text-faint; }
+  .schedule-head__run {
+    @apply inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-surface-2
+      disabled:hover:text-text-muted;
+  }
+
+  /* Two columns from `lg:`: the form, and beside it what the schedule is doing. In one column the next runs come
+     before the form, and its history after it. */
+  .schedule-page {
+    @apply mt-8 grid items-start gap-6 pb-6;
+    grid-template-areas: "next" "form" "recent" "about";
+  }
+  @media (width >= theme(--breakpoint-lg)) {
+    .schedule-page {
+      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas: "form next" "form recent" "form about";
+    }
+    /* An About with no rail card above it starts at the top, not under the empty rows' gaps. */
+    .schedule-page__form + .schedule-page__about,
+    .schedule-page__form + .schedule-page__rail { grid-area: next; }
+  }
+  .schedule-page__form { @apply min-w-0; grid-area: form; }
+  .schedule-page__fields { @apply min-w-0 space-y-6; }
+  .schedule-page__next { grid-area: next; }
+  .schedule-page__recent { grid-area: recent; }
+  .schedule-page__about { grid-area: about; }
+  .schedule-page__rail { @apply flex min-w-0 flex-col gap-6; grid-area: about; }
+  .schedule-page__prompt { margin-right: 12px; }
+
+  .schedule-card { @apply p-5; }
+  .schedule-card__head { @apply flex flex-wrap items-center justify-between gap-3; }
+  .schedule-card__title { @apply text-[15px] font-semibold tracking-tight text-text-strong; }
+  .schedule-card__divider { @apply mt-6 border-t border-border; }
+  .schedule-card__row { @apply flex flex-wrap items-start justify-between gap-x-6; }
+  .schedule-card__toggle { @apply mt-6 flex cursor-pointer items-center gap-2.5 text-[14px] text-text; }
+
+  .schedule-cadence__row { @apply flex flex-wrap items-start gap-3; }
+  .schedule-cadence__input { @apply mt-2 h-[42px] w-auto py-0 font-mono; }
+  .schedule-cadence__day { @apply w-14 text-center; }
+  .schedule-cadence__summary { @apply flex flex-wrap items-center gap-1.5; }
+  .schedule-cadence__summary .meta-pill { @apply px-2.5 py-1 text-[12px]; }
+
+  /* A schedule's next firings: a date tile, the day and time, how far off it is. The first tile is lifted, never
+     tinted: teal would read as clickable. A paused schedule dims the rows it would run. */
+  .next-runs { @apply p-0; }
+  .next-runs__head { @apply flex items-center justify-between gap-3 px-5 pt-4 pb-2; }
+  .next-runs__countdown { @apply font-mono text-[12px] tabular-nums text-text-muted; }
+  .next-runs__list { @apply divide-y divide-border; }
+  .next-runs--paused .next-runs__list { opacity: 0.5; }
+  .next-runs__row { @apply flex items-center gap-3 px-5 py-2.5; }
+  .next-runs__tile {
+    @apply flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border border-border bg-ground
+      font-mono leading-none;
+  }
+  .next-runs__tile--first { @apply bg-surface-3; }
+  .next-runs__month { @apply text-[9px] uppercase tracking-wider text-text-faint; }
+  .next-runs__day { @apply mt-0.5 text-[14px] font-semibold text-text-muted; }
+  .next-runs__tile--first .next-runs__day { @apply text-text-strong; }
+  .next-runs__date { @apply text-[14px] text-text; }
+  .next-runs__time { @apply font-mono text-[12px] text-text-faint; }
+  .next-runs__relative { @apply text-[12px] text-text-muted; }
+  .next-runs__note { @apply border-t border-border px-5 py-3 text-[13px] text-text-muted; }
+  .next-runs__head + .next-runs__note { @apply border-t-0 pt-1; }
+
+  /* A schedule's newest firings, each a link to its session or its batch. */
+  .recent-runs { @apply p-0; }
+  .recent-runs__head { @apply flex items-center justify-between gap-3 px-5 pt-3.5 pb-2.5; }
+  .recent-runs__list { @apply divide-y divide-border border-t border-border; }
+  .recent-runs__item { @apply block px-5 py-2.5 transition-colors hover:bg-surface-3; }
+  .recent-runs__line { @apply flex items-center gap-2; }
+  .recent-runs__outcome { @apply grow text-[13px] text-text; }
+  .recent-runs__when { @apply font-mono text-[12px] tabular-nums text-text-faint; }
+  .recent-runs__detail { @apply mt-0.5 block truncate pl-4 text-[12px] text-text-muted; }
+  .recent-runs__repo { @apply font-mono text-text-faint; }
+  .recent-runs__all { @apply block border-t border-border px-5 py-2.5 text-[13px]; }
+
+  .schedule-about { @apply p-5; }
+  .schedule-about__list { @apply mt-3 space-y-2.5 text-[13px] text-text-muted; }
+  .schedule-about__item { @apply flex items-center gap-2.5; }
+  .schedule-about__icon { @apply flex h-4 w-4 shrink-0 items-center justify-center text-text-faint; }
+  .schedule-about__text { @apply min-w-0; }
+
+  /* The form's actions, held over the form while it runs past the window. `bottom-0` leaves the 16px of the page's
+     `main_padding_bottom`, which sticky counts. */
+  .save-bar {
+    @apply sticky bottom-0 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border bg-surface-3 py-2.5 pr-2.5 pl-5
+      shadow-overlay;
+    border-color: var(--edge-strong);
+    animation: fade-up var(--motion-slow) var(--ease-enter) backwards;
+  }
+  .save-bar__status { @apply inline-flex items-center gap-2 text-[13px] text-text-muted; }
+  .save-bar__dot { @apply h-2 w-2 rounded-full bg-accent; }
+  .save-bar__actions { @apply ml-auto flex items-center gap-2; }
+  .save-bar__actions .btn-accent:disabled { @apply cursor-not-allowed opacity-50 hover:bg-accent active:scale-100; }
 
   /* The run form's prompt card: its bare textarea hands the focus state to the card, as the chat composer does. */
   .run-prompt {

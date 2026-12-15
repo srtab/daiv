@@ -1,4 +1,4 @@
-"""The events an inline chat turn takes from its inbox (``specs/001-session-inbox/contracts/inbox-service.md``).
+"""The events an inline chat turn takes from its inbox.
 
 The turn takes them under its holder id right after it claims the slot; its ``Run`` takes them over once the clone is
 ready, and a turn that ends before that puts them back.

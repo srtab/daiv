@@ -1,4 +1,4 @@
-"""A session's next runs: the QUEUED runs its pending events wait in (``specs/001-session-inbox/``)."""
+"""A session's next runs: the QUEUED runs its pending events wait in."""
 
 from __future__ import annotations
 

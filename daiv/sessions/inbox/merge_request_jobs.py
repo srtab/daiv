@@ -191,6 +191,7 @@ class MergeRequestJobs(OwnRunEvents):
     @classmethod
     @override
     def merge_request_state(cls, session: Session, event: InboxEvent) -> MergeRequestState:
+        assert event.merge_request_iid is not None, "a merge request job event is posted with its merge request's IID"
         return cls._state(event.effective_repo_id(session.repo_id), event.merge_request_iid)
 
     @staticmethod

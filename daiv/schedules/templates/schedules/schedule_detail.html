@@ -1,0 +1,363 @@
+{% extends "base_app.html" %}
+{% load avatar_tags i18n icon_tags static %}
+
+{% block title %}{% if object %}{{ object.name }}{% else %}{% translate "New schedule" %}{% endif %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block main_padding_bottom %}pb-4{% endblock %}
+
+{% block alpine_plugins %}
+<script defer src="{% static 'sessions/js/prompt-box.js' %}"></script>
+<script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
+<script defer src="{% static 'schedules/js/subscriber-picker.js' %}"></script>
+<script defer src="{% static 'schedules/js/template-gallery.js' %}"></script>
+<script defer src="{% static 'mcp_connectors/js/mcp-selection.js' %}"></script>
+<script defer src="{% static 'schedules/js/schedule-page.js' %}"></script>
+<script defer src="{% static 'schedules/js/schedule-countdown.js' %}"></script>
+{% include "sandbox_envs/_scripts.html" %}
+{% endblock alpine_plugins %}
+
+{% block breadcrumb %}
+{% include "core/_breadcrumb.html" %}
+{% endblock breadcrumb %}
+
+{% block app_content %}
+{% translate "Save your changes first" as save_first %}
+{{ mcp_server_rows|json_script:"schedule-mcp-servers" }}
+{{ mcp_servers_selected|json_script:"schedule-mcp-selected" }}
+{{ countdown_formats|json_script:"schedule-countdown-formats" }}
+
+<div x-data="schedulePage({
+         dirty: {{ form.is_bound|yesno:'true,false' }},
+         catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
+         selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
+     })"
+     @keydown.escape.window="closeSheet()">
+
+    <div class="page-header schedule-head">
+        <div class="page-header__title">
+            <div class="schedule-head__identity">
+                <span class="schedule-head__tile" title="{% if object %}{{ object.get_intent_display }}{% endif %}">
+                    {% include "schedules/_intent_icon.html" with intent=form.intent.value size="h-5 w-5" %}
+                </span>
+                <div class="min-w-0 grow">
+                    <div class="schedule-head__line">
+                        <label for="id_name" class="sr-only">{% translate "Name" %}</label>
+                        <input type="text" id="id_name" form="schedule-form" name="name" value="{{ form.name.value|default:'' }}"
+                               maxlength="200" required placeholder="{% translate 'Name this schedule' %}"
+                               class="schedule-head__name"{% if is_fired %} disabled{% endif %}>
+                        {% if object %}
+                        <span id="schedule-badge" class="status-badge status-badge-{{ row.tone }} schedule-head__badge"><span class="status-dot status-dot-{{ row.tone }}"></span>{% if row.state == "active" %}{% translate "Active" %}{% else %}{{ row.slot_text }}{% endif %}</span>
+                        {% endif %}
+                    </div>
+                    {% if object %}
+                    <p class="schedule-head__meta">
+                        {{ object.get_intent_display }}
+                        &middot; {% blocktranslate count counter=object.repos|length %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}
+                    </p>
+                    {% endif %}
+                    {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+        </div>
+
+        {% if object %}
+        <div id="schedule-status"
+             class="page-header__actions"
+             hx-get="{{ request.path }}"
+             hx-trigger="schedules-changed from:body"
+             hx-select="#schedule-status"
+             hx-select-oob="#schedule-badge, #next-runs"
+             hx-swap="outerHTML"
+             hx-disinherit="*">
+            {% if is_fired %}
+            <form method="post" action="{% url 'schedule_duplicate' object.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn-secondary inline-flex items-center gap-2">
+                    {% icon "clipboard-document" "h-4 w-4" %}{% translate "Duplicate" %}
+                </button>
+            </form>
+            {% else %}
+            <form method="post" action="{% url 'schedule_run_now' object.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button type="submit"
+                        class="{% if row.state == "running" or form.is_bound %}btn-secondary{% else %}btn-accent{% endif %} schedule-head__run"
+                        {% if row.state == "running" %}disabled title="{% translate 'Running' %}"{% else %}:class="{ 'btn-accent': !dirty, 'btn-secondary': dirty }" :disabled="dirty" :title="dirty ? '{{ save_first|escapejs }}' : ''"{% endif %}>
+                    {% icon "play" "h-4 w-4" %}{% translate "Run now" %}
+                </button>
+            </form>
+            <button type="button"
+                    class="btn-secondary schedule-head__run"
+                    hx-post="{% url 'schedule_toggle' object.pk %}"
+                    hx-swap="none"
+                    hx-disabled-elt="this"
+                    :disabled="dirty"
+                    :title="dirty ? '{{ save_first|escapejs }}' : ''"
+                    aria-pressed="{{ object.is_enabled|yesno:'false,true' }}">
+                {% if object.is_enabled %}
+                {% icon "pause" "h-4 w-4" %}{% translate "Pause" %}
+                {% else %}
+                {% icon "play" "h-4 w-4" %}{% translate "Resume" %}
+                {% endif %}
+            </button>
+            {% endif %}
+            <div class="relative" x-data="{ open: false }">
+                <button type="button"
+                        @click="open = !open"
+                        :aria-expanded="open"
+                        aria-label="{% translate 'More actions' %}"
+                        class="card__menu-btn">
+                    {% icon "ellipsis-horizontal" "h-4 w-4" %}
+                </button>
+                <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
+                    {% if not is_fired %}
+                    {% include "schedules/_schedule_duplicate_action.html" with schedule=object %}
+                    {% endif %}
+                    <a href="{% url 'session_list' %}?schedule={{ object.pk }}" class="card__menu-item">
+                        {% icon "list-bullet" "h-4 w-4 shrink-0" %}
+                        {% translate "View runs" %}
+                    </a>
+                    {% include "schedules/_schedule_delete_action.html" with schedule=object %}
+                </div>
+            </div>
+        </div>
+        {% elif schedule_templates %}
+        <div class="page-header__actions">
+            <button type="button"
+                    onclick="window.dispatchEvent(new CustomEvent('open-template-gallery'))"
+                    class="btn-secondary">{% translate "Browse templates" %}</button>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if object.failing_since %}
+    {% include "schedules/_dispatch_failure_banner.html" with schedule=object %}
+    {% endif %}
+
+    {% if form.non_field_errors %}
+    <div class="notice notice--fail notice--banner mt-6">
+        {% icon "exclamation-triangle" "notice__icon" %}
+        <div class="min-w-0">
+            {% for error in form.non_field_errors %}
+            <p class="notice__title">{{ error }}</p>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="schedule-page">
+        <form id="schedule-form" method="post" x-ref="form" class="schedule-page__form">
+            {% csrf_token %}
+            <fieldset class="schedule-page__fields"{% if is_fired %} disabled{% endif %}>
+                <section aria-label="{% translate 'Task' %}">
+                    {% include "schedules/_workspace_card.html" %}
+
+                    <div class="chat-composer mt-3">
+                        <div class="chat-composer__tools">
+                            <div class="composer-sheet-anchor" x-show="mcpCatalog.length" x-cloak>
+                                <button type="button"
+                                        class="composer-trigger"
+                                        @click.stop="toggleSheet('options')"
+                                        :aria-expanded="sheet === 'options'"
+                                        aria-haspopup="dialog"
+                                        title="{% translate 'Schedule options' %}">
+                                    {% icon "plus" "h-4 w-4" %}
+                                    <span class="sr-only">{% translate "Schedule options" %}</span>
+                                    <span class="composer-trigger__dot" x-show="mcpDirty" x-cloak
+                                          title="{% translate 'MCP server selection differs from the default' %}"></span>
+                                </button>
+                                <div data-surface class="composer-sheet composer-sheet--options"
+                                     x-show="sheet === 'options'"
+                                     x-cloak
+                                     @click.outside="closeSheet()"
+                                     role="dialog"
+                                     aria-label="{% translate 'Schedule options' %}">
+                                    {% include "core/_sheet_head.html" with title=_("Options") close_expr="closeSheet()" surface="composer-sheet" %}
+                                    <div class="composer-sheet__body scrollbar-thin">
+                                        {% include "mcp_connectors/_mcp_sheet_tools.html" %}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
+                        <textarea name="prompt" id="id_prompt" rows="3" required
+                                  @keydown.meta.enter.prevent="$el.form?.requestSubmit()"
+                                  @keydown.ctrl.enter.prevent="$el.form?.requestSubmit()"
+                                  placeholder="{% translate 'Describe what the agent should do in each run…' %}"
+                                  class="chat-composer__textarea schedule-page__prompt scrollbar-thin">{{ form.prompt.value|default:'' }}</textarea>
+                        <div class="chat-composer__buttons">
+                            <span class="chat-composer__model">
+                                {% include "automation/_agent_picker.html" with variant="label" providers=agent_picker_providers initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model default_model=agent_picker_default_model default_thinking=agent_picker_default_thinking %}
+                            </span>
+                        </div>
+                        {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as every server off.{% endcomment %}
+                        <input type="hidden" name="mcp_servers" value="{{ mcp_selected_json }}" :value="JSON.stringify(mcpSelected)">
+                    </div>
+                    <p class="field-help px-1">{% translate "The prompt runs once per repository, every time the schedule fires." %}</p>
+                    {% if form.prompt.errors or form.agent_model.errors or form.agent_thinking_level.errors or form.mcp_servers.errors %}
+                    <ul class="mt-2 space-y-1 px-1 text-[13px] text-status-fail">
+                        {% for error in form.prompt.errors %}<li>{{ error }}</li>{% endfor %}
+                        {% for error in form.agent_model.errors %}<li>{{ error }}</li>{% endfor %}
+                        {% for error in form.agent_thinking_level.errors %}<li>{{ error }}</li>{% endfor %}
+                        {% for error in form.mcp_servers.errors %}<li>{{ error }}</li>{% endfor %}
+                    </ul>
+                    {% endif %}
+                </section>
+
+                <section class="panel schedule-card" aria-labelledby="schedule-card-title">
+                    <div class="schedule-card__head">
+                        <h2 id="schedule-card-title" class="schedule-card__title">{% translate "Schedule" %}</h2>
+                        {% include "schedules/_cadence_summary.html" %}
+                    </div>
+                    <div class="mt-4">
+                        {% include "schedules/_cadence_fields.html" with form=form with_run_at=True preview=True %}
+                    </div>
+                </section>
+
+                <section class="panel schedule-card" aria-labelledby="schedule-outcome-title">
+                    <h2 id="schedule-outcome-title" class="schedule-card__title">{% translate "Outcome & notifications" %}</h2>
+                    <div class="mt-4" role="radiogroup" aria-labelledby="schedule-intent-label"
+                         x-data="{ intent: '{{ form.intent.value|default:'watch-find' }}' }">
+                        <span id="schedule-intent-label" class="field-label">{% translate "What a run is for" %}</span>
+                        <div class="segmented-nav mt-2">
+                            {% for value, label in form.intent.field.choices %}
+                            {% if value %}
+                            <label class="segmented-nav__item segmented-nav__item--icon">
+                                <input type="radio" name="{{ form.intent.html_name }}" value="{{ value }}" x-model="intent" class="sr-only"
+                                       {% if form.intent.value|default:"watch-find" == value %}checked{% endif %}>
+                                {% include "schedules/_intent_icon.html" with intent=value size="h-3.5 w-3.5" %}
+                                {{ label }}
+                            </label>
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+                        <p class="field-help" x-show="intent === 'watch-find'">{% translate "A run that finds nothing is a good run; what it finds is flagged for review." %}</p>
+                        <p class="field-help" x-show="intent === 'do-change'" x-cloak>{% translate "A run is meant to change the code, usually by opening a merge request." %}</p>
+                        <p class="field-help" x-show="intent === 'report'" x-cloak>{% translate "A run writes a report and never flags findings." %}</p>
+                        {% for error in form.intent.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+
+                    <div class="schedule-card__divider">
+                        <div class="schedule-card__row">
+                            {% include "schedules/_subscriber_picker.html" %}
+                            <label class="schedule-card__toggle">
+                                <span class="toggle-switch">
+                                    <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
+                                           {% if form.muted.value %}checked{% endif %}>
+                                    <span class="toggle-switch__track"></span>
+                                </span>
+                                <span>{% translate "Mute notifications" %}</span>
+                            </label>
+                        </div>
+                        {% for error in form.muted.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+                </section>
+            </fieldset>
+
+            {% if not is_fired %}
+            <div class="save-bar"{% if object %} x-show="dirty" x-cloak{% endif %}>
+                <span class="save-bar__status" x-show="dirty" x-cloak><span class="save-bar__dot"></span>{% translate "Unsaved changes" %}</span>
+                <div class="save-bar__actions">
+                    {% if object %}
+                    <a href="{{ request.path }}" class="btn-secondary btn-sm">{% translate "Discard" %}</a>
+                    <button type="submit" class="btn-accent btn-sm">{% translate "Save changes" %}</button>
+                    {% else %}
+                    <a href="{% url 'schedule_list' %}" class="btn-secondary btn-sm">{% translate "Cancel" %}</a>
+                    <button type="submit" class="btn-accent btn-sm">{% translate "Create schedule" %}</button>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </form>
+
+        <div class="schedule-page__next">
+            {% include "schedules/_next_runs.html" %}
+        </div>
+
+        {% if recent_firings %}
+        <section class="panel recent-runs schedule-page__recent" aria-labelledby="recent-runs-title">
+            <div class="recent-runs__head">
+                <h2 id="recent-runs-title" class="label-caps text-text-faint">{% translate "Recent runs" %}</h2>
+                {% include "dashboard/_run_strip.html" %}
+            </div>
+            <ul class="recent-runs__list">
+                {% for firing in recent_firings %}
+                <li>
+                    <a href="{{ firing.url }}" class="recent-runs__item">
+                        <span class="recent-runs__line">
+                            <span class="run-strip__tone run-strip__bar--{{ firing.outcome.tone }}"></span>
+                            <span class="recent-runs__outcome">{{ firing.outcome.label }}</span>
+                            <span class="recent-runs__when">{{ firing.fired_at|date:"D, M j · H:i" }}</span>
+                        </span>
+                        <span class="recent-runs__detail">
+                            {% if firing.runs|length == 1 %}
+                            <span class="recent-runs__repo">{{ firing.runs.0.repo_id }}</span>{% if firing.runs.0.summary %} — {{ firing.runs.0.summary }}{% endif %}
+                            {% else %}
+                            <span class="recent-runs__repo">{% blocktranslate count counter=firing.runs|length %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}</span>
+                            {% endif %}
+                        </span>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+            <a href="{% url 'session_list' %}?schedule={{ object.pk }}" class="link recent-runs__all">{% translate "View all runs" %} &rarr;</a>
+        </section>
+        {% endif %}
+
+        {% if object %}
+        <section class="panel schedule-about schedule-page__about" aria-labelledby="schedule-about-title">
+            <h2 id="schedule-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
+            <ul class="schedule-about__list">
+                <li class="schedule-about__item">
+                    {% user_initials object.user as owner_initials %}
+                    {% user_color_index object.user as owner_color %}
+                    <span class="avatar avatar--sm avatar--c{{ owner_color }}" aria-hidden="true">{{ owner_initials }}</span>
+                    <span class="schedule-about__text">
+                        {% with created=object.created|date:"M j, Y" %}
+                        {% if object.user == request.user %}
+                        {% blocktranslate %}Created by you on {{ created }}{% endblocktranslate %}
+                        {% else %}
+                        {% blocktranslate with owner=object.user.name|default:object.user.username %}Created by {{ owner }} on {{ created }}{% endblocktranslate %}
+                        {% endif %}
+                        {% endwith %}
+                    </span>
+                </li>
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "play" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text">
+                        {% if not firings_count %}
+                        {% translate "Hasn’t run yet" %}
+                        {% elif firings_count == 1 %}
+                        {% translate "Ran once" %}
+                        {% else %}
+                        {% blocktranslate count counter=firings_count %}Ran {{ counter }} time{% plural %}Ran {{ counter }} times{% endblocktranslate %}
+                        {% endif %}
+                    </span>
+                </li>
+                {% if object.source_template %}
+                <li class="schedule-about__item">
+                    <span class="schedule-about__icon" aria-hidden="true">{% icon "squares-2x2" "h-4 w-4" %}</span>
+                    <span class="schedule-about__text truncate">
+                        {% blocktranslate with template=object.source_template.name %}From the “{{ template }}” template{% endblocktranslate %}
+                    </span>
+                </li>
+                {% endif %}
+            </ul>
+        </section>
+        {% endif %}
+    </div>
+
+    {% include "core/_sheet_backdrop.html" with show_expr="sheet === 'options'" %}
+</div>
+
+{% include "schedules/_template_gallery.html" %}
+{% include "sandbox_envs/_env_drawer.html" %}
+{% translate "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save." as toggle_error %}
+<script type="module">
+    document.body.addEventListener("schedule-toggle-error", () => {
+        showToast("{{ toggle_error|escapejs }}", "error");
+    });
+</script>
+{% endblock app_content %}

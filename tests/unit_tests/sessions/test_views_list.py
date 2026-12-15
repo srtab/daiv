@@ -539,14 +539,10 @@ class TestSessionListView:
     def test_header_has_new_cta(self, logged_in_client, user):
         response = logged_in_client.get(reverse("session_list"))
         html = response.content.decode()
-        # Anchor to the page's primary CTA button, not a bare `"New" in html` (which
-        # appears in unrelated chrome and can never fail) nor a bare URL check (the
-        # sidebar also links to session_new, so that passes even if the header CTA
-        # regresses). The trailing quote in the href pins it to session_new, not the
-        # session_new_chat route whose path is a superstring.
-        target = f'href="{reverse("session_new")}"'
+        # Only a btn-accent link counts: the sidebar's new-chat button links to the same URL.
+        target = f'href="{reverse("session_new_chat")}"'
         ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-accent" in a]
-        assert ctas, "no btn-accent CTA pointing at session_new"
+        assert ctas, "no btn-accent CTA pointing at session_new_chat"
         assert any("New" in a for a in ctas)
 
     def test_filter_bar_has_search_input(self, logged_in_client, user):

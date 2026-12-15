@@ -52,3 +52,13 @@ here fails closed: when the configuration a check needs is missing, the request 
    randomness. MD5, SHA-1, DES, RC4, ECB and TLS below 1.2 serve no security purpose, and
    RSA, ECDSA or EdDSA in new code needs a reason in review. _Prevents_: home-grown or broken
    cryptography, and quantum-vulnerable signatures nobody chose on purpose.
+10. **Accounts are granted, and admin is a role.** Email and password signup stays off
+    (`AccountAdapter.is_open_for_signup`); an account comes from an admin, or from an OAuth
+    sign-in that `SocialAccountAdapter` admits. Admin-only pages and endpoints check `user.is_admin`, the `admin` role
+    (`AdminRequiredMixin` for views), never `is_staff` or `is_superuser`. _Prevents_: anyone
+    who finds the sign-in page registering, and admin pages open to a user whose role is
+    member.
+11. **Run artifacts never run in DAIV's origin.** An artifact's `content_type` derives from its
+    file extension, never its bytes, and the raw endpoint serves it with `nosniff` and a
+    `sandbox` CSP (`daiv/sessions/artifacts.py`). A new viewer kind keeps both. _Prevents_:
+    agent-authored HTML or SVG running script with the viewer's session.

@@ -667,6 +667,38 @@ def test_the_browser_radio_has_no_note_when_the_site_switch_is_on(client, user, 
     assert SITE_OFF_NOTE not in content
 
 
+SERVICE_CPUS_NOTE = "The sandbox service's own CPU limit applies (DAIV_SANDBOX_DEFAULT_CPUS)."
+
+
+@pytest.mark.django_db
+def test_the_global_default_offers_the_service_cpu_default(client, admin):
+    env = SandboxEnvironment.objects.create(
+        scope=Visibility.GLOBAL, name="Default", base_image="x", is_default=True, cpus=2
+    )
+    client.force_login(admin)
+
+    content = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true").content.decode()
+
+    assert "Service default" in content
+    assert SERVICE_CPUS_NOTE in content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("default_cpus", "noted"), [(None, True), (1.5, False)])
+def test_use_default_notes_the_service_cpu_limit_only_when_the_global_default_sets_none(
+    client, user, default_cpus, noted
+):
+    SandboxEnvironment.objects.create(
+        scope=Visibility.GLOBAL, name="Default", base_image="x", is_default=True, cpus=default_cpus
+    )
+    env = SandboxEnvironment.objects.create(scope=Visibility.USER, user=user, name="dev", base_image="x")
+    client.force_login(user)
+
+    content = client.get(reverse("sandbox_envs:edit", args=[env.id]), HTTP_HX_REQUEST="true").content.decode()
+
+    assert (SERVICE_CPUS_NOTE in content) is noted
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("url_name", ["sandbox_envs:create", "sandbox_envs:edit", "sandbox_envs:delete"])
 def test_drawer_views_vary_on_the_htmx_header(client, user, url_name):

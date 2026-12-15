@@ -220,3 +220,13 @@ class TestScheduleTemplateIntent:
         """template→job copy: the intent flows through the shared copy idiom."""
         tpl = self._make(intent=Intent.REPORT)
         assert tpl.to_schedule_kwargs()["intent"] == Intent.REPORT
+
+
+def test_template_copies_days_of_week():
+    tpl = ScheduleTemplate(frequency=Frequency.WEEKLY, time=time(9), days_of_week=[2, 5])
+
+    assert tpl.to_schedule_kwargs()["days_of_week"] == [2, 5]
+
+
+def test_template_picker_fields_include_days_of_week():
+    assert "days_of_week" in ScheduleTemplate.PICKER_FIELDS

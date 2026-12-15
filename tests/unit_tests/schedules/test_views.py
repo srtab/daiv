@@ -44,6 +44,17 @@ class TestScheduleCreateView:
         assert response.status_code == 200
         assert 'name="muted"' in response.content.decode()
 
+    def test_create_page_has_no_recent_runs(self, member_client):
+        from bs4 import BeautifulSoup
+
+        page = BeautifulSoup(member_client.get(reverse("schedule_create")).content, "html.parser")
+
+        assert page.select_one("#next-runs") is not None
+        assert page.select_one(".recent-runs") is None
+        assert page.select_one(".schedule-about") is None
+        assert page.select_one(".save-bar button[type=submit]").get_text(strip=True) == "Create schedule"
+        assert not page.select_one(".save-bar").has_attr("x-show")
+
 
 @pytest.mark.django_db
 class TestScheduleToggleView:
@@ -65,11 +76,15 @@ class TestScheduleToggleView:
         assert schedule.is_enabled is True
         assert schedule.next_run_at is not None
 
-    def test_returns_updated_row_html(self, member_client, schedule):
+    @pytest.mark.parametrize("is_enabled", [True, False], ids=["pause", "resume"])
+    def test_a_toggle_asks_the_list_to_reload(self, member_client, schedule, is_enabled):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(is_enabled=is_enabled)
+
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
-        content = response.content.decode()
-        assert "Paused" in content
-        assert "Resume" in content
+
+        assert response.content == b""
+        assert response["HX-Trigger"] == "schedules-changed"
+        assert response["HX-Reswap"] == "none"
 
     def test_rejects_get(self, member_client, schedule):
         response = member_client.get(reverse("schedule_toggle", args=[schedule.pk]))
@@ -98,17 +113,6 @@ class TestScheduleToggleView:
         response = member_client.post(reverse("schedule_toggle", args=[99999]))
         assert response.status_code == 404
 
-    def test_returns_active_html_after_resume(self, member_client, schedule):
-        schedule.is_enabled = False
-        schedule.next_run_at = None
-        schedule.save()
-        response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
-        content = response.content.decode()
-        assert response["Content-Type"] == "text/html"
-        assert f'id="schedule-{schedule.pk}"' in content
-        assert "Active" in content
-        assert "Pause" in content
-
     def test_resume_with_invalid_config_returns_unchanged_row(self, member_client, schedule):
         # Corrupt the schedule: daily frequency requires a time, but we null it out.
         # No DB constraint protects this, so the raw update succeeds.
@@ -116,6 +120,7 @@ class TestScheduleToggleView:
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
         assert response.status_code == 200
         assert response["HX-Trigger"] == "schedule-toggle-error"
+        assert response.content == b""
         schedule.refresh_from_db()
         assert schedule.is_enabled is False
         assert schedule.next_run_at is None
@@ -141,6 +146,7 @@ class TestScheduleToggleView:
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
         assert response.status_code == 200
         assert response.headers.get("HX-Trigger") == "schedule-toggle-error"
+        assert response.content == b""
         schedule.refresh_from_db()
         assert schedule.is_enabled is False
 
@@ -169,6 +175,7 @@ class TestScheduleToggleView:
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
         assert response.status_code == 200
         assert response.headers.get("HX-Trigger") == "schedule-toggle-error"
+        assert response.content == b""
         schedule.refresh_from_db()
         assert schedule.is_enabled is False
         assert schedule.next_run_at is None
@@ -193,7 +200,7 @@ class TestScheduleToggleView:
         )
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
         assert response.status_code == 200
-        assert "HX-Trigger" not in response.headers
+        assert response["HX-Trigger"] == "schedules-changed"
         schedule.refresh_from_db()
         assert schedule.is_enabled is True
         assert schedule.next_run_at == future
@@ -263,6 +270,16 @@ class TestScheduleRunNowView:
         assert len(runs) == 2
         assert len({r.batch_id for r in runs}) == 1
 
+    def test_refuses_a_fired_one_off(self, member_client, schedule):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+
+        with mock.patch("schedules.views.submit_batch_runs") as m_submit:
+            response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]))
+
+        assert response.status_code == 302
+        assert response.url == reverse("schedule_list")
+        m_submit.assert_not_called()
+
     def test_works_on_disabled_schedule(self, member_client, schedule):
         schedule.is_enabled = False
         schedule.next_run_at = None
@@ -294,7 +311,7 @@ class TestScheduleRunNowView:
         """An owner who lost repo access clicks Run now → dedicated deny branch: redirect to
         schedule_list with the deny message and, crucially, no Run row (the check fires
         before run creation, so this must not fall through to the generic handler)."""
-        from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
+        from codebase.authorization import RepositoryAccessDenied
 
         with mock.patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["owner/repo"])):
             response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]), follow=True)
@@ -304,7 +321,7 @@ class TestScheduleRunNowView:
         assert not Run.objects.filter(session__scheduled_job=schedule).exists()
         content = response.content.decode()
         assert "was not triggered" in content
-        assert REPO_ACCESS_DENIED_MESSAGE in content
+        assert "Repository not found or not accessible: owner/repo." in content
 
     def test_run_now_persists_explicit_env_on_run(self, member_client, member_user, schedule):
         """Schedule with an explicit env → run-now stamps that env on the generated Run."""
@@ -409,7 +426,7 @@ class TestScheduleUpdateViewSubscribers:
     def test_update_form_prefills_selected_subscribers(self, member_client, schedule):
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x")  # noqa: S106
         schedule.subscribers.add(alice)
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         html = response.content.decode()
         assert "alice" in html
 
@@ -423,7 +440,7 @@ class TestScheduleUpdateViewSubscribers:
 
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x", name="Alice Doe")  # noqa: S106
         schedule.subscribers.add(alice)
-        page = member_client.get(reverse("schedule_update", args=[schedule.pk])).content.decode()
+        page = member_client.get(reverse("schedule_detail", args=[schedule.pk])).content.decode()
         # `x-data="subscriberPicker({ initial: [...] })"` — JSON's double quotes
         # get HTML-escaped to `&quot;` inside the attribute, so unescape first.
         match = re.search(r"subscriberPicker\(\{\s*initial:\s*(\[.*?\])\s*\}\)", _html.unescape(page))
@@ -456,7 +473,7 @@ class TestScheduleUpdateViewSubscribers:
             "is_enabled": "true",
             "subscribers": [str(alice.pk)],
         }
-        response = member_client.post(reverse("schedule_update", args=[schedule.pk]), data=payload)
+        response = member_client.post(reverse("schedule_detail", args=[schedule.pk]), data=payload)
         assert response.status_code in (302, 200), response.content.decode()[:400]
         schedule.refresh_from_db()
         assert list(schedule.subscribers.all()) == [alice]
@@ -531,82 +548,6 @@ class TestScheduleUnsubscribeView:
 
 
 @pytest.mark.django_db
-class TestScheduleListViewTemplateContext:
-    """The schedule list view exposes the same template payload for the gallery."""
-
-    def test_includes_templates_when_present(self, member_client, admin_user):
-        ScheduleTemplate.objects.create(
-            name="Nightly scan",
-            description="Runs nightly.",
-            prompt="Scan.",
-            frequency=Frequency.HOURLY,
-            created_by=admin_user,
-        )
-        response = member_client.get(reverse("schedule_list"))
-        assert response.status_code == 200
-        [row] = response.context["schedule_templates"]
-        assert row["name"] == "Nightly scan"
-        assert row["frequency_summary"] == "Every hour"
-
-    def test_empty_when_no_templates(self, member_client):
-        response = member_client.get(reverse("schedule_list"))
-        assert response.status_code == 200
-        assert response.context["schedule_templates"] == []
-
-    def test_orders_templates_by_usage_count_then_name(self, member_client, member_user, admin_user):
-        popular = ScheduleTemplate.objects.create(
-            name="Popular", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
-        )
-        ScheduleTemplate.objects.create(name="Zebra", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
-        ScheduleTemplate.objects.create(name="Alpha", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
-        ScheduledJob.objects.create(
-            user=member_user,
-            name="From popular",
-            prompt="p",
-            repos=[{"repo_id": "x/y", "ref": ""}],
-            frequency="hourly",
-            source_template=popular,
-        )
-        response = member_client.get(reverse("schedule_list"))
-        names = [row["name"] for row in response.context["schedule_templates"]]
-        assert names == ["Popular", "Alpha", "Zebra"]
-
-    def test_tied_usage_counts_break_alphabetically(self, member_client, member_user, admin_user):
-        # Locks the secondary ``name`` sort: a refactor to ``order_by("-usage_count")``
-        # alone would silently regress without this assertion.
-        beta = ScheduleTemplate.objects.create(
-            name="Beta", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
-        )
-        alpha = ScheduleTemplate.objects.create(
-            name="Alpha", prompt="p", frequency=Frequency.HOURLY, created_by=admin_user
-        )
-        for tpl in (alpha, beta):
-            ScheduledJob.objects.create(
-                user=member_user,
-                name=f"From {tpl.name}",
-                prompt="p",
-                repos=[{"repo_id": "x/y", "ref": ""}],
-                frequency="hourly",
-                source_template=tpl,
-            )
-        response = member_client.get(reverse("schedule_list"))
-        names = [row["name"] for row in response.context["schedule_templates"]]
-        assert names == ["Alpha", "Beta"]
-
-    def test_picker_payload_is_single_query(self, member_client, admin_user, django_assert_num_queries):
-        # PICKER_FIELDS must cover every field ``to_picker_dict()`` reads, or ``.only(...)``
-        # triggers a deferred-field SELECT per row. Pins the contract called out at
-        # ``schedules/models.py`` PICKER_FIELDS to catch silent regressions.
-        for name in ("A", "B", "C"):
-            ScheduleTemplate.objects.create(name=name, prompt="p", frequency=Frequency.HOURLY, created_by=admin_user)
-        from schedules.views import _template_picker_payload
-
-        with django_assert_num_queries(1):
-            payload = _template_picker_payload()
-        assert len(payload) == 3
-
-
-@pytest.mark.django_db
 class TestScheduleCreateViewSourceTemplate:
     def _payload(self, **overrides):
         import json as _json
@@ -659,55 +600,6 @@ class TestScheduleCreateViewSourceTemplate:
         response = member_client.get(f"{reverse('schedule_create')}?template={tpl.pk}")
         assert response.status_code == 200
         assert response.context["form"].initial["intent"] == Intent.REPORT
-
-
-@pytest.mark.django_db
-class TestScheduleListViewGalleryWiring:
-    """The schedule list page renders the gallery trigger and empty-state CTA."""
-
-    @pytest.fixture
-    def tpl(self, admin_user):
-        return ScheduleTemplate.objects.create(
-            name="Nightly scan",
-            description="Runs nightly.",
-            prompt="Scan.",
-            frequency=Frequency.DAILY,
-            time=time(2, 0),
-            created_by=admin_user,
-        )
-
-    def test_header_button_and_gallery_present_when_templates_exist(self, member_client, tpl):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "From template" in body
-        assert "schedule-templates-data" in body
-
-    def test_header_button_absent_when_no_templates(self, member_client):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "From template" not in body
-        assert "schedule-templates-data" not in body
-
-    def test_empty_state_shows_template_cta_when_templates_exist(self, member_client, tpl):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "No scheduled jobs yet" in body
-        assert "Start from template" in body
-
-    def test_empty_state_without_templates_keeps_only_create_button(self, member_client):
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert "No scheduled jobs yet" in body
-        assert "Start from template" not in body
-
-    def test_gallery_apply_url_matches_prefill_contract(self, member_client, tpl):
-        # Pins the gallery <-> prefill contract: the drawer's "Use this template"
-        # anchor must navigate to the URL that ScheduleCreateView's ?template=<id>
-        # prefill path accepts. Renamed params or routes would break both sides
-        # silently without this assertion.
-        response = member_client.get(reverse("schedule_list"))
-        body = response.content.decode()
-        assert f"{reverse('schedule_create')}?template=${{tpl.id}}" in body
 
 
 @pytest.mark.django_db
@@ -897,7 +789,7 @@ class TestScheduleViewsEnvContext:
             time="03:00:00",
         )
 
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert response.status_code == 200
         assert "sandbox_envs" in response.context
         envs = list(response.context["sandbox_envs"])
@@ -920,7 +812,7 @@ class TestScheduleViewsEnvContext:
             sandbox_environment=env,
         )
 
-        response = member_client.get(reverse("schedule_update", args=[schedule.pk]))
+        response = member_client.get(reverse("schedule_detail", args=[schedule.pk]))
         assert response.status_code == 200
         assert response.context["selected_sandbox_env_id"] == str(env.id)
 
@@ -936,45 +828,11 @@ class TestScheduleFailingState:
         return schedule
 
     @staticmethod
-    def _card(schedule):
-        return _html.unescape(
-            render_to_string("schedules/_schedule_row.html", {"schedule": schedule, "user": schedule.user})
-        )
-
-    @staticmethod
     def _banner(schedule):
         return _html.unescape(render_to_string("schedules/_dispatch_failure_banner.html", {"schedule": schedule}))
 
-    def test_the_list_shows_a_failing_schedule_with_its_reason(self, member_client, schedule):
-        self._fail(schedule)
-
-        page = _html.unescape(member_client.get(reverse("schedule_list")).content.decode())
-
-        assert "</span>Failing" in page
-        assert "Couldn't confirm the owner's write access to owner/repo" in page
-
-    @pytest.mark.parametrize(
-        ("fail_fields", "badge", "absent_badge", "shows_reason"),
-        [
-            ({}, "Failing", "Active", True),
-            (None, "Active", "Failing", False),
-            ({"is_enabled": False}, "Paused", "Failing", True),
-            ({"frequency": Frequency.ONCE, "is_enabled": False, "next_run_at": None}, "Failing", "Paused", True),
-        ],
-        ids=["failing", "healthy", "paused-failing", "retired-one-off"],
-    )
-    def test_card_badge_and_reason(self, schedule, fail_fields, badge, absent_badge, shows_reason):
-        if fail_fields is not None:
-            self._fail(schedule, **fail_fields)
-
-        card = self._card(schedule)
-
-        assert f"</span>{badge}" in card
-        assert f"</span>{absent_badge}" not in card
-        assert ("Couldn't confirm the owner's write access to owner/repo" in card) is shows_reason
-
     def test_edit_page_shows_the_banner_only_while_failing(self, member_client, schedule):
-        url = reverse("schedule_update", args=[schedule.pk])
+        url = reverse("schedule_detail", args=[schedule.pk])
         assert 'role="alert"' not in member_client.get(url).content.decode()
 
         self._fail(schedule)
@@ -1004,3 +862,114 @@ class TestScheduleFailingState:
         assert "An unexpected error stopped the last run from starting." in banner
         assert "write access" not in banner
         assert "It's paused, so it won't try again until it's enabled." in banner
+
+
+@pytest.mark.django_db
+class TestScheduleNextRunsView:
+    @staticmethod
+    def _get(client, **params):
+        from bs4 import BeautifulSoup
+
+        response = client.get(reverse("schedule_next_runs"), params)
+        assert response.status_code == 200
+        return BeautifulSoup(response.content, "html.parser")
+
+    def test_returns_three_runs(self, member_client):
+        page = self._get(member_client, frequency="daily", time="09:00")
+
+        assert len(page.select(".next-runs__row")) == 3
+        assert page.select_one("[data-countdown]") is not None
+
+    def test_summarises_the_cadence_out_of_band(self, member_client):
+        page = self._get(member_client, frequency="weekly", time="09:00", days_of_week=["4", "1"])
+
+        summary = page.select_one("#cadence-summary")
+        assert summary["hx-swap-oob"] == "true"
+        assert "Every Mon, Thu" in summary.get_text()
+
+    def test_once_shows_one_run(self, member_client):
+        page = self._get(member_client, frequency="once", run_at="2099-01-01T09:00")
+
+        assert len(page.select(".next-runs__row")) == 1
+
+    def test_invalid_cron_shows_the_error(self, member_client):
+        page = self._get(member_client, frequency="custom", cron_expression="0 9 *")
+
+        assert "Invalid cron expression" in page.select_one(".field-error").get_text()
+        assert page.select(".next-runs__row") == []
+
+    def test_weekly_without_days_shows_the_error(self, member_client):
+        page = self._get(member_client, frequency="weekly", time="09:00")
+
+        assert page.select_one(".field-error").get_text(strip=True) == "Pick at least one day."
+
+    def test_paused_dims_the_runs(self, member_client):
+        page = self._get(member_client, frequency="daily", time="09:00", paused="1")
+
+        assert "next-runs--paused" in page.select_one("#next-runs")["class"]
+        assert "Won’t run until you resume it." in page.get_text()
+
+    def test_requires_login(self, client):
+        response = client.get(reverse("schedule_next_runs"), {"frequency": "hourly"})
+
+        assert response.status_code == 302
+
+
+@pytest.mark.django_db
+class TestScheduleRunNowNext:
+    def _deny(self, client, schedule, next_url):
+        from codebase.authorization import RepositoryAccessDenied
+
+        with mock.patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["owner/repo"])):
+            return client.post(reverse("schedule_run_now", args=[schedule.pk]), {"next": next_url})
+
+    def test_an_error_returns_to_next(self, member_client, schedule):
+        detail = reverse("schedule_detail", args=[schedule.pk])
+
+        response = self._deny(member_client, schedule, detail)
+
+        assert response.url == detail
+
+    def test_an_unsafe_next_falls_back_to_the_list(self, member_client, schedule):
+        response = self._deny(member_client, schedule, "https://evil.test/")
+
+        assert response.url == reverse("schedule_list")
+
+    def test_a_fired_one_off_returns_to_next(self, member_client, schedule):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(frequency=Frequency.ONCE, is_enabled=False, run_count=1)
+        detail = reverse("schedule_detail", args=[schedule.pk])
+
+        response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]), {"next": detail})
+
+        assert response.url == detail
+
+
+@pytest.mark.django_db
+def test_delete_page_links_back_to_the_detail_page(member_client, schedule):
+    response = member_client.get(reverse("schedule_delete", args=[schedule.pk]))
+
+    detail = reverse("schedule_detail", args=[schedule.pk])
+    assert response.context["breadcrumbs"][1]["url"] == detail
+    assert f'href="{detail}"' in response.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("client_fixture", "shown"), [("member_client", False), ("admin_client", True)])
+def test_the_tools_sheet_names_a_global_servers_switched_off_tools_to_admins_only(request, client_fixture, shown):
+    from django.utils import timezone
+
+    from mcp_connectors.models import MCPServer
+
+    from tests.unit_tests.mcp_connectors.helpers import make_server
+
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server(
+        "filtered",
+        discovered_tools=[{"name": "loaded_tool", "read_only": True}, {"name": "switched_off_tool", "read_only": True}],
+        tools_synced_at=timezone.now(),
+        tool_filter_mode=MCPServer.FilterMode.ALLOW,
+        tool_filter_items=["loaded_tool"],
+    )
+    body = request.getfixturevalue(client_fixture).get(reverse("schedule_create")).content.decode()
+    assert "loaded_tool" in body
+    assert ("switched_off_tool" in body) is shown

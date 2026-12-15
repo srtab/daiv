@@ -1,4 +1,4 @@
-"""Starting a session's next run from its pending events (``specs/001-session-inbox/contracts/inbox-service.md``).
+"""Starting a session's next run from its pending events.
 
 :meth:`Drain.start` locks the session row and, unless the session is archived, a live holder has the slot or a job run
 is active, takes its pending events in one transaction: it moves the requests that follow the session to its branch,
@@ -537,7 +537,9 @@ class _Take:
         if (mention is None and person is None) or (not created and ReviewEntry.objects.filter(run=run).exists()):
             return
         if mention is not None:
-            ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), mention.merge_request_iid)
+            iid = mention.merge_request_iid
+            if iid is not None:  # ``mention`` was picked for its truthy merge request IID
+                ReviewEntries.accept(run, mention.effective_repo_id(self.session.repo_id), iid)
         else:
             ReviewEntries.resume(run)
 

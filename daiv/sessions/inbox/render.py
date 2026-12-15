@@ -1,4 +1,4 @@
-"""What the model receives for an inbox run (``specs/001-session-inbox/contracts/agent-input.md``).
+"""What the model receives for an inbox run.
 
 Two messages, built from the events the run took:
 
@@ -66,7 +66,11 @@ _QUIET_REASONS = {
     QuietReason.WATCH_OFF: "the CI watch is off",
     QuietReason.RUN_LIMIT: "too many runs in a row started without a person",
 }
-_CI_STATUS = {EventKind.CI_FAILED: "FAILED", EventKind.CI_PASSED: "PASSED", EventKind.CI_STOPPED: "STOPPED"}
+_CI_STATUS: dict[str, str] = {
+    EventKind.CI_FAILED: "FAILED",
+    EventKind.CI_PASSED: "PASSED",
+    EventKind.CI_STOPPED: "STOPPED",
+}
 _DELEGATED_OUTCOMES = {
     "passing": "passing",
     "stopped_after_attempts": "still failing after the fix attempts",

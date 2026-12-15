@@ -664,13 +664,7 @@ def _item_label(item) -> str:
 
 
 MEMBER_SETTINGS = ["sandbox_envs:list", "mcp_connectors:list", "memory:list"]
-ADMIN_SETTINGS = [
-    "user_list",
-    "site_configuration_index",
-    "schedule_template_list",
-    "skills:list",
-    "mcp_connectors:global_list",
-]
+ADMIN_SETTINGS = ["user_list", "site_configuration_index", "schedule_template_list", "skills:list"]
 NORMAL_PAGES = [
     "dashboard",
     "session_list",
@@ -726,7 +720,13 @@ class TestSidebarSettingsMode:
     def test_member_does_not_see_admin_group(self, member_client):
         assert not _sidebar(member_client, "sandbox_envs:list").select('[data-testid="nav-admin-group"]')
 
-    def test_admin_group_lists_its_five_pages(self, admin_client):
+    def test_admin_settings_has_no_global_mcp_link(self, admin_client):
+        menu = _sidebar(admin_client, "sandbox_envs:list").select_one('[data-testid="nav-settings-menu"]')
+
+        assert "Global MCP servers" not in menu.get_text()
+        assert not menu.select(f'a[href="{reverse("mcp_connectors:global_list")}"]')
+
+    def test_admin_group_lists_its_four_pages(self, admin_client):
         group = _sidebar(admin_client, "sandbox_envs:list").select_one('[data-testid="nav-admin-group"]')
 
         assert [link["href"] for link in group.select("a.sidebar__nav-item")] == [
@@ -743,7 +743,6 @@ class TestSidebarSettingsMode:
             ("site_configuration_index", "Configuration"),
             ("schedule_template_list", "Schedule templates"),
             ("skills:list", "Skills"),
-            ("mcp_connectors:global_list", "Global MCP servers"),
         ],
     )
     def test_the_active_item_is_the_page_section(self, admin_client, url_name, label):
@@ -835,13 +834,10 @@ class TestNewChat:
 
         assert bar.select_one('[data-testid="topbar-new-chat"]')["href"] == reverse("session_new_chat")
 
-    def test_background_runs_start_from_the_sessions_page(self, member_client):
+    def test_the_sessions_page_starts_a_new_session_in_the_composer(self, member_client):
         soup = _soup(member_client, "session_list")
-        sidebar = soup.select_one('[data-testid="app-sidebar"]')
 
-        assert not sidebar.select(f'a[href="{reverse("runs:agent_run_new")}"]')
-        assert not sidebar.select(f'a[href="{reverse("session_new")}"]')
-        assert soup.select_one("main").select_one(f'a[href="{reverse("session_new")}"]')
+        assert soup.select_one("main").select_one(f'a[href="{reverse("session_new_chat")}"]')
 
 
 @pytest.mark.django_db

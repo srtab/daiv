@@ -41,10 +41,9 @@ def _request(
 
 
 class TestDeferredToolsMiddleware:
-    def test_exposes_tool_search_via_tools_attr(self):
+    def test_exposes_tool_search_and_call_tool_via_tools_attr(self):
         middleware = DeferredToolsMiddleware(always_loaded=set())
-        assert len(middleware.tools) == 1
-        assert middleware.tools[0].name == "tool_search"
+        assert [t.name for t in middleware.tools] == ["tool_search", "call_tool"]
 
     def test_extra_tools_registered_via_tools_attr(self):
         # langchain.agents.factory collects middleware.tools into the runtime ToolNode.
@@ -54,7 +53,7 @@ class TestDeferredToolsMiddleware:
         sentry = _make_tool("sentry_find_orgs", "List orgs")
         middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[github, sentry])
         names = [t.name for t in middleware.tools]
-        assert names == ["tool_search", "github_create_issue", "sentry_find_orgs"]
+        assert names == ["tool_search", "call_tool", "github_create_issue", "sentry_find_orgs"]
 
     def test_state_schema_is_deferred_state(self):
         from automation.agent.deferred.state import DeferredToolsState
@@ -559,7 +558,10 @@ class TestModelNameGating:
         from automation.agent.middlewares import deferred_tools as mw_module
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", [])
-        assert mw_module._is_frozen(SimpleNamespace(model="claude-sonnet-5")) is False
+        assert (
+            mw_module._listed(SimpleNamespace(model="claude-sonnet-5"), mw_module.deferred_settings.FROZEN_TOOLS_MODELS)
+            is False
+        )
 
     def test_embed_off_forces_non_frozen_even_for_allowlisted_model(self, monkeypatch):
         # A frozen model receives schemas only via tool_search results, so freezing must be off
@@ -568,7 +570,10 @@ class TestModelNameGating:
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["claude-"])
         monkeypatch.setattr(mw_module.deferred_settings, "EMBED_SCHEMAS_IN_RESULTS", False)
-        assert mw_module._is_frozen(SimpleNamespace(model="claude-sonnet-5")) is False
+        assert (
+            mw_module._listed(SimpleNamespace(model="claude-sonnet-5"), mw_module.deferred_settings.FROZEN_TOOLS_MODELS)
+            is False
+        )
 
     def test_non_str_model_name_degrades_to_non_frozen_and_warns(self, monkeypatch, caplog):
         # The isinstance guard: a model whose name attribute isn't a str (unexpected shape) must
@@ -579,7 +584,7 @@ class TestModelNameGating:
 
         monkeypatch.setattr(mw_module.deferred_settings, "FROZEN_TOOLS_MODELS", ["claude-"])
         with caplog.at_level(logging.WARNING, logger="daiv.tools"):
-            assert mw_module._is_frozen(MagicMock()) is False
+            assert mw_module._listed(MagicMock(), mw_module.deferred_settings.FROZEN_TOOLS_MODELS) is False
         assert "no str name attribute" in caplog.text
 
 
@@ -751,3 +756,112 @@ class TestInlineToolDefinitions:
         sent = await self._send(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"))
 
         assert sent.messages == self._history()
+
+
+class TestDispatchStrategy:
+    @pytest.fixture(autouse=True)
+    def settings(self, monkeypatch):
+        import automation.agent.middlewares.deferred_tools as mw_module
+
+        monkeypatch.setattr(mw_module.deferred_settings, "DISPATCH_TOOLS_MODELS", ["z-ai/glm-"])
+        return mw_module.deferred_settings
+
+    @staticmethod
+    def _glm():
+        return ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x")
+
+    @staticmethod
+    def _call_tool_call(name: str, call_id: str = "c1") -> dict:
+        return {"name": "call_tool", "args": {"name": name, "arguments": {}}, "id": call_id, "type": "tool_call"}
+
+    async def _send(self, model, *, reply: AIMessage, history: list | None = None, loaded: set[str] | None = None):
+        middleware = DeferredToolsMiddleware(always_loaded=set(), extra_tools=[_make_tool("gh_issue", "Open an issue")])
+        request = ModelRequest(
+            model=model,
+            messages=history or [HumanMessage("hi")],
+            system_prompt="You are DAIV.",
+            tools=[],
+            state={"loaded_tool_names": loaded} if loaded else {},
+        )
+        captured: dict = {}
+
+        async def model_call(request):
+            captured["request"] = request
+            return ModelResponse(result=[reply])
+
+        response = await middleware.awrap_model_call(request, model_call)
+        return captured["request"], response
+
+    async def test_dispatch_model_gets_a_frozen_array_with_call_tool(self):
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"), loaded={"gh_issue"})
+
+        assert [t.name for t in sent.tools] == ["tool_search", "call_tool"]
+        assert "Run a loaded tool with `call_tool`" in sent.system_prompt
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            pytest.param(ChatOpenRouter(model="z-ai/glm-5.2", api_key="sk-x"), id="dispatch-model"),
+            pytest.param(ChatAnthropic(model="claude-opus-5-5", api_key="sk-ant-x"), id="model-off-the-list"),
+        ],
+    )
+    async def test_call_tool_reply_is_stored_as_the_real_call_without_a_nudge(self, model):
+        _, response = await self._send(
+            model, reply=AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
+        )
+
+        [stored] = response.result
+        assert stored.tool_calls[0]["name"] == "gh_issue"
+
+    async def test_history_goes_out_as_the_call_tool_calls_the_model_made(self):
+        reply = AIMessage(content="", tool_calls=[self._call_tool_call("gh_issue")])
+        _, response = await self._send(self._glm(), reply=reply)
+        history = [HumanMessage("hi"), *response.result, ToolMessage("done", tool_call_id="c1", name="gh_issue")]
+
+        sent, _ = await self._send(self._glm(), history=history, reply=AIMessage("ok"))
+
+        assert sent.messages[1].tool_calls == reply.tool_calls
+        assert sent.messages[2].name == "call_tool"
+
+    async def test_direct_call_to_an_unloaded_tool_is_nudged_towards_call_tool(self):
+        reply = AIMessage(content="", tool_calls=[{"name": "gh_issue", "args": {}, "id": "d1", "type": "tool_call"}])
+
+        _, response = await self._send(self._glm(), reply=reply)
+
+        assert response.result[-1].content.endswith("then run it with call_tool.")
+
+    async def test_frozen_list_takes_precedence(self, monkeypatch, settings):
+        monkeypatch.setattr(settings, "FROZEN_TOOLS_MODELS", ["z-ai/glm-"])
+
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"))
+
+        assert [t.name for t in sent.tools] == ["tool_search"]
+
+    async def test_embed_valve_off_disables_dispatch(self, monkeypatch, settings):
+        monkeypatch.setattr(settings, "EMBED_SCHEMAS_IN_RESULTS", False)
+
+        sent, _ = await self._send(self._glm(), reply=AIMessage("ok"), loaded={"gh_issue"})
+
+        assert [t.name for t in sent.tools] == ["tool_search", "gh_issue"]
+
+    async def test_other_models_never_see_call_tool(self):
+        sent, _ = await self._send(ChatOpenRouter(model="moonshotai/kimi-k3", api_key="sk-x"), reply=AIMessage("ok"))
+
+        assert [t.name for t in sent.tools] == ["tool_search"]
+        assert "call_tool" not in sent.system_prompt
+
+    async def test_undispatched_call_tool_call_gets_the_proxy_error_whatever_its_shape(self):
+        from langgraph.prebuilt.tool_node import ToolCallRequest
+
+        middleware = DeferredToolsMiddleware(always_loaded={"read_file"}, extra_tools=[])
+        proxy = next(t for t in middleware.tools if t.name == "call_tool")
+        call = {"name": "call_tool", "args": {"arguments": {"name": "read_file", "path": "a"}}, "id": "c1"}
+
+        async def handler(request):
+            return await request.tool.ainvoke({**request.tool_call, "type": "tool_call"})
+
+        result = await middleware.awrap_tool_call(
+            ToolCallRequest(tool_call=call, tool=proxy, state={}, runtime=None), handler
+        )
+
+        assert result.content.startswith("read_file is already in your tool list")

@@ -409,30 +409,6 @@ msgstr "Sessões do agente"
 msgid "Every agent thread across jobs, schedules, webhooks, and chat."
 msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
 
-msgid "Start something new"
-msgstr "Começar algo novo"
-
-msgid "Two ways to put the agent to work — pick the one that fits."
-msgstr "Duas formas de pôr o agente a trabalhar — escolha a que se adequa."
-
-msgid "Work with the agent"
-msgstr "Trabalhar com o agente"
-
-msgid "Collaborate live and iterate turn by turn, steering as it goes. Best for exploring or shaping a change in a single repository."
-msgstr "Colabore em tempo real e itere turno a turno, guiando à medida que avança. Ideal para explorar ou moldar uma alteração num único repositório."
-
-msgid "Start a chat"
-msgstr "Iniciar conversa"
-
-msgid "Hand off a task"
-msgstr "Delegar uma tarefa"
-
-msgid "Describe a well-specified task and let it run in the background — get notified when it's done. Works across one or many repositories, or on a schedule."
-msgstr "Descreva uma tarefa bem especificada e deixe-a correr em segundo plano — seja notificado quando terminar. Funciona com um ou vários repositórios, ou de acordo com um agendamento."
-
-msgid "Start a run"
-msgstr "Iniciar execução"
-
 msgid "Earlier"
 msgstr "Anteriores"
 
@@ -444,13 +420,6 @@ msgstr "Últimos 7 dias"
 
 msgid "Previous 30 days"
 msgstr "Últimos 30 dias"
-
-msgid "Failed to submit the run. Please try again in a moment."
-msgstr "Falha ao submeter a execução. Tente novamente dentro de momentos."
-
-#, python-format
-msgid "Some repositories failed to submit: %(ids)s"
-msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
 
 msgid "Markdown"
 msgstr "Markdown"
@@ -1671,3 +1640,12 @@ msgstr "Sem resultados."
 #, python-format
 msgid "Showing the %(limit)s most recent. Type to find others."
 msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."
+
+msgid "A chat holds up to {max} repositories. Remove {count} to chat."
+msgstr "Um chat aceita até {max} repositórios. Remova {count} para usar o chat."
+
+msgid "{repo} is listed twice. A chat holds each repository once."
+msgstr "{repo} está listado duas vezes. Um chat aceita cada repositório uma só vez."
+
+msgid "Auto · per repository"
+msgstr "Auto · por repositório"

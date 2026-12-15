@@ -412,6 +412,12 @@ msgstr "Usar predefinição"
 msgid "Custom"
 msgstr "Personalizado"
 
+msgid "Service default"
+msgstr "Predefinição do serviço"
+
+msgid "The sandbox service's own CPU limit applies (DAIV_SANDBOX_DEFAULT_CPUS)."
+msgstr "Aplica-se o limite de CPUs do próprio serviço de sandbox (DAIV_SANDBOX_DEFAULT_CPUS)."
+
 msgid "Save"
 msgstr "Guardar"
 

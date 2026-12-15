@@ -21,6 +21,7 @@ document.addEventListener("alpine:init", () => {
         initialUseMax = false,
         maxRepos = 1,
         uniqueRepos = false,
+        showMain = true,
         repoPickerUrl = "",
         branchPickerTemplate = "",
         conflictMessageTemplate = "Repository already in the list: __LABEL__.",
@@ -35,6 +36,7 @@ document.addEventListener("alpine:init", () => {
         useMax: initialUseMax,
         maxRepos,
         uniqueRepos,
+        showMain,
         repoPickerUrl,
         branchPickerTemplate,
         conflictMessageTemplate,
@@ -50,6 +52,7 @@ document.addEventListener("alpine:init", () => {
         repoLoading: false,
         _repoNeedsRefresh: true,
         branchLoading: false,
+        branchAnchor: null,
         conflictIndex: null,
         _conflictTimer: null,
         _announceOpen: null,
@@ -101,6 +104,13 @@ document.addEventListener("alpine:init", () => {
                 this._repoNeedsRefresh = true;
                 target.replaceWith(pickerError.row(target));
             }
+        },
+
+        // Never trims ``repos``: the caller refuses a switch whose limits the current list doesn't fit.
+        applyLimits({ maxRepos, uniqueRepos, showMain }) {
+            this.maxRepos = maxRepos;
+            this.uniqueRepos = uniqueRepos;
+            this.showMain = showMain;
         },
 
         _emitChange() {
@@ -241,7 +251,7 @@ document.addEventListener("alpine:init", () => {
             this.$nextTick(() => {
                 const input = this.$refs.repoSearch;
                 if (!input) return;
-                input.focus({ preventScroll: true });
+                this._focusOnceShown(input);
                 if (this._filtersNeedRefresh && this.$refs.repoFilters) {
                     this._filtersNeedRefresh = false;
                     window.htmx.trigger(this.$refs.repoFilters, "refresh");
@@ -252,11 +262,12 @@ document.addEventListener("alpine:init", () => {
             });
         },
 
-        openBranchPicker(index) {
+        openBranchPicker(index, trigger = null) {
             const repo = this.repos[index];
             if (!repo) return;
             this.editingIndex = index;
             this.branchLoading = true;
+            this.branchAnchor = trigger ? this._anchorUnder(trigger) : null;
             this.popover = "branch";
             this._announceOpen();
             // Slug goes into a <path:slug> Django converter that accepts '/', so we leave the
@@ -273,7 +284,19 @@ document.addEventListener("alpine:init", () => {
                 // new URL is picked up instead of the `__SLUG__` placeholder.
                 window.htmx.process(input);
                 this._refresh(input);
+                this._focusOnceShown(input);
             });
+        },
+
+        // x-show reveals a popover on the animation frame after $nextTick; a hidden input refuses focus.
+        _focusOnceShown(input) {
+            requestAnimationFrame(() => input.focus({ preventScroll: true }));
+        },
+
+        _anchorUnder(trigger) {
+            const box = this.$root.getBoundingClientRect();
+            const button = trigger.getBoundingClientRect();
+            return { top: Math.round(button.bottom - box.top), right: Math.round(box.right - button.right) };
         },
 
         _refresh(input) {

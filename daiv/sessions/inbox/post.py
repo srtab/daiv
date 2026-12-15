@@ -1,4 +1,4 @@
-"""Posting an event to a session's inbox, the only way in (``specs/001-session-inbox/contracts/inbox-service.md``)."""
+"""Posting an event to a session's inbox, the only way in."""
 
 from __future__ import annotations
 
@@ -208,10 +208,13 @@ class Inbox:
     def post_no_push(cls, child: Session, ci_failure: InboxEvent) -> None:
         """Remind ``child``'s parent that the runs ``ci_failure`` woke pushed nothing
         (:meth:`post_delegated_ci_outcome`). SYNC ONLY."""
+        iid = ci_failure.merge_request_iid
+        if iid is None:  # a CI failure that woke a run is about a merge request; settling only passes such ones
+            return
         cls.post_delegated_ci_outcome(
             child,
             repo_id=ci_failure.effective_repo_id(child.repo_id),
-            merge_request_iid=ci_failure.merge_request_iid,
+            merge_request_iid=iid,
             pipeline_id=ci_failure.payload["pipeline_id"],
             outcome="no_push",
             web_url=ci_failure.payload.get("web_url", ""),

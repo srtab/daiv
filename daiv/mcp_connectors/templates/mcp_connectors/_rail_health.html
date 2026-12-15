@@ -1,0 +1,63 @@
+{% load i18n %}
+{% if page_mode != "read" or not health.ok %}
+<section class="panel next-runs schedule-page__next" aria-labelledby="mcp-health-title">
+    <div class="next-runs__head">
+        <h2 id="mcp-health-title" class="label-caps text-text-faint">{% translate "Health" %}</h2>
+        {% if health.ok %}
+        <span class="status-badge status-badge-success">{% translate "Healthy" %}</span>
+        {% else %}
+        <span class="status-badge status-badge-failed">{% translate "Degraded" %}</span>
+        {% endif %}
+    </div>
+    {% if page_mode != "read" %}
+    <ul class="mcp-checks">
+        {% if can_edit %}
+        {% include "mcp_connectors/_check_test_state.html" %}
+        {% endif %}
+        <li class="mcp-check">
+            {% if health.ok %}
+            <span class="status-dot status-dot-success mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Headers resolve" %}</span>
+                <span class="mcp-check__detail">
+                    {% if header_counts.stored or header_counts.env %}
+                    {% blocktranslate with stored=header_counts.stored env=header_counts.env %}{{ stored }} stored · {{ env }} from env{% endblocktranslate %}
+                    {% else %}
+                    {% translate "No headers" %}
+                    {% endif %}
+                </span>
+            </span>
+            {% else %}
+            <span class="status-dot status-dot-failed mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Headers don’t resolve" %}</span>
+                {% if health.reason %}<span class="mcp-check__detail">{{ health.reason|capfirst }}</span>{% endif %}
+            </span>
+            {% endif %}
+        </li>
+        <li class="mcp-check">
+            {% if object.tools_synced_at %}
+            <span class="status-dot status-dot-success mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">
+                    {% blocktranslate count counter=health.tools_total %}{{ counter }} tool discovered{% plural %}{{ counter }} tools discovered{% endblocktranslate %}
+                </span>
+                <span class="mcp-check__detail">
+                    {% blocktranslate with when=object.tools_synced_at|timesince count counter=health.tools_off %}synced {{ when }} ago · {{ counter }} switched off{% plural %}synced {{ when }} ago · {{ counter }} switched off{% endblocktranslate %}
+                </span>
+            </span>
+            {% else %}
+            <span class="status-dot status-dot-pending mcp-check__dot"></span>
+            <span>
+                <span class="mcp-check__title">{% translate "Tools not synced yet" %}</span>
+                <span class="mcp-check__detail">
+                    {% if can_edit %}{% translate "Test the connection or refresh tools to see them" %}
+                    {% else %}{% translate "Refresh tools to discover them" %}{% endif %}
+                </span>
+            </span>
+            {% endif %}
+        </li>
+    </ul>
+    {% endif %}
+</section>
+{% endif %}

@@ -46,6 +46,7 @@ SKIPPED_DIR_NAMES = {
     ".claude",
     ".superpowers",
     "__pycache__",
+    "data",
     "node_modules",
     "site",
     "htmlcov",

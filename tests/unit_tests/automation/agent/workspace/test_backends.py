@@ -39,6 +39,12 @@ class TestDiskBackendRegexGrep:
         assert "invalid regular expression" in result.error
         assert not result.matches
 
+    async def test_disk_grep_ignore_case(self, tmp_path: Path):
+        backend = self._backend(tmp_path)
+        result = await backend.agrep("ALPHA", ignore_case=True)
+        assert result.error is None
+        assert [m["text"] for m in (result.matches or [])] == ["alpha line"]
+
     async def test_disk_grep_max_count_caps_and_flags_truncation(self, tmp_path: Path):
         backend = self._backend(tmp_path)
         result = await backend.agrep("line", max_count=1)

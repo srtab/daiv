@@ -22,6 +22,14 @@ from tests.unit_tests.sessions.conftest import active_holder, amake_job_session,
 from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, disk_ctx, resolved_to
 
 
+@pytest.fixture(autouse=True)
+def _disk_runs():
+    """Keep every run here off the sandbox: until a flush, the test database holds the GLOBAL default environment
+    that the migrations seed, which turns it on."""
+    with stub_sandbox_spec():
+        yield
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     """run_job_task must use the shared open_checkpointer (AsyncRedisSaver) and thread its
@@ -40,6 +48,7 @@ async def test_run_job_task_uses_async_redis_saver_with_thread_id():
     await amake_job_session("t-123")
 
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)) as create_agent_mock,
@@ -129,6 +138,7 @@ async def test_run_job_task_forwards_overrides():
         return resolved_to("captured", thinking_level=kwargs["run"].agent_thinking_level)
 
     with (
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -181,6 +191,7 @@ async def test_run_job_task_persists_resolved_model():
 
     with (
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -401,6 +412,7 @@ async def test_run_job_task_leaves_model_empty_when_setup_fails_before_resolutio
 
     with (
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer"),
         patch("automation.agent.context.set_runtime_ctx", _boom),
         patch(
@@ -440,6 +452,7 @@ def _job_scaffolding(agent, *, real_lock: bool = False, claimed: list[dict] | No
         if real_lock
         else patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
         nullcontext() if claimed is None else patch.object(Ownerships, "aclaim", claim_recorder(claimed)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer"),
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -950,6 +963,7 @@ async def _drive(state_values: dict, *, run_id: str | None = None, user_id: int 
 
     with (
         patch("sessions.executor.lock._acquire_session_lock", new=AsyncMock(return_value=None)),
+        stub_sandbox_spec(),
         patch("core.checkpointer.open_checkpointer") as cp_ctx,
         patch("automation.agent.context.set_runtime_ctx") as rc_ctx,
         patch("automation.agent.graph.create_daiv_agent", new=AsyncMock(return_value=agent)),
@@ -986,8 +1000,7 @@ async def test_it_claims_off_the_published_flag():
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_clean_tree_on_its_mr_claims_nothing():
-    """``code_changes`` is true here, ``published`` is not: a run that pushed nothing moves no ownership and records
-    no DAIV commit."""
-    claimed = await _drive({"merge_request": MR, "code_changes": True, "published": False}, run_id="run-1")
+    """A run that pushed nothing moves no ownership and records no DAIV commit, even with its MR in state."""
+    claimed = await _drive({"merge_request": MR, "published": False}, run_id="run-1")
 
     assert claimed == []

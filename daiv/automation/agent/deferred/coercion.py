@@ -23,6 +23,11 @@ def _finite_float(text: str) -> float:
     return number
 
 
+def loads_finite(text: str) -> Any:
+    """``json.loads`` that rejects ``NaN`` and ``Infinity`` with a ``ValueError``."""
+    return json.loads(text, parse_float=_finite_float, parse_constant=_finite_float)
+
+
 def _allowed_types(prop: object) -> set[str] | None:
     """JSON-schema types a property accepts, or ``None`` if it (or any ``anyOf``/``oneOf`` branch) declares no
     usable ``type``."""
@@ -62,7 +67,7 @@ def decode_stringified_args(args: dict[str, Any], schema: dict[str, Any]) -> dic
         if not allowed or "string" in allowed:
             continue
         try:
-            candidate = json.loads(value, parse_float=_finite_float, parse_constant=_finite_float)
+            candidate = loads_finite(value)
         except ValueError, RecursionError:
             continue
         if _JSON_TYPES_BY_PYTHON_TYPE.get(type(candidate), set()) & allowed:

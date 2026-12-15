@@ -375,7 +375,8 @@ With deferred tools on, DAIV loads tools outside the always-loaded set on demand
 | `DEFERRED_TOOLS_TOP_K_MAX`      | Maximum number of results `tool_search` will return per call   | `10`           | `20` |
 | `DEFERRED_TOOLS_FROZEN_TOOLS_MODELS` | Prefix-matched model names whose bound tools array is kept frozen (loaded schemas reach them via `tool_search` results only), preserving the provider prompt cache. Empty list disables freezing. | `claude-,anthropic/claude-,qwen/qwen3.8-max,minimax/minimax-m3,google/gemini-3.7-flash` | `claude-` |
 | `DEFERRED_TOOLS_INLINE_TOOLS_MODELS` | Prefix-matched model names that get each loaded tool declared mid-conversation, right after the `tool_search` result that loaded it, through the provider's native mechanism (Anthropic `tool_addition`, OpenAI Responses `additional_tools`). The tools array stays frozen, so loading a tool keeps the prompt cache, and the model calls a declared tool. Applies only to models reached through the Anthropic API, or through an OpenAI-typed provider over the Responses API (the provider's Responses API setting is on, or the model is GPT 6, which langchain-openai sends there whenever tools are bound); on the Anthropic API, only to models langchain-anthropic keeps mid-conversation system messages in place for (not Claude Sonnet 5 or Haiku 5.5, for example). Empty list disables it. | `claude-,gpt-6-sol,gpt-6-luna,gpt-5.6-luna` | `claude-opus-5` |
-| `DEFERRED_TOOLS_EMBED_SCHEMAS_IN_RESULTS` | Embed each loaded tool's full schema in the `tool_search` result. Emergency valve: when `false`, results carry summaries only **and freezing and inline definitions are forced off**, so every model falls back to the array-append + summary pre-change behaviour. | `true` | `false` |
+| `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS` | Prefix-matched model names that keep a frozen tools array with a `call_tool(name, arguments)` tool bound next to `tool_search`, and run each loaded tool through it. For models that won't call a tool missing from their tools array, such as GLM. `DEFERRED_TOOLS_FROZEN_TOOLS_MODELS` and `DEFERRED_TOOLS_INLINE_TOOLS_MODELS` take precedence. Empty list disables it. | *(empty)* | `z-ai/glm-` |
+| `DEFERRED_TOOLS_EMBED_SCHEMAS_IN_RESULTS` | Embed each loaded tool's full schema in the `tool_search` result. Emergency valve: when `false`, results carry summaries only **and freezing, inline definitions and dispatch are forced off**, so every model falls back to the array-append + summary pre-change behaviour. | `true` | `false` |
 
 ---
 
@@ -417,6 +418,7 @@ The [Jobs API](../features/jobs-api.md) runs the agent from your own code.
 | Variable | Description | Default |
 |-------------------------------|----------------------------------------------|------------------------|
 | `DAIV_JOBS_THROTTLE_RATE` | Rate limit for job submissions per authenticated user. Format: `N/sec`, `N/min`, `N/hour`, or `N/day`, or the short forms `N/s`, `N/m`, `N/h` and `N/d` | `20/hour` |
+| `DAIV_JOBS_MAX_SESSION_REPOSITORIES` | How many repositories one shared session can hold, the main one included. `2` to `20` | `5` |
 | `DAIV_JOBS_CI_IDENTITY_AUDIENCE` | The audience (`aud`) a [CI identity token](../features/jobs-api.md#ci-identity-tokens) must carry. *env-only* | `DAIV_EXTERNAL_URL` |
 
 ### Diff to metadata
@@ -483,13 +485,12 @@ Runs a repository's `before_publish` commands before DAIV publishes its changes;
 
 ## Deployment files
 
-The sample deployment files set the variables below. The `DAIV_SANDBOX_*` variables configure the [daiv-sandbox](https://github.com/srtab/daiv-sandbox) container, not the DAIV app, and Docker reads `DAIV_IMAGE_TAG` when it starts the stack.
+The sample deployment files set the variables below. The `DAIV_SANDBOX_*` variables configure the [daiv-sandbox](https://github.com/srtab/daiv-sandbox) container, not the DAIV app, and Docker reads `DAIV_IMAGE_TAG` when it starts the stack. daiv-sandbox's [settings reference](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/deploy/env.example) lists every setting of the sandbox service, with its default.
 
 | Variable | Read by | Description | Default | Example |
 |----------|---------|-------------|:-------:|---------|
-| `DAIV_SANDBOX_REDIS_URL` | Sandbox service | Redis URL for per-session locking and for removing running sessions that stop receiving requests. Without it, the sandbox disables both and logs a warning | *(none)* | `redis://redis:6379/3` |
 | `DAIV_SANDBOX_EGRESS_CA_CERT_FILE` | Sandbox service | Path to the egress CA certificate that the sandbox's egress proxy signs with. Set it together with the key file: the sandbox does not start with only one | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_cert` |
-| `DAIV_SANDBOX_EGRESS_CA_KEY_FILE` | Sandbox service | Path to the egress CA private key. Without both files, the sandbox rejects sessions that need the egress proxy and the run fails | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_key` |
+| `DAIV_SANDBOX_EGRESS_CA_KEY_FILE` | Sandbox service | Path to the egress CA private key. Without both files, the sandbox answers `400` to a session that needs the egress proxy, and the run fails | *(none)* | `/run/secrets/daiv_sandbox_egress_ca_key` |
 | `DAIV_IMAGE_TAG` | Docker | Tag of the DAIV image that the sample services pull; pin it to roll back to a build | `3.0.0` | `sha-5e4f0d0` |
 
 To create the egress CA and store it as secrets, see [Deployment](../getting-started/deployment.md).

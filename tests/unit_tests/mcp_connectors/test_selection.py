@@ -8,7 +8,6 @@ from mcp_connectors.selection import (
     default_names,
     diff_selection,
     effective_selection,
-    mcp_picker_context,
     overrides_from_switches,
     parse_server_names,
 )
@@ -135,13 +134,6 @@ def test_build_selection_pool_global_shadows_same_named_user_row(member_user):
     assert dup_entries[0].scope == "global"
 
 
-def test_mcp_picker_context_empty_when_field_absent():
-    class _StubForm:
-        fields: dict = {}
-
-    assert mcp_picker_context(_StubForm()) == {"mcp_pool_global": [], "mcp_pool_user": [], "mcp_selected_json": "[]"}
-
-
 def test_overrides_from_switches_keeps_only_deviations_from_the_defaults():
     assert overrides_from_switches({"a": True, "b": True, "mine": False}, POOL) == {"b": "on", "mine": "off"}
 
@@ -156,3 +148,31 @@ def test_overrides_from_switches_keeps_the_settings_of_servers_it_does_not_name(
 def test_overrides_from_switches_names_the_unknown_and_the_valid_servers():
     with pytest.raises(ValueError, match=r"unknown MCP server\(s\) \['c'\]; valid: \['a', 'b', 'mine'\]"):
         overrides_from_switches({"c": True}, POOL)
+
+
+def _user_server(name: str, owner) -> MCPServer:
+    return MCPServer.objects.create(
+        name=name,
+        scope=MCPServer.Visibility.USER,
+        user=owner,
+        transport=MCPServer.Transport.HTTP,
+        url=f"http://{name}",
+        status=MCPServer.Status.ACTIVE,
+    )
+
+
+@pytest.mark.django_db
+def test_form_mcp_sheet_context_uses_the_owner_pool(member_user, admin_user):
+    from mcp_connectors.selection import form_mcp_sheet_context
+
+    from schedules.forms import ScheduledJobCreateForm
+
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    _user_server("owners", member_user)
+    _user_server("viewers", admin_user)
+
+    context = form_mcp_sheet_context(ScheduledJobCreateForm(owner=member_user, user=admin_user))
+
+    assert [row["name"] for row in context["mcp_server_rows"]] == ["owners"]
+    assert context["mcp_servers_selected"] == ["owners"]
+    assert context["mcp_selected_json"] == '["owners"]'

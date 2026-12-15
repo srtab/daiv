@@ -303,6 +303,21 @@ class Session(models.Model):
         )
         return {self.merge_request_iid, *run_iids} - {None}
 
+    def merge_request_links(self) -> list[dict[str, str]]:
+        """Every merge request the session's runs recorded (:meth:`Run.merge_request_links`), once per URL, newest run
+        first."""
+        runs = (
+            self.runs
+            .exclude(merge_requests=[], merge_request_web_url="")
+            .order_by("-created_at", "-pk")
+            .only("repo_id", "merge_request_web_url", "merge_requests")
+        )
+        links: dict[str, dict[str, str]] = {}
+        for run in runs:
+            for link in run.merge_request_links():
+                links.setdefault(link["url"], link)
+        return list(links.values())
+
     def repo_ids(self) -> list[str]:
         """Every repository of the session, the main one first."""
         return [self.repo_id, *self.extra_repositories.values_list("repo_id", flat=True)]

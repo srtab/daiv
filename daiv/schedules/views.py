@@ -6,26 +6,30 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
-from django.db.models import Count
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
-from django.template.loader import render_to_string
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
+from django.views.generic.base import ContextMixin
 
-from mcp_connectors.selection import mcp_picker_context
+from mcp_connectors.models import MCPServer
+from mcp_connectors.selection import form_mcp_sheet_context, override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError
 from sessions.models import SessionOrigin
 from sessions.services import RepoTarget, submit_batch_runs
+from sessions.validators import MAX_REPOS_PER_BATCH
 
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import agent_picker_context
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
-from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
+from core.utils import safe_next
+from schedules.cadence import cadence_preview, countdown_formats
+from schedules.forms import CadenceForm, ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
 from schedules.models import ScheduledJob, ScheduleTemplate
 from schedules.signals import schedule_viewed
 
@@ -61,30 +65,31 @@ def _subscriber_initial_json(schedule) -> str:
     return json.dumps(rows)
 
 
-def _template_picker_payload() -> list[dict]:
-    """Build the gallery drawer's JSON payload, most-used templates first."""
-    qs = (
-        ScheduleTemplate.objects
-        .only(*ScheduleTemplate.PICKER_FIELDS)
-        .annotate(usage_count=Count("schedules"))
-        .order_by("-usage_count", "name")
-    )
-    return [t.to_picker_dict() for t in qs]
+class _SchedulePageMixin(ContextMixin):
+    """The schedule page's shared context: the pickers, the Tools sheet and the Next runs preview."""
 
-
-class ScheduleListView(_ScheduleOwnerMixin, LoginRequiredMixin, ListView):
-    model = ScheduledJob
-    template_name = "schedules/schedule_list.html"
-    context_object_name = "schedules"
-    paginate_by = 25
-
-    def get_queryset(self):
-        return ScheduledJob.objects.by_owner(self.request.user).select_related("user").prefetch_related("subscribers")
+    object: ScheduledJob | None
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["schedule_templates"] = _template_picker_payload()
+        form = context["form"]
+        context.update(env_picker_context(form))
+        context.update(agent_picker_context(form))
+        context.update(form_mcp_sheet_context(form))
+        context.update(self._cadence_preview(form))
+        context["countdown_formats"] = countdown_formats()
+        context["max_repos"] = MAX_REPOS_PER_BATCH
+        context["paused"] = self.object is not None and self.object.is_paused
         return context
+
+    def _cadence_preview(self, form) -> dict:
+        """A stored schedule previews itself; ``CadenceForm`` checks only what the user is entering."""
+        if self.object is not None and not form.is_bound:
+            return cadence_preview(self.object)
+        preview = CadenceForm.from_form(form).preview()
+        if not form.is_bound:
+            preview["error"] = ""
+        return preview
 
 
 def _int_or_none(raw: str | None) -> int | None:
@@ -95,11 +100,12 @@ def _int_or_none(raw: str | None) -> int | None:
         return None
 
 
-class ScheduleCreateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, CreateView):
+class ScheduleCreateView(
+    BreadcrumbMixin, _SchedulePageMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, CreateView
+):
     model = ScheduledJob
     form_class = ScheduledJobCreateForm
-    template_name = "schedules/schedule_form.html"
-    success_url = reverse_lazy("schedule_list")
+    template_name = "schedules/schedule_detail.html"
     success_message = "Schedule '%(name)s' created."
     breadcrumbs = [{"label": "Schedules", "url": reverse_lazy("schedule_list")}, {"label": "New schedule", "url": None}]
 
@@ -140,12 +146,12 @@ class ScheduleCreateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = "[]"
-        context["schedule_templates"] = _template_picker_payload()
+        context["schedule_templates"] = ScheduleTemplate.picker_payload()
         context["selected_template_id"] = str(self._template.pk) if self._template is not None else ""
-        context.update(env_picker_context(context["form"]))
-        context.update(agent_picker_context(context["form"]))
-        context.update(mcp_picker_context(context["form"]))
         return context
+
+    def get_success_url(self):
+        return reverse("schedule_detail", args=[self.object.pk])
 
     def form_valid(self, form):
         form.instance.user = self.request.user
@@ -154,11 +160,12 @@ class ScheduleCreateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
         return super().form_valid(form)
 
 
-class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, UpdateView):
+class ScheduleUpdateView(
+    BreadcrumbMixin, _SchedulePageMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, UpdateView
+):
     model = ScheduledJob
     form_class = ScheduledJobUpdateForm
-    template_name = "schedules/schedule_form.html"
-    success_url = reverse_lazy("schedule_list")
+    template_name = "schedules/schedule_detail.html"
     success_message = "Schedule '%(name)s' updated."
 
     def get(self, request, *args, **kwargs):
@@ -175,10 +182,15 @@ class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["subscriber_initial_json"] = _subscriber_initial_json(self.object)
-        context.update(env_picker_context(context["form"]))
-        context.update(agent_picker_context(context["form"]))
-        context.update(mcp_picker_context(context["form"]))
         return context
+
+    def form_invalid(self, form):
+        """The form wrote the rejected values onto ``self.object``: the page around it shows the stored ones."""
+        self.object = self.get_object()
+        return super().form_invalid(form)
+
+    def get_success_url(self):
+        return reverse("schedule_detail", args=[self.object.pk])
 
     def get_breadcrumbs(self):
         return [
@@ -188,17 +200,15 @@ class ScheduleUpdateView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
 
 
 class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
+    """Pause or resume a schedule. The answer has no body: the list reloads itself on ``schedules-changed``."""
+
     http_method_names = ["post"]
 
-    def _render_error_response(self, request, schedule) -> HttpResponse:
-        """Render the current schedule row and signal HTMX to roll back the toggle attempt."""
-        schedule.refresh_from_db()
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        response = HttpResponse(html, content_type="text/html")
-        response["HX-Reswap"] = "outerHTML"
-        response["HX-Trigger"] = "schedule-toggle-error"
+    @staticmethod
+    def _signal(event: str) -> HttpResponse:
+        response = HttpResponse()
+        response["HX-Reswap"] = "none"
+        response["HX-Trigger"] = event
         return response
 
     def post(self, request, pk):
@@ -212,7 +222,7 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
                 try:
                     schedule.compute_next_run()
                 except ValueError, TypeError:
@@ -221,14 +231,11 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                         schedule.pk,
                         schedule.name,
                     )
-                    return self._render_error_response(request, schedule)
+                    return self._signal("schedule-toggle-error")
             else:
                 schedule.next_run_at = None
             schedule.save(update_fields=["is_enabled", "next_run_at", "modified"])
-        html = render_to_string(
-            "schedules/_schedule_row.html", {"schedule": schedule, "user": request.user}, request=request
-        )
-        return HttpResponse(html, content_type="text/html")
+        return self._signal("schedules-changed")
 
 
 class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
@@ -236,6 +243,10 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
 
     def post(self, request, pk):
         schedule = get_object_or_404(self.get_queryset(), pk=pk)
+        back = safe_next(request, reverse("schedule_list"))
+        if schedule.is_fired_one_off:
+            messages.error(request, f"Schedule '{schedule.name}' already ran once. Duplicate it to run it again.")
+            return redirect(back)
         repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in schedule.repos]
         # Resolve against the schedule owner, not request.user, so admin "Run now" picks the
         # owner's USER envs — same semantics as the cron dispatcher.
@@ -256,12 +267,12 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                 mcp_overrides=schedule.mcp_overrides,
             )
         except RepoAccessError as err:
-            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {err}")
-            return redirect("schedule_list")
+            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {err.named()}")
+            return redirect(back)
         except Exception:
             logger.exception("Failed to enqueue run-now for schedule pk=%d (%s)", schedule.pk, schedule.name)
             messages.error(request, f"Failed to trigger schedule '{schedule.name}'. Please try again.")
-            return redirect("schedule_list")
+            return redirect(back)
 
         if result.failed:
             failed_ids = ", ".join(f.repo_id for f in result.failed)
@@ -273,7 +284,39 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
             return redirect("session_detail", thread_id=result.runs[0].session_id)
         if result.runs:
             return redirect(reverse("session_list") + f"?batch={result.batch_id}")
-        return redirect("schedule_list")
+        return redirect(back)
+
+
+class ScheduleNextRunsView(LoginRequiredMixin, View):
+    """The Next runs card for the Schedule card's unsaved values, and its summary chips out of band."""
+
+    http_method_names = ["get"]
+
+    def get(self, request):
+        context = {"paused": request.GET.get("paused") == "1", "oob": True, **CadenceForm(request.GET).preview()}
+        return render(request, "schedules/_next_runs_preview.html", context)
+
+
+class MCPServerUsageView(LoginRequiredMixin, View):
+    """The schedules that change an MCP server's default, for its page's rail; an empty body when none do, or when a
+    global server of the same name takes those overrides."""
+
+    http_method_names = ["get"]
+
+    def get(self, request, server_pk):
+        server = MCPServer.objects.viewable_get(request.user, server_pk)
+        if not server.is_loadable or server.is_shadowed():
+            return HttpResponse()
+        value = override_against_default(server.is_default)
+        title = _("Switched off in") if server.is_default else _("Picked in")
+
+        candidates = ScheduledJob.objects.by_owner(request.user).filter(mcp_overrides__has_key=server.name)
+        if server.is_user_scoped:
+            candidates = candidates.filter(user_id=server.user_id)
+        schedules = [job for job in candidates.order_by("name") if job.mcp_overrides[server.name] == value]
+        if not schedules:
+            return HttpResponse()
+        return render(request, "schedules/_mcp_usage.html", {"title": title, "schedules": schedules})
 
 
 class ScheduleUnsubscribeView(LoginRequiredMixin, View):
@@ -287,10 +330,7 @@ class ScheduleUnsubscribeView(LoginRequiredMixin, View):
             raise Http404
         schedule.subscribers.remove(request.user)
         messages.success(request, f"You are no longer subscribed to '{schedule.name}'.")
-        next_url = request.POST.get("next", "")
-        if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
-            return redirect(next_url)
-        return redirect("session_list")
+        return redirect(safe_next(request, reverse("session_list")))
 
 
 class ScheduleDeleteView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMixin, LoginRequiredMixin, DeleteView):
@@ -305,7 +345,7 @@ class ScheduleDeleteView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     def get_breadcrumbs(self):
         return [
             {"label": "Schedules", "url": reverse("schedule_list")},
-            {"label": f'"{self.object.name}"', "url": reverse("schedule_update", args=[self.object.pk])},
+            {"label": f'"{self.object.name}"', "url": reverse("schedule_detail", args=[self.object.pk])},
             {"label": "Delete", "url": None},
         ]
 
@@ -361,6 +401,13 @@ class ScheduleTemplateUpdateView(BreadcrumbMixin, AdminRequiredMixin, SuccessMes
             {"label": "Templates", "url": reverse("schedule_template_list")},
             {"label": f'"{self.object.name}"', "url": None},
         ]
+
+
+class ScheduleEditRedirectView(View):
+    """The old edit URL. A 307, so an edit page still open on it posts its form to the schedule's page."""
+
+    def dispatch(self, request, *args, pk: int, **kwargs):
+        return redirect("schedule_detail", pk=pk, preserve_request=True)
 
 
 class ScheduleDuplicateView(_ScheduleOwnerMixin, LoginRequiredMixin, View):

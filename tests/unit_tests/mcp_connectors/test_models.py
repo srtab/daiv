@@ -121,7 +121,7 @@ def test_manageable_get_user_allows_owner_or_admin(member_user, admin_user):
 def test_manageable_get_user_denies_other_member(member_user):
     from accounts.models import Role, User
 
-    other = User.objects.create_user(username="other", email="o@test.com", password="x", role=Role.MEMBER)  # noqa: S106
+    other = User.objects.create_user(username="other", email="o@test.com", role=Role.MEMBER)  # noqa: S106
     s = _user_server(member_user)
     with pytest.raises(Http404):
         MCPServer.objects.manageable_get(other, s.pk)
@@ -241,3 +241,50 @@ def test_status_check_constraint_rejects_unknown_value():
         # Bypass field-choice validation with a raw update to hit the DB constraint.
         s = MCPServer.objects.create(name="s-bad", transport=MCPServer.Transport.HTTP, url="http://x")
         MCPServer.objects.filter(pk=s.pk).update(status="banana")
+
+
+@pytest.fixture
+def three_servers(member_user, admin_user):
+    from accounts.models import User
+
+    other = User.objects.create_user(username="other", email="other@example.com")
+    return {"global": _global("pg"), "own": _user_server(member_user, "own"), "theirs": _user_server(other, "theirs")}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("viewer", "target", "editable", "manageable", "details"),
+    [
+        ("admin", "global", True, True, True),
+        ("admin", "own", False, True, True),
+        ("admin", "theirs", False, True, True),
+        ("member", "global", False, False, False),
+        ("member", "own", True, True, True),
+        ("member", "theirs", False, False, False),
+    ],
+)
+def test_permission_predicates(
+    request, three_servers, admin_user, member_user, viewer, target, editable, manageable, details
+):
+    user = admin_user if viewer == "admin" else member_user
+    server = three_servers[target]
+    assert server.editable_by(user) is editable
+    assert server.manageable_by(user) is manageable
+    assert server.details_visible_to(user) is details
+
+
+@pytest.mark.django_db
+def test_viewable_get_opens_global_and_own_for_a_member(three_servers, member_user):
+    assert MCPServer.objects.viewable_get(member_user, three_servers["global"].pk) == three_servers["global"]
+    assert MCPServer.objects.viewable_get(member_user, three_servers["own"].pk) == three_servers["own"]
+
+
+@pytest.mark.django_db
+def test_viewable_get_hides_another_members_server(three_servers, member_user):
+    with pytest.raises(Http404):
+        MCPServer.objects.viewable_get(member_user, three_servers["theirs"].pk)
+
+
+@pytest.mark.django_db
+def test_viewable_get_opens_any_server_for_an_admin(three_servers, admin_user):
+    assert MCPServer.objects.viewable_get(admin_user, three_servers["theirs"].pk) == three_servers["theirs"]

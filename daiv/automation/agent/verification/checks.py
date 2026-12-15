@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import httpx
 
 from automation.agent.constants import REPO_PATH
-from automation.agent.middlewares.sandbox import is_bare_timeout_notice
 from automation.agent.workspace.git_manager import GIT_ERRORS
 
 if TYPE_CHECKING:
@@ -133,7 +132,7 @@ class CheckRunner:
             command=command,
             exit_code=result.exit_code,
             output_tail=result.output[-OUTPUT_TAIL_CHARS:],
-            timed_out=stopped or result.timed_out or is_bare_timeout_notice(result, _SANDBOX_TIMEOUT_SECONDS),
+            timed_out=stopped or result.timed_out,
         )
 
     @staticmethod

@@ -32,12 +32,20 @@ class DeferredToolsSettings(BaseSettings):
             "langchain-anthropic keeps mid-conversation system messages in place for. Empty list disables it."
         ),
     )
+    DISPATCH_TOOLS_MODELS: list[str] = Field(
+        default=[],
+        description=(
+            "Prefix-matched model names that get a frozen tools array with a bound `call_tool(name, arguments)` "
+            "proxy, through which they run the tools tool_search loaded. For models that won't call a tool missing "
+            "from the array; FROZEN_TOOLS_MODELS and INLINE_TOOLS_MODELS take precedence. Empty list disables it."
+        ),
+    )
     EMBED_SCHEMAS_IN_RESULTS: bool = Field(
         default=True,
         description=(
-            "Emergency valve: if False, tool_search results carry summaries only and freezing and inline "
-            "definitions are forced off, so every model falls back to the array-append + summary pre-change "
-            "behaviour."
+            "Emergency valve: if False, tool_search results carry summaries only and freezing, inline "
+            "definitions and dispatch are forced off, so every model falls back to the array-append + summary "
+            "pre-change behaviour."
         ),
     )
 

@@ -120,6 +120,32 @@ msgid_plural "up to %(max)s repositories"
 msgstr[0] "até %(max)s repositório"
 msgstr[1] "até %(max)s repositórios"
 
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Hand off"
+msgstr "Delegar"
+
+msgid "One live session; you follow and steer each turn."
+msgstr "Uma sessão ao vivo; acompanha e orienta cada turno."
+
+msgid "One live session; the agent edits these repositories together."
+msgstr "Uma sessão ao vivo; o agente edita estes repositórios em conjunto."
+
+msgid "One background session per repository, in parallel. You're notified when each ends."
+msgstr "Uma sessão em segundo plano por repositório, em paralelo. É notificado quando cada uma terminar."
+
+#, python-format
+msgid "A chat holds up to %(max)s repositories. Hand off to work on up to %(handoff)s, one session each."
+msgstr "Um chat aceita até %(max)s repositórios. Delegue para trabalhar em até %(handoff)s, uma sessão cada."
+
+#, python-format
+msgid "A hand-off takes up to %(max)s repositories."
+msgstr "Uma delegação aceita até %(max)s repositórios."
+
+msgid "Describe the task to hand off…"
+msgstr "Descreva a tarefa a delegar…"
+
 msgid "Context"
 msgstr "Contexto"
 
@@ -127,6 +153,13 @@ msgid "Spend"
 msgstr "Gastos"
 
 #, fuzzy
+msgid "Failed to submit the run. Please try again in a moment."
+msgstr "Falha ao submeter a execução. Tente novamente dentro de momentos."
+
+#, python-format
+msgid "Some repositories failed to submit: %(ids)s"
+msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
+
 #~| msgid "Session context"
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"

@@ -10,9 +10,10 @@ from asgiref.sync import sync_to_async
 
 from accounts.utils import aget_platform_identity
 from automation.agent.references import MAX_REFS_PER_SUBMISSION
-from codebase.base import GitPlatform
+from codebase.base import MAX_REPOS_PER_BATCH, GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
+from core.site_settings import site_settings
 from sessions.admission import AdmissionError, aadmit, aassert_repo_access
 from sessions.inbox import kinds
 from sessions.merge_request_runs.service import MergeRequestRuns
@@ -37,7 +38,6 @@ if TYPE_CHECKING:
     from automation.agent.references import RefIn
     from sessions.admission import Admission
 
-MAX_REPOS_PER_SESSION = 5
 THREAD_NOT_FOUND = "thread_id not found"
 THREAD_ARCHIVED = "thread_id is archived; unarchive the session to continue it"
 MERGE_REQUEST_NOT_SHARED = "A merge request target can't be combined with shared_session or thread_id."
@@ -162,12 +162,19 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
             await SessionRepository.objects.filter(session_id=thread_id, repo_id=rp.repo_id).aupdate(**fields)
 
 
+def max_session_repositories() -> int:
+    """How many repositories a new shared session can hold: the site setting, kept within 2 and the batch cap, since an
+    environment variable skips the form's bounds."""
+    return max(2, min(site_settings.jobs_max_session_repositories, MAX_REPOS_PER_BATCH))
+
+
 def validate_shared_repos(repos: Sequence[RepoTarget], *, continuation: bool) -> None:
-    """Check the shape of a shared-session list, without reading anything; run it before admission."""
+    """Check the shape of a shared-session list before admission. The repository limit applies only to opening a
+    session, so lowering it never strands one that already holds more."""
     if not repos:
         raise SharedSessionError("repos must contain at least one entry")
-    if len(repos) > MAX_REPOS_PER_SESSION:
-        raise SharedSessionError(f"a shared session holds at most {MAX_REPOS_PER_SESSION} repositories")
+    if not continuation and len(repos) > (limit := max_session_repositories()):
+        raise SharedSessionError(f"a shared session holds at most {limit} repositories")
     repo_ids = [target.repo_id for target in repos]
     duplicates = sorted({repo_id for repo_id in repo_ids if repo_ids.count(repo_id) > 1})
     if duplicates:

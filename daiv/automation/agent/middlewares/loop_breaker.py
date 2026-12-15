@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, ToolMessage
 
+from automation.agent.deferred.call_tool import called_tool
 from automation.agent.middlewares.reminders import call_with_reminder
 from automation.agent.synthetic import is_synthetic
 from automation.agent.utils import streamed_assistant_message
@@ -64,10 +65,11 @@ def repeated_tool_streak(messages: list[AnyMessage]) -> int:
 
 
 def _repeated_tool_label(messages: list[AnyMessage]) -> str:
-    """Comma-joined names of the most recent tool call(s), for log/reminder text."""
+    """Comma-joined names of the most recent tool call(s), for log/reminder text; a ``call_tool`` call is named by the
+    tool it runs."""
     for message in reversed(messages):
         if isinstance(message, AIMessage) and message.tool_calls:
-            return ", ".join(sorted({tc["name"] for tc in message.tool_calls}))
+            return ", ".join(sorted({called_tool(tc["name"], tc["args"])[0] for tc in message.tool_calls}))
     return "the same"
 
 

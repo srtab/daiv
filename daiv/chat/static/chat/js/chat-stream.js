@@ -111,12 +111,12 @@
     409: "Another run is already in progress for this thread. Wait for it to finish, or try again.",
   };
 
-  const formatHttpError = async (resp) => {
-    const friendly = HTTP_ERROR_MESSAGES[resp.status];
+  const formatHttpError = async (resp, messages = HTTP_ERROR_MESSAGES) => {
+    const friendly = messages[resp.status];
     if (friendly) return friendly;
     try {
       const data = await resp.clone().json();
-      if (data?.detail) return data.detail;
+      if (typeof data?.detail === "string" && data.detail) return data.detail;
     } catch {
       /* fall through */
     }
@@ -161,10 +161,6 @@
     stopped: "Stopped",
     stoppedAt: "Stopped at: {step}",
     filesChanged: "Files changed",
-    tool: "tool",
-    tools: "tools",
-    filteredTo: "filtered to",
-    notSynced: "not synced yet",
     // Context meter + spend. BRACE placeholders only, and no literal "%" in a msgid —
     // the sign travels inside a placeholder value ({percent} arrives as "42%").
     ariaContext: "Context: {percent} of {window} used",
@@ -179,6 +175,9 @@
     output: "output",
     waiting: "Waiting in queue",
     autoResolved: "Auto · {name}",
+    chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
+    chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
+    autoPerRepo: "Auto · per repository",
   };
 
   const formatBraces = (template, values) => window.TranscriptLabels.fill(template, values);
@@ -353,7 +352,7 @@
   let publishedBlocks = [];
   let publishedGroupKey = null;
   let publishedDrawer = null;
-  return {
+  const component = {
     endpoint: config.endpoint,
     streamEndpoint: config.streamEndpoint || "",
     cancelEndpoint: config.cancelEndpoint || "",
@@ -404,6 +403,10 @@
     },
     // A new chat's first turn was refused: the Workspace card shows again and the next send re-reads it.
     firstTurnRefused: false,
+    // A new session's mode: "chat" runs one live session; "handoff" starts one background session per repository.
+    workspaceMode: config.workspaceMode === "handoff" ? "handoff" : "chat",
+    handingOff: false,
+    handOffError: "",
     streaming: false,
     resuming: !!config.activeRunId,
     // Whether the session has a run in flight, streamed here or not; turns fetches and own runs keep it current.
@@ -461,19 +464,6 @@
     sheet: "",
     // Translated fragments the JS composes counts out of; the server owns the wording.
     _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
-    // Tools group. The catalog is every server this user could load; the selection is a
-    // subset of the *available* ones. A never-touched thread carries no stored selection,
-    // which means "all of them" — and keeps meaning that as servers are added later.
-    mcpCatalog: loadMcpCatalog(),
-    mcpSelected: [],
-    mcpExpanded: false,
-    mcpQuery: "",
-    // Frozen row order for as long as the list stays open, so a row the user just toggled
-    // never slides out from under their finger. Recomputed on each expand.
-    mcpOrder: [],
-    // Whether the user changed the selection in this page session. Only then does submit()
-    // send one — otherwise an untouched thread keeps its NULL and picks up new servers.
-    _mcpTouched: false,
     // "/" autocomplete: slash commands + global skills, server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
@@ -488,7 +478,43 @@
     applyRepoSelection(repos) {
       const previousMain = this.draftRepoId;
       this.draftRepos = repos || [];
-      if (this.draftRepoId !== previousMain) this._resolveAutoEnv(this.draftRepoId);
+      if (this.draftRepoId !== previousMain && this.workspaceMode === "chat") this._resolveAutoEnv(this.draftRepoId);
+    },
+
+    // Whether Send hands the draft off: a new session in Hand off mode, or one whose first chat turn was refused.
+    get sendsHandOff() {
+      return (!this.thread || this.firstTurnRefused) && this.workspaceMode === "handoff";
+    },
+
+    get workspaceCap() {
+      return this.workspaceMode === "chat" ? config.maxChatRepos : config.maxHandoffRepos;
+    },
+
+    // Why the current list can't go back to Chat, or "": switching never trims the list, the user does.
+    get chatBlockedReason() {
+      const extra = this.draftRepos.length - config.maxChatRepos;
+      if (extra > 0) return formatBraces(this._labels.chatOver, { max: config.maxChatRepos, count: extra });
+      const seen = new Set();
+      for (const { repo_id: repo } of this.draftRepos) {
+        if (seen.has(repo)) return formatBraces(this._labels.chatDuplicate, { repo });
+        seen.add(repo);
+      }
+      return "";
+    },
+
+    // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
+    get workspaceAutoEnvLabel() {
+      return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
+    },
+
+    setWorkspaceMode(mode) {
+      if (mode === this.workspaceMode || (mode === "chat" && this.chatBlockedReason)) return;
+      this.workspaceMode = mode;
+      const chat = mode === "chat";
+      if (chat) this._resolveAutoEnv(this.draftRepoId);
+      window.dispatchEvent(new CustomEvent("daiv:workspace-limits", {
+        detail: { maxRepos: this.workspaceCap, uniqueRepos: chat, showMain: chat },
+      }));
     },
 
     async _resolveAutoEnv(repoId) {
@@ -539,84 +565,6 @@
     toggleSheet(name) {
       if (this.sheet === name) this.closeSheet();
       else this.openSheet(name);
-    },
-
-    // ---------- Tools (MCP servers) -----------------------------------
-
-    // One ordered list for every row the sheet draws — switchable first, then enabled,
-    // then by name. Order is computed once per expand and held in ``mcpOrder`` so toggling
-    // never reshuffles the list; search filters that order rather than replacing it.
-    // Unavailable servers sort last and render inert, but stay listed: dropping them here
-    // would drop them from the next selection this page posts, and keep them out of the
-    // thread long after the outage was fixed.
-    get mcpVisible() {
-      const byName = new Map(this.mcpCatalog.map((s) => [s.name, s]));
-      const ordered = this.mcpOrder.map((n) => byName.get(n)).filter(Boolean);
-      const q = this.mcpQuery.trim().toLowerCase();
-      return q ? ordered.filter((s) => s.name.toLowerCase().includes(q)) : ordered;
-    },
-
-    // Drives the badge dot on the options trigger. The env can't change mid-thread, so a
-    // selection that deviates from the pool defaults is the only thing the dot can ever be
-    // reporting — the same deviation the server stores as ``Session.mcp_overrides``.
-    get mcpDirty() {
-      const defaults = this._defaultMcpNames();
-      return this.mcpSelected.length !== defaults.length
-        || defaults.some((name) => !this.isMcpOn(name));
-    },
-
-    _defaultMcpNames() {
-      return this.mcpCatalog.filter((s) => s.is_default).map((s) => s.name);
-    },
-
-    isMcpOn(name) {
-      return this.mcpSelected.includes(name);
-    },
-
-    toggleMcp(name) {
-      // A broken server (undecryptable headers, a missing env-var reference) loads zero
-      // tools whatever the switch says, so its row is inert rather than silently useless.
-      if (!this.mcpCatalog.some((s) => s.name === name && s.available)) return;
-      this.mcpSelected = this.isMcpOn(name)
-        ? this.mcpSelected.filter((n) => n !== name)
-        : [...this.mcpSelected, name];
-      this._mcpTouched = true;
-    },
-
-    selectNoMcp() {
-      this.mcpSelected = [];
-      this._mcpTouched = true;
-    },
-
-    // Back to the pool defaults — the ``active`` servers, not every server in the list.
-    // An ``on-demand`` server is loadable but opt-in, so reset turns it back off; the
-    // server stores the resulting empty diff, which keeps tracking the admin's defaults.
-    resetMcp() {
-      this.mcpSelected = this._defaultMcpNames();
-      this._mcpTouched = true;
-    },
-
-    toggleMcpList() {
-      this.mcpExpanded = !this.mcpExpanded;
-      if (this.mcpExpanded) this._freezeMcpOrder();
-    },
-
-    _freezeMcpOrder() {
-      this.mcpOrder = [...this.mcpCatalog]
-        .sort((a, b) => {
-          const availDelta = Number(b.available) - Number(a.available);
-          const onDelta = Number(this.isMcpOn(b.name)) - Number(this.isMcpOn(a.name));
-          return availDelta || onDelta || a.name.localeCompare(b.name);
-        })
-        .map((s) => s.name);
-    },
-
-    // "31 tools · filtered to 6" — the effect of MCPServer.tool_filter_mode, not a
-    // second copy of the control.
-    mcpToolsLabel(server) {
-      if (!server.synced) return this._labels.notSynced;
-      const base = `${server.tools} ${server.tools === 1 ? this._labels.tool : this._labels.tools}`;
-      return server.filtered ? `${base} · ${this._labels.filteredTo} ${server.exposed}` : base;
     },
 
     // ---------- "/" autocomplete --------------------------------------
@@ -797,18 +745,6 @@
       // Seed + 60s ticker (the `now` field explains why reassignment re-renders labels).
       this.now = Date.now();
       this._nowTimer = setInterval(() => { this.now = Date.now(); }, 60000);
-
-      // The server already resolved the thread's stored overrides against the live pool,
-      // so this is the effective selection, not a raw list to re-interpret. It is still
-      // intersected with the catalog — and with the whole pool rather than just the
-      // servers that are healthy right now, since a broken one dropped here would be
-      // dropped from the next selection this page posts and would stay out of the thread
-      // long after the outage was fixed.
-      const stored = loadMcpSelection();
-      this.mcpSelected = stored
-        ? this.mcpCatalog.filter((s) => stored.includes(s.name)).map((s) => s.name)
-        : this._defaultMcpNames();
-      this._freezeMcpOrder();
 
       // The one derivation of the transcript. It subscribes to everything `latestTodos`, `filesTouched`,
       // `latestArtifactsById` and `runBlocks` read — every segment's type, name and payload — so a pushed
@@ -1555,7 +1491,7 @@
     // ---------- User actions ------------------------------------------
 
     canSend(text = this.draftMessage) {
-      if (!text.trim() || this.archived || this.queueing) return false;
+      if (!text.trim() || this.archived || this.queueing || this.handingOff) return false;
       if (this.thread && !this.firstTurnRefused) return true;
       return !!(this.draftRepoId && this.draftRef);
     },
@@ -1583,6 +1519,10 @@
       const agentThinkingLevel = this._agentThinkingLevel
         || this.$root?.querySelector?.('input[name="agent_thinking_level"]')?.value
         || "";
+
+      if (this.sendsHandOff) {
+        return this._handOff(message, { agentModel, agentThinkingLevel });
+      }
 
       if (!this.thread) {
         const threadId = uuid();
@@ -1662,6 +1602,39 @@
       } finally {
         if (reason !== "queued" && reason !== "handed-over") this._finishTurn(assistantTurn, reason);
       }
+    },
+
+    // The sessions list opens on the batch; until then the draft stays, so a refusal loses nothing.
+    async _handOff(message, { agentModel, agentThinkingLevel }) {
+      this.handingOff = true;
+      this.handOffError = "";
+      const body = {
+        prompt: message,
+        repos: this.draftRepos,
+        agent_model: agentModel,
+        agent_thinking_level: agentThinkingLevel,
+      };
+      if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
+      if (this._mcpTouched) body.mcp_servers = [...this.mcpSelected];
+      try {
+        const resp = await fetch(config.batchEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json", "X-CSRFToken": this.csrfToken },
+          body: JSON.stringify(body),
+          credentials: "include",
+        });
+        if (resp.ok) {
+          const { batch_id: batchId } = await resp.json();
+          window.location.assign(`${config.sessionsUrl}?batch=${encodeURIComponent(batchId)}`);
+          return;
+        }
+        // The chat's own wording for a 404 or 409 is about a conversation; a hand-off has none.
+        this.handOffError = await formatHttpError(resp, {});
+      } catch (err) {
+        console.error("chat: failed to hand off", err);
+        this.handOffError = "Connection lost — please retry.";
+      }
+      this.handingOff = false;
     },
 
     // Only user turns: a streamed assistant turn's client-minted id slips past ag_ui_langgraph's id dedupe, so
@@ -2182,6 +2155,10 @@
       });
     },
   };
+  return window.mergeAlpine(
+    component,
+    window.mcpSelection({ catalog: loadMcpCatalog(), selected: loadMcpSelection() }),
+  );
   };
 
   // Measured once: user text never changes and the keyed x-for keeps each node across a fetch's `turns` swap. Both the

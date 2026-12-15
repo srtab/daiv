@@ -1,0 +1,39 @@
+{% load i18n %}
+<section id="next-runs"
+         class="panel next-runs{% if paused %} next-runs--paused{% endif %}"
+         aria-labelledby="next-runs-title"
+         aria-live="polite">
+    <div class="next-runs__head">
+        <h2 id="next-runs-title" class="label-caps text-text-faint">{% translate "Next runs" %}</h2>
+        {% if paused %}
+        <span class="next-runs__countdown">{% translate "paused" %}</span>
+        {% elif next_runs and not error %}
+        <time class="next-runs__countdown" data-countdown datetime="{{ next_runs.0.at|date:'c' }}">{{ countdown_text }}</time>
+        {% endif %}
+    </div>
+    {% if paused %}<input type="hidden" name="paused" value="1">{% endif %}
+    {% if ran %}
+    <p class="next-runs__note">{{ ran }}</p>
+    {% elif error %}
+    <p class="field-error next-runs__note">{{ error }}</p>
+    {% elif next_runs %}
+    <ol class="next-runs__list">
+        {% for run in next_runs %}
+        <li class="next-runs__row">
+            <span class="next-runs__tile{% if forloop.first %} next-runs__tile--first{% endif %}">
+                <span class="next-runs__month">{{ run.at|date:"M" }}</span>
+                <span class="next-runs__day">{{ run.at|date:"j" }}</span>
+            </span>
+            <div class="min-w-0 grow">
+                <p class="next-runs__date">{{ run.at|date:"D, M j" }}</p>
+                <p class="next-runs__time">{{ run.at|date:"H:i T" }}</p>
+            </div>
+            {% if not paused %}<span class="next-runs__relative">{{ run.relative }}</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+    {% if paused %}<p class="next-runs__note">{% translate "Won’t run until you resume it." %}</p>{% endif %}
+    {% else %}
+    <p class="next-runs__note">{% translate "No runs to come." %}</p>
+    {% endif %}
+</section>

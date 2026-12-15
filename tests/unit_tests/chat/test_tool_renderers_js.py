@@ -490,8 +490,13 @@ def test_write_file_changed_is_the_new_content_without_line_numbers():
 
 
 def test_grep_invalid_js_regex_still_renders():
-    html = _body("grep", {"pattern": "(?i)foo", "output_mode": "content"}, result="a.py:\n  3: Foo")
+    html = _body("grep", {"pattern": "[[:alpha:]]oo", "output_mode": "content"}, result="a.py:\n  3: Foo")
     assert "Foo" in html and "<mark>" not in html
+
+
+def test_grep_marks_a_case_insensitive_pattern():
+    html = _body("grep", {"pattern": "(?i)foo", "output_mode": "content"}, result="a.py:\n  3: Foo and FOO")
+    assert html.count("<mark>") == 2 and "<mark>Foo</mark>" in html and "<mark>FOO</mark>" in html
 
 
 def test_grep_marks_the_pattern_and_leaves_the_count_to_the_row():

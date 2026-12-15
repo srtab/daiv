@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from notifications.channels.renderers.base import Row, breakdown_value, fmt_duration, repo_list, usage_rows
+from notifications.channels.renderers.base import (
+    Row,
+    breakdown_value,
+    fmt_duration,
+    merge_request_rows,
+    repo_list,
+    usage_rows,
+)
 from notifications.choices import EventType
 
 if TYPE_CHECKING:
@@ -57,7 +64,7 @@ def _pipeline_watch_exhausted(ctx: dict) -> list[Row]:
         rows.append(Row("Failing jobs", ", ".join(jobs), wide=True))
     if pipeline_url := ctx.get("pipeline_url"):
         # Already absolute (a CI host URL), so it must not go through link_of().
-        rows.append(Row("Pipeline", pipeline_url, wide=True))
+        rows.append(Row("Pipeline", pipeline_url, wide=True, whole_lines=True))
     return rows
 
 
@@ -89,6 +96,9 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
 
 
 def event_rows(notification: Notification) -> list[Row] | None:
-    """The notification's rows, or ``None`` for an event with no definition yet (channels send plain text)."""
+    """The notification's rows, then the session's merge requests when its context carries them, or ``None`` for an
+    event with no definition yet (channels send plain text)."""
     build = EVENT_ROWS.get(notification.event_type)
-    return None if build is None else build(notification.context)
+    if build is None:
+        return None
+    return [*build(notification.context), *merge_request_rows(notification.context)]

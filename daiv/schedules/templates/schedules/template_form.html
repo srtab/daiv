@@ -34,12 +34,6 @@
 {% endif %}
 
 <form method="post"
-      x-data="{
-          frequency: '{{ form.frequency.value|default:'daily' }}',
-          time: '{{ form.time.value|time:'H:i' }}',
-          get showTime() { return this.frequency !== 'hourly' && this.frequency !== 'custom' },
-          get showCron() { return this.frequency === 'custom' }
-      }"
       class="panel mt-8">
     {% csrf_token %}
 
@@ -62,20 +56,8 @@
         {% translate "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose." %}
     </p>
 
-    <div class="mt-6 grid grid-cols-3 gap-4">
-        <div class="col-span-2">
-            {% include "core/_segmented_field.html" with field=form.frequency model="frequency" %}
-        </div>
-        <div x-show="showCron" x-cloak>
-            <label for="id_cron_expression" class="field-label">Cron <span class="text-status-fail">*</span></label>
-            <input type="text" name="cron_expression" id="id_cron_expression" value="{{ form.cron_expression.value|default:'' }}" maxlength="100" class="mt-2 font-mono">
-            {% if form.cron_expression.errors %}<p class="field-error">{{ form.cron_expression.errors.0 }}</p>{% endif %}
-        </div>
-        <div x-show="showTime" x-cloak>
-            <label for="id_time" class="field-label">Time <span class="text-status-fail">*</span></label>
-            <input type="time" name="time" id="id_time" x-model="time" class="mt-2 !w-auto">
-            {% if form.time.errors %}<p class="field-error">{{ form.time.errors.0 }}</p>{% endif %}
-        </div>
+    <div class="mt-6">
+        {% include "schedules/_cadence_fields.html" with form=form with_run_at=False %}
     </div>
 
     <div class="mt-6 border-t border-border"></div>

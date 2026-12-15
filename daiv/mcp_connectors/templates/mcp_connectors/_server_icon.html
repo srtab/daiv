@@ -1,0 +1,1 @@
+{% load icon_tags %}{% if icon.src %}<img src="{{ icon.src }}" alt="" class="{{ size }}">{% elif icon.brand %}{% icon icon.brand size %}{% else %}{{ icon.letter }}{% endif %}

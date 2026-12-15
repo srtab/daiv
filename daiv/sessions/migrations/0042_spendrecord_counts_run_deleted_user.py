@@ -58,7 +58,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="spendrecord",
             name="user",
-            field=models.ForeignKey(
+            field=models.ForeignKey(  # ty: ignore[deprecated]
                 blank=True,
                 db_index=False,
                 null=True,

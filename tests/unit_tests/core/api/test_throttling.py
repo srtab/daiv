@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.core.cache import cache
 
@@ -6,6 +7,7 @@ import pytest
 
 from accounts.models import User
 from core.api.throttling import JobsRateThrottle, SpendRateThrottle
+from core.models import SiteConfiguration
 
 
 @pytest.fixture(autouse=True)
@@ -79,3 +81,17 @@ def test_a_linked_accounts_ci_identity_tokens_share_its_users_bucket():
 
     assert JobsRateThrottle("1/hour").allow_request(_authed(user)) is True
     assert JobsRateThrottle("1/hour").allow_request(_authed(_ci_identity("9", "a", user=user))) is False
+
+
+def test_site_rate_is_read_on_each_request_not_when_the_throttle_is_built():
+    """``django-admin migrate`` imports the API modules, building their throttles, for its system checks before it
+    applies the migration a new ``SiteConfiguration`` field needs."""
+    user = User(pk=1, username="a")
+
+    with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", return_value=None) as fetch:
+        throttle = JobsRateThrottle()
+        fetch.assert_not_called()
+
+        assert all(throttle.allow_request(_authed(user)) for _ in range(20))  # the default rate, 20/hour
+        assert throttle.allow_request(_authed(user)) is False
+        assert fetch.call_count == 21

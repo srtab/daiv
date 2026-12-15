@@ -84,7 +84,6 @@ GIT_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
 - The checked-out branch is the merge request's target, not its changes. Its changes are at `{{merge_request_head_ref}}`: read them with `git diff HEAD...{{merge_request_head_ref}}` and `git show {{merge_request_head_ref}}:<path>`. If that ref is missing, fetch it with `git fetch origin {{merge_request_head_ref}}:{{merge_request_head_ref}}`.
 - Nothing is committed or pushed in this session's submodules or other repositories either.
 {{/merge_request_from_fork}}
-- Read-only git commands (`git log`, `git diff`, `git status`, `git show`, `git branch`, `git ls-files`, …) are allowed and useful for understanding branch state.
 {{#issue_iid}}
 
 You're currently working on issue #{{issue_iid}}.
@@ -133,17 +132,11 @@ class GitState(AgentState):
     directly to this field instead of a custom post-run event.
     """
 
-    code_changes: Annotated[bool, PrivateStateAttr]
-    """
-    Whether the agent produced code changes that were published to the repository.
-    """
-
     published: NotRequired[bool]
     """
-    Whether *this turn* committed and pushed. Narrower than ``code_changes``, which stays true
-    for a clean tree already on its merge request — so it cannot answer "did this turn push?",
-    which is what the CI watch arms on. The run executor reads it from the checkpoint once the
-    run finishes; chat's ``STATE_SNAPSHOT`` stream never carries it (``STREAMED_STATE_KEYS``).
+    Whether *this turn* committed and pushed: false for a clean tree already on its merge request. The CI watch arms
+    on it and the run records it as changed code. The run executor reads it from the checkpoint once the run
+    finishes; chat's ``STATE_SNAPSHOT`` stream never carries it (``STREAMED_STATE_KEYS``).
     """
 
     diff_stats: NotRequired[dict[str, int]]
@@ -198,7 +191,7 @@ class GitState(AgentState):
 
 def _turn_publish_reset() -> dict[str, Any]:
     """The turn's publish results before anything published; ``abefore_agent`` starts every agent-loop turn from it."""
-    return {"code_changes": False, "published": False, "repo_publishes": [], "main_publish_error": None}
+    return {"published": False, "repo_publishes": [], "main_publish_error": None}
 
 
 LIST_CAP = 20
@@ -753,7 +746,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         *decision* lives in :meth:`GitChangePublisher.publish`, which returns a
         :class:`PublishOutcome`: a no-op turn (clean tree already on its MR, or no changes at
         all) publishes nothing. We map the outcome onto the streamed ``merge_request`` field
-        and the private ``code_changes`` / ``protected_branch_fallback_source`` flags. A merge the agent left with
+        and the ``published`` / private ``protected_branch_fallback_source`` flags. A merge the agent left with
         conflict markers is not published: the turn ends with a reply naming the files instead of failing.
 
         The session's extra repositories publish after the main one, each to its own merge request (see
@@ -918,14 +911,10 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             update["published"] = True
 
         if outcome.merge_request is None:
-            # published + no MR is the branch-visibility degrade (branch pushed, MR pending): record
-            # that work landed so the run isn't persisted as an indistinguishable no-op.
-            if outcome.published:
-                update["code_changes"] = True
             return update or None
 
         self._record_issue_mr(outcome.merge_request, runtime)
-        update |= {"merge_request": outcome.merge_request, "code_changes": True}
+        update["merge_request"] = outcome.merge_request
         if outcome.published:
             update["protected_branch_fallback_source"] = outcome.protected_branch_fallback_source
         return update

@@ -1,5 +1,7 @@
 import asyncio
 import json
+import signal
+from unittest.mock import AsyncMock, Mock
 
 import django
 
@@ -41,11 +43,16 @@ async def api_key(member_user):
 
 
 @pytest.fixture
-async def mcp_app(monkeypatch):
+def asgi(monkeypatch):
     # Importing daiv.asgi re-runs django.setup(), and the test LOGGING then disables every existing logger.
     monkeypatch.setattr(django, "setup", lambda **kwargs: None)
     from daiv import asgi
 
+    return asgi
+
+
+@pytest.fixture
+async def mcp_app(asgi, monkeypatch):
     monkeypatch.setattr(asgi, "_mcp_application", None)
     app = asgi._get_mcp_application()
     started, stop = asyncio.Event(), asyncio.Event()
@@ -114,3 +121,91 @@ async def test_server_info_reports_the_daiv_version(mcp_app, api_key):
 
     async with client:
         assert client.server_info.version == daiv.__version__
+
+
+@pytest.fixture
+def exit_signal_handlers():
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    yield
+    for sig, handler in saved.items():
+        signal.signal(sig, handler)
+
+
+@pytest.fixture
+def live_work(monkeypatch):
+    streams, supervisor = Mock(), Mock(shutdown=AsyncMock())
+    monkeypatch.setattr("core.sse.open_streams", streams)
+    monkeypatch.setattr("chat.api.runner.supervisor", supervisor)
+    return streams, supervisor
+
+
+class _Lifespan:
+    """Plays the server's side of the lifespan protocol against ``daiv.asgi.application``, with a stand-in MCP app
+    that records the messages it receives."""
+
+    def __init__(self, asgi, monkeypatch):
+        self.seen: list[str] = []
+        self._messages: asyncio.Queue = asyncio.Queue()
+        self._started = asyncio.Event()
+
+        async def mcp_app(scope, receive, send):
+            for reply in ("lifespan.startup.complete", "lifespan.shutdown.complete"):
+                self.seen.append((await receive())["type"])
+                await send({"type": reply})
+
+        monkeypatch.setattr(asgi, "_get_mcp_application", lambda: mcp_app)
+        self._app = asgi.application
+
+    async def start(self):
+        async def send(message):
+            if message["type"] == "lifespan.startup.complete":
+                self._started.set()
+
+        self._messages.put_nowait({"type": "lifespan.startup"})
+        self._task = asyncio.create_task(self._app({"type": "lifespan"}, self._messages.get, send))
+        await self._started.wait()
+
+    async def shut_down(self):
+        self._messages.put_nowait({"type": "lifespan.shutdown"})
+        await self._task
+
+
+async def test_an_exit_signal_stops_live_work_then_reaches_the_servers_handler(
+    asgi, monkeypatch, exit_signal_handlers, live_work
+):
+    streams, supervisor = live_work
+    server_got: list[int] = []
+    signal.signal(signal.SIGTERM, lambda signum, frame: server_got.append(signum))
+    lifespan = _Lifespan(asgi, monkeypatch)
+    await lifespan.start()
+
+    signal.raise_signal(signal.SIGTERM)
+    await asyncio.sleep(0)
+
+    assert server_got == [signal.SIGTERM]
+    streams.close_all.assert_called_once_with()
+    supervisor.interrupt_all.assert_called_once_with()
+    await lifespan.shut_down()
+
+
+async def test_lifespan_shutdown_waits_for_interrupted_runs_before_the_mcp_app_shuts_down(
+    asgi, monkeypatch, exit_signal_handlers, live_work
+):
+    streams, supervisor = live_work
+    lifespan = _Lifespan(asgi, monkeypatch)
+    supervisor.shutdown.side_effect = lambda timeout: lifespan.seen.append("chat runs ended")
+    await lifespan.start()
+
+    await lifespan.shut_down()
+
+    assert lifespan.seen == ["lifespan.startup", "chat runs ended", "lifespan.shutdown"]
+    streams.close_all.assert_called_once_with()
+
+
+async def test_a_signal_left_to_its_default_action_is_not_chained(asgi, monkeypatch, exit_signal_handlers, live_work):
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    lifespan = _Lifespan(asgi, monkeypatch)
+    await lifespan.start()
+
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    await lifespan.shut_down()

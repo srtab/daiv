@@ -11,7 +11,7 @@ from sessions.inbox.chat_claim import ChatClaim
 from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
-from accounts.models import APIKey, User
+from accounts.models import User
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.inbox.conftest import amake_event
@@ -20,18 +20,6 @@ from tests.unit_tests.sessions.inbox.conftest import amake_event
 @pytest.fixture
 def client():
     return TestAsyncClient(api)
-
-
-@pytest.fixture
-async def authed():
-    """Return (APIKey, raw_key, user) for authenticated tests."""
-    user = await User.objects.acreate_user(
-        username="chatuser",
-        email="chat@example.com",
-        password="testpass123",  # noqa: S106
-    )
-    key_obj, raw = await APIKey.objects.create_key(user=user, name="Test")
-    return key_obj, raw, user
 
 
 def _auth_headers(raw_key: str, **extra) -> dict:

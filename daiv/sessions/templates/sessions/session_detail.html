@@ -29,6 +29,7 @@
   <script defer src="{% static 'chat/js/transcript-blocks.js' %}"></script>
   <script defer src="{% static 'sessions/js/prompt-box.js' %}"></script>
   <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
+  <script defer src="{% static 'mcp_connectors/js/mcp-selection.js' %}"></script>
   <script defer src="{% static 'chat/js/chat-stream.js' %}"></script>
   {% if session %}
   <script defer src="{% static 'sessions/js/session-sync.js' %}"></script>
@@ -87,10 +88,6 @@
   {% translate "Stopped" as stopped_label %}
   {% translate "Stopped at: {step}" as stopped_at_label %}
   {% translate "Files changed" as files_changed_label %}
-  {% translate "tool" as tool_word %}
-  {% translate "tools" as tools_word %}
-  {% translate "filtered to" as filtered_to_word %}
-  {% translate "not synced yet" as not_synced_word %}
   {% translate "Context: {percent} of {window} used" as aria_context %}
   {% translate "Context: {count} tokens used" as aria_context_no_window %}
   {% translate "Plenty of room" as headroom_ok %}
@@ -103,6 +100,9 @@
   {% translate "output" as output_word %}
   {% translate "Waiting in queue" as waiting_word %}
   {% translate "Auto · {name}" as auto_resolved_label %}
+  {% translate "A chat holds up to {max} repositories. Remove {count} to chat." as chat_over_label %}
+  {% translate "{repo} is listed twice. A chat holds each repository once." as chat_duplicate_label %}
+  {% translate "Auto · per repository" as auto_per_repo_label %}
 
   <div x-data='chat({
          endpoint: "{% url 'api:completions' %}",
@@ -133,17 +133,25 @@
          initialEnvLabel: "{% if selected_sandbox_env %}{{ selected_sandbox_env.name|escapejs }}{% else %}{{ locked_env_fallback|escapejs }}{% endif %}",
          envAutoLabel: "{{ locked_env_fallback|escapejs }}",
          envResolveUrl: "{% url 'api:chat_auto_environment' %}",
+         {% if not session %}
+         batchEndpoint: "{% url 'api:chat_batches' %}",
+         sessionsUrl: "{% url 'session_list' %}",
+         maxChatRepos: {{ max_chat_repos }},
+         maxHandoffRepos: {{ max_handoff_repos }},
+         workspaceMode: "{{ workspace_mode|escapejs }}",
+         {% endif %}
          labels: {
+           {% if not session %}
+           chatOver: "{{ chat_over_label|escapejs }}",
+           chatDuplicate: "{{ chat_duplicate_label|escapejs }}",
+           autoPerRepo: "{{ auto_per_repo_label|escapejs }}",
+           {% endif %}
            file: "{{ file_word|escapejs }}",
            files: "{{ files_word|escapejs }}",
            allDone: "{{ all_done_label|escapejs }}",
            stopped: "{{ stopped_label|escapejs }}",
            stoppedAt: "{{ stopped_at_label|escapejs }}",
            filesChanged: "{{ files_changed_label|escapejs }}",
-           tool: "{{ tool_word|escapejs }}",
-           tools: "{{ tools_word|escapejs }}",
-           filteredTo: "{{ filtered_to_word|escapejs }}",
-           notSynced: "{{ not_synced_word|escapejs }}",
            ariaContext: "{{ aria_context|escapejs }}",
            ariaContextNoWindow: "{{ aria_context_no_window|escapejs }}",
            headroomOk: "{{ headroom_ok|escapejs }}",
@@ -191,7 +199,7 @@
         <div class="notice notice--found mb-4 flex-wrap items-center">
           {% icon "exclamation-triangle" "notice__icon mt-0" %}
           <span class="min-w-0 flex-1">{% translate "This session's state has expired. Start a new session to continue." %}</span>
-          <a href="{% url 'session_new' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
+          <a href="{% url 'session_new_chat' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
         </div>
       {% endif %}
 

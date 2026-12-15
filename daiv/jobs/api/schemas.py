@@ -42,7 +42,7 @@ class JobSubmitRequest(Schema):
     shared_session: bool = Field(
         default=False,
         description="Run every repository in one session: the agent sees all of them and opens one merge request per "
-        "repository it changes. The first repository is the main one. At most 5.",
+        "repository it changes. The first repository is the main one. At most the instance's limit, 5 by default.",
     )
     references: list[RefIn] = Field(
         default_factory=list,

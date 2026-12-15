@@ -417,3 +417,56 @@ async def test_schedule_job_denied_repo_returns_error():
 
     assert result["error"] == "Repository not found or not accessible."
     assert await ScheduledJob.objects.acount() == 0
+
+
+async def _schedule(username: str, **fields):
+    from mcp_api.server import schedule_job
+
+    user = await _user(username)
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+        data = await schedule_job(
+            name="Weekly", prompt="p", repos=[{"repo_id": "a/b", "ref": ""}], time="09:00", **fields
+        )
+    return user, data
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_weekly_defaults_to_monday():
+    user, data = await _schedule("sj_wk_default", frequency=Frequency.WEEKLY)
+
+    assert data["days_of_week"] == [1]
+    assert (await ScheduledJob.objects.aget(user=user)).days_of_week == [1]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_weekly_with_days():
+    user, data = await _schedule("sj_wk_days", frequency=Frequency.WEEKLY, days_of_week=[4, 1])
+
+    assert data["days_of_week"] == [1, 4]
+    assert (await ScheduledJob.objects.aget(user=user)).days_of_week == [1, 4]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_ignores_days_for_daily():
+    user, data = await _schedule("sj_wk_daily", frequency=Frequency.DAILY, days_of_week=[3])
+
+    assert data["days_of_week"] == []
+    assert (await ScheduledJob.objects.aget(user=user)).days_of_week == []
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_invalid_day_returns_error():
+    _user_row, data = await _schedule("sj_wk_bad", frequency=Frequency.WEEKLY, days_of_week=[9])
+
+    assert "Days must be distinct weekdays" in data["error"]
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_list_scheduled_jobs_echoes_days_of_week():
+    from mcp_api.server import list_scheduled_jobs
+
+    user, _data = await _schedule("ls_wk", frequency=Frequency.WEEKLY, days_of_week=[2])
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+        listed = await list_scheduled_jobs()
+
+    assert listed["scheduled_jobs"][0]["days_of_week"] == [2]
