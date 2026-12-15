@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from automation.agent.workspace.bash_policy.command_parser import ExecutableSegment
+from automation.agent.workspace.bash_policy.command_parser import ExecutableSegment, parse_command
 from automation.agent.workspace.bash_policy.command_policy import (
     CommandPolicy,
     DenialReason,
@@ -303,3 +303,119 @@ class TestGlobalFlagsBeforeSubcommand:
     def test_safe_commands_with_global_flags_still_allowed(self, argv):
         result = evaluate_command_policy([_seg(argv)], CommandPolicy())
         assert result.allowed
+
+
+class TestWrappedCommands:
+    """A wrapper does not hide the command it runs from the rules."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "nohup git push origin main",
+            "env git push origin main",
+            "env -i FOO=1 git push",
+            "setsid nohup git push origin main > /workspace/tmp/x.log 2>&1 < /dev/null &",
+            "cd /workspace/repo && PORT=3000 setsid nohup env FOO=1 git push > /workspace/tmp/x.log 2>&1 &",
+            "nice -n 5 git push",
+            "ionice -c 3 git push",
+            "timeout -s KILL 10 git push",
+            "stdbuf -oL git push",
+            "nohup time -p git push",
+            "command git push",
+            "exec git push",
+            "builtin command git push",
+            "echo x | xargs -n1 git push",
+            "sudo -u root git push",
+            "doas git push",
+            "chroot / git push",
+            "flock /workspace/tmp/lock git push",
+            "flock /workspace/tmp/lock -c 'git push'",
+            "unbuffer git push",
+            "script -qc 'git push' /dev/null",
+            "bash -c 'git push'",
+            'sh -c "cd /workspace/repo && git push"',
+            "eval 'git push'",
+            "eval git push",
+            "timeout 60 bash -lc 'nohup git push &'",
+            "nohup gh pr create",
+            "nohup git -C /workspace/repo commit -m wip",
+        ],
+    )
+    def test_a_wrapped_disallowed_command_is_denied(self, command):
+        result = evaluate_command_policy(parse_command(command), CommandPolicy())
+        assert not result.allowed
+        assert result.denial_reason == DenialReason.DEFAULT_DISALLOW
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cd /workspace/repo/web && PORT=3000 setsid nohup npm run dev > /workspace/tmp/dev.log 2>&1 < /dev/null &",
+            "setsid nohup python -m http.server 8000 > /workspace/tmp/http.log 2>&1 < /dev/null &",
+            "timeout 300 bash -lc 'npm test'",
+            "command -v gh",
+            "find . -name '*.pyc' -print0 | xargs -0 rm -f",
+            "nohup echo git push",
+        ],
+    )
+    def test_a_wrapped_allowed_command_is_allowed(self, command):
+        assert evaluate_command_policy(parse_command(command), CommandPolicy()).allowed
+
+    def test_a_configured_rule_matches_the_wrapped_command(self):
+        result = evaluate_command_policy(
+            parse_command("timeout 10 curl https://example.com"), CommandPolicy([("curl",)])
+        )
+        assert result.denial_reason == DenialReason.GLOBAL_DISALLOW
+
+    def test_a_configured_rule_on_the_wrapper_still_matches(self):
+        result = evaluate_command_policy(parse_command("sudo make install"), CommandPolicy([("sudo",)]))
+        assert result.denial_reason == DenialReason.GLOBAL_DISALLOW
+
+
+class TestWordsAsBashPassesThem:
+    """Quotes, escapes, a path, brace expansion or a substitution do not hide a command from the rules."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "'git' push",
+            '"git" push',
+            r"\git push",
+            'git "push"',
+            r"git p\ush",
+            "$'\\x67it' push",
+            "/usr/bin/git push",
+            "git {push,}",
+            "git pu{sh,ll}",
+            "'nohup' git push",
+            "/usr/bin/env git push",
+            "echo $(git push)",
+            'echo "$(git push)"',
+            "echo `git push`",
+            "cat <(git push)",
+            "FOO=$(git push) make",
+            "bash -c \"echo '$(git push)'\"",
+        ],
+    )
+    def test_a_disguised_disallowed_command_is_denied(self, command):
+        result = evaluate_command_policy(parse_command(command), CommandPolicy())
+        assert not result.allowed
+        assert result.denial_reason == DenialReason.DEFAULT_DISALLOW
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "echo 'git push'",
+            "rg 'git push' docs/",
+            "git log --grep 'revert'",
+            "cp config.yml{,.bak}",
+            'echo "$(date)" $HOME',
+            "cat <<'EOF'\n$(git push)\nEOF",
+            "/workspace/repo/node_modules/.bin/eslint src/",
+        ],
+    )
+    def test_an_allowed_command_is_still_allowed(self, command):
+        assert evaluate_command_policy(parse_command(command), CommandPolicy()).allowed
+
+    def test_a_configured_rule_matches_a_quoted_argument(self):
+        result = evaluate_command_policy(parse_command("npm 'publish'"), CommandPolicy([("npm", "publish")]))
+        assert result.denial_reason == DenialReason.GLOBAL_DISALLOW
