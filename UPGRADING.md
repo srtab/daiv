@@ -6,6 +6,7 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 ## Upgrade from 3.0.0
 
 Two changes need steps before you upgrade: who can trigger DAIV, and which hosts DAIV may reach.
+Update the deployment together with DAIV.
 
 ### Check who can trigger DAIV
 
@@ -52,6 +53,20 @@ DAIV now refuses outbound requests that members or the agent point at DAIV's own
 3. If the worker reaches the internet only through a proxy, let the worker resolve public host
    names. `web_fetch` and personal MCP servers refuse a host the worker cannot resolve, even when
    the proxy could.
+
+### Bring the deployment up to date
+
+1. Move daiv-sandbox from 0.6.x to 1.0, following
+   [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md).
+2. If you copied the deployment guide's Nginx configuration, remove its
+   `add_header Strict-Transport-Security` line. DAIV sends that header itself.
+3. If you copied the guide's Compose or Swarm example, stop port 8000 from being reachable from
+   outside the server. Otherwise clients can skip Nginx and set the `X-Forwarded-Proto` header
+   DAIV trusts.
+   - With Compose, publish it as `127.0.0.1:8000:8000`.
+   - With Swarm, block it in your cloud provider's firewall, because Swarm ignores a host IP.
+4. On GitHub, to show a running `/code-review` as a check run, give the GitHub App the **Checks**
+   permission with **Read & Write** access, and accept it on each installation.
 
 ## Upgrade from 2.0.0
 
