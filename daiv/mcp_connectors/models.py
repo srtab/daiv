@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.validators import RegexValidator
@@ -15,6 +17,9 @@ from core.models import EncryptedJSONFieldDescriptor
 from mcp_connectors.constants import MCP_NAME_RE
 from mcp_connectors.icons import ServerIcon, resolve_icon
 from mcp_connectors.validators import validate_http_url
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 _UNSET = object()
 
@@ -64,16 +69,11 @@ class MCPServerQuerySet(models.QuerySet):
         global_count, personal_count = counts["global_count"], counts["personal_count"]
         return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
 
-    def service_account_servers(self):
-        from accounts.models import User
-
-        return self.filter(scope=MCPServer.Visibility.USER, user__in=User.objects.service_accounts())
-
     def _get_if(self, user, pk, allowed):
         server = get_object_or_404(self.select_related("user"), pk=pk)
         if allowed(server, user):
             return server
-        if server.is_user_scoped and not server.user.is_service_account:
+        if server.is_user_scoped and server.service_account is None:
             raise Http404("Not found")
         raise PermissionDenied("Admin required")
 
@@ -89,12 +89,7 @@ class MCPServerQuerySet(models.QuerySet):
     def viewable_get(self, user, pk):
         """Fetch ``pk`` for READING (``viewable_by``). A global server is everyone's, so a refusal is a 404, but a
         service account's server is admin-managed, so a member refused it gets a ``PermissionDenied``."""
-        server = self.viewable_by(user).filter(pk=pk).first()
-        if server is not None:
-            return server
-        if self.service_account_servers().filter(pk=pk).exists():
-            raise PermissionDenied("Admin required")
-        raise Http404("Not found")
+        return self._get_if(user, pk, lambda server, user: not server.is_user_scoped or server.manageable_by(user))
 
 
 class MCPServer(TimeStampedModel):
@@ -274,12 +269,18 @@ class MCPServer(TimeStampedModel):
         modes = [header.get("mode") for header in rows]
         return {"stored": modes.count(self.HeaderMode.LITERAL), "env": modes.count(self.HeaderMode.ENV_REF)}
 
+    @property
+    def service_account(self) -> User | None:
+        """The service account whose personal server this is, or ``None`` for a person's or a global one."""
+        owner = self.user if self.is_user_scoped else None
+        return owner if owner is not None and owner.is_service_account else None
+
     def editable_by(self, user) -> bool:
         """GLOBAL → admins; USER → its owner only, or any admin when the owner is a service account."""
         if self.is_user_scoped:
             if self.user_id == user.id:
                 return True
-            return bool(user.is_admin) and self.user is not None and self.user.is_service_account
+            return bool(user.is_admin) and self.service_account is not None
         return bool(user.is_admin)
 
     def manageable_by(self, user) -> bool:

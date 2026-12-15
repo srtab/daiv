@@ -5,6 +5,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
 
 import pytest
 from dashboard.service_accounts import ServiceAccountPage
@@ -164,14 +165,6 @@ class TestRule:
         _pause(_session(member_user, SessionOrigin.PIPELINE_WEBHOOK, days_ago=1, archived_at=timezone.now()))
 
         assert NeedsYou(member_user).count() == 0
-
-
-@pytest.fixture
-def admins(admin_user, member_user):
-    """``admin_user`` and Dora are active admins; Eli is an inactive admin."""
-    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
-    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
-    return admin_user, dora
 
 
 def _rt_session(service_account, *, status=RunStatus.WAITING_INPUT, audience=None, **fields) -> Session:
@@ -359,13 +352,14 @@ class TestServiceAccountCantRun:
         [item] = NeedsYou(admins[1]).items()
 
         assert _heard(admins[0]) == _heard(admins[1]) == [("cant-run", "RT", False)]
-        assert (item.title, item.detail, item.url, item.since) == (
+        since = User.objects.get(pk=service_account.pk).default_model_failing_since
+        assert (item.title, item.detail, item.url, item.at, item.time) == (
             "RT",
             "Default model off:model-x is no longer available",
             reverse("service_account_detail", args=[service_account.pk]),
-            True,
+            since,
+            f"since {date_format(timezone.localtime(since), 'M j, H:i')}",
         )
-        assert item.at == User.objects.get(pk=service_account.pk).default_model_failing_since
         assert NeedsYou(admins[0]).count() == 1
         assert NeedsYou(member_user).count() == 0
 

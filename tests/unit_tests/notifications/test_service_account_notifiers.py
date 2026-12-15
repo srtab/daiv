@@ -13,7 +13,7 @@ from notifications.policy import SOURCE_USER
 from notifications.service_account_notifiers import emit_default_model_refused, emit_key_expiry
 from notifications.services import notify
 
-from accounts.models import APIKey, Role, User
+from accounts.models import APIKey, User
 
 pytestmark = pytest.mark.django_db
 
@@ -23,13 +23,6 @@ BODY = (
     "DAIV refused a new job from RT: its default model, off:model-x, is no longer available, and the job named none. "
     "RT's new jobs that name no model fail until you pick another model or go back to the default."
 )
-
-
-@pytest.fixture
-def admins(admin_user):
-    """The active admins, admin and dora; ivo is an inactive admin."""
-    User.objects.create_user(username="ivo", email="ivo@test.com", role=Role.ADMIN, is_active=False)
-    return [admin_user, User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)]
 
 
 @pytest.fixture

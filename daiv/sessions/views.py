@@ -640,8 +640,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["waiting_since"] = waiting_since.isoformat() if waiting_since else ""
         ctx["turns"] = state.turns
         ctx["can_act"] = state.can_act
-        ctx["read_only_reason"] = state.read_only_reason
-        ctx["runs_as_you"] = state.runs_as_you
+        ctx["read_only_reason"] = state.continuation.read_only_reason
+        ctx["runs_as_you"] = state.continuation.runs_as_you
         ctx["header"] = state.header
         ctx["archived"] = session.archived_at is not None
         ctx["max_title_length"] = MAX_TITLE_LENGTH
@@ -663,8 +663,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
     def _fallback_account(self, session: Session) -> User | None:
         """The service account that owns ``session``, for an admin viewer while its audience is the admin fallback:
         no audience run yet, or one whose stored audience is the fallback or missing."""
-        account = session.user
-        if not self.request.user.is_admin or account is None or not account.is_service_account:
+        account = session.service_account
+        if not self.request.user.is_admin or account is None:
             return None
         audience_run = Run.objects.ended_by_session_owner(session.pk, account.pk).values("pk")[:1]
         chosen = Run.objects.filter(pk=Subquery(audience_run), audience__fallback=False).exists()

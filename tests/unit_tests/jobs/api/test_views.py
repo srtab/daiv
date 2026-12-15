@@ -924,7 +924,6 @@ async def test_submit_job_access_revoked_before_submit_returns_opaque_404(authen
 @pytest.mark.django_db(transaction=True)
 async def test_submit_job_as_a_service_account_returns_opaque_404(service_account):
     from codebase.authorization import assert_can_run
-    from codebase.conf import settings as codebase_settings
     from codebase.models import RepositoryCatalog
 
     await RepositoryCatalog.objects.acreate(
@@ -1225,7 +1224,6 @@ async def test_a_job_on_a_merge_request_names_its_caller_by_their_linked_account
 ):
     from allauth.socialaccount.models import SocialAccount
 
-    from codebase.base import GitPlatform
     from codebase.conf import settings as codebase_settings
 
     if extra_data is not None:
@@ -1283,7 +1281,6 @@ def ci_token(mock_repo_client):
     import jwt
 
     from accounts.api.ci_identity import CIIdentityVerifier
-    from codebase.base import GitPlatform
     from codebase.conf import settings as codebase_settings
     from codebase.models import RepositoryCatalog
     from core.conf import settings as core_settings
@@ -1501,12 +1498,6 @@ RT_REPO = "acme/web-shop"
 NOT_FOUND = (404, {"detail": "Repository not found or not accessible."})
 
 
-@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=["gitlab", "github"])
-def connected_platform(request):
-    with patch.object(codebase_settings, "CLIENT", request.param):
-        yield request.param.value
-
-
 @pytest.fixture
 async def rt_client(service_account):
     _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
@@ -1545,14 +1536,14 @@ class TestServiceAccountJobs:
         ],
     )
     async def test_a_repository_out_of_its_reach_answers_not_found(
-        self, service_account, rt_client, connected_platform, catalog, listed, removed
+        self, service_account, rt_client, platform, catalog, listed, removed
     ):
-        await _list(service_account, connected_platform, "acme/other")
+        await _list(service_account, platform, "acme/other")
         if catalog is not None:
-            await _catalog_row(connected_platform, "acme/other")
-            await _catalog_row(connected_platform, stale=catalog == "stale")
+            await _catalog_row(platform, "acme/other")
+            await _catalog_row(platform, stale=catalog == "stale")
         if listed:
-            await _list(service_account, connected_platform)
+            await _list(service_account, platform)
         if removed:
             await sync_to_async(ServiceAccountRepository.objects.remove)(service_account, RT_REPO)
 
@@ -1563,10 +1554,10 @@ class TestServiceAccountJobs:
         assert await Run.objects.acount() == 0
 
     async def test_a_listed_repository_runs_again_once_its_catalog_row_is_fresh(
-        self, service_account, rt_client, connected_platform
+        self, service_account, rt_client, platform
     ):
-        row = await _catalog_row(connected_platform, stale=True)
-        await _list(service_account, connected_platform)
+        row = await _catalog_row(platform, stale=True)
+        await _list(service_account, platform)
 
         with _real_access():
             refused = await rt_client.post("/jobs", json=_rt_body())
@@ -1576,11 +1567,9 @@ class TestServiceAccountJobs:
 
         assert (refused.status_code, accepted.status_code) == (404, 202)
 
-    async def test_a_job_on_a_listed_repository_runs_as_the_service_account(
-        self, service_account, rt_client, connected_platform
-    ):
-        await _catalog_row(connected_platform)
-        await _list(service_account, connected_platform)
+    async def test_a_job_on_a_listed_repository_runs_as_the_service_account(self, service_account, rt_client, platform):
+        await _catalog_row(platform)
+        await _list(service_account, platform)
 
         with _real_access():
             response = await rt_client.post("/jobs", json=_rt_body())
@@ -1656,7 +1645,7 @@ async def _subscriber_client(service_account, username: str, level: str) -> tupl
 @pytest.mark.django_db(transaction=True)
 class TestSubscriberFollowUps:
     async def test_a_subscriber_who_writes_it_continues_a_service_account_s_session_as_themselves(
-        self, service_account, connected_platform
+        self, service_account, platform
     ):
         from notifications.models import RunAudience
         from notifications.run_notifiers import resolve_recipients
@@ -1678,7 +1667,7 @@ class TestSubscriberFollowUps:
 
     @pytest.mark.parametrize(("level", "submodule"), [("read", ""), ("write", "acme/lib")], ids=["reader", "blind"])
     async def test_a_subscriber_who_can_t_answer_it_gets_thread_not_found(
-        self, service_account, connected_platform, level, submodule
+        self, service_account, platform, level, submodule
     ):
         _user, client = await _subscriber_client(service_account, "bruno", level)
         session = await _rt_waiting(service_account, submodule=submodule)

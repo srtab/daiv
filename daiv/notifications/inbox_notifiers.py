@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
-from notifications.audience import is_service_account_session, reader_why, session_audience
+from notifications.audience import reader_why, session_audience
 from notifications.channels.registry import enabled_channel_types
 from notifications.policy import notification_source_for_inbox_pause
-from notifications.run_notifiers import deliver_to_audience, deliver_to_recipients
+from notifications.run_notifiers import deliver_to_recipients
 
 if TYPE_CHECKING:
     from sessions.models import Session
@@ -38,26 +39,24 @@ def emit_inbox_paused(*, session: Session, first_blocked_event_id: str, runs_in_
         "session_title": name,
         "runs_in_a_row": runs_in_a_row,
     }
-    source_type, source_id, event_type = notification_source_for_inbox_pause(session, first_blocked_event_id)
-    key = {
-        "source_type": source_type,
-        "source_id": source_id,
-        "event_type": event_type,
-        "link_url": reverse("session_detail", kwargs={"thread_id": session.thread_id}),
-        "channels": enabled_channel_types(),
-        "session": session,
-    }
-    if is_service_account_session(session):
-        account = session.user
-        audience = session_audience(session)
-        deliver_to_audience(
-            audience.members,
-            lambda reader: reader_why(account, session.repo_id, reader, fallback=audience.fallback),
-            subject=_("DAIV paused {account}'s session on {repo}").format(account=account.name, repo=session.repo_id),
-            body=body,
-            context=context,
-            **key,
-        )
+    if (account := session.service_account) is not None:
+        recipients, fallback = session_audience(session)
+        subject = _("DAIV paused {account}'s session on {repo}").format(account=account.name, repo=session.repo_id)
+        why_for = partial(reader_why, account, session.repo_id, fallback=fallback)
     else:
+        recipients, why_for = [session.user], None
         subject = _("DAIV paused on {name}").format(name=name)
-        deliver_to_recipients([session.user], subject=subject, body=body, context=context, **key)
+    source_type, source_id, event_type = notification_source_for_inbox_pause(session, first_blocked_event_id)
+    deliver_to_recipients(
+        recipients,
+        source_type=source_type,
+        source_id=source_id,
+        event_type=event_type,
+        subject=subject,
+        body=body,
+        link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
+        channels=enabled_channel_types(),
+        context=context,
+        session=session,
+        why_for=why_for,
+    )

@@ -23,7 +23,6 @@ from sessions.models import (
     SessionOrigin,
 )
 
-from accounts.models import Role, User
 from codebase.models import RepositoryAccess
 from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
 
@@ -246,14 +245,6 @@ class TestRecipient:
 
 RT_WHY = "No subscriber of acme/infra can read it, so every admin got this. Add a subscriber on RT's page."
 STOPPED = "I stopped after 3 attempts and CI is still failing: tests, lint."
-
-
-@pytest.fixture
-def admins(admin_user):
-    """The active admins, admin and dora; eli is an inactive admin."""
-    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
-    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
-    return [admin_user, dora]
 
 
 @pytest.fixture

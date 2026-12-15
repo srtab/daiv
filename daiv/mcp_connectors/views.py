@@ -442,8 +442,8 @@ def _requested_owner(request) -> User | None:
 
     Anything but a service account is a 404, and anyone but an admin gets a ``PermissionDenied``.
     """
-    raw = request.GET.get("owner") or request.POST.get("owner")
-    if raw is None:
+    raw = request.GET.get("owner")
+    if not raw:
         return None
     account = User.objects.service_accounts().filter(pk=int(raw)).first() if raw.isdecimal() else None
     if account is None:

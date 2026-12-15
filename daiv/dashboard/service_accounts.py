@@ -109,11 +109,6 @@ class ServiceAccountPage:
         return KeyRow(key=key, state=state, days_left=days_left)
 
     def server_rows(self) -> list[ServerRow]:
-        servers = (
-            MCPServer.objects
-            .filter(scope=MCPServer.Visibility.USER, user=self.account)
-            .select_related("user")
-            .order_by("name")
-        )
+        servers = MCPServer.objects.user_servers(self.account).select_related("user")  # ty: ignore[missing-attribute]
         rows = ServerList(self.viewer)
         return [rows.row(server) for server in servers]

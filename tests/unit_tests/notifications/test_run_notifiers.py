@@ -869,14 +869,6 @@ RT_REPO = "acme/infra"
 RT_WHY = "No subscriber of acme/infra can read it, so every admin got this. Add a subscriber on RT's page."
 
 
-@pytest.fixture
-def admins(admin_user):
-    """The active admins, admin and dora; eli is an inactive admin."""
-    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
-    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
-    return [admin_user, dora]
-
-
 def _account_run(account, *, status=EnvelopeStatus.FAILED, summary="Disk is full", findings=0, scheduled_job=None):
     origin = SessionOrigin.SCHEDULE if scheduled_job else SessionOrigin.API_JOB
     session = _session(

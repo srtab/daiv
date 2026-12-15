@@ -28,7 +28,7 @@ from sessions.signal_defs import run_finished
 from sessions.turns import tool_call_segment
 
 from accounts.models import User
-from codebase.base import GitPlatform, Job, MergeRequest, Pipeline
+from codebase.base import Job, MergeRequest, Pipeline
 from codebase.base import User as PlatformUser
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
@@ -43,13 +43,6 @@ if TYPE_CHECKING:
 def _no_cached_merge_requests():
     """The session page caches merge request lookups per repository branch, which tests share."""
     cache.clear()
-
-
-@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-def platform(request):
-    """The connected git platform, each in turn."""
-    with patch.object(codebase_settings, "CLIENT", request.param):
-        yield request.param.value
 
 
 def grant_access(user, repo_id: str, level: str = "write") -> None:

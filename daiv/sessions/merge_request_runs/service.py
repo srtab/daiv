@@ -261,7 +261,7 @@ class MergeRequestRuns:
         if comment.location is not None:
             payload["location"] = comment.location.model_dump()
         if use_max:
-            payload["agent_model"], payload["agent_thinking_level"] = RunStarter.pinned_model(use_max)
+            payload["agent_model"], payload["agent_thinking_level"] = RunStarter.pinned_max_model()
         source_key = self._source_key(comment)
         assert ownership.session is not None  # find_open makes a session for a deleted owning one
         result = await Inbox(ownership.session.thread_id).apost(

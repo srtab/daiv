@@ -918,11 +918,6 @@ class TestServiceAccountsStayOffPeoplesPages:
 
 @pytest.mark.django_db
 class TestServiceAccountSubscriberPickerView:
-    @pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-    def platform(self, request):
-        with patch.object(codebase_settings, "CLIENT", request.param):
-            yield request.param
-
     @pytest.fixture
     def web_shop(self, service_account, platform):
         return ServiceAccountRepository.objects.create(

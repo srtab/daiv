@@ -187,13 +187,6 @@ def _admin(username: str) -> User:
 
 
 @pytest.fixture
-def admins(admin_user):
-    """The active admins, admin and dora; eli is an inactive admin."""
-    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
-    return [admin_user, _admin("dora")]
-
-
-@pytest.fixture
 def account_schedule(service_account):
     return ScheduledJob.objects.create(
         user=service_account,

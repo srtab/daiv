@@ -1,5 +1,4 @@
 import logging
-from uuid import uuid4
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -9,7 +8,6 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
-from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
 
@@ -24,7 +22,7 @@ from accounts.forms import (
     UserCreateForm,
     UserUpdateForm,
 )
-from accounts.models import APIKey, Kind, User
+from accounts.models import APIKey, User
 from accounts.subscribers import RepositorySubscribers
 from codebase.base import normalize_repo_id
 from codebase.models import ServiceAccountRepository
@@ -62,11 +60,9 @@ class UserPickerView(LoginRequiredMixin, TemplateView):
         users = User.objects.people() if self.request.GET.get("people") == "1" else User.objects.all()
         context["users"] = (
             users
-            .filter(is_active=True)
-            .filter(Q(username__icontains=query) | Q(email__icontains=query) | Q(name__icontains=query))
+            .active_matching(query)
             .exclude(pk__in=exclude_ids)
-            .only("pk", "username", "name", "email", "kind")
-            .order_by("username")[:PICKER_USERS_LIMIT]
+            .only("pk", "username", "name", "email", "kind")[:PICKER_USERS_LIMIT]
         )
         return context
 
@@ -185,8 +181,7 @@ class UserListView(AdminRequiredMixin, FilterView):
     strict = False
 
     def get_queryset(self):
-        now = timezone.now()
-        usable = Q(api_keys__revoked=False) & (Q(api_keys__expires_at__isnull=True) | Q(api_keys__expires_at__gt=now))
+        usable = Q(api_keys__in=APIKey.objects.get_usable_keys())
         # A subquery, not a second Count: joining another relation would multiply the key count.
         listed = (
             ServiceAccountRepository.objects
@@ -246,11 +241,9 @@ class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
 
     def form_valid(self, form):
         name = form.cleaned_data["name"]
-        account = User(username=f"service_{uuid4().hex[:12]}", name=name, kind=Kind.SERVICE)
-        account.set_unusable_password()
         try:
             with transaction.atomic():
-                account.save()
+                account = User.objects.create_service_account(name)
         except IntegrityError:
             message = form.taken_message(name)
             if message is None:

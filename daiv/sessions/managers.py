@@ -54,9 +54,10 @@ def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> 
 
 def _subscriber_q(user: User) -> models.Q:
     """Sessions of a service account whose list subscribes ``user`` to their main repository, while ``user`` writes
-    every repository of the session and reads every submodule it fetched (AD-7, INV-5); an admin, who writes
+    every repository of the session and reads every submodule it fetched; an admin, who writes
     everywhere, needs only the subscription. Builds with no DB read."""
-    from codebase.authorization import readable_repo_ids_subquery, writable_repo_ids_subquery
+    from codebase.authorization import lazy_repo_ids
+    from codebase.base import RepoAccessLevel
     from codebase.models import ServiceAccountRepository
 
     subscribed = models.Q(
@@ -70,8 +71,8 @@ def _subscriber_q(user: User) -> models.Q:
         return subscribed
     return (
         subscribed
-        & _readable_repos_q(writable_repo_ids_subquery(user), "pk")
-        & _reads_fetched_submodules_q(readable_repo_ids_subquery(user), "pk")
+        & _readable_repos_q(lazy_repo_ids(user, min_level=RepoAccessLevel.WRITE), "pk")
+        & _reads_fetched_submodules_q(lazy_repo_ids(user, min_level=RepoAccessLevel.READ), "pk")
     )
 
 
@@ -375,15 +376,15 @@ class RunQuerySet(models.QuerySet["Run"]):
             .filter(repo_id=models.OuterRef("repo_id"), prompt=models.OuterRef("prompt"))
             .exclude(prompt="")
         )
-        retry = same_prompt.filter(_started_by_q(user))
-        account_retry = same_prompt.filter(user=models.OuterRef("user"), user__in=User.objects.service_accounts())
-        return self.annotate(retried=models.Exists(rerun) | models.Exists(retry) | models.Exists(account_retry))
+        by_the_account = models.Q(user=models.OuterRef("user"), user__in=User.objects.service_accounts())
+        retry = same_prompt.filter(_started_by_q(user) | by_the_account)
+        return self.annotate(retried=models.Exists(rerun) | models.Exists(retry))
 
     def ended_by_session_owner(self, session: Any = None, owner: Any = None) -> models.QuerySet[Run]:
         """The ended runs of ``session`` that its ``owner`` started, newest first. Without them, both come from an outer
         ``Session`` row, for a ``Subquery``.
 
-        The first is a service-account session's audience run: an unended run has no audience yet (AD-6).
+        The first is a service-account session's audience run: an unended run has no audience yet.
         """
         from sessions.models import RunStatus
 

@@ -22,7 +22,7 @@ from accounts.models import APIKey
 from core.constants import TASK_PRIORITY_NOTIFICATION, TASK_QUEUE_INTERACTIVE
 from core.site_settings import site_settings
 from core.utils import locked_task
-from notifications.audience import audience_ids, is_service_account_run
+from notifications.audience import audience_ids
 from notifications.channels.registry import get_channel
 from notifications.choices import DeliveryStatus, EnvelopeStatus
 from notifications.classification.envelopes import build_actionable_item, validate_actionable
@@ -202,7 +202,7 @@ async def classify_run_task(run_id: str) -> None:
         await sync_to_async(_notify_classified, thread_sensitive=True)(run, envelope)
         # After notifying, so the notification's own poke and this one reach the reader as one burst.
         if NeedsYou.lists_envelope(run.trigger_type, status):
-            if is_service_account_run(run):
+            if run.service_account is not None:
                 for member_id in await sync_to_async(audience_ids, thread_sensitive=True)(run):
                     await aneeds_you_changed(member_id)
             else:

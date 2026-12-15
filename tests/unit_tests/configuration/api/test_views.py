@@ -29,12 +29,12 @@ class TestServiceAccountModelUpdate:
         saved = _patch(admin_client, service_account, agent_model=SONNET, agent_thinking_level="high")
 
         assert saved.status_code == 200
-        assert saved.json() == {"agent_model": SONNET, "agent_thinking_level": "high", "cant_run": False}
+        assert saved.json() == {"agent_model": SONNET, "agent_thinking_level": "high"}
         assert _defaults(service_account) == (SONNET, "high")
 
         cleared = _patch(admin_client, service_account, agent_model="", agent_thinking_level="")
 
-        assert cleared.json() == {"agent_model": "", "agent_thinking_level": "", "cant_run": False}
+        assert cleared.json() == {"agent_model": "", "agent_thinking_level": ""}
         assert _defaults(service_account) == ("", "")
 
     def test_a_level_alone_is_saved(self, admin_client, service_account):
@@ -72,7 +72,7 @@ class TestServiceAccountModelUpdate:
         ):
             response = _patch(admin_client, service_account, agent_model="")
 
-        assert response.json() == {"agent_model": "", "agent_thinking_level": "", "cant_run": False}
+        assert response.json() == {"agent_model": "", "agent_thinking_level": ""}
         service_account.refresh_from_db()
         assert service_account.default_model_failing_since is None
         assert {c.args[0] for c in publish.call_args_list} == {admin_user.pk}

@@ -2900,7 +2900,7 @@ def test_owner_picker_offers_a_service_account_with_its_glyph(admin_client, serv
 def test_owner_picker_search_finds_service_accounts(admin_client, service_account):
     assert f'hx-get="{reverse("picker_users")}"' in _list(admin_client)
     found = admin_client.get(reverse("picker_users"), {"q": "RT"}).content.decode()
-    assert f"addUser({{ id: {service_account.pk}, username: 'service_rt'" in found
+    assert f"addUser({{ id: {service_account.pk}, username: '{service_account.username}'" in found
 
 
 @pytest.mark.django_db

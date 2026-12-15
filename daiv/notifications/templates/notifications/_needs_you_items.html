@@ -13,7 +13,6 @@
                     {% if item.account %}<span class="inline-flex items-center gap-1">{% include "accounts/_service_account_glyph.html" with account=item.account size="sm" %}{{ item.account.name }}</span>{% endif %}
                     {% if item.as_admin %}<span class="meta-pill">{% translate "As admin" %}</span>{% endif %}
                     {% if item.time %}<span class="font-mono">{{ item.time }}</span>
-                    {% elif item.at and item.since %}<span class="font-mono">{% blocktranslate with at=item.at|date:"M j, H:i" %}since {{ at }}{% endblocktranslate %}</span>
                     {% elif item.at %}<span class="font-mono">{% blocktranslate with since=item.at|timesince %}{{ since }} ago{% endblocktranslate %}</span>{% endif %}
                 </span>
             </span>

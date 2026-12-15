@@ -18,9 +18,9 @@ from codebase.authorization import (
     can_view,
     get_access_level,
     is_catalogued,
+    lazy_repo_ids,
     platform_account_can_view,
     platform_account_can_write,
-    readable_repo_ids_subquery,
     repository_standings,
     runnable_repo_ids,
     runnable_repository_facets,
@@ -29,10 +29,8 @@ from codebase.authorization import (
     search_viewable_repositories,
     viewable_repo_ids,
     viewable_repo_ids_subquery,
-    writable_repo_ids_subquery,
 )
 from codebase.base import GitPlatform, RepoAccessLevel
-from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, RepositoryAccessSyncState, RepositoryCatalog, ServiceAccountRepository
 
 
@@ -676,12 +674,6 @@ class TestIsCatalogued:
         assert is_catalogued("a/b") is False
 
 
-@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-def platform(request):
-    with patch.object(codebase_settings, "CLIENT", request.param):
-        yield request.param.value
-
-
 def _other(provider: str) -> str:
     return GitPlatform.GITHUB.value if provider == GitPlatform.GITLAB.value else GitPlatform.GITLAB.value
 
@@ -877,8 +869,8 @@ class TestLazyRepoIdSubqueries:
         _grant_on(platform, "101", "a/stale", RepoAccessLevel.WRITE, synced_at=timezone.now() - _STALE)
         _grant_on(_other(platform), "101", "a/other", RepoAccessLevel.WRITE)
 
-        assert set(writable_repo_ids_subquery(member_user)) == {"a/write"}
-        assert set(readable_repo_ids_subquery(member_user)) == {"a/write", "a/read"}
+        assert set(lazy_repo_ids(member_user, min_level=RepoAccessLevel.WRITE)) == {"a/write"}
+        assert set(lazy_repo_ids(member_user, min_level=RepoAccessLevel.READ)) == {"a/write", "a/read"}
 
     def test_they_follow_the_platform_link_access_checks_pick(self, member_user, fresh_sync):
         SocialAccount.objects.create(user=member_user, provider="gitlab", uid="101")
@@ -886,23 +878,23 @@ class TestLazyRepoIdSubqueries:
         _grant("101", "a/first", RepoAccessLevel.WRITE)
         _grant("202", "a/second", RepoAccessLevel.WRITE)
 
-        assert set(writable_repo_ids_subquery(member_user)) == {"a/first"}
-        assert set(readable_repo_ids_subquery(member_user)) == {"a/first"}
+        assert set(lazy_repo_ids(member_user, min_level=RepoAccessLevel.WRITE)) == {"a/first"}
+        assert set(lazy_repo_ids(member_user, min_level=RepoAccessLevel.READ)) == {"a/first"}
         assert (can_run(member_user, "a/first"), can_run(member_user, "a/second")) == (True, False)
 
     def test_an_unlinked_person_has_none(self, member_user, fresh_sync):
         _grant("101", "a/write", RepoAccessLevel.WRITE)
 
-        assert list(writable_repo_ids_subquery(member_user)) == []
-        assert list(readable_repo_ids_subquery(member_user)) == []
+        assert list(lazy_repo_ids(member_user, min_level=RepoAccessLevel.WRITE)) == []
+        assert list(lazy_repo_ids(member_user, min_level=RepoAccessLevel.READ)) == []
 
     def test_a_service_account_s_are_its_reach(self, service_account, fresh_sync, platform):
         _catalog("acme/web-shop", provider=platform)
         _catalog("acme/infra", provider=platform)
         _list(service_account, platform, "acme/web-shop")
 
-        assert set(writable_repo_ids_subquery(service_account)) == {"acme/web-shop"}
-        assert set(readable_repo_ids_subquery(service_account)) == {"acme/web-shop"}
+        assert set(lazy_repo_ids(service_account, min_level=RepoAccessLevel.WRITE)) == {"acme/web-shop"}
+        assert set(lazy_repo_ids(service_account, min_level=RepoAccessLevel.READ)) == {"acme/web-shop"}
 
     @pytest.mark.parametrize("who", ["person", "service_account"])
     def test_building_them_reads_no_row(
@@ -914,6 +906,7 @@ class TestLazyRepoIdSubqueries:
         _list(service_account, "gitlab", "a/write")
 
         with django_assert_num_queries(0):
-            writable, readable = writable_repo_ids_subquery(user), readable_repo_ids_subquery(user)
+            writable = lazy_repo_ids(user, min_level=RepoAccessLevel.WRITE)
+            readable = lazy_repo_ids(user, min_level=RepoAccessLevel.READ)
 
         assert (list(writable), list(readable)) == (["a/write"], ["a/write"])

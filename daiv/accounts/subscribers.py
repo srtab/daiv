@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from django.db.models import Q
 from django.utils.translation import gettext as _
 
 from accounts.models import User
@@ -82,10 +81,8 @@ class RepositorySubscribers:
         users = list(
             User.objects
             .people()
-            .filter(is_active=True)
-            .filter(Q(username__icontains=query) | Q(email__icontains=query) | Q(name__icontains=query))
-            .exclude(pk__in=[*exclude, *self.row.subscribers.values_list("pk", flat=True)])
-            .order_by("username")[:limit]
+            .active_matching(query)
+            .exclude(pk__in=[*exclude, *self.row.subscribers.values_list("pk", flat=True)])[:limit]
         )
         standings = repository_standings(users, self.row.repo_id)
         return [self._candidate(user, standings[user.pk]) for user in users]

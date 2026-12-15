@@ -21,7 +21,7 @@ from sessions.signal_defs import (
 )
 
 from accounts.models import User
-from notifications.audience import is_service_account_run, resolve_audience
+from notifications.audience import resolve_audience
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
 from notifications.models import Notification, RunAudience, UserChannelBinding, publish_unread_changed
@@ -75,7 +75,7 @@ def store_run_audience(sender, run, **kwargs) -> None:
     """Store the audience of a service account's run as it ends, muted or not, so its notifications and Needs you
     reach people. Errors are logged, never raised, and roll back only this receiver's savepoint."""
     try:
-        if run.status not in RunStatus.terminal() or not is_service_account_run(run):
+        if run.status not in RunStatus.terminal() or run.service_account is None:
             return
         with transaction.atomic():
             resolve_audience(run)
@@ -89,13 +89,12 @@ def recount_needs_you_on_account_retry(sender, instance, created=False, **kwargs
     other sessions, which leave Needs you: poke the people who hear those."""
     if not created or not instance.prompt or instance.trigger_type not in SessionOrigin.prompt_driven():
         return
-    if instance.user_id is None:
+    if instance.service_account is None:
         return
     members = (
         RunAudience.objects
         .filter(
             run__user_id=instance.user_id,
-            run__user__in=User.objects.service_accounts(),
             run__status=RunStatus.FAILED,
             run__repo_id=instance.repo_id,
             run__prompt=instance.prompt,
@@ -157,8 +156,7 @@ def recount_needs_you_on_schedule_change(sender, instance, created=False, update
     if created or (update_fields is not None and not ScheduledJob.IS_FAILING_FIELDS & update_fields):
         return
     if User.objects.service_accounts().filter(pk=instance.user_id).exists():
-        for admin_id in User.objects.active_admins().values_list("pk", flat=True):
-            publish_unread_changed(admin_id)
+        User.poke_active_admins()
         return
     publish_unread_changed(instance.user_id)
 

@@ -164,7 +164,7 @@ const subscribers = {
   anchor: page.subscriberAnchor,
   removalNote: page.removalNote,
   notes: page.repositories.map((repo) => page.rowNote(repo)),
-  locked: page.repositories.map((repo) => page.subscriberLocked(repo.repo_id)),
+  locked: page.repositories.map((repo) => page.subscribersLocked),
   chipLabel: page.removeSubscriberLabel("Bruno Reis", "acme/web-shop"),
   addLabel: page.addSubscriberLabel("acme/web-shop"),
   saved: page._savedRepositories.map((repo) => [repo.repo_id, repo.subscribers.map((p) => p.name)]),
@@ -666,8 +666,8 @@ MODEL_URL = "/api/configuration/service-accounts/7/model"
 SONNET = "openrouter:anthropic/claude-sonnet-5.5"
 
 
-def _model_saved(model, level, cant_run=False):
-    return ("respond", [200, {"agent_model": model, "agent_thinking_level": level, "cant_run": cant_run}])
+def _model_saved(model, level):
+    return ("respond", [200, {"agent_model": model, "agent_thinking_level": level}])
 
 
 def test_closing_the_picker_on_a_change_saves_the_model_and_level_with_the_picker_locked():

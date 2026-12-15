@@ -33,6 +33,8 @@ class Continuation:
 
     @cached_property
     def owns(self) -> bool:
+        if self.user.is_admin or self.session.user_id == self.user.pk:
+            return True
         return Session.objects.by_owner(self.user).filter(pk=self.session.pk).exists()
 
     @cached_property
@@ -42,8 +44,7 @@ class Continuation:
     @property
     def runs_as_you(self) -> bool:
         """Whether the viewer's reply runs as them in place of the service account that owns the session."""
-        owner = self.session.user
-        return self.allowed and owner is not None and owner.is_service_account
+        return self.allowed and self.session.service_account is not None
 
     @cached_property
     def read_only_reason(self) -> str:
@@ -66,8 +67,7 @@ class Continuation:
 
     def _subscribed(self) -> bool:
         """Whether the owning service account's list subscribes the viewer to the session's main repository."""
-        owner = self.session.user
-        if owner is None or not owner.is_service_account:
+        if (account := self.session.service_account) is None:
             return False
-        rows = ServiceAccountRepository.objects.listed_for(owner).filter(repo_id=self.session.repo_id)
+        rows = ServiceAccountRepository.objects.listed_for(account).filter(repo_id=self.session.repo_id)
         return rows.filter(subscribers=self.user).exists()

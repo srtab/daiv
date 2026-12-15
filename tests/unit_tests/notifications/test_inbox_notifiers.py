@@ -11,7 +11,7 @@ from notifications.policy import SOURCE_SESSION
 from sessions.inbox.policy import WakePolicy
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
-from accounts.models import Role, User
+from accounts.models import User
 from codebase.models import RepositoryAccess
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
@@ -105,14 +105,6 @@ PAUSED = (
     "DAIV ran 3 times in a row on this session without anyone asking, so it stopped acting on CI failures and "
     "delegated jobs there. They're still remembered. Send a message or mention DAIV to pick it up again."
 )
-
-
-@pytest.fixture
-def admins(admin_user):
-    """The active admins, admin and dora; eli is an inactive admin."""
-    dora = User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
-    User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
-    return [admin_user, dora]
 
 
 def test_a_service_accounts_session_tells_every_active_admin_why(service_account, admins, member_user):

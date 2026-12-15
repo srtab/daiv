@@ -229,7 +229,7 @@ class RunStarter:
             sandbox_environment_id = str(sandbox_env.id) if sandbox_env is not None else None
         agent_model, agent_thinking_level = (request.agent_model, request.agent_thinking_level) if request else ("", "")
         if use_max and not agent_model:
-            agent_model, agent_thinking_level = self.pinned_model(use_max)
+            agent_model, agent_thinking_level = self.pinned_max_model()
 
         @sync_to_async
         @transaction.atomic
@@ -283,11 +283,9 @@ class RunStarter:
         ).exists()
 
     @staticmethod
-    def pinned_model(use_max: bool) -> tuple[str, str]:
-        """The agent model and thinking level to record: the site's max ones for ``daiv-max``, else none."""
-        if use_max:
-            return site_settings.agent_max_model_name, site_settings.agent_max_thinking_level
-        return "", ""
+    def pinned_max_model() -> tuple[str, str]:
+        """The site's max agent model and thinking level, which a ``daiv-max`` run records."""
+        return site_settings.agent_max_model_name, site_settings.agent_max_thinking_level
 
     @staticmethod
     def session_url(thread_id: str) -> str:

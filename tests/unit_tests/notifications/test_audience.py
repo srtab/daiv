@@ -248,11 +248,6 @@ class TestEligibleSubscribers:
     """Carla writes web-shop, shared and vendor; Bruno reads web-shop and shared but not vendor; Fay subscribes only
     to shared."""
 
-    @pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-    def platform(self, request):
-        with patch.object(codebase_settings, "CLIENT", request.param):
-            yield request.param
-
     @pytest.fixture
     def subscribers(self, people, platform):
         carla, bruno, fay = _person("carla"), _person("bruno"), _person("fay")

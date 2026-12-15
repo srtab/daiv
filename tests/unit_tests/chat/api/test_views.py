@@ -15,7 +15,6 @@ from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
 from codebase.authorization import assert_can_run
-from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
@@ -924,7 +923,6 @@ async def test_completion_as_a_service_account_on_an_unlisted_repo_returns_404_a
     from django.core.cache import cache
 
     from codebase.authorization import assert_can_run
-    from codebase.conf import settings as codebase_settings
     from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
     await cache.aclear()
@@ -2032,12 +2030,6 @@ async def test_spend_route_404s_another_users_session(client: TestAsyncClient, a
 # ---------------------------------------------------------------------------
 
 WEB_SHOP = "acme/web-shop"
-
-
-@pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-def platform(request):
-    with patch.object(codebase_settings, "CLIENT", request.param):
-        yield request.param.value
 
 
 @pytest.fixture

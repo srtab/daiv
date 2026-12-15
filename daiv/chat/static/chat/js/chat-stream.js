@@ -1790,8 +1790,7 @@
     _withdrawTurn(assistantTurn) {
       const text = this._detachTurn(assistantTurn);
       if (!text || !this._activeRun?.stopped) return;
-      this.draftMessage = this.draftMessage.trim() ? `${text}\n\n${this.draftMessage}` : text;
-      this.$nextTick(() => this.autosize());
+      this._returnToDraft(text);
     },
 
     _takeBackRefused(assistantTurn, draft) {

@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from django.utils import timezone
 
 import pytest
@@ -81,11 +79,6 @@ class TestChips:
 
 @pytest.mark.django_db
 class TestCandidates:
-    @pytest.fixture(params=[GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
-    def platform(self, request):
-        with patch.object(codebase_settings, "CLIENT", request.param):
-            yield request.param
-
     def test_people_who_cant_read_are_listed_greyed_with_why(self, platform, web_shop, service_account):
         bruno = _person("bruno", "Bruno Reis", level="read")
         brenda = _person("brenda", "Brenda Lopes")

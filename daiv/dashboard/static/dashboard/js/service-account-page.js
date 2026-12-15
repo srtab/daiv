@@ -88,6 +88,23 @@
         return this._request("PATCH", url, body);
       },
 
+      // A response that saved; a 422 throws the server's message, for `_toastFailure` to show.
+      async _save(method, target, body) {
+        const response = await this._request(method, target, body);
+        if (response.status === 422) throw await this._refusal(response);
+        if (!response.ok) throw new Error(`save failed: ${response.status}`);
+        return response;
+      },
+
+      async _refusal(response) {
+        const { detail } = await response.json().catch(() => ({}));
+        return new SaveRefused(typeof detail === "string" && detail ? detail : this.labels.saveError);
+      },
+
+      _toastFailure(error) {
+        window.showToast(error instanceof SaveRefused ? error.message : this.labels.saveError, "error");
+      },
+
       get keyPlaceholder() {
         return this.labels.keyPlaceholder.replace("%(name)s", () => this.saved);
       },
@@ -179,19 +196,17 @@
           });
           if (response.status === 422) {
             this.modelError = (await response.json()).detail ?? "";
-            this._setModelPicker(this.savedModel, this.savedThinkingLevel);
             return;
           }
           if (!response.ok) throw new Error(`save failed: ${response.status}`);
           const saved = await response.json();
           this.savedModel = saved.agent_model;
           this.savedThinkingLevel = saved.agent_thinking_level;
-          this.cantRun = saved.cant_run;
-          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
+          this.cantRun = false;
         } catch {
-          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
           window.showToast(this.labels.saveError, "error");
         } finally {
+          this._setModelPicker(this.savedModel, this.savedThinkingLevel);
           this.saving = null;
         }
       },
@@ -287,12 +302,7 @@
 
       _restoreRepositories(error) {
         this.repositories = this._savedRepositories.map(copyRepository);
-        window.showToast(error instanceof SaveRefused ? error.message : this.labels.saveError, "error");
-      },
-
-      async _refusal(response) {
-        const { detail } = await response.json().catch(() => ({}));
-        return new SaveRefused(typeof detail === "string" && detail ? detail : this.labels.saveError);
+        this._toastFailure(error);
       },
 
       async addRepository(slug) {
@@ -301,9 +311,7 @@
         this.repoSaving = true;
         this.repositories = [...this.repositories, { repo_id: slug, reachable: true, subscribers: [] }];
         try {
-          const response = await this._request("POST", repositoryAddUrl, { repo_id: slug });
-          if (response.status === 422) throw await this._refusal(response);
-          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          const response = await this._save("POST", repositoryAddUrl, { repo_id: slug });
           const { repo_id, reachable, subscribers } = await response.json();
           this._savedRepositories = [
             ...this._savedRepositories.filter((repo) => repo.repo_id !== repo_id),
@@ -338,11 +346,7 @@
         if (!slug || this.repoSaving) return;
         this.repoSaving = true;
         try {
-          const response = await this._request(
-            "DELETE",
-            `${repositoryRemoveUrl}?repo_id=${encodeURIComponent(slug)}`,
-          );
-          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          await this._save("DELETE", `${repositoryRemoveUrl}?repo_id=${encodeURIComponent(slug)}`);
           this._savedRepositories = this._savedRepositories.filter((repo) => repo.repo_id !== slug);
           this.repositories = this._savedRepositories.map(copyRepository);
         } catch (error) {
@@ -362,7 +366,8 @@
         return this.labels.removeSubscriber.replace("%(name)s", () => person).replace("%(slug)s", () => slug);
       },
 
-      subscriberLocked(slug) {
+      // One subscriber save at a time: another row's save would hand `rowSaving` over before this one ends.
+      get subscribersLocked() {
         return this.repoSaving || Boolean(this.rowSaving);
       },
 
@@ -376,9 +381,8 @@
         return (repo?.subscribers ?? []).map((person) => person.id).join(",");
       },
 
-      // One subscriber save at a time: another row's save would hand `rowSaving` over before this one ends.
       openSubscriberPicker(slug, trigger = null) {
-        if (this.subscriberLocked(slug) || this.rowSaving) return;
+        if (this.subscribersLocked) return;
         this.closeRepoPicker();
         this.subscriberRepo = slug;
         this.subscriberAnchor = trigger ? this._anchorUnder(trigger) : null;
@@ -434,20 +438,18 @@
 
       _restoreSubscribers(slug, error) {
         this._setSubscribers(slug, this._savedSubscribers(slug));
-        window.showToast(error instanceof SaveRefused ? error.message : this.labels.saveError, "error");
+        this._toastFailure(error);
       },
 
       async addSubscriber(person) {
         const slug = this.subscriberRepo;
         this.closeSubscriberPicker();
         const repo = this.repositories.find((row) => row.repo_id === slug);
-        if (!repo || this.rowSaving || this.repoSaving || repo.subscribers.some((chip) => chip.id === person.id)) return;
+        if (!repo || this.subscribersLocked || repo.subscribers.some((chip) => chip.id === person.id)) return;
         this.rowSaving = slug;
         this._setSubscribers(slug, [...repo.subscribers, { ...person }]);
         try {
-          const response = await this._request("POST", subscriberAddUrl, { repo_id: slug, user_id: person.id });
-          if (response.status === 422) throw await this._refusal(response);
-          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          const response = await this._save("POST", subscriberAddUrl, { repo_id: slug, user_id: person.id });
           const chip = await response.json();
           const saved = this._savedSubscribers(slug).filter((other) => other.id !== chip.id);
           this._saveSubscribers(slug, [...saved, chip]);
@@ -460,12 +462,11 @@
       },
 
       async removeSubscriber(slug, id) {
-        if (this.rowSaving || this.repoSaving) return;
+        if (this.subscribersLocked) return;
         this.rowSaving = slug;
         try {
           const query = `repo_id=${encodeURIComponent(slug)}&user_id=${encodeURIComponent(id)}`;
-          const response = await this._request("DELETE", `${subscriberRemoveUrl}?${query}`);
-          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+          await this._save("DELETE", `${subscriberRemoveUrl}?${query}`);
           this._saveSubscribers(
             slug,
             this._savedSubscribers(slug).filter((person) => person.id !== id),

@@ -58,9 +58,8 @@ class SessionState:
     :func:`~sessions.header.build_session_header` plus ``up_next`` and ``repositories``. ``expired_banner`` is whether
     the page says the session expired: no checkpoint or archive, nothing in flight, and no failed run whose prompt or
     marker ``annotate_transcript`` recovers. ``merge_request_known`` is false when the checkpoint has none and the
-    platform was not asked or did not answer, so a ``None`` ``merge_request`` says nothing. ``read_only_reason`` is
-    what the read-only bar says, empty when the viewer can continue the session, and ``runs_as_you`` whether their
-    reply runs as them in place of the service account that owns it (:class:`~sessions.continuation.Continuation`).
+    platform was not asked or did not answer, so a ``None`` ``merge_request`` says nothing. ``continuation`` says
+    whether the viewer can continue the session; only a render asks it, so a fetch doesn't pay for its queries.
     """
 
     revision: int
@@ -74,8 +73,7 @@ class SessionState:
     live_run: LiveRun | None
     header: dict[str, Any]
     can_act: bool
-    read_only_reason: str
-    runs_as_you: bool
+    continuation: Continuation
     expired_banner: bool
 
 
@@ -144,8 +142,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
             live_run=live_run_for(activity.live, session, user),
             header=header,
             can_act=session.repo_id in runnable,
-            read_only_reason=continuation.read_only_reason,
-            runs_as_you=continuation.runs_as_you,
+            continuation=continuation,
             expired_banner=expired_banner,
         )
 

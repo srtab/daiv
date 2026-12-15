@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
+from uuid import uuid4
 
 from django.contrib.auth.models import UserManager as DjangoUserManager
 from django.db import models
@@ -37,6 +38,11 @@ class UserQuerySet(models.QuerySet["User"]):
     def active_admins(self) -> UserQuerySet:
         return self.filter(ACTIVE_ADMIN_Q).order_by("pk")
 
+    def active_matching(self, query: str) -> UserQuerySet:
+        """Active users whose username, email or name holds ``query``, by username, as the user pickers list them."""
+        holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
+        return self.filter(holds, is_active=True).order_by("username")
+
 
 class UserManager(DjangoUserManager["User"]):
     use_in_migrations = True
@@ -52,6 +58,14 @@ class UserManager(DjangoUserManager["User"]):
 
     def active_admins(self) -> UserQuerySet:
         return self.get_queryset().active_admins()
+
+    def create_service_account(self, name: str) -> User:
+        """A service account named ``name``, which no password signs in. Raises ``IntegrityError`` when another one
+        has the name, ignoring case."""
+        account = self.model(username=f"service_{uuid4().hex[:12]}", name=name, kind="service")
+        account.set_unusable_password()
+        account.save(using=self._db)
+        return account
 
 
 class APIKeyManager(models.Manager, Generic[T]):  # noqa: UP046

@@ -25,7 +25,6 @@ class ServiceAccountModelIn(Schema):
 class ServiceAccountModelOut(Schema):
     agent_model: str
     agent_thinking_level: str
-    cant_run: bool
 
 
 @configuration_router.patch(
@@ -43,8 +42,4 @@ def service_account_model_update(request: HttpRequest, pk: int, payload: Service
         raise HttpError(422, str(next(iter(form.errors.values()))[0]))
     with transaction.atomic():
         account = form.save()
-    return {
-        "agent_model": account.default_agent_model,
-        "agent_thinking_level": account.default_agent_thinking_level,
-        "cant_run": account.cant_run,
-    }
+    return {"agent_model": account.default_agent_model, "agent_thinking_level": account.default_agent_thinking_level}

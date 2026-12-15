@@ -77,8 +77,6 @@ class NeedsYouItem(NamedTuple):
     at: datetime | None
     account: Account | None = None
     as_admin: bool = False
-    since: bool = False
-    """``at`` is when the state began, shown as "since <date>" rather than as how long ago."""
     time: str = ""
     """A ready time phrase, shown in place of ``at``'s."""
 
@@ -171,7 +169,8 @@ class NeedsYou:
                 url=reverse("service_account_detail", kwargs={"pk": account.pk}),
                 at=account.default_model_failing_since,
                 account=Account(account.name),
-                since=True,
+                time=_("since %(date)s")
+                % {"date": date_format(timezone.localtime(account.default_model_failing_since), "M j, H:i")},
             )
             for account in self._cant_run_accounts()
         ]
@@ -186,7 +185,7 @@ class NeedsYou:
             len(listed)
             + self._paused_sessions(listed=listed).count()
             + self._failing_schedules().count()
-            + self._cant_run_accounts().count()
+            + len(self._cant_run_accounts())
             + self._alerting_keys().count()
         )
 
@@ -213,26 +212,36 @@ class NeedsYou:
         ]
         return sorted(rules, key=lambda rule: _SEVERITY[rule[1].key])
 
-    def _service_accounts(self) -> QuerySet[User]:
-        return User.objects.service_accounts()
+    @cached_property
+    def _hears_accounts(self) -> bool:
+        """Whether a service account's run can reach the user: an active admin, or someone a stored audience holds."""
+        return self._is_active_admin or RunAudience.objects.filter(user=self.user).exists()
 
     @cached_property
-    def _viewable_sessions(self) -> QuerySet[Session] | None:
-        """The sessions the user may view, which a stored audience row needs; ``None`` for an active admin, who views
-        every session. Built only for a reader some run's audience holds, as building it reads the DB."""
-        if self._is_active_admin:
-            return None
-        if not RunAudience.objects.filter(user=self.user).exists():
-            return Session.objects.none()
-        return Session.objects.visible_to(self.user)
+    def _accounts(self) -> list[User]:
+        """The service accounts the user may hear. Loaded rather than matched in a subquery, which would keep the
+        query for paused sessions off the index on their user."""
+        return list(User.objects.service_accounts().order_by("pk")) if self._hears_accounts else []
 
-    def _heard(self, run_ref: str, *, viewable: Q, ended: Q) -> tuple[Q, Q]:
+    @property
+    def _own_pks(self) -> list[int]:
+        """The user, unless they are a service account, which hears nothing."""
+        return [] if self.user.is_service_account else [self.user.pk]
+
+    @cached_property
+    def _viewable_sessions(self) -> QuerySet[Session]:
+        """The sessions the user may view, which a stored audience row needs. Built only for a reader some run's
+        audience holds, as building it reads the DB."""
+        return Session.objects.visible_to(self.user) if self._hears_accounts else Session.objects.none()
+
+    def _heard(self, run_ref: str, *, session_ref: str, ended: Q) -> tuple[Q, Q]:
         """Whether the user hears the service account's run ``run_ref`` names, and whether as an admin: a member of its
-        stored audience who can view its session (``viewable``), or, while the run is ``ended`` with none stored, an
-        active admin."""
+        stored audience who can view its session, ``session_ref``, or, while the run is ``ended`` with none stored, an
+        active admin, who views every session."""
         member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user))
         fallback_member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user, fallback=True))
         if not self._is_active_admin:
+            viewable = Q(**{f"{session_ref}__in": self._viewable_sessions.values("pk")})
             return member & viewable, Q(fallback_member)
         unheard = ~Exists(RunAudience.objects.filter(run=OuterRef(run_ref))) & ended
         return member | unheard, fallback_member | unheard
@@ -241,13 +250,8 @@ class NeedsYou:
         """At most one run per session: its newest, when the user hears it and it left them something to do. A person
         hears their own runs; a service account's run reaches its stored audience, or every active admin once it has
         ended with none."""
-        service_account = Q(user__in=self._service_accounts())
-        viewable = self._viewable_sessions
-        heard, as_admin = self._heard(
-            "pk",
-            viewable=Q() if viewable is None else Q(session__in=viewable),
-            ended=Q(status__in=RunStatus.terminal()),
-        )
+        service_account = Q(user__in=User.objects.service_accounts())
+        heard, as_admin = self._heard("pk", session_ref="session", ended=Q(status__in=RunStatus.terminal()))
         return (
             (Run.objects.started_by(self.user).exclude(service_account) | Run.objects.filter(service_account & heard))
             .filter(
@@ -279,16 +283,14 @@ class NeedsYou:
         blocked = InboxEvent.objects.filter(session=OuterRef("pk"), reason=QuietReason.RUN_LIMIT).order_by(
             "-created_at"
         )
-        service_account = Q(user__in=self._service_accounts())
-        viewable = self._viewable_sessions
+        account_pks = [account.pk for account in self._accounts]
+        service_account = Q(user__in=account_pks)
         # A session with no ended run of its account's has no audience run; every active admin hears it, as the
         # session's notices do.
-        heard, as_admin = self._heard(
-            "audience_run_id", viewable=Q() if viewable is None else Q(pk__in=viewable.values("pk")), ended=Q()
-        )
-        own = Q(user=self.user) & ~service_account
+        heard, as_admin = self._heard("audience_run_id", session_ref="pk", ended=Q())
         return (
             Session.objects
+            .filter(user__in=[*self._own_pks, *account_pks])
             .filter(archived_at__isnull=True, parent__isnull=True, last_active_at__gte=self._active_since)
             .exclude(pk__in=listed)
             .annotate(
@@ -296,7 +298,7 @@ class NeedsYou:
                 last_person_run_at=Subquery(person_runs.values("created_at")[:1]),
                 paused_at=Subquery(blocked.values("created_at")[:1]),
             )
-            .filter(own | (service_account & heard))
+            .filter(Q(user__in=self._own_pks) | heard)
             .filter(paused_at__isnull=False)
             .filter(Q(last_person_run_at__isnull=True) | Q(paused_at__gt=F("last_person_run_at")))
             .annotate(
@@ -307,20 +309,16 @@ class NeedsYou:
 
     def _failing_schedules(self) -> QuerySet[ScheduledJob]:
         """The user's failing schedules, and every service account's when the user is an active admin."""
-        mine = Q(user=self.user) & ~Q(user__in=self._service_accounts())
-        if self._is_active_admin:
-            mine |= Q(user__in=self._service_accounts())
-        return ScheduledJob.objects.filter(mine).failing()
+        accounts = self._accounts if self._is_active_admin else []
+        return ScheduledJob.objects.filter(user__in=[*self._own_pks, *(account.pk for account in accounts)]).failing()
 
-    def _cant_run_accounts(self) -> QuerySet[User]:
+    def _cant_run_accounts(self) -> list[User]:
         """The active service accounts whose default model DAIV refuses their new jobs for, for an active admin."""
-        if not self._is_active_admin:
-            return User.objects.none()
-        return self._service_accounts().filter(is_active=True, default_model_failing_since__isnull=False).order_by("pk")
+        return [account for account in self._accounts if account.cant_run] if self._is_active_admin else []
 
     def _alerting_keys(self) -> QuerySet[APIKey]:
         """The active service accounts' unrevoked keys in their last days or past their expiry, for an active admin."""
-        if not self._is_active_admin:
+        if not self._is_active_admin or not self._accounts:
             return APIKey.objects.none()
         return (
             APIKey.objects

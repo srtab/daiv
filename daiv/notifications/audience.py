@@ -1,4 +1,4 @@
-"""Who hears a service account's runs (AD-6).
+"""Who hears a service account's runs.
 
 A service account's run is one whose ``user`` is a service account. Nobody reads a service account's notifications, so
 each of its runs gets an audience when it ends: stored once as :class:`~notifications.models.RunAudience` rows and
@@ -34,21 +34,13 @@ class SessionAudience(NamedTuple):
     fallback: bool
 
 
-def is_service_account_run(run: Run) -> bool:
-    return run.user is not None and run.user.is_service_account
-
-
-def is_service_account_session(session: Session) -> bool:
-    return session.user is not None and session.user.is_service_account
-
-
 def _stored(run: Run) -> list[User]:
     return list(User.objects.filter(pk__in=RunAudience.objects.filter(run=run).values("user_id")).order_by("pk"))
 
 
 def eligible_subscribers(run: Run) -> list[User]:
     """The subscribers of ``run``'s session's main repository on its owner's list who are active people and read every
-    repository and every fetched submodule of the session now (S4, INV-5), by pk."""
+    repository and every fetched submodule of the session now, by pk."""
     session = run.session
     row = ServiceAccountRepository.objects.listed_for(run.user).filter(repo_id=session.repo_id).first()
     if row is None:
