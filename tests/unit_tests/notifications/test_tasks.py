@@ -15,7 +15,7 @@ from notifications.classification.llm import ActionableDraft, RunClassification
 from notifications.exceptions import UnknownChannelError, UnrecoverableDeliveryError
 from notifications.models import Notification, RunAudience, RunEnvelope
 from notifications.outcomes import KEY_EXPIRED, KEY_EXPIRING, outcome_for
-from notifications.policy import RECLASSIFY_MAX_AGE, SOURCE_API_KEY
+from notifications.policy import RECLASSIFY_MAX_AGE, SOURCE_EXPIRING_KEY
 from notifications.services import notify
 from notifications.tasks import (
     MAX_RETRY_AFTER_SECONDS,
@@ -1295,7 +1295,7 @@ class TestNotifyExpiringKeys:
         for notification in Notification.objects.all():
             assert (notification.subject, notification.body) == (EXPIRING_SUBJECT, EXPIRING_BODY)
             assert notification.link_url == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
-            assert (notification.source_type, notification.source_id) == (SOURCE_API_KEY, str(key.pk))
+            assert (notification.source_type, notification.source_id) == (SOURCE_EXPIRING_KEY, str(key.pk))
             assert notification.context == {
                 "status_tone": "warning",
                 "status_label": "Key expiring",
