@@ -1,3 +1,15 @@
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _sandbox_service_unreachable():
+    """The Sandbox group asks the sandbox service on every view, so no test reaches a real one."""
+    with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None)):
+        yield
+
+
 def formset_data(prefix: str, rows: list[dict], *, initial: int = 0) -> dict[str, str]:
     """A POST dict for the formset under ``prefix``, one row per dict in ``rows``."""
     data = {

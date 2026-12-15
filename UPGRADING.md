@@ -5,7 +5,21 @@ section covers one upgrade; [`CHANGELOG.md`](CHANGELOG.md) lists every change.
 
 ## Upgrade from 3.0.0
 
-Two changes need steps before you upgrade: who can trigger DAIV, and which hosts DAIV may reach.
+Three changes need steps: the sandbox service's version, who can trigger DAIV, and which hosts
+DAIV may reach. Do each step before you upgrade, unless the step says to do it after.
+
+### Upgrade the sandbox service to 1.0
+
+DAIV now requires daiv-sandbox 1.0 or later. Runs still start on an older sandbox, but DAIV logs
+an error each time it finds one.
+
+1. Run `ghcr.io/srtab/daiv-sandbox:1.0`, as the samples in
+   [Deployment](https://docs.daivagent.com/latest/getting-started/deployment/) do. To move an
+   older sandbox, follow [Upgrading to 1.0](https://github.com/srtab/daiv-sandbox/blob/v1.0.0/docs/upgrading-to-1.0.md).
+2. At least 5 minutes after you upgrade DAIV, in **Settings** → **Configuration** → **Sandbox**,
+   check that the page shows no `DAIV requires daiv-sandbox 1.0 or later` warning. The page
+   reflects the sandbox service within 5 minutes, and until then can show an answer from before
+   the upgrade, without a version.
 
 ### Check who can trigger DAIV
 

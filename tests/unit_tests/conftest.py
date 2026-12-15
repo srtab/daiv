@@ -59,6 +59,8 @@ from core.sandbox.schemas import (
     RunCommandsRequest,
     RunCommandsResponse,
     SandboxCapabilities,
+    SandboxNodeStatus,
+    SandboxVersion,
     StartSessionRequest,
 )
 from core.site_settings import SiteSnapshot, site_settings
@@ -212,6 +214,8 @@ class FakeSandboxClient:
         self._failures: dict[str, Exception] = {}
         self._next_id = 0
         self.capabilities = SandboxCapabilities()
+        self.version: SandboxVersion | None = SandboxVersion(version="v1.0.0")
+        self.node_status: SandboxNodeStatus | None = SandboxNodeStatus(runtime="runsc")
         self.browser_start_response = BrowserStartResponse(
             started=True, profile="empty", devtools_port=39222, browser_ws_path="/devtools/browser/guid"
         )
@@ -333,6 +337,14 @@ class FakeSandboxClient:
     async def get_capabilities(self) -> SandboxCapabilities:
         self._record("get_capabilities")
         return self.capabilities
+
+    async def get_version(self) -> SandboxVersion | None:
+        self._record("get_version")
+        return self.version
+
+    async def get_node_status(self) -> SandboxNodeStatus | None:
+        self._record("get_node_status")
+        return self.node_status
 
     async def start_browser(
         self, session_id: str, request: BrowserStartRequest, extension_archive: bytes | None

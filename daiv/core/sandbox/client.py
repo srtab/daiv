@@ -28,6 +28,8 @@ from .schemas import (
     RunCommandsRequest,
     RunCommandsResponse,
     SandboxCapabilities,
+    SandboxNodeStatus,
+    SandboxVersion,
     StartSessionRequest,
 )
 
@@ -278,6 +280,22 @@ class DAIVSandboxClient:
             return SandboxCapabilities()
         response.raise_for_status()
         return SandboxCapabilities.model_validate(response.json())
+
+    async def get_version(self) -> SandboxVersion | None:
+        """The service's version as it reports it; ``None`` from a service without the endpoint (404)."""
+        response = await self._client.get("-/version/", timeout=CAPABILITIES_TIMEOUT_SECONDS)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return SandboxVersion.model_validate(response.json())
+
+    async def get_node_status(self) -> SandboxNodeStatus | None:
+        """The runtime and clock of the node that answered; ``None`` from a service without the endpoint (404)."""
+        response = await self._client.get("-/node/", timeout=CAPABILITIES_TIMEOUT_SECONDS)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return SandboxNodeStatus.model_validate(response.json())
 
     async def start_browser(
         self, session_id: str, request: BrowserStartRequest, extension_archive: bytes | None

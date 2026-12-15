@@ -30,7 +30,7 @@ from configuration.forms import (
 from core.mixins import AdminRequiredMixin
 from core.model_choice import EMPTY_CHOICE
 from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHeader
-from core.sandbox.capabilities import NO_BROWSER_MESSAGE, SandboxCapabilityProbe
+from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxCapabilityProbe, SandboxStatus
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
 
@@ -204,6 +204,7 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
         subagent_models: ModelEntriesForm | None,
     ) -> dict:
         built_in_provider_forms, custom_provider_forms = self._split_provider_forms(providers_formset)
+        sandbox_status = self._sandbox_status()
         return {
             "form": form,
             "active_group": self.group,
@@ -217,17 +218,27 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
             "telegram_bot_username": (site_settings.telegram_bot_username if self.group.key == "telegram" else None),
             "subagent_models_form": subagent_models,
             "subagent_models_env_var": site_settings.get_env_var_name("agent_subagent_models"),
-            "group_warnings": self._group_warnings(),
+            "group_warnings": self._group_warnings(sandbox_status),
+            "sandbox_status": sandbox_status,
         }
 
-    def _group_warnings(self) -> list[str]:
+    def _sandbox_status(self) -> SandboxStatus | None:
+        """What the sandbox service reports, asked on the Sandbox group only; ``None`` elsewhere or when unreachable."""
+        if self.group.key != "sandbox":
+            return None
+        return async_to_sync(SandboxCapabilityProbe().aget)()
+
+    @staticmethod
+    def _group_warnings(sandbox_status: SandboxStatus | None) -> list[str]:
         """Standing warnings about the group's current settings, shown on every view and not only after a save."""
-        if self.group.key != "sandbox" or not site_settings.sandbox_browser_enabled:
+        if sandbox_status is None:
             return []
-        capabilities = async_to_sync(SandboxCapabilityProbe().aget)()
-        if capabilities is None or capabilities.browser:
-            return []
-        return [gettext(NO_BROWSER_MESSAGE)]
+        warnings = []
+        if sandbox_status.below_floor:
+            warnings.append(gettext(BELOW_FLOOR_MESSAGE) % {"version": sandbox_status.version})
+        if site_settings.sandbox_browser_enabled and not sandbox_status.browser:
+            warnings.append(gettext(NO_BROWSER_MESSAGE))
+        return warnings
 
     @staticmethod
     def _split_provider_forms(formset) -> tuple[list, list]:

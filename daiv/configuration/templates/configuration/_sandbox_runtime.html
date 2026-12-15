@@ -1,0 +1,12 @@
+{% load i18n %}
+<div>
+  <span class="field-label">{% translate "Sandbox runtime" %}</span>
+  <div class="mt-2">
+    <p class="font-mono text-[12px] text-text-strong">{{ sandbox_status.runtime }}</p>
+  </div>
+  <p class="field-help">
+    {% blocktranslate trimmed %}
+      Reported by the sandbox node that answered, not set here. <code class="font-mono">runsc</code> is gVisor; <code class="font-mono">runc</code> shares the host kernel with the code the agent runs.
+    {% endblocktranslate %}
+  </p>
+</div>
