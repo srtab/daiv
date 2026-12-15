@@ -160,6 +160,9 @@ msgstr "Falha ao submeter a execução. Tente novamente dentro de momentos."
 msgid "Some repositories failed to submit: %(ids)s"
 msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
 
+msgid "Your reply runs as you: your spend, your rate limit and your MCP servers."
+msgstr "A sua resposta corre em seu nome: os seus gastos, o seu limite de pedidos e os seus servidores MCP."
+
 #~| msgid "Session context"
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"

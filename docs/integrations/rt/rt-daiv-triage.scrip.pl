@@ -90,15 +90,11 @@ End with a one-line **Recommendation** (e.g. "assign to backend",
 "needs more info from requester").
 PROMPT
 
+        # RT's service account sets the model and thinking level, in the
+        # Model section of its page in DAIV.
         my $payload = JSON::encode_json({
-            repos                => [ { repo_id => $repo } ],
-            prompt               => $prompt,
-            # Request high reasoning effort for triage. This applies high
-            # effort to the repository's models.agent model, else the system
-            # default model. To force the most capable model, also pass an
-            # explicit agent_model, e.g.:
-            #   agent_model => 'openrouter:anthropic/claude-opus-5.5',
-            agent_thinking_level => 'high',
+            repos  => [ { repo_id => $repo } ],
+            prompt => $prompt,
         });
 
         my $ua  = LWP::UserAgent->new(timeout => 5);

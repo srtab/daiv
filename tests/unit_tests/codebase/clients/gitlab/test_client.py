@@ -1656,7 +1656,7 @@ class TestGitLabClient:
         assert project.pipelines.list.call_args.kwargs.items() >= newest_first.items()
 
     def test_the_latest_pipeline_of_a_branch_is_the_healed_branch_pipeline(self, gitlab_client):
-        """The service account's branch pipeline (source ``api``) is newer than the skip-ci push's placeholder."""
+        """The bot user's branch pipeline (source ``api``) is newer than the skip-ci push's placeholder."""
         project = gitlab_client.client.projects.get.return_value
         project.pipelines.list.return_value = [self._listed_pipeline(13, "api"), self._listed_pipeline(12, "push")]
 

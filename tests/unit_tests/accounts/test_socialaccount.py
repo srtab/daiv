@@ -1,6 +1,7 @@
 """Real OAuth callback and signup POST flow with a mocked GitLab backchannel."""
 
 import json
+import logging
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -256,3 +257,18 @@ def test_gitlab_confirmation_applies_only_to_its_matching_primary_address():
     assert primary.verified
     assert not other.verified
     assert not secondary.verified
+
+
+@pytest.mark.django_db
+def test_service_account_linked_to_a_gitlab_account_is_refused(client, gitlab_oauth, service_account, caplog):
+    SocialAccount.objects.create(user=service_account, provider="gitlab", uid="42")
+
+    with caplog.at_level(logging.WARNING, logger="accounts.adapter"):
+        response = oauth_callback(client)
+
+    assert response.status_code == 302
+    assert response["Location"] == "/accounts/login/"
+    assert "_auth_user_id" not in client.session
+    assert [record.getMessage() for record in caplog.records if record.name == "accounts.adapter"] == [
+        f"Refused sign-in for service account pk={service_account.pk}"
+    ]

@@ -51,3 +51,27 @@ class TestMergeRequestRows:
             Row("Pipeline", "https://ci.example.com/p/100", wide=True, whole_lines=True),
             MR_ROW,
         ]
+
+    def test_a_refused_service_account_names_itself_and_its_default_model(self):
+        rows = _rows(EventType.SERVICE_ACCOUNT_MODEL_REFUSED, account="RT", model="off:model-x")
+
+        assert rows == [Row("Account", "RT"), Row("Default model", "off:model-x", wide=True)]
+
+    @pytest.mark.parametrize(
+        ("event_type", "label"),
+        [(EventType.SERVICE_ACCOUNT_KEY_EXPIRING, "Expires"), (EventType.SERVICE_ACCOUNT_KEY_EXPIRED, "Expired")],
+    )
+    def test_a_key_alert_names_the_account_the_key_and_its_date(self, event_type, label):
+        rows = _rows(event_type, account="RT", key="RT production", date="Mar 10, 2027")
+
+        assert rows == [Row("Account", "RT"), Row("API key", "RT production"), Row(label, "Mar 10, 2027")]
+
+
+class TestWhyRow:
+    @pytest.mark.parametrize("event_type", list(EVENT_ROWS))
+    def test_why_the_reader_got_it_closes_the_rows(self, event_type):
+        why = "No subscriber of group/repo can read it, so every admin got this. Add a subscriber on RT's page."
+
+        rows = _rows(event_type, merge_request_urls=[MR_URL], why=why)
+
+        assert rows == [*_rows(event_type), MR_ROW, Row("Why", why, wide=True)]

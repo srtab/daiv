@@ -36,8 +36,12 @@ logger = logging.getLogger("daiv.codebase")
 PICKER_LIMIT = 10
 
 
+def _slugs(raw: str) -> list[str]:
+    return [slug for slug in (part.strip() for part in raw.split(",")) if slug]
+
+
 def _selected_slugs(raw: str) -> list[str]:
-    return [slug for slug in (part.strip() for part in raw.split(",")) if slug][:MAX_REPOS_PER_BATCH]
+    return _slugs(raw)[:MAX_REPOS_PER_BATCH]
 
 
 @login_required
@@ -56,19 +60,29 @@ def picker_repositories_view(request: HttpRequest) -> HttpResponse:
 
     The first page of a filtered or searched list also carries the select-all summary in
     ``data-select-all``; ``?selected=`` (comma-separated slugs) tells it which selections match.
+    ``?exclude=`` (comma-separated slugs) leaves those repositories off every page.
     """
     query = request.GET.get("q", "").strip()
     after = request.GET.get("after", "").strip()
     language = request.GET.get("language", "").strip()
     topic = request.GET.get("topic", "").strip()
     topics = [topic] if topic else None
+    exclude = _slugs(request.GET.get("exclude", ""))
     rows = search_runnable_repositories(
-        request.user, search=query, topics=topics, language=language, limit=PICKER_LIMIT + 1, after_slug=after
+        request.user,
+        search=query,
+        topics=topics,
+        language=language,
+        limit=PICKER_LIMIT + 1,
+        after_slug=after,
+        exclude=exclude,
     )
     repos = rows[:PICKER_LIMIT]
     next_url = None
     if len(rows) > PICKER_LIMIT:
         params = {"q": query, "language": language, "topic": topic, "after": repos[-1].slug}
+        if exclude:
+            params["exclude"] = ",".join(exclude)
         next_url = "{}?{}".format(reverse("codebase:picker-repositories"), urlencode(params))
     select_all = None
     if not after and (query or language or topic):

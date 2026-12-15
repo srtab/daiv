@@ -384,7 +384,7 @@ class TestAccess:
         assert [(s.path, s.skipped) for s in report.submodules] == [("libs/lib", SkipReason.NOT_CATALOGUED)]
         assert list((Path(repo.working_dir) / "libs/lib").iterdir()) == []
 
-    def test_a_repository_daivs_account_cant_read_stays_empty(self, world):
+    def test_a_repository_the_bot_user_cant_read_stays_empty(self, world):
         app_with_nested_lib(world)
         client = StubClient(world, unreadable={"group/lib"})
 

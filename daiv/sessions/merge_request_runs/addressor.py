@@ -8,6 +8,7 @@ from django.template.loader import render_to_string
 
 from langchain_core.messages import HumanMessage
 
+from accounts.models import User
 from automation.agent.references import refs_from_stored
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, MergeRequest, Scope
@@ -189,6 +190,7 @@ class CommentsAddressorManager(BaseManager):
         references: tuple[ExternalRef, ...] = (),
         mcp_overrides: dict[str, str] | None = None,
     ) -> AgentResult:
+        author = await self._failure_author(acting_user_id)
         outcome = await execute_run(
             RunSpec(
                 thread_id=self.thread_id,
@@ -217,10 +219,20 @@ class CommentsAddressorManager(BaseManager):
             RunHooks(
                 on_context_ready=self.on_context_ready,
                 on_success=partial(self._on_success, asker=asker),
-                on_failure=self._on_failure,
+                on_failure=partial(self._on_failure, author=author),
             ),
         )
         return outcome.agent_result
+
+    async def _failure_author(self, acting_user_id: int | None) -> str:
+        """Whom a failure note mentions: the merge request's author, or no one in a service account's job."""
+        if (
+            self.mention_note_id is None
+            and acting_user_id is not None
+            and await User.objects.service_accounts().filter(pk=acting_user_id).aexists()
+        ):
+            return ""
+        return self.merge_request.author.username
 
     async def _on_success(self, outcome: RunOutcome, *, asker: str) -> None:
         fallback_footer = self._render_protected_branch_footer(outcome.snapshot)
@@ -236,13 +248,16 @@ class CommentsAddressorManager(BaseManager):
             logger.warning("Agent returned empty response for merge request %d", self.merge_request.merge_request_id)
             self._add_unable_to_address_review_note(fallback_footer=fallback_footer)
 
-    async def _on_failure(self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None) -> None:
-        """Say on the merge request why the run failed. A run someone stopped says nothing; one a worker shutdown
-        stopped says nothing once :attr:`requeue` enqueued it again, else that DAIV was restarted."""
+    async def _on_failure(
+        self, exc: Exception, *, draft_published: bool, snapshot: StateSnapshot | None, author: str
+    ) -> None:
+        """Say on the merge request why the run failed, mentioning ``author`` unless it is blank. A run someone stopped
+        says nothing; one a worker shutdown stopped says nothing once :attr:`requeue` enqueued it again, else that
+        DAIV was restarted."""
         if (
             isinstance(exc, CloneRefNotFoundError | JobNotStarted)
             or self._said_nothing_on_stop(exc)
-            or self._said_cannot_run_yet(exc, author=self.merge_request.author.username)
+            or self._said_cannot_run_yet(exc, author=author)
             or await self._arequeue(exc)
         ):
             return

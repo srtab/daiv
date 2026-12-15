@@ -241,7 +241,18 @@
 
                     <div class="schedule-card__divider">
                         <div class="schedule-card__row">
+                            {% if object.user.is_service_account %}
+                            <div class="mt-6" data-testid="service-account-subscribers-note">
+                                <p class="field-label">{% translate "Subscribers" %}</p>
+                                {% url 'service_account_detail' object.user.pk as account_url %}
+                                <p class="field-help mt-1">
+                                    {% blocktranslate with account=object.user.name %}{{ account }}'s runs reach the subscribers on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>.{% endblocktranslate %}
+                                </p>
+                                {% for error in form.subscribers.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                            </div>
+                            {% else %}
                             {% include "schedules/_subscriber_picker.html" %}
+                            {% endif %}
                             <label class="schedule-card__toggle">
                                 <span class="toggle-switch">
                                     <input type="checkbox" name="muted" value="true" role="switch" class="toggle-switch__input"
@@ -311,9 +322,13 @@
             <h2 id="schedule-about-title" class="label-caps text-text-faint">{% translate "About" %}</h2>
             <ul class="schedule-about__list">
                 <li class="schedule-about__item">
+                    {% if object.user.is_service_account %}
+                    {% include "accounts/_service_account_glyph.html" with account=object.user size="sm" %}
+                    {% else %}
                     {% user_initials object.user as owner_initials %}
                     {% user_color_index object.user as owner_color %}
                     <span class="avatar avatar--sm avatar--c{{ owner_color }}" aria-hidden="true">{{ owner_initials }}</span>
+                    {% endif %}
                     <span class="schedule-about__text">
                         {% with created=object.created|date:"M j, Y" %}
                         {% if object.user == request.user %}

@@ -6,7 +6,7 @@
     {% if crumb.url %}
       <a href="{{ crumb.url }}" class="transition-colors hover:text-text">{{ crumb.label }}</a>
     {% else %}
-      <span class="text-text">{{ crumb.label }}</span>
+      <span class="text-text"{% if crumb.rename_event %} x-data @{{ crumb.rename_event }}.window="$el.textContent = $event.detail.name"{% endif %}>{{ crumb.label }}</span>
     {% endif %}
     {% if not forloop.last %}<span aria-hidden="true" class="text-text-faint">›</span>{% endif %}
   {% endfor %}

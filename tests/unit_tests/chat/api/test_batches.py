@@ -247,3 +247,20 @@ async def test_a_partial_failure_answers_a_request_without_message_storage(authe
 
     assert status == 202
     assert [failure.repo_id for failure in body.failed] == ["a/c"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+async def test_a_service_accounts_hand_off_on_an_unusable_default_model_is_refused(client, service_account):
+    from sessions.models import Run, Session
+
+    from accounts.models import APIKey, User
+
+    await User.objects.filter(pk=service_account.pk).aupdate(default_agent_model="off:model-x")
+    _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+
+    response = await _post(client, raw)
+
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith("RT's default model, off:model-x, can't be used now")
+    assert (await Run.objects.acount(), await Session.objects.acount()) == (0, 0)

@@ -61,8 +61,8 @@ class TriggerGate:
             return None
 
     def _log_unreadable(self, err: Exception, msg: str, *args: object) -> None:
-        """A 404 on a repository DAIV's account reaches is what a forged or deleted event gets, so a warning. Any other
-        failure drops a real trigger, and so does a 404 because the account lost the repository: the platform answers
+        """A 404 on a repository the bot user reaches is what a forged or deleted event gets, so a warning. Any other
+        failure drops a real trigger, and so does a 404 because the bot user lost the repository: the platform answers
         404 for what it can't see, even on a public repository. The access sync's catalog says which it reaches."""
         if not is_not_found(err):
             logger.error(msg, *args, exc_info=err)
@@ -70,7 +70,7 @@ class TriggerGate:
             logger.warning(msg, *args, exc_info=err)
         else:
             logger.error(
-                "%s: %s isn't among the repositories DAIV's account reaches", msg % args, self.repo_id, exc_info=err
+                "%s: %s isn't among the repositories the bot user reaches", msg % args, self.repo_id, exc_info=err
             )
 
     def accepts_comment(self, note: Note | None, *, on_merge_request: bool) -> bool:

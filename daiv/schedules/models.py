@@ -74,6 +74,7 @@ class Intent(models.TextChoices):
 
 class DispatchError(models.TextChoices):
     REPO_ACCESS_DENIED = "repo_access_denied", _("No repository access")
+    DEFAULT_MODEL_UNUSABLE = "default_model_unusable", _("Owner's default model unavailable")
     UNEXPECTED = "unexpected", _("Unexpected error")
 
 
@@ -298,6 +299,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         _("dispatch error"), max_length=32, choices=DispatchError.choices, blank=True, default=""
     )
     dispatch_error_repo_ids = models.JSONField(_("dispatch error repositories"), default=list, blank=True)
+    dispatch_error_model = models.CharField(_("dispatch error model"), max_length=255, blank=True, default="")
     muted = models.BooleanField(_("muted"), default=False, help_text=_("Mute notifications for this schedule."))
     intent = models.CharField(
         _("intent"),
@@ -347,7 +349,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         ]
 
     DUPLICABLE_FIELDS = (*_TEMPLATE_SHARED_FIELDS, "run_at", "sandbox_environment")
-    DISPATCH_FAILURE_FIELDS = ("failing_since", "dispatch_error", "dispatch_error_repo_ids")
+    DISPATCH_FAILURE_FIELDS = ("failing_since", "dispatch_error", "dispatch_error_repo_ids", "dispatch_error_model")
     IS_FAILING_FIELDS = frozenset({"failing_since", "is_enabled", "frequency"})
 
     def to_schedule_kwargs(self) -> dict:
@@ -385,8 +387,11 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         self.compute_next_run(after=after)
         return ["next_run_at"]
 
-    def record_dispatch_failure(self, error: DispatchError, *, at: datetime, repo_ids: Sequence[str] = ()) -> list[str]:
-        """Record a failed dispatch, returning the mutated field names.
+    def record_dispatch_failure(
+        self, error: DispatchError, *, at: datetime, repo_ids: Sequence[str] = (), model: str = ""
+    ) -> list[str]:
+        """Record a failed dispatch, returning the mutated field names. ``model`` is the owner's default model that
+        failed it, kept so the banner names it after an admin changes the default.
 
         ``failing_since`` keeps the streak's first failure; it is part of the owner notice's dedupe key.
         """
@@ -394,6 +399,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
             self.failing_since = at
         self.dispatch_error = error
         self.dispatch_error_repo_ids = list(repo_ids)
+        self.dispatch_error_model = model
         return list(self.DISPATCH_FAILURE_FIELDS)
 
     def clear_dispatch_failure(self) -> list[str]:
@@ -403,6 +409,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         self.failing_since = None
         self.dispatch_error = ""
         self.dispatch_error_repo_ids = []
+        self.dispatch_error_model = ""
         return list(self.DISPATCH_FAILURE_FIELDS)
 
     @property
@@ -410,10 +417,19 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         return self.dispatch_error == DispatchError.REPO_ACCESS_DENIED
 
     @property
+    def is_default_model_unusable(self) -> bool:
+        return self.dispatch_error == DispatchError.DEFAULT_MODEL_UNUSABLE
+
+    @property
     def dispatch_error_message(self) -> str:
         if self.is_access_denied:
-            return _("Couldn't confirm the owner's write access to {repos}").format(
-                repos=", ".join(self.dispatch_error_repo_ids)
+            repos = ", ".join(self.dispatch_error_repo_ids)
+            if self.user_id is not None and self.user.is_service_account:
+                return _("{account} can't reach {repos}").format(account=self.user.name, repos=repos)
+            return _("Couldn't confirm the owner's write access to {repos}").format(repos=repos)
+        if self.is_default_model_unusable:
+            return _("{account}'s default model, {model}, is no longer available").format(
+                account=self.user.name, model=self.dispatch_error_model
             )
         if self.dispatch_error == DispatchError.UNEXPECTED:
             return str(_("The last run couldn't start because of an unexpected error"))

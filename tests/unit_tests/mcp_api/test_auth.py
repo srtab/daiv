@@ -318,3 +318,18 @@ async def test_get_current_user_inactive_user_rejected_for_api_key(api_key, user
 
     with patch("mcp_api.auth.get_access_token", return_value=mcp_token):
         assert await get_current_user() is None
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_verify_inactive_service_account_key_rejected_until_reactivated(verifier, service_account):
+    _, raw_key = await APIKey.objects.create_key(service_account, name="RT key")
+    service_account.is_active = False
+    await service_account.asave(update_fields=["is_active"])
+    refused = await verifier.verify_token(raw_key)
+
+    service_account.is_active = True
+    await service_account.asave(update_fields=["is_active"])
+    accepted = await verifier.verify_token(raw_key)
+
+    assert refused is None
+    assert isinstance(accepted, APIKeyAccessToken)

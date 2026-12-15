@@ -16,9 +16,9 @@ You need:
 - Permission to add a member to each project DAIV works on.
 - On GitLab.com, a second account for DAIV. On a self-managed instance, an admin to create the user.
 
-1. Create a GitLab user for DAIV, for example `daiv`. On GitLab.com, sign up a second account; on a self-managed instance, an admin creates it under **Admin** → **Users** → **New user**. The username is how you mention DAIV, for example `@daiv`.
+1. Create a GitLab user for DAIV, for example `daiv`. On GitLab.com, sign up a second account; on a self-managed instance, an admin creates it under **Admin** → **Users** → **New user**. The username is how you mention DAIV, for example `@daiv`. This user is DAIV's bot user.
 2. Add the user to each project DAIV works on, with the **Maintainer** role.
-3. Sign in to GitLab as the DAIV user.
+3. Sign in to GitLab as the bot user.
 4. Select your avatar → **Edit profile** → **Access tokens**.
 5. Enter `DAIV Integration` as the token **Name**.
 6. Set the expiration according to your security policy.
@@ -26,7 +26,7 @@ You need:
 8. Select **Create personal access token**.
 
     !!! warning
-        GitLab shows the token once. Anyone who holds it acts as DAIV's user in every project that user belongs to. Store it in a secret manager, and never commit it to version control.
+        GitLab shows the token once. Anyone who holds it acts as the bot user in every project that user belongs to. Store it in a secret manager, and never commit it to version control.
 
 9. Copy the token.
 10. If Deployment has not set a webhook secret, generate one. It is a random value that GitLab sends with each webhook for DAIV to validate. DAIV registers each webhook with the secret it already holds, so keep an existing one:
@@ -54,13 +54,13 @@ You need:
     ```
 
 17. Redeploy DAIV so it reads the values: `docker compose up -d` on Compose, or `docker stack deploy -c stack.yml daiv` on Swarm.
-18. Wait up to 5 minutes. DAIV's scheduler adds a webhook to each project where its user is a Maintainer or Owner. To add them at once, run [`setup_webhooks`](../reference/management-commands.md#setup_webhooks).
+18. Wait up to 5 minutes. DAIV's scheduler adds a webhook to each project where the bot user is a Maintainer or Owner. To add them at once, run [`setup_webhooks`](../reference/management-commands.md#setup_webhooks).
 19. In a project, open **Settings** → **Webhooks** and check for a webhook that points to `https://daiv.example.com/api/codebase/callbacks/gitlab/`, with the events in [GitLab token, role and webhooks](#gitlab-token-role-and-webhooks).
 20. Select **Test** → **Push events**, and check that GitLab reports a successful delivery.
 21. Create an issue titled "Add hello world function" in the project.
 22. Add the `daiv` label to the issue. If the project has no `daiv` label, create it from the label picker.
 23. Wait a few seconds. DAIV reacts with 👀, then comments with a plan.
-24. From your own account, comment on the issue mentioning DAIV's user, for example `@daiv proceed`. DAIV implements the plan and opens a merge request.
+24. From your own account, comment on the issue mentioning the bot user, for example `@daiv proceed`. DAIV implements the plan and opens a merge request.
 
 To change DAIV's behavior in a repository, add a `.daiv.yml` file to its root; [Repository configuration](../customization/repository-config.md) lists the options. [Issue addressing](../features/issue-addressing.md) explains what DAIV does with an issue.
 
@@ -68,8 +68,8 @@ To change DAIV's behavior in a repository, add a `.daiv.yml` file to its root; [
 
 | Item | Value |
 |------|-------|
-| Token | A personal access token of DAIV's user, with the `api` scope. |
-| Role | DAIV lists only the projects where its user is a Maintainer or Owner, and sets up webhooks on those. |
+| Token | A personal access token of the bot user, with the `api` scope. |
+| Role | DAIV lists only the projects where the bot user is a Maintainer or Owner, and sets up webhooks on those. |
 | Webhook URL | `<DAIV_EXTERNAL_URL>/api/codebase/callbacks/gitlab/`. GitLab must be able to reach `DAIV_EXTERNAL_URL`. |
 | Webhook events | Push events, Issues events, Comments (Note events), Merge request events and Pipeline events. |
 | Webhook creation | DAIV's scheduler runs `setup_webhooks` on the `CODEBASE_WEBHOOK_SETUP_CRON` schedule, every 5 minutes by default. See [Management commands](../reference/management-commands.md#setup_webhooks) and [Environment variables](../reference/env-variables.md). |
@@ -85,20 +85,20 @@ A self-managed GitLab refuses webhooks to private network addresses by default, 
 ### DAIV ignores an issue
 
 - The issue has no `daiv` label. Add it.
-- DAIV's user is not a Maintainer or Owner of the project, so the project has no webhook. Change its role.
+- The bot user is not a Maintainer or Owner of the project, so the project has no webhook. Change its role.
 - `issue_addressing.enabled` is `false` in `.daiv.yml`. It is `true` by default.
 - Check DAIV's logs for errors.
 
 ### DAIV ignores your comments
 
-- DAIV ignores comments written by its own user. Comment from another account.
-- Mention DAIV's username, for example `@daiv`.
+- DAIV ignores comments written by the bot user. Comment from another account.
+- Mention the bot user's username, for example `@daiv`.
 
 ### DAIV does not respond to merge request comments
 
 - The webhook does not send **Comments (Note events)**. Run `setup_webhooks --update`.
 - The webhook secret in GitLab does not match `CODEBASE_GITLAB_WEBHOOK_SECRET`. DAIV rejects the request.
-- DAIV's user lacks access to the project.
+- The bot user lacks access to the project.
 
 ### DAIV reports an error in a comment
 

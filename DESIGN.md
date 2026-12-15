@@ -235,6 +235,43 @@ components:
   status-chip-neutral:
     backgroundColor: "{colors.surface-3}"
     textColor: "{colors.text-muted}"
+  service-account-glyph:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.text-muted}"
+    rounded: "{rounded.full}"
+  sa-repo:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.data}"
+  sa-repo-note:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
+    typography: "{typography.caption}"
+  sa-chip:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.full}"
+  sa-chip-tag:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
+    typography: "{typography.data}"
+  sa-chip-tag-warn:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.status-found}"
+    typography: "{typography.data}"
+  sa-add:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-muted}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.full}"
+  sa-pop-why:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.status-found}"
+    typography: "{typography.caption}"
+  sa-pop-foot:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-faint}"
   chart-series-1:
     backgroundColor: "{colors.series-1}"
   chart-series-2:
@@ -707,6 +744,46 @@ Tones: `success`, `failed`, `running`, `queued`, `warning`, `waiting`, `pending`
 `.status-dot` with the same tones. A dot that marks something other than a status takes a plain fill:
 `bg-accent` for something waiting on the user, `bg-text-muted` for unread updates.
 
+### Avatars
+
+A person's avatar (`accounts/_avatar.html`) is their initials on an `.avatar--c0` … `.avatar--c9`
+gradient, `.avatar--sm` (16px) or `.avatar--md` (24px). A service account's is a glyph instead
+(`service-account-glyph`, `accounts/_service_account_glyph.html`): `.avatar--service`, the
+`cpu-chip` icon in `text-muted` on `surface-3` inside a `border` hairline, at the same sizes.
+It is `role="img"` named "<name> (service account)", so the glyph never stands for the account by
+its look alone. Every surface that renders `accounts/_avatar.html` shows it with no change of its
+own; a page that draws an avatar inline, such as the schedule page's owner, includes the glyph
+partial for a service account.
+
+### Repository row
+
+One repository on a service account's list, on the service account page
+(`dashboard/service_account_detail.html`; classes in `input.css`): rows of `.sa-repo` in a `.panel-list`
+with `divide-y divide-border`. `.sa-repo__head` holds the `repo` icon in `text-faint`, the slug in
+`.sa-repo__slug` (`sa-repo`: the `data` style in `text-strong`, truncated with its full slug as the title)
+and, at the row's end, a `btn-icon` remove button labelled "Remove <slug>", which opens a confirm dialog.
+When DAIV's fresh catalog no longer holds the repository, `.sa-repo__note` (`sa-repo-note`: `caption` in
+`text-faint`) sits under the slug with the `exclamation-triangle` icon and says that DAIV can't reach it.
+Under the head, `.sa-repo__subs` lines up with the slug: the `.sa-repo__label` "Subscribers", a chip per
+subscriber and the add button. A note follows when admins hear the row's runs: the `users` icon when nobody
+subscribes, the `exclamation-triangle` icon in `status-found` (`.sa-repo__note-icon--warn`) when no subscriber can.
+
+### Subscriber chips and picker
+
+A subscriber chip (`.sa-chip`, `sa-chip`) is a `rounded-full` chip on `surface-2` inside a `border` hairline: the
+person's `.avatar--sm`, their name, an optional `.sa-chip__tag` (`sa-chip-tag`: the tag in mono `data` at 11px,
+`text-faint`) and a `.sa-chip__x` button labelled "Remove <person> from <repository>'s subscribers". The warning
+variant `.sa-chip--warn` tints the border and the tag `status-found` (`sa-chip-tag-warn`) and keeps the name in `text`,
+so the state reads from the tag's words ("can't read now", "inactive"), never from colour alone. `.sa-add`
+(`sa-add`) is the chip-sized add button, a dashed `border` in `text-muted`; it reads "Add subscriber" while the row is
+empty and is the icon-only `.sa-add--icon` beside chips, labelled "Add subscriber to <repository>" either way.
+
+The subscriber picker is a `.picker-popover` anchored under that button, one per page. Its rows are `.sa-pop__opt`:
+the avatar, the name and the email under it. A person who can't subscribe stays in the list, focusable, with
+`aria-disabled="true"` and the reason in `.sa-pop__why` (`sa-pop-why`: `caption` in `status-found`) as the row's
+`aria-describedby`; the avatar dims and the name turns `text-muted`, never the whole row, so the reason stays legible.
+`.sa-pop__foot` (`sa-pop-foot`, 12px in `text-faint`) closes the list with who can appear in it.
+
 ### Notices
 
 An inline message on a page — a failed save, a warning, a hint — is a `.notice` with a tone
@@ -932,7 +1009,8 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
 
 `sessions/_session_details.html` is the session page's home for repositories, merge requests, CI,
 external references, environment and usage; the header (`_session_topbar.html`) keeps only title,
-status and the `⋯` menu.
+status and the `⋯` menu. On a service account's session the status line adds `.session-topbar__owner`:
+the account's glyph and "Started by <account>" in 12px `text-text-muted`.
 
 - **Column or sheet.** From 1100px (`WIDE` in `session-page.js`) it is an always-open column with
   no title and no close button; below that it is a sheet, opened by the header's `.session-summary`
@@ -959,6 +1037,16 @@ status and the `⋯` menu.
 - **Shared classes.** `.ci-dot`, `.ci-tone--<tone>` and `.draft-badge` are neutral: the header summary
   and the cards both use them. `.leg-tag` is the repository card's `__tag` pill for a leg follow-up, the
   same on the Delegated jobs card, the details panel and the call's table.
+
+### Chat composer
+
+The session page's sticky `.chat-dock` (`chat/_composer.html`) holds the composer, with the progress
+drawer tucked behind its top edge. A viewer who can't continue the session gets a read-only bar in the
+composer's place: a `.chat-archived` bar, as an archived session's, with the `lock-closed` icon, the
+reason in `#session-read-only-reason` (each question option's `aria-describedby` names it) and, while
+the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the drawer closes its own
+bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
+above the composer: 12px in `text-faint`.
 
 ### Prose / Markdown Content
 

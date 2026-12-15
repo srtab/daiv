@@ -75,8 +75,8 @@ msgstr "Chave API do serviço de sandbox."
 msgid "OAuth application client secret for the configured Git platform."
 msgstr "Client secret da aplicação OAuth para a plataforma Git configurada."
 
-msgid "Bot user personal access token (X-Auth-Token)."
-msgstr "Token de acesso pessoal do utilizador do bot (X-Auth-Token)."
+msgid "The Rocket.Chat account's personal access token (X-Auth-Token)."
+msgstr "Token de acesso pessoal da conta Rocket.Chat (X-Auth-Token)."
 
 msgid "Bot token issued by @BotFather, in the form 123456:ABC-DEF."
 msgstr "Token do bot emitido pelo @BotFather, no formato 123456:ABC-DEF."
@@ -279,3 +279,7 @@ msgstr "A sincronização com o Telegram falhou; consulte os registos do servido
 #, python-format
 msgid "“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."
 msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."
+
+#, python-format
+msgid "DAIV can't use %(model)s now. Pick another model."
+msgstr "O DAIV não pode usar %(model)s agora. Escolha outro modelo."

@@ -21,6 +21,7 @@ from codebase.authorization import runnable_repo_ids
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog
 from core.ui_events import aread_session_revision
+from sessions.continuation import Continuation
 from sessions.executor.lock import background_in_flight, live_run_for, session_activity
 from sessions.header import build_session_header, delegations_for, retry_for
 from sessions.hydration import ahydrate_thread
@@ -57,7 +58,8 @@ class SessionState:
     :func:`~sessions.header.build_session_header` plus ``up_next`` and ``repositories``. ``expired_banner`` is whether
     the page says the session expired: no checkpoint or archive, nothing in flight, and no failed run whose prompt or
     marker ``annotate_transcript`` recovers. ``merge_request_known`` is false when the checkpoint has none and the
-    platform was not asked or did not answer, so a ``None`` ``merge_request`` says nothing.
+    platform was not asked or did not answer, so a ``None`` ``merge_request`` says nothing. ``continuation`` says
+    whether the viewer can continue the session; only a render asks it, so a fetch doesn't pay for its queries.
     """
 
     revision: int
@@ -71,6 +73,7 @@ class SessionState:
     live_run: LiveRun | None
     header: dict[str, Any]
     can_act: bool
+    continuation: Continuation
     expired_banner: bool
 
 
@@ -100,7 +103,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     # ``Session.ref`` lags it on any run that never synced back.
     thread_ref = (merge_request or {}).get("working_branch") or session.ref
 
-    def finish() -> tuple[list[dict[str, Any]], dict[str, Any], bool, LiveRun | None]:
+    def finish() -> SessionState:
         turns = interleave_inbox_events(
             annotated if hydrated.messages else annotated + expired_run_turns(runs, annotated),
             runs,
@@ -108,13 +111,11 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
         )
         mark_run_openings(turns, Timeline(session.thread_id).opening_events())
         mark_skill_links(turns, session.thread_id)
-        runnable = runnable_repo_ids(
-            user,
-            [session.repo_id, *(r.repo_id for r in extra_repositories), *(r.repo_id for r in published_submodules)],
-        )
-        can_act = session.repo_id in runnable
+        repo_ids = [session.repo_id, *(r.repo_id for r in extra_repositories)]
+        runnable = runnable_repo_ids(user, [*repo_ids, *(r.repo_id for r in published_submodules)])
+        continuation = Continuation(session, user, repo_ids=repo_ids, runnable=runnable)
         delegations = delegations_for(turns, session, user)
-        retry = retry_for(session, runs, turns, user, can_act=can_act)
+        retry = retry_for(runs, turns, continuation)
         header = build_session_header(
             session, runs, retry=retry, user=user, delegations=delegations, merge_request=merge_request
         )
@@ -129,23 +130,23 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
             main_diff_stats=hydrated.diff_stats,
             runnable=runnable,
         )
-        return turns, header, can_act, live_run_for(activity.live, session, user)
+        return SessionState(
+            revision=revision,
+            turns=turns,
+            runs=runs,
+            activity=activity,
+            hydrated=hydrated,
+            merge_request=merge_request,
+            merge_request_known=merge_request_known,
+            thread_ref=thread_ref,
+            live_run=live_run_for(activity.live, session, user),
+            header=header,
+            can_act=session.repo_id in runnable,
+            continuation=continuation,
+            expired_banner=expired_banner,
+        )
 
-    turns, header, can_act, live_run = await sync_to_async(finish)()
-    return SessionState(
-        revision=revision,
-        turns=turns,
-        runs=runs,
-        activity=activity,
-        hydrated=hydrated,
-        merge_request=merge_request,
-        merge_request_known=merge_request_known,
-        thread_ref=thread_ref,
-        live_run=live_run,
-        header=header,
-        can_act=can_act,
-        expired_banner=expired_banner,
-    )
+    return await sync_to_async(finish)()
 
 
 def _repositories(

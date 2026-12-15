@@ -613,6 +613,17 @@ class TestCreateMergeRequestActingUserAssignee:
         assert publisher.client.update_or_create_merge_request.call_args.kwargs["assignee_id"] == 9
         self.resolve.assert_not_awaited()
 
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.parametrize("git_platform", [GitPlatform.GITLAB, GitPlatform.GITHUB], ids=str)
+    async def test_a_service_accounts_merge_request_is_left_unassigned(self, service_account, git_platform):
+        publisher = _make_publisher(git_platform=git_platform)
+        publisher.ctx.issue = None
+        publisher.ctx.acting_user_id = service_account.pk
+
+        await publisher._create_merge_request("feature", "Title", "Body", target_branch="main")
+
+        assert publisher.client.update_or_create_merge_request.call_args.kwargs["assignee_id"] is None
+
 
 class TestReferenceFooter:
     def _capture_description(self, publisher):
@@ -1438,16 +1449,21 @@ def test_create_merge_request_and_suggest_are_async():
     assert inspect.iscoroutinefunction(GitChangePublisher._suggest_context_file)
 
 
-class TestTriggerServiceAccountPipeline:
-    async def test_triggers_pipeline_via_client(self):
+class TestTriggerBotUserPipeline:
+    async def test_triggers_pipeline_via_client(self, caplog):
         publisher = _make_publisher()
         publisher.client.trigger_merge_request_pipeline = Mock(return_value=_triggered(head_synced=True))
         mr = make_merge_request()
 
-        await publisher._trigger_service_account_pipeline(mr, "abc123")
+        with caplog.at_level("INFO"):
+            await publisher._trigger_bot_user_pipeline(mr, "abc123")
 
         publisher.client.trigger_merge_request_pipeline.assert_called_once_with("owner/repo", 42, expected_sha="abc123")
         publisher.client.create_merge_request_comment.assert_not_called()
+        assert any(
+            r.levelno == logging.INFO and "as the bot user, on the pushed commit abc123" in r.getMessage()
+            for r in caplog.records
+        )
 
     async def test_logs_and_notes_on_failure(self, caplog):
         publisher = _make_publisher()
@@ -1455,9 +1471,10 @@ class TestTriggerServiceAccountPipeline:
         mr = make_merge_request()
 
         with caplog.at_level("ERROR"):
-            await publisher._trigger_service_account_pipeline(mr, "abc123")
+            await publisher._trigger_bot_user_pipeline(mr, "abc123")
 
-        assert any(r.levelname == "ERROR" for r in caplog.records)
+        [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert record.getMessage() == "Could not trigger the CI pipeline for MR !42 as the bot user; posting a note"
         publisher.client.trigger_branch_pipeline.assert_not_called()
         publisher.client.create_merge_request_comment.assert_called_once()
         body = publisher.client.create_merge_request_comment.call_args[0][2]
@@ -1468,7 +1485,7 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_merge_request_pipeline = Mock(side_effect=RuntimeError("boom"))
         publisher.client.create_merge_request_comment = Mock(side_effect=RuntimeError("note failed"))
 
-        await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")  # must not raise
+        await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123")  # must not raise
 
     async def test_a_refused_mr_pipeline_falls_back_to_a_branch_pipeline(self, caplog):
         """Branch-only CI refuses an MR pipeline, and the skip-ci push suppressed the branch one it would have run."""
@@ -1477,7 +1494,7 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_branch_pipeline = Mock(return_value=_triggered(head_synced=True))
 
         with caplog.at_level("INFO"):
-            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123")
 
         publisher.client.trigger_branch_pipeline.assert_called_once_with("owner/repo", "feature", expected_sha="abc123")
         publisher.client.create_merge_request_comment.assert_not_called()
@@ -1489,7 +1506,7 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_merge_request_pipeline = Mock()
         publisher.client.trigger_branch_pipeline = Mock(return_value=_triggered(head_synced=True))
 
-        await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123", branch_only=True)
+        await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123", branch_only=True)
 
         publisher.client.trigger_merge_request_pipeline.assert_not_called()
         publisher.client.trigger_branch_pipeline.assert_called_once_with("owner/repo", "feature", expected_sha="abc123")
@@ -1501,7 +1518,7 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_branch_pipeline = Mock(side_effect=PipelineRefusedError("no branch pipeline"))
 
         with caplog.at_level("INFO"):
-            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123")
 
         publisher.client.create_merge_request_comment.assert_not_called()
         assert any(r.levelno == logging.INFO and "!42" in r.getMessage() for r in caplog.records)
@@ -1509,7 +1526,7 @@ class TestTriggerServiceAccountPipeline:
 
     async def test_a_branch_pipeline_that_fails_to_start_stays_loud(self, caplog):
         """Only a refusal is quiet: the branch endpoint does not save a pipeline with config errors, so an include
-        the service account cannot read comes back as an error here, not as a failed pipeline."""
+        the bot user cannot read comes back as an error here, not as a failed pipeline."""
         publisher = _make_publisher()
         publisher.client.trigger_merge_request_pipeline = Mock(side_effect=PipelineRefusedError("no MR pipeline"))
         publisher.client.trigger_branch_pipeline = Mock(
@@ -1517,7 +1534,7 @@ class TestTriggerServiceAccountPipeline:
         )
 
         with caplog.at_level("ERROR"):
-            await publisher._trigger_service_account_pipeline(make_merge_request(), "abc123")
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123")
 
         assert any(r.levelname == "ERROR" for r in caplog.records)
         publisher.client.create_merge_request_comment.assert_called_once()
@@ -1529,7 +1546,7 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_merge_request_pipeline = Mock(return_value=_triggered(head_synced=False))
 
         with caplog.at_level("WARNING"):
-            await publisher._trigger_service_account_pipeline(make_merge_request(), "fresh" * 8)
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "fresh" * 8)
 
         assert any(r.levelname == "WARNING" for r in caplog.records)
         body = publisher.client.create_merge_request_comment.call_args[0][2]
@@ -1542,14 +1559,14 @@ class TestTriggerServiceAccountPipeline:
         publisher.client.trigger_merge_request_pipeline = Mock(return_value=_triggered(head_synced=False))
 
         with caplog.at_level("WARNING"):
-            await publisher._trigger_service_account_pipeline(make_merge_request(), None)
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), None)
 
         assert any(r.levelname == "WARNING" for r in caplog.records)
         publisher.client.create_merge_request_comment.assert_not_called()
 
 
 class TestPublishPipelineHeal:
-    """GitLab ephemeral-token pushes skip the bot pipeline and trigger it as the service account."""
+    """GitLab ephemeral-token pushes skip the token's bot's pipeline and trigger it as the bot user."""
 
     async def test_the_pushed_sha_is_read_after_the_push(self, monkeypatch):
         """An integrate-on-reject rebase rewrites HEAD during the push, so a sha read before it names
@@ -1570,7 +1587,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=mr)
 
@@ -1586,7 +1603,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()),
         ):
             outcome = await publisher.publish(merge_request=make_merge_request())
 
@@ -1604,7 +1621,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
             caplog.at_level("ERROR"),
         ):
             outcome = await publisher.publish(merge_request=mr)
@@ -1626,7 +1643,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=mr)
 
@@ -1646,7 +1663,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=mr)
 
@@ -1658,7 +1675,7 @@ class TestPublishPipelineHeal:
 
     async def test_a_freshly_opened_mr_gets_only_the_branch_pipeline_its_push_skipped(self, monkeypatch):
         """Opening the MR is itself a pipeline trigger: GitLab creates the ``merge_request_event``
-        pipeline as the MR author — the service account. Racing it either duplicates that pipeline or
+        pipeline as the MR author — the bot user. Racing it either duplicates that pipeline or
         loses and gets ``405 no commits to build``, because the MR's diff is still being built when the
         heal fires ~1s after creation. The branch pipeline the skip-ci push suppressed has no such trigger."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
@@ -1671,7 +1688,7 @@ class TestPublishPipelineHeal:
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
             patch.object(publisher, "_create_merge_request", return_value=mr),
             patch.object(publisher, "_suggest_context_file", AsyncMock()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=None)
 
@@ -1682,7 +1699,7 @@ class TestPublishPipelineHeal:
 
     async def test_a_push_to_an_existing_mr_still_heals(self, monkeypatch):
         """No MR-open event here, so the skip-ci push suppresses the merge-request pipeline too and
-        the service account is the only way one runs."""
+        the bot user is the only way one runs."""
         publisher = _make_publisher(git_platform=GitPlatform.GITLAB)
         publisher.client.push_uses_ephemeral_token.return_value = True
         gm = _fake_git_manager()
@@ -1691,7 +1708,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=mr)
 
@@ -1713,7 +1730,7 @@ class TestPublishPipelineHeal:
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
             patch.object(publisher, "_create_merge_request", return_value=fresh_mr),
             patch.object(publisher, "_suggest_context_file", AsyncMock()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=make_merge_request())
 
@@ -1730,7 +1747,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=make_merge_request())
 
@@ -1758,7 +1775,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()),
         ):
             await publisher.publish(merge_request=make_merge_request())
 
@@ -1777,7 +1794,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()),
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()),
         ):
             await publisher.publish(merge_request=make_merge_request())
 
@@ -1802,7 +1819,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
             caplog.at_level("WARNING"),
         ):
             await publisher.publish(merge_request=mr)
@@ -1824,7 +1841,7 @@ class TestPublishPipelineHeal:
 
         with (
             patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
-            patch.object(publisher, "_trigger_service_account_pipeline", AsyncMock()) as trigger,
+            patch.object(publisher, "_trigger_bot_user_pipeline", AsyncMock()) as trigger,
         ):
             await publisher.publish(merge_request=mr, skip_ci=True)
 

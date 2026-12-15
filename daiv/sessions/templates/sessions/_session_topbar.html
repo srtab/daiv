@@ -39,6 +39,12 @@ Must sit inside ``sessionPage`` inside ``chat({…})``: status and the repositor
               data-testid="session-archived">
           {% icon "archive-box" "h-3 w-3" %}{% translate "Archived" %}
         </span>
+        {% if session.user.is_service_account %}
+          <span class="session-topbar__owner" data-testid="session-started-by">
+            {% include "accounts/_service_account_glyph.html" with account=session.user size="sm" %}
+            <span class="truncate">{% blocktranslate with account=session.user.name %}Started by {{ account }}{% endblocktranslate %}</span>
+          </span>
+        {% endif %}
       </div>
     </div>
   </div>

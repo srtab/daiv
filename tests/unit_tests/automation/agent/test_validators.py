@@ -1,6 +1,11 @@
 import pytest
 
-from automation.agent.validators import AgentOverrideError, ensure_agent_model_available, validate_agent_override
+from automation.agent.validators import (
+    AgentOverrideError,
+    ensure_agent_model_available,
+    is_usable_default,
+    validate_agent_override,
+)
 from core.models import Provider, ProviderType, ThinkingLevelChoices
 from core.site_settings import site_settings
 
@@ -92,3 +97,19 @@ class TestEnsureAgentModelAvailable:
         with pytest.raises(AgentOverrideError) as err:
             ensure_agent_model_available("")
         assert "system default" in str(err.value).lower()
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("openrouter:anthropic/claude-sonnet-5.5", True),
+        ("off:anthropic/claude-sonnet-5.5", False),
+        ("nokey:anthropic/claude-sonnet-5.5", False),
+        ("nopesuch:model-x", False),
+        ("openrouter:", False),
+        ("", False),
+    ],
+)
+@pytest.mark.usefixtures("model_providers")
+def test_is_usable_default(model, expected):
+    assert is_usable_default(model) is expected

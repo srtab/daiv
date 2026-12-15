@@ -111,6 +111,9 @@
     409: "Another run is already in progress for this thread. Wait for it to finish, or try again.",
   };
 
+  const CANT_CONTINUE = new Set([403, 404]);
+  const STALE_THREAD = "You can't answer this session now. Reload the page to see why.";
+
   const formatHttpError = async (resp, messages = HTTP_ERROR_MESSAGES) => {
     const friendly = messages[resp.status];
     if (friendly) return friendly;
@@ -366,6 +369,7 @@
     // Set by sessionPage, from its Archive and each turns fetch, through Alpine's merged scope; an archived session
     // takes no follow-ups.
     archived: Boolean(config.archived),
+    readOnly: Boolean(config.readOnly),
     selectedSandboxEnvId: config.selectedSandboxEnvId || "",
     // The locked model and env labels, kept current by ``daiv:agent-changed`` / ``daiv:env-changed``: on a new chat
     // the server-rendered text is the empty-thread fallback, not what the user picked before the first turn.
@@ -1279,7 +1283,7 @@
     // Open with no run in flight until the owner replies; a run something else started (CI, a delegated batch, a
     // follow-up job, a mention) passes it by.
     isQuestionOpen(ti) {
-      if (this.archived || this.streaming || this.resuming) return false;
+      if (this.readOnly || this.archived || this.streaming || this.resuming) return false;
       return !this._repliedAfter(ti);
     },
 
@@ -1491,7 +1495,7 @@
     // ---------- User actions ------------------------------------------
 
     canSend(text = this.draftMessage) {
-      if (!text.trim() || this.archived || this.queueing || this.handingOff) return false;
+      if (!text.trim() || this.readOnly || this.archived || this.queueing || this.handingOff) return false;
       if (this.thread && !this.firstTurnRefused) return true;
       return !!(this.draftRepoId && this.draftRef);
     },
@@ -1575,6 +1579,10 @@
         const resp = await this._postRun({ runId, messages: priorMessages, forwardedProps });
 
         if (!resp.ok) {
+          if (config.thread && CANT_CONTINUE.has(resp.status)) {
+            this._takeBackRefused(assistantTurn, text === null ? message : "");
+            return;
+          }
           this._pushRunStatus("failed", await formatHttpError(resp));
           if (!config.thread) this.firstTurnRefused = true;
           return;
@@ -1706,6 +1714,8 @@
         });
         if (resp.ok) {
           this._announceQueued((await resp.json()).queued, message);
+        } else if (config.thread && CANT_CONTINUE.has(resp.status)) {
+          failure = STALE_THREAD;
         } else {
           failure = await formatHttpError(resp);
         }
@@ -1716,7 +1726,7 @@
         this.queueing = false;
       }
       if (!failure) return;
-      if (fromDraft && !this.draftMessage.trim()) this.draftMessage = message;
+      if (fromDraft) this._returnToDraft(message);
       window.showToast?.(failure, "error");
     },
 
@@ -1780,6 +1790,16 @@
     _withdrawTurn(assistantTurn) {
       const text = this._detachTurn(assistantTurn);
       if (!text || !this._activeRun?.stopped) return;
+      this._returnToDraft(text);
+    },
+
+    _takeBackRefused(assistantTurn, draft) {
+      this._detachTurn(assistantTurn);
+      if (draft) this._returnToDraft(draft);
+      window.showToast?.(STALE_THREAD, "error");
+    },
+
+    _returnToDraft(text) {
       this.draftMessage = this.draftMessage.trim() ? `${text}\n\n${this.draftMessage}` : text;
       this.$nextTick(() => this.autosize());
     },

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.validators import RegexValidator
@@ -15,6 +17,9 @@ from core.models import EncryptedJSONFieldDescriptor
 from mcp_connectors.constants import MCP_NAME_RE
 from mcp_connectors.icons import ServerIcon, resolve_icon
 from mcp_connectors.validators import validate_http_url
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 _UNSET = object()
 
@@ -38,7 +43,8 @@ class MCPServerQuerySet(models.QuerySet):
     Authorization failures deliberately signal differently by scope: a forbidden
     GLOBAL row raises ``PermissionDenied`` (its existence is not secret), while a
     non-owned USER row raises ``Http404`` (so one member cannot probe for the
-    existence of another's personal servers)."""
+    existence of another's personal servers). A service account's personal server
+    is admin-managed, like a global one, so refusing it is a ``PermissionDenied`` too."""
 
     def global_servers(self):
         # Scope alone is authoritative — a global server may have any ``Source``.
@@ -64,16 +70,16 @@ class MCPServerQuerySet(models.QuerySet):
         return {"all": global_count + personal_count, "global": global_count, "personal": personal_count}
 
     def _get_if(self, user, pk, allowed):
-        server = get_object_or_404(self, pk=pk)
+        server = get_object_or_404(self.select_related("user"), pk=pk)
         if allowed(server, user):
             return server
-        if server.is_user_scoped:
+        if server.is_user_scoped and server.service_account is None:
             raise Http404("Not found")
-        raise PermissionDenied("Admin required for global MCP servers")
+        raise PermissionDenied("Admin required")
 
     def scoped_get(self, user, pk):
-        """Fetch ``pk`` for an EDIT (``MCPServer.editable_by``). Admins may NOT edit another
-        user's personal server — only manage it (see ``manageable_get``)."""
+        """Fetch ``pk`` for an EDIT (``MCPServer.editable_by``). Admins may edit a service account's
+        personal server, but may NOT edit a person's — only manage it (see ``manageable_get``)."""
         return self._get_if(user, pk, MCPServer.editable_by)
 
     def manageable_get(self, user, pk):
@@ -81,8 +87,9 @@ class MCPServerQuerySet(models.QuerySet):
         return self._get_if(user, pk, MCPServer.manageable_by)
 
     def viewable_get(self, user, pk):
-        """Fetch ``pk`` for READING (``viewable_by``); a global server is everyone's, so a refusal is a 404."""
-        return get_object_or_404(self.viewable_by(user), pk=pk)
+        """Fetch ``pk`` for READING (``viewable_by``). A global server is everyone's, so a refusal is a 404, but a
+        service account's server is admin-managed, so a member refused it gets a ``PermissionDenied``."""
+        return self._get_if(user, pk, lambda server, user: not server.is_user_scoped or server.manageable_by(user))
 
 
 class MCPServer(TimeStampedModel):
@@ -262,10 +269,18 @@ class MCPServer(TimeStampedModel):
         modes = [header.get("mode") for header in rows]
         return {"stored": modes.count(self.HeaderMode.LITERAL), "env": modes.count(self.HeaderMode.ENV_REF)}
 
+    @property
+    def service_account(self) -> User | None:
+        """The service account whose personal server this is, or ``None`` for a person's or a global one."""
+        owner = self.user if self.is_user_scoped else None
+        return owner if owner is not None and owner.is_service_account else None
+
     def editable_by(self, user) -> bool:
-        """GLOBAL → admins; USER → its owner only."""
+        """GLOBAL → admins; USER → its owner only, or any admin when the owner is a service account."""
         if self.is_user_scoped:
-            return self.user_id == user.id
+            if self.user_id == user.id:
+                return True
+            return bool(user.is_admin) and self.service_account is not None
         return bool(user.is_admin)
 
     def manageable_by(self, user) -> bool:

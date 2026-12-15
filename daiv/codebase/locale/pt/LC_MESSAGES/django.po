@@ -260,3 +260,6 @@ msgstr "Selecionado:"
 
 msgid "Could not load more repositories."
 msgstr "Não foi possível carregar mais repositórios."
+
+msgid "subscribers"
+msgstr "subscritores"

@@ -218,6 +218,15 @@ class TestBreakdowns:
         providers = {row["name"]: row for row in tables["provider"]["rows"]}
         assert (providers["Unknown provider"]["url"], bool(providers["Unknown provider"]["why"])) == ("", True)
 
+    def test_a_service_accounts_runs_show_under_its_name(self, admin_user, service_account, member_user):
+        spend_record(spend_run(spend_session(service_account)), cost="2")
+        spend_record(spend_run(spend_session(member_user)), cost="1")
+
+        tables = {table["key"]: table for table in _report(admin_user).breakdowns()}
+
+        people = {row["name"]: row["cost"] for row in tables["person"]["rows"]}
+        assert people == {"RT": D("2"), member_user.name or member_user.username: D("1")}
+
     def test_a_row_links_to_its_sessions_for_the_period(self, admin_user):
         spend_record(spend_run(spend_session(admin_user, repo_id="acme/web")))
         window = window_for("30d")

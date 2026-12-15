@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -9,6 +10,7 @@ from django_extensions.db.models import TimeStampedModel
 
 from codebase.base import RepoAccessLevel
 from codebase.conf import settings as codebase_settings
+from codebase.exceptions import RepositoryNotCataloguedError, SubscriptionRefusedError
 
 if TYPE_CHECKING:
     from accounts.models import User
@@ -205,9 +207,10 @@ class RepositoryCatalog(models.Model):
 
     Upserted by the access sync (which already lists the universe each cycle). Repository
     *listings* (pickers, search, MCP) are served from here as local DB joins instead of live
-    platform fetches. Not security-load-bearing: what a user may *view* is still gated by
-    ``RepositoryAccess``; this table only supplies repo metadata and the admin-visible universe, which is also
-    where admins may run (``codebase.authorization.runnable_repo_ids``).
+    platform fetches. What a person may *view* is still gated by ``RepositoryAccess``; this table
+    supplies repo metadata and the admin-visible universe, which is also where admins may run
+    (``codebase.authorization.runnable_repo_ids``). Its fresh rows bound service accounts: one
+    reaches a repository on its ``ServiceAccountRepository`` list only while a fresh row holds it.
     """
 
     provider = models.CharField(_("provider"), max_length=10, choices=PlatformType.choices)
@@ -250,3 +253,86 @@ class RepositoryCatalog(models.Model):
     def needs_languages_refresh(self, activity_at: datetime | None) -> bool:
         """Whether the platform reports activity since the languages were last fetched (or never were)."""
         return self.languages_synced_at is None or activity_at != self.languages_activity_at
+
+
+class ServiceAccountRepositoryQuerySet(models.QuerySet):
+    def on_platform(self) -> ServiceAccountRepositoryQuerySet:
+        """Rows for the git platform DAIV is connected to; rows for the other one count nowhere."""
+        return self.filter(provider=codebase_settings.CLIENT.value)
+
+    def listed_for(self, account: User) -> ServiceAccountRepositoryQuerySet:
+        return self.on_platform().filter(service_account=account)
+
+
+class ServiceAccountRepositoryManager(models.Manager.from_queryset(ServiceAccountRepositoryQuerySet)):
+    def add(self, account: User, repo_id: str) -> ServiceAccountRepository:
+        """List ``repo_id`` on ``account``; listing it again keeps the one row.
+
+        Raises:
+            RepositoryNotCataloguedError: no fresh catalog row on the connected platform holds ``repo_id``.
+        """
+        provider = codebase_settings.CLIENT.value
+        if not RepositoryCatalog.objects.fresh().filter(provider=provider, slug=repo_id).exists():
+            raise RepositoryNotCataloguedError(repo_id)
+        row, _created = self.get_or_create(service_account=account, provider=provider, repo_id=repo_id)
+        return row
+
+    def remove(self, account: User, repo_id: str) -> None:
+        self.listed_for(account).filter(repo_id=repo_id).delete()
+
+
+class ServiceAccountRepository(models.Model):
+    """A repository an admin listed on a service account: the most the account may reach, within the fresh catalog
+    (``codebase.authorization``).
+
+    ``repo_id`` is a slug, not a key to ``RepositoryCatalog``, so a catalog row that drops out for a sync cycle leaves
+    the list as it was. Its ``subscribers`` are the people who hear the account's runs on it, while they can read it.
+    """
+
+    service_account = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="listed_repositories"
+    )
+    provider = models.CharField(_("provider"), max_length=10, choices=PlatformType.choices)
+    repo_id = models.CharField(_("repository ID"), max_length=255)
+    created_at = models.DateTimeField(_("created at"), auto_now_add=True)
+    subscribers = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="service_account_subscriptions",
+        blank=True,
+        verbose_name=_("subscribers"),
+    )
+
+    objects = ServiceAccountRepositoryManager()
+
+    class Meta:
+        verbose_name = _("Service Account Repository")
+        verbose_name_plural = _("Service Account Repositories")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["service_account", "provider", "repo_id"], name="service_account_repository_unique"
+            )
+        ]
+        indexes = [models.Index(fields=["provider", "repo_id"])]
+
+    def __str__(self) -> str:
+        return f"{self.service_account_id} -> {self.provider}:{self.repo_id}"
+
+    def subscribe(self, user: User) -> None:
+        """Subscribe ``user``; subscribing them again keeps the one subscription. A subscription grants no view, and
+        stays while its person is inactive or can't read the repository.
+
+        Raises:
+            SubscriptionRefusedError: ``user`` is a service account, is inactive or can't read the repository.
+        """
+        from codebase.authorization import can_view
+
+        if user.is_service_account:
+            raise SubscriptionRefusedError(SubscriptionRefusedError.SERVICE_ACCOUNT)
+        if not user.is_active:
+            raise SubscriptionRefusedError(SubscriptionRefusedError.INACTIVE)
+        if not can_view(user, self.repo_id):
+            raise SubscriptionRefusedError(SubscriptionRefusedError.UNREADABLE)
+        self.subscribers.add(user)
+
+    def unsubscribe(self, user_id: int) -> None:
+        self.subscribers.remove(user_id)

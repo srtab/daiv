@@ -106,7 +106,7 @@ _REVIEW_STATUS_STATES = {
 _CI_CONFIG_OUTSIDE_REPOSITORY_RE = re.compile(r"https?://|\A.+ya?ml@.+\Z", re.DOTALL)
 
 # GitLab's workflow-rules and empty-pipeline refusals, current and older wordings. English only: GitLab translates
-# API errors into the user's preferred language, so the service account must keep English.
+# API errors into the user's preferred language, so the bot user must keep English.
 _PIPELINE_REFUSED_MARKERS = (
     "The pipeline did not run",
     "The resulting pipeline would have been empty",
@@ -588,7 +588,7 @@ class GitLabClient(RepoClient):
 
         The PAT fallback gets neither: it is long-lived, so an auth rejection is a real
         misconfiguration rather than a propagation blip, and there is no ephemeral token to evict.
-        ``scoped_only`` never falls back to the PAT, which reaches every project DAIV's account can:
+        ``scoped_only`` never falls back to the PAT, which reaches every project the bot user can:
         a failed mint raises ``CloneCredentialUnavailableError``.
         """
 
@@ -651,7 +651,7 @@ class GitLabClient(RepoClient):
         repository. Falls back to the configured PAT when the token cannot be provisioned
         (e.g. PAT user below Maintainer, GitLab.com Free tier), unless
         ``CODEBASE_GITLAB_PAT_FALLBACK`` is off or ``scoped_only`` is set, in which case the clone fails instead. Commit
-        identity is unaffected: _configure_commit_identity resolves the DAIV user through the PAT-authenticated client
+        identity is unaffected: _configure_commit_identity resolves the bot user through the PAT-authenticated client
         either way.
 
         Logged per clone: the mint-time warning in clone_tokens fires once per negative-cache
@@ -1075,7 +1075,7 @@ class GitLabClient(RepoClient):
         self, repo_id: str, merge_request_id: int, expected_sha: str | None = None
     ) -> TriggeredPipeline:
         """Create an MR pipeline (``POST .../merge_requests/:iid/pipelines``). Runs as the PAT user
-        (the DAIV service account), so cross-project CI includes resolve with its permissions.
+        (DAIV's bot user), so cross-project CI includes resolve with its permissions.
 
         ``expected_sha`` is the sha the caller just pushed: wait for GitLab's MR head ref to carry it
         before creating, or the pipeline runs on the previous commit (see

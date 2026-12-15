@@ -72,6 +72,14 @@ class TestPersonKeys:
         for key in keys:
             assert len(_keyed(key)) == 1
 
+    def test_a_service_accounts_spend_is_keyed_and_named_as_its_own(self, service_account):
+        record = _spend(user=service_account)
+
+        person = SpendLedger.person(record)
+
+        assert (person.key, person.name, person.kind) == (f"u{service_account.pk}", "RT", "user")
+        assert _keyed(person.key) == {record}
+
     def test_a_values_row_labels_a_user_by_name_then_username(self, member_user):
         _spend(user=member_user)
 

@@ -151,8 +151,8 @@ Enabling the **Rocket Chat** group offers Rocket.Chat as a notification channel 
 |-------------------------|------------------------------------|:--------------:|-----------------|
 | `DAIV_ROCKETCHAT_ENABLED` | Offer Rocket.Chat as a notification channel for users | `false` | `true` |
 | `DAIV_ROCKETCHAT_URL`   | Base URL of your Rocket.Chat instance | *(none)* | `https://rc.example.com` |
-| `DAIV_ROCKETCHAT_USER_ID` | The bot user's `_id`, sent as the `X-User-Id` header | *(none)* | `abc123userid` |
-| `DAIV_ROCKETCHAT_AUTH_TOKEN` :material-lock: | The bot user's auth token, sent as the `X-Auth-Token` header | *(none)* | |
+| `DAIV_ROCKETCHAT_USER_ID` | The Rocket.Chat account's `_id`, sent as the `X-User-Id` header | *(none)* | `abc123userid` |
+| `DAIV_ROCKETCHAT_AUTH_TOKEN` :material-lock: | The Rocket.Chat account's auth token, sent as the `X-Auth-Token` header | *(none)* | |
 
 ### Telegram
 

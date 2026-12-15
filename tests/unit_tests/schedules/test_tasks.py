@@ -662,3 +662,49 @@ def test_a_schedule_that_recovers_and_fails_again_notifies_twice(member_user):
     _dispatch(denied=RepositoryAccessDenied(["acme/repo"]))
 
     assert _failure_notices().count() == 2
+
+
+SONNET = "openrouter:anthropic/claude-sonnet-5.5"
+HAIKU = "openrouter:anthropic/claude-haiku-4.5"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+@pytest.mark.parametrize(
+    ("own", "expected"),
+    [
+        pytest.param({}, (SONNET, "high"), id="names-nothing"),
+        pytest.param({"agent_model": HAIKU}, (HAIKU, "high"), id="names-a-model"),
+    ],
+)
+def test_a_service_accounts_schedule_runs_on_its_defaults_where_it_names_none(service_account, own, expected):
+    User.objects.filter(pk=service_account.pk).update(default_agent_model=SONNET, default_agent_thinking_level="high")
+    schedule = _due_daily(service_account, **own)
+
+    _dispatch()
+
+    run = Run.objects.select_related("session").get(session__scheduled_job=schedule)
+    assert (run.agent_model, run.agent_thinking_level) == expected
+    assert (run.session.agent_model, run.session.agent_thinking_level) == expected
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+def test_an_unusable_default_model_fails_the_schedule_alone(service_account, admin_user):
+    User.objects.filter(pk=service_account.pk).update(default_agent_model="off:model-x")
+    schedule = _due_daily(service_account)
+
+    _dispatch()
+
+    schedule.refresh_from_db()
+    assert (schedule.dispatch_error, schedule.dispatch_error_model) == (
+        DispatchError.DEFAULT_MODEL_UNUSABLE,
+        "off:model-x",
+    )
+    assert schedule.dispatch_error_message == "RT's default model, off:model-x, is no longer available"
+    assert not Run.objects.exists()
+    assert User.objects.get(pk=service_account.pk).default_model_failing_since is None
+    notice = _failure_notices().get()
+    assert notice.recipient_id == admin_user.pk
+    assert "RT's default model, off:model-x, is no longer available. Pick another on RT's page" in notice.body
+    assert not Notification.objects.filter(event_type=EventType.SERVICE_ACCOUNT_MODEL_REFUSED).exists()

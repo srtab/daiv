@@ -4,6 +4,7 @@ import logging
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from django.core.cache import cache
@@ -18,12 +19,15 @@ from codebase.models import (
     RepositoryAccess,
     RepositoryAccessSyncState,
     RepositoryCatalog,
+    ServiceAccountRepository,
     matched_languages,
     matches_language,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from django.db.models import QuerySet
 
     from accounts.models import User
 
@@ -77,7 +81,12 @@ def _fresh_rows(uid: str):
     Centralizes the provider + identity + freshness scoping shared by every authorization
     query so no call site can drift on the security-load-bearing freshness filter.
     """
-    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid=uid)
+    return _fresh_rows_of([uid])
+
+
+def _fresh_rows_of(uids: Iterable[str] | QuerySet):
+    """:func:`_fresh_rows` for several uids at once, or for those a subquery picks."""
+    return RepositoryAccess.objects.fresh().filter(provider=_provider(), uid__in=uids)
 
 
 def _maybe_enqueue_backstop() -> None:
@@ -102,6 +111,21 @@ def _maybe_enqueue_backstop() -> None:
         _enqueue_sync()
 
 
+def _service_account_reach(user: User):
+    """The slugs a service account reaches, at WRITE: those its list names on the connected platform that a fresh
+    catalog row holds. A lazy values-queryset, so building it reads no row; the one reader of the list here."""
+    listed = ServiceAccountRepository.objects.listed_for(user).values("repo_id")
+    return (
+        RepositoryCatalog.objects.fresh().filter(provider=_provider(), slug__in=listed).values_list("slug", flat=True)
+    )
+
+
+def _resolve_reach(user: User):
+    """Probe the backstop, then :func:`_service_account_reach`: :func:`_resolve_uid` for a service account."""
+    _maybe_enqueue_backstop()
+    return _service_account_reach(user)
+
+
 def _resolve_uid(user: User) -> str | None:
     """Probe the backstop, then resolve ``user`` to their platform uid (``None`` if unlinked).
 
@@ -114,7 +138,8 @@ def _resolve_uid(user: User) -> str | None:
 
 
 def get_access_level(user: User, repo_id: str) -> RepoAccessLevel | None:
-    """Effective access tier of ``user`` on ``repo_id``. Admins always hold WRITE.
+    """Effective access tier of ``user`` on ``repo_id``. Admins always hold WRITE, a service account WRITE within its
+    reach.
 
     Freshness is enforced per repository: a row is trusted only while its own ``synced_at``
     is within the hard TTL, so a repo whose sync keeps failing eventually denies access to
@@ -122,6 +147,8 @@ def get_access_level(user: User, repo_id: str) -> RepoAccessLevel | None:
     """
     if user.is_admin:
         return RepoAccessLevel.WRITE
+    if user.is_service_account:
+        return RepoAccessLevel.WRITE if _resolve_reach(user).filter(slug=repo_id).exists() else None
     uid = _resolve_uid(user)
     if uid is None:
         return None
@@ -159,7 +186,8 @@ def runnable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
     """Subset of ``repo_ids`` on which the user holds WRITE access (fresh within the hard TTL); one query.
 
     Admins may run on any repository in the catalog, stale rows included so a dead sync doesn't lock them out, and on
-    any repository at all while the catalog is still empty.
+    any repository at all while the catalog is still empty. A service account runs only within its reach, which an
+    empty or stale catalog leaves empty.
     """
     repo_ids = list(repo_ids)
     if user.is_admin:
@@ -167,6 +195,8 @@ def runnable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
         if found or RepositoryCatalog.objects.filter(provider=_provider()).exists():
             return found
         return set(repo_ids)
+    if user.is_service_account:
+        return set(_resolve_reach(user).filter(slug__in=repo_ids))
     uid = _resolve_uid(user)
     if uid is None:
         return set()
@@ -200,6 +230,8 @@ def viewable_repo_ids(user: User, repo_ids: Iterable[str]) -> set[str]:
     repo_ids = list(repo_ids)
     if user.is_admin:
         return set(repo_ids)
+    if user.is_service_account:
+        return set(_resolve_reach(user).filter(slug__in=repo_ids))
     uid = _resolve_uid(user)
     if uid is None:
         return set()
@@ -214,12 +246,33 @@ def viewable_repo_ids_subquery(user: User):
     the user has no linked platform identity.
 
     Callers MUST handle admins (who are unrestricted) before calling this: an admin with
-    no OAuth link would otherwise resolve to an empty set.
+    no OAuth link would otherwise resolve to an empty set. A service account's is its reach.
     """
+    if user.is_service_account:
+        return _resolve_reach(user)
     uid = _resolve_uid(user)
     if uid is None:
         return RepositoryAccess.objects.none().values_list("repo_id", flat=True)
     return _fresh_rows(uid).values_list("repo_id", flat=True)
+
+
+def lazy_repo_ids(user: User, *, min_level: RepoAccessLevel):
+    """A lazy ``repo_id`` values-queryset of the repos the user holds at least ``min_level`` on (fresh within the hard
+    TTL); a service account's is its reach.
+
+    Unlike :func:`viewable_repo_ids_subquery` it matches the user's platform account inside the subquery, the one
+    ``_identity`` picks, and probes no backstop, so building it reads no row and async code may build it. Callers MUST
+    handle admins first, as with :func:`viewable_repo_ids_subquery`.
+    """
+    from allauth.socialaccount.models import SocialAccount
+
+    if user.is_service_account:
+        return _service_account_reach(user)
+    uid = SocialAccount.objects.filter(user=user, provider=_provider()).order_by("pk").values("uid")[:1]
+    rows = _fresh_rows_of(uid)
+    if min_level == RepoAccessLevel.WRITE:
+        rows = rows.filter(access_level=RepoAccessLevel.WRITE)
+    return rows.values_list("repo_id", flat=True)
 
 
 def platform_account_can_view(uid: str, repo_id: str) -> bool:
@@ -246,12 +299,14 @@ def can_run(user: User, repo_id: str) -> bool:
 
 
 def _listable_rows(user: User, *, min_level: RepoAccessLevel):
-    """Fresh catalog rows ``user`` holds at least ``min_level`` on; admins get the whole fresh catalog, a member with
-    no linked platform identity none."""
+    """Fresh catalog rows ``user`` holds at least ``min_level`` on; admins get the whole fresh catalog, a service
+    account its reach, a member with no linked platform identity none."""
     _maybe_enqueue_backstop()
     rows = RepositoryCatalog.objects.fresh().filter(provider=_provider())
     if user.is_admin:
         return rows
+    if user.is_service_account:
+        return rows.filter(slug__in=_service_account_reach(user))
     uid = _identity(user)
     if uid is None:
         return rows.none()
@@ -287,10 +342,13 @@ def _search_catalog(
     language: str | None,
     limit: int,
     after_slug: str | None,
+    exclude: Iterable[str] = (),
 ) -> list[RepositoryCatalog]:
     rows = _listable_rows(user, min_level=min_level)
     if after_slug:
         rows = rows.filter(slug__gt=after_slug)
+    if exclude := list(exclude):
+        rows = rows.exclude(slug__in=exclude)
     rows = _text_filtered(rows, search)
     if not topics and not language:
         return list(rows[:limit])
@@ -316,8 +374,8 @@ def search_viewable_repositories(
 ) -> list[RepositoryCatalog]:
     """Repositories the user may view (READ+), served from the local ``RepositoryCatalog`` mirror.
 
-    Members are restricted to repos with a fresh ``RepositoryAccess`` row for their platform uid;
-    admins see the whole fresh catalog. Results are ordered by ``slug`` and capped at ``limit``.
+    Members are restricted to repos with a fresh ``RepositoryAccess`` row for their platform uid, a service account to
+    its reach; admins see the whole fresh catalog. Results are ordered by ``slug`` and capped at ``limit``.
     ``after_slug`` resumes strictly after that slug (keyset pagination); ``slug`` is unique per
     provider, so a page boundary cannot repeat or skip a row the way an ``OFFSET`` can. Rows
     synced in or aged past the freshness TTL between pages are still missed — ``fresh()`` is
@@ -346,8 +404,10 @@ def search_runnable_repositories(
     language: str | None = None,
     limit: int,
     after_slug: str | None = None,
+    exclude: Iterable[str] = (),
 ) -> list[RepositoryCatalog]:
-    """:func:`search_viewable_repositories` narrowed to repositories the user can run on (WRITE)."""
+    """:func:`search_viewable_repositories` narrowed to repositories the user can run on (WRITE), less the ``exclude``
+    slugs, which leave every page before it is cut to ``limit``."""
     return _search_catalog(
         user,
         min_level=RepoAccessLevel.WRITE,
@@ -356,6 +416,7 @@ def search_runnable_repositories(
         language=language,
         limit=limit,
         after_slug=after_slug,
+        exclude=exclude,
     )
 
 
@@ -432,6 +493,56 @@ def runnable_repository_matches(
         if len(candidates) < limit:
             candidates.append((slug, default_branch))
     return RepositoryMatches(total=total, candidates=candidates, matching_selected=matching_selected)
+
+
+class RepositoryStanding(StrEnum):
+    """What a user may do on one repository, as the subscriber picker and chips say it."""
+
+    WRITE = "write"
+    READ = "read"
+    UNREADABLE = "unreadable"
+    UNLINKED = "unlinked"
+
+
+def repository_standings(users: Iterable[User], repo_id: str) -> dict[int, RepositoryStanding]:
+    """Each user's standing on ``repo_id`` by pk, reading the people's links and access rows in one query each: a
+    person with no platform account linked on the connected platform is ``UNLINKED``; an admin is ``WRITE``; a service
+    account stands on its reach."""
+    from allauth.socialaccount.models import SocialAccount
+
+    users = list(users)
+    _maybe_enqueue_backstop()
+    standings: dict[int, RepositoryStanding] = {}
+    people = []
+    for user in users:
+        if user.is_admin:
+            standings[user.pk] = RepositoryStanding.WRITE
+        elif user.is_service_account:
+            reached = _service_account_reach(user).filter(slug=repo_id).exists()
+            standings[user.pk] = RepositoryStanding.WRITE if reached else RepositoryStanding.UNREADABLE
+        else:
+            people.append(user)
+    if not people:
+        return standings
+    # dict() keeps the last uid per user: the lowest pk, as `_identity`'s `.first()` picks.
+    uids = dict(
+        SocialAccount.objects
+        .filter(user_id__in=[person.pk for person in people], provider=_provider())
+        .order_by("-pk")
+        .values_list("user_id", "uid")
+    )
+    levels = dict(_fresh_rows_of(uids.values()).filter(repo_id=repo_id).values_list("uid", "access_level"))
+    for person in people:
+        uid = uids.get(person.pk)
+        if uid is None:
+            standings[person.pk] = RepositoryStanding.UNLINKED
+        elif levels.get(uid) == RepoAccessLevel.WRITE:
+            standings[person.pk] = RepositoryStanding.WRITE
+        elif levels.get(uid) == RepoAccessLevel.READ:
+            standings[person.pk] = RepositoryStanding.READ
+        else:
+            standings[person.pk] = RepositoryStanding.UNREADABLE
+    return standings
 
 
 # Only the wrappers with async call sites are exported; add more via ``sync_to_async`` as needed.

@@ -6,11 +6,11 @@
   <li>
     <button type="button"
             class="flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] text-text hover:bg-surface-3"
-            @click="addUser({ id: {{ u.pk }}, username: '{{ u.username|escapejs }}', name: '{{ u.name|default:''|escapejs }}', email: '{{ u.email|escapejs }}', initials: '{{ u_initials|escapejs }}', color_index: {{ u_color }} })">
+            @click="addUser({ id: {{ u.pk }}, username: '{{ u.username|escapejs }}', name: '{{ u.name|default:''|escapejs }}', email: '{{ u.email|default:''|escapejs }}', initials: '{{ u_initials|escapejs }}', color_index: {{ u_color }} })">
       {% include "accounts/_avatar.html" with user=u %}
       <span class="min-w-0 flex-1 truncate">
         <span class="block text-text-strong">{{ u.name|default:u.username }}</span>
-        <span class="block text-[12px] text-text-faint">{{ u.email }}</span>
+        <span class="block text-[12px] text-text-faint">{% if u.is_service_account %}{% translate "Service account" %}{% else %}{{ u.email }}{% endif %}</span>
       </span>
     </button>
   </li>

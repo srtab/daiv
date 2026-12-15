@@ -376,7 +376,17 @@ class TestScheduledJobDispatchFailure:
         fields = job.clear_dispatch_failure()
 
         assert (job.failing_since, job.dispatch_error, job.dispatch_error_repo_ids) == (None, "", [])
-        assert set(fields) == {"failing_since", "dispatch_error", "dispatch_error_repo_ids"}
+        assert set(fields) == {"failing_since", "dispatch_error", "dispatch_error_repo_ids", "dispatch_error_model"}
+
+    def test_an_unusable_default_model_keeps_the_model_until_another_failure(self):
+        job = self._job()
+
+        job.record_dispatch_failure(DispatchError.DEFAULT_MODEL_UNUSABLE, at=timezone.now(), model="off:model-x")
+        recorded = (job.dispatch_error_model, job.is_default_model_unusable)
+        job.record_dispatch_failure(DispatchError.UNEXPECTED, at=timezone.now())
+
+        assert recorded == ("off:model-x", True)
+        assert (job.dispatch_error_model, job.is_default_model_unusable) == ("", False)
 
     def test_clearing_without_a_streak_mutates_nothing(self):
         assert self._job().clear_dispatch_failure() == []
@@ -391,6 +401,23 @@ class TestScheduledJobDispatchFailure:
     )
     def test_dispatch_error_message(self, error, repo_ids, expected):
         job = self._job(dispatch_error=error, dispatch_error_repo_ids=repo_ids)
+
+        assert job.dispatch_error_message == expected
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        ("owner", "expected"),
+        [
+            ("service_account", "RT can't reach acme/infra, acme/web"),
+            ("member_user", "Couldn't confirm the owner's write access to acme/infra, acme/web"),
+        ],
+    )
+    def test_an_access_denial_names_a_service_account_owner(self, request, owner, expected):
+        job = self._job(
+            user=request.getfixturevalue(owner),
+            dispatch_error=DispatchError.REPO_ACCESS_DENIED,
+            dispatch_error_repo_ids=["acme/infra", "acme/web"],
+        )
 
         assert job.dispatch_error_message == expected
 

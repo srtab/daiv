@@ -173,7 +173,9 @@ async def submit_job(
                 "Model override as 'provider_slug:model_name' (e.g. "
                 "'openrouter:anthropic/claude-sonnet-4.6'). Provider slug must match "
                 "an enabled Provider row. Omit to use the repository's models.agent model, else the system "
-                "default; the call is refused when no system default is configured."
+                "default; a service account's job that starts a new session uses the account's default model "
+                "first, when it has one. A call without agent_model is refused when neither that default model nor a "
+                "system default is set, and while the service account's default model can't be used."
             )
         ),
     ] = None,
@@ -181,8 +183,9 @@ async def submit_job(
         ThinkingLevelChoices | None,
         Field(
             description=(
-                "Optional thinking effort: minimal/low/medium/high. "
-                "Omit to inherit the repository's models.agent level, else the system default."
+                "Optional thinking effort: minimal/low/medium/high/xhigh. "
+                "Omit to inherit the repository's models.agent level, else the system default; a service "
+                "account's job that starts a new session takes the account's default level first, when it has one."
             )
         ),
     ] = None,
@@ -914,13 +917,21 @@ async def schedule_job(
         Field(
             description=(
                 "Model override 'provider_slug:model_name'. "
-                "Omit for the repository's models.agent model, else the system default; "
-                "the call is refused when no system default is configured."
+                "Omit for the repository's models.agent model, else the system default; a schedule a service "
+                "account owns takes the account's default model at each run, when it has one. "
+                "The call is refused when no system default is configured."
             )
         ),
     ] = None,
     agent_thinking_level: Annotated[
-        ThinkingLevelChoices | None, Field(description="Thinking effort: minimal/low/medium/high.")
+        ThinkingLevelChoices | None,
+        Field(
+            description=(
+                "Thinking effort: minimal/low/medium/high/xhigh. Omit for the repository's models.agent level, else "
+                "the system default; a schedule a service account owns takes the account's default level at each "
+                "run, when it has one."
+            )
+        ),
     ] = None,
     environment: Annotated[
         str | None,
