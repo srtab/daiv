@@ -74,13 +74,31 @@ class TestPrefixWrappers:
             ("command", "-v", "gh"),
             ("command", "-pV", "git"),
             ("exec",),
-            ("chroot", "/"),
+            ("chroot", "--help"),
             ("flock", "3"),
             ("nice", "--help"),
         ],
     )
     def test_runs_no_command(self, argv):
         assert _wrapped(*argv) is None
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ("sudo", "-s", "git push"),
+            ("sudo", "-i", "git", "push"),
+            ("sudo", "-u", "nobody", "--login", "git push"),
+            ("sudo", "--shell", "--", "git", "push"),
+        ],
+    )
+    def test_a_shell_mode_runs_the_command_words_as_a_script(self, argv):
+        assert _wrapped(*argv) == WrappedCommand(script="git push")
+
+    @pytest.mark.parametrize(
+        "argv", [("sudo", "-s"), ("sudo", "-i"), ("doas", "-s"), ("chroot", "/"), ("chroot", "--userspec=a:b", "/")]
+    )
+    def test_a_shell_with_no_command_runs_its_input(self, argv):
+        assert _wrapped(*argv) == WrappedCommand(reads_stdin=True)
 
     @pytest.mark.parametrize(
         ("argv", "match"),
@@ -131,7 +149,6 @@ class TestCommandStrings:
     @pytest.mark.parametrize(
         "argv",
         [
-            ("bash", "script.sh"),
             ("bash", "--version"),
             ("bash", "-c"),
             ("script", "/dev/null"),
@@ -142,10 +159,24 @@ class TestCommandStrings:
             ("trap", "-p"),
             ("alias", "-p"),
             ("alias", "ll"),
+            ("source",),
         ],
     )
     def test_runs_no_command_it_can_see(self, argv):
         assert _wrapped(*argv) is None
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ("bash", "script.sh"),
+            ("bash", "-e", "--", "script.sh", "arg"),
+            ("source", "script.sh", "arg"),
+            (".", "script.sh"),
+            ("source", "--", "script.sh"),
+        ],
+    )
+    def test_a_shell_or_source_runs_the_script_file_its_operand_names(self, argv):
+        assert _wrapped(*argv) == WrappedCommand(script_file="script.sh")
 
     @pytest.mark.parametrize(
         "argv", [("bash",), ("sh", "-s"), ("sh", "-s", "arg"), ("bash", "-o", "pipefail"), ("bash", "-")]

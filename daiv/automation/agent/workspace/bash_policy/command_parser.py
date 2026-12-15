@@ -1,25 +1,30 @@
 """
 Parable-backed adapter for parsing bash command strings into executable segments.
 
-This module is the single point of integration with the Parable library.
-All Parable-specific AST handling lives here; the rest of the codebase depends
+All handling of Parable's tree lives here; the rest of the codebase depends
 only on the stable :class:`ExecutableSegment` interface. What a wrapper such as
 ``nohup`` or ``bash -c`` runs is read by :mod:`.command_wrappers`, and what bash
-passes for a word by :mod:`.shell_words`.
+passes for a word by :mod:`.shell_words`, which uses Parable's private helpers
+for ``$'…'`` and for where a command substitution ends.
 """
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass
 from itertools import dropwhile
+from typing import TYPE_CHECKING
 
 from parable import ParseError as ParableParseError
 from parable import _looks_like_assignment
 from parable import parse as _parable_parse
 
 from automation.agent.workspace.bash_policy.command_wrappers import COMMAND_WRAPPERS, WrapperParseError
-from automation.agent.workspace.bash_policy.shell_words import ShellWord, WordExpansionError
+from automation.agent.workspace.bash_policy.shell_words import ExpansionBudget, ShellWord, WordExpansionError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 @dataclass(frozen=True)
@@ -79,9 +84,9 @@ def parse_command(command: str) -> list[ExecutableSegment]:
     Raises:
         CommandParseError: If Parable cannot parse the command or a script a wrapper runs,
             the result holds a construct the walker does not know, a command substitution
-            Parable leaves as text, a word that expands into too many words, the command a
-            wrapper runs cannot be told, a shell reads its script from a pipe, or no
-            executable command is found.
+            Parable leaves as text, words that expand into too many words, the command a
+            wrapper runs cannot be told, a script is read from a pipe, a file descriptor or a
+            command's output, or no executable command is found.
     """
     if not command or not command.strip():
         raise CommandParseError(command, "empty command")
@@ -141,6 +146,13 @@ _PARAM_KINDS = frozenset({"param", "param-len", "param-indirect"})
 
 _HEREDOC_ESCAPE = re.compile(r"\\([$`\\\n])")
 
+_DESCRIPTOR_PATH = re.compile(r"(?:^|/)(?:stdin|fd/\d+)$|^/dev/(?:tcp|udp)/")
+
+_UNREADABLE_SCRIPT = (
+    "a script read from a pipe, a file descriptor or a command's output cannot be checked; "
+    "pass the script itself with -c or a here-string"
+)
+
 
 class CommandWalker:
     """
@@ -152,6 +164,7 @@ class CommandWalker:
     def __init__(self, source: str) -> None:
         self.source = source
         self.segments: list[ExecutableSegment] = []
+        self.expansion_budget = ExpansionBudget()
 
     def walk(self) -> list[ExecutableSegment]:
         """The segments the command string runs, in the order they are found."""
@@ -198,7 +211,7 @@ class CommandWalker:
 
     def _expand(self, words: tuple[str, ...]) -> tuple[str, ...]:
         try:
-            return tuple(word for raw in words for word in ShellWord(raw).expand())
+            return tuple(word for raw in words for word in ShellWord(raw).expand(self.expansion_budget))
         except WordExpansionError as exc:
             raise CommandParseError(self.source, str(exc)) from None
 
@@ -210,6 +223,9 @@ class CommandWalker:
             except WrapperParseError as exc:
                 raise CommandParseError(self.source, str(exc)) from None
             if wrapped is None:
+                return
+            if wrapped.script_file is not None:
+                self._check_script_file(wrapped.script_file)
                 return
             if not wrapped.argv:
                 script = self._input_script(redirects) if wrapped.reads_stdin else wrapped.script
@@ -225,7 +241,8 @@ class CommandWalker:
         heredoc *redirects* give it, or ``None`` when it reads a file, as ``bash script.sh`` does.
 
         Raises:
-            CommandParseError: When its input is a pipe or another file descriptor.
+            CommandParseError: When its input is a pipe, a file descriptor, or a command's output,
+                including a here-string holding a command substitution.
         """
         if stdin_redirects := [redirect for redirect in redirects if self._redirect_fd(redirect) == 0]:
             stdin = stdin_redirects[-1]
@@ -235,16 +252,29 @@ class CommandWalker:
                     return content
                 return _HEREDOC_ESCAPE.sub(lambda match: "" if match[1] == "\n" else match[1], content)
             op = self._field(stdin, "op").lstrip("0123456789")
-            target = self._field(self._field(stdin, "target"), "value")
-            if op == "<<<":
-                return ShellWord(target).unquoted()
-            if op in ("<", "<>") and not target.startswith("&"):
+            target = self._field(stdin, "target")
+            text = ShellWord(self._field(target, "value")).unquoted()
+            if op == "<<<" and next(self._substitutions(target), None) is None:
+                return text
+            if op in ("<", "<>"):
+                self._check_script_file(text)
                 return None
-        raise CommandParseError(
-            self.source,
-            "a shell reading its script from a pipe or another file descriptor cannot be checked; "
-            "pass the script with -c or a here-string",
-        )
+        raise CommandParseError(self.source, _UNREADABLE_SCRIPT)
+
+    def _check_script_file(self, path: str) -> None:
+        """
+        Check that *path*, a script file a shell or ``source`` runs, is a file the policy may leave unread.
+
+        Raises:
+            CommandParseError: When *path* is a substitution, or names a file descriptor or a socket.
+        """
+        if (
+            path.startswith(("<(", ">(", "&"))
+            or "$(" in path
+            or "`" in path
+            or _DESCRIPTOR_PATH.search(posixpath.normpath(path))
+        ):
+            raise CommandParseError(self.source, _UNREADABLE_SCRIPT)
 
     def _redirect_fd(self, redirect: object) -> int | None:
         """The file descriptor *redirect* sets, or ``None`` when a variable names it (``{fd}<file``)."""
@@ -258,9 +288,14 @@ class CommandWalker:
             return None
         return 0 if bare.startswith("<") else 1
 
-    def _walk_substitutions(self, node: object, quotes_protect: bool = False) -> None:
+    def _walk_substitutions(self, node: object) -> None:
+        """Walk the command of each command or process substitution anywhere under *node*."""
+        for substitution in self._substitutions(node):
+            self._walk_tree([self._field(substitution, "command")])
+
+    def _substitutions(self, node: object, quotes_protect: bool = False) -> Iterator[object]:
         """
-        Walk the command of each command or process substitution anywhere under *node*.
+        Each command or process substitution anywhere under *node*, but not inside another.
 
         Args:
             quotes_protect: Whether *node* is a part of a word that holds no double quote.
@@ -280,9 +315,9 @@ class CommandWalker:
                     ):
                         raise CommandParseError(self.source, self._unchecked_substitution(kind))
                 elif getattr(item, "kind", None) in _SUBSTITUTION_KINDS:
-                    self._walk_tree([self._field(item, "command")])
+                    yield item
                 elif hasattr(item, "kind"):
-                    self._walk_substitutions(item, parts_protect)
+                    yield from self._substitutions(item, parts_protect)
 
     @staticmethod
     def _runs_a_command(node: object, text: str, quotes_protect: bool) -> bool:

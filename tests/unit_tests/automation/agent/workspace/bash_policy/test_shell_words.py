@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from automation.agent.workspace.bash_policy.shell_words import ShellWord, WordExpansionError
+from automation.agent.workspace.bash_policy.shell_words import ExpansionBudget, ShellWord, WordExpansionError
 
 
 class TestQuoteRemoval:
@@ -29,6 +29,9 @@ class TestQuoteRemoval:
             ("\"$(echo 'a b')\"", "$(echo 'a b')"),
             ("`echo 'a'`", "`echo 'a'`"),
             ("${x:-'a'}", "${x:-'a'}"),
+            ("$$'a'", "$$a"),
+            ("$$$'a'", "$$a"),
+            ('$$"a"', "$$a"),
         ],
     )
     def test_quotes_and_escapes_are_removed_and_expansions_kept_as_written(self, raw, expected):
@@ -65,6 +68,8 @@ class TestBraceExpansion:
             ("{a,$(echo b,c)}", ("a", "$(echo b,c)")),
             ("{x}{a,b}", ("{x}a", "{x}b")),
             ("{a{b,c}", ("{ab", "{ac")),
+            ("{a{b{c,d}}}", ("{a{bc}}", "{a{bd}}")),
+            ("{{1..2}}", ("{1}", "{2}")),
         ],
     )
     def test_braces_expand_as_bash_expands_them(self, raw, expected):
@@ -81,6 +86,7 @@ class TestBraceExpansion:
             ("{x}", "{x}"),
             ("{a,b", "{a,b"),
             ("${x,y}", "${x,y}"),
+            ("$${a,b}", "$${a,b}"),
             ("{1..a}", "{1..a}"),
             ("{ab..c}", "{ab..c}"),
         ],
@@ -88,7 +94,13 @@ class TestBraceExpansion:
     def test_braces_that_do_not_expand_are_kept(self, raw, expected):
         assert ShellWord(raw).expand() == (expected,)
 
-    @pytest.mark.parametrize("raw", ["{a,b}" * 17, "{1..100000}"])
+    @pytest.mark.parametrize("raw", ["{a,b}" * 17, "{1..1000000}"])
     def test_an_expansion_into_too_many_words_fails(self, raw):
         with pytest.raises(WordExpansionError, match="too many words"):
             ShellWord(raw).expand()
+
+    def test_the_words_given_one_budget_share_it(self):
+        budget = ExpansionBudget(10)
+        assert ShellWord("{a,b}").expand(budget) == ("a", "b")
+        with pytest.raises(WordExpansionError, match="too many words"):
+            ShellWord("abc").expand(budget)

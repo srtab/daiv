@@ -371,6 +371,7 @@ class TestBashToolPolicyEnforcement:
             "'git' push origin main",
             "/usr/bin/git push origin main",
             'echo "$(git push origin main)"',
+            "sudo -s <<< 'git push origin main'",
         ],
     )
     async def test_a_wrapped_git_push_is_blocked(self, tmp_path: Path, command: str):
@@ -390,6 +391,12 @@ class TestBashToolPolicyEnforcement:
         output, run_mock = await self._invoke("cat > notes.md <<EOF\nRun `make test`\nEOF", tmp_path)
         assert "could not parse command safely" in output
         assert "<<'EOF'" in output
+        run_mock.assert_not_awaited()
+
+    async def test_a_script_read_from_a_commands_output_blocks_execution(self, tmp_path: Path):
+        output, run_mock = await self._invoke("bash < <(echo 'git push')", tmp_path)
+        assert "could not parse command safely" in output
+        assert "pass the script itself with -c or a here-string" in output
         run_mock.assert_not_awaited()
 
     async def test_a_wrapper_option_the_policy_does_not_know_blocks_execution(self, tmp_path: Path):

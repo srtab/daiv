@@ -34,11 +34,13 @@ class WrappedCommand:
     Attributes:
         argv: The words of the command it runs directly.
         script: The shell script it runs (``bash -c``, ``eval``).
-        reads_stdin: Whether it runs the script on its input (``bash -s``).
+        script_file: The file it runs as a shell script (``bash script.sh``, ``source script.sh``).
+        reads_stdin: Whether it runs the script on its input (``bash -s``, ``sudo -s``).
     """
 
     argv: tuple[str, ...] = ()
     script: str | None = None
+    script_file: str | None = None
     reads_stdin: bool = False
 
 
@@ -148,7 +150,7 @@ class CommandWrapper(ABC):
         The command *argv*, a call of this wrapper, runs.
 
         Returns:
-            The command, or ``None`` when *argv* runs none, or none the words show (``bash script.sh``).
+            The command, or ``None`` when *argv* runs none.
 
         Raises:
             WrapperParseError: When the words do not tell which command it runs.
@@ -178,24 +180,37 @@ class PrefixWrapper(OptionsWrapper):
         operands: How many operands come before the command, such as ``timeout``'s duration.
         assignments: Whether ``VAR=VALUE`` words come before the command, as for ``env``.
         listing: Options after which it runs nothing, such as ``command -v``.
+        shell_options: Options after which it runs the command through a shell, or a shell on its input
+            when given no command, such as ``sudo -s``.
+        shell_by_default: Whether it runs a shell on its input when given no command, as ``chroot DIR`` does.
     """
 
     operands: int = 0
     assignments: bool = False
     listing: frozenset[str] = frozenset()
+    shell_options: frozenset[str] = frozenset()
+    shell_by_default: bool = False
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
-        words = self._command_words(argv)
-        return WrappedCommand(argv=words) if words else None
+        if (command := self._command_words(argv)) is None:
+            return None
+        options, words = command
+        if options & self.shell_options:
+            return WrappedCommand(script=" ".join(words)) if words else WrappedCommand(reads_stdin=True)
+        if words:
+            return WrappedCommand(argv=words)
+        return WrappedCommand(reads_stdin=True) if self.shell_by_default else None
 
-    def _command_words(self, argv: tuple[str, ...]) -> tuple[str, ...]:
+    def _command_words(self, argv: tuple[str, ...]) -> tuple[frozenset[str], tuple[str, ...]] | None:
+        """The options read and the words of the command, or ``None`` when an option makes it run none."""
         start, read = self.options.read(argv[0], argv[1:])
-        if any(name in self.listing or name in _INFO_FLAGS for name, _ in read):
-            return ()
+        options = frozenset(name for name, _ in read)
+        if options & (self.listing | _INFO_FLAGS):
+            return None
         words = argv[1 + start + self.operands :]
         if self.assignments:
             words = tuple(dropwhile(lambda word: "=" in word, words))
-        return words
+        return options, words
 
 
 @dataclass(frozen=True)
@@ -203,7 +218,9 @@ class FlockWrapper(PrefixWrapper):
     """``flock``, which runs ``FILE COMMAND [ARG]...`` or ``FILE -c SCRIPT``."""
 
     def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
-        words = self._command_words(argv)
+        if (command := self._command_words(argv)) is None:
+            return None
+        _, words = command
         if words[:1] not in (("-c",), ("--command",)):
             return WrappedCommand(argv=words) if words else None
         if len(words) < 2:
@@ -214,8 +231,8 @@ class FlockWrapper(PrefixWrapper):
 @dataclass(frozen=True)
 class ShellWrapper(CommandWrapper):
     """
-    A shell, which runs the script its first operand holds when called with ``-c``, and the script
-    on its input when called with ``-s`` or no operand.
+    A shell, which runs the script its first operand holds when called with ``-c``, the script on
+    its input when called with ``-s`` or no operand, and otherwise the script file its first operand names.
 
     Its short options are any letters after ``-`` or ``+``: ``o`` and ``O`` take the next word as their value.
     """
@@ -263,7 +280,7 @@ class ShellWrapper(CommandWrapper):
             return WrappedCommand(script=argv[idx]) if idx < len(argv) else None
         if stdin_mode or idx >= len(argv):
             return WrappedCommand(reads_stdin=True)
-        return None
+        return WrappedCommand(script_file=argv[idx])
 
 
 @dataclass(frozen=True)
@@ -275,6 +292,15 @@ class EvalWrapper(CommandWrapper):
         if not words:
             return None
         return WrappedCommand(script=" ".join(words))
+
+
+@dataclass(frozen=True)
+class SourceWrapper(CommandWrapper):
+    """``source`` and ``.``, which run the script file their first operand names in the current shell."""
+
+    def wrapped(self, argv: tuple[str, ...]) -> WrappedCommand | None:
+        operands = argv[2:] if argv[1:2] == ("--",) else argv[1:]
+        return WrappedCommand(script_file=operands[0]) if operands else None
 
 
 @dataclass(frozen=True)
@@ -422,10 +448,13 @@ COMMAND_WRAPPERS: dict[str, CommandWrapper] = {
             long_optional=frozenset({"--preserve-env"}),
         ),
         assignments=True,
+        shell_options=frozenset({"-s", "-i", "--shell", "--login"}),
     ),
-    "doas": PrefixWrapper(Options(short_flags="Lns", short_values="Cu")),
+    "doas": PrefixWrapper(Options(short_flags="Lns", short_values="Cu"), shell_options=frozenset({"-s"})),
     "chroot": PrefixWrapper(
-        Options(long_flags=frozenset({"--skip-chdir"}), long_values=frozenset({"--groups", "--userspec"})), operands=1
+        Options(long_flags=frozenset({"--skip-chdir"}), long_values=frozenset({"--groups", "--userspec"})),
+        operands=1,
+        shell_by_default=True,
     ),
     "flock": FlockWrapper(
         Options(
@@ -468,6 +497,8 @@ COMMAND_WRAPPERS: dict[str, CommandWrapper] = {
     "eval": EvalWrapper(),
     "trap": TrapWrapper(Options(short_flags="lpP")),
     "alias": AliasWrapper(Options(short_flags="p")),
+    "source": SourceWrapper(),
+    ".": SourceWrapper(),
     "bash": _SHELL,
     "sh": _SHELL,
     "dash": _SHELL,
