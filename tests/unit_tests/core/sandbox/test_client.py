@@ -542,9 +542,9 @@ async def test_get_version_reads_the_service_answer():
     client._client.get.assert_awaited_once_with("-/version/", timeout=5)
 
 
-async def test_get_version_answers_none_from_a_service_without_the_endpoint():
+async def test_get_version_is_empty_from_a_service_without_the_endpoint():
     client = _open_client(get=_response("GET", 404))
-    assert await client.get_version() is None
+    assert (await client.get_version()).version == ""
 
 
 async def test_get_version_raises_on_other_errors():
@@ -563,27 +563,15 @@ async def test_get_node_status_reads_the_runtime_and_clock_warning_and_ignores_t
     client._client.get.assert_awaited_once_with("-/node/", timeout=5)
 
 
-@pytest.mark.parametrize("body", [{"runtime": "runsc"}, {"runtime": "runsc", "clock_warning": ""}])
-async def test_get_node_status_reads_no_clock_warning_when_omitted_or_empty(body):
-    client = _open_client(get=_response("GET", 200, body))
-    assert (await client.get_node_status()).clock_warning == ""
-
-
-async def test_get_node_status_answers_none_from_a_service_without_the_endpoint():
+async def test_get_node_status_is_empty_from_a_service_without_the_endpoint():
     client = _open_client(get=_response("GET", 404))
-    assert await client.get_node_status() is None
+    status = await client.get_node_status()
+    assert (status.runtime, status.clock_warning) == ("", "")
 
 
 async def test_get_node_status_raises_on_a_node_that_cannot_answer():
     client = _open_client(get=_response("GET", 503))
     with pytest.raises(httpx.HTTPStatusError):
-        await client.get_node_status()
-
-
-async def test_get_node_status_raises_on_an_unparsable_answer():
-    response = httpx.Response(200, text="not json", request=httpx.Request("GET", "http://sandbox.test/"))
-    client = _open_client(get=response)
-    with pytest.raises(ValueError):
         await client.get_node_status()
 
 

@@ -54,8 +54,8 @@ class SandboxWorkspace:
         return self.session.is_acquired
 
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
-        """The capability is asked last, so a service that lacks it is logged only where the browser was wanted. A
-        failure to ask leaves the run without a browser rather than failing it."""
+        """The capability is asked last, so only a run that wants the browser waits for the service. A failure to ask
+        leaves the run without a browser rather than failing it."""
         if not (site.sandbox_browser_enabled and self.session.spec.browser and self.is_ready):
             return
         capabilities = await SandboxCapabilityProbe().aget(self.session.client)

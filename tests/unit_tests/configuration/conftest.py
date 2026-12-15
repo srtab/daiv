@@ -4,10 +4,10 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _sandbox_service_unreachable():
+def sandbox_probe():
     """The Sandbox group asks the sandbox service on every view, so no test reaches a real one."""
-    with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None)):
-        yield
+    with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=None)) as probe:
+        yield probe
 
 
 def formset_data(prefix: str, rows: list[dict], *, initial: int = 0) -> dict[str, str]:

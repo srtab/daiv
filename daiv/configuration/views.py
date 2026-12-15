@@ -30,7 +30,7 @@ from configuration.forms import (
 from core.mixins import AdminRequiredMixin
 from core.model_choice import EMPTY_CHOICE
 from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHeader
-from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxCapabilityProbe, SandboxStatus
+from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
 
@@ -233,12 +233,7 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
         """Standing warnings about the group's current settings, shown on every view and not only after a save."""
         if sandbox_status is None:
             return []
-        warnings = []
-        if sandbox_status.below_floor:
-            warnings.append(gettext(BELOW_FLOOR_MESSAGE) % {"version": sandbox_status.version})
-        if site_settings.sandbox_browser_enabled and not sandbox_status.browser:
-            warnings.append(gettext(NO_BROWSER_MESSAGE))
-        return warnings
+        return [gettext(message) % {"version": sandbox_status.version} for message in sandbox_status.warnings()]
 
     @staticmethod
     def _split_provider_forms(formset) -> tuple[list, list]:

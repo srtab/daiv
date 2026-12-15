@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
@@ -32,6 +32,9 @@ from .schemas import (
     SandboxVersion,
     StartSessionRequest,
 )
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
 
 logger = logging.getLogger("daiv.sandbox")
 
@@ -274,28 +277,24 @@ class DAIVSandboxClient:
         response.raise_for_status()
 
     async def get_capabilities(self) -> SandboxCapabilities:
-        """What the service can do beyond sessions; a service older than the endpoint (404) can do nothing more."""
-        response = await self._client.get("-/capabilities/", timeout=CAPABILITIES_TIMEOUT_SECONDS)
-        if response.status_code == 404:
-            return SandboxCapabilities()
-        response.raise_for_status()
-        return SandboxCapabilities.model_validate(response.json())
+        """What the service can do beyond sessions; a service older than the endpoint can do nothing more."""
+        return await self._get_report("-/capabilities/", SandboxCapabilities())
 
-    async def get_version(self) -> SandboxVersion | None:
-        """The service's version as it reports it; ``None`` from a service without the endpoint (404)."""
-        response = await self._client.get("-/version/", timeout=CAPABILITIES_TIMEOUT_SECONDS)
-        if response.status_code == 404:
-            return None
-        response.raise_for_status()
-        return SandboxVersion.model_validate(response.json())
+    async def get_version(self) -> SandboxVersion:
+        """The service's version as it reports it; empty from a service without the endpoint."""
+        return await self._get_report("-/version/", SandboxVersion(version=""))
 
-    async def get_node_status(self) -> SandboxNodeStatus | None:
-        """The runtime and clock of the node that answered; ``None`` from a service without the endpoint (404)."""
-        response = await self._client.get("-/node/", timeout=CAPABILITIES_TIMEOUT_SECONDS)
+    async def get_node_status(self) -> SandboxNodeStatus:
+        """The runtime and clock of the node that answered; empty from a service without the endpoint."""
+        return await self._get_report("-/node/", SandboxNodeStatus())
+
+    async def _get_report[T: BaseModel](self, path: str, missing: T) -> T:
+        """What the service reports at ``path``; ``missing`` from a service without the endpoint (404)."""
+        response = await self._client.get(path, timeout=CAPABILITIES_TIMEOUT_SECONDS)
         if response.status_code == 404:
-            return None
+            return missing
         response.raise_for_status()
-        return SandboxNodeStatus.model_validate(response.json())
+        return type(missing).model_validate(response.json())
 
     async def start_browser(
         self, session_id: str, request: BrowserStartRequest, extension_archive: bytes | None

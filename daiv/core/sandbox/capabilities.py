@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from contextlib import AsyncExitStack
+from contextlib import nullcontext
+from typing import TYPE_CHECKING
 
 from django.core.cache import cache
 from django.utils.translation import gettext_noop
@@ -14,7 +15,10 @@ from pydantic import ValidationError
 from core.site_settings import site_settings
 
 from .client import DAIVSandboxClient
-from .schemas import SandboxCapabilities, SandboxNodeStatus
+from .schemas import SandboxCapabilities, SandboxNodeStatus, SandboxVersion
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
 
 logger = logging.getLogger("daiv.sandbox")
 
@@ -31,13 +35,11 @@ BELOW_FLOOR_MESSAGE = gettext_noop(
 )
 
 
-class SandboxStatus(SandboxCapabilities):
+class SandboxStatus(SandboxCapabilities, SandboxNodeStatus):
     """What the sandbox service can do, with the version it reports and the runtime and clock warning of the node that
     answered; a reading the service did not give is empty."""
 
     version: str = ""
-    runtime: str = ""
-    clock_warning: str = ""
 
     @property
     def below_floor(self) -> bool:
@@ -45,6 +47,15 @@ class SandboxStatus(SandboxCapabilities):
         ``sha-…`` or a local build's ``dev-…``, is not below it; a 1.0 pre-release counts as 1.0."""
         match = re.match(r"v?(\d+)\.(\d+)", self.version)
         return match is not None and (int(match[1]), int(match[2])) < VERSION_FLOOR
+
+    def warnings(self) -> list[str]:
+        """The messages that apply under the current settings, untranslated; each is formatted with ``version``."""
+        messages = []
+        if self.below_floor:
+            messages.append(BELOW_FLOOR_MESSAGE)
+        if not self.browser and site_settings.sandbox_browser_enabled:
+            messages.append(NO_BROWSER_MESSAGE)
+        return messages
 
 
 class SandboxCapabilityProbe:
@@ -84,40 +95,25 @@ class SandboxCapabilityProbe:
     async def _fetch(self, client: DAIVSandboxClient | None) -> SandboxStatus | None:
         """Capabilities first, since without them there is no answer; then the version and the node together, each
         left empty when it cannot be read."""
-        async with AsyncExitStack() as stack:
-            try:
-                if client is None:
-                    client = await stack.enter_async_context(DAIVSandboxClient())
-                capabilities = await client.get_capabilities()
-            except httpx.HTTPError, ValueError:
-                logger.exception(
-                    "Could not ask the sandbox service for its capabilities, so runs get no browser tools."
+        try:
+            async with DAIVSandboxClient() if client is None else nullcontext(client) as service:
+                capabilities = await service.get_capabilities()
+                version, node = await asyncio.gather(
+                    self._aread_or(SandboxVersion(version=""), service.get_version(), "its version"),
+                    self._aread_or(SandboxNodeStatus(), service.get_node_status(), "the status of its node"),
                 )
-                return None
-            version, node = await asyncio.gather(self._aversion(client), self._anode_status(client))
-        status = SandboxStatus(
-            **capabilities.model_dump(), version=version, runtime=node.runtime, clock_warning=node.clock_warning
-        )
-        if not status.browser and site_settings.sandbox_browser_enabled:
-            logger.error(NO_BROWSER_MESSAGE)
-        if status.below_floor:
-            logger.error(BELOW_FLOOR_MESSAGE, {"version": status.version})
+        except httpx.HTTPError, ValueError:
+            logger.exception("Could not ask the sandbox service for its capabilities, so runs get no browser tools.")
+            return None
+        status = SandboxStatus(**capabilities.model_dump(), **version.model_dump(), **node.model_dump())
+        for message in status.warnings():
+            logger.error(message, {"version": status.version})
         return status
 
     @staticmethod
-    async def _aversion(client: DAIVSandboxClient) -> str:
+    async def _aread_or[T](empty: T, reading: Awaitable[T], subject: str) -> T:
         try:
-            answer = await client.get_version()
+            return await reading
         except httpx.HTTPError, ValueError:
-            logger.warning("Could not ask the sandbox service for its version", exc_info=True)
-            return ""
-        return "" if answer is None else answer.version
-
-    @staticmethod
-    async def _anode_status(client: DAIVSandboxClient) -> SandboxNodeStatus:
-        try:
-            answer = await client.get_node_status()
-        except httpx.HTTPError, ValueError:
-            logger.warning("Could not ask the sandbox service for the status of its node", exc_info=True)
-            return SandboxNodeStatus()
-        return answer or SandboxNodeStatus()
+            logger.warning("Could not ask the sandbox service for %s", subject, exc_info=True)
+            return empty

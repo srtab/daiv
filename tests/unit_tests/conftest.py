@@ -216,8 +216,8 @@ class FakeSandboxClient:
         self._failures: dict[str, Exception] = {}
         self._next_id = 0
         self.capabilities = SandboxCapabilities()
-        self.version: SandboxVersion | None = SandboxVersion(version="v1.0.0")
-        self.node_status: SandboxNodeStatus | None = SandboxNodeStatus(runtime="runsc")
+        self.version = SandboxVersion(version="v1.0.0")
+        self.node_status = SandboxNodeStatus(runtime="runsc")
         self.browser_start_response = BrowserStartResponse(
             started=True, profile="empty", devtools_port=39222, browser_ws_path="/devtools/browser/guid"
         )
@@ -340,11 +340,11 @@ class FakeSandboxClient:
         self._record("get_capabilities")
         return self.capabilities
 
-    async def get_version(self) -> SandboxVersion | None:
+    async def get_version(self) -> SandboxVersion:
         self._record("get_version")
         return self.version
 
-    async def get_node_status(self) -> SandboxNodeStatus | None:
+    async def get_node_status(self) -> SandboxNodeStatus:
         self._record("get_node_status")
         return self.node_status
 

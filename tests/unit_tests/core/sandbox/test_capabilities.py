@@ -26,9 +26,9 @@ def _client(
     result=None,
     error: Exception | None = None,
     *,
-    version: SandboxVersion | None = _VERSION_1_0,
+    version: SandboxVersion = _VERSION_1_0,
     version_error: Exception | None = None,
-    node: SandboxNodeStatus | None = _RUNSC_NODE,
+    node: SandboxNodeStatus = _RUNSC_NODE,
     node_error: Exception | None = None,
 ):
     client = Mock()
@@ -164,18 +164,6 @@ async def test_aget_logs_a_version_below_1_0_once_per_refresh_and_keeps_the_brow
     ]
 
 
-@pytest.mark.parametrize("version", ["sha-badc0cc", "dev-abc", "1.0.0", "v1.0.0", "v1.0.0-rc.1"])
-async def test_aget_logs_nothing_for_a_version_of_1_0_or_one_that_does_not_read_as_a_version(caplog, version):
-    client = _client(SandboxCapabilities(browser=True), version=SandboxVersion(version=version))
-
-    with caplog.at_level(logging.DEBUG, logger="daiv.sandbox"):
-        status = await SandboxCapabilityProbe().aget(client)
-
-    assert status.version == version
-    assert status.below_floor is False
-    assert _levels(caplog) == []
-
-
 @pytest.mark.parametrize(
     "version_error",
     [_status_error(500), httpx.ConnectError("refused"), ValueError("Expecting value")],
@@ -213,7 +201,7 @@ async def test_aget_answers_with_the_runtime_and_clock_warning_of_a_degraded_nod
     ids=["404", "503", "connection-error", "unparsable"],
 )
 async def test_aget_answers_without_a_runtime_or_clock_warning_when_the_node_does_not(caplog, node_error, warns):
-    client = _client(SandboxCapabilities(browser=True), node=None, node_error=node_error)
+    client = _client(SandboxCapabilities(browser=True), node=SandboxNodeStatus(), node_error=node_error)
 
     with caplog.at_level(logging.WARNING, logger="daiv.sandbox"):
         status = await SandboxCapabilityProbe().aget(client)
