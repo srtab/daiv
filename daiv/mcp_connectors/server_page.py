@@ -14,6 +14,11 @@ if TYPE_CHECKING:
 PageMode = Literal["create", "edit", "manage", "read"]
 
 
+def _service_account_owner(server: MCPServer) -> User | None:
+    user = server.user if server.is_user_scoped else None
+    return user if user is not None and user.is_service_account else None
+
+
 class ServerPage:
     """The server page as ``viewer`` sees it. ``mode`` is the one page state: ``create`` before the server exists,
     then ``edit``, ``manage`` or ``read`` by what ``viewer`` may do with it; every card reads it from ``context``."""
@@ -25,7 +30,7 @@ class ServerPage:
         self.server = server
         self.scope = server.scope if server is not None else scope
         if server is not None:
-            owner = server.user if server.is_user_scoped and server.user.is_service_account else None
+            owner = _service_account_owner(server)
         self.owner_id = owner.pk if owner is not None else None
         self.mode: PageMode
         if server is None:
@@ -76,8 +81,8 @@ class ServerPage:
         }
         if server is not None:
             context.update(health=self._health(server), header_counts=server.header_counts(), about=self._about(server))
-            if server.is_user_scoped and server.user.is_service_account:
-                context["service_account"] = server.user
+            if (account := _service_account_owner(server)) is not None:
+                context["service_account"] = account
         return context
 
     def _lock_fields(self, form: MCPServerForm) -> None:

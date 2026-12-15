@@ -332,6 +332,7 @@ class NeedsYou:
 
     def _key_item(self, key: APIKey) -> NeedsYouItem:
         """A key's item: "Key expiring" with the days the key row counts, or "Key expired" since its expiry."""
+        assert key.expires_at is not None  # alerting() keeps only keys that expire
         params = {"key": key.name, "date": date_format(timezone.localtime(key.expires_at), "M j, Y")}
         account = key.user.name
         url = reverse("service_account_detail", kwargs={"pk": key.user_id}) + "#api-keys"

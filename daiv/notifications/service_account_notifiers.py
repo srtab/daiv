@@ -64,6 +64,7 @@ def emit_key_expiry(key: APIKey, now: datetime) -> None:
     Called at every check that finds the key: the stage-keyed dedupe makes repeats no-ops, so a notice lost to an
     error goes out at the next check, and a key first found expired gets only the expired notice.
     """
+    assert key.expires_at is not None  # alerting() keeps only keys that expire
     expired = key.expires_at <= now
     source_type, source_id, event_type = notification_source_for_key_expiry(key, expired=expired)
     recipients = unnotified_admins(source_type, source_id, event_type)
