@@ -442,6 +442,30 @@ class TestPasskeyLogin:
 
 
 @pytest.mark.django_db
+class TestConfirmLoginCodePage:
+    def test_back_to_sign_in_abandons_the_pending_code(self):
+        # While a code is pending, allauth redirects the login page back to this one.
+        client = Client(enforce_csrf_checks=True)
+
+        def submit(page, form):
+            data = {field["name"]: field.get("value", "") for field in form.select("input[name]")}
+            return client.post(form.get("action") or page.request["PATH_INFO"], data, follow=True)
+
+        login_page = client.get(reverse("account_login"))
+        email_form = BeautifulSoup(login_page.content, "html.parser").select_one('form[data-login-method="email"]')
+        email_form.select_one("#email")["value"] = "typo@test.com"
+        confirm_page = submit(login_page, email_form)
+        assert confirm_page.request["PATH_INFO"] == reverse("account_confirm_login_code")
+
+        back = BeautifulSoup(confirm_page.content, "html.parser").find("button", string="Back to sign in")
+        assert back is not None
+        landed = submit(confirm_page, back.find_parent("form"))
+
+        assert landed.status_code == 200
+        assert landed.request["PATH_INFO"] == reverse("account_login")
+
+
+@pytest.mark.django_db
 class TestPasskeyManagementPages:
     def test_list_requires_login(self):
         response = Client().get(reverse("mfa_list_webauthn"))
