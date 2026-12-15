@@ -22,6 +22,8 @@ SOURCE_RUN = "sessions.Run"
 SOURCE_BATCH = "sessions.Batch"
 SOURCE_SESSION = "sessions.Session"
 SOURCE_SCHEDULE = "schedules.ScheduledJob"
+SOURCE_USER = "accounts.User"
+SOURCE_EXPIRING_KEY = "accounts.APIKey"
 
 # Recency floor so a first deploy of universal classification never sweeps every historical webhook/job
 # run into paid classification; the notification relevance window reuses this same value.
@@ -133,6 +135,30 @@ def notification_source_for_inbox_pause(session, first_blocked_event_id: str) ->
 def notification_source_for_schedule_failure(schedule) -> tuple[str, str, EventType]:
     """The key a schedule's dispatch failure is deduped on: one notice per failing streak."""
     return SOURCE_SCHEDULE, f"{schedule.pk}:{schedule.failing_since.isoformat()}", EventType.SCHEDULE_DISPATCH_FAILED
+
+
+def notification_source_for_default_model_refused(account) -> tuple[str, str, EventType]:
+    """The key a service account's job refused for its default model is deduped on: one notice per failure streak."""
+    return (
+        SOURCE_USER,
+        f"{account.pk}:{account.default_model_failing_since.isoformat()}",
+        EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
+    )
+
+
+def notification_source_for_key_expiry(key, *, expired: bool) -> tuple[str, str, EventType]:
+    """The key a service account's API key alert is deduped on: one notice per key and stage, expiring or expired."""
+    event_type = EventType.SERVICE_ACCOUNT_KEY_EXPIRED if expired else EventType.SERVICE_ACCOUNT_KEY_EXPIRING
+    return SOURCE_EXPIRING_KEY, str(key.pk), event_type
+
+
+def unnotified_admins(source_type: str, source_id: str, event_type: EventType) -> list:
+    """The active admins with no notification under this key yet, so a notice lost to an error goes out next time."""
+    from accounts.models import User
+    from notifications.models import Notification
+
+    notified = Notification.objects.filter(source_type=source_type, source_id=source_id, event_type=event_type)
+    return list(User.objects.active_admins().exclude(pk__in=notified.values("recipient_id")))
 
 
 def about_session(thread_id: str) -> Q:

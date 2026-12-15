@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, F, Max, Q
+from django.db.models import Count, F, Max, Q, Subquery
 from django.http import Http404, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -79,6 +79,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from django.db.models import QuerySet
+
+    from accounts.models import User
 
 
 POLL_INTERVAL = 2.0
@@ -622,6 +624,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
                 "context_usage": None,
                 "session_spend": None,
                 "header": None,
+                "read_only_reason": "",
+                "runs_as_you": False,
             })
             return ctx
 
@@ -636,6 +640,8 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["waiting_since"] = waiting_since.isoformat() if waiting_since else ""
         ctx["turns"] = state.turns
         ctx["can_act"] = state.can_act
+        ctx["read_only_reason"] = state.continuation.read_only_reason
+        ctx["runs_as_you"] = state.continuation.runs_as_you
         ctx["header"] = state.header
         ctx["archived"] = session.archived_at is not None
         ctx["max_title_length"] = MAX_TITLE_LENGTH
@@ -650,8 +656,19 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["live_run_stoppable"] = bool(live and live.stoppable)
         non_terminal = [r for r in runs if r.status not in RunStatus.terminal()]
         ctx["in_flight_ids"] = ",".join(str(r.id) for r in non_terminal) if is_in_flight else ""
+        ctx["fallback_account"] = self._fallback_account(session)
 
         return ctx
+
+    def _fallback_account(self, session: Session) -> User | None:
+        """The service account that owns ``session``, for an admin viewer while its audience is the admin fallback:
+        no audience run yet, or one whose stored audience is the fallback or missing."""
+        account = session.service_account
+        if not self.request.user.is_admin or account is None:
+            return None
+        audience_run = Run.objects.ended_by_session_owner(session.pk, account.pk).values("pk")[:1]
+        chosen = Run.objects.filter(pk=Subquery(audience_run), audience__fallback=False).exists()
+        return None if chosen else account
 
 
 class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):

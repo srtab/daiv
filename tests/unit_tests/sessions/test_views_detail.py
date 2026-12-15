@@ -16,6 +16,7 @@ from django.utils.html import escapejs
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.models import RunAudience
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
 from sessions.executor.lock import STALE_RUN_MINUTES
@@ -30,20 +31,25 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionSubmodule,
     WatchState,
 )
 from sessions.transcript_labels import transcript_icons
 
+from accounts.models import User
+from codebase.authorization import runnable_repo_ids
 from tests.unit_tests.chat.chat_pages import render_new_chat
 from tests.unit_tests.htmltree import VOID_TAGS, ElementStack
 from tests.unit_tests.sessions.conftest import (
     create_archive,
     delegate_messages,
+    grant_access,
     grant_read_access,
     make_artifact,
     make_coordinator,
     make_delegating_run,
     make_leg,
+    subscribe,
 )
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -2163,3 +2169,255 @@ def test_the_composer_names_a_global_servers_switched_off_tools_to_admins_only(r
         body = request.getfixturevalue(client_fixture).get(reverse("session_new_chat")).content.decode()
     assert "loaded_tool" in body
     assert ("switched_off_tool" in body) is shown
+
+
+def _rt_session(service_account, *, audience=()) -> Session:
+    """RT's session on acme/infra whose ended run reaches ``audience``, ``(user, fallback)`` pairs."""
+    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
+    run = _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.WAITING_INPUT)
+    for user, fallback in audience:
+        RunAudience.objects.create(run=run, user=user, fallback=fallback)
+    return session
+
+
+def _fallback_notice(resp):
+    return BeautifulSoup(resp.content, "html.parser").select_one('[data-testid="admin-fallback-notice"]')
+
+
+def _words(element) -> str:
+    return " ".join(element.get_text().split())
+
+
+@pytest.mark.django_db
+def test_an_admin_the_fallback_reached_is_told_why(admin_client, admin_user, service_account):
+    session = _rt_session(service_account, audience=[(admin_user, True)])
+
+    notice = _fallback_notice(_get_detail(admin_client, session))
+
+    assert _words(notice.select_one(".notice__title")) == "You got this as an admin."
+    assert _words(notice.select_one(".notice__body")) == (
+        "No subscriber of acme/infra can read it, so DAIV asked every admin. Add a subscriber on RT's page so the "
+        "right person hears next time. Open RT's page"
+    )
+    assert notice.select_one("a")["href"] == reverse("service_account_detail", args=[service_account.pk])
+
+
+@pytest.mark.django_db
+def test_an_ended_run_with_no_audience_stored_tells_the_admin_too(admin_client, service_account):
+    session = _rt_session(service_account)
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is not None
+
+
+@pytest.mark.django_db
+def test_a_session_whose_account_has_no_ended_run_tells_the_admin_too(admin_client, service_account):
+    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
+    _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.RUNNING)
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is not None
+
+
+@pytest.mark.django_db
+def test_no_notice_when_the_audience_run_reached_chosen_people(admin_client, member_user, service_account):
+    session = _rt_session(service_account, audience=[(member_user, False)])
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is None
+
+
+@pytest.mark.django_db
+def test_a_member_who_can_read_the_session_gets_no_notice(member_client, member_user, admin_user, service_account):
+    session = _rt_session(service_account, audience=[(admin_user, True)])
+    grant_read_access(member_user, session.repo_id)
+
+    resp = _get_detail(member_client, session)
+
+    assert resp.status_code == 200
+    assert _fallback_notice(resp) is None
+
+
+@pytest.mark.django_db
+def test_an_admin_on_a_persons_session_gets_no_notice(admin_client, member_user):
+    session = _create_session(user=member_user, repo_id="acme/infra")
+    _create_run(session, user=member_user, status=RunStatus.WAITING_INPUT)
+
+    resp = _get_detail(admin_client, session)
+
+    assert resp.status_code == 200
+    assert _fallback_notice(resp) is None
+
+
+WEB_SHOP = "acme/web-shop"
+NOTE = "Your reply runs as you: your spend, your rate limit and your MCP servers."
+
+
+def _person(username: str, name: str = "") -> User:
+    email = f"{username}@test.com"
+    return User.objects.create_user(username=username, email=email, password="x", name=name)  # noqa: S106
+
+
+def _rt_waiting(service_account, **fields) -> Session:
+    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id=WEB_SHOP, **fields)
+    _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.WAITING_INPUT)
+    return session
+
+
+@pytest.mark.django_db
+class TestAnsweringFromThePage:
+    @pytest.fixture(autouse=True)
+    def _real_run_access(self):
+        with (
+            patch("sessions.page_state.runnable_repo_ids", new=runnable_repo_ids),
+            patch("codebase.authorization._enqueue_sync"),
+        ):
+            yield
+
+    @staticmethod
+    def _page(client, user, session):
+        client.force_login(user)
+        resp = _get_detail(client, session)
+        assert resp.status_code == 200
+        return resp, BeautifulSoup(resp.content, "html.parser")
+
+    @staticmethod
+    def _bar(soup) -> str | None:
+        bar = soup.select_one('[data-testid="composer-read-only"]')
+        return bar and _words(bar.select_one("#session-read-only-reason"))
+
+    def test_a_subscriber_who_writes_it_gets_the_composer_and_the_note(self, client, service_account, platform):
+        carla = _person("carla")
+        grant_access(carla, WEB_SHOP)
+        subscribe(service_account, WEB_SHOP, carla)
+
+        resp, soup = self._page(client, carla, _rt_waiting(service_account))
+
+        assert self._bar(soup) is None
+        assert soup.select_one("form.chat-composer") is not None
+        assert _words(soup.select_one('[data-testid="composer-runs-as-you"]')) == NOTE
+        assert "readOnly: false," in resp.content.decode()
+
+    def test_a_subscriber_who_only_reads_it_gets_the_read_only_bar(self, client, service_account, platform):
+        bruno = _person("bruno")
+        grant_access(bruno, WEB_SHOP, "read")
+        subscribe(service_account, WEB_SHOP, bruno)
+
+        resp, soup = self._page(client, bruno, _rt_waiting(service_account))
+
+        assert self._bar(soup) == "You can read this session. Answering it needs write access to acme/web-shop."
+        assert "lock-closed.svg" in str(soup.select_one('[data-testid="composer-read-only"]'))
+        assert soup.select_one("form.chat-composer") is None
+        assert soup.select_one('[data-testid="composer-runs-as-you"]') is None
+        html = resp.content.decode()
+        assert "readOnly: true," in html
+        assert ":aria-describedby=\"readOnly ? 'session-read-only-reason' : null\"" in html
+
+    def test_a_reader_who_does_not_subscribe_is_told_who_can_answer(self, client, service_account):
+        rui = _person("rui")
+        grant_access(rui, WEB_SHOP)
+
+        _resp, soup = self._page(client, rui, _rt_waiting(service_account))
+
+        assert self._bar(soup) == (
+            "You can read this session. Only RT's subscribers with write access, and admins, can answer it."
+        )
+
+    def test_an_owner_who_lost_write_is_told_which_repositories_need_it(self, client):
+        dora = _person("dora")
+        session = _create_session(user=dora, repo_id=WEB_SHOP)
+        SessionRepository.objects.create(session=session, position=1, repo_id="acme/shared")
+
+        _resp, soup = self._page(client, dora, session)
+
+        assert self._bar(soup) == (
+            "You can read this session. Answering it needs write access to acme/web-shop and acme/shared."
+        )
+
+    def test_another_person_s_session_names_its_owner(self, client):
+        carla, bruno = _person("carla", "Carla Mendes"), _person("bruno")
+        grant_access(bruno, WEB_SHOP)
+
+        _resp, soup = self._page(client, bruno, _create_session(user=carla, repo_id=WEB_SHOP))
+
+        assert self._bar(soup) == "You can read this session. Only Carla Mendes and admins can answer it."
+        assert soup.select_one("form.chat-composer") is None
+
+    def test_a_session_nobody_owns_is_for_admins(self, client):
+        bruno = _person("bruno")
+        grant_access(bruno, WEB_SHOP)
+        session = _create_session(origin=SessionOrigin.ISSUE_WEBHOOK, repo_id=WEB_SHOP)
+
+        _resp, soup = self._page(client, bruno, session)
+
+        assert self._bar(soup) == "You can read this session. Only admins can answer it."
+
+    @pytest.mark.parametrize("archived", [True, False])
+    def test_the_bar_hides_with_the_composer_on_an_archived_session(self, client, service_account, archived):
+        bruno = _person("bruno")
+        grant_access(bruno, WEB_SHOP, "read")
+        session = _rt_waiting(service_account, archived_at=timezone.now() if archived else None)
+
+        _resp, soup = self._page(client, bruno, session)
+
+        wrapper = soup.select_one('[data-testid="composer-read-only"]').find_parent(attrs={"x-show": "!archived"})
+        assert wrapper.has_attr("x-cloak") is archived
+
+    @pytest.mark.parametrize(("level", "offered"), [("write", True), ("read", False)])
+    def test_stop_and_retry_go_to_a_subscriber_who_writes_it(self, client, service_account, level, offered):
+        carla = _person("carla")
+        grant_access(carla, WEB_SHOP, level)
+        subscribe(service_account, WEB_SHOP, carla)
+        live = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id=WEB_SHOP)
+        live.active_run_id = "agui-run-1"
+        live.save(update_fields=["active_run_id"])
+        _create_run(live, user=carla, trigger_type=SessionOrigin.CHAT, status=RunStatus.RUNNING)
+        failed = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id=WEB_SHOP)
+        _create_run(
+            failed, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.FAILED, prompt="go"
+        )
+
+        live_resp, _soup = self._page(client, carla, live)
+        failed_resp, _soup = self._page(client, carla, failed)
+
+        assert live_resp.context["live_run_stoppable"] is offered
+        assert failed_resp.context["header"]["latest_run"]["retry"] == ("go" if offered else "")
+
+    def test_an_owner_without_write_keeps_stop_in_the_bar(self, client):
+        dora = _person("dora")
+        session = _create_session(user=dora, repo_id=WEB_SHOP, active_run_id="agui-run-1")
+        _create_run(session, user=dora, status=RunStatus.RUNNING)
+
+        resp, soup = self._page(client, dora, session)
+
+        assert resp.context["live_run_stoppable"] is True
+        stop = soup.select_one('[data-testid="composer-read-only"] button')
+        assert (stop["x-show"], stop["@click"]) == ("(streaming || resuming) && runStoppable", "stop()")
+
+    def test_a_subscriber_who_cannot_read_a_fetched_submodule_gets_a_404(self, client, service_account):
+        carla = _person("carla")
+        grant_access(carla, WEB_SHOP)
+        subscribe(service_account, WEB_SHOP, carla)
+        session = _rt_waiting(service_account)
+        SessionSubmodule.objects.create(
+            session=session, root_repo_id=WEB_SHOP, parent_repo_id=WEB_SHOP, path="lib", repo_id="acme/lib"
+        )
+        client.force_login(carla)
+
+        assert _get_detail(client, session).status_code == 404
+
+    @pytest.mark.parametrize("own", [True, False])
+    def test_the_note_shows_on_a_service_account_s_session_only(self, client, admin_user, service_account, own):
+        session = _create_session(user=admin_user, repo_id=WEB_SHOP) if own else _rt_waiting(service_account)
+
+        _resp, soup = self._page(client, admin_user, session)
+
+        assert (soup.select_one('[data-testid="composer-runs-as-you"]') is not None) is not own
+
+
+@pytest.mark.django_db
+def test_a_service_account_s_session_says_who_started_it(admin_client, admin_user, service_account):
+    rt = BeautifulSoup(_get_detail(admin_client, _rt_waiting(service_account)).content, "html.parser")
+    persons = BeautifulSoup(_get_detail(admin_client, _create_session(user=admin_user)).content, "html.parser")
+
+    started_by = rt.select_one('.session-topbar__meta [data-testid="session-started-by"]')
+    assert _words(started_by) == "Started by RT"
+    assert started_by.select_one(".avatar--service") is not None
+    assert persons.select_one('[data-testid="session-started-by"]') is None

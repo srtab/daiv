@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))
 - Move the deployment samples and the quickstart to daiv-sandbox 1.0, which by default limits a sandbox to 2 CPUs and 512 processes, gives it no Linux capabilities and runs it under gVisor when Docker has it ([#1945](https://github.com/srtab/daiv/pull/1945))
 - Manage every MCP server from one **MCP servers** page, where you edit a server in place, switch its tools on and off, and see its health and the schedules that pick it ([#1946](https://github.com/srtab/daiv/pull/1946))
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Run the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before publishing, let the agent fix failures, and report the results in the merge request ([#1699](https://github.com/srtab/daiv/pull/1699))
+- Add service accounts, so an integration's jobs run under an account of its own instead of a person's: admins choose the repositories it can work on and who hears and answers its runs ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))

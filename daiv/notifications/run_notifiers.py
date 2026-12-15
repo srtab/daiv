@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter, defaultdict
+from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 from django.db import IntegrityError
-from django.db.models import Count, Q, Sum
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
 from codebase.authorization import viewable_repo_ids
+from notifications.audience import fallback_line, is_fallback, reader_why, resolve_audience, subscriber_line
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EnvelopeStatus
+from notifications.models import RunAudience
 from notifications.policy import (
-    NOTIFY_WORTHY_STATUSES,
     batch_status_tone,
     envelope_tone,
     is_schedule_run,
@@ -25,7 +27,12 @@ from notifications.policy import (
 from notifications.services import notify
 
 if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Iterable, Mapping
     from datetime import datetime
+    from decimal import Decimal
+
+    from accounts.models import User
 
 logger = logging.getLogger("daiv.notifications")
 
@@ -38,8 +45,22 @@ class BatchRow(NamedTuple):
     finished_at: datetime | None
     status: str
     summary: str
+    input_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+    cost_usd: Decimal | None
 
-    COLUMNS = ("repo_id", "started_at", "finished_at", "envelope__status", "envelope__summary")
+    COLUMNS = (
+        "repo_id",
+        "started_at",
+        "finished_at",
+        "envelope__status",
+        "envelope__summary",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cost_usd",
+    )
 
     @classmethod
     def from_values(cls, row: dict) -> BatchRow:
@@ -51,6 +72,10 @@ class BatchRow(NamedTuple):
             finished_at=row["finished_at"],
             status=row["envelope__status"] or "",
             summary=row["envelope__summary"] or "",
+            input_tokens=row["input_tokens"],
+            output_tokens=row["output_tokens"],
+            total_tokens=row["total_tokens"],
+            cost_usd=row["cost_usd"],
         )
 
 
@@ -139,7 +164,11 @@ def _batch_duration(rows: list[BatchRow]) -> float | None:
 
 
 def resolve_recipients(run) -> dict[int, object]:
-    if is_schedule_run(run):
+    """Who hears ``run``: a service account's run, its schedule runs included, its stored audience; a schedule run a
+    person owns, its owner and subscribers; any other run the person who started it."""
+    if run.service_account is not None:
+        return {member.pk: member for member in resolve_audience(run)}
+    if is_schedule_run(run) and not run.session.scheduled_job.user.is_service_account:
         schedule = run.session.scheduled_job
         recipients: dict[int, object] = {schedule.user_id: schedule.user}
         for sub in schedule.subscribers.all():
@@ -148,6 +177,82 @@ def resolve_recipients(run) -> dict[int, object]:
     if run.user is not None:
         return {run.user.pk: run.user}
     return {}
+
+
+def resolve_batch_recipients(run, siblings) -> Mapping[int, object]:
+    """Who hears the rollup of ``run``'s batch: for a service account's batch, everyone who hears one of its runs
+    worth a look."""
+    if (account := run.service_account) is None:
+        return resolve_recipients(run)
+    return AccountBatch(account, siblings).recipients()
+
+
+def _usage_sum(values: Iterable[int | Decimal | None]) -> int | Decimal | None:
+    present = [value for value in values if value is not None]
+    return sum(present) if present else None
+
+
+class AccountBatch:
+    """A service account's batch as its audience hears it: each member's rollup covers only the runs whose audience
+    holds them, so no rollup names another member's repository, counts or spend."""
+
+    def __init__(self, account: User, siblings):
+        self.account = account
+        self._runs = {row["pk"]: BatchRow.from_values(row) for row in siblings.values("pk", *BatchRow.COLUMNS)}
+        audience = (
+            RunAudience.objects.filter(run_id__in=list(self._runs)).select_related("user").order_by("user_id", "run_id")
+        )
+        stored = list(audience)
+        if missing := self._runs.keys() - {row.run_id for row in stored}:
+            for sibling in siblings.filter(pk__in=missing).select_related("user"):
+                resolve_audience(sibling)
+            stored = list(audience.all())
+        self.members: dict[int, User] = {row.user_id: row.user for row in stored}
+        self._heard: dict[int, dict[uuid.UUID, bool]] = defaultdict(dict)
+        for row in stored:
+            self._heard[row.user_id][row.run_id] = row.fallback
+
+    def _slice(self, member_pk: int) -> list[tuple[BatchRow, bool]]:
+        """The runs ``member_pk`` hears, by pk, each with whether they hear it as a fallback admin."""
+        heard = self._heard[member_pk]
+        return [(self._runs[pk], heard[pk]) for pk in sorted(heard)]
+
+    def rows(self, member_pk: int) -> list[BatchRow]:
+        """The runs ``member_pk`` hears, by pk."""
+        return [row for row, _ in self._slice(member_pk)]
+
+    def recipients(self) -> dict[int, User]:
+        """The members who hear at least one run worth a look."""
+        return {
+            pk: member for pk, member in self.members.items() if any(notify_worthy(row.status) for row in self.rows(pk))
+        }
+
+    def why(self, member: User) -> str:
+        """The subscriber line over the member's subscribed repositories, then the fallback line over the rest."""
+        slice_ = self._slice(member.pk)
+        subscribed = sorted({row.repo for row, fallback in slice_ if not fallback})
+        fallen = sorted({row.repo for row, fallback in slice_ if fallback})
+        lines = []
+        if subscribed:
+            lines.append(subscriber_line(self.account, _summarize_repos(subscribed)))
+        if fallen:
+            lines.append(fallback_line(self.account, _summarize_repos(fallen), many=len(fallen) > 1))
+        return " ".join(lines)
+
+
+def _account_subject(account: User, repo: str, status: str, count: int) -> str:
+    params = {"account": account.name, "repo": repo, "count": count}
+    if status == EnvelopeStatus.FOUND_ISSUES:
+        return _("%(account)s found %(count)d issue(s) on %(repo)s") % params
+    if status == EnvelopeStatus.NEEDS_ATTENTION:
+        return _("%(account)s needs attention on %(repo)s") % params
+    if status == EnvelopeStatus.NEEDS_INPUT:
+        return _("%(account)s needs input on %(repo)s") % params
+    if status == EnvelopeStatus.FAILED:
+        return _("%(account)s failed on %(repo)s") % params
+    if status == EnvelopeStatus.ALL_CLEAR:
+        return _("%(account)s finished on %(repo)s") % params
+    raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
 
 
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
@@ -162,7 +267,9 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
 
     # The caller gates on notifies() first, which lets an all-clear through only for a run a CI failure woke;
     # an unmatched status would leave subject unbound, so the else raises instead of guessing.
-    if is_schedule:
+    if run.service_account is not None:
+        subject = _account_subject(run.service_account, repo, status, count)
+    elif is_schedule:
         params = {"name": name, "owner": owner, "repo": repo, "count": count}
         if status == EnvelopeStatus.FOUND_ISSUES:
             subject = _("'%(name)s' found %(count)d issue(s) on %(repo)s — %(owner)s") % params
@@ -221,9 +328,20 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
     return subject, body, context
 
 
-def _render_batch_payload(
-    run, rows: list[BatchRow], total: int, agg: dict, notable: int, usage: dict
-) -> tuple[str, str, dict]:
+def _render_batch_payload(run, rows: list[BatchRow]) -> tuple[str, str, dict]:
+    """The rollup of ``rows``, the siblings of ``run`` its reader hears."""
+    total = len(rows)
+    notable = sum(notify_worthy(row.status) for row in rows)
+    statuses = Counter(row.status for row in rows)
+    counts = {
+        "found": statuses[EnvelopeStatus.FOUND_ISSUES],
+        "needs": statuses[EnvelopeStatus.NEEDS_ATTENTION],
+        "needs_input": statuses[EnvelopeStatus.NEEDS_INPUT],
+        "failed": statuses[EnvelopeStatus.FAILED],
+        "clear": statuses[EnvelopeStatus.ALL_CLEAR],
+    }
+    cost = _usage_sum(row.cost_usd for row in rows)
+    account = run.service_account
     is_schedule = is_schedule_run(run)
     repo_ids = sorted({r.repo for r in rows if r.repo})
     name = run.session.scheduled_job.name if is_schedule else ""
@@ -232,6 +350,9 @@ def _render_batch_payload(
     if is_schedule:
         params = {"name": name, "owner": owner, "notable": notable, "total": total}
         subject = _("'%(name)s' batch: %(notable)d/%(total)d need a look — %(owner)s") % params
+    elif account is not None:
+        params = {"account": account.name, "notable": notable, "total": total, "repos": _summarize_repos(repo_ids)}
+        subject = _("%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s") % params
     else:
         repo_summary = _summarize_repos(repo_ids)
         params = {"notable": notable, "total": total, "repos": repo_summary}
@@ -241,21 +362,27 @@ def _render_batch_payload(
         else:
             subject = _("Agent run batch: %(notable)d/%(total)d need a look") % params
 
-    body = _(
-        "%(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, "
-        "%(clear)d all-clear (of %(total)d runs)."
-    ) % {**agg, "total": total}
+    if account is not None:
+        body = _(
+            "%(total)d of %(account)s's runs on your repositories: %(found)d found issues, %(needs_input)d waiting for "
+            "input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear."
+        ) % {**counts, "total": total, "account": account.name}
+    else:
+        body = _(
+            "%(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, "
+            "%(clear)d all-clear (of %(total)d runs)."
+        ) % {**counts, "total": total}
 
     notable_runs, notable_runs_overflow = _notable_runs_context(rows)
 
     context = {
         "notable_runs": notable_runs,
         "notable_runs_overflow": notable_runs_overflow,
-        "found_count": agg["found"],
-        "needs_attention_count": agg["needs"],
-        "needs_input_count": agg["needs_input"],
-        "failed_count": agg["failed"],
-        "all_clear_count": agg["clear"],
+        "found_count": counts["found"],
+        "needs_attention_count": counts["needs"],
+        "needs_input_count": counts["needs_input"],
+        "failed_count": counts["failed"],
+        "all_clear_count": counts["clear"],
         "notable_count": notable,
         "total": total,
         "status_label": _("Needs attention"),
@@ -267,10 +394,10 @@ def _render_batch_payload(
         "repo_ids": repo_ids,
         "duration_seconds": _batch_duration(rows),
         "batch_id": str(run.batch_id),
-        "input_tokens": usage["input_tokens"],
-        "output_tokens": usage["output_tokens"],
-        "total_tokens": usage["total_tokens"],
-        "cost_usd": usage["cost_usd"],
+        "input_tokens": _usage_sum(row.input_tokens for row in rows),
+        "output_tokens": _usage_sum(row.output_tokens for row in rows),
+        "total_tokens": _usage_sum(row.total_tokens for row in rows),
+        "cost_usd": float(cost) if cost is not None else None,
     }
     return subject, body, context
 
@@ -295,32 +422,38 @@ def deliver_to_recipients(
     channels,
     context,
     session=None,
+    why_for: Callable[[User], str] | None = None,
 ) -> None:
     """Create one notification per recipient, keyed on (source_type, source_id, event_type).
 
     At-least-once-then-deduped: the unique constraint makes a repeat insert raise IntegrityError. A row
     already present under the same key is the benign dedup (raced or re-driven); its absence is a real
     bug. The existence check reuses the insert's key so the two can't diverge. One recipient's failure
-    never blocks the others.
+    never blocks the others. A service account is never a recipient: nobody reads its notifications.
 
     ``session``, the one the notification is about, adds to each recipient's context the URLs of its merge requests
     (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
-    the context as given.
+    the context as given. ``why_for`` gives the line each recipient's body ends with, which their context carries as
+    ``why``.
     """
     merge_request_links = _session_merge_request_links(session) if session is not None else []
     for recipient in recipients:
         pk = getattr(recipient, "pk", None)
+        if getattr(recipient, "is_service_account", False):
+            logger.warning("Skipped a notification for %s=%s to service account pk=%s", source_type, source_id, pk)
+            continue
         try:
+            why = {"why": why_for(recipient)} if why_for is not None else {}
             notify(
                 recipient=recipient,
                 event_type=event_type,
                 source_type=source_type,
                 source_id=source_id,
                 subject=subject,
-                body=body,
+                body="\n\n".join([body, *why.values()]),
                 link_url=link_url,
                 channels=channels,
-                context={**context, **_merge_request_urls_context(recipient, merge_request_links)},
+                context={**context, **why, **_merge_request_urls_context(recipient, merge_request_links)},
             )
         except IntegrityError:
             key = f"{source_type}={source_id}"
@@ -333,59 +466,41 @@ def deliver_to_recipients(
 
 
 def _handle_batch_completion(run, siblings, total: int) -> None:
-    """Emit one rollup once every sibling in the batch is classified (has an envelope)."""
+    """Emit one rollup once every sibling in the batch is classified (has an envelope): to a service account's
+    audience, each member's over the runs they hear; to anyone else, the same one over every sibling."""
     classified = siblings.filter(envelope__isnull=False).count()
     if classified < total:
         return
 
-    agg = siblings.aggregate(
-        found=Count("id", filter=Q(envelope__status=EnvelopeStatus.FOUND_ISSUES)),
-        needs=Count("id", filter=Q(envelope__status=EnvelopeStatus.NEEDS_ATTENTION)),
-        needs_input=Count("id", filter=Q(envelope__status=EnvelopeStatus.NEEDS_INPUT)),
-        failed=Count("id", filter=Q(envelope__status=EnvelopeStatus.FAILED)),
-        clear=Count("id", filter=Q(envelope__status=EnvelopeStatus.ALL_CLEAR)),
-        # Counted off the predicate, not summed from the per-status counts above: a new
-        # notify-worthy status would leave that sum at zero and silently dismiss the batch.
-        notable=Count("id", filter=Q(envelope__status__in=NOTIFY_WORTHY_STATUSES)),
-        total_input_tokens=Sum("input_tokens"),
-        total_output_tokens=Sum("output_tokens"),
-        total_total_tokens=Sum("total_tokens"),
-        total_cost_usd=Sum("cost_usd"),
-    )
-    notable = agg["notable"]
-    if notable == 0 or run.effective_muted:
+    rows = [BatchRow.from_values(row) for row in siblings.values(*BatchRow.COLUMNS)]
+    if run.effective_muted or not any(notify_worthy(row.status) for row in rows):
         return
 
-    recipients = resolve_recipients(run)
+    account = run.service_account
+    batch = AccountBatch(account, siblings) if account is not None else None
+    recipients = batch.recipients() if batch is not None else resolve_recipients(run)
     if not recipients:
         logger.warning(
             "Run batch %s completed with no resolvable recipients (run_pk=%s, total=%d)", run.batch_id, run.pk, total
         )
         return
 
-    channels = enabled_channel_types()
-    rows = [BatchRow.from_values(row) for row in siblings.values(*BatchRow.COLUMNS)]
-    usage = {
-        "input_tokens": agg["total_input_tokens"],
-        "output_tokens": agg["total_output_tokens"],
-        "total_tokens": agg["total_total_tokens"],
-        "cost_usd": float(agg["total_cost_usd"]) if agg["total_cost_usd"] is not None else None,
-    }
-    subject, body, context = _render_batch_payload(run, rows, total, agg, notable, usage)
-    link_url = f"{reverse('session_list')}?batch={run.batch_id}"
     source_type, source_id, event_type = notification_source_for_run(run, total)
-
-    deliver_to_recipients(
-        recipients.values(),
+    deliver = partial(
+        deliver_to_recipients,
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body=body,
-        link_url=link_url,
-        channels=channels,
-        context=context,
+        link_url=f"{reverse('session_list')}?batch={run.batch_id}",
+        channels=enabled_channel_types(),
     )
+    if batch is None:
+        subject, body, context = _render_batch_payload(run, rows)
+        deliver(recipients.values(), subject=subject, body=body, context=context)
+        return
+    for pk, member in recipients.items():
+        subject, body, context = _render_batch_payload(run, batch.rows(pk))
+        deliver([member], subject=subject, body=body, context=context, why_for=batch.why)
 
 
 def emit_run_notification(run, envelope) -> None:
@@ -424,11 +539,9 @@ def emit_run_notification(run, envelope) -> None:
         )
         return
 
-    channels = enabled_channel_types()
     subject, body, context = _render_payload(run, envelope)
-    link_url = reverse("session_detail", kwargs={"thread_id": run.session_id})
     source_type, source_id, event_type = notification_source_for_run(run, total=1)
-
+    account = run.service_account
     deliver_to_recipients(
         recipients.values(),
         source_type=source_type,
@@ -436,8 +549,9 @@ def emit_run_notification(run, envelope) -> None:
         event_type=event_type,
         subject=subject,
         body=body,
-        link_url=link_url,
-        channels=channels,
+        link_url=reverse("session_detail", kwargs={"thread_id": run.session_id}),
+        channels=enabled_channel_types(),
         context=context,
         session=run.session,
+        why_for=partial(reader_why, account, run.repo_id, fallback=is_fallback(run)) if account is not None else None,
     )

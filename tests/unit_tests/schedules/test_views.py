@@ -1,4 +1,5 @@
 import html as _html
+import json
 import uuid
 from datetime import UTC, datetime, time
 from unittest import mock
@@ -8,6 +9,7 @@ from django.test import Client
 from django.urls import reverse
 
 import pytest
+from bs4 import BeautifulSoup
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.models import Run, RunStatus, SessionOrigin
 
@@ -29,6 +31,26 @@ def schedule(member_user):
     job.compute_next_run()
     job.save()
     return job
+
+
+@pytest.fixture
+def rt_schedule(service_account):
+    job = ScheduledJob(
+        user=service_account,
+        name="Nightly triage",
+        prompt="Triage new tickets.",
+        repos=[{"repo_id": "acme/infra", "ref": ""}],
+        frequency="daily",
+        time=time(9, 0),
+        is_enabled=True,
+    )
+    job.compute_next_run()
+    job.save()
+    return job
+
+
+def _text(element) -> str:
+    return " ".join(element.get_text().split())
 
 
 @pytest.mark.django_db
@@ -423,6 +445,11 @@ class TestScheduleCreateViewSubscribers:
 
 @pytest.mark.django_db
 class TestScheduleUpdateViewSubscribers:
+    def test_subscriber_search_leaves_service_accounts_out(self, member_client, schedule):
+        page = member_client.get(reverse("schedule_detail", args=[schedule.pk])).content.decode()
+
+        assert f'hx-get="{reverse("picker_users")}?people=1"' in page
+
     def test_update_form_prefills_selected_subscribers(self, member_client, schedule):
         alice = User.objects.create_user(username="alice", email="a@t.com", password="x")  # noqa: S106
         schedule.subscribers.add(alice)
@@ -477,6 +504,42 @@ class TestScheduleUpdateViewSubscribers:
         assert response.status_code in (302, 200), response.content.decode()[:400]
         schedule.refresh_from_db()
         assert list(schedule.subscribers.all()) == [alice]
+
+    def test_a_service_accounts_schedule_page_has_no_subscriber_picker(self, admin_client, rt_schedule):
+        response = admin_client.get(reverse("schedule_detail", args=[rt_schedule.pk]))
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        note = soup.select_one('[data-testid="service-account-subscribers-note"]')
+        assert soup.select_one('select[name="subscribers"]') is None
+        assert "Add subscriber" not in response.content.decode()
+        assert _text(note) == "Subscribers RT's runs reach the subscribers on RT's page."
+        assert note.select_one("a")["href"] == reverse("service_account_detail", args=[rt_schedule.user_id])
+
+    def test_saving_a_service_accounts_schedule_with_a_subscriber_is_refused(
+        self, admin_client, rt_schedule, member_user
+    ):
+        payload = {
+            "name": rt_schedule.name,
+            "prompt": rt_schedule.prompt,
+            "repos": json.dumps(rt_schedule.repos),
+            "frequency": rt_schedule.frequency,
+            "cron_expression": "",
+            "time": "09:00",
+            "intent": "watch-find",
+            "is_enabled": "true",
+            "subscribers": [str(member_user.pk)],
+        }
+
+        response = admin_client.post(reverse("schedule_detail", args=[rt_schedule.pk]), data=payload)
+
+        assert response.status_code == 200
+        note = BeautifulSoup(response.content, "html.parser").select_one(
+            '[data-testid="service-account-subscribers-note"]'
+        )
+        assert _text(note.select_one(".field-error")) == (
+            "RT's runs reach the subscribers on RT's page, so its schedules take no subscribers."
+        )
+        assert not rt_schedule.subscribers.exists()
 
 
 @pytest.mark.django_db
@@ -862,6 +925,48 @@ class TestScheduleFailingState:
         assert "An unexpected error stopped the last run from starting." in banner
         assert "write access" not in banner
         assert "It's paused, so it won't try again until it's enabled." in banner
+
+    @pytest.mark.parametrize(
+        ("repo_ids", "body"),
+        [
+            (
+                ("acme/infra",),
+                "RT can't reach acme/infra. A service account reaches only the repositories on its list that DAIV can "
+                "reach. Add it on RT's page, or remove it from this schedule below.",
+            ),
+            (
+                ("acme/a", "acme/b"),
+                "RT can't reach acme/a, acme/b. A service account reaches only the repositories on its list that DAIV "
+                "can reach. Add them on RT's page, or remove them from this schedule below.",
+            ),
+        ],
+    )
+    def test_banner_sends_a_service_accounts_denial_to_its_page(self, rt_schedule, repo_ids, body):
+        self._fail(rt_schedule, repo_ids=repo_ids)
+
+        banner = self._banner(rt_schedule)
+
+        soup = BeautifulSoup(banner, "html.parser")
+        assert _text(soup.select_one(".notice__body")) == body
+        assert soup.select_one(".notice__body a")["href"] == reverse(
+            "service_account_detail", args=[rt_schedule.user_id]
+        )
+        assert "write access" not in banner
+
+    def test_banner_names_a_service_accounts_unusable_default_model(self, rt_schedule):
+        rt_schedule.record_dispatch_failure(
+            DispatchError.DEFAULT_MODEL_UNUSABLE, at=datetime(2026, 10, 1, 8, 30, tzinfo=UTC), model="off:model-x"
+        )
+
+        soup = BeautifulSoup(self._banner(rt_schedule), "html.parser")
+
+        assert _text(soup.select_one(".notice__body")) == (
+            "RT's default model, off:model-x, is no longer available. Pick another on RT's page, or set a model on "
+            "this schedule."
+        )
+        assert soup.select_one(".notice__body a")["href"] == reverse(
+            "service_account_detail", args=[rt_schedule.user_id]
+        )
 
 
 @pytest.mark.django_db

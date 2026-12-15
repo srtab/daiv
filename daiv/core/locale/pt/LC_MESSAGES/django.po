@@ -380,11 +380,11 @@ msgstr "URL do Rocket Chat"
 msgid "Base URL of your Rocket Chat instance (e.g. https://rc.example.com)."
 msgstr "URL base da sua instância Rocket Chat (ex.: https://rc.example.com)."
 
-msgid "Rocket Chat bot user ID"
-msgstr "ID do utilizador do bot do Rocket Chat"
+msgid "Rocket.Chat account ID"
+msgstr "ID da conta Rocket.Chat"
 
-msgid "The bot user's _id, sent as the X-User-Id header."
-msgstr "O _id do utilizador do bot, enviado como cabeçalho X-User-Id."
+msgid "The Rocket.Chat account's _id, sent as the X-User-Id header."
+msgstr "O _id da conta Rocket.Chat, enviado como cabeçalho X-User-Id."
 
 msgid "Agent"
 msgstr "Agente"

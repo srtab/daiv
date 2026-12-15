@@ -1,5 +1,8 @@
 {% load avatar_tags %}
 <div class="flex items-center">
+    {% if user.is_service_account %}
+    {% include "accounts/_service_account_glyph.html" with account=user size="md" extra=group|yesno:"avatar--stacked," %}
+    {% else %}
     {% with owner_label=user.name|default:user.email %}
     {% user_initials user as owner_initials %}
     {% user_color_index user as owner_color %}
@@ -8,8 +11,12 @@
         {{ owner_initials }}
     </span>
     {% endwith %}
+    {% endif %}
     {% if group %}
     {% for member in group|slice:":3" %}
+    {% if member.is_service_account %}
+    {% include "accounts/_service_account_glyph.html" with account=member size="md" extra="avatar--stacked" label="" %}
+    {% else %}
     {% with member_label=member.name|default:member.email %}
     {% user_initials member as member_initials %}
     {% user_color_index member as member_color %}
@@ -18,6 +25,7 @@
         {{ member_initials }}
     </span>
     {% endwith %}
+    {% endif %}
     {% endfor %}
     {% if group|length > 3 %}
     <span class="avatar avatar--md avatar--more">

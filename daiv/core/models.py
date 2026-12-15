@@ -629,11 +629,11 @@ class SiteConfiguration(models.Model):
         help_text=_("Base URL of your Rocket Chat instance (e.g. https://rc.example.com)."),
     )
     rocketchat_user_id = models.CharField(
-        _("Rocket Chat bot user ID"),
+        _("Rocket.Chat account ID"),
         max_length=64,
         blank=True,
         null=True,
-        help_text=_("The bot user's _id, sent as the X-User-Id header."),
+        help_text=_("The Rocket.Chat account's _id, sent as the X-User-Id header."),
     )
 
     # -- Telegram --

@@ -90,11 +90,11 @@ def get_repo_ref(repo: Repo) -> str:
 
 def note_mentions_daiv(note_body: str, current_user: User) -> bool:
     """
-    Check if the note body @-mentions the DAIV account (case-insensitive, e.g. @daiv or @DAIV).
+    Check if the note body @-mentions the bot user (case-insensitive, e.g. @daiv or @DAIV).
 
     Args:
         note_body: The note body text to check
-        current_user: The current DAIV user
+        current_user: The bot user
 
     Returns:
         bool: True if the note mentions DAIV, False otherwise

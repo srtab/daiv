@@ -12,6 +12,9 @@ from mcp_connectors.models import MCPServer
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import User
+from codebase.authorization import assert_can_run
+from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import make_task_result
 
@@ -669,3 +672,88 @@ async def test_a_merge_request_target_runs_as_an_mcp_job_in_the_merge_requests_s
         SessionOrigin.MCP_JOB, 7, compute_thread_id(repo_slug="a/b", scope=Scope.MERGE_REQUEST, entity_iid=7),
     )  # fmt: skip
     assert task.get_or_enqueue.call_args.kwargs["request_key"].startswith("job:")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestServiceAccountSubmitJob:
+    async def _listed(self, account, slug: str) -> None:
+        await RepositoryCatalog.objects.acreate(
+            provider=codebase_settings.CLIENT.value, slug=slug, synced_at=timezone.now()
+        )
+        await ServiceAccountRepository.objects.acreate(
+            service_account=account, provider=codebase_settings.CLIENT.value, repo_id=slug
+        )
+
+    async def test_an_unlisted_repository_is_not_found(self, service_account):
+        from mcp_api.server import submit_job
+
+        await self._listed(service_account, "acme/web-shop")
+        await RepositoryCatalog.objects.acreate(
+            provider=codebase_settings.CLIENT.value, slug="acme/infra", synced_at=timezone.now()
+        )
+
+        with (
+            patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)),
+            patch("sessions.admission.assert_can_run", new=assert_can_run),
+        ):
+            result = await submit_job(repos=[{"repo_id": "acme/infra", "ref": None}], prompt="x")
+
+        assert json.loads(result) == {"error": "Repository not found or not accessible."}
+
+    async def test_a_listed_repository_runs_as_the_service_account(self, service_account):
+        from mcp_api.server import submit_job
+
+        await self._listed(service_account, "acme/web-shop")
+
+        with (
+            patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)),
+            patch("sessions.admission.assert_can_run", new=assert_can_run),
+            patch("sessions.queue.run_job_task") as task,
+        ):
+            task.aenqueue = AsyncMock(return_value=await sync_to_async(make_task_result)(status="READY"))
+            result = json.loads(await submit_job(repos=[{"repo_id": "acme/web-shop", "ref": None}], prompt="x"))
+
+        run = await Run.objects.select_related("session").aget(pk=result["jobs"][0]["job_id"])
+        assert (run.user_id, run.session.user_id) == (service_account.pk, service_account.pk)
+
+    @pytest.mark.usefixtures("model_providers")
+    async def test_its_default_model_fills_a_new_job_and_an_unusable_one_refuses_it(self, service_account):
+        from mcp_api.server import submit_job
+
+        await self._listed(service_account, "acme/web-shop")
+        sonnet = "openrouter:anthropic/claude-sonnet-5.5"
+        results = []
+        for model in (sonnet, "off:model-x"):
+            service_account.default_agent_model, service_account.default_agent_thinking_level = model, "high"
+            await service_account.asave(update_fields=["default_agent_model", "default_agent_thinking_level"])
+            with (
+                patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)),
+                patch("sessions.admission.assert_can_run", new=assert_can_run),
+                patch("sessions.queue.run_job_task") as task,
+            ):
+                task.aenqueue = AsyncMock(return_value=await sync_to_async(make_task_result)(status="READY"))
+                results.append(
+                    json.loads(await submit_job(repos=[{"repo_id": "acme/web-shop", "ref": None}], prompt="x"))
+                )
+
+        run = await Run.objects.select_related("session").aget(pk=results[0]["jobs"][0]["job_id"])
+        assert (run.session.agent_model, run.session.agent_thinking_level) == (sonnet, "high")
+        assert results[1] == {
+            "error": "RT's default model, off:model-x, can't be used now, and the job names no agent_model. Pass "
+            "agent_model, or ask an admin to pick another default model on RT's page."
+        }
+        assert await Run.objects.acount() == 1
+
+    async def test_list_jobs_leaves_out_an_admins_run_in_its_session(self, service_account, admin_user):
+        from mcp_api.server import list_jobs
+
+        session = await _session(service_account, repo_id="acme/web-shop")
+        own = await _run(session)
+        await Run.objects.acreate(
+            session=session, user=admin_user, repo_id=session.repo_id, trigger_type=SessionOrigin.CHAT
+        )
+
+        with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)):
+            data = await list_jobs()
+
+        assert [job["job_id"] for job in data["jobs"]] == [str(own.pk)]

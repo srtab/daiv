@@ -56,6 +56,16 @@ def validate_agent_override(agent_model: str | None, agent_thinking_level: str |
     return model, level
 
 
+def is_usable_default(agent_model: str) -> bool:
+    """Whether a service account's default model can serve a run now: it passes the check a job's own
+    ``agent_model`` passes, and its provider has an API key. Provider runtime faults are not judged here."""
+    try:
+        model, _level = validate_agent_override(agent_model, None)
+    except AgentOverrideError:
+        return False
+    return bool(model) and parse_model_spec(model).row.api_key is not None
+
+
 _NO_MODEL_AVAILABLE_MSG = (
     "No agent model specified and no system default is configured. "
     "Pass `agent_model` explicitly, or ask an administrator to set the system default."

@@ -458,6 +458,18 @@ def test_about_names_whoever_else_created_it(admin_client, member_user):
     assert _about(_page(admin_client, _detail(schedule)))[0] == f"Created by {owner} on Dec 7, 2026"
 
 
+def test_about_shows_a_service_account_owner_as_its_glyph(admin_client, service_account):
+    schedule = make_schedule(service_account)
+    _created_on_dec_7(schedule)
+
+    page = _page(admin_client, _detail(schedule))
+
+    assert _about(page)[0] == "Created by RT on Dec 7, 2026"
+    [glyph] = page.select(".schedule-about__item .avatar")
+    assert glyph["class"] == ["avatar", "avatar--sm", "avatar--service"]
+    assert glyph["aria-label"] == "RT (service account)"
+
+
 @pytest.mark.parametrize(("firings", "text"), [(0, "Hasn’t run yet"), (1, "Ran once"), (2, "Ran 2 times")])
 def test_about_says_how_many_times_it_ran(member_client, member_user, firings, text):
     schedule = make_schedule(member_user)

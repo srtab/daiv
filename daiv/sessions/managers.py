@@ -52,6 +52,30 @@ def _reads_fetched_submodules_q(viewable: models.QuerySet, session_ref: str) -> 
     return ~models.Exists(unreadable)
 
 
+def _subscriber_q(user: User) -> models.Q:
+    """Sessions of a service account whose list subscribes ``user`` to their main repository, while ``user`` writes
+    every repository of the session and reads every submodule it fetched; an admin, who writes
+    everywhere, needs only the subscription. Builds with no DB read."""
+    from codebase.authorization import lazy_repo_ids
+    from codebase.base import RepoAccessLevel
+    from codebase.models import ServiceAccountRepository
+
+    subscribed = models.Q(
+        models.Exists(
+            ServiceAccountRepository.objects.on_platform().filter(
+                service_account=models.OuterRef("user"), repo_id=models.OuterRef("repo_id"), subscribers=user
+            )
+        )
+    )
+    if user.is_admin:
+        return subscribed
+    return (
+        subscribed
+        & _readable_repos_q(lazy_repo_ids(user, min_level=RepoAccessLevel.WRITE), "pk")
+        & _reads_fetched_submodules_q(lazy_repo_ids(user, min_level=RepoAccessLevel.READ), "pk")
+    )
+
+
 _NEWEST_FIRST = ("-created_at", "-id")
 
 
@@ -82,7 +106,7 @@ def _session_runs_newest_first(session: models.OuterRef) -> models.QuerySet[Run]
 
 class SessionQuerySet(models.QuerySet["Session"]):
     def _owner_q(self, user: User) -> models.Q:
-        """Ownership predicate shared by ``by_owner``/``visible_to``.
+        """Ownership predicate shared by ``owned_by``/``visible_to``.
 
         A user owns a session when they own the session row, started it through a git
         platform account they linked, subscribe to its schedule, or started any of its runs
@@ -101,20 +125,26 @@ class SessionQuerySet(models.QuerySet["Session"]):
         )
 
     def owned_by(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user owns, admins included: the session list's "Mine" scope.
+        """Sessions the user owns, admins included: the session list's "Mine" scope and the app sidebar's list.
 
         Unlike :meth:`by_owner` this is a view filter, not a visibility boundary, so an admin's
-        "Mine" is their own sessions rather than everything they may see.
+        "Mine" is their own sessions, and the service accounts' they subscribe to, rather than
+        everything they may see. Beyond ``_owner_q``, a service account's session is owned by the
+        subscribers of its main repository who write every repository of it and read every submodule
+        it fetched (``_subscriber_q``); ``visible_to`` needs no such branch, since its readers see
+        those sessions already. Builds with no DB read.
         """
-        return self.filter(self._owner_q(user))
+        return self.filter(self._owner_q(user) | _subscriber_q(user))
 
     def by_owner(self, user: User) -> models.QuerySet[Session]:
-        """Sessions the user owns (ownership only).
+        """Sessions the user owns (ownership only), or every session for an admin.
 
-        This is the visibility boundary for thread continuation / API lookups. It builds
-        with no platform-identity DB read, so it is safe to construct inside async query
-        chains (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the
-        broader "can view" surface that also includes repo-read access.
+        This is the boundary for continuing a session: chat, Stop, Retry and ``thread_id``
+        jobs. A write subscriber of a service account's session passes it only while they write
+        every repository and read every fetched submodule of it. It builds with no DB read, so
+        it is safe to construct inside async query chains
+        (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the broader
+        "can view" surface that also includes repo-read access.
         """
         if user.is_admin:
             return self.all()
@@ -122,12 +152,15 @@ class SessionQuerySet(models.QuerySet["Session"]):
 
     def visible_to(self, user: User) -> models.QuerySet[Session]:
         """Sessions the user may view: ownership OR a repository they can currently read, and never one that fetched a
-        submodule they can't read.
+        submodule they can't read. A service account sees only the sessions whose row it owns, whole, whatever they
+        fetched; never a shared thread it merely ran in.
 
         Adds sessions that ran on a repo with a fresh ``RepositoryAccess`` row to the
         ownership set. SYNC ONLY — resolving the caller's platform identity does a DB read
         at query-build time, so wrap in ``sync_to_async`` when used from an async view.
         """
+        if user.is_service_account:
+            return self.filter(user=user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -329,31 +362,47 @@ class RunQuerySet(models.QuerySet["Run"]):
     def with_retried(self, user: User) -> models.QuerySet[Run]:
         """Annotate ``retried``: a later run in another session took the run up again.
 
-        That is a later run of the same schedule, or a later prompt-driven run ``user`` started on the same
-        repository with the same prompt.
+        That is a later run of the same schedule, or a later prompt-driven run on the same repository with the same
+        prompt, started by ``user`` or, for a service account's run, by that service account.
         """
+        from accounts.models import User
         from sessions.models import SessionOrigin
 
         later = models.Q(created_at__gt=models.OuterRef("created_at")) & ~models.Q(session=models.OuterRef("session"))
         rerun = self.model.objects.filter(later, session__scheduled_job=models.OuterRef("session__scheduled_job"))
-        retry = (
+        same_prompt = (
             self.model.objects
-            .started_by(user)
             .filter(later, trigger_type__in=SessionOrigin.prompt_driven())
             .filter(repo_id=models.OuterRef("repo_id"), prompt=models.OuterRef("prompt"))
             .exclude(prompt="")
         )
+        by_the_account = models.Q(user=models.OuterRef("user"), user__in=User.objects.service_accounts())
+        retry = same_prompt.filter(_started_by_q(user) | by_the_account)
         return self.annotate(retried=models.Exists(rerun) | models.Exists(retry))
+
+    def ended_by_session_owner(self, session: Any = None, owner: Any = None) -> models.QuerySet[Run]:
+        """The ended runs of ``session`` that its ``owner`` started, newest first. Without them, both come from an outer
+        ``Session`` row, for a ``Subquery``.
+
+        The first is a service-account session's audience run: an unended run has no audience yet.
+        """
+        from sessions.models import RunStatus
+
+        if session is None:
+            session, owner = models.OuterRef("pk"), models.OuterRef("user")
+        return self.filter(session=session, user=owner, status__in=RunStatus.terminal()).order_by(*_NEWEST_FIRST)
 
 
 class RunManager(models.Manager.from_queryset(RunQuerySet)):
     def visible_to(self, user: User) -> models.QuerySet[Run]:
         """Runs the user may view: ownership OR a repository they can currently read, and never one of a session that
-        fetched a submodule they can't read.
+        fetched a submodule they can't read. A service account sees only the runs it started.
 
         SYNC ONLY (resolves platform identity via a DB read at build time); wrap in
         ``sync_to_async`` when used from an async view.
         """
+        if user.is_service_account:
+            return self.started_by(user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -567,11 +616,14 @@ def _require_terminal(status: str) -> None:
 
 class SpendRecordQuerySet(models.QuerySet["SpendRecord"]):
     def visible_to(self, user: User) -> Self:
-        """Records the user may see: everything for admins, else the rule ``RunManager.visible_to`` applies to runs.
+        """Records the user may see: everything for admins, only its own for a service account, else the rule
+        ``RunManager.visible_to`` applies to runs.
 
         A record with no session passes on its repository alone, and one with neither on its person alone.
         SYNC ONLY, like the run rule; wrap in ``sync_to_async`` when used from async code.
         """
+        if user.is_service_account:
+            return self.started_by(user)
         if user.is_admin:
             return self.all()
         viewable = _viewable_repo_ids(user)
@@ -617,7 +669,8 @@ class RunFileManager[T: (RunArtifact, ToolResultMedia)](models.Manager[T]):
     """Files a run keeps for people to open: a published artifact, or an image or file a tool result carried."""
 
     def visible_to(self, user: User) -> models.QuerySet[T]:
-        """Rows of the sessions the user may view, whose page shows every run's transcript. SYNC ONLY."""
+        """Rows of the sessions the user may view, whose page shows every run's transcript; a service account's own
+        sessions only, through ``Session.visible_to``. SYNC ONLY."""
         from sessions.models import Session
 
         if user.is_admin:

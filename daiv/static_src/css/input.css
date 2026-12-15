@@ -1449,6 +1449,10 @@ html {
     @apply -ml-2 min-w-6 bg-surface-3 px-1.5 text-text ring-2 ring-ground;
   }
 
+  .avatar--service {
+    @apply border border-border bg-surface-3 text-text-muted;
+  }
+
   .avatar--c0 { background-image: linear-gradient(to bottom right, #8b5cf6, #22d3ee); }
   .avatar--c1 { background-image: linear-gradient(to bottom right, #0ea5e9, #6366f1); }
   .avatar--c2 { background-image: linear-gradient(to bottom right, #ec4899, #f43f5e); }
@@ -1459,6 +1463,51 @@ html {
   .avatar--c7 { background-image: linear-gradient(to bottom right, #f43f5e, #f97316); }
   .avatar--c8 { background-image: linear-gradient(to bottom right, #84cc16, #10b981); }
   .avatar--c9 { background-image: linear-gradient(to bottom right, #a855f7, #ec4899); }
+}
+
+/* -- Repository row: one repository on a service account's list ---------- */
+
+@layer components {
+  .sa-repo { @apply px-5 py-3.5; }
+  .sa-repo__head { @apply flex items-center gap-2.5; }
+  .sa-repo__slug { @apply min-w-0 flex-1 truncate font-mono text-xs text-text-strong; }
+  /* Indented past the repo icon and its gap, so the note lines up under the slug. */
+  .sa-repo__note { @apply mt-1.5 ml-[1.625rem] flex items-start gap-1.5 text-[11px] leading-snug text-text-faint; }
+  .sa-repo__note-icon { @apply mt-px h-3.5 w-3.5 shrink-0; }
+  .sa-repo__note-icon--warn { @apply text-status-found; }
+  .sa-repo__subs { @apply mt-2.5 ml-[1.625rem] flex flex-wrap items-center gap-1.5; }
+  .sa-repo__label { @apply mr-1 text-[12px] text-text-faint; }
+
+  .sa-chip {
+    @apply inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-2 py-0.5 pr-0.5 pl-1
+      text-[13px] font-medium text-text;
+  }
+  .sa-chip--warn { border-color: var(--edge-found); }
+  .sa-chip__tag { @apply font-mono text-[11px] text-text-faint; }
+  .sa-chip--warn .sa-chip__tag { @apply text-status-found; }
+  .sa-chip__x {
+    @apply rounded-full px-1.5 leading-none text-text-faint transition-colors duration-(--motion-fast)
+      hover:text-text disabled:cursor-default disabled:opacity-50;
+  }
+  .sa-add {
+    @apply inline-flex h-[26px] items-center gap-1.5 rounded-full border border-dashed border-border px-2.5
+      text-[13px] font-medium text-text-muted transition-colors duration-(--motion-fast)
+      hover:border-(--edge-strong) hover:text-text disabled:cursor-default disabled:opacity-50;
+  }
+  .sa-add--icon { @apply w-[26px] justify-center px-0; }
+
+  .sa-pop__opt {
+    @apply flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[14px] text-text hover:bg-surface-3;
+  }
+  /* Greyed by the avatar and the name, never by opacity on the row, so the reason stays AA-legible. */
+  .sa-pop__opt[aria-disabled="true"] { @apply cursor-not-allowed hover:bg-transparent; }
+  .sa-pop__opt[aria-disabled="true"] .avatar { @apply opacity-50; }
+  .sa-pop__body { @apply min-w-0 flex-1; }
+  .sa-pop__name { @apply block truncate text-text-strong; }
+  .sa-pop__opt[aria-disabled="true"] .sa-pop__name { @apply text-text-muted; }
+  .sa-pop__hint { @apply block truncate text-[12px] text-text-faint; }
+  .sa-pop__why { @apply block text-[11px] leading-snug text-status-found; }
+  .sa-pop__foot { @apply mt-2 border-t border-border px-2 pt-2 text-[12px] text-text-faint; }
 }
 
 /* -- Status badge variants ------------------------------------------------ */
@@ -1816,6 +1865,9 @@ html {
   .session-topbar__archived {
     @apply inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2 py-px text-[11px]
       font-medium text-text-muted;
+  }
+  .session-topbar__owner {
+    @apply inline-flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-text-muted;
   }
 
   /* A small modal question, on the native <dialog> for its focus trap, Escape and inert page. */
@@ -4259,6 +4311,21 @@ html {
   .chat-archived {
     @apply mx-auto flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg border border-border
            bg-surface-2 px-3 py-1.5 text-[13px] text-text;
+  }
+
+  /* With no composer to tuck behind, the drawer above the read-only bar closes on its own. */
+  .progress-drawer:has(~ .chat-archived) {
+    margin-bottom: 8px;
+    padding-bottom: 0;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 9px;
+  }
+
+  .chat-dock__note {
+    padding: 0 4px 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-faint);
   }
 
   /* `+`, the text and the buttons share one row; they sit on its last line as the text grows. */

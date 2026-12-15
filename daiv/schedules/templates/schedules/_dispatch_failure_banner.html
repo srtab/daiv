@@ -10,7 +10,23 @@
             {% translate "This schedule can't run. It hasn't started any runs yet." %}
             {% endif %}
         </p>
-        {% if schedule.is_access_denied %}
+        {% if schedule.is_access_denied and schedule.user.is_service_account %}
+        {% url 'service_account_detail' schedule.user.pk as account_url %}
+        <p class="notice__body mt-1 break-words">
+            {% if schedule.dispatch_error_repo_ids|length > 1 %}
+            {% blocktranslate with account=schedule.user.name %}{{ account }} can't reach {{ repos }}. A service account reaches only the repositories on its list that DAIV can reach. Add them on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>, or remove them from this schedule below.{% endblocktranslate %}
+            {% else %}
+            {% blocktranslate with account=schedule.user.name %}{{ account }} can't reach {{ repos }}. A service account reaches only the repositories on its list that DAIV can reach. Add it on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>, or remove it from this schedule below.{% endblocktranslate %}
+            {% endif %}
+        </p>
+        <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>
+        {% elif schedule.is_default_model_unusable %}
+        {% url 'service_account_detail' schedule.user.pk as account_url %}
+        <p class="notice__body mt-1 break-words">
+            {% blocktranslate with account=schedule.user.name model=schedule.dispatch_error_model %}{{ account }}'s default model, {{ model }}, is no longer available. Pick another on <a href="{{ account_url }}" class="link">{{ account }}'s page</a>, or set a model on this schedule.{% endblocktranslate %}
+        </p>
+        <p class="mt-2 text-sm text-text-muted">{{ schedule.dispatch_failure_outlook }}</p>
+        {% elif schedule.is_access_denied %}
         <p class="notice__body mt-1 break-words">
             {% blocktranslate %}DAIV couldn't confirm that the owner, {{ owner }}, has write access to {{ repos }}. Schedules run with their owner's repository permissions.{% endblocktranslate %}
         </p>

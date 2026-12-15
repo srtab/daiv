@@ -95,12 +95,14 @@ class BaseManager:
 
     def _said_cannot_run_yet(self, exc: Exception, *, author: str) -> bool:
         """Answer a run refused for its configuration (no agent model, no clone credential) with "I can't run
-        yet"; ``False`` for any other failure, which the caller reports itself."""
+        yet", mentioning ``author`` unless it is blank; ``False`` for any other failure, which the caller reports
+        itself."""
         if not isinstance(exc, _CANNOT_RUN_YET_ERRORS):
             return False
         logger.warning("%s: %s", type(self).__name__, exc)
         if self._claim_unable_note():
-            self._leave_comment(f"@{author} I can't run yet: {exc}", reply_to_id=self.reply_to_id)
+            mention = f"@{author} " if author else ""
+            self._leave_comment(f"{mention}I can't run yet: {exc}", reply_to_id=self.reply_to_id)
         return True
 
     def _said_nothing_on_stop(self, exc: Exception) -> bool:

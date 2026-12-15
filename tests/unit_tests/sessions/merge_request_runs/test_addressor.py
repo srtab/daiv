@@ -561,6 +561,42 @@ def _make_manager(*, platform: GitPlatform = GitPlatform.GITLAB) -> CommentsAddr
     return manager
 
 
+@pytest.mark.django_db(transaction=True)
+class TestFailureNoteMention:
+    @pytest.fixture(params=["service_account", "member_user"])
+    def acting_user(self, request):
+        return request.getfixturevalue(request.param)
+
+    async def test_a_jobs_cannot_run_yet_note_mentions_no_one_only_for_a_service_account(
+        self, captured_client, acting_user
+    ):
+        with (
+            addressor_run(addressor_agent(), ctx=addressor_ctx(), kwargs_error=AgentConfigurationError("no model")),
+            pytest.raises(AgentConfigurationError),
+        ):
+            await _address(
+                mention_comment_id=None,
+                mention_note_id=None,
+                prompt="p",
+                requester_username="",
+                acting_user_id=acting_user.pk,
+            )
+
+        [note] = captured_client.create_merge_request_comment.call_args_list
+        mention = "" if acting_user.is_service_account else "@alice "
+        assert note.args[2] == f"{mention}I can't run yet: no model"
+
+    async def test_a_mention_keeps_its_mention_whoever_the_run_acts_as(self, mention, service_account):
+        with (
+            addressor_run(addressor_agent(), ctx=addressor_ctx(), kwargs_error=AgentConfigurationError("no model")),
+            pytest.raises(AgentConfigurationError),
+        ):
+            await _address(acting_user_id=service_account.pk)
+
+        [note] = mention.create_merge_request_comment.call_args_list
+        assert note.args[2] == "@alice I can't run yet: no model"
+
+
 class TestRenderProtectedBranchFooter:
     def test_renders_when_both_keys_present(self, stub_base_init):
         manager = _make_manager()
@@ -667,7 +703,7 @@ class TestProviderFailureNote:
         tag_provider_failure(error, ProviderFailure("out_of_credits", "openrouter"))
 
         with patch.object(manager, "_leave_comment") as leave_comment:
-            await manager._on_failure(error, draft_published=True, snapshot=None)
+            await manager._on_failure(error, draft_published=True, snapshot=None, author="alice")
 
         [(body,), _] = leave_comment.call_args
         assert "OpenRouter is out of credits, so DAIV couldn't" in body
@@ -680,7 +716,7 @@ class TestProviderFailureNote:
         manager.client.current_user = User(id=2, username="daiv")
 
         with patch.object(manager, "_leave_comment") as leave_comment:
-            await manager._on_failure(RuntimeError("boom"), draft_published=False, snapshot=None)
+            await manager._on_failure(RuntimeError("boom"), draft_published=False, snapshot=None, author="alice")
 
         [(body,), _] = leave_comment.call_args
         assert "An unexpected error occurred while working on this merge request." in body

@@ -32,6 +32,7 @@ from sessions.models import (
 
 from accounts.models import User
 from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.sessions.conftest import grant_access, subscribe
 
 
 @pytest.fixture
@@ -158,6 +159,21 @@ class TestSessionListView:
         assert response.context["has_active_filters"] is False
         response = client.get(reverse("session_list"), {"scope": "all"})
         assert {s.pk for s in response.context["sessions"]} == {mine.pk, theirs.pk}
+
+    @pytest.mark.parametrize(("level", "mine"), [("write", True), ("read", False)])
+    def test_a_subscriber_finds_a_service_account_s_session_under_mine_while_they_write_it(
+        self, logged_in_client, user, service_account, level, mine
+    ):
+        rt_session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/web-shop")
+        grant_access(user, "acme/web-shop", level)
+        subscribe(service_account, "acme/web-shop", user)
+
+        scoped = {
+            scope: [s.pk for s in logged_in_client.get(reverse("session_list"), {"scope": scope}).context["sessions"]]
+            for scope in ("mine", "all")
+        }
+
+        assert scoped == {"mine": [rt_session.pk] if mine else [], "all": [rt_session.pk]}
 
     def test_a_deep_link_defaults_to_all_and_clear_all_keeps_it(self, admin_client):
         client = admin_client

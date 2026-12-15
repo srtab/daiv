@@ -118,6 +118,25 @@ class TestSessionJobDelegator:
         assert leg.user_id == member_user.pk
         assert set(checked) == {member_user.pk}
 
+    @pytest.mark.usefixtures("model_providers")
+    async def test_a_service_accounts_legs_take_none_of_its_defaults(
+        self, admin_user, service_account, create_db_task_result
+    ):
+        service_account.default_agent_model, service_account.default_agent_thinking_level = "off:model-x", "high"
+        await service_account.asave(update_fields=["default_agent_model", "default_agent_thinking_level"])
+        coordinator = await sync_to_async(make_coordinator)(admin_user)
+        run = await sync_to_async(make_delegating_run)(coordinator, service_account)
+        task = await sync_to_async(create_db_task_result)(status="READY")
+
+        with patch("sessions.queue.run_job_task") as mock_task:
+            _mock_enqueue(mock_task, [task])
+            result = await _delegate(run, [_target()])
+
+        leg = await Run.objects.select_related("session").aget(trigger_type=SessionOrigin.DELEGATED_JOB)
+        assert result.failed == []
+        assert (leg.agent_model, leg.agent_thinking_level, leg.session.agent_model) == ("", "", "")
+        assert (await service_account.__class__.objects.aget(pk=service_account.pk)).default_model_failing_since is None
+
     @pytest.mark.parametrize(
         ("setup", "targets", "message"),
         [

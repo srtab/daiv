@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from sessions.continuation import Continuation
 from sessions.header import (
     build_session_header,
     ci_payload,
@@ -108,41 +109,35 @@ def test_latest_run_payload_describes_the_newest_run(status, variant, label):
 @pytest.mark.parametrize(
     ("owner", "runnable", "offered"), [(True, True, True), (False, True, False), (True, False, False)]
 )
-def test_retry_for_needs_a_viewer_who_owns_the_session_and_can_run_on_it(member_user, owner, runnable, offered):
+def test_retry_for_needs_a_viewer_who_can_continue_the_session(member_user, owner, runnable, offered):
     session = _session(user=member_user if owner else None)
     runs = [_run(session, status=RunStatus.FAILED, prompt="fix it")]
+    continuation = Continuation(
+        session, member_user, repo_ids=[session.repo_id], runnable={session.repo_id} if runnable else set()
+    )
 
-    with patch("sessions.header.can_run", return_value=runnable) as can_run:
-        retry = retry_for(session, runs, [], member_user)
-
-    assert retry == ("fix it" if offered else "")
-    can_run.assert_called_once_with(member_user, "group/project")
+    assert retry_for(runs, [], continuation) == ("fix it" if offered else "")
 
 
 @pytest.mark.django_db
 def test_retry_for_needs_run_access_on_every_repository_of_a_multi_repo_session(member_user):
-    from sessions.models import SessionRepository
-
     session = _session(user=member_user)
-    SessionRepository.objects.create(session=session, position=1, repo_id="group/module")
     runs = [_run(session, status=RunStatus.FAILED, prompt="fix it")]
+    continuation = Continuation(
+        session, member_user, repo_ids=[session.repo_id, "group/module"], runnable={session.repo_id}
+    )
 
-    with patch("sessions.header.can_run", side_effect=lambda _user, repo_id: repo_id == "group/project"):
-        retry = retry_for(session, runs, [], member_user, can_act=True)
-
-    assert retry == ""
+    assert retry_for(runs, [], continuation) == ""
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("status", "can_act"), [(RunStatus.SUCCESSFUL, None), (RunStatus.FAILED, True)])
-def test_retry_for_asks_for_run_access_only_when_it_has_to(member_user, status, can_act):
+def test_retry_for_reads_no_ownership_without_a_run_to_retry(member_user, django_assert_num_queries):
     session = _session(user=member_user)
-    runs = [_run(session, status=status, prompt="fix it")]
+    runs = [_run(session, status=RunStatus.SUCCESSFUL, prompt="fix it")]
+    continuation = Continuation(session, member_user, repo_ids=[session.repo_id], runnable={session.repo_id})
 
-    with patch("sessions.header.can_run") as can_run:
-        retry_for(session, runs, [], member_user, can_act=can_act)
-
-    can_run.assert_not_called()
+    with django_assert_num_queries(0):
+        assert retry_for(runs, [], continuation) == ""
 
 
 @pytest.mark.django_db

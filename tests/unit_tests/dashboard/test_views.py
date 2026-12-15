@@ -6,6 +6,7 @@ import re
 import uuid
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -14,6 +15,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import resolve, reverse
 from django.utils import timezone
+from django.utils.html import escapejs
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -27,7 +29,7 @@ from dashboard.home import NEEDS_YOU_LIMIT
 from dashboard.sidebar import SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
-from notifications.models import RunEnvelope
+from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou
 from pydantic import HttpUrl
 from sessions.models import (
@@ -43,14 +45,17 @@ from sessions.models import (
 )
 from sessions.spend_ledger import COLUMNS
 
+from accounts.models import APIKey, User
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.conftest import json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
+from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -631,6 +636,74 @@ class TestNeedsYouPanel:
         _failing_schedule(member_user, failing_since=None, dispatch_error="")
 
         assert _needs_you(member_client)["items"] == []
+
+    def test_a_service_accounts_run_an_admin_hears_as_the_fallback_says_whose_and_why(
+        self, admin_user, admin_client, service_account
+    ):
+        rt = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.MCP_JOB, repo_id="acme/infra", user=service_account
+        )
+        RunAudience.objects.create(run=_add_latest_run(rt, RunStatus.FAILED), user=admin_user, fallback=True)
+        own = _make_session(admin_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=1)
+
+        soup = BeautifulSoup(admin_client.get(reverse("dashboard")).content, "html.parser")
+
+        items = {li.a["href"]: li for li in soup.select('[data-testid="needs-you-items"] li')}
+        rt_item = items[reverse("session_detail", args=[rt.thread_id])]
+        own_item = items[reverse("session_detail", args=[own.thread_id])]
+        glyph = rt_item.select_one('[role="img"]')
+        assert glyph["aria-label"] == "RT (service account)"
+        assert glyph.parent.get_text(strip=True) == "RT"
+        assert rt_item.select_one(".meta-pill").get_text(strip=True) == "As admin"
+        assert own_item.select_one('[role="img"]') is None
+        assert own_item.select_one(".meta-pill") is None
+
+    def test_a_service_account_that_cant_run_shows_since_when_and_no_as_admin_pill(
+        self, admin_user, admin_client, service_account
+    ):
+        started = timezone.make_aware(datetime(2026, 12, 12, 9, 14))
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="off:model-x", default_model_failing_since=started
+        )
+
+        soup = BeautifulSoup(admin_client.get(reverse("dashboard")).content, "html.parser")
+
+        [item] = soup.select('[data-testid="needs-you-items"] li')
+        assert item.a["href"] == reverse("service_account_detail", args=[service_account.pk])
+        assert item.select_one('[data-outcome="cant-run"]') is not None
+        assert "since Dec 12, 09:14" in item.get_text(" ", strip=True)
+        assert "Default model off:model-x is no longer available" in item.get_text(" ", strip=True)
+        assert item.select_one(".meta-pill") is None
+
+    @pytest.mark.parametrize(
+        ("expires_in", "outcome", "tone", "detail", "time"),
+        [
+            (timedelta(days=14), "key-expiring", "found", 'Key expiring API key "RT production" expires', "in 14 days"),
+            (timedelta(days=-3), "key-expired", "fail", 'Key expired API key "RT production" expired', "since {date}"),
+        ],
+        ids=["expiring", "expired"],
+    )
+    def test_a_service_accounts_key_shows_its_stage_key_icon_glyph_and_time_and_no_as_admin_pill(
+        self, admin_user, admin_client, service_account, expires_in, outcome, tone, detail, time
+    ):
+        expires_at = timezone.now() + expires_in
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=expires_at
+        )
+        date = timezone.localtime(expires_at).strftime("%b %-d, %Y")
+
+        response = admin_client.get(reverse("dashboard"))
+
+        [item] = BeautifulSoup(response.content, "html.parser").select('[data-testid="needs-you-items"] li')
+        text = item.get_text(" ", strip=True)
+        assert item.a["href"] == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
+        assert f"outcome--{tone}" in item.a["class"]
+        assert item.select_one(f'[data-outcome="{outcome}"] span[style*="icons/key.svg"]') is not None
+        assert text == f"RT {detail} {date} RT {time.format(date=date)}"
+        assert item.select_one('[role="img"]')["aria-label"] == "RT (service account)"
+        assert item.select_one(".meta-pill") is None
+        assert response.context["needs_you"]["see_all"] == []
 
     def test_a_teammates_items_do_not_appear(self, admin_user, admin_client, member_user):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -1795,3 +1868,399 @@ class TestScheduleListStrip:
 
         assert "run-strip--paused" in _schedule_row(member_client, paused).select_one(".run-strip")["class"]
         assert "run-strip--paused" not in _schedule_row(member_client, active).select_one(".run-strip")["class"]
+
+
+def _service_account_page(client, account):
+    return client.get(reverse("service_account_detail", args=[account.pk]))
+
+
+def _text_of(response) -> str:
+    content = re.sub(r'<span x-text="saved">([^<]*)</span>', r"\1", response.content.decode())
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", content)).split())
+
+
+@pytest.mark.django_db
+class TestServiceAccountDetailView:
+    def test_header_shows_the_name_field_status_and_actions(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        text = _text_of(response)
+        assert response.status_code == 200
+        assert '<label for="service-account-name" class="sr-only">Service account name</label>' in html
+        assert re.search(r'id="service-account-name"[^>]*value="RT"', html)
+        assert TextByTestId.of(html, "service-account-status") == ["Active"]
+        assert "Service account · can't sign in · created" in text
+        assert "Deactivate RT? DAIV rejects its API keys until you activate it again, so RT's calls fail." in text
+        assert f'href="{reverse("user_delete", args=[service_account.pk])}"' in html
+        assert response.context["breadcrumbs"] == [
+            {"label": "Users", "url": reverse("user_list")},
+            {"label": "RT", "url": None, "rename_event": "service-account-renamed"},
+        ]
+        assert response.context["nav_active_section"] == "users"
+
+    def test_confirm_guards_deactivate_and_revoke_but_not_activate(self, admin_client, service_account):
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(user=service_account, name="RT production", prefix=prefix, hashed_key=hashed)
+
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        def button(text):
+            return next(b for b in soup.select("button.schedule-head__run") if b.get_text(strip=True) == text)
+
+        assert button("Deactivate")["@click"] == "$refs.deactivateDialog.showModal()"
+        assert button("Activate")["@click"] == "setActive(true)"
+        danger = soup.select_one(
+            "[x-data^=serviceAccountPage] dialog[x-ref=deactivateDialog] .confirm-dialog__button--danger"
+        )
+        assert danger["@click"] == "$el.closest('dialog').close(); setActive(false)"
+        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
+        assert revoke["onclick"].startswith("return confirm(")
+
+    def test_every_name_copy_follows_a_rename(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        crumb = soup.select_one("[data-testid='app-breadcrumb'] span[x-data]")
+        assert (crumb.get_text(), crumb["@service-account-renamed.window"]) == (
+            "RT",
+            "$el.textContent = $event.detail.name",
+        )
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 16
+        assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
+        assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
+
+    def test_shows_no_role_or_email_field(self, admin_client, service_account):
+        html = _service_account_page(admin_client, service_account).content.decode()
+
+        assert 'name="role"' not in html
+        assert 'name="email"' not in html
+
+    def test_page_init_carries_the_save_endpoint_and_saved_state(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        init = response.context["page_init"]
+        assert init["url"] == reverse("api:service_account_update", args=[service_account.pk])
+        assert (init["name"], init["active"]) == ("RT", True)
+        assert init["labels"]["saveError"] == "Couldn't save. Check your connection and try again."
+
+    def test_inactive_header_badge(self, admin_client, service_account):
+        service_account.is_active = False
+        service_account.save(update_fields=["is_active"])
+
+        html = _service_account_page(admin_client, service_account).content.decode()
+
+        assert TextByTestId.of(html, "service-account-status") == ["Inactive"]
+
+    @pytest.mark.parametrize(
+        ("is_active", "failing", "badge", "banner"),
+        [(True, False, "Active", False), (True, True, "Can't run", True), (False, True, "Inactive", False)],
+    )
+    def test_the_header_badge_and_banner_follow_the_default_models_streak(
+        self, admin_client, service_account, is_active, failing, badge, banner
+    ):
+        User.objects.filter(pk=service_account.pk).update(
+            is_active=is_active,
+            default_agent_model="off:model-x",
+            default_model_failing_since=timezone.make_aware(datetime(2026, 12, 12, 9, 14)) if failing else None,
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        soup = BeautifulSoup(html, "html.parser")
+        notice = soup.select_one('[data-testid="cant-run-banner"]')
+        section = soup.select_one('[data-testid="service-account-model"]')
+        assert TextByTestId.of(html, "service-account-status") == [badge]
+        assert notice["x-show"] == "cantRun && active"
+        assert ("x-cloak" not in notice.attrs) is banner
+        assert response.context["page_init"]["cantRun"] is failing
+        assert "agent-pill--stale': cantRun && active }" in section.select_one("button.agent-pill")[":class"]
+        assert section.select_one('.field-error[x-show="!modelError && cantRun && active"]') is not None
+
+    @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
+    def test_an_alerting_key_marks_only_its_row(self, admin_client, service_account, expires_in):
+        from notifications.tasks import notify_expiring_keys_cron_task
+
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account,
+            name="RT production",
+            prefix=prefix,
+            hashed_key=hashed,
+            expires_at=timezone.now() + expires_in,
+        )
+        notify_expiring_keys_cron_task.func()
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        assert TextByTestId.of(html, "service-account-status") == ["Active"]
+        assert BeautifulSoup(html, "html.parser").select_one('[data-testid="cant-run-banner"]').has_attr("x-cloak")
+        assert response.context["page_init"]["cantRun"] is False
+        service_account.refresh_from_db()
+        assert service_account.default_model_failing_since is None
+
+    def test_the_cant_run_banner_and_stale_error_name_the_model(self, admin_client, service_account):
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="off:model-x",
+            default_model_failing_since=timezone.make_aware(datetime(2026, 12, 12, 9, 14)),
+        )
+
+        text = _text_of(_service_account_page(admin_client, service_account))
+
+        assert "RT can't start new sessions. DAIV has refused its new jobs since Dec 12, 09:14." in text
+        assert (
+            "Its default model, off:model-x, is no longer available, and those jobs named no model of their own. "
+            "Follow-ups on RT's existing sessions still run."
+        ) in text
+        assert (
+            "off:model-x is no longer available. DAIV refuses every new job from RT that names no model until you "
+            "pick another or go back to the default."
+        ) in text
+
+    def test_the_model_section_seeds_the_picker_with_the_saved_defaults(self, admin_client, service_account):
+        sonnet = "openrouter:anthropic/claude-sonnet-5.5"
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model=sonnet, default_agent_thinking_level="high"
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        section = soup.select_one('[data-testid="service-account-model"]')
+        picker = section.select_one("[x-data^=agentPicker]")["x-data"]
+        init = response.context["page_init"]
+        assert section["@agent-picker-closed"] == "saveModel($event.detail)"
+        assert section.select_one("fieldset")[":disabled"] == "saving === 'model'"
+        assert f'initialAgentModel: "{escapejs(sonnet)}"' in picker
+        assert 'initialThinkingLevel: "high"' in picker
+        assert f'closedEvent: "{escapejs("agent-picker-closed")}"' in picker
+        assert f'placeholderLabel: "{escapejs("Repository or site default")}"' in picker
+        assert "seedDefault: false" in picker
+        assert section.select_one("button.agent-pill")[":class"] == "{ 'agent-pill--stale': cantRun && active }"
+        assert "x-cloak" not in section.select_one('[data-testid="model-use-default"]').attrs
+        assert init["modelUrl"] == reverse("api:service_account_model_update", args=[service_account.pk])
+        assert (init["model"], init["thinkingLevel"], init["cantRun"]) == (sonnet, "high", False)
+        assert (
+            "New sessions RT starts run on this model and thinking level, ahead of each repository's .daiv.yml, "
+            "unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, "
+            ".daiv.yml decides, then the site default."
+        ) in _text_of(response)
+
+    def test_with_nothing_set_use_the_default_is_hidden(self, admin_client, service_account):
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        assert "x-cloak" in soup.select_one('[data-testid="model-use-default"]').attrs
+
+    def test_empty_sections(self, admin_client, service_account):
+        text = _text_of(_service_account_page(admin_client, service_account))
+
+        assert "The integration authenticates as RT with one of these keys." in text
+        assert "No API keys. RT can't call DAIV until it has one." in text
+        assert (
+            "Personal servers that load only in RT's runs. Global servers load too; no person's personal servers do."
+            in text
+        )
+        assert "No personal MCP servers. Optional. RT's runs get the global servers." in text
+
+    def test_key_form_offers_the_expiry_choices(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        options = re.findall(r'<option value="([^"]*)"(?: selected)?>([^<]+)</option>', html)
+        assert options == [("", "Never expires"), ("30", "In 30 days"), ("90", "In 90 days"), ("365", "In 1 year")]
+        assert '<option value="" selected>Never expires</option>' in html
+        assert 'placeholder="Key name (e.g. RT production)"' in html
+        assert "RT's calls fail once the key expires. Create the next key before then." in _text_of(response)
+
+    def test_key_rows_follow_the_clock(self, admin_client, service_account):
+        now = timezone.now()
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(
+            user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=now + timedelta(30)
+        )
+        key, prefix, hashed = APIKey.objects.key_generator.generate()
+        APIKey.objects.create(user=service_account, name="RT forever", prefix=prefix, hashed_key=hashed)
+
+        def rows(days_later):
+            clock = SimpleNamespace(now=lambda: now + timedelta(days_later))
+            with patch("dashboard.service_accounts.timezone", clock):
+                page = _service_account_page(admin_client, service_account).content.decode()
+            return {row.split(" Prefix")[0]: row for row in TextByTestId.of(page, "api-key-row")}, page
+
+        today, _ = rows(0)
+        assert f"Expires {(now + timedelta(30)).strftime('%b %-d, %Y')}" in today["RT production"]
+        assert "Never expires" in today["RT forever"]
+
+        soon, page = rows(20)
+        assert "Expires in 10 days" in soon["RT production"]
+        assert '<span class="text-status-found">Expires in 10 days</span>' in page
+
+        later, page = rows(31)
+        assert "RT production Expired" in later
+        assert "Revoke" in later["RT production Expired"]
+        assert "Never expires" in later["RT forever"]
+        assert page.count(" opacity-50") == 1
+
+    def test_lists_its_mcp_servers_and_adds_one_for_it(self, admin_client, service_account):
+        from mcp_connectors.models import MCPServer
+
+        server = MCPServer.objects.create(
+            name="rt-tickets",
+            scope=MCPServer.Visibility.USER,
+            user=service_account,
+            transport=MCPServer.Transport.HTTP,
+            url="https://rt.example.com/mcp",
+        )
+
+        response = _service_account_page(admin_client, service_account)
+
+        html = response.content.decode()
+        [row] = TextByTestId.of(html, "mcp-server-row")
+        assert row.endswith("rt-tickets rt.example.com/mcp · HTTP · Not synced Active Edit")
+        assert f'href="{reverse("mcp_connectors:detail", args=[server.pk])}"' in html
+        assert f'href="{reverse("mcp_connectors:create")}?owner={service_account.pk}"' in html
+
+    def test_member_gets_403(self, member_client, service_account):
+        assert _service_account_page(member_client, service_account).status_code == 403
+
+    def test_a_person_is_404(self, admin_client, member_user):
+        assert _service_account_page(admin_client, member_user).status_code == 404
+
+
+def _catalog_row(slug, *, synced_at=None, provider="gitlab"):
+    return RepositoryCatalog.objects.create(
+        provider=provider,
+        slug=slug,
+        name=slug.split("/")[-1],
+        default_branch="main",
+        html_url=f"https://example/{slug}",
+        synced_at=synced_at or timezone.now(),
+    )
+
+
+@pytest.mark.django_db
+class TestServiceAccountRepositoriesSection:
+    @pytest.fixture(autouse=True)
+    def _real_access(self):
+        with patch("codebase.authorization._enqueue_sync"):
+            yield
+
+    def test_rows_hold_its_list_in_order_with_what_daiv_can_reach(self, admin_client, service_account):
+        _catalog_row("acme/web-shop")
+        _catalog_row("acme/infra", synced_at=timezone.now() - timedelta(hours=25))
+        for provider, slug in (("gitlab", "acme/web-shop"), ("gitlab", "acme/infra"), ("github", "acme/elsewhere")):
+            ServiceAccountRepository.objects.create(service_account=service_account, provider=provider, repo_id=slug)
+
+        init = _service_account_page(admin_client, service_account).context["page_init"]
+
+        assert init["repositories"] == [
+            {"repo_id": "acme/web-shop", "reachable": True, "subscribers": []},
+            {"repo_id": "acme/infra", "reachable": False, "subscribers": []},
+        ]
+        assert init["repositoryAddUrl"] == reverse("api:service_account_repository_add", args=[service_account.pk])
+        assert init["repositoryRemoveUrl"] == reverse(
+            "api:service_account_repository_remove", args=[service_account.pk]
+        )
+        assert init["labels"]["removeRepository"] == "Remove %(slug)s"
+
+    def test_the_section_comes_first_with_its_note_dialog_and_picker(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        content = response.content.decode()
+        text = _text_of(response)
+        assert content.index('id="repositories"') < content.index('id="api-keys"')
+        assert (
+            "Repositories RT reaches only the repositories listed here, and only while DAIV can reach them. "
+            "Anything else answers as not found."
+        ) in text
+        assert "DAIV can't reach this repository now. RT's jobs on it answer not found." in text
+        assert "Remove from RT's list? RT's jobs on it answer not found until you add it again. Cancel Remove" in text
+        assert '<span x-text="removing"></span>' in content
+        assert f'hx-get="{reverse("codebase:picker-repositories")}"' in content
+        assert ':hx-vals="JSON.stringify({ exclude: listedSlugs })"' in content
+
+    def test_each_row_holds_its_subscribers_chips_and_the_page_their_endpoints(
+        self, admin_client, service_account, member_user
+    ):
+        _catalog_row("acme/web-shop")
+        row = ServiceAccountRepository.objects.create(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+        row.subscribers.add(member_user)
+
+        init = _service_account_page(admin_client, service_account).context["page_init"]
+
+        [repository] = init["repositories"]
+        [chip] = repository["subscribers"]
+        assert (chip["id"], chip["name"], chip["tag"], chip["warn"]) == (
+            member_user.pk,
+            "member",
+            "can't read now",
+            True,
+        )
+        assert init["subscriberAddUrl"] == reverse("api:service_account_subscriber_add", args=[service_account.pk])
+        assert init["subscriberRemoveUrl"] == reverse(
+            "api:service_account_subscriber_remove", args=[service_account.pk]
+        )
+        assert {key: init["labels"][key] for key in ("addSubscriber", "removeSubscriber", "removalNote")} == {
+            "addSubscriber": "Add subscriber to %(slug)s",
+            "removeSubscriber": "Remove %(name)s from %(slug)s's subscribers",
+            "removalNote": "Removing it also unsubscribes %(names)s.",
+        }
+
+    def test_the_section_says_who_hears_and_holds_one_subscriber_picker(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        text = _text_of(response)
+        assert (
+            "Anything else answers as not found. Each one's subscribers hear about RT's runs there; with no subscriber "
+            "who can read it, every admin does."
+        ) in text
+        [picker] = soup.select("[data-testid=subscriber-picker]")
+        search = picker.select_one("input[type=search]")
+        assert search["hx-get"] == reverse("service_account_subscriber_picker", args=[service_account.pk])
+        assert search[":hx-vals"] == "JSON.stringify({ repo_id: subscriberRepo, exclude: subscriberExclude })"
+        assert search["hx-trigger"] == "input[this.value.trim().length >= 1] delay:200ms, search"
+        assert picker.select_one("#subscriber-picker-list")["data-error-message"] == "Could not load users."
+        assert " ".join(picker.select_one(".sa-pop__foot").get_text().split()) == (
+            "Only people who can read the repository can subscribe. Service accounts never appear here."
+        )
+        assert soup.select_one("#remove-repository-dialog-body [data-testid=removal-note]")["x-text"] == "removalNote"
+
+    def test_a_rows_subscribers_have_one_add_button_and_notes_for_when_admins_hear(self, admin_client, service_account):
+        content = _service_account_page(admin_client, service_account).content.decode()
+
+        row = content[content.index('data-testid="repository-row"') : content.index('data-testid="repositories-empty"')]
+        assert row.count(":data-add-subscriber=") == 1
+        assert 'x-show="!repo.subscribers.length"' in row
+        assert "Add subscriber" in row
+        assert "No subscribers, so every admin hears about" in row
+        assert "No subscriber can read this repository now, so every admin hears about" in row
+
+    def test_an_empty_list_shows_the_pages_only_accent_button(self, admin_client, service_account):
+        response = _service_account_page(admin_client, service_account)
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        page = soup.select_one("[x-data^=serviceAccountPage]")
+        empty = page.select_one("[data-testid=repositories-empty]")
+        assert "x-cloak" not in empty.attrs
+        assert " ".join(empty.get_text(" ").split()) == (
+            "No repositories yet. Until you add one, every job RT submits answers as not found. Add repository"
+        )
+        [accent] = page.select(".btn-accent")
+        assert accent.get_text(strip=True) == "Add repository"
+        assert "x-cloak" in page.select_one("[data-testid=add-repository]").attrs
+
+    def test_a_listed_repository_hides_the_empty_state_until_alpine_runs(self, admin_client, service_account):
+        _catalog_row("acme/web-shop")
+        ServiceAccountRepository.objects.create(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        assert "x-cloak" in soup.select_one("[data-testid=repositories-empty]").attrs
+        assert "x-cloak" not in soup.select_one("[data-testid=add-repository]").attrs

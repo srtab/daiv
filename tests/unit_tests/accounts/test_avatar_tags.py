@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
 from django.template import Context, Template
+from django.template.loader import render_to_string
+
+import pytest
 
 from accounts.templatetags.avatar_tags import PALETTE_SIZE, user_color_index, user_initials
 
@@ -85,3 +88,34 @@ class TestTemplateIntegration:
         out = _render("{% load avatar_tags %}{% user_color_index u %}", {"u": _user(username="sandro")})
         assert out.strip().isdigit()
         assert 0 <= int(out.strip()) < PALETTE_SIZE
+
+
+@pytest.mark.django_db
+class TestAvatarPartial:
+    def _render(self, **context) -> str:
+        return render_to_string("accounts/_avatar.html", context)
+
+    def test_service_account_gets_the_glyph_named_for_it(self, service_account):
+        html = self._render(user=service_account, label="Owner")
+
+        assert 'class="avatar avatar--md avatar--service"' in html
+        assert 'role="img"' in html
+        assert 'aria-label="RT (service account)"' in html
+        assert 'title="Owner: RT (service account)"' in html
+        assert "cpu-chip.svg" in html
+        assert ">RT<" not in html
+
+    def test_person_keeps_initials(self, member_user):
+        member_user.name = "Ada Lovelace"
+
+        html = self._render(user=member_user)
+
+        assert "avatar--service" not in html
+        assert "cpu-chip" not in html
+        assert "AL" in html
+
+    def test_service_account_in_a_group_gets_the_glyph(self, member_user, service_account):
+        html = self._render(user=member_user, group=[service_account])
+
+        assert 'class="avatar avatar--md avatar--service avatar--stacked"' in html
+        assert 'aria-label="RT (service account)"' in html

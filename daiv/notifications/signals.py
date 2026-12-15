@@ -9,14 +9,25 @@ from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
-from sessions.models import RunStatus, SessionOrigin
-from sessions.signal_defs import batch_viewed, inbox_paused, run_ended, run_finished, session_viewed, watch_exhausted
+from sessions.models import Run, RunStatus, SessionOrigin
+from sessions.signal_defs import (
+    batch_viewed,
+    default_model_refused,
+    inbox_paused,
+    run_ended,
+    run_finished,
+    session_viewed,
+    watch_exhausted,
+)
 
+from accounts.models import User
+from notifications.audience import resolve_audience
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
-from notifications.models import Notification, UserChannelBinding, publish_unread_changed
+from notifications.models import Notification, RunAudience, UserChannelBinding, publish_unread_changed
 from notifications.policy import about_batch, about_schedule, about_session, woke_on_ci_failure
 from notifications.schedule_notifiers import emit_schedule_dispatch_failed
+from notifications.service_account_notifiers import emit_default_model_refused
 from notifications.tasks import classify_run_task
 from notifications.watch_notifiers import emit_watch_exhausted
 from schedules.models import ScheduledJob
@@ -59,6 +70,44 @@ def classify_ci_woken_chat_run(sender, run, **kwargs) -> None:
         logger.exception("classify_ci_woken_chat_run: failed to enqueue classification for run=%s", run.pk)
 
 
+@receiver(run_ended, dispatch_uid="notifications.store_run_audience")
+def store_run_audience(sender, run, **kwargs) -> None:
+    """Store the audience of a service account's run as it ends, muted or not, so its notifications and Needs you
+    reach people. Errors are logged, never raised, and roll back only this receiver's savepoint."""
+    try:
+        if run.status not in RunStatus.terminal() or run.service_account is None:
+            return
+        with transaction.atomic():
+            resolve_audience(run)
+    except Exception:
+        logger.exception("store_run_audience: failed to store the audience of run=%s", run.pk)
+
+
+@receiver(post_save, sender=Run, dispatch_uid="notifications.retried_run_needs_you")
+def recount_needs_you_on_account_retry(sender, instance, created=False, **kwargs) -> None:
+    """A service account's new prompt-driven run retries its failed runs of the same prompt on the same repository in
+    other sessions, which leave Needs you: poke the people who hear those."""
+    if not created or not instance.prompt or instance.trigger_type not in SessionOrigin.prompt_driven():
+        return
+    if instance.service_account is None:
+        return
+    members = (
+        RunAudience.objects
+        .filter(
+            run__user_id=instance.user_id,
+            run__status=RunStatus.FAILED,
+            run__repo_id=instance.repo_id,
+            run__prompt=instance.prompt,
+        )
+        .exclude(run__session_id=instance.session_id)
+        .order_by()
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for user_id in members:
+        publish_unread_changed(user_id)
+
+
 @receiver(watch_exhausted, dispatch_uid="notifications.on_watch_exhausted")
 def on_watch_exhausted(sender, ownership, session, failing_jobs, pipeline_url, sha, **kwargs) -> None:
     """Tell the merge request's owner the CI watch gave up; swallow errors so the signal never propagates."""
@@ -89,12 +138,25 @@ def on_schedule_dispatch_failed(sender, schedule_pk, **kwargs) -> None:
         logger.exception("on_schedule_dispatch_failed: unexpected error for schedule=%s", schedule_pk)
 
 
+@receiver(default_model_refused, dispatch_uid="notifications.on_default_model_refused")
+def on_default_model_refused(sender, account, model, **kwargs) -> None:
+    """Tell every active admin a service account's job was refused for its default model; swallow errors so the
+    signal never propagates."""
+    try:
+        emit_default_model_refused(account.pk, model)
+    except Exception:
+        logger.exception("on_default_model_refused: unexpected error for account=%s", account.pk)
+
+
 @receiver(post_save, sender=ScheduledJob, dispatch_uid="notifications.schedule_saved_needs_you")
 @receiver(post_delete, sender=ScheduledJob, dispatch_uid="notifications.schedule_deleted_needs_you")
 def recount_needs_you_on_schedule_change(sender, instance, created=False, update_fields=None, **kwargs) -> None:
-    """A schedule that starts or stops failing, is disabled or is deleted can move its owner's Needs you; a new one,
-    or a save that writes neither, cannot."""
+    """A schedule that starts or stops failing, is disabled or is deleted can move its owner's Needs you, or every
+    active admin's when a service account owns it; a new one, or a save that writes neither, cannot."""
     if created or (update_fields is not None and not ScheduledJob.IS_FAILING_FIELDS & update_fields):
+        return
+    if User.objects.service_accounts().filter(pk=instance.user_id).exists():
+        User.poke_active_admins()
         return
     publish_unread_changed(instance.user_id)
 

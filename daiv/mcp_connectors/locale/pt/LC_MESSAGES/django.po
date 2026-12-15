@@ -758,3 +758,24 @@ msgstr "Proprietário: %(name)s"
 
 #~ msgid "Built-in servers"
 #~ msgstr "Servidores incorporados"
+
+msgid "Service account"
+msgstr "Conta de serviço"
+
+#, python-format
+msgid "Loads only in runs %(name)s starts. Headers are stored values only, as on any personal server."
+msgstr "Só carrega nas execuções que %(name)s inicia. Os cabeçalhos são apenas valores guardados, como em qualquer servidor pessoal."
+
+#, python-format
+msgid "%(name)s’s personal server. %(name)s is a service account, so admins change its connection and tools."
+msgstr "Servidor pessoal de %(name)s. %(name)s é uma conta de serviço, por isso os administradores alteram a sua ligação e ferramentas."
+
+#, python-format
+msgid "Back to %(name)s"
+msgstr "Voltar a %(name)s"
+
+msgid "Users"
+msgstr "Utilizadores"
+
+msgid "Add MCP server"
+msgstr "Adicionar servidor MCP"

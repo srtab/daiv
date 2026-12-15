@@ -219,7 +219,7 @@ DAIV checks out a submodule only when all of these hold:
 
 - One `.gitmodules` entry alone declares its path.
 - Its URL is on the run's git platform: an HTTPS or SSH URL on the same host, or a relative URL. DAIV fetches it over HTTPS whatever the URL's scheme, and never contacts another host or uses another protocol.
-- Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's account is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.
+- Its repository is one DAIV works on: in the repository list DAIV syncs, which on GitLab means DAIV's bot user is a Maintainer of the project. Only there can DAIV mint a credential for that repository alone.
 - The person the run belongs to can read the repository, as DAIV's repository access records it. DAIV records members only, so a public or internal repository counts only for its members. For a run a DAIV user started, the rules that decide which repositories that user sees apply; for a label, mention or pipeline from a platform account, that account's access applies; for a run DAIV starts on its own, the session owner's.
 
 Each submodule is fetched with a short-lived credential minted for its repository alone, never the main repository's. LFS content comes only from the platform's own LFS API: an `lfs.url` in the repository's `.lfsconfig` is ignored. In a sandbox, DAIV downloads it when it starts the session's sandbox, and a later turn that reuses that sandbox keeps what was downloaded then. A submodule or LFS file DAIV can't fetch never fails the run: its directory stays empty, or the file keeps its pointer text, and the agent is told why.
@@ -255,9 +255,10 @@ A repository can use different models from the site's, for example smaller model
 The model for a run comes from the first source in this list that sets one, highest priority first:
 
 1. **A model picked for the run**, in the agent picker or as `agent_model` through the API and MCP.
-2. **The `daiv-max` issue label**, described in [Issue addressing](../features/issue-addressing.md#max-mode). Max mode uses the site's max thinking level, not `thinking_level`.
-3. **The `models` section of `.daiv.yml`.**
-4. **Site settings**: environment variables or the Site Configuration page.
+2. **A service account's default model**, for a job of that account that starts a new session and names no model, set in the **Model** section of the account's page (see [Service accounts](../getting-started/accounts.md#service-accounts)).
+3. **The `daiv-max` issue label**, described in [Issue addressing](../features/issue-addressing.md#max-mode). Max mode uses the site's max thinking level, not `thinking_level`.
+4. **The `models` section of `.daiv.yml`.**
+5. **Site settings**: environment variables or the Site Configuration page.
 
 DAIV tries the model from the highest source that sets one first. The `models.agent` model and fallback follow it, or the site's models where the file sets none.
 
@@ -271,7 +272,7 @@ The main DAIV agent handles issue addressing, pull request assistance and all in
 | `models.agent.fallback_model` | `str` | site setting | Fallback if the primary model fails. |
 | `models.agent.thinking_level` | `"minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| null` | site setting | Thinking depth. Set to `null` to disable. |
 
-A model picked for a single run is tried first, with the model and fallback above after it, and a thinking level picked for a run beats `thinking_level`.
+A model picked for a single run is tried first, with the model and fallback above after it, and a thinking level picked for a run beats `thinking_level`. A service account's default model and thinking level count as picked for the runs of the sessions its jobs start.
 
 ### Diff to metadata
 

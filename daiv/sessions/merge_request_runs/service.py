@@ -12,19 +12,21 @@ is answered once, linking the session, and a job is told through its outcome, wi
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from asgiref.sync import sync_to_async
 
 from codebase.base import GitPlatform, Scope
 from codebase.clients.base import PLATFORM_ERRORS, CommentThread, is_not_found
+from sessions.admission import check_agent_override, fill_account_defaults
 from sessions.inbox import kinds
 from sessions.inbox.merge_request_jobs import ARCHIVED, MergeRequestJobRefused, MergeRequestJobs
 from sessions.inbox.ownership import Ownerships
 from sessions.inbox.post import Inbox
 from sessions.merge_request_runs.starter import Mention, Request, RunStarter, StartOutcome
 from sessions.merge_request_runs.tasks import address_merge_request_task
-from sessions.models import EventKind, Run, RunStatus, SessionOrigin
+from sessions.models import EventKind, Run, RunStatus, Session, SessionOrigin
 from sessions.review_entries import ReviewEntries
 from sessions.services import BatchSubmitFailure
 
@@ -114,11 +116,21 @@ class MergeRequestRuns:
         finds the merge request merged or closed in the owning session.
 
         ``head_sha`` is the merge request's head when the caller read it, where a ``/code-review`` shows queued.
+
+        A job that opens the merge request's session takes a service account's defaults for the model and thinking
+        level it leaves empty, and is refused with
+        :class:`~sessions.admission.UnusableDefaultModelError` while the default model can't be used.
         """
         if (ownership := await Ownerships(self.repo_id).afind_open(self.merge_request_iid, title=title)) is not None:
             return await self._apost_job(ownership, caller, request, merge_request_web_url, head_sha)
+        defaults = None
+        if not await Session.objects.filter(pk=self.starter.thread_id).aexists():
+            defaults = fill_account_defaults(caller.user, request.agent_model, request.agent_thinking_level)
+            await defaults.arefuse_unusable()
+            model, level = check_agent_override(defaults.agent_model, defaults.agent_thinking_level)
+            request = replace(request, agent_model=model, agent_thinking_level=level)
         task = cast("DeduplicatingTask", address_merge_request_task)
-        return await self.starter.astart(
+        outcome = await self.starter.astart(
             task,
             caller,
             use_max=False,
@@ -141,6 +153,9 @@ class MergeRequestRuns:
             reviews=ReviewEntries.is_review_request(request.prompt),
             head_sha=head_sha,
         )
+        if defaults is not None:
+            await defaults.aaccepted()
+        return outcome
 
     async def _apost_job(
         self,
@@ -246,7 +261,7 @@ class MergeRequestRuns:
         if comment.location is not None:
             payload["location"] = comment.location.model_dump()
         if use_max:
-            payload["agent_model"], payload["agent_thinking_level"] = RunStarter.pinned_model(use_max)
+            payload["agent_model"], payload["agent_thinking_level"] = RunStarter.pinned_max_model()
         source_key = self._source_key(comment)
         assert ownership.session is not None  # find_open makes a session for a deleted owning one
         result = await Inbox(ownership.session.thread_id).apost(

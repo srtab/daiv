@@ -209,8 +209,9 @@ class RunStarter:
         Nothing starts when the enqueue finds an earlier trigger's task, which has its ``Run`` already, or when the
         session is archived, which ``reply`` answers; with no ``reply`` nothing is posted.
 
-        The run uses the job's model when it names one, else the model ``use_max`` pins, and the job's environment
-        when it has one, else the repository's environment for no one in particular.
+        The run uses the job's model and thinking level, a level alone included, unless it names no model and
+        ``use_max`` pins the site's max ones; and the job's environment when it has one, else the repository's
+        environment for no one in particular.
 
         A failed session or ``Run`` write rolls the enqueue back and raises, so the platform redelivers the event.
         """
@@ -227,8 +228,8 @@ class RunStarter:
             sandbox_env = await resolve_env_for_run(user=None, repo_id=self.repo_id)
             sandbox_environment_id = str(sandbox_env.id) if sandbox_env is not None else None
         agent_model, agent_thinking_level = (request.agent_model, request.agent_thinking_level) if request else ("", "")
-        if not agent_model:
-            agent_model, agent_thinking_level = self.pinned_model(use_max)
+        if use_max and not agent_model:
+            agent_model, agent_thinking_level = self.pinned_max_model()
 
         @sync_to_async
         @transaction.atomic
@@ -282,11 +283,9 @@ class RunStarter:
         ).exists()
 
     @staticmethod
-    def pinned_model(use_max: bool) -> tuple[str, str]:
-        """The agent model and thinking level to record: the site's max ones for ``daiv-max``, else none."""
-        if use_max:
-            return site_settings.agent_max_model_name, site_settings.agent_max_thinking_level
-        return "", ""
+    def pinned_max_model() -> tuple[str, str]:
+        """The site's max agent model and thinking level, which a ``daiv-max`` run records."""
+        return site_settings.agent_max_model_name, site_settings.agent_max_thinking_level
 
     @staticmethod
     def session_url(thread_id: str) -> str:
@@ -298,7 +297,7 @@ class RunStarter:
         reply: Callable[[str], object], caller: Caller, thread_id: str, *, note_id: int | None
     ) -> None:
         """Tell ``caller`` the session ``thread_id`` is archived, once per trigger, so a redelivery posts nothing; a
-        label trigger has no ``note_id`` and is told once a day."""
+        label trigger has no ``note_id`` and is told once a day. A caller with no platform username is not mentioned."""
         logger.info("Ignoring a trigger on session %s: it is archived", thread_id)
         key = f"webhooks:archived-reply:{thread_id}:{note_id or 'label'}"
         if not await cache.aadd(key, True, ARCHIVED_REPLY_TTL):
@@ -307,8 +306,9 @@ class RunStarter:
         @sync_to_async
         def post() -> None:
             url = RunStarter.session_url(thread_id)
+            mention = f"@{caller.username} " if caller.username else ""
             reply(
-                f"@{caller.username} This session is archived, so I won't act on this. Anyone who can run DAIV on "
+                f"{mention}This session is archived, so I won't act on this. Anyone who can run DAIV on "
                 f"this repository can unarchive it: {url}"
             )
 

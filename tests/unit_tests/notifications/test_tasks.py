@@ -1,31 +1,37 @@
 import logging
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from django.core.cache import cache
 from django.db import IntegrityError
+from django.urls import reverse
 from django.utils import timezone
 
 import pytest
 from notifications.choices import DeliveryStatus, EnvelopeStatus, EventType
 from notifications.classification.llm import ActionableDraft, RunClassification
 from notifications.exceptions import UnknownChannelError, UnrecoverableDeliveryError
-from notifications.models import Notification, RunEnvelope
-from notifications.policy import RECLASSIFY_MAX_AGE
+from notifications.models import Notification, RunAudience, RunEnvelope
+from notifications.outcomes import KEY_EXPIRED, KEY_EXPIRING, outcome_for
+from notifications.policy import RECLASSIFY_MAX_AGE, SOURCE_EXPIRING_KEY
+from notifications.services import notify
 from notifications.tasks import (
     MAX_RETRY_AFTER_SECONDS,
     RECLASSIFY_GRACE,
     REDRIVE_CURSOR_KEY,
     _deliver_notification,
+    _redrive_run,
     classify_run_task,
+    notify_expiring_keys_cron_task,
     reclassify_missing_envelopes_cron_task,
     redrive_missing_notifications_cron_task,
 )
 from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 
-from accounts.models import User
+from accounts.models import APIKey, Role, User
 from schedules.models import Frequency, Intent, ScheduledJob
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, aspending
 from tests.unit_tests.sessions.inbox.conftest import amake_event, make_event
@@ -454,6 +460,61 @@ def test_redrive_delivers_the_rollup_of_a_batch_with_a_question_sibling(member_u
     assert rollup.context["needs_input_count"] == 1
 
 
+@pytest.fixture
+def two_admins(admin_user):
+    return admin_user, User.objects.create_user(username="dora", email="dora@test.com", role=Role.ADMIN)
+
+
+def _delivered_to(recipient, *, source_type, source_id, event_type):
+    return Notification.objects.create(
+        recipient=recipient, event_type=event_type, source_type=source_type, source_id=source_id, subject="s", body="b"
+    )
+
+
+@pytest.mark.django_db
+def test_redrive_fills_an_admin_a_service_accounts_run_missed(service_account, two_admins):
+    admin, _dora = two_admins
+    run = _classified_finished_run(service_account)
+    _delivered_to(admin, source_type="sessions.Run", source_id=str(run.pk), event_type=EventType.JOB_FINISHED)
+
+    redrive_missing_notifications_cron_task.func()
+
+    per_run = Notification.objects.filter(source_type="sessions.Run", source_id=str(run.pk))
+    assert sorted(per_run.values_list("recipient__username", flat=True)) == ["admin", "dora"]
+
+
+@pytest.mark.django_db
+def test_redrive_leaves_a_service_accounts_run_its_whole_audience_heard(service_account, two_admins):
+    run = _classified_finished_run(service_account)
+    for admin in two_admins:
+        _delivered_to(admin, source_type="sessions.Run", source_id=str(run.pk), event_type=EventType.JOB_FINISHED)
+
+    with patch("notifications.tasks.emit_run_notification") as notify_mock:
+        redrive_missing_notifications_cron_task.func()
+
+    notify_mock.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_redrive_of_a_service_accounts_batch_expects_everyone_who_hears_one_of_its_runs(
+    service_account, member_user, two_admins
+):
+    _admin, dora = two_admins
+    batch_id = uuid.uuid4()
+    first = _classified_finished_run(service_account, batch_id=batch_id)
+    second = _classified_finished_run(service_account, batch_id=batch_id)
+    RunAudience.objects.create(run=first, user=member_user, fallback=False)
+    RunAudience.objects.create(run=second, user=dora, fallback=False)
+    _delivered_to(
+        member_user, source_type="sessions.Batch", source_id=str(batch_id), event_type=EventType.JOB_BATCH_FINISHED
+    )
+
+    assert _redrive_run(first) is True
+
+    rollups = Notification.objects.filter(source_type="sessions.Batch", source_id=str(batch_id))
+    assert sorted(rollups.values_list("recipient__username", flat=True)) == ["dora", "member"]
+
+
 def _stranded_run(
     *, status=RunStatus.SUCCESSFUL, trigger_type=SessionOrigin.SCHEDULE, finished_age=None, classify_eligible=True
 ) -> Run:
@@ -711,6 +772,27 @@ async def test_classifying_pokes_the_starter_only_when_needs_you_can_list_the_ru
         await classify_run_task.func(str(run.pk))
 
     assert publish.call_args_list == ([call(starter.pk)] if pokes else [])
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_classifying_a_service_accounts_run_pokes_its_audience_not_the_account(
+    service_account, admin_user, member_user
+):
+    run = await _make_scheduled_run(with_schedule=False)
+    await Run.objects.filter(pk=run.pk).aupdate(user=service_account, trigger_type=SessionOrigin.API_JOB)
+    await RunAudience.objects.acreate(run=run, user=member_user, fallback=False)
+    classification = RunClassification(
+        status="found-issues", summary="Done.", actionable=[ActionableDraft(kind="bug", label="Bug", ref="a.py")]
+    )
+
+    with (
+        patch("notifications.classification.llm._build_structured_llm", return_value=_llm_returning(classification)),
+        patch("notifications.tasks._notify_classified"),
+        patch("core.ui_events.publisher.notifications_changed") as publish,
+    ):
+        await classify_run_task.func(str(run.pk))
+
+    assert publish.call_args_list == [call(member_user.pk)]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1139,3 +1221,190 @@ async def test_classification_records_its_spend_for_the_run():
         run.session_id,
         run.repo_id,
     )
+
+
+@pytest.mark.django_db
+def test_redrive_of_a_service_accounts_batch_expects_no_rollup_for_a_member_whose_runs_are_all_clear(
+    service_account, member_user, two_admins
+):
+    admin, dora = two_admins
+    batch_id = uuid.uuid4()
+    failed = _classified_finished_run(service_account, batch_id=batch_id)
+    clear = _classified_finished_run(service_account, status=EnvelopeStatus.ALL_CLEAR, batch_id=batch_id)
+    RunAudience.objects.bulk_create([RunAudience(run=failed, user=a, fallback=True) for a in (admin, dora)])
+    RunAudience.objects.create(run=clear, user=member_user, fallback=False)
+    for recipient in (admin, dora):
+        _delivered_to(
+            recipient, source_type="sessions.Batch", source_id=str(batch_id), event_type=EventType.JOB_BATCH_FINISHED
+        )
+
+    with patch("notifications.tasks._notify_classified") as re_emit:
+        assert _redrive_run(failed) is False
+
+    re_emit.assert_not_called()
+
+
+EXPIRES = datetime(2027, 3, 10, 12, 0, tzinfo=UTC)
+EXPIRING_SUBJECT = 'RT\'s API key "RT production" expires on Mar 10, 2027'
+EXPIRING_BODY = (
+    "RT's API key \"RT production\" expires on Mar 10, 2027. After that, DAIV rejects RT's calls that use it, and RT's "
+    "scrip doesn't show errors. Create a new key on RT's page, put it in the integration, then revoke this one."
+)
+EXPIRED_SUBJECT = 'RT\'s API key "RT production" expired on Mar 10, 2027'
+EXPIRED_BODY = (
+    "RT's API key \"RT production\" expired on Mar 10, 2027. DAIV now rejects RT's calls that use it, and RT's scrip "
+    "doesn't show errors. If the integration still uses it, create a new key on RT's page and put it in the "
+    "integration. Then revoke this key."
+)
+
+
+@pytest.mark.django_db
+class TestNotifyExpiringKeys:
+    """RT's keys against the admins ``admin`` and ``dora``; ``eli`` is an inactive admin and ``member`` a member."""
+
+    @pytest.fixture(autouse=True)
+    def _people(self, two_admins, member_user):
+        User.objects.create_user(username="eli", email="eli@test.com", role=Role.ADMIN, is_active=False)
+
+    @staticmethod
+    def _key(user, name="RT production", *, expires_at=EXPIRES, revoked=False):
+        _, prefix, hashed = APIKey.objects.key_generator.generate()
+        return APIKey.objects.create(
+            user=user, name=name, prefix=prefix, hashed_key=hashed, expires_at=expires_at, revoked=revoked
+        )
+
+    @staticmethod
+    def _check(at):
+        with patch("notifications.tasks.timezone", SimpleNamespace(now=lambda: at)):
+            notify_expiring_keys_cron_task.func()
+
+    @staticmethod
+    def _told() -> list[tuple[str, str]]:
+        return sorted(Notification.objects.values_list("recipient__username", "event_type"))
+
+    def test_every_active_admin_is_told_once_when_a_key_enters_its_last_14_days(self, service_account):
+        key = self._key(service_account)
+
+        self._check(EXPIRES - timedelta(days=14))
+        self._check(EXPIRES - timedelta(days=14))
+
+        assert self._told() == [
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+        ]
+        for notification in Notification.objects.all():
+            assert (notification.subject, notification.body) == (EXPIRING_SUBJECT, EXPIRING_BODY)
+            assert notification.link_url == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
+            assert (notification.source_type, notification.source_id) == (SOURCE_EXPIRING_KEY, str(key.pk))
+            assert notification.context == {
+                "status_tone": "warning",
+                "status_label": "Key expiring",
+                "account": "RT",
+                "key": "RT production",
+                "date": "Mar 10, 2027",
+            }
+            assert outcome_for(notification) == KEY_EXPIRING
+
+    def test_every_active_admin_is_told_once_more_when_the_key_expires(self, service_account):
+        self._key(service_account)
+        self._check(EXPIRES - timedelta(days=14))
+
+        self._check(EXPIRES)
+        self._check(EXPIRES + timedelta(hours=1))
+
+        assert self._told() == [
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+        ]
+        for notification in Notification.objects.filter(event_type=EventType.SERVICE_ACCOUNT_KEY_EXPIRED):
+            assert (notification.subject, notification.body) == (EXPIRED_SUBJECT, EXPIRED_BODY)
+            assert notification.link_url == reverse("service_account_detail", args=[service_account.pk]) + "#api-keys"
+            assert (notification.context["status_tone"], notification.context["status_label"]) == (
+                "failure",
+                "Key expired",
+            )
+            assert outcome_for(notification) == KEY_EXPIRED
+
+    def test_a_key_first_found_expired_sends_only_the_expired_notice(self, service_account):
+        self._key(service_account)
+
+        self._check(EXPIRES + timedelta(days=30))
+
+        assert self._told() == [
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+        ]
+
+    def test_two_keys_in_their_last_days_send_each_admin_one_notice_per_key(self, service_account):
+        first = self._key(service_account)
+        second = self._key(service_account, "RT staging", expires_at=EXPIRES + timedelta(days=2))
+
+        self._check(EXPIRES - timedelta(days=10))
+
+        for admin in ("admin", "dora"):
+            told = Notification.objects.filter(recipient__username=admin)
+            assert sorted(told.values_list("source_id", "subject")) == sorted([
+                (str(first.pk), EXPIRING_SUBJECT),
+                (str(second.pk), 'RT\'s API key "RT staging" expires on Mar 12, 2027'),
+            ])
+
+    def test_a_notice_lost_to_an_error_goes_out_at_the_next_check(self, service_account, two_admins):
+        self._key(service_account)
+        lost = {two_admins[0].pk}
+
+        def flaky(*, recipient, **kwargs):
+            if recipient.pk in lost:
+                lost.discard(recipient.pk)
+                raise RuntimeError("smtp down")
+            return notify(recipient=recipient, **kwargs)
+
+        with patch("notifications.run_notifiers.notify", side_effect=flaky):
+            self._check(EXPIRES - timedelta(days=3))
+            told_first = self._told()
+            self._check(EXPIRES - timedelta(days=3))
+
+        assert told_first == [("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRING)]
+        assert self._told() == [
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRING),
+        ]
+
+    def test_reactivating_the_account_sends_nothing_for_a_stage_already_sent(self, service_account):
+        self._key(service_account)
+        self._check(EXPIRES - timedelta(days=5))
+
+        User.objects.filter(pk=service_account.pk).update(is_active=False)
+        self._check(EXPIRES - timedelta(days=4))
+        User.objects.filter(pk=service_account.pk).update(is_active=True)
+        self._check(EXPIRES - timedelta(days=3))
+
+        assert Notification.objects.count() == 2
+
+    def test_a_stage_reached_while_the_account_was_inactive_is_sent_once_it_is_active(self, service_account):
+        self._key(service_account)
+        User.objects.filter(pk=service_account.pk).update(is_active=False)
+        self._check(EXPIRES + timedelta(days=1))
+        assert not Notification.objects.exists()
+
+        User.objects.filter(pk=service_account.pk).update(is_active=True)
+        self._check(EXPIRES + timedelta(days=1))
+
+        assert self._told() == [
+            ("admin", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+            ("dora", EventType.SERVICE_ACCOUNT_KEY_EXPIRED),
+        ]
+
+    def test_no_notice_for_a_key_that_never_expires_is_revoked_is_a_persons_or_is_15_days_out(
+        self, service_account, member_user
+    ):
+        now = EXPIRES - timedelta(days=3)
+        self._key(service_account, "never", expires_at=None)
+        self._key(service_account, "revoked", revoked=True)
+        self._key(member_user, "member's")
+        self._key(service_account, "later", expires_at=now + timedelta(days=15))
+
+        self._check(now)
+
+        assert not Notification.objects.exists()

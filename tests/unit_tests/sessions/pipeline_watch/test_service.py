@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from django.utils import timezone
 
 import pytest
+from notifications.models import RunAudience
 from sessions.inbox.drain import Drain
 from sessions.inbox.pending import PendingEvents
 from sessions.inbox.post import Inbox
@@ -180,6 +181,23 @@ class TestNeedsYouPoke:
             await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
 
         publish.assert_called_once_with(member_user.pk)
+
+    async def test_a_passing_pipeline_pokes_the_audience_of_the_sessions_runs(self, watch, admin_user, service_account):
+        ownership = await _owned(session={"user": service_account})
+        run = await Run.objects.acreate(
+            session_id=ownership.session_id,
+            status=RunStatus.FAILED,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id=REPO,
+            user=service_account,
+        )
+        await RunAudience.objects.acreate(run=run, user=admin_user, fallback=True)
+        watch.platform.pipeline = make_pipeline("success")
+
+        with patch("core.ui_events.publisher.notifications_changed") as publish:
+            await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        publish.assert_called_once_with(admin_user.pk)
 
     async def test_a_failing_pipeline_does_not_poke(self, watch, member_user):
         await _owned(owner=member_user)

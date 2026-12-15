@@ -1071,3 +1071,15 @@ async def test_test_connection_restricts_a_probe_that_does_not_say_otherwise(fak
 
     assert "must resolve to public addresses only" in result["error"]
     assert fake_network.connections == []
+
+
+@pytest.mark.django_db
+def test_a_service_accounts_run_loads_its_own_servers_after_its_creator_is_deactivated(service_account, admin_user):
+    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
+    make_server("glob")
+    make_server("rt-tickets", scope=MCPServer.Visibility.USER, user=service_account, created_by=admin_user)
+    make_server("a-notes", scope=MCPServer.Visibility.USER, user=admin_user, created_by=admin_user)
+    admin_user.is_active = False
+    admin_user.save(update_fields=["is_active"])
+
+    assert [name for name, _ in build_runtime_servers(user_id=service_account.pk)] == ["glob", "rt-tickets"]

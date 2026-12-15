@@ -846,3 +846,237 @@ msgstr ""
 
 msgid "Archive"
 msgstr "Arquivar"
+
+#, python-format
+msgid "Service account \"%(name)s\" created."
+msgstr "Conta de serviço \"%(name)s\" criada."
+
+msgid "Add the repositories it may work on, then create an API key for the integration."
+msgstr "Adicione os repositórios em que pode trabalhar e depois crie uma chave API para a integração."
+
+msgid "Service account name"
+msgstr "Nome da conta de serviço"
+
+msgid "Name this service account"
+msgstr "Dê um nome a esta conta de serviço"
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "Inactive"
+msgstr "Inativo"
+
+#, python-format
+msgid "Service account · can't sign in · created %(ago)s ago"
+msgstr "Conta de serviço · não pode autenticar-se · criada há %(ago)s"
+
+msgid "Deactivate"
+msgstr "Desativar"
+
+msgid "Activate"
+msgstr "Ativar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "More actions"
+msgstr "Mais ações"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Edit"
+msgstr "Editar"
+
+#, python-format
+msgid "Deactivate %(name)s?"
+msgstr "Desativar %(name)s?"
+
+#, python-format
+msgid "DAIV rejects its API keys until you activate it again, so %(name)s's calls fail."
+msgstr "O DAIV rejeita as suas chaves API até a voltar a ativar, por isso as chamadas de %(name)s falham."
+
+#, python-format
+msgid "The integration authenticates as %(name)s with one of these keys."
+msgstr "A integração autentica-se como %(name)s com uma destas chaves."
+
+msgid "Key name"
+msgstr "Nome da chave"
+
+#, python-format
+msgid "Key name (e.g. %(name)s production)"
+msgstr "Nome da chave (p. ex. %(name)s produção)"
+
+msgid "Create key"
+msgstr "Criar chave"
+
+msgid "Revoked"
+msgstr "Revogada"
+
+msgid "Expired"
+msgstr "Expirada"
+
+msgid "Prefix:"
+msgstr "Prefixo:"
+
+#, python-format
+msgid "Created %(ago)s ago"
+msgstr "Criada há %(ago)s"
+
+msgid "Never expires"
+msgstr "Nunca expira"
+
+#, python-format
+msgid "Expires %(date)s"
+msgstr "Expira a %(date)s"
+
+#, python-format
+msgid "Expires in %(counter)s day"
+msgid_plural "Expires in %(counter)s days"
+msgstr[0] "Expira daqui a %(counter)s dia"
+msgstr[1] "Expira daqui a %(counter)s dias"
+
+msgid "Revoke"
+msgstr "Revogar"
+
+msgid "No API keys."
+msgstr "Sem chaves API."
+
+#, python-format
+msgid "%(name)s can't call DAIV until it has one."
+msgstr "%(name)s não pode chamar o DAIV até ter uma."
+
+#, python-format
+msgid "Personal servers that load only in %(name)s's runs. Global servers load too; no person's personal servers do."
+msgstr "Servidores pessoais que só carregam nas execuções de %(name)s. Os servidores globais também carregam; os servidores pessoais de pessoas, não."
+
+msgid "Add server"
+msgstr "Adicionar servidor"
+
+msgid "No personal MCP servers."
+msgstr "Sem servidores MCP pessoais."
+
+#, python-format
+msgid "Optional. %(name)s's runs get the global servers."
+msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
+
+msgid "Couldn't save. Check your connection and try again."
+msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+#, python-format
+msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
+msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
+
+msgid "Add repository"
+msgstr "Adicionar repositório"
+
+#, python-format
+msgid "DAIV can't reach this repository now. %(name)s's jobs on it answer not found."
+msgstr "O DAIV não consegue chegar a este repositório agora. Os trabalhos de %(name)s nele respondem como não encontrado."
+
+msgid "No repositories yet."
+msgstr "Ainda sem repositórios."
+
+#, python-format
+msgid "Until you add one, every job %(name)s submits answers as not found."
+msgstr "Até adicionar um, todos os trabalhos que %(name)s submete respondem como não encontrado."
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Search repositories..."
+msgstr "Pesquisar repositórios..."
+
+msgid "Could not load repositories."
+msgstr "Não foi possível carregar os repositórios."
+
+#, python-format
+msgid "Remove %(slug)s from %(name)s's list?"
+msgstr "Remover %(slug)s da lista de %(name)s?"
+
+#, python-format
+msgid "%(name)s's jobs on it answer not found until you add it again."
+msgstr "Os trabalhos de %(name)s nele respondem como não encontrado até o voltar a adicionar."
+
+msgid "Remove"
+msgstr "Remover"
+
+#, python-format
+msgid "Remove %(slug)s"
+msgstr "Remover %(slug)s"
+
+#, python-format
+msgid "Each one's subscribers hear about %(name)s's runs there; with no subscriber who can read it, every admin does."
+msgstr "Os subscritores de cada um são avisados das execuções de %(name)s nele; sem nenhum subscritor que o consiga ler, são avisados todos os administradores."
+
+msgid "Subscribers"
+msgstr "Subscritores"
+
+msgid "Add subscriber"
+msgstr "Adicionar subscritor"
+
+#, python-format
+msgid "No subscribers, so every admin hears about %(name)s's runs here."
+msgstr "Sem subscritores, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+#, python-format
+msgid "No subscriber can read this repository now, so every admin hears about %(name)s's runs here."
+msgstr "Nenhum subscritor consegue ler este repositório agora, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+msgid "Search users by name, email, or username..."
+msgstr "Pesquisar utilizadores por nome, email ou nome de utilizador..."
+
+msgid "Could not load users."
+msgstr "Não foi possível carregar os utilizadores."
+
+msgid "Only people who can read the repository can subscribe. Service accounts never appear here."
+msgstr "Só pode subscrever quem consegue ler o repositório. As contas de serviço nunca aparecem aqui."
+
+#, python-format
+msgid "Add subscriber to %(slug)s"
+msgstr "Adicionar subscritor a %(slug)s"
+
+#, python-format
+msgid "Remove %(name)s from %(slug)s's subscribers"
+msgstr "Remover %(name)s dos subscritores de %(slug)s"
+
+#, python-format
+msgid "Removing it also unsubscribes %(names)s."
+msgstr "Removê-lo também cancela a subscrição de %(names)s."
+
+msgid "Can't run"
+msgstr "Não pode executar"
+
+#, python-format
+msgid "%(name)s can't start new sessions. DAIV has refused its new jobs since %(since)s."
+msgstr "%(name)s não pode iniciar novas sessões. O DAIV recusa as suas novas tarefas desde %(since)s."
+
+#, python-format
+msgid "Its default model, %(model)s, is no longer available, and those jobs named no model of their own. Follow-ups on %(name)s's existing sessions still run."
+msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas tarefas não indicavam um modelo próprio. As continuações nas sessões existentes de %(name)s continuam a ser executadas."
+
+msgid "Pick another model below, or go back to the default. The next job then runs."
+msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
+
+msgid "Model"
+msgstr "Modelo"
+
+#, python-format
+msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
+msgstr "As novas sessões que %(name)s inicia são executadas com este modelo e nível de raciocínio, à frente do .daiv.yml de cada repositório, a menos que a tarefa indique os seus. As tarefas de continuação mantêm o modelo da sua sessão. Sem nada definido aqui, decide o .daiv.yml e depois a predefinição do site."
+
+msgid "Default model and thinking level"
+msgstr "Modelo e nível de raciocínio predefinidos"
+
+msgid "Repository or site default"
+msgstr "Predefinição do repositório ou do site"
+
+msgid "Use the default"
+msgstr "Usar a predefinição"
+
+#, python-format
+msgid "%(model)s is no longer available. DAIV refuses every new job from %(name)s that names no model until you pick another or go back to the default."
+msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas tarefas de %(name)s que não indiquem um modelo até escolher outro ou voltar à predefinição."

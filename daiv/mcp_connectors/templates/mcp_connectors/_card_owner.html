@@ -1,0 +1,16 @@
+{% load i18n icon_tags %}
+{% comment %}"Who it’s for" on the Add server page opened from a service account's page: ``owner``, locked.{% endcomment %}
+<section class="panel schedule-card" aria-labelledby="mcp-who-title" data-testid="mcp-owner-card">
+    <h2 id="mcp-who-title" class="schedule-card__title">{% translate "Who it’s for" %}</h2>
+    <div class="mt-3.5" role="radiogroup" aria-labelledby="mcp-who-title">
+        <label class="choice-card">
+            <input type="radio" class="sr-only" checked disabled>
+            {% include "accounts/_service_account_glyph.html" with account=owner size="md" %}
+            <span class="min-w-0 flex-1">
+                <span class="choice-card__title flex flex-wrap items-center gap-2">{{ owner.name }}<span class="meta-pill">{% translate "Service account" %}</span></span>
+                <span class="choice-card__desc mt-1">{% blocktranslate with name=owner.name %}Loads only in runs {{ name }} starts. Headers are stored values only, as on any personal server.{% endblocktranslate %}</span>
+            </span>
+            {% icon "lock-closed" "mt-0.5 h-4 w-4 shrink-0 text-text-faint" %}
+        </label>
+    </div>
+</section>

@@ -1,6 +1,7 @@
 import logging
 from unittest.mock import AsyncMock, Mock, patch
 
+from django.core.cache import cache
 from django.tasks import TaskResultStatus
 
 import pytest
@@ -268,3 +269,14 @@ async def test_a_requeue_leaves_the_trigger_to_another_queued_task_with_its_key(
 
     assert await Run.objects.acount() == 1
     assert f"task {queued.id} with its key answers it" in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_archived_reply_to_a_caller_with_no_platform_username_mentions_no_one(service_account):
+    await cache.aclear()
+    replies = []
+
+    await RunStarter.areply_archived(replies.append, Caller(user=service_account), "t-archived", note_id=None)
+
+    [reply] = replies
+    assert reply.startswith("This session is archived, so I won't act on this. Anyone who can run DAIV on")

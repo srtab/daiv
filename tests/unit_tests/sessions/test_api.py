@@ -15,9 +15,10 @@ from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.hydration import HydratedThread
 from sessions.inbox.drain import Drain
-from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin, SpendRecord
+from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
 
 from accounts.models import APIKey, User
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import (
     delegate_messages,
@@ -1133,3 +1134,77 @@ class TestSpendRecordsApi:
         )
 
         assert [item["person"] for item in response.json()["items"]] == ["sessuser"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("_no_spend_throttle")
+class TestServiceAccountKeySeesOnlyItsOwn:
+    @pytest.fixture
+    async def rt(self, service_account):
+        await RepositoryCatalog.objects.acreate(provider="gitlab", slug="acme/web-shop", synced_at=timezone.now())
+        await ServiceAccountRepository.objects.acreate(
+            service_account=service_account, provider="gitlab", repo_id="acme/web-shop"
+        )
+        _, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+        return service_account, raw
+
+    async def _expired_turns(self, client, raw: str, session: Session):
+        with patch(
+            "sessions.page_state.ahydrate_thread", AsyncMock(return_value=HydratedThread([], True, None, None, None))
+        ):
+            return await client.get(f"/sessions/{session.thread_id}/turns", headers=_auth_headers(raw))
+
+    async def test_a_persons_session_on_a_listed_repository_is_not_found(self, client, rt, member_user):
+        _, raw = rt
+        session = await sync_to_async(_create_session)(user=member_user, repo_id="acme/web-shop")
+
+        turns = await self._expired_turns(client, raw, session)
+        up_next = await client.get(f"/sessions/{session.thread_id}/up-next", headers=_auth_headers(raw))
+
+        assert (turns.status_code, up_next.status_code) == (404, 404)
+
+    async def test_its_session_that_fetched_an_unlisted_submodule_is_shown(self, client, rt):
+        account, raw = rt
+        session = await sync_to_async(_create_session)(user=account, repo_id="acme/web-shop")
+        await SessionSubmodule.objects.acreate(
+            session=session,
+            root_repo_id="acme/web-shop",
+            parent_repo_id="acme/web-shop",
+            path="vendor/lib",
+            repo_id="acme/vendor-lib",
+        )
+
+        assert (await self._expired_turns(client, raw, session)).status_code == 200
+
+    async def test_its_session_an_admin_continued_is_shown_whole_but_the_admins_run_is_not_its_own(
+        self, client, rt, admin_user
+    ):
+        account, raw = rt
+        session = await sync_to_async(_create_session)(user=account, repo_id="acme/web-shop")
+        own = await _create_run_async(session, trigger_type=SessionOrigin.API_JOB, user=account)
+        continued = await _create_run_async(session, trigger_type=SessionOrigin.CHAT, user=admin_user)
+        own_artifact = await sync_to_async(make_artifact)(own)
+        continued_artifact = await sync_to_async(make_artifact)(continued, filename="admin.md")
+        await _spend_record(account, repo_id="acme/web-shop", session=session, run=own)
+        await _spend_record(admin_user, repo_id="acme/web-shop", session=session, run=continued, cost="2")
+
+        turns = await self._expired_turns(client, raw, session)
+        own_job = await client.get(f"/jobs/{own.pk}", headers=_auth_headers(raw))
+        continued_job = await client.get(f"/jobs/{continued.pk}", headers=_auth_headers(raw))
+        spend = await client.get("/spend/records", query_params=_spend_range(), headers=_auth_headers(raw))
+
+        assert turns.status_code == 200
+        segments = [segment["id"] for turn in turns.json()["turns"] for segment in turn["segments"]]
+        assert sorted(segments) == sorted([f"artifact-{own_artifact.id}", f"artifact-{continued_artifact.id}"])
+        assert (own_job.status_code, continued_job.status_code) == (200, 404)
+        assert [item["run_id"] for item in spend.json()["items"]] == [str(own.pk)]
+
+    async def test_spend_holds_only_its_own_records(self, client, rt, member_user):
+        account, raw = rt
+        await _spend_record(account, repo_id="acme/web-shop")
+        await _spend_record(member_user, repo_id="acme/web-shop")
+        await _spend_record(None, repo_id="acme/web-shop")
+
+        response = await client.get("/spend/records", query_params=_spend_range(), headers=_auth_headers(raw))
+
+        assert [item["person"] for item in response.json()["items"]] == [account.username]

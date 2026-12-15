@@ -53,7 +53,15 @@
     </div>
     {% endif %}
 
-    {% if page_mode == "manage" %}
+    {% if service_account %}
+    <div class="notice mt-6" data-testid="service-account-server-notice">
+        {% icon "lock-closed" "notice__icon" %}
+        <p>
+            {% blocktranslate with name=service_account.name %}{{ name }}’s personal server. {{ name }} is a service account, so admins change its connection and tools.{% endblocktranslate %}
+            <a href="{% url 'service_account_detail' service_account.pk %}" class="link">{% blocktranslate with name=service_account.name %}Back to {{ name }}{% endblocktranslate %}</a>
+        </p>
+    </div>
+    {% elif page_mode == "manage" %}
     <div class="notice mt-6">
         {% icon "lock-closed" "notice__icon" %}
         <p>
@@ -68,7 +76,7 @@
             {% csrf_token %}
             {% if object %}<input type="hidden" name="name" value="{{ object.name }}">{% endif %}
             <div class="schedule-page__fields">
-                {% if can_pick_scope %}{% include "mcp_connectors/_card_who.html" %}{% endif %}
+                {% if can_pick_scope %}{% include "mcp_connectors/_card_who.html" %}{% elif owner %}{% include "mcp_connectors/_card_owner.html" %}{% endif %}
                 {% include "mcp_connectors/_card_loads.html" %}
                 {% include "mcp_connectors/_card_description.html" %}
                 {% include "mcp_connectors/_card_connection.html" %}

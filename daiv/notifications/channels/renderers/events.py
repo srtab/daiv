@@ -85,6 +85,22 @@ def _inbox_paused(ctx: dict) -> list[Row]:
     ]
 
 
+def _service_account_model_refused(ctx: dict) -> list[Row]:
+    return [Row("Account", ctx.get("account") or "—"), Row("Default model", ctx.get("model") or "—", wide=True)]
+
+
+def _service_account_key_expiring(ctx: dict) -> list[Row]:
+    return [*_key_rows(ctx), Row("Expires", ctx.get("date") or "—")]
+
+
+def _service_account_key_expired(ctx: dict) -> list[Row]:
+    return [*_key_rows(ctx), Row("Expired", ctx.get("date") or "—")]
+
+
+def _key_rows(ctx: dict) -> list[Row]:
+    return [Row("Account", ctx.get("account") or "—"), Row("API key", ctx.get("key") or "—")]
+
+
 EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.JOB_FINISHED: _job_finished,
     EventType.SCHEDULE_FINISHED: _schedule_finished,
@@ -92,13 +108,19 @@ EVENT_ROWS: dict[str, Callable[[dict], list[Row]]] = {
     EventType.PIPELINE_WATCH_EXHAUSTED: _pipeline_watch_exhausted,
     EventType.SCHEDULE_DISPATCH_FAILED: _schedule_dispatch_failed,
     EventType.INBOX_PAUSED: _inbox_paused,
+    EventType.SERVICE_ACCOUNT_MODEL_REFUSED: _service_account_model_refused,
+    EventType.SERVICE_ACCOUNT_KEY_EXPIRING: _service_account_key_expiring,
+    EventType.SERVICE_ACCOUNT_KEY_EXPIRED: _service_account_key_expired,
 }
 
 
 def event_rows(notification: Notification) -> list[Row] | None:
-    """The notification's rows, then the session's merge requests when its context carries them, or ``None`` for an
-    event with no definition yet (channels send plain text)."""
+    """The notification's rows, then the session's merge requests when its context carries them, then why the reader
+    got it when the context says, or ``None`` for an event with no definition yet (channels send plain text)."""
     build = EVENT_ROWS.get(notification.event_type)
     if build is None:
         return None
-    return [*build(notification.context), *merge_request_rows(notification.context)]
+    rows = [*build(notification.context), *merge_request_rows(notification.context)]
+    if why := notification.context.get("why"):
+        rows.append(Row("Why", why, wide=True))
+    return rows

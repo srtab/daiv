@@ -67,6 +67,9 @@ class Notification(TimeStampedModel):
                         EventType.PIPELINE_WATCH_EXHAUSTED,
                         EventType.SCHEDULE_DISPATCH_FAILED,
                         EventType.INBOX_PAUSED,
+                        EventType.SERVICE_ACCOUNT_MODEL_REFUSED,
+                        EventType.SERVICE_ACCOUNT_KEY_EXPIRING,
+                        EventType.SERVICE_ACCOUNT_KEY_EXPIRED,
                     ]
                 ),
                 name="notif_unique_per_source_recipient",
@@ -191,6 +194,31 @@ class UserChannelBinding(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.user_id}:{self.channel_type}:{self.address}"
+
+
+class RunAudience(models.Model):
+    """One person who hears a service account's run: its notifications and its Needs you item.
+
+    Stored once, when the run ends, by :func:`notifications.audience.resolve_audience`, and never recomputed, so every
+    notifier and Needs you read the same people. ``fallback`` marks a member the admin fallback chose.
+    """
+
+    run = models.ForeignKey(
+        "agent_sessions.Run", on_delete=models.CASCADE, related_name="audience", verbose_name=_("run")
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+", verbose_name=_("user")
+    )
+    fallback = models.BooleanField(_("fallback"), default=False)
+    created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
+
+    class Meta:
+        verbose_name = _("Run audience member")
+        verbose_name_plural = _("Run audience members")
+        constraints = [models.UniqueConstraint(fields=["run", "user"], name="run_audience_unique_member")]
+
+    def __str__(self) -> str:
+        return f"{self.user_id} hears run {self.run_id}"
 
 
 class RunEnvelope(models.Model):

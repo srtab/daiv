@@ -43,7 +43,7 @@ Each tile compares the period with the period of the same length before it, up t
 
 Five tables rank the period's spend:
 
-- **By person**: the person who started each run. A run a webhook started for someone with no DAIV account belongs to that git platform account, marked **external**. A deleted user keeps the name they had, marked **deleted user**; spend of users deleted before DAIV kept their name shows as **Unknown person**. **DAIV** holds work no person started: repository-wide background work and runs started for no one.
+- **By person**: the person who started each run. A [service account](../getting-started/accounts.md#service-accounts)'s runs show under its name. A run a webhook started for someone with no DAIV account belongs to that git platform account, marked **external**. A deleted user keeps the name they had, marked **deleted user**; spend of users deleted before DAIV kept their name shows as **Unknown person**. **DAIV** holds work no person started: repository-wide background work and runs started for no one.
 - **By repository**: the repository of each run or background task.
 - **Started by**: the run's trigger type, then **Background** with a row per [background task](#background-spend). This table always shows every row.
 - **By model**: each model, with its colour in the chart.

@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0030_site_configuration_jobs_max_session_repositories")]
+    dependencies = [("core", "0031_rocketchat_account_wording")]
 
     operations = [
         migrations.AddField(
