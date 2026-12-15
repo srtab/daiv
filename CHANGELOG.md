@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix **Back to sign in** on the page that asks for an emailed sign-in code reloading that page: it now drops the code, so you can correct your email address or sign in another way ([#1968](https://github.com/srtab/daiv/pull/1968))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix each deploy that adds a site configuration field logging a `SiteConfiguration not available; falling back to defaults` error in Sentry: the jobs API and chat throttle now reads its rate when a request arrives, not when the API modules load during `django-admin migrate`, before that migration is applied. A change to the rate in **Configuration → Jobs** now also takes effect without a restart ([#1948](https://github.com/srtab/daiv/pull/1948))
 - Run `django-admin migrate --noinput --skip-checks` in the production image, as the local stack already does, so pre-migration system checks no longer load the URL configuration and import API views before pending schema migrations apply, which filed the same `SiteConfiguration not available` error from any code those imports touch ([#1961](https://github.com/srtab/daiv/pull/1961))
