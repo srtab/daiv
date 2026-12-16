@@ -167,7 +167,7 @@ document.addEventListener("alpine:init", () => {
       if ((event.ctrlKey || event.metaKey) && !altGraph) return;
       if (event.key === "n" && (event.altKey || altGraph)) return;
       const target = event.target;
-      if (target?.isContentEditable || target?.closest?.(TYPING)) return;
+      if (target?.isContentEditable || target?.closest?.(TYPING) || surfaceOpen()) return;
       if (event.key === "/") {
         this._search(event);
         return;
@@ -178,7 +178,6 @@ document.addEventListener("alpine:init", () => {
       }
       const button = document.querySelector(".sidebar__toggle");
       if (!button || !shown(button)) return;
-      if (surfaceOpen()) return;
       event.preventDefault();
       this.toggle();
     },
@@ -187,7 +186,7 @@ document.addEventListener("alpine:init", () => {
       const field = document.getElementById("search");
       const box = field && shown(field) ? field : null;
       const link = document.querySelector('[data-testid="nav-sessions-heading"]');
-      if ((!box && !link) || surfaceOpen()) return;
+      if (!box && !link) return;
       event.preventDefault();
       if (box) box.focus();
       else window.location.assign(`${link.href}#search`);
@@ -195,7 +194,7 @@ document.addEventListener("alpine:init", () => {
 
     _newSession(event) {
       const link = document.querySelector('[data-testid="nav-new-session"]');
-      if (!link || surfaceOpen()) return;
+      if (!link) return;
       event.preventDefault();
       const composer = document.querySelector(".chat-composer__textarea");
       // The path alone: the page is the same one with `?mode=handoff`.

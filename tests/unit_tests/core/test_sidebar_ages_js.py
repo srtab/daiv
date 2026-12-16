@@ -91,7 +91,7 @@ def test_the_schedule_pages_run_it_beside_their_countdown():
 def test_age_formats_agree_with_short_age(monkeypatch):
     now = timezone.now()
     monkeypatch.setattr("sessions.templatetags.session_tags.timezone.now", lambda: now)
-    edges = [60, *(below for below, _, _ in age_formats()["units"])]
+    edges = [below for below, _, _ in age_formats() if below]
     seconds = [second for edge in edges for second in (edge - 1, edge)]
 
     assert _ages(*seconds) == [[short_age(now - timedelta(seconds=second)) for second in seconds]]

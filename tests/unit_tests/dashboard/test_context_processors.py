@@ -226,7 +226,7 @@ class TestNavSidebar:
     def test_sidebar_is_flagged_failed_on_database_error(self, member_user, mocker):
         mocker.patch.object(Sidebar, "lists", side_effect=DatabaseError("connection lost"))
 
-        assert sidebar_state(_request_at(member_user, "dashboard"), member_user) == SidebarLists(failed=True)
+        assert sidebar_state(_request_at(member_user, "dashboard")) == SidebarLists(failed=True)
 
     def test_unreadable_lists_leave_what_needs_you(self, member_user, mocker, caplog):
         sessions = [make_session(member_user, minutes_ago=ago) for ago in range(4)]
@@ -235,9 +235,7 @@ class TestNavSidebar:
         mocker.patch.object(Sidebar, "session_rows", side_effect=DatabaseError("connection lost"))
 
         with caplog.at_level("ERROR"):
-            state = sidebar_state(
-                _request_at(member_user, "session_detail", thread_id=sessions[0].thread_id), member_user
-            )
+            state = sidebar_state(_request_at(member_user, "session_detail", thread_id=sessions[0].thread_id))
 
         assert (state.failed, state.sessions, state.schedules) == (True, (), ())
         group = state.needs_you
@@ -255,7 +253,7 @@ class TestNavSidebar:
         request = _request_at(member_user, "dashboard")
 
         with caplog.at_level("ERROR"):
-            state = sidebar_state(request, member_user)
+            state = sidebar_state(request)
             assert unread_notification_count(request)["needs_you_count"] == 0
 
         assert state.needs_you == NeedsYouGroup(failed=True)
@@ -271,7 +269,7 @@ class TestNavSidebar:
         spy.return_value.lists.return_value = SidebarLists()
         request = _request_at(member_user, view_name, thread_id="thread-1")
 
-        sidebar_state(request, member_user)
+        sidebar_state(request)
 
         spy.assert_called_once_with(request, viewing=viewing, viewing_schedule=None)
         assert nav(request)["nav_session_thread_id"] == viewing
@@ -293,7 +291,7 @@ class TestNavSidebar:
         spy.return_value.lists.return_value = SidebarLists()
         request = _request_at(member_user, view_name, **kwargs)
 
-        sidebar_state(request, member_user)
+        sidebar_state(request)
 
         spy.assert_called_once_with(request, viewing="", viewing_schedule=viewing_schedule)
         assert nav(request)["nav_schedule_id"] == viewing_schedule

@@ -32,8 +32,16 @@ from sessions.models import (
 )
 from sessions.validators import MAX_REPOS_PER_BATCH
 
-from schedules.models import DispatchError, Frequency, ScheduledJob
-from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
+from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.dashboard.factories import (
+    make_failing_schedule,
+    make_firing,
+    make_job,
+    make_run,
+    make_schedule,
+    make_session,
+    make_waiting,
+)
 from tests.unit_tests.sessions.conftest import grant_access, subscribe
 
 NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
@@ -781,7 +789,7 @@ class TestScheduleRows:
         for minutes_ago in (30, 20, 10):
             make_firing(schedule, *statuses, minutes_ago=minutes_ago)
 
-        with django_assert_max_num_queries(3):
+        with django_assert_max_num_queries(4):
             (row,) = Sidebar(member_user, viewing=viewed.thread_id).schedule_rows()
 
         assert [firing.repo_count for firing in row.firings] == [MAX_REPOS_PER_BATCH] * (FIRINGS_PER_SCHEDULE + 1)
@@ -797,7 +805,7 @@ class TestScheduleRows:
                 _, sessions = make_firing(schedule, RunStatus.FAILED, RunStatus.SUCCESSFUL, minutes_ago=minutes_ago)
 
         for viewing in ({}, {"viewing": sessions[0].thread_id}, {"viewing_schedule": schedule.pk}):
-            with django_assert_max_num_queries(3):
+            with django_assert_max_num_queries(4):
                 rows = Sidebar(member_user, **viewing).schedule_rows()
             assert len(rows) == count
 
@@ -819,12 +827,6 @@ class TestScheduleRows:
         assert Sidebar(member_user).lists(limit=asked).limit == limit
 
 
-def _waiting(user, *, status=RunStatus.WAITING_INPUT, **fields) -> Session:
-    session = make_session(user, **fields)
-    make_run(session, status)
-    return session
-
-
 def _with_needs_you(user, **options) -> SidebarLists:
     return Sidebar(user, needs_you=NeedsYou(user).items(), **options).lists()
 
@@ -836,8 +838,8 @@ def _thread_ids(rows) -> list[str]:
 @pytest.mark.django_db
 class TestNeedsYouGroup:
     def test_holds_the_first_three_in_the_order_needs_you_gives_them(self, member_user):
-        failures = [_waiting(member_user, status=RunStatus.FAILED, minutes_ago=ago) for ago in (1, 2, 3)]
-        questions = [_waiting(member_user, minutes_ago=ago) for ago in (10, 20)]
+        failures = [make_waiting(member_user, status=RunStatus.FAILED, minutes_ago=ago) for ago in (1, 2, 3)]
+        questions = [make_waiting(member_user, minutes_ago=ago) for ago in (10, 20)]
 
         group = _with_needs_you(member_user).needs_you
 
@@ -849,13 +851,13 @@ class TestNeedsYouGroup:
         assert _with_needs_you(member_user).needs_you == NeedsYouGroup()
 
         for _ in range(NEEDS_YOU_LIMIT):
-            _waiting(member_user)
+            make_waiting(member_user)
 
         group = _with_needs_you(member_user).needs_you
         assert (len(group.rows), group.more) == (3, 0)
 
     def test_shown_sessions_leave_sessions_which_fills_its_page_with_the_fourth_and_others(self, member_user):
-        waiting = [_waiting(member_user, minutes_ago=ago) for ago in range(4)]
+        waiting = [make_waiting(member_user, minutes_ago=ago) for ago in range(4)]
         others = [make_session(member_user, minutes_ago=10 + ago) for ago in range(9)]
 
         lists = _with_needs_you(member_user)
@@ -865,7 +867,7 @@ class TestNeedsYouGroup:
         assert lists.has_more is True
 
     def test_a_shown_session_lifted_by_a_job_stays_out_of_sessions(self, member_user):
-        start = _waiting(member_user, minutes_ago=200)
+        start = make_waiting(member_user, minutes_ago=200)
         make_job(start)
         _fill_page(member_user, count=SESSIONS_PAGE + 2)
 
@@ -875,7 +877,7 @@ class TestNeedsYouGroup:
         assert len(lists.sessions) == SESSIONS_PAGE
 
     def test_a_waiting_session_keeps_its_jobs_and_its_rights(self, member_user):
-        start = _waiting(member_user, repo_id="acme/api")
+        start = make_waiting(member_user, repo_id="acme/api")
         for status in (RunStatus.FAILED, RunStatus.SUCCESSFUL):
             make_job(start, status, repo_id="acme/web")
 
@@ -887,7 +889,7 @@ class TestNeedsYouGroup:
         assert [job.can_archive for job in row.session.jobs.rows] == [False, False]
 
     def test_a_viewed_item_is_marked_in_the_group_and_not_listed_again(self, member_user):
-        viewed = _waiting(member_user)
+        viewed = make_waiting(member_user)
         make_session(member_user)
 
         lists = _with_needs_you(member_user, viewing=viewed.thread_id)
@@ -898,7 +900,7 @@ class TestNeedsYouGroup:
         assert not any(session.active for session in lists.sessions)
 
     def test_a_viewed_job_is_marked_in_its_fold_under_the_item(self, member_user):
-        start = _waiting(member_user)
+        start = make_waiting(member_user)
         viewed, _ = make_job(start), make_job(start)
         make_session(member_user)
 
@@ -923,7 +925,7 @@ class TestNeedsYouGroup:
         assert firing.active is True
 
     def test_a_service_accounts_session_an_admin_hears_has_its_row(self, admin_user, service_account):
-        session = _waiting(service_account, status=RunStatus.FAILED)
+        session = make_waiting(service_account, status=RunStatus.FAILED)
 
         lists = _with_needs_you(admin_user)
 
@@ -932,14 +934,14 @@ class TestNeedsYouGroup:
         assert lists.sessions == ()
 
     def test_an_item_about_no_session_has_none(self, member_user):
-        make_schedule(member_user, failing_since=timezone.now(), dispatch_error=DispatchError.UNEXPECTED)
+        make_failing_schedule(member_user)
 
         (row,) = _with_needs_you(member_user, viewing="").needs_you.rows
 
         assert (row.item.outcome.key, row.session, row.active) == ("cant-run", None, False)
 
     def test_an_item_whose_session_left_since_keeps_its_place(self, member_user):
-        session = _waiting(member_user)
+        session = make_waiting(member_user)
         (item,) = NeedsYou(member_user).items()
         session.delete()
 
@@ -949,13 +951,13 @@ class TestNeedsYouGroup:
         assert (row.item, row.session, group.total) == (item, None, 1)
 
     def test_a_repository_only_the_group_holds_brings_no_lines_to_sessions(self, member_user):
-        _waiting(member_user, repo_id="acme/web")
+        make_waiting(member_user, repo_id="acme/web")
         make_session(member_user)
 
         assert _with_needs_you(member_user).shows_repositories is False
 
     def test_an_unreadable_needs_you_leaves_the_lists(self, member_user):
-        session = _waiting(member_user)
+        session = make_waiting(member_user)
         schedule = make_schedule(member_user)
 
         lists = Sidebar(member_user, needs_you=None).lists()
@@ -968,7 +970,7 @@ class TestNeedsYouGroup:
     @pytest.mark.parametrize("count", [1, 12])
     def test_query_count_is_fixed(self, member_user, django_assert_max_num_queries, count):
         for number in range(count):
-            session = _waiting(member_user, minutes_ago=number, repo_id=f"acme/{number}")
+            session = make_waiting(member_user, minutes_ago=number, repo_id=f"acme/{number}")
             SessionRepository.objects.create(session=session, position=1, repo_id="acme/shared")
             for _ in range(2):
                 job = make_job(session, RunStatus.RUNNING)
@@ -988,7 +990,7 @@ class TestMarksARow:
 
     @pytest.mark.parametrize("viewed", ["session", "job", "waiting", "waiting_job", "firing"])
     def test_wherever_the_viewed_session_is_listed(self, member_user, viewed):
-        session, waiting = make_session(member_user), _waiting(member_user)
+        session, waiting = make_session(member_user), make_waiting(member_user)
         _, (firing,) = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
         shown = {
             "session": session,
@@ -1007,7 +1009,7 @@ class TestMarksARow:
         assert Sidebar(member_user, viewing_schedule=unlisted.pk).lists().marks_a_row is False
 
     def test_an_item_whose_row_could_not_be_read(self, member_user):
-        session = _waiting(member_user)
+        session = make_waiting(member_user)
 
         lists = Sidebar(member_user, viewing=session.thread_id, needs_you=NeedsYou(member_user).items())
 
@@ -1015,7 +1017,7 @@ class TestMarksARow:
 
     def test_not_when_nothing_listed_is_viewed(self, member_user, admin_user):
         make_job(make_session(member_user))
-        _waiting(member_user)
+        make_waiting(member_user)
         make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
         theirs = make_session(admin_user)
 

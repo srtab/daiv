@@ -9,11 +9,24 @@ from operator import attrgetter, or_
 from typing import TYPE_CHECKING, Any
 
 from django.db import Error as DatabaseError
-from django.db.models import Case, F, OuterRef, Prefetch, Q, QuerySet, Subquery, Value, When, prefetch_related_objects
+from django.db.models import (
+    Case,
+    Exists,
+    F,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+    prefetch_related_objects,
+)
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext, ngettext_lazy
 
+from notifications.choices import EnvelopeStatus
 from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
 from sessions.templatetags.session_tags import attach_merge_request_states, session_merge_request
@@ -21,7 +34,7 @@ from sessions.validators import MAX_REPOS_PER_BATCH
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
-from dashboard.schedule_list import ScheduleBoard
+from dashboard.schedule_list import COUNT_PHRASES, RUNNING, ScheduleBoard
 from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
@@ -86,9 +99,9 @@ class SessionRow:
 
 
 _JOB_STATES = {
-    RunStatus.FAILED: ngettext_lazy("%(count)d failed", "%(count)d failed", "count"),
-    RunStatus.WAITING_INPUT: ngettext_lazy("%(count)d needs input", "%(count)d need input", "count"),
-    RunStatus.RUNNING: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
+    RunStatus.FAILED: COUNT_PHRASES[EnvelopeStatus.FAILED],
+    RunStatus.WAITING_INPUT: COUNT_PHRASES[EnvelopeStatus.NEEDS_INPUT],
+    RunStatus.RUNNING: COUNT_PHRASES[RUNNING.key],
     RunStatus.QUEUED: ngettext_lazy("%(count)d queued", "%(count)d queued", "count"),
 }
 
@@ -324,16 +337,16 @@ class Sidebar:
 
     def lists_unreadable(self) -> SidebarLists:
         """What the sidebar shows when ``lists`` fails: what needs the user, which was read before it."""
-        return SidebarLists(needs_you=self.needs_you_group(), failed=True)
+        return SidebarLists(needs_you=self.needs_you_group({}), failed=True)
 
-    def needs_you_group(self, sessions: Mapping[str, SessionRow] | None = None) -> NeedsYouGroup:
+    def needs_you_group(self, sessions: Mapping[str, SessionRow]) -> NeedsYouGroup:
         """The Needs you group, each item with its row in ``sessions``, keyed by thread id."""
         if self.needs_you is None:
             return NeedsYouGroup(failed=True)
         rows = (
             NeedsYouRow(
                 item=item,
-                session=sessions.get(item.thread_id) if sessions else None,
+                session=sessions.get(item.thread_id),
                 active=bool(item.thread_id) and item.thread_id == self.viewing,
             )
             for item in self.needs_you[:NEEDS_YOU_LIMIT]
@@ -373,8 +386,7 @@ class Sidebar:
         shown = [*sessions, *(job for session in sessions for job in self._listed_jobs(session))]
         attach_merge_request_states(shown)
         runnable = runnable_repo_ids(self.user, {session.repo_id for session in shown}) if shown else set()
-        rows = (self._session_row(session, runnable, self._jobs_fold(session, runnable)) for session in sessions)
-        return tuple(rows), has_more
+        return tuple(self._session_row(session, runnable) for session in sessions), has_more
 
     def schedule_rows(self) -> tuple[ScheduleRow, ...]:
         """The schedules the user owns or subscribes to that are enabled or fired lately, each with its newest firings.
@@ -446,8 +458,8 @@ class Sidebar:
 
     @staticmethod
     def _jobs_of(session: Session) -> list[Any]:
-        """The jobs ``session_rows`` read for ``session``, newest first."""
-        return session.own_jobs  # ty: ignore[missing-attribute]
+        """The jobs ``session_rows`` read for ``session``, newest first; it reads none for a job."""
+        return getattr(session, "own_jobs", [])
 
     def _newest_activity(self, session: Session) -> datetime:
         return max(row.last_active_at for row in (session, *self._jobs_of(session)[:1]))
@@ -460,19 +472,19 @@ class Sidebar:
         jobs = self._jobs_of(session)
         return [*jobs[:JOBS_LIMIT], *(job for job in jobs[JOBS_LIMIT:] if job.thread_id == self.viewing)]
 
-    def _session_row(self, session: Session, runnable: set[str], jobs: JobsFold | None = None) -> SessionRow:
+    def _session_row(self, session: Session, runnable: set[str]) -> SessionRow:
         return SessionRow(
             thread_id=session.thread_id,
             title=session.title,
             status=session.latest_run_status or "",  # ty: ignore[missing-attribute]
-            last_active_at=max(row.last_active_at for row in (session, *(jobs.rows[:1] if jobs else ()))),
+            last_active_at=self._newest_activity(session),
             active=session.thread_id == self.viewing,
             repo_id=session.repo_id,
             extra_repo_ids=self._extra_repo_ids(session),
             failed=session.latest_run_failed,  # ty: ignore[missing-attribute]
             merge_request=session_merge_request(session),
             can_archive=session.repo_id in runnable,
-            jobs=jobs,
+            jobs=self._jobs_fold(session, runnable),
         )
 
     def _jobs_fold(self, session: Session, runnable: set[str]) -> JobsFold | None:
@@ -500,9 +512,13 @@ class Sidebar:
             ScheduledJob.objects
             .followed_by(self.user)
             .current(since=self.now - FIRED_WITHIN)
-            .annotate(newest_sessions_since=Subquery(cutoff), state=_SCHEDULE_STATE)
+            .annotate(
+                newest_sessions_since=Subquery(cutoff),
+                state=_SCHEDULE_STATE,
+                opens_page=Exists(ScheduledJob.objects.by_owner(self.user).filter(pk=OuterRef("pk"))),
+            )
         )
-        fields = ["pk", "user_id", "name", "state", "next_run_at", "last_run_at", "run_at", "newest_sessions_since"]
+        fields = ["pk", "opens_page", "name", "state", "next_run_at", "last_run_at", "run_at", "newest_sessions_since"]
         if self.viewing:
             viewed = Run.objects.filter(
                 session_id=self.viewing,
@@ -558,7 +574,7 @@ class Sidebar:
         ).order_by("created_at")
         rows = (
             Session.objects
-            .owned_by(self.user)
+            .owned_by(self.user, subscribes=self._subscribes)
             .filter(
                 reduce(or_, (self._newest_sessions_of(schedule) for schedule in schedules)), archived_at__isnull=True
             )
@@ -582,7 +598,7 @@ class Sidebar:
         """
         rows = (
             Session.objects
-            .owned_by(self.user)
+            .owned_by(self.user, subscribes=self._subscribes)
             .filter(archived_at__isnull=True)
             .with_latest_status()
             .filter(runs__batch_id__in=batch_ids, runs__trigger_type=SessionOrigin.SCHEDULE)
@@ -599,11 +615,10 @@ class Sidebar:
         rows = tuple(firing.row(self.viewing) for firing in firings)
         latest = rows[0].status if rows else ""
         all_runs_url = reverse("session_list") + f"?schedule={schedule['pk']}"
-        opens_page = self.user.is_admin or schedule["user_id"] == self.user.pk
         return ScheduleRow(
             pk=schedule["pk"],
             name=schedule["name"],
-            url=reverse("schedule_detail", args=[schedule["pk"]]) if opens_page else all_runs_url,
+            url=reverse("schedule_detail", args=[schedule["pk"]]) if schedule["opens_page"] else all_runs_url,
             active=schedule["pk"] == self.viewing_schedule,
             state=ScheduleState.of(schedule, latest),
             next_run_at=schedule["next_run_at"],

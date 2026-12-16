@@ -42,7 +42,6 @@
     <span class="sidebar__collapsible">{% translate "Artifacts" %}</span>
   </a>
 
-  {# The rail hides the lists and their headings, so it counts what needs the user and links the pages. #}
   <div class="sidebar__rail-only">
     {% translate "Needs you" as needs_you_label %}
     <a href="{% url 'notifications:list' %}"
@@ -52,7 +51,7 @@
        :title="'{{ needs_you_label|escapejs }}: ' + $store.nav.needsYou"
        class="sidebar__nav-item">
       {% icon "exclamation-circle" "h-4 w-4 shrink-0" %}
-      <span x-text="$store.nav.needsYou" aria-hidden="true" class="nav-badge bg-accent font-semibold text-accent-ink"></span>
+      <span x-text="$store.nav.needsYou" aria-hidden="true" class="nav-badge"></span>
       <span class="sidebar__collapsible">{{ needs_you_label }}</span>
     </a>
     <a href="{% url 'session_list' %}"
@@ -81,6 +80,7 @@
      @scroll.throttle.150ms="$store.sidebarLists.saveScroll($el)"{% endif %}>
   <div data-testid="sidebar-lists" data-url="{% url 'sidebar_lists' %}" data-viewing="{{ nav_session_thread_id }}"
        data-viewing-schedule="{{ nav_schedule_id|default:''|unlocalize }}" data-section="{{ nav_active_section }}">
-    {% include "dashboard/_sidebar_lists.html" %}
+    {# The phone's sheet, which needs JavaScript to open, gets its rows from this copy (`sidebar-lists.js`). #}
+    {% if not sheet %}{% include "dashboard/_sidebar_lists.html" %}{% endif %}
   </div>
 </div>

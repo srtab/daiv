@@ -1002,7 +1002,8 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
   started open on a page whose section is in `_SETTINGS_SECTION_URL_NAMES`
   (`dashboard/context_processors.py`), with the lists already behind it for Back. Schedules and Insights are not settings: their pages
   open on the lists, and Insights is reached from Home.
-- **Live lists.** The `nav` store announces `daiv:runs-changed` when a frame moves the
+- **Live lists.** The server renders the lists once, in the persistent sidebar, and the `sidebarLists` store copies
+  them into the mobile sheet as the page loads. The `nav` store announces `daiv:runs-changed` when a frame moves the
   running snapshot of the user's own sessions (`own_running_runs`, `own_latest_running_start`;
   runs they merely see do not count) or the stream reopens, and `daiv:sidebar-changed` when one
   changes `needs_you_count`; the `sidebarLists` store (`core/js/sidebar-lists.js`) then refetches the
@@ -1165,6 +1166,7 @@ Motion says what changed and where it went; it never decorates. The tokens sit i
 | `--motion-fast` | `120ms` | Hover and press feedback, every exit, a signed-in page's fade |
 | `--motion-base` | `180ms` | A surface or dialog opening |
 | `--motion-slow` | `240ms` | Something arriving or moving: a live turn, a toast, the sidebar folding, rows gliding |
+| `--motion-tint` | `1600ms` | A sidebar row's tint after a refresh changed it |
 | `--ease-enter` | `cubic-bezier(0.2, 0, 0, 1)` | Entering and moving |
 | `--ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `--loading-delay` | `150ms` | How long a loading state waits before it shows |

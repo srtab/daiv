@@ -37,7 +37,7 @@ The fold sits beside `.nav-session`, whose hover shows its own menu button only.
           {% if row.failed %}<span data-testid="nav-session-failed" class="nav-row__failed">{{ label }}</span>{% endif %}
           {% if shows_repositories %}
           <span data-testid="nav-session-repo" class="nav-row__repo">
-            {% with parts=row.repo_id|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}
+            {% include "dashboard/_nav_repo_path.html" with repo_id=row.repo_id only %}
             {% if row.extra_repo_ids %}<span class="shrink-0">+{{ row.extra_repo_ids|length }}</span>{% endif %}
           </span>
           <time data-testid="nav-session-age"{% if not row.running %} data-age{% endif %} datetime="{{ row.last_active_at|date:'c' }}" class="nav-row__age">{{ row.last_active_at|short_age }}</time>

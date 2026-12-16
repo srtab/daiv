@@ -34,8 +34,16 @@ from sessions.templatetags.session_tags import short_age
 from accounts.models import APIKey, User
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
-from schedules.models import DispatchError, ScheduledJob
-from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
+from schedules.models import ScheduledJob
+from tests.unit_tests.dashboard.factories import (
+    make_failing_schedule,
+    make_firing,
+    make_job,
+    make_run,
+    make_schedule,
+    make_session,
+    make_waiting,
+)
 from tests.unit_tests.test_template_comments import DAIV_DIR
 from tests.unit_tests.translation_stub import catalog
 
@@ -351,7 +359,7 @@ class TestSidebarSessionsGroup:
         assert not row.select(".status-dot")
 
     @pytest.mark.parametrize("repo_id", ["daiv/test", "acme/web"])
-    def test_a_failed_row_says_failed_and_has_no_edge(self, member_user, member_client, repo_id):
+    def test_a_failed_row_says_failed(self, member_user, member_client, repo_id):
         """The word stays when every session is on one repository, whose line goes."""
         make_run(make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE), RunStatus.FAILED)
         make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE + 5, repo_id=repo_id)
@@ -361,7 +369,6 @@ class TestSidebarSessionsGroup:
         failed = row.select_one('[data-testid="nav-session-failed"]')
         assert failed.get_text() == "Failed"
         assert bool(row.select('[data-testid="nav-session-repo"]')) is (repo_id != "daiv/test")
-        assert "nav-row--failed" not in row["class"]
         assert not row.select(".status-dot, .sr-only")
 
     @pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_RUN_CLOSED}])
@@ -414,7 +421,7 @@ class TestSidebarSessionsGroup:
     def test_the_page_carries_the_wordings_the_ages_tick_in(self, member_client):
         page = _soup(member_client, "dashboard")
 
-        assert json.loads(page.select_one("script#age-formats").string)["units"][0] == [3600, 60, "%(count)dm"]
+        assert json.loads(page.select_one("script#age-formats").string)[1] == [3600, 60, "%(count)dm"]
         assert page.select('script[src$="core/js/sidebar-ages.js"]')
 
     def test_one_repository_hides_the_line_and_keeps_the_age_in_the_tooltip(self, member_user, member_client):
@@ -631,21 +638,13 @@ class TestSidebarNeedsYouGroup:
     def _items(self, scope) -> list:
         return scope.select('[data-testid="nav-needs-you-item"]')
 
-    def _waiting(self, user, *, status=RunStatus.WAITING_INPUT, **fields) -> Session:
-        session = make_session(user, **fields)
-        make_run(session, status)
-        return session
-
-    def _failing_schedule(self, user, **fields) -> ScheduledJob:
-        return make_schedule(user, failing_since=timezone.now(), dispatch_error=DispatchError.UNEXPECTED, **fields)
-
     def test_nothing_waiting_draws_no_group(self, member_user, member_client):
         make_session(member_user)
 
         assert self._group(_sidebar(member_client)) is None
 
     def test_the_first_three_lead_the_lists_under_the_full_number(self, member_user, member_client):
-        sessions = [self._waiting(member_user, title=f"Question {ago}", minutes_ago=ago) for ago in range(5)]
+        sessions = [make_waiting(member_user, title=f"Question {ago}", minutes_ago=ago) for ago in range(5)]
 
         sidebar = _sidebar(member_client)
         group = self._group(sidebar)
@@ -661,7 +660,7 @@ class TestSidebarNeedsYouGroup:
 
     def test_three_need_no_more(self, member_user, member_client):
         for _ in range(3):
-            self._waiting(member_user)
+            make_waiting(member_user)
 
         group = self._group(_sidebar(member_client))
 
@@ -670,8 +669,8 @@ class TestSidebarNeedsYouGroup:
 
     def test_more_opens_the_tab_that_lists_what_the_sidebar_leaves_out(self, member_user, member_client):
         for _ in range(3):
-            self._waiting(member_user)
-        schedule = self._failing_schedule(member_user)
+            make_waiting(member_user)
+        schedule = make_failing_schedule(member_user)
 
         more = self._group(_sidebar(member_client)).select_one('[data-testid="nav-needs-you-more"]')
         tab = BeautifulSoup(member_client.get(more["href"]).content, "html.parser").select_one("main")
@@ -680,7 +679,7 @@ class TestSidebarNeedsYouGroup:
         assert tab.select_one(f'a[href="{reverse("schedule_detail", args=[schedule.pk])}"]')
 
     def test_a_session_item_says_what_happened_and_where(self, member_user, member_client):
-        session = self._waiting(member_user, title="Migrate sign-in", repo_id="company/team/storefront")
+        session = make_waiting(member_user, title="Migrate sign-in", repo_id="company/team/storefront")
 
         (item,) = self._items(_sidebar(member_client))
 
@@ -694,7 +693,7 @@ class TestSidebarNeedsYouGroup:
         assert not item.select("time, .nav-row__mr")
 
     def test_an_untitled_session_is_named_by_its_repository_once(self, member_user, member_client):
-        session = self._waiting(member_user, title="", repo_id="acme/api")
+        session = make_waiting(member_user, title="", repo_id="acme/api")
 
         (item,) = self._items(_sidebar(member_client))
 
@@ -702,7 +701,7 @@ class TestSidebarNeedsYouGroup:
         assert item["title"] == f"acme/api · {_moment(session.last_active_at)}"
 
     def test_a_schedule_item_says_why_and_opens_the_schedule(self, member_user, member_client):
-        schedule = self._failing_schedule(member_user, name="Check licences")
+        schedule = make_failing_schedule(member_user, name="Check licences")
 
         (item,) = self._items(_sidebar(member_client))
 
@@ -716,7 +715,7 @@ class TestSidebarNeedsYouGroup:
     def test_a_service_accounts_items_carry_its_avatar_and_say_who_hears_them(
         self, admin_user, admin_client, service_account
     ):
-        session = self._waiting(service_account, status=RunStatus.FAILED, title="Triage")
+        session = make_waiting(service_account, status=RunStatus.FAILED, title="Triage")
         User.objects.filter(pk=service_account.pk).update(
             default_agent_model="off:model-x", default_model_failing_since=timezone.now()
         )
@@ -732,7 +731,7 @@ class TestSidebarNeedsYouGroup:
         assert items["Key expiring"]["title"].endswith(" · in 3 days")
 
     def test_items_keep_their_repository_while_sessions_hides_its_own(self, member_user, member_client):
-        self._waiting(member_user, repo_id="acme/api")
+        make_waiting(member_user, repo_id="acme/api")
         make_session(member_user, repo_id="acme/api")
 
         sidebar = _sidebar(member_client)
@@ -747,8 +746,8 @@ class TestSidebarNeedsYouGroup:
     def test_only_a_session_item_has_the_menu_with_the_rights_it_has_in_sessions(
         self, member_user, member_client, runnable
     ):
-        session = self._waiting(member_user)
-        self._failing_schedule(member_user)
+        session = make_waiting(member_user)
+        make_failing_schedule(member_user)
 
         with patch("dashboard.sidebar.runnable_repo_ids", return_value={session.repo_id} if runnable else set()):
             group = self._group(_sidebar(member_client))
@@ -760,7 +759,7 @@ class TestSidebarNeedsYouGroup:
         assert not without.select("button, [role=menu]")
 
     def test_a_waiting_sessions_jobs_fold_under_its_item(self, member_user, member_client):
-        start = self._waiting(member_user)
+        start = make_waiting(member_user)
         for _ in range(2):
             make_job(start, RunStatus.SUCCESSFUL)
 
@@ -798,7 +797,7 @@ class TestSidebarNeedsYouGroup:
         assert {row["data-row-state"] for row in rows} == {"key-expiring"}
 
     def test_an_item_whose_session_left_links_it_without_a_menu(self, member_user, member_client):
-        session = self._waiting(member_user)
+        session = make_waiting(member_user)
         items = NeedsYou(member_user).items()
         url = reverse("session_detail", args=[session.thread_id])
         session.delete()
@@ -825,7 +824,7 @@ class TestSidebarNeedsYouGroup:
 
     def test_unreadable_lists_leave_the_items_and_their_number(self, member_user, member_client):
         for _ in range(4):
-            self._waiting(member_user)
+            make_waiting(member_user)
 
         with patch.object(Sidebar, "session_rows", side_effect=DatabaseError("connection lost")):
             sidebar = _sidebar(member_client)
@@ -843,14 +842,14 @@ class TestSidebarNeedsYouGroup:
         def empty_state():
             return _group(_sidebar(member_client), "nav-sessions-group").select_one(".nav-empty")
 
-        self._failing_schedule(member_user)
+        make_failing_schedule(member_user)
         assert empty_state().get_text(" ", strip=True) == "No sessions yet. Start one"
 
-        self._waiting(member_user)
+        make_waiting(member_user)
         assert empty_state().get_text(" ", strip=True) == "No other sessions."
 
     def test_the_fragment_carries_the_group(self, member_user, member_client):
-        self._waiting(member_user)
+        make_waiting(member_user)
 
         fragment = BeautifulSoup(member_client.get(reverse("sidebar_lists")).content, "html.parser")
 

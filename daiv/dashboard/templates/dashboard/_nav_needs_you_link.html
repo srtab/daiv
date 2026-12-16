@@ -1,4 +1,4 @@
-{% load i18n icon_tags nav_tags %}
+{% load i18n icon_tags %}
 {% comment %}
 The link of one Needs you item in the sidebar: what happened, then where or why.
 
@@ -22,7 +22,7 @@ Sessions, so moving between the two glides it and tints nothing.
       <span class="outcome-label shrink-0">{{ item.outcome.label }}</span>
       {% if item.detail and item.thread_id %}
       <span data-testid="nav-needs-you-detail" class="nav-row__repo">
-        {% with parts=item.detail|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}
+        {% include "dashboard/_nav_repo_path.html" with repo_id=item.detail only %}
       </span>
       {% elif item.detail %}
       <span data-testid="nav-needs-you-detail" class="min-w-0 flex-1 truncate font-mono">{{ item.detail }}</span>

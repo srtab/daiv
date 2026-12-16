@@ -12,7 +12,7 @@ the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in w
     {% translate "Open Needs you" as title %}
     {% url 'notifications:list' as href %}
     {% include "dashboard/_nav_heading.html" with testid="nav-needs-you-heading" %}
-    {% if group.total %}<span data-testid="nav-needs-you-total" class="nav-badge bg-accent font-semibold text-accent-ink">{{ group.total }}</span>{% endif %}
+    {% if group.total %}<span data-testid="nav-needs-you-total" class="nav-badge">{{ group.total }}</span>{% endif %}
   </div>
   {% if group.failed %}
   <p class="nav-empty">{% translate "Couldn't load what needs you." %}</p>

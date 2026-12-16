@@ -168,7 +168,7 @@ def _viewed_schedule_id(request) -> int | None:
     return match.kwargs.get("pk")
 
 
-def sidebar_state(request, user) -> SidebarLists:
+def sidebar_state(request) -> SidebarLists:
     """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``.
 
     On a ``DatabaseError`` they are ``failed``, and still hold what needs the user, which is read apart from them.
@@ -182,7 +182,7 @@ def sidebar_state(request, user) -> SidebarLists:
     try:
         state = sidebar.lists()
     except DatabaseError:
-        logger.exception("Failed to compute the sidebar lists for user %s", user.pk)
+        logger.exception("Failed to compute the sidebar lists for user %s", request.user.pk)
         state = sidebar.lists_unreadable()
     request._daiv_sidebar_lists = state
     return state
@@ -207,5 +207,5 @@ def nav(request) -> dict[str, Any]:
         "nav_settings_mode": active_section in _SETTINGS_SECTION_URL_NAMES,
         "nav_session_thread_id": _viewed_thread_id(request),
         "nav_schedule_id": _viewed_schedule_id(request),
-        "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request, user)),
+        "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request)),
     }

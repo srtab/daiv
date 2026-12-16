@@ -63,7 +63,7 @@ _STATE_RANK = Case(
     When(is_enabled=False, then=_STATES.index("paused")),
     default=_STATES.index("active"),
 )
-_COUNT_PHRASES = {
+COUNT_PHRASES = {
     RUNNING.key: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
     DONE.key: ngettext_lazy("%(count)d done", "%(count)d done", "count"),
     EnvelopeStatus.FAILED: ngettext_lazy("%(count)d failed", "%(count)d failed", "count"),
@@ -324,7 +324,7 @@ class ScheduleBoard:
             return _("No runs yet")
         counts = Counter(firing.outcome.key for firing in firings)
         parts = ", ".join(
-            _COUNT_PHRASES[key] % {"count": counts[key]}
+            COUNT_PHRASES[key] % {"count": counts[key]}
             for key in sorted(_worst_first(counts), key=lambda key: -counts[key])
         )
         return ngettext("Last %(count)d run: %(parts)s", "Last %(count)d runs: %(parts)s", len(firings)) % {

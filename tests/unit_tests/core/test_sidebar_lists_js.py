@@ -42,7 +42,7 @@ let focused = null;
 const results = [];
 const scrolledTo = [];
 
-function makeContainer(name) {
+function makeContainer(name, html) {
   const { viewingSchedule } = payload;
   const dataset = { url: "/dashboard/sidebar/lists/", viewing: "thread-1", section: "schedules", viewingSchedule };
   const container = { name, dataset, rows: [], group: null };
@@ -92,11 +92,10 @@ function makeContainer(name) {
   container.closest = (selector) => (selector === "[data-sidebar-scroll]" ? scroller : null);
   container.scroller = scroller;
   container.innerHTML = html;
-  scroller.scrollTop = 300;
   return container;
 }
 
-const containers = [makeContainer("persistent"), makeContainer("sheet")];
+const containers = [makeContainer("persistent", html), makeContainer("sheet", "")];
 const outside = { closest: () => null, focus: () => {} };
 
 const documentElement = { dataset: {} };
@@ -134,6 +133,7 @@ const sandbox = {
   URLSearchParams,
 };
 sandbox.window = sandbox;
+sandbox.cssTime = (name) => (name === "--motion-tint" ? 1600 : 0);
 sandbox.matchMedia = (query) => ({ matches: Boolean(reduce) && query === "(prefers-reduced-motion: reduce)" });
 const names = () => containers[0].rows
   .filter((r) => r.style.viewTransitionName)
@@ -158,6 +158,7 @@ sandbox.Alpine = {
 };
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
+containers.forEach((c) => { c.scroller.scrollTop = 300; });
 
 const lists = stores.sidebarLists;
 const flush = async () => {
@@ -316,6 +317,10 @@ class TestJobFolds:
         actions += [{"toggleJobs": ["t1", False]}, {"jobsOpen": ["t1", False]}]
 
         assert drive(actions, scroll="blocked")["results"] == [True, False]
+
+
+def test_the_sheet_starts_with_the_rows_the_server_rendered():
+    assert drive([])["html"] == [LISTS, LISTS]
 
 
 class TestRefresh:

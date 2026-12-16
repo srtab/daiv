@@ -70,6 +70,7 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  --motion-tint: 1600ms;
   --ease-enter: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --loading-delay: 150ms;
@@ -193,7 +194,6 @@
       height: 1.25rem;
     }
 
-    /* A count sits over its item's icon, where the label beside it is hidden. */
     & .sidebar__nav-item > .nav-badge {
       @apply absolute top-0 left-[calc(50%+0.25rem)] h-4 min-w-4 justify-center px-1 py-0 text-[10px];
     }
@@ -323,7 +323,7 @@
   }
 
   .nav-badge {
-    @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] tabular-nums;
+    @apply inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold tabular-nums text-accent-ink;
   }
 
   /* The lists under the fixed rows. The first carries their top padding, as rows would show through the
@@ -424,7 +424,6 @@
     @apply min-w-0 flex-1 truncate font-mono;
   }
 
-  /* A session's row: the dot beside its title line, and its repository and age under the title. */
   .nav-row--session {
     @apply items-start;
   }
@@ -477,7 +476,7 @@
 
   /* New, or its run changed state, in a live refresh (`core/js/sidebar-lists.js`). */
   .nav-row--changed {
-    animation: row-changed 1.6s var(--ease-enter);
+    animation: row-changed var(--motion-tint) var(--ease-enter);
   }
 
   @keyframes row-changed {

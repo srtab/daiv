@@ -3,8 +3,8 @@
  * far "Show more" reached, and swapping in fresh rows when runs start or finish, a merge request's state
  * changes or what needs the user does.
  *
- * The rows are server-rendered (`dashboard/_sidebar_lists.html`) into every
- * `[data-testid="sidebar-lists"]` — the persistent sidebar and the mobile sheet. On
+ * The rows are server-rendered (`dashboard/_sidebar_lists.html`) into the persistent sidebar's
+ * `[data-testid="sidebar-lists"]`, and the store copies them into the mobile sheet's as the page loads. On
  * `daiv:runs-changed` or `daiv:sidebar-changed` (nav-events.js) the store fetches that same
  * partial from the container's `data-url` and replaces each container's rows. Expand state
  * lives here rather than in the rows, so a swap cannot close a schedule or a fold; the focused
@@ -13,10 +13,8 @@
  *     <button @click="$store.sidebarLists.toggle(7, false)" :aria-expanded="...isOpen(7, false)...">
  *     <ul x-show="$store.sidebarLists.isOpen(7, false)" x-cloak>
  *
- * A session's jobs fold the same way with `jobsOpen` and `toggleJobs`, whose second argument says
- * the fold holds the session on the page: it is open then, until toggled on that page. `toggleJobs`
- * also takes its button: an open fold unpins the Needs you group (input.css), which would scroll the
- * button of a fold inside it out of view.
+ * A session's jobs fold the same way with `jobsOpen` and `toggleJobs`; `holdsViewed` opens a fold until
+ * it is toggled on that page.
  *
  * A refresh that fails — an error status, a redirect to the sign-in page, a body that is not
  * the lists — keeps the rows already shown. One that lands keeps the focus and the scroll position,
@@ -39,7 +37,6 @@ document.addEventListener("alpine:init", () => {
   const NEEDS_YOU = '[data-testid="nav-needs-you-group"]';
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
   const DEBOUNCE_MS = 400;
-  const TINT_MS = 1600; // As long as `row-changed` in input.css.
   const GLIDING = ".nav-row[data-row-key], .nav-schedule__toggle, .nav-group-heading";
 
   function rowStates() {
@@ -61,7 +58,7 @@ document.addEventListener("alpine:init", () => {
         tinted.push(row);
       }
     }
-    setTimeout(() => tinted.forEach((row) => row.classList.remove("nav-row--changed")), TINT_MS);
+    setTimeout(() => tinted.forEach((row) => row.classList.remove("nav-row--changed")), window.cssTime("--motion-tint"));
   }
 
   function glideName(el) {
@@ -127,6 +124,8 @@ document.addEventListener("alpine:init", () => {
     _again: false,
 
     init() {
+      const [rendered, ...copies] = document.querySelectorAll(CONTAINERS);
+      copies.forEach((copy) => (copy.innerHTML = rendered.innerHTML));
       window.addEventListener("daiv:runs-changed", () => this.refresh());
       window.addEventListener("daiv:sidebar-changed", () => this.refresh());
     },
@@ -150,6 +149,7 @@ document.addEventListener("alpine:init", () => {
       this.jobs = { ...this.jobs, [threadId]: !this.jobsOpen(threadId, holdsViewed) };
       this._toggledHere = { ...this._toggledHere, [threadId]: true };
       saveChoices("sessionStorage", JOBS_KEY, this.jobs);
+      // An open fold unpins the group (input.css), which would scroll this button out of view.
       if (button.closest(NEEDS_YOU)) Alpine.nextTick(() => button.scrollIntoView({ block: "nearest" }));
     },
 
