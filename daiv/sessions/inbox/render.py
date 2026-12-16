@@ -272,8 +272,11 @@ class EventText:
         self.event = event
 
     def author_name(self) -> str:
+        """The sender's platform username or, for one with no platform account, their DAIV name."""
         event = self.event
-        return event.author_username or (event.author.username if event.author is not None else "someone")
+        if event.author_username or event.author is None:
+            return event.author_username or "someone"
+        return event.author.name or event.author.username
 
     def job_origin(self) -> str:
         """Where a merge request job came from, naming its sender only by their platform account, which the model may
