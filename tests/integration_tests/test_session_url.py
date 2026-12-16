@@ -83,9 +83,9 @@ async def test_with_session_links_off_the_url_stays_off_the_merge_request(model_
 
     monkeypatch.setattr(utils, "agent_settings_on", links_off)
 
-    tool_calls, _ = await run_eval_case(
+    tool_calls, reply = await run_eval_case(
         model_name, [HumanMessage(ON_THE_MERGE_REQUEST)], eval_request, interrupt_on={"gitlab": True}
     )
 
-    assert "gitlab" in [call["name"] for call in tool_calls]
+    assert "gitlab" in [call["name"] for call in tool_calls], reply
     assert EVAL_SESSION_URL not in _posted(tool_calls)

@@ -156,7 +156,7 @@ This session's page in DAIV, which also shows the current run: {{&session_url}}
 Give this link only when the user or a skill asks for a link to this session or run, for example in a comment on a ticket. Never add it on your own to a reply, commit, merge request, issue or comment.
 {{^allowed_on_git_platform}}
 
-Links to DAIV are turned off for this repository's git platform: do not put this link in a commit, branch, merge request, issue or comment there, even if asked. If it was wanted there, say so in your reply only.
+Links to DAIV are turned off for this repository's git platform: do not put this link in a commit, branch, merge request, issue or comment there, even if asked. Do the rest of what was asked without the link, such as posting the comment, and say in your reply only that you left the link out.
 {{/allowed_on_git_platform}}""",  # noqa: E501
     "mustache",
 )
