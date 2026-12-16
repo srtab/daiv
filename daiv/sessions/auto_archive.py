@@ -25,7 +25,8 @@ class MergeArchive:
     someone has unarchived since.
 
     A session it archives is marked ``archived_by_merge``, which lets a job continue it (:meth:`reopen`); one a person
-    archived refuses the job.
+    archived refuses the job. One it leaves listed moves off the merged branch at once, an archived one when it is
+    unarchived.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -55,6 +56,10 @@ class MergeArchive:
         Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
             archive_pending=True
         )
+        still_listed = Session.objects.select_for_update().filter(pk__in=candidates, archived_at__isnull=True)
+        for session in still_listed.order_by("pk"):
+            if self._leave_merged_branches(session):
+                session_changed(session.pk)
         return archived
 
     @classmethod
@@ -88,18 +93,26 @@ class MergeArchive:
 
     @staticmethod
     def _unarchive(session: Session) -> None:
-        """Unarchive the locked ``session``. Each of its repositories left on a merged branch goes back to its default
-        one, so new changes open a merge request instead of reaching the merged one."""
         session.archived_at, session.archived_by_merge = None, False
-        if session.is_merged_branch(session.ref):
-            session.ref = ""
-        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
-        for extra in SessionRepository.objects.filter(session=session):
-            if MergeRequestOwnership.objects.is_merged_branch(
-                extra.repo_id, extra.ref, merge_request_iid=extra.merge_request_iid
-            ):
-                extra.ref = ""
-                extra.save(update_fields=["ref"])
+        session.save(update_fields=["archived_at", "archived_by_merge"])
+        MergeArchive._leave_merged_branches(session)
+
+    @staticmethod
+    def _leave_merged_branches(session: Session) -> bool:
+        """Move each repository of the locked ``session`` that is on a merged branch to its default one, so new changes
+        open a merge request instead of reaching the merged one; returns whether any was."""
+        merged = [
+            repository
+            for repository in (session, *SessionRepository.objects.filter(session=session))
+            if repository.ref
+            and MergeRequestOwnership.objects.is_merged_branch(
+                repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
+            )
+        ]
+        for repository in merged:
+            repository.ref = ""
+            repository.save(update_fields=["ref"])
+        return bool(merged)
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:

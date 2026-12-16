@@ -710,6 +710,22 @@ class TestGitMiddleware:
 
         assert result["merge_request"] is open_mr
 
+    @pytest.mark.parametrize("merged", [True, False])
+    async def test_a_turn_off_an_earlier_merge_requests_branch_forgets_it_once_merged(self, merged):
+        is_merged = AsyncMock(return_value=merged)
+        middleware = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace(), is_merged=is_merged)
+        runtime = _make_runtime(scope=Scope.ISSUE)
+        earlier = _mr(branch="daiv/fix")
+
+        with (
+            patch.object(runtime.context.repo, "current_ref", "main"),
+            patch("automation.agent.middlewares.git.GitMiddleware._alookup_open_mr", new=AsyncMock(return_value=None)),
+        ):
+            result = await middleware.abefore_agent({"merge_request": earlier}, runtime)
+
+        is_merged.assert_awaited_once_with(earlier)
+        assert result["merge_request"] is (None if merged else earlier)
+
     async def test_abefore_agent_runtime_context_overrides_state_in_mr_scope(self):
         middleware = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace())
         runtime = _make_runtime(scope=Scope.MERGE_REQUEST)

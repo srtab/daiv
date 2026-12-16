@@ -27,7 +27,9 @@ step sits where it does:
    Only a fresh one downloads the LFS content the checkout deferred (``RuntimeCtx.adownload_deferred_lfs``) before its
    seed, and the agent is built with that download's reports;
    a builtin slash command that does not read the repository acquires none, as it never reaches the agent loop
-   (``automation.agent.middlewares.slash_commands.skips_sandbox``). The agent is then built over the run's workspace
+   (``automation.agent.middlewares.slash_commands.skips_sandbox``). A warm container's main checkout is brought up to
+   the remote branch, and that of an extra repository with no branch, which a merge took off its own
+   (``sessions.auto_archive``), to the default one. The agent is then built over the run's workspace
    (that sandbox session, or else the worker's clone) with a ``sessions.artifacts.RunArtifactStore``, so
    ``publish_artifact`` files land on the bound run. A session thread whose checkpoint expired is first seeded from its
    archive (``sessions.archive.arestore_thread``), unless the run resets it (``/clear``: ``resets_thread``, beside

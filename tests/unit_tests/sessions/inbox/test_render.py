@@ -234,6 +234,23 @@ class TestFastForward:
             "- The branch chore/x moved on the remote. Your working copy was fast-forwarded."
         ]
 
+    @pytest.mark.parametrize(
+        ("result", "sentence"),
+        [
+            ("replaced", "Your working copy was moved to the latest commit of the default branch."),
+            (
+                "diverged",
+                "Your working copy could not be moved to the latest commit of the default branch because you have "
+                "unpublished commits.",
+            ),
+        ],
+    )
+    def test_a_move_to_the_default_branch_is_not_told_as_a_push_to_the_branch_it_left(self, result, sentence):
+        push, moved = RunInput([self._push()]).context(fast_forward=result).splitlines()[-2:]
+
+        assert push.endswith("(e96f1f77 → 0a1b2c3d).")
+        assert moved == f"- {sentence}"
+
 
 class TestRequest:
     def test_a_ci_only_run_gets_the_fix_prompt(self):

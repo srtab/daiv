@@ -356,7 +356,7 @@ The job status adds two lists:
 
 ### Continuing a multi-repository session
 
-Pass the session's `thread_id`. `shared_session` is optional and ignored, because the session decides whether a continuation is shared: a single-repository session continues as one even with `shared_session: true`. Send the main repository alone, or the identical list in the same order, and no `ref`. Anything else returns `400`. Each repository continues on its stored working branch. A repository whose branch was merged falls back to its default branch when that branch is gone or the job [continues the session after a merge](sessions.md#continue-a-session-after-a-merge), and opens a new merge request the next time it changes.
+Pass the session's `thread_id`. `shared_session` is optional and ignored, because the session decides whether a continuation is shared: a single-repository session continues as one even with `shared_session: true`. Send the main repository alone, or the identical list in the same order, and no `ref`. Anything else returns `400`. Each repository continues on its stored working branch. A repository whose branch was merged [continues from its default branch](sessions.md#continue-a-session-after-a-merge), even while the others' merge requests are open, and opens a new merge request the next time it changes. So does one whose branch was deleted.
 
 ### Visibility and CI
 

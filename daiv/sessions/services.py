@@ -21,6 +21,7 @@ from sessions.models import (
     EventKind,
     EventState,
     InboxEvent,
+    MergeRequestOwnership,
     Run,
     RunStatus,
     Session,
@@ -213,20 +214,26 @@ async def apersist_session_ref(
     ``lc:2`` envelope with no top-level ``source_branch``, and a publish can land before its merge
     request opens, so either leaves it alone.
 
-    A run that published nothing leaves the checkpoint's last merge request in place; once its branch was merged, the
-    session stays off it.
+    A merged branch is never written: the merge request can merge while the run works on it, which already moved the
+    session off its branch (``sessions.auto_archive``).
     """
-    branch = (mr_to_payload(merge_request) or {}).get("working_branch")
+    payload = mr_to_payload(merge_request) or {}
+    branch, iid = payload.get("working_branch"), payload.get("id")
+    session = Session.objects.filter(thread_id=thread_id)
+    repo_id = await session.values_list("repo_id", flat=True).afirst() or ""
+    is_merged_branch = sync_to_async(MergeRequestOwnership.objects.is_merged_branch)
     moved = isinstance(branch, str) and branch not in ("", current_ref)
-    if moved and not published:
-        session = await Session.objects.filter(thread_id=thread_id).afirst()
-        if session is not None and await sync_to_async(session.is_merged_branch)(branch):
-            moved, merge_request = False, None
+    if moved and await is_merged_branch(repo_id, branch, merge_request_iid=iid):
+        moved, merge_request, iid = False, None, None
     updated = 0
     if moved:
-        updated = await Session.objects.filter(thread_id=thread_id).exclude(ref=branch).aupdate(ref=branch)
-    elif current_ref and (branch == current_ref or (merge_request is None and not published)):
-        updated = await Session.objects.filter(thread_id=thread_id, ref="").aupdate(ref=current_ref)
+        updated = await session.exclude(ref=branch).aupdate(ref=branch)
+    elif (
+        current_ref
+        and (branch == current_ref or (merge_request is None and not published))
+        and not await is_merged_branch(repo_id, current_ref, merge_request_iid=iid)
+    ):
+        updated = await session.filter(ref="").aupdate(ref=current_ref)
     if updated:
         await asession_changed(thread_id)
 

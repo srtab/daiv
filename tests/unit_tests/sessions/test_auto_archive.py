@@ -237,6 +237,82 @@ def _published(session: Session, iid: int, branch: str, *, repo_id: str = "group
 
 
 @pytest.mark.django_db
+class TestMergeLeavesASessionListed:
+    def _listed(self, **fields) -> Session:
+        session = Session.objects.create(
+            thread_id="s", origin=SessionOrigin.CHAT, repo_id="group/api", ref="daiv/api", **fields
+        )
+        SessionRepository.objects.create(session=session, position=1, repo_id="group/web", ref="daiv/web")
+        return session
+
+    def _refs(self) -> tuple[str, str]:
+        session = Session.objects.get(pk="s")
+        assert session.archived_at is None
+        return session.ref, session.extra_repositories.get().ref
+
+    @pytest.mark.parametrize(
+        ("merged", "still_open", "refs"),
+        [
+            (("group/api", "daiv/api"), ("group/web", "daiv/web"), ("", "daiv/web")),
+            (("group/web", "daiv/web"), ("group/api", "daiv/api"), ("daiv/api", "")),
+        ],
+        ids=["main-merged", "extra-merged"],
+    )
+    def test_the_repository_that_merged_goes_back_to_its_default_branch(self, merged, still_open, refs):
+        session = self._listed()
+        _published(session, 7, merged[1], repo_id=merged[0])
+        MergeRequestOwnership.objects.create(
+            repo_id=still_open[0], merge_request_iid=3, session=session, source_branch=still_open[1]
+        )
+
+        with patch("sessions.auto_archive.session_changed", new=Mock()) as poke:
+            assert MergeArchive(merged[0], 7)._archive() == []
+
+        assert self._refs() == refs
+        poke.assert_called_once_with("s")
+
+    @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+    def test_a_branch_with_a_newer_merge_request_that_did_not_merge_is_kept(self, closed):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+        MergeRequestOwnership.objects.create(
+            repo_id="group/api",
+            merge_request_iid=8,
+            session=session,
+            source_branch="daiv/api",
+            closed_at=timezone.now() if closed else None,
+        )
+        MergeRequestOwnership.objects.create(
+            repo_id="group/web", merge_request_iid=3, session=session, source_branch="daiv/web"
+        )
+
+        MergeArchive("group/api", 7)._archive()
+
+        assert self._refs() == ("daiv/api", "daiv/web")
+
+    def test_a_session_waiting_for_its_run_to_end_leaves_the_branch_too(self):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+        Run.objects.create(
+            session=session, trigger_type=SessionOrigin.CHAT, repo_id="group/api", status=RunStatus.RUNNING
+        )
+
+        MergeArchive("group/api", 7)._archive()
+
+        assert self._refs() == ("", "daiv/web")
+
+    def test_an_archived_session_keeps_the_branch_it_worked_on_until_it_is_unarchived(self):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+
+        assert MergeArchive("group/api", 7)._archive() == ["s"]
+        assert Session.objects.get(pk="s").ref == "daiv/api"
+
+        MergeArchive.unarchive("s")
+        assert self._refs() == ("", "daiv/web")
+
+
+@pytest.mark.django_db
 class TestReopen:
     def _reopen(self, session: Session) -> Session:
         MergeArchive.reopen(session)
