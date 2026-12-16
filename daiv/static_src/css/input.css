@@ -395,6 +395,20 @@
     @apply text-xs text-text-faint;
   }
 
+  /* A schedule's arrow lies over the start of its link, not in it, so the link's ground and bar span the row. */
+  .nav-schedule {
+    @apply relative;
+  }
+
+  .nav-schedule__toggle {
+    @apply absolute inset-y-0 left-1 z-1 my-auto inline-flex h-7 w-7 items-center justify-center rounded-md
+           text-text-muted transition-colors hover:bg-border hover:text-text;
+  }
+
+  .nav-row--schedule {
+    @apply pl-8.5;
+  }
+
   .nav-row__title {
     @apply min-w-0 flex-1 truncate text-text;
   }
@@ -471,6 +485,10 @@
 
   .nav-row__meta {
     @apply flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-text-faint;
+  }
+
+  .nav-row__meta--fail {
+    @apply text-status-fail;
   }
 
   .nav-row__chevron {

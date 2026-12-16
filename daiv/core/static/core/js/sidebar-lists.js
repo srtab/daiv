@@ -40,7 +40,7 @@ document.addEventListener("alpine:init", () => {
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
   const DEBOUNCE_MS = 400;
   const TINT_MS = 1600; // As long as `row-changed` in input.css.
-  const GLIDING = ".nav-row[data-row-key], .nav-group-heading";
+  const GLIDING = ".nav-row[data-row-key], .nav-schedule__toggle, .nav-group-heading";
 
   function rowStates() {
     const states = new Map();
@@ -190,8 +190,8 @@ document.addEventListener("alpine:init", () => {
       if (!container) return;
       this._inFlight = true;
       try {
-        const { url, viewing = "", section = "" } = container.dataset;
-        const query = new URLSearchParams({ viewing, section });
+        const { url, viewing = "", section = "", viewingSchedule = "" } = container.dataset;
+        const query = new URLSearchParams({ viewing, section, schedule: viewingSchedule });
         if (this.limit) query.set("limit", String(this.limit));
         const response = await fetch(`${url}?${query}`, { credentials: "same-origin" });
         if (!response.ok || response.redirected) return;

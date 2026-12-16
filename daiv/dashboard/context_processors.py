@@ -164,6 +164,13 @@ def _viewed_thread_id(request) -> str:
     return match.kwargs.get("thread_id", "")
 
 
+def _viewed_schedule_id(request) -> int | None:
+    match = getattr(request, "resolver_match", None)
+    if match is None or _resolve_active_section(request) != "schedules":
+        return None
+    return match.kwargs.get("pk")
+
+
 def sidebar_state(request, user) -> SidebarLists:
     """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``.
 
@@ -172,7 +179,9 @@ def sidebar_state(request, user) -> SidebarLists:
     cached = getattr(request, "_daiv_sidebar_lists", None)
     if cached is not None:
         return cached
-    sidebar = Sidebar.for_request(request, viewing=_viewed_thread_id(request))
+    sidebar = Sidebar.for_request(
+        request, viewing=_viewed_thread_id(request), viewing_schedule=_viewed_schedule_id(request)
+    )
     try:
         state = sidebar.lists()
     except DatabaseError:
@@ -200,5 +209,6 @@ def nav(request) -> dict[str, Any]:
         "nav_active_section": active_section,
         "nav_settings_mode": active_section in _SETTINGS_SECTION_URL_NAMES,
         "nav_session_thread_id": _viewed_thread_id(request),
+        "nav_schedule_id": _viewed_schedule_id(request),
         "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request, user)),
     }

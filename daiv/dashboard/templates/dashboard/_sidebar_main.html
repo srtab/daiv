@@ -1,4 +1,4 @@
-{% load i18n icon_tags nav_tags %}
+{% load i18n icon_tags l10n nav_tags %}
 <div class="px-3">
   <a href="{% url 'session_new_chat' %}"
      data-testid="nav-new-session"
@@ -80,7 +80,7 @@
      {% if not sheet %}x-init="$nextTick(() => $store.sidebarLists.restoreScroll($el))"
      @scroll.throttle.150ms="$store.sidebarLists.saveScroll($el)"{% endif %}>
   <div data-testid="sidebar-lists" data-url="{% url 'sidebar_lists' %}" data-viewing="{{ nav_session_thread_id }}"
-       data-section="{{ nav_active_section }}">
+       data-viewing-schedule="{{ nav_schedule_id|default:''|unlocalize }}" data-section="{{ nav_active_section }}">
     {% include "dashboard/_sidebar_lists.html" %}
   </div>
 </div>

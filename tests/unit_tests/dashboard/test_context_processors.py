@@ -268,5 +268,27 @@ class TestNavSidebar:
 
         sidebar_state(request, member_user)
 
-        spy.assert_called_once_with(request, viewing=viewing)
+        spy.assert_called_once_with(request, viewing=viewing, viewing_schedule=None)
         assert nav(request)["nav_session_thread_id"] == viewing
+
+    @pytest.mark.parametrize(
+        ("view_name", "kwargs", "viewing_schedule"),
+        [
+            ("schedule_detail", {"pk": 7}, 7),
+            ("schedule_delete", {"pk": 7}, 7),
+            ("schedule_create", {}, None),
+            ("schedule_template_update", {"pk": 7}, None),
+            ("user_update", {"pk": 7}, None),
+        ],
+    )
+    def test_the_viewed_schedule_is_the_one_a_schedules_page_names(
+        self, member_user, mocker, view_name, kwargs, viewing_schedule
+    ):
+        spy = mocker.patch.object(Sidebar, "for_request")
+        spy.return_value.lists.return_value = SidebarLists()
+        request = _request_at(member_user, view_name, **kwargs)
+
+        sidebar_state(request, member_user)
+
+        spy.assert_called_once_with(request, viewing="", viewing_schedule=viewing_schedule)
+        assert nav(request)["nav_schedule_id"] == viewing_schedule

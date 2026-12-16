@@ -8,6 +8,7 @@ shown, which no template assertion sees.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -42,7 +43,8 @@ const results = [];
 const scrolledTo = [];
 
 function makeContainer(name) {
-  const dataset = { url: "/dashboard/sidebar/lists/", viewing: "thread-1", section: "schedules" };
+  const { viewingSchedule } = payload;
+  const dataset = { url: "/dashboard/sidebar/lists/", viewing: "thread-1", section: "schedules", viewingSchedule };
   const container = { name, dataset, rows: [], group: null };
   const scroller = { scrollTop: 300 };
   Object.defineProperty(container, "innerHTML", {
@@ -224,10 +226,12 @@ def drive(
     reduce=False,
     viewport=None,
     pinned_to=None,
+    viewing_schedule="",
 ) -> dict:
     """``pinned_to`` pins the Needs you group, down to that height of the scroller."""
     payload = {
         "pinnedTo": pinned_to,
+        "viewingSchedule": viewing_schedule,
         "glide": glide,
         "reduce": reduce,
         "viewport": viewport,
@@ -321,8 +325,16 @@ class TestRefresh:
 
         assert waiting["fetched"] == []
         assert fired["fetched"] == [
-            {"url": "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules", "credentials": "same-origin"}
+            {
+                "url": "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&schedule=",
+                "credentials": "same-origin",
+            }
         ]
+
+    def test_a_refresh_names_the_viewed_schedule(self):
+        state = drive(["refresh", "tick", "flush"], responses=[ok()], viewing_schedule="1234")
+
+        assert state["fetched"][0]["url"].endswith("&schedule=1234")
 
     def test_a_burst_of_refreshes_fetches_once(self):
         assert len(drive(["refresh", "refresh", "refresh", "tick", "flush"], responses=[ok()])["fetched"]) == 1
@@ -354,21 +366,24 @@ class TestRefresh:
 
         assert state["limit"] == 16
         assert [entry["url"] for entry in state["fetched"]] == [
-            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&limit=16"
+            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&schedule=&limit=16"
         ]
 
     def test_a_refresh_keeps_the_show_more_depth(self):
         state = drive([{"more": 16}, "flush", "refresh", "tick", "flush"], responses=[ok(), ok()])
 
-        assert state["fetched"][-1]["url"] == "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&limit=16"
+        assert (
+            state["fetched"][-1]["url"]
+            == "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&schedule=&limit=16"
+        )
 
     def test_fetches_never_overlap(self):
         """A call made while one is in flight runs after it, with the depth asked for last."""
         state = drive([{"more": 16}, {"more": 24}, "flush"], responses=[ok(), ok()])
 
         assert [entry["url"] for entry in state["fetched"]] == [
-            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&limit=16",
-            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&limit=24",
+            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&schedule=&limit=16",
+            "/dashboard/sidebar/lists/?viewing=thread-1&section=schedules&schedule=&limit=24",
         ]
 
     def test_focus_on_a_row_follows_it_into_the_fresh_rows(self):
@@ -385,11 +400,12 @@ class TestRefresh:
         assert state["focused"] == "persistent:jobs:b"
         assert state["scrollTops"] == [300, 300]
 
-    def test_a_refresh_keeps_focus_on_a_heading(self):
-        html = LISTS.replace("<a ", '<a data-row-key="nav-sessions-heading"></a><a ', 1)
-        state = drive([{"focus": "nav-sessions-heading"}, "refresh", "tick", "flush"], html=html, responses=[ok(html)])
+    @pytest.mark.parametrize("key", ["nav-sessions-heading", "runs:7", "j:7"])
+    def test_a_refresh_keeps_focus_on_a_heading_an_arrow_and_a_name(self, key):
+        html = LISTS.replace("<a ", f'<a data-row-key="{key}"></a><a ', 1)
+        state = drive([{"focus": key}, "refresh", "tick", "flush"], html=html, responses=[ok(html)])
 
-        assert state["focused"] == "persistent:nav-sessions-heading"
+        assert state["focused"] == f"persistent:{key}"
 
     @pytest.mark.parametrize("glide", [True, False])
     @pytest.mark.parametrize(
@@ -448,6 +464,12 @@ REFRESHED = ["runs-changed", "tick", "flush", "tick", "flush"]
 
 
 class TestLiveChange:
+    def test_a_schedules_arrow_glides_with_its_row(self):
+        """It is drawn over the row from beside it, so unnamed it would stay behind while the row moves."""
+        gliding = re.search(r'const GLIDING = "([^"]+)"', SIDEBAR_LISTS_JS.read_text(encoding="utf-8"))
+
+        assert gliding and ".nav-schedule__toggle" in gliding.group(1).split(", ")
+
     def test_a_refresh_tints_the_rows_that_are_new_or_changed_state(self):
         state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)])
 

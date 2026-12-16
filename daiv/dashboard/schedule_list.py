@@ -81,6 +81,12 @@ def run_outcome(status: str, envelope_status: str | None) -> Outcome:
     return _STATUS_OUTCOMES.get(status, RUNNING)
 
 
+def ran_text(moment: datetime | None) -> str:
+    """What the row of a one-off that ran at ``moment`` says."""
+    when = dateformat.format(timezone.localtime(moment), "M j") if moment else ""
+    return _("Ran %(when)s") % {"when": when}
+
+
 def _worst_first(outcomes: Counter[str]) -> list[str]:
     return sorted(outcomes, key=_RANK.__getitem__)
 
@@ -304,9 +310,7 @@ class ScheduleBoard:
         if state == "failing":
             return _("Can't run"), schedule.dispatch_error_message
         if state == "fired":
-            ran = schedule.last_run_at or schedule.run_at
-            when = dateformat.format(timezone.localtime(ran), "M j") if ran else ""
-            return _("Ran %(when)s") % {"when": when}, ""
+            return ran_text(schedule.last_run_at or schedule.run_at), ""
         if state == "paused":
             return _("Paused"), ""
         if schedule.next_run_at is None:

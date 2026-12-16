@@ -1,5 +1,5 @@
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from django.urls import reverse
@@ -15,6 +15,7 @@ from dashboard.sidebar import (
     SESSIONS_MAX,
     SESSIONS_PAGE,
     NeedsYouGroup,
+    ScheduleState,
     Sidebar,
     SidebarLists,
 )
@@ -31,9 +32,19 @@ from sessions.models import (
 )
 from sessions.validators import MAX_REPOS_PER_BATCH
 
-from schedules.models import DispatchError
+from schedules.models import DispatchError, Frequency, ScheduledJob
 from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
 from tests.unit_tests.sessions.conftest import grant_access, subscribe
+
+NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+FIRED_ONCE_DEC_3 = {
+    "frequency": Frequency.ONCE,
+    "time": None,
+    "is_enabled": False,
+    "run_count": 1,
+    "run_at": datetime(2026, 12, 2, 14, 0, tzinfo=UTC),
+    "last_run_at": datetime(2026, 12, 3, 14, 0, tzinfo=UTC),
+}
 
 
 def _archive(session) -> None:
@@ -618,7 +629,7 @@ class TestScheduleRows:
         (row,) = Sidebar(member_user).schedule_rows()
 
         assert row.firings == ()
-        assert row.status == ""
+        assert row.state is None
         assert row.starts_open is False
 
     @pytest.mark.parametrize(
@@ -660,13 +671,84 @@ class TestScheduleRows:
 
         assert [firing.active for firing in row.firings] == [True, False, False]
 
-    @pytest.mark.parametrize(("latest", "status"), [(RunStatus.SUCCESSFUL, ""), (RunStatus.RUNNING, RunStatus.RUNNING)])
-    def test_status_only_for_state_word_statuses(self, member_user, latest, status):
-        make_firing(make_schedule(member_user), latest)
+    @pytest.mark.parametrize(
+        ("fields", "latest", "state"),
+        [
+            ({"failing_since": NOW}, RunStatus.RUNNING, ScheduleState("Can't run", tone="fail")),
+            (
+                {"frequency": Frequency.ONCE, "is_enabled": False, "failing_since": NOW, "last_run_at": NOW},
+                None,
+                ScheduleState("Can't run", tone="fail"),
+            ),
+            ({}, RunStatus.RUNNING, ScheduleState("Running", status=RunStatus.RUNNING)),
+            ({}, RunStatus.WAITING_INPUT, ScheduleState("Needs input", status=RunStatus.WAITING_INPUT)),
+            (
+                {"is_enabled": False, "last_run_at": NOW},
+                RunStatus.FAILED,
+                ScheduleState("Failed", status=RunStatus.FAILED),
+            ),
+            ({"is_enabled": False, "last_run_at": NOW}, RunStatus.SUCCESSFUL, ScheduleState("Paused")),
+            (
+                {"is_enabled": False, "last_run_at": NOW, "failing_since": NOW},
+                RunStatus.SUCCESSFUL,
+                ScheduleState("Paused"),
+            ),
+            (FIRED_ONCE_DEC_3, RunStatus.SUCCESSFUL, ScheduleState("Ran Dec 3")),
+            (FIRED_ONCE_DEC_3, None, ScheduleState("Ran Dec 3")),
+            (FIRED_ONCE_DEC_3, RunStatus.FAILED, ScheduleState("Failed", status=RunStatus.FAILED)),
+            ({}, RunStatus.SUCCESSFUL, None),
+            ({}, RunStatus.QUEUED, None),
+            ({}, None, None),
+        ],
+        ids=[
+            "cant-run-while-running",
+            "cant-run-one-off",
+            "running",
+            "needs-input",
+            "paused-and-failed",
+            "paused",
+            "paused-while-it-could-not-run",
+            "ran-well",
+            "ran-and-archived",
+            "ran-and-failed",
+            "done",
+            "queued",
+            "never-ran",
+        ],
+    )
+    def test_the_right_side_says_the_first_that_applies(self, member_user, fields, latest, state):
+        schedule = make_schedule(member_user, **fields)
+        if latest:
+            make_firing(schedule, latest)
 
-        (row,) = Sidebar(member_user).schedule_rows()
+        (row,) = Sidebar(member_user, now=NOW).schedule_rows()
 
-        assert row.status == status
+        assert row.state == state
+
+    @pytest.mark.parametrize(
+        ("who", "opens"), [("owner", "schedule"), ("admin who follows it", "schedule"), ("follower", "runs")]
+    )
+    def test_the_name_opens_what_the_person_may_open(self, member_user, admin_user, who, opens):
+        owner, viewer = {
+            "owner": (member_user, member_user),
+            "admin who follows it": (member_user, admin_user),
+            "follower": (admin_user, member_user),
+        }[who]
+        schedule = make_schedule(owner)
+        schedule.subscribers.add(viewer)
+
+        (row,) = Sidebar(viewer).schedule_rows()
+
+        assert row.url == (reverse("schedule_detail", args=[schedule.pk]) if opens == "schedule" else row.all_runs_url)
+        assert ScheduledJob.objects.by_owner(viewer).filter(pk=schedule.pk).exists() is (opens == "schedule")
+
+    def test_the_viewed_schedule_is_active_and_stays_as_open_as_it_was(self, member_user):
+        viewed, other = make_schedule(member_user), make_schedule(member_user)
+
+        rows = Sidebar(member_user, viewing_schedule=viewed.pk).schedule_rows()
+
+        assert {row.pk: row.active for row in rows} == {viewed.pk: True, other.pk: False}
+        assert not any(row.starts_open for row in rows)
 
     def test_reads_only_each_schedules_newest_sessions(self, member_user, mocker):
         mocker.patch("dashboard.sidebar.NEWEST_SESSIONS", 2)
@@ -705,17 +787,19 @@ class TestScheduleRows:
         assert [firing.repo_count for firing in row.firings] == [MAX_REPOS_PER_BATCH] * (FIRINGS_PER_SCHEDULE + 1)
         assert [firing.active for firing in row.firings] == [False, False, False, True]
 
-    def test_query_count_is_fixed(self, member_user, django_assert_max_num_queries):
-        make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
-        with django_assert_max_num_queries(3):
-            Sidebar(member_user).schedule_rows()
-
-        for index in range(SCHEDULES_LIMIT - 1):
-            schedule = make_schedule(member_user, name=f"S{index}")
+    @pytest.mark.parametrize("count", [3, SCHEDULES_LIMIT])
+    def test_query_count_is_fixed(self, member_user, admin_user, django_assert_max_num_queries, count):
+        states = ({}, {"failing_since": NOW}, {"is_enabled": False, "last_run_at": timezone.now()})
+        for index in range(count):
+            schedule = make_schedule(admin_user if index % 2 else member_user, name=f"S{index}", **states[index % 3])
+            schedule.subscribers.add(member_user)
             for minutes_ago in range(FIRINGS_PER_SCHEDULE + 1):
                 _, sessions = make_firing(schedule, RunStatus.FAILED, RunStatus.SUCCESSFUL, minutes_ago=minutes_ago)
-        with django_assert_max_num_queries(3):
-            Sidebar(member_user, viewing=sessions[0].thread_id).schedule_rows()
+
+        for viewing in ({}, {"viewing": sessions[0].thread_id}, {"viewing_schedule": schedule.pk}):
+            with django_assert_max_num_queries(3):
+                rows = Sidebar(member_user, **viewing).schedule_rows()
+            assert len(rows) == count
 
     def test_sidebar_lists_combines_both(self, member_user):
         own = make_session(member_user)
@@ -915,6 +999,12 @@ class TestMarksARow:
         }[viewed]
 
         assert _with_needs_you(member_user, viewing=shown.thread_id).marks_a_row is True
+
+    def test_the_viewed_schedule(self, member_user):
+        viewed, unlisted = make_schedule(member_user), make_schedule(member_user, is_enabled=False)
+
+        assert Sidebar(member_user, viewing_schedule=viewed.pk).lists().marks_a_row is True
+        assert Sidebar(member_user, viewing_schedule=unlisted.pk).lists().marks_a_row is False
 
     def test_an_item_whose_row_could_not_be_read(self, member_user):
         session = _waiting(member_user)

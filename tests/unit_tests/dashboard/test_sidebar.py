@@ -521,6 +521,7 @@ class TestSidebarSessionsGroup:
 
         assert on_home["data-url"] == reverse("sidebar_lists")
         assert on_home["data-viewing"] == ""
+        assert on_home["data-viewing-schedule"] == ""
         assert on_home["data-section"] == "dashboard"
         assert on_session["data-viewing"] == session.thread_id
         assert on_session["data-section"] == "sessions"
@@ -938,6 +939,36 @@ class TestOneMarker:
         assert {"sidebar__nav-item--active", "bg-surface-3", "text-text-strong"} <= set(marked["class"])
         assert self._marked_on_the_rail(sidebar) == [icon]
 
+    @pytest.mark.parametrize("url_name", ["schedule_detail", "schedule_delete"])
+    def test_a_schedules_page_marks_its_row_and_not_the_heading(self, member_user, member_client, url_name):
+        viewed, _ = make_schedule(member_user), make_schedule(member_user)
+
+        sidebar = _sidebar(member_client, url_name, pk=viewed.pk)
+
+        assert self._marked(sidebar) == [reverse("schedule_detail", args=[viewed.pk])]
+        (row,) = sidebar.select('[aria-current="page"]')
+        assert row["data-testid"] == "nav-schedule-link"
+        assert self._marked_on_the_rail(sidebar) == ["nav-rail-scheduled"]
+
+    def test_a_schedule_with_no_row_marks_the_scheduled_heading(self, member_user, member_client):
+        retired = make_schedule(member_user, is_enabled=False)
+        make_schedule(member_user)
+
+        sidebar = _sidebar(member_client, "schedule_detail", pk=retired.pk)
+
+        assert self._marked(sidebar) == [reverse("schedule_list")]
+
+    def test_a_live_refresh_keeps_the_mark(self, member_user, member_client):
+        viewed, retired = make_schedule(member_user), make_schedule(member_user, is_enabled=False)
+
+        for schedule in (viewed, retired):
+            page = _sidebar(member_client, "schedule_detail", pk=schedule.pk)
+            lists = page.select_one('[data-testid="sidebar-lists"]')
+            query = {"section": lists["data-section"], "schedule": lists["data-viewing-schedule"]}
+            fragment = BeautifulSoup(member_client.get(lists["data-url"], query).content, "html.parser")
+
+            assert self._marked(fragment) == self._marked(page) != []
+
     def test_a_session_with_no_row_marks_the_sessions_heading(self, member_user, admin_user, admin_client):
         """An admin may open anybody's session; the sidebar lists only their own."""
         theirs = make_session(member_user)
@@ -1133,7 +1164,7 @@ class TestSidebarScheduledGroup:
         (firing,) = row.select('[data-testid="nav-firing-row"]')
 
         assert row["data-starts-open"] == "true"
-        assert "Failed" in row.select_one("[data-row-key]").get_text()
+        assert row.select_one('[data-testid="nav-schedule-link"] .nav-row__meta').get_text(strip=True) == "Failed"
         assert not firing.find_parent("ul").has_attr("x-cloak")
 
     def test_firing_rows_are_keyed_by_their_batch(self, member_user, member_client):
@@ -1153,18 +1184,94 @@ class TestSidebarScheduledGroup:
 
         assert firing.find_parent("ul").has_attr("x-cloak")
 
-    def test_schedule_toggle_is_a_button_bound_to_the_store(self, member_user, member_client):
-        schedule = make_schedule(member_user)
+    def test_the_arrow_is_a_button_outside_the_link_bound_to_the_store(self, member_user, member_client):
+        schedule = make_schedule(member_user, name="Check <licences>")
         make_firing(schedule, RunStatus.FAILED)
 
         row = _sidebar(member_client).select_one('[data-testid="nav-schedule-row"]')
-        toggle = row.select_one(f'[data-row-key="j:{schedule.pk}"]')
+        toggle = row.select_one('[data-testid="nav-schedule-toggle"]')
         firings = row.select_one('[data-testid="nav-firing-row"]').find_parent("ul")
 
-        assert toggle.name == "button"
+        assert (toggle.name, toggle["type"]) == ("button", "button")
+        assert (toggle["aria-label"], toggle["title"]) == ("Latest runs of Check <licences>", "Show the latest runs")
+        assert toggle.find_parent("a") is None
+        assert toggle.find_next("a")["data-testid"] == "nav-schedule-link"
+        assert toggle["data-row-key"] != toggle.find_next("a")["data-row-key"]
         assert toggle["@click"] == f"$store.sidebarLists.toggle({schedule.pk}, true)"
         assert toggle[":aria-expanded"] == f"$store.sidebarLists.isOpen({schedule.pk}, true).toString()"
         assert firings["x-show"] == f"$store.sidebarLists.isOpen({schedule.pk}, true)"
+
+    def test_the_arrow_is_28px_square_over_the_start_of_its_row(self):
+        css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
+
+        (toggle,) = re.findall(r"\.nav-schedule__toggle \{([^}]*)\}", css)
+        assert {"absolute", "z-1", "h-7", "w-7"} <= set(re.split(r"[\s;]+", toggle))
+
+    def test_the_name_opens_the_schedule_for_its_owner_and_the_runs_for_a_follower(
+        self, member_user, admin_user, member_client
+    ):
+        own = make_schedule(member_user, name="Own")
+        followed = make_schedule(admin_user, name="Followed")
+        followed.subscribers.add(member_user)
+
+        links = {
+            link.select_one(".nav-row__title").get_text(): link
+            for link in _sidebar(member_client).select('[data-testid="nav-schedule-link"]')
+        }
+
+        assert links["Own"]["href"] == reverse("schedule_detail", args=[own.pk])
+        assert links["Followed"]["href"] == reverse("session_list") + f"?schedule={followed.pk}"
+        assert (links["Own"]["title"], links["Own"]["data-row-key"]) == ("Open Own", f"j:{own.pk}")
+        assert [member_client.get(link["href"]).status_code for link in links.values()] == [200, 200]
+
+    def test_an_admin_opens_a_schedule_they_only_follow(self, member_user, admin_user, admin_client):
+        schedule = make_schedule(member_user)
+        schedule.subscribers.add(admin_user)
+
+        link = _sidebar(admin_client).select_one('[data-testid="nav-schedule-link"]')
+
+        assert link["href"] == reverse("schedule_detail", args=[schedule.pk])
+        assert admin_client.get(link["href"]).status_code == 200
+
+    @pytest.mark.parametrize(
+        ("fields", "latest", "text", "dot"),
+        [
+            ({"failing_since": timezone.now()}, RunStatus.RUNNING, "Can't run", None),
+            ({}, RunStatus.RUNNING, "Running", "status-dot-running"),
+            ({"is_enabled": False, "last_run_at": timezone.now()}, RunStatus.FAILED, "Failed", "status-dot-failed"),
+            ({"is_enabled": False, "last_run_at": timezone.now()}, RunStatus.SUCCESSFUL, "Paused", None),
+            ({}, None, "", None),
+        ],
+    )
+    def test_only_a_runs_state_has_a_dot_and_only_cant_run_is_red(
+        self, member_user, member_client, fields, latest, text, dot
+    ):
+        schedule = make_schedule(member_user, **fields)
+        if latest:
+            make_firing(schedule, latest)
+
+        link = _sidebar(member_client).select_one('[data-testid="nav-schedule-link"]')
+        meta = link.select_one(".nav-row__meta")
+
+        assert meta.get_text(strip=True) == link["data-row-state"] == text
+        assert [[name for name in mark["class"] if name != "status-dot"] for mark in meta.select(".status-dot")] == (
+            [[dot]] if dot else []
+        )
+        assert ("nav-row__meta--fail" in meta["class"]) is (text == "Can't run")
+
+    def test_a_long_lived_instances_numbers_reach_the_scripts_whole(self, member_user, member_client):
+        """`USE_THOUSAND_SEPARATOR` writes 1234 as "1,234", which a script reads as two arguments."""
+        schedule = make_schedule(member_user, pk=1234)
+        make_firing(schedule, RunStatus.SUCCESSFUL)
+
+        sidebar = _sidebar(member_client, "schedule_detail", pk=1234)
+
+        row = sidebar.select_one('[data-testid="nav-schedule-row"]')
+        assert row["data-schedule"] == "1234"
+        assert row.select_one("button")["@click"] == "$store.sidebarLists.toggle(1234, false)"
+        assert row.select_one("ul")["x-show"] == "$store.sidebarLists.isOpen(1234, false)"
+        assert row.select_one("a")["data-row-key"] == "j:1234"
+        assert sidebar.select_one('[data-testid="sidebar-lists"]')["data-viewing-schedule"] == "1234"
 
     def test_multi_repo_firing_shows_the_count_and_links_the_batch(self, member_user, member_client):
         batch_id, _ = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL, RunStatus.SUCCESSFUL)

@@ -310,13 +310,18 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         query = self.request.GET
-        try:
-            limit = int(query.get("limit", SESSIONS_PAGE))
-        except ValueError:
-            limit = SESSIONS_PAGE
-        lists = Sidebar.for_request(self.request, viewing=query.get("viewing", "")).lists(limit=limit)
+        sidebar = Sidebar.for_request(
+            self.request, viewing=query.get("viewing", ""), viewing_schedule=self._number("schedule", None)
+        )
+        lists = sidebar.lists(limit=self._number("limit", SESSIONS_PAGE))
         # The page's section, not this endpoint's: the rows highlight the section the sidebar is on.
         return super().get_context_data(nav_sidebar=lists, nav_active_section=query.get("section", ""), **kwargs)
+
+    def _number[T](self, name: str, default: T) -> int | T:
+        try:
+            return int(self.request.GET.get(name, ""))
+        except ValueError:
+            return default
 
 
 class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):

@@ -1281,16 +1281,25 @@ class TestSidebarListsView:
 
         member_client.get(reverse("sidebar_lists") + query)
 
-        spy.assert_called_once_with(ANY, viewing="")
+        spy.assert_called_once_with(ANY, viewing="", viewing_schedule=None)
         spy.return_value.lists.assert_called_once_with(limit=limit)
 
-    def test_passes_viewing(self, member_client, mocker):
+    @pytest.mark.parametrize(
+        ("query", "viewing", "viewing_schedule"),
+        [
+            ("?viewing=thread-1&schedule=", "thread-1", None),
+            ("?schedule=1234", "", 1234),
+            ("?schedule=x", "", None),
+            ("?schedule=1,234", "", None),
+        ],
+    )
+    def test_passes_what_the_page_shows(self, member_client, mocker, query, viewing, viewing_schedule):
         spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
 
-        member_client.get(reverse("sidebar_lists") + "?viewing=thread-1")
+        member_client.get(reverse("sidebar_lists") + query)
 
-        spy.assert_called_once_with(ANY, viewing="thread-1")
+        spy.assert_called_once_with(ANY, viewing=viewing, viewing_schedule=viewing_schedule)
 
     def test_shows_what_needs_you_from_one_read(self, member_user, member_client, mocker):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)

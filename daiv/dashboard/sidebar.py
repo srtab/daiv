@@ -9,10 +9,10 @@ from operator import attrgetter, or_
 from typing import TYPE_CHECKING, Any
 
 from django.db import Error as DatabaseError
-from django.db.models import F, OuterRef, Prefetch, Q, QuerySet, Subquery, prefetch_related_objects
+from django.db.models import Case, F, OuterRef, Prefetch, Q, QuerySet, Subquery, Value, When, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.translation import ngettext_lazy
+from django.utils.translation import gettext, ngettext_lazy
 
 from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
@@ -21,7 +21,8 @@ from sessions.validators import MAX_REPOS_PER_BATCH
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
-from schedules.models import ScheduledJob
+from dashboard.schedule_list import ran_text
+from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -167,12 +168,47 @@ class FiringRow:
     active: bool
 
 
+_SCHEDULE_STATE = Case(
+    When(FAILING, then=Value("failing")),
+    When(PAUSED, then=Value("paused")),
+    When(FIRED_ONE_OFF, then=Value("fired")),
+    default=Value(""),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduleState:
+    """What a schedule's row says instead of its next run. ``tone`` is ``fail`` or blank, and ``status`` is the latest
+    run's when the words are about it."""
+
+    text: str
+    tone: str = ""
+    status: str = ""
+
+    @classmethod
+    def of(cls, schedule: Mapping[str, Any], latest: str) -> ScheduleState | None:
+        """The first that applies to a row of ``Sidebar._schedules`` whose latest run's status is ``latest``."""
+        if schedule["state"] == "failing":
+            return cls(gettext("Can't run"), tone="fail")
+        if latest in STATE_WORD_STATUSES:
+            return cls(str(RunStatus(latest).label), status=latest)
+        if schedule["state"] == "paused":
+            return cls(gettext("Paused"))
+        if schedule["state"] == "fired":
+            return cls(ran_text(schedule["last_run_at"] or schedule["run_at"]))
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class ScheduleRow:
+    """A schedule as the sidebar lists it. ``url`` is its page, or its list of runs for someone who may not open it."""
+
     pk: int
     name: str
+    url: str
+    active: bool
+    state: ScheduleState | None
     next_run_at: datetime | None
-    status: str
     firings: tuple[FiringRow, ...]
     starts_open: bool
     all_runs_url: str
@@ -206,7 +242,7 @@ class SidebarLists:
         sessions = (*self.sessions, *(row.session for row in self.needs_you.rows if row.session))
         jobs = (job for row in sessions if row.jobs for job in row.jobs.rows)
         firings = (firing for schedule in self.schedules for firing in schedule.firings)
-        return any(row.active for row in (*self.needs_you.rows, *self.sessions, *jobs, *firings))
+        return any(row.active for row in (*self.needs_you.rows, *self.sessions, *jobs, *self.schedules, *firings))
 
     @property
     def next_limit(self) -> int | None:
@@ -243,7 +279,8 @@ class _Firing:
 
 
 class Sidebar:
-    """The sidebar's lists for ``user``, marking ``viewing``, the session their page shows, wherever it falls.
+    """The sidebar's lists for ``user``, marking ``viewing``, the session their page shows, wherever it falls, or
+    ``viewing_schedule``, the schedule it shows.
 
     ``needs_you`` is what needs them, in order, or None when it could not be read.
     """
@@ -253,22 +290,24 @@ class Sidebar:
         user: User,
         *,
         viewing: str = "",
+        viewing_schedule: int | None = None,
         needs_you: Sequence[NeedsYouItem] | None = (),
         now: datetime | None = None,
     ) -> None:
         self.user = user
         self.viewing = viewing
+        self.viewing_schedule = viewing_schedule
         self.needs_you = needs_you
         self.now = now or timezone.now()
 
     @classmethod
-    def for_request(cls, request, *, viewing: str = "") -> Sidebar:
+    def for_request(cls, request, *, viewing: str = "", viewing_schedule: int | None = None) -> Sidebar:
         """The sidebar of the request's user, over the page's one read of what needs them, which logs its failure."""
         try:
             needs_you = NeedsYou.of_request(request)
         except DatabaseError:
             needs_you = None
-        return cls(request.user, viewing=viewing, needs_you=needs_you)
+        return cls(request.user, viewing=viewing, viewing_schedule=viewing_schedule, needs_you=needs_you)
 
     def lists(self, *, limit: int = SESSIONS_PAGE) -> SidebarLists:
         """Every list, with ``limit`` sessions clamped to between one page and ``SESSIONS_MAX``."""
@@ -461,9 +500,9 @@ class Sidebar:
             ScheduledJob.objects
             .followed_by(self.user)
             .current(since=self.now - FIRED_WITHIN)
-            .annotate(newest_sessions_since=Subquery(cutoff))
+            .annotate(newest_sessions_since=Subquery(cutoff), state=_SCHEDULE_STATE)
         )
-        fields = ["pk", "name", "next_run_at", "newest_sessions_since"]
+        fields = ["pk", "user_id", "name", "state", "next_run_at", "last_run_at", "run_at", "newest_sessions_since"]
         if self.viewing:
             viewed = Run.objects.filter(
                 session_id=self.viewing,
@@ -559,12 +598,16 @@ class Sidebar:
     def _schedule_row(self, schedule: dict[str, Any], firings: list[_Firing]) -> ScheduleRow:
         rows = tuple(firing.row(self.viewing) for firing in firings)
         latest = rows[0].status if rows else ""
+        all_runs_url = reverse("session_list") + f"?schedule={schedule['pk']}"
+        opens_page = self.user.is_admin or schedule["user_id"] == self.user.pk
         return ScheduleRow(
             pk=schedule["pk"],
             name=schedule["name"],
+            url=reverse("schedule_detail", args=[schedule["pk"]]) if opens_page else all_runs_url,
+            active=schedule["pk"] == self.viewing_schedule,
+            state=ScheduleState.of(schedule, latest),
             next_run_at=schedule["next_run_at"],
-            status=latest if latest in STATE_WORD_STATUSES else "",
             firings=rows,
             starts_open=latest in _OPENS_SCHEDULE or any(row.active for row in rows),
-            all_runs_url=reverse("session_list") + f"?schedule={schedule['pk']}",
+            all_runs_url=all_runs_url,
         )
