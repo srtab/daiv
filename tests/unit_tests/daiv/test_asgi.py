@@ -1,12 +1,10 @@
 import asyncio
 import json
 import signal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import django
 from django.core.handlers.asgi import ASGIHandler
-from django.db import connections
 from django.http import HttpResponse
 from django.urls import path
 
@@ -220,18 +218,6 @@ async def test_a_signal_left_to_its_default_action_is_not_chained(asgi, monkeypa
 
 
 @pytest.fixture
-def connection(monkeypatch):
-    """``open`` opens the calling thread's database connection, whose close ``close`` then records."""
-    close = Mock()
-
-    def open_connection():
-        connections["default"].ensure_connection()
-        monkeypatch.setattr(connections["default"], "close", close)
-
-    return SimpleNamespace(open=open_connection, close=close)
-
-
-@pytest.fixture
 def serve_with(asgi, settings, monkeypatch):
     def serve(view):
         settings.ROOT_URLCONF, settings.MIDDLEWARE = (path("", view),), []
@@ -241,7 +227,7 @@ def serve_with(asgi, settings, monkeypatch):
 
 
 async def test_a_disconnect_during_the_hand_over_to_async_code_still_closes_the_connection(
-    asgi, connection, serve_with
+    asgi, thread_connection, serve_with
 ):
     loop = asyncio.get_running_loop()
     scope = {"type": "http", "method": "GET", "path": "/", "headers": []}
@@ -258,24 +244,24 @@ async def test_a_disconnect_during_the_hand_over_to_async_code_still_closes_the_
 
     def view(http_request):
         async_to_sync(markcoroutinefunction(entering_the_bridge))()
-        connection.open()
+        thread_connection.open()
         return HttpResponse()
 
     serve_with(view)
     await request.send_input({"type": "http.request"})
     await request.wait(timeout=5)
 
-    connection.close.assert_called()
+    thread_connection.close.assert_called()
 
 
 @pytest.mark.parametrize("url_path", ["/", "/mcp"])
 async def test_a_request_started_in_another_ones_context_closes_its_connection(
-    asgi, connection, serve_with, monkeypatch, url_path
+    asgi, thread_connection, serve_with, monkeypatch, url_path
 ):
     answering, other_ended = asyncio.Event(), asyncio.Event()
 
     async def view(http_request):
-        await sync_to_async(connection.open)()
+        await sync_to_async(thread_connection.open)()
         answering.set()
         await other_ended.wait()
         return HttpResponse()
@@ -293,4 +279,4 @@ async def test_a_request_started_in_another_ones_context_closes_its_connection(
     other_ended.set()
     await served
 
-    connection.close.assert_called()
+    thread_connection.close.assert_called()
