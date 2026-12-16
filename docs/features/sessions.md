@@ -82,7 +82,7 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 - **Title** of the session, or the name of the schedule or service account, after an icon for what happened.
 - **What happened**, such as **Needs input** or **Failed**, then the session's repository. An item about a schedule, a service account or an API key shows the details instead, such as why the schedule can't run.
-- **The service account's avatar**, at the right, when the item is about one or about a session it started.
+- **The service account's avatar**, at the right, when the item is about one, a session it started or a schedule it owns.
 
 Hover a row for the full text and the time, with **As admin** when a service account's session or schedule reaches you only because you are an admin. A session's row has the same **⋯** menu and the same **Jobs** line as under **Sessions**.
 
