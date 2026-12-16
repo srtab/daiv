@@ -26,6 +26,7 @@ from accounts.models import Role, User
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
 from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.sessions.conftest import subscribe
 
 
 @pytest.mark.django_db
@@ -88,6 +89,11 @@ def _schedule(user) -> ScheduledJob:
     return ScheduledJob.objects.create(
         user=user, name="Nightly", prompt="p", repos=[{"repo_id": "x/y", "ref": ""}], frequency=Frequency.DAILY
     )
+
+
+def _set_active(user: User, is_active: bool) -> None:
+    user.is_active = is_active
+    user.save(update_fields=["is_active"])
 
 
 @pytest.mark.django_db
@@ -178,7 +184,14 @@ class TestServiceAccountPokes:
 
         assert poked - {service_account.pk} == {admin_user.pk, dora.pk}
 
-    def test_its_run_ending_pokes_its_subscriber_and_no_admin(self, admin_user, dora, member_user, service_account):
+    @pytest.mark.parametrize(
+        ("status", "recounted"),
+        [(RunStatus.FAILED, False), (RunStatus.WAITING_INPUT, True)],
+        ids=["failure", "question"],
+    )
+    def test_its_run_ending_pokes_its_subscriber_and_for_a_question_the_admins_who_counted_it_first(
+        self, admin_user, dora, member_user, service_account, status, recounted
+    ):
         provider = codebase_settings.CLIENT.value
         SocialAccount.objects.create(user=member_user, provider=provider, uid="uid-member")
         RepositoryAccess.objects.create(
@@ -190,10 +203,10 @@ class TestServiceAccountPokes:
         row.subscribers.add(member_user)
         run = self._run(service_account)
 
-        poked = self._poked(lambda: Run.objects.finish(run, RunStatus.FAILED, finished_at=timezone.now()))
+        poked = self._poked(lambda: Run.objects.finish(run, status, finished_at=timezone.now()))
 
         assert member_user.pk in poked
-        assert not poked & {admin_user.pk, dora.pk}
+        assert poked & {admin_user.pk, dora.pk} == ({admin_user.pk, dora.pk} if recounted else set())
 
     @pytest.mark.django_db(transaction=True)
     async def test_its_run_ending_off_the_event_loop_pokes_every_active_admin(self, admin_user, dora, service_account):
@@ -233,3 +246,92 @@ class TestServiceAccountPokes:
             schedule.save(update_fields=["modified", *schedule.clear_dispatch_failure()])
 
         assert self._poked(recover) == {admin_user.pk, dora.pk}
+
+    def _question(self, service_account, *people, fallback=False) -> Run:
+        run = self._run(service_account, status=RunStatus.WAITING_INPUT)
+        for person in people:
+            RunAudience.objects.create(run=run, user=person, fallback=fallback)
+        return run
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(lambda row, person: row.unsubscribe(person.pk), id="unsubscribed"),
+            pytest.param(lambda row, person: person.service_account_subscriptions.remove(row), id="from-their-side"),
+            pytest.param(
+                lambda row, person: ServiceAccountRepository.objects.remove(row.service_account, row.repo_id),
+                id="unlisted",
+            ),
+            pytest.param(lambda row, person: _set_active(person, False), id="deactivated"),
+            pytest.param(lambda row, person: person.delete(), id="deleted"),
+        ],
+    )
+    def test_a_question_losing_a_subscriber_pokes_its_subscribers_and_every_active_admin(
+        self, admin_user, dora, member_user, service_account, change
+    ):
+        bruno = User.objects.create_user(username="bruno", email="bruno@test.com")
+        row = subscribe(service_account, "acme/infra", member_user, bruno)
+        self._question(service_account, member_user, bruno)
+        people = {member_user.pk, bruno.pk, admin_user.pk, dora.pk}
+
+        assert self._poked(lambda: change(row, member_user)) == people
+
+    def test_a_question_taking_its_subscriber_back_pokes_them_and_every_active_admin(
+        self, admin_user, dora, member_user, service_account
+    ):
+        row = subscribe(service_account, "acme/infra")
+        self._question(service_account, member_user)
+        people = {member_user.pk, admin_user.pk, dora.pk}
+
+        assert self._poked(lambda: row.subscribers.add(member_user)) == people
+        _set_active(member_user, False)
+        assert self._poked(lambda: _set_active(member_user, True)) == people
+
+    def test_a_subscriber_change_no_question_can_follow_pokes_no_one(
+        self, admin_user, dora, member_user, service_account
+    ):
+        row = subscribe(service_account, "acme/infra")
+        self._question(service_account, admin_user, dora, fallback=True)
+        failed = self._run(service_account, status=RunStatus.FAILED)
+        RunAudience.objects.create(run=failed, user=member_user)
+
+        assert self._poked(lambda: row.subscribers.add(member_user)) == set()
+
+    def test_saving_a_person_without_touching_their_activation_pokes_no_one(
+        self, admin_user, dora, member_user, service_account
+    ):
+        subscribe(service_account, "acme/infra", member_user)
+        self._question(service_account, member_user)
+
+        assert self._poked(lambda: member_user.save(update_fields=["last_login"])) == set()
+
+    def test_answering_a_question_the_admins_hold_pokes_every_active_admin(
+        self, admin_user, dora, member_user, service_account
+    ):
+        row = subscribe(service_account, "acme/infra", member_user)
+        question = self._question(service_account, member_user)
+
+        def answer():
+            Run.objects.create(
+                session=question.session,
+                status=RunStatus.SUCCESSFUL,
+                trigger_type=SessionOrigin.CHAT,
+                repo_id="acme/infra",
+                user=dora,
+            )
+
+        assert admin_user.pk not in self._poked(answer)
+        row.unsubscribe(member_user.pk)
+        assert {admin_user.pk, dora.pk, member_user.pk} <= self._poked(answer)
+
+    @pytest.mark.parametrize("is_active", [False, True])
+    def test_switching_an_account_with_a_failing_schedule_pokes_every_active_admin(
+        self, admin_user, dora, service_account, is_active
+    ):
+        _set_active(service_account, not is_active)
+        schedule = _schedule(service_account)
+        assert self._poked(lambda: _set_active(service_account, is_active)) == set()
+
+        ScheduledJob.objects.filter(pk=schedule.pk).update(failing_since=timezone.now())
+        _set_active(service_account, not is_active)
+        assert self._poked(lambda: _set_active(service_account, is_active)) == {admin_user.pk, dora.pk}

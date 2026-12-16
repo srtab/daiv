@@ -13,7 +13,7 @@ from codebase.authorization import viewable_repo_ids
 from notifications.audience import fallback_line, is_fallback, reader_why, resolve_audience, subscriber_line
 from notifications.channels.registry import enabled_channel_types
 from notifications.choices import EnvelopeStatus
-from notifications.models import RunAudience
+from notifications.models import Notification, RunAudience
 from notifications.policy import (
     batch_status_tone,
     envelope_tone,
@@ -241,18 +241,19 @@ class AccountBatch:
 
 
 def _account_subject(account: User, repo: str, status: str, count: int) -> str:
-    params = {"account": account.name, "repo": repo, "count": count}
     if status == EnvelopeStatus.FOUND_ISSUES:
-        return _("%(account)s found %(count)d issue(s) on %(repo)s") % params
-    if status == EnvelopeStatus.NEEDS_ATTENTION:
-        return _("%(account)s needs attention on %(repo)s") % params
-    if status == EnvelopeStatus.NEEDS_INPUT:
-        return _("%(account)s needs input on %(repo)s") % params
-    if status == EnvelopeStatus.FAILED:
-        return _("%(account)s failed on %(repo)s") % params
-    if status == EnvelopeStatus.ALL_CLEAR:
-        return _("%(account)s finished on %(repo)s") % params
-    raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
+        template = _("%(account)s found %(count)d issue(s) on %(repo)s")
+    elif status == EnvelopeStatus.NEEDS_ATTENTION:
+        template = _("%(account)s needs attention on %(repo)s")
+    elif status == EnvelopeStatus.NEEDS_INPUT:
+        template = _("%(account)s needs input on %(repo)s")
+    elif status == EnvelopeStatus.FAILED:
+        template = _("%(account)s failed on %(repo)s")
+    elif status == EnvelopeStatus.ALL_CLEAR:
+        template = _("%(account)s finished on %(repo)s")
+    else:
+        raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
+    return Notification.fit_subject(template.__mod__, account=account.name, repo=repo, count=count)
 
 
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
@@ -270,19 +271,19 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
     if run.service_account is not None:
         subject = _account_subject(run.service_account, repo, status, count)
     elif is_schedule:
-        params = {"name": name, "owner": owner, "repo": repo, "count": count}
         if status == EnvelopeStatus.FOUND_ISSUES:
-            subject = _("'%(name)s' found %(count)d issue(s) on %(repo)s — %(owner)s") % params
+            template = _("'%(name)s' found %(count)d issue(s) on %(repo)s — %(owner)s")
         elif status == EnvelopeStatus.NEEDS_ATTENTION:
-            subject = _("'%(name)s' needs attention on %(repo)s — %(owner)s") % params
+            template = _("'%(name)s' needs attention on %(repo)s — %(owner)s")
         elif status == EnvelopeStatus.NEEDS_INPUT:
-            subject = _("'%(name)s' is waiting for an answer on %(repo)s — %(owner)s") % params
+            template = _("'%(name)s' is waiting for an answer on %(repo)s — %(owner)s")
         elif status == EnvelopeStatus.FAILED:
-            subject = _("'%(name)s' failed on %(repo)s — %(owner)s") % params
+            template = _("'%(name)s' failed on %(repo)s — %(owner)s")
         elif status == EnvelopeStatus.ALL_CLEAR:
-            subject = _("'%(name)s' finished on %(repo)s — %(owner)s") % params
+            template = _("'%(name)s' finished on %(repo)s — %(owner)s")
         else:
             raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
+        subject = Notification.fit_subject(template.__mod__, name=name, owner=owner, repo=repo, count=count)
     else:
         params = {"repo": repo, "count": count}
         if status == EnvelopeStatus.FOUND_ISSUES:
@@ -348,11 +349,13 @@ def _render_batch_payload(run, rows: list[BatchRow]) -> tuple[str, str, dict]:
     owner = str(run.session.scheduled_job.user) if is_schedule else ""
 
     if is_schedule:
-        params = {"name": name, "owner": owner, "notable": notable, "total": total}
-        subject = _("'%(name)s' batch: %(notable)d/%(total)d need a look — %(owner)s") % params
+        template = _("'%(name)s' batch: %(notable)d/%(total)d need a look — %(owner)s")
+        subject = Notification.fit_subject(template.__mod__, name=name, owner=owner, notable=notable, total=total)
     elif account is not None:
-        params = {"account": account.name, "notable": notable, "total": total, "repos": _summarize_repos(repo_ids)}
-        subject = _("%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s") % params
+        template = _("%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s")
+        subject = Notification.fit_subject(
+            template.__mod__, account=account.name, repos=_summarize_repos(repo_ids), notable=notable, total=total
+        )
     else:
         repo_summary = _summarize_repos(repo_ids)
         params = {"notable": notable, "total": total, "repos": repo_summary}
@@ -403,8 +406,6 @@ def _render_batch_payload(run, rows: list[BatchRow]) -> tuple[str, str, dict]:
 
 
 def notification_exists(recipient, source_type: str, source_id: str, event_type) -> bool:
-    from notifications.models import Notification
-
     return Notification.objects.filter(
         recipient=recipient, source_type=source_type, source_id=source_id, event_type=event_type
     ).exists()

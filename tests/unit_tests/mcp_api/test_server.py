@@ -802,6 +802,18 @@ class TestMCPThreadContinuation:
             )
         assert json.loads(result)["error"] == "thread_id not found"
 
+    async def test_a_service_account_does_not_continue_a_thread_it_only_ran_in(self, service_account):
+        thread_id = await amake_job_session()
+        await Run.objects.acreate(
+            session_id=thread_id, trigger_type=SessionOrigin.MCP_JOB, repo_id="a/b", user=service_account
+        )
+
+        with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=service_account)):
+            result = await submit_job(repos=[{"repo_id": "a/b", "ref": None}], prompt="x", thread_id=thread_id)
+
+        assert json.loads(result)["error"] == "thread_id not found"
+        assert await Run.objects.filter(session_id=thread_id).acount() == 1
+
     async def test_owned_thread_still_gets_the_override_error(self, _default_mcp_user):
         thread_id = await amake_job_session(user=_default_mcp_user)
 

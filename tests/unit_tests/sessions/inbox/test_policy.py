@@ -18,6 +18,7 @@ from sessions.models import (
     SessionOrigin,
 )
 
+from accounts.models import User
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -112,6 +113,20 @@ class TestQuietReasonsNow:
         event = make_event(session, EventKind.CI_FAILED, merge_request_iid=101)
 
         assert WakePolicy(session).quiet_reasons_now([event]) == {event.pk: QuietReason.WATCH_OFF}
+
+    def test_an_inactive_service_account_quiets_only_its_ci_failures(self, service_account):
+        session = self._sync_session()
+        User.objects.filter(pk=service_account.pk).update(is_active=False)
+        Session.objects.filter(pk=session.pk).update(user=service_account)
+        session.refresh_from_db()
+        MergeRequestOwnership.objects.create(repo_id=session.repo_id, merge_request_iid=101, watch_enabled=False)
+        failure = make_event(session, EventKind.CI_FAILED, merge_request_iid=101)
+        others = [
+            make_event(session, kind)
+            for kind in (EventKind.DELEGATION_FINISHED, EventKind.CHAT_MESSAGE, EventKind.FOLLOW_UP_JOB)
+        ]
+
+        assert WakePolicy(session).quiet_reasons_now([failure, *others]) == {failure.pk: QuietReason.ACCOUNT_INACTIVE}
 
     def test_a_persons_request_is_never_quieted(self):
         session = self._sync_session(at_limit=True)

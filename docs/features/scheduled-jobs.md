@@ -67,7 +67,7 @@ Every minute, DAIV checks for enabled schedules that are due. For each one it:
 
 If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and sends the **Schedule can't run** notification; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
+A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. DAIV skips a schedule whose owner is inactive, a [deactivated service account](../getting-started/accounts.md#deactivate-a-service-account) included, and starts it once the owner is active again. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
 
 A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool. When the prompt can be read more than one way, the agent goes with the most reasonable reading and says in its reply what it assumed. When the prompt lacks a fact the agent cannot find, such as a name or an ID, it reports what is missing instead of guessing.
 
@@ -146,7 +146,7 @@ The bars show only sessions you can open, so a batch an admin started on your sc
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
 - The schedule's row reads **Can't run** and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
-- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](sessions.md#home).
+- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](sessions.md#home) while the account is active.
 - A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select **Resume** to try again.
 
 A [service account](../getting-started/accounts.md#service-accounts) reaches only the repositories on its list that DAIV can reach, so on a schedule it owns, the access cause is a repository missing from that list or one DAIV can't reach. The row then reads, for example, `RT can't reach group/project`, and the schedule's page links the service account's page, where an admin adds the repository; otherwise remove the repository from the schedule.

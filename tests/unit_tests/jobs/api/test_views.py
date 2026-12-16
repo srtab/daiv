@@ -28,6 +28,7 @@ from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import (
     FakeRun,
+    amake_owned_merge_request,
     fake_acreate_run,
     grant_access,
     make_artifact,
@@ -1632,6 +1633,47 @@ async def _rt_waiting(service_account, *, submodule: str = "") -> Session:
             session=session, root_repo_id=RT_REPO, parent_repo_id=RT_REPO, path="lib", repo_id=submodule
         )
     return session
+
+
+@pytest.mark.django_db(transaction=True)
+class TestServiceAccountFollowUps:
+    @pytest.fixture(autouse=True)
+    async def _reachable(self, service_account, platform):
+        await _catalog_row(platform)
+        await _list(service_account, platform)
+
+    @pytest.mark.parametrize(
+        ("owner", "status", "runs"), [("itself", 202, 2), ("no one", 400, 1), ("a person", 400, 1)]
+    )
+    async def test_it_continues_only_a_thread_it_owns(
+        self, service_account, member_user, rt_client, owner, status, runs
+    ):
+        session = await _rt_waiting(service_account)
+        session.user = {"itself": service_account, "no one": None, "a person": member_user}[owner]
+        await session.asave(update_fields=["user"])
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == status
+        if status == 400:
+            assert "thread_id not found" in response.json()["detail"]
+        assert await Run.objects.filter(session=session).acount() == runs
+
+    async def test_its_merge_request_jobs_keep_running_in_the_persons_thread_that_owns_it(
+        self, service_account, member_user, rt_client, merge_request_platform
+    ):
+        merge_request_platform.get_merge_request.return_value = _open_merge_request(repo_id=RT_REPO)
+        owned = await amake_owned_merge_request(repo_id=RT_REPO, merge_request_iid=7, user=member_user)
+        await Session.objects.filter(pk=owned.session_id).aupdate(active_run_id="other", last_active_at=timezone.now())
+        body = {"repos": [{"repo_id": RT_REPO, "merge_request": 7}], "prompt": "/code-review"}
+
+        with _real_access():
+            responses = [await rt_client.post("/jobs", json=body) for _ in range(2)]
+
+        assert [response.json()["jobs"][0]["thread_id"] for response in responses] == [owned.session_id] * 2
+        runs = Run.objects.filter(session_id=owned.session_id, user=service_account)
+        assert await runs.acount() == 2
 
 
 async def _subscriber_client(service_account, username: str, level: str) -> tuple[User, TestAsyncClient]:

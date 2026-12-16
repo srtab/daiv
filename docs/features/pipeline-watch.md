@@ -67,6 +67,7 @@ The steps below give the same flow in text.
 
     | Condition | Reason when it fails |
     |---|---|
+    | The session doesn't belong to an inactive [service account](../getting-started/accounts.md#deactivate-a-service-account) | Service account inactive |
     | The watch is on for the repository and for this merge request | Watch off |
     | The pipeline ran on the commit DAIV last pushed | Not DAIV's commit |
     | No CI run looked at that commit yet | Already examined |
@@ -119,7 +120,7 @@ The **Fix CI failures** switch turns the watch on or off for one merge request. 
 
 ## Notifications
 
-Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](../getting-started/accounts.md#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
+Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](../getting-started/accounts.md#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. While the service account is inactive, DAIV starts no CI run on its merge requests and sends no **CI still failing** notification. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
 
 ---
 
