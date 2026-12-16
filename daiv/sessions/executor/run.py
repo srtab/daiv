@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from automation.agent.events import PublishResultRecorder
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
-    from automation.agent.session_links import RunUrlResolver, SessionLinksResolver
+    from automation.agent.session_links import SessionLinksResolver
     from automation.agent.usage_tracking import CostAwareUsageMetadataCallbackHandler
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.browser import SandboxBrowser
@@ -697,7 +697,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 tool_media_store=RunToolMediaStore(),
                 mcp_tools=await mcp_listing,
                 session_links=session_links,
-                run_url=_run_url(spec),
+                session_url=await _asession_url(spec),
                 is_merged=_is_merged,
                 delegator=delegator,
                 **spec.agent_options,
@@ -831,17 +831,18 @@ def _session_links(spec: RunSpec, settings: AgentSettings) -> SessionLinksResolv
     return partial(_abuild_session_links, spec.thread_id)
 
 
-def _run_url(spec: RunSpec) -> RunUrlResolver | None:
-    """What builds the run's own URL when the agent asks for it, whatever the session-link switches say; ``None`` for a
-    run with no ``Run`` to link to."""
-    if spec.thread_id is None or spec.run_id is None:
+async def _asession_url(spec: RunSpec) -> str | None:
+    """The session's absolute URL for the agent's prompt, whatever the session-link switches say; ``None`` for a
+    one-shot run, or when it can't be built."""
+    if spec.thread_id is None:
         return None
-    return partial(sync_to_async(Run.url_of), spec.thread_id, spec.run_id)
+    links = await _abuild_session_links(spec.thread_id)
+    return links.detail if links is not None else None
 
 
 async def _abuild_session_links(thread_id: str) -> SessionLinks | None:
-    """The session's absolute links; ``None`` when they can't be built: a link is cosmetic, so it never fails the
-    publish."""
+    """The session's absolute links; ``None`` when they can't be built: a link is cosmetic, so it never fails the run
+    or its publish."""
     kwargs = {"thread_id": thread_id}
     try:
         return await sync_to_async(
@@ -852,7 +853,7 @@ async def _abuild_session_links(thread_id: str) -> SessionLinks | None:
         )()
     except Exception:
         logger.warning(
-            "executor: could not build the session links for thread_id=%s; publishing without them",
+            "executor: could not build the session links for thread_id=%s; going on without them",
             thread_id,
             exc_info=True,
         )

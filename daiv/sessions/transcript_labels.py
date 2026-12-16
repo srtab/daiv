@@ -123,8 +123,6 @@ def transcript_labels() -> dict[str, str | list[str]]:
         "live_artifact_open": gettext("Opening artifact"),
         "row_published": gettext("Published"),
         "live_published": gettext("Publishing"),
-        "row_run_url": gettext("Got the run's link"),
-        "live_run_url": gettext("Getting the run's link"),
         "row_delegate": gettext("Delegated jobs"),
         "live_delegate": gettext("Delegating jobs"),
         "row_check_jobs": gettext("Checked delegated jobs"),

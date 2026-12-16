@@ -33,7 +33,6 @@ The agent loads these tools through `tool_search`, a tool that finds a tool by w
 | `web_fetch` | Fetch a URL, convert it to Markdown and answer a prompt about its content | When web fetch is on, which is the default. [Web fetch](env-variables.md#web-fetch) describes the settings. |
 | `publish_artifact` | Copy a workspace file, such as an HTML report, a CSV or a chart, into DAIV as an [artifact](../features/sessions.md#artifacts) and return its viewer URL. With `artifact_id`, it replaces the file of an artifact the session already published. | Always |
 | `fetch_artifact` | Copy an artifact the session already published back into `/workspace/tmp`, so the agent can revise it | Always |
-| `get_run_url` | Return the absolute URL of the run the agent is in, to [link to it from outside DAIV](../features/sessions.md#link-to-a-run-from-outside-daiv) | Always |
 | `check_delegated_jobs`, `cancel_delegated_jobs` | Check, or cancel, the jobs the agent delegated | When `delegate_jobs` is available |
 | MCP tools | The tools of the [MCP servers](../customization/mcp-tools.md) the run has, such as Sentry or Context7 | When an MCP server is enabled for the run |
 

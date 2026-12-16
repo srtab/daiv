@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add service accounts, so an integration's jobs run under an account of its own instead of a person's: admins choose the repositories it can work on and who hears and answers its runs ([#1967](https://github.com/srtab/daiv/pull/1967))
-- Let the agent link to its own run from what it posts outside DAIV, such as a tracker comment, when a prompt or a skill asks for the link ([#1976](https://github.com/srtab/daiv/pull/1976))
+- Let the agent link to its own session from what it posts outside DAIV, such as a tracker comment, when a prompt or a skill asks for the link ([#1976](https://github.com/srtab/daiv/pull/1976))
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))

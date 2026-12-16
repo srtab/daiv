@@ -148,7 +148,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         tool_media_store=ANY,
         mcp_tools=stack.list_tools.return_value,
         session_links=ANY,
-        run_url=None,
+        session_url=_session_links(spec.thread_id).detail,
         is_merged=ANY,
         delegator=ANY,
     )
@@ -1339,7 +1339,7 @@ async def test_it_hands_the_extra_options_to_the_clone_and_the_agent():
         tool_media_store=ANY,
         mcp_tools=[],
         session_links=ANY,
-        run_url=None,
+        session_url=_session_links(spec.thread_id).detail,
         is_merged=ANY,
         delegator=ANY,
         capture_patch=True,
@@ -1384,45 +1384,45 @@ async def test_a_session_run_on_a_repo_with_orchestration_gets_its_sessions_dele
         stack.delegator_for.assert_awaited_once_with(spec.thread_id)
 
 
-async def test_the_agent_gets_the_sessions_links_unbuilt():
+@pytest.mark.parametrize(
+    ("spec_overrides", "settings", "has_url"),
+    [
+        pytest.param({"thread_id": None}, agent_settings(), False, id="one-shot-run"),
+        pytest.param({}, agent_settings(site=site_snapshot(session_link_enabled=False)), True, id="off-site-wide"),
+        pytest.param({}, agent_settings(repo=RepositoryConfig(session_link=False)), True, id="off-per-repository"),
+    ],
+)
+async def test_a_session_run_gets_its_sessions_url_whatever_the_session_link_switches_say(
+    spec_overrides, settings, has_url
+):
+    spec = make_spec(**spec_overrides)
+
+    with agent_stack(_agent(), resolve=MagicMock(return_value=settings)) as stack:
+        await execute_run(spec)
+
+    expected = _session_links(spec.thread_id).detail if has_url else None
+    assert stack.create_agent.await_args.kwargs["session_url"] == expected
+
+
+async def test_the_agent_gets_what_builds_the_sessions_links():
     spec = make_spec()
 
     with agent_stack(_agent()) as stack:
         await execute_run(spec)
-        stack.build_absolute_url.assert_not_called()
         links = await stack.create_agent.await_args.kwargs["session_links"]()
 
     assert links == _session_links(spec.thread_id)
 
 
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("session_links", [True, False], ids=["links-on", "links-off"])
-async def test_the_agent_gets_its_own_runs_url_whatever_the_session_link_switch_says(session_links):
-    session, run = await _job_run()
-    settings = agent_settings(
-        site=site_snapshot(session_link_enabled=session_links), run=RunOverrides(model_names=("claude-4-7-opus",))
-    )
-
-    with (
-        agent_stack(_agent(), resolve=MagicMock(return_value=settings)) as stack,
-        patch("sessions.models.build_absolute_url", side_effect=lambda path: f"{SITE_URL}{path}") as build_url,
-    ):
-        await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))
-        build_url.assert_not_called()
-        url = await stack.create_agent.await_args.kwargs["run_url"]()
-
-    page = reverse("session_detail", kwargs={"thread_id": session.thread_id})
-    assert url == f"{SITE_URL}{page}#run-{run.pk}"
-
-
-async def test_session_links_that_cannot_be_built_publish_without_them(caplog):
-    """A link is cosmetic: a missing Sites row costs the publish its links, not its work."""
+async def test_session_links_that_cannot_be_built_leave_the_run_and_its_publish_without_them(caplog):
+    """A link is cosmetic: a missing Sites row costs the prompt and the publish their links, not the run its work."""
     with agent_stack(_agent()) as stack, caplog.at_level("WARNING", logger="daiv.sessions"):
         stack.build_absolute_url.side_effect = Site.DoesNotExist("no site")
         await execute_run(make_spec())
         links = await stack.create_agent.await_args.kwargs["session_links"]()
 
     assert links is None
+    assert stack.create_agent.await_args.kwargs["session_url"] is None
     assert "could not build the session links" in caplog.text
 
 

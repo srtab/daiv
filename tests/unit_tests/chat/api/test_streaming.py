@@ -121,12 +121,6 @@ def test_the_run_spec_carries_the_prompt_as_the_turns_input():
     assert _streamer(prompt="/help")._run_spec().input_messages == (HumanMessage(content="/help"),)
 
 
-def test_the_run_spec_names_the_turns_run_row_not_its_stream_id():
-    """The executor links and records by the ``Run`` row; the AG-UI ``run_id`` only names the stream."""
-    streamer = _streamer()
-    assert streamer._run_spec().run_id == streamer.chat_run.pk != streamer.run_id
-
-
 def test_a_blank_ref_runs_on_the_default_branch():
     streamer = _streamer(ref="")
     assert streamer._run_spec().ref is None

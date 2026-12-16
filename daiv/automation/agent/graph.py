@@ -49,7 +49,6 @@ from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import RepositoryMemoryMiddleware, build_agents_memory_middleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
-from automation.agent.middlewares.run_url import RunUrlMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
 from automation.agent.middlewares.slash_commands import SlashCommandMiddleware
@@ -59,7 +58,12 @@ from automation.agent.middlewares.tool_media import ToolImageNoticeMiddleware, T
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.profile import register as _register_harness_profile
-from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT, DAIV_SYSTEM_PROMPT, WRITE_TODOS_SYSTEM_PROMPT
+from automation.agent.prompts import (
+    AGENTS_MEMORY_SYSTEM_PROMPT,
+    DAIV_SYSTEM_PROMPT,
+    SESSION_LINK_SYSTEM_PROMPT,
+    WRITE_TODOS_SYSTEM_PROMPT,
+)
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.subagents import (
     EXPLORE_NAME,
@@ -84,7 +88,7 @@ if TYPE_CHECKING:
     from automation.agent.artifacts import ArtifactStore
     from automation.agent.delegation import JobDelegator
     from automation.agent.git_state import MergedCheck
-    from automation.agent.session_links import RunUrlResolver, SessionLinksResolver
+    from automation.agent.session_links import SessionLinksResolver
     from automation.agent.tool_media import ToolMediaStore
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.browser import SandboxBrowser
@@ -174,6 +178,13 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
     )
 
 
+def _session_link_system_prompt(session_url: str, settings: AgentSettings) -> str:
+    message = SESSION_LINK_SYSTEM_PROMPT.format(
+        session_url=session_url, allowed_on_git_platform=settings.features.session_link
+    )
+    return cast("str", message.content).strip()
+
+
 def _browser_middleware(browser: SandboxBrowser) -> AgentMiddleware:
     # Imported here so Stagehand loads only in processes that run a browser.
     from automation.agent.middlewares.browser import BrowserMiddleware
@@ -198,7 +209,7 @@ async def create_daiv_agent(
     middleware: list[AgentMiddleware] | None = None,
     ask_user_enabled: bool = True,
     session_links: SessionLinksResolver | None = None,
-    run_url: RunUrlResolver | None = None,
+    session_url: str | None = None,
     is_merged: MergedCheck | None = None,
     delegator: JobDelegator | None = None,
     fork_branch: bool = False,
@@ -226,7 +237,8 @@ async def create_daiv_agent(
         ask_user_enabled: Whether the agent may stop to ask the user; off when nobody can answer during the run.
         session_links: What builds the run's session links, from the run executor, for the publish to put in the commit
             and the merge request; ``None`` publishes without them.
-        run_url: What builds the run's own URL for ``get_run_url``, from the run executor; ``None`` binds no such tool.
+        session_url: The absolute URL of the run's session, for the agent to link to when asked; ``None`` leaves it out
+            of the system prompt.
         is_merged: Whether a merge request an earlier turn recorded was merged, from the run executor, so a run that has
             left its branch forgets it; ``None`` keeps it.
         delegator: What starts ``delegate_jobs`` sub-jobs, from the run executor unless the repository turns
@@ -253,7 +265,11 @@ async def create_daiv_agent(
     # the same root the main agent's prompt does (``dynamic_daiv_system_prompt`` derives the same value).
     working_directory = f"{agent_root}/"
     agents_memory = build_agents_memory_middleware(
-        backend, agent_root, ctx.config.context_file_name, AGENTS_MEMORY_SYSTEM_PROMPT
+        backend,
+        agent_root,
+        ctx.config.context_file_name,
+        AGENTS_MEMORY_SYSTEM_PROMPT,
+        session_prompt=_session_link_system_prompt(session_url, settings) if session_url else None,
     )
 
     # Bound before subagents are built so the general-purpose and custom subagents inherit the
@@ -338,11 +354,6 @@ async def create_daiv_agent(
         *([WebFetchMiddleware()] if settings.web_fetch_enabled else []),
         *([ArtifactsMiddleware(workspace=workspace, store=artifact_store)] if artifact_store is not None else []),
         *([ToolMediaMiddleware(store=tool_media_store)] if tool_media_store is not None else []),
-        *(
-            [RunUrlMiddleware(run_url=run_url, allowed_on_git_platform=settings.features.session_link)]
-            if run_url is not None
-            else []
-        ),
         *([_browser_middleware(workspace.browser)] if workspace.browser is not None else []),
         # Takes the slot of deepagents' UnsupportedContentMiddleware, innermost, by name.
         ToolImageNoticeMiddleware(),

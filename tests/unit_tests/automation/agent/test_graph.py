@@ -24,8 +24,7 @@ from automation.agent.middlewares.deferred_tools import DeferredToolsMiddleware
 from automation.agent.middlewares.ensure_response import ensure_non_empty_response
 from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
-from automation.agent.middlewares.memory import build_agents_memory_middleware
-from automation.agent.middlewares.run_url import GET_RUN_URL_TOOL_NAME, RunUrlMiddleware
+from automation.agent.middlewares.memory import RepositoryMemoryMiddleware, build_agents_memory_middleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
@@ -169,20 +168,41 @@ async def test_without_an_artifact_store_the_agent_has_no_artifact_tools():
     assert FETCH_ARTIFACT_TOOL_NAME not in tools
 
 
+def _prompt_with_memory(built: SimpleNamespace, instructions: str) -> str:
+    """The system prompt once the memory middleware, the last to append to it, has loaded ``instructions``."""
+    [memory] = [m for m in _middleware(built) if isinstance(m, MemoryMiddleware)]
+    request = ModelRequest(
+        model=MagicMock(),
+        messages=[],
+        system_message=SystemMessage("base"),
+        state={"memory_contents": {memory.sources[0]: instructions}},
+        runtime=MagicMock(),
+    )
+    return memory.modify_request(request).system_message.text
+
+
+@pytest.mark.parametrize("session_links", [True, False], ids=["links-on", "links-off"])
+async def test_the_system_prompt_ends_on_the_sessions_url_and_the_switch_keeps_it_off_the_git_platform(session_links):
+    url = "https://daiv.test/dashboard/sessions/t-1/"
+    built = await _build(_disk_workspace(), site_overrides={"session_link_enabled": session_links}, session_url=url)
+
+    shared, link = _prompt_with_memory(built, "Run tests.").split("\n\n## Link to this session\n\n")
+    assert "Run tests." in shared
+    assert url not in shared
+    assert url in link
+    assert ("Links to DAIV are turned off" in link) is not session_links
+
+
+async def test_a_run_with_no_session_url_has_no_link_section():
+    assert "Link to this session" not in _prompt_with_memory(await _build(_disk_workspace()), "Run tests.")
+
+
 async def test_memory_files_load_with_daivs_guidelines_not_deepagents():
     built = await _build(_disk_workspace())
 
     [memory] = [m for m in _middleware(built) if isinstance(m, MemoryMiddleware)]
     assert memory.sources == built.create_deep_agent.call_args.kwargs["memory"]
-    request = ModelRequest(
-        model=MagicMock(),
-        messages=[],
-        system_message=SystemMessage("base"),
-        state={"memory_contents": {memory.sources[0]: "Run tests with `make test`."}},
-        runtime=MagicMock(),
-    )
-
-    system_prompt = memory.modify_request(request).system_message.text
+    system_prompt = _prompt_with_memory(built, "Run tests with `make test`.")
     assert "Run tests with `make test`." in system_prompt
     assert "change them only when the user asks you to" in system_prompt
     assert "edit_file" not in system_prompt
@@ -214,9 +234,25 @@ def test_deepagents_puts_daivs_memory_and_summarization_in_its_default_slots():
     default = _final_stack(model=model, backend=backend, memory=memory.sources)
     merged = _final_stack(model=model, backend=backend, memory=memory.sources, middleware=[summarization, memory])
 
-    assert [type(m) for m in merged] == [type(m) for m in default]
+    assert [m.name for m in merged] == [m.name for m in default]
     assert merged.index(memory) == next(i for i, m in enumerate(default) if isinstance(m, MemoryMiddleware))
     assert summarization in merged
+
+
+def test_the_memory_slot_appends_to_the_system_prompt_after_daivs_own_middleware():
+    """The session's URL goes in that slot, so anything appended after it would leave the cache sessions share."""
+    backend = StateBackend()
+    memory = build_agents_memory_middleware(backend, "/repo", "AGENTS.md", AGENTS_MEMORY_SYSTEM_PROMPT)
+    repository_memory = RepositoryMemoryMiddleware(enabled=True)
+
+    stack = _final_stack(
+        model=ChatAnthropic(model="claude-sonnet-5-5", api_key="sk-ant-not-used"),
+        backend=backend,
+        memory=memory.sources,
+        middleware=[memory, dynamic_daiv_system_prompt, repository_memory],
+    )
+
+    assert stack.index(dynamic_daiv_system_prompt) < stack.index(repository_memory) < stack.index(memory)
 
 
 def test_ask_user_question_is_always_loaded():
@@ -333,10 +369,10 @@ def test_the_browser_tools_are_deferred():
     assert not BROWSER_TOOL_NAMES & ALWAYS_LOADED_TOOLS
 
 
-async def _first_request(workspace, **agent_kwargs) -> ModelRequest:
+async def _first_request(workspace) -> ModelRequest:
     """The main agent's first model request as the deferred-tools middleware sends it, over the stack's real tools."""
     middleware = _middleware(
-        await _build(workspace, site_overrides={"web_fetch_enabled": True, "web_search_enabled": True}, **agent_kwargs)
+        await _build(workspace, site_overrides={"web_fetch_enabled": True, "web_search_enabled": True})
     )
     tools = [t for m in middleware for t in (getattr(m, "tools", None) or []) if isinstance(t, BaseTool)]
     context = SimpleNamespace(
@@ -383,31 +419,6 @@ async def test_a_run_that_never_uses_the_browser_pays_only_three_index_lines():
     assert sorted(line.split(":", 1)[0] for line in added) == sorted(BROWSER_TOOL_NAMES)
     assert [line for line in on.system_prompt.splitlines() if line not in added] == off_lines
     assert sum(len(line) + 1 for line in added) / _input_size(off) < 0.02
-
-
-async def test_the_run_url_stays_out_of_the_prompt_sessions_share():
-    """Two runs send the same system prompt and tools, so the cached prefix holds; the URL comes only from the tool."""
-    urls = [AsyncMock(return_value=f"https://daiv.test/dashboard/sessions/t-{i}/#run-r-{i}") for i in (1, 2)]
-    first, second = [await _first_request(_sandbox_workspace()[0], run_url=url) for url in urls]
-
-    assert first.system_prompt == second.system_prompt
-    assert [convert_to_openai_tool(t) for t in first.tools] == [convert_to_openai_tool(t) for t in second.tools]
-    assert GET_RUN_URL_TOOL_NAME not in {t.name for t in first.tools}
-    assert f"\n{GET_RUN_URL_TOOL_NAME}: " in first.system_prompt
-    for url in urls:
-        url.assert_not_awaited()
-
-
-@pytest.mark.parametrize("session_links", [True, False], ids=["links-on", "links-off"])
-async def test_the_session_link_switch_reaches_the_run_url_tool_without_removing_it(session_links):
-    built = await _build(_disk_workspace(), site_overrides={"session_link_enabled": session_links}, run_url=AsyncMock())
-
-    [run_url] = [m for m in _middleware(built) if isinstance(m, RunUrlMiddleware)]
-    assert run_url._allowed_on_git_platform is session_links
-
-
-async def test_a_run_with_no_url_gets_no_run_url_tool():
-    assert not any(isinstance(m, RunUrlMiddleware) for m in _middleware(await _build(_disk_workspace())))
 
 
 def test_the_image_notice_replaces_deepagents_unsupported_content_middleware_in_place():

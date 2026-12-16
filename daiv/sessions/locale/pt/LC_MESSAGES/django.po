@@ -790,12 +790,6 @@ msgstr "Publicou"
 msgid "Publishing"
 msgstr "A publicar"
 
-msgid "Got the run's link"
-msgstr "Obteve a ligação da execução"
-
-msgid "Getting the run's link"
-msgstr "A obter a ligação da execução"
-
 msgid "Delegated jobs"
 msgstr "Delegou tarefas"
 

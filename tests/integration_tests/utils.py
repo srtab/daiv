@@ -175,7 +175,7 @@ INBOX_MODELS = _models_from_env("DAIV_EVAL_INBOX_MODELS", [EVAL_MODEL])
 DELEGATION_MODELS = _models_from_env("DAIV_EVAL_DELEGATION_MODELS", [EVAL_MODEL])
 BROWSER_MODELS = _models_from_env("DAIV_EVAL_BROWSER_MODELS", [EVAL_MODEL])
 VERIFICATION_MODELS = _models_from_env("DAIV_EVAL_VERIFICATION_MODELS", [EVAL_MODEL])
-RUN_URL_MODELS = _models_from_env("DAIV_EVAL_RUN_URL_MODELS", [EVAL_MODEL])
+SESSION_URL_MODELS = _models_from_env("DAIV_EVAL_SESSION_URL_MODELS", [EVAL_MODEL])
 
 
 def _is_frozen_tools_model(model_spec: str) -> bool:
@@ -228,9 +228,9 @@ DEFERRED_CACHE_INLINE_MODELS = _models_from_env(
 DEFERRED_CACHE_FROZEN_MODELS = _models_from_env("DAIV_EVAL_DEFERRED_CACHE_FROZEN_MODELS", [ModelName.CLAUDE_SONNET_5_5])
 
 # A case's result is the majority of its repetitions. 1 is for local iteration and is not a gate.
-EVAL_RUN_URL = "https://daiv.example.com/dashboard/sessions/5b0c6f1e/#run-9d41c7a2"
-
 EVAL_REPEATS = int(os.environ.get("DAIV_EVAL_REPEATS", "3"))
+
+EVAL_SESSION_URL = "https://daiv.example.com/dashboard/sessions/5b0c6f1e-9d41-4c7a-8f02-6e1d3ab7c254/"
 
 
 def final_text(messages: Sequence[BaseMessage]) -> str:
@@ -267,10 +267,6 @@ async def run_in_sandbox(session: SandboxSession, *commands: str) -> list[tuple[
     return [(result.exit_code, result.output) for result in response.results]
 
 
-async def _eval_run_url() -> str:
-    return EVAL_RUN_URL
-
-
 async def run_agent_once(
     model_name: str,
     prompt: str | Sequence[BaseMessage],
@@ -299,7 +295,7 @@ async def run_agent_once(
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
-            run_url=_eval_run_url,
+            session_url=EVAL_SESSION_URL,
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
         result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})

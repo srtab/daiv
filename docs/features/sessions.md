@@ -490,23 +490,23 @@ Unlike the description, the trailer is per commit and append-only. It survives a
 
 An admin turns both off for the whole instance under **Configuration** → **Agent** → **Link sessions from merge requests**, or for one repository with `session_link: false` in `.daiv.yml` ([Repository configuration](../customization/repository-config.md) lists it).
 
-## Link to a run from outside DAIV
+## Link to a session from outside DAIV
 
-When the agent posts somewhere else, such as a comment on a Jira issue through an [MCP server](../customization/mcp-tools.md), the comment can link back to the run that wrote it. The agent gets the link from its `get_run_url` tool, which returns the run's [link target](#session-detail):
-
-```text
-https://daiv.example.com/dashboard/sessions/<thread_id>/#run-<run_id>
-```
-
-The link still opens on that run after later messages add more runs to the session. Opening it needs a DAIV account that can see the session.
-
-The agent adds the link only when you ask for it, in the prompt or in a [skill](../customization/agent-skills.md). For example, a skill that analyzes a ticket can end with this instruction:
+When the agent posts somewhere else, such as a comment on a Jira issue through an [MCP server](../customization/mcp-tools.md), the comment can link back to the session that wrote it:
 
 ```text
-Post a two-sentence summary as a comment on the ticket. End it with a link to this run: call `get_run_url` for the address.
+https://daiv.example.com/dashboard/sessions/<thread_id>/
 ```
 
-**Link sessions from merge requests** and `session_link` do not take the tool away, because they are about the git platform only. When either is off, the tool also tells the agent to keep the link out of commits, merge requests, issues and comments on GitLab or GitHub. That is an instruction to the model, and DAIV does not check what the agent posts.
+The agent knows this address in every session, but adds it only when you ask for it, in the prompt or in a [skill](../customization/agent-skills.md). For example, a skill that analyzes a ticket can end with this instruction:
+
+```text
+Post a two-sentence summary as a comment on the ticket, and end it with a link to this session.
+```
+
+Opening the link needs a DAIV account that can see the session. A finished session opens at the answer of its last run, so after a follow-up message that is the newer answer, not the one the comment came from.
+
+**Link sessions from merge requests** and `session_link` are about the git platform, so turning them off does not stop the agent from linking the session in a ticket. It does tell the agent to keep the link out of commits, merge requests, issues and comments on GitLab or GitHub. That is an instruction to the model, and DAIV does not check what the agent posts.
 
 ## Related pages
 

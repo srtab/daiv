@@ -584,7 +584,6 @@
         basename(pickKeyOrPartial(args, ["path"], argsStr) ?? ""),
       category: { key: "artifact" },
     }),
-    get_run_url: () => ({ icon: "link", key: "run_url", category: { key: "other" } }),
     ask_user_question: ({ args, argsStr }) => {
       const questions = pickKey(args, ["questions"]);
       const text = Array.isArray(questions) ? questions[0]?.question : partialStringArg(argsStr, "question");
