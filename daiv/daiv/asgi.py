@@ -10,16 +10,18 @@ https://docs.djangoproject.com/en/stable/howto/deployment/asgi/
 """
 
 import asyncio
+import contextvars
 import logging
 import os
 import signal
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from django.core.asgi import get_asgi_application
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import ThreadSensitiveContext, sync_to_async
 from starlette.responses import JSONResponse
 
 if TYPE_CHECKING:
@@ -101,6 +103,11 @@ class Application:
             await mcp_app(scope, receive, send)
             return
 
+        # uvicorn can start a request in the context of the previous one on its connection (python/cpython#140947):
+        # it would run on that request's thread, which ends first and takes the database connection with it.
+        await asyncio.create_task(self._serve(scope, receive, send), context=contextvars.Context())
+
+    async def _serve(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
         if scope["type"] in ("http", "websocket") and _is_mcp_path(path):
             try:
@@ -113,7 +120,25 @@ class Application:
                 return
             await _dispatch_with_connection_management(mcp_app, scope, receive, send)
         else:
-            await django_application(scope, receive, send)
+            await self._serve_django(scope, receive, send)
+
+    @staticmethod
+    async def _serve_django(scope: Scope, receive: Receive, send: Send) -> None:
+        """Run Django on a thread of the request's own, and close that thread's connections after its last work.
+
+        Django's own cleanup is not always last: when the client disconnects as a sync middleware hands over to async
+        code, ``request_finished`` runs before the view, which then opens a connection the pool never gets back.
+        """
+        thread = ThreadPoolExecutor(max_workers=1)
+        try:
+            async with ThreadSensitiveContext(executor=thread):
+                try:
+                    await django_application(scope, receive, send)
+                finally:
+                    # Shielded: cancelling the wait would take the close off the thread's queue.
+                    await asyncio.shield(asyncio.wrap_future(thread.submit(connections.close_all)))
+        finally:
+            thread.shutdown(wait=False)
 
     def _acting_on_lifespan(self, receive: Receive) -> Receive:
         """``receive`` for the lifespan protocol, acting on each message before the MCP app gets it: at startup, stop

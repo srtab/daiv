@@ -1,12 +1,18 @@
 import asyncio
 import json
 import signal
+from types import ModuleType
 from unittest.mock import AsyncMock, Mock
 
 import django
+from django.core.handlers.asgi import ASGIHandler
+from django.db import connections
+from django.http import HttpResponse
+from django.urls import path
 
 import httpx2
 import pytest
+from asgiref.sync import ThreadSensitiveContext, async_to_sync, markcoroutinefunction, sync_to_async
 from mcp_api.server import mcp
 
 import daiv
@@ -209,3 +215,104 @@ async def test_a_signal_left_to_its_default_action_is_not_chained(asgi, monkeypa
 
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
     await lifespan.shut_down()
+
+
+class _Request:
+    """One GET to ``daiv.asgi.application`` that records whether its thread still holds the connection it opened."""
+
+    def __init__(self, asgi, settings, monkeypatch):
+        self.holds_connection: bool | None = None
+        self.disconnected = asyncio.Event()
+        self._app = asgi.application
+        self._asgi = asgi
+        self._settings = settings
+        self._monkeypatch = monkeypatch
+
+    def open_connection(self):
+        connection = connections["default"]
+        connection.ensure_connection()
+        self._monkeypatch.setattr(connection, "close", self._connection_closed)
+        self.holds_connection = True
+
+    def _connection_closed(self):
+        self.holds_connection = False
+
+    def serve_with(self, view):
+        urls = ModuleType("urls")
+        urls.urlpatterns = [path("", view)]
+        self._settings.ROOT_URLCONF, self._settings.MIDDLEWARE = urls, []
+        self._monkeypatch.setattr(self._asgi, "django_application", ASGIHandler())
+
+    async def get(self, url_path="/", send=None):
+        body = [{"type": "http.request", "body": b"", "more_body": False}]
+
+        async def receive():
+            if body:
+                return body.pop()
+            await self.disconnected.wait()
+            return {"type": "http.disconnect"}
+
+        scope = {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "path": url_path,
+            "query_string": b"",
+            "headers": [],
+        }
+        await self._app(scope, receive, send or AsyncMock())
+
+
+async def test_a_disconnect_during_the_hand_over_to_async_code_still_closes_the_connection(asgi, settings, monkeypatch):
+    request = _Request(asgi, settings, monkeypatch)
+    loop = asyncio.get_running_loop()
+
+    async def client_disconnects():
+        request.disconnected.set()
+        for _ in range(50):  # Django drops the view and sends request_finished, all before the view's bridge starts
+            await asyncio.sleep(0)
+
+    async def nothing():
+        pass
+
+    def entering_the_bridge():
+        asyncio.run_coroutine_threadsafe(client_disconnects(), loop).result(timeout=5)
+        return nothing()
+
+    def view(http_request):
+        async_to_sync(markcoroutinefunction(entering_the_bridge))()
+        request.open_connection()
+        return HttpResponse()
+
+    request.serve_with(view)
+    await request.get()
+
+    assert request.holds_connection is False
+
+
+@pytest.mark.parametrize("url_path", ["/", "/mcp"])
+async def test_a_request_started_in_another_ones_context_closes_its_connection(asgi, settings, monkeypatch, url_path):
+    request = _Request(asgi, settings, monkeypatch)
+    answering, other_ended = asyncio.Event(), asyncio.Event()
+
+    def view(http_request):
+        request.open_connection()
+        return HttpResponse()
+
+    async def mcp_app(scope, receive, send):
+        await sync_to_async(request.open_connection)()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message):
+        answering.set()
+        await other_ended.wait()
+
+    request.serve_with(view)
+    monkeypatch.setattr(asgi, "_get_mcp_application", lambda: mcp_app)
+    async with ThreadSensitiveContext():
+        served = asyncio.create_task(request.get(url_path, send))
+        await asyncio.wait_for(answering.wait(), timeout=5)
+    other_ended.set()
+    await served
+
+    assert request.holds_connection is False
