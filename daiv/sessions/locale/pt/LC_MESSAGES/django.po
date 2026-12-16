@@ -314,9 +314,6 @@ msgstr "Inicie a sua primeira execução"
 msgid "Kick off an agent on one of your repositories and it will show up here."
 msgstr "Inicie um agente num dos seus repositórios e aparecerá aqui."
 
-msgid "New"
-msgstr "Novo"
-
 msgid "View session"
 msgstr "Ver sessão"
 

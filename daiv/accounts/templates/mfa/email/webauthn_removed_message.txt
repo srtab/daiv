@@ -6,6 +6,6 @@
 {% blocktranslate %}IP address: {{ ip }}{% endblocktranslate %}
 {% blocktranslate %}Browser: {{ user_agent }}{% endblocktranslate %}
 
-{% translate "If you did not remove this passkey yourself, you can still sign in with a one-time code sent to your email and review your passkeys from your account menu." %}
+{% translate "If you did not remove this passkey yourself, you can still sign in with a one-time code sent to your email and review your passkeys under Passkeys in DAIV's settings." %}
 
 — DAIV{% endautoescape %}

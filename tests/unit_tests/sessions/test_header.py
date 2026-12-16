@@ -73,6 +73,10 @@ def _catalog(slug: str, html_url: str, provider: str = "gitlab") -> None:
     RepositoryCatalog.objects.create(provider=provider, slug=slug, html_url=html_url, synced_at=timezone.now())
 
 
+def _shown_runs(session: Session) -> list[Run]:
+    return [*session.runs.with_session_status().order_by("created_at")]
+
+
 @pytest.mark.django_db
 def test_latest_run_payload_is_none_without_runs():
     assert latest_run_payload([], "") is None
@@ -94,7 +98,7 @@ def test_latest_run_payload_describes_the_newest_run(status, variant, label):
     _run(session, status=RunStatus.FAILED)
     latest = _run(session, status=status)
 
-    payload = latest_run_payload([*session.runs.order_by("created_at")], "again")
+    payload = latest_run_payload(_shown_runs(session), "again")
 
     assert payload == {
         "marker_id": f"run-status-{latest.id}",
@@ -144,9 +148,9 @@ def test_retry_for_reads_no_ownership_without_a_run_to_retry(member_user, django
 def test_latest_run_payload_carries_when_the_run_finished():
     session = _session()
     finished = timezone.now()
-    run = _run(session, finished_at=finished)
+    _run(session, finished_at=finished)
 
-    assert latest_run_payload([run], "")["finished_at"] == finished.isoformat()
+    assert latest_run_payload(_shown_runs(session), "")["finished_at"] == finished.isoformat()
 
 
 @pytest.mark.django_db
@@ -409,9 +413,10 @@ def test_build_session_header_gathers_the_pages_context(policy):
     session = _session()
     _owned(session)
     _ci_event(session, EventKind.CI_PASSED, wake=False)
-    runs = [_run(session), _run(session)]
+    _run(session)
+    _run(session)
 
-    header = _header(session, runs, user=_viewer())
+    header = _header(session, _shown_runs(session), user=_viewer())
 
     assert header["latest_run"]["label"] == "Done"
     assert [item["status"] for item in header["ci"]] == ["passing"]
@@ -427,7 +432,7 @@ def test_latest_marker_id_names_the_red_publish_entry_of_a_failed_publish_run():
     turns = [{"id": "h1", "role": "user", "segments": []}, {"id": "a1", "role": "assistant", "segments": []}]
 
     annotated = annotate_transcript(turns, [run])
-    payload = latest_run_payload([run], "again")
+    payload = latest_run_payload(_shown_runs(session), "again")
 
     assert annotated[-1]["publish"][0]["id"] == payload["marker_id"]
 

@@ -261,3 +261,20 @@ def test_coming_back_into_view_announces_once():
     """Runs may have started and finished while the stream was closed, unseen."""
     state = drive({}, visibility=["hidden", "visible"])
     assert _runs_changed(state) == 1
+
+
+def _sidebar_changed(state) -> int:
+    return [event["type"] for event in state["dispatched"]].count("daiv:sidebar-changed")
+
+
+def test_a_frame_that_changes_what_needs_you_refreshes_the_lists():
+    """In another session the notification bell hears, or a key: no run of the user's own moves for either."""
+    state = drive({"needs_you_count": 2}, frames=[{"needs_you_count": 1}, {"needs_you_count": 0}])
+
+    assert (state["needsYou"], _sidebar_changed(state), _runs_changed(state)) == (0, 2, 0)
+
+
+def test_the_seed_and_an_unchanged_needs_you_count_refresh_nothing():
+    state = drive({"needs_you_count": 2}, frames=[{"needs_you_count": 2}, {"unread_count": 4}])
+
+    assert _sidebar_changed(state) == 0

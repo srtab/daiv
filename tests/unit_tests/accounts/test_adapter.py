@@ -7,6 +7,7 @@ from django.core import mail
 from django.urls import reverse
 
 import pytest
+from bs4 import BeautifulSoup
 from pydantic import SecretStr
 
 from accounts.adapter import AccountAdapter, SocialAccountAdapter
@@ -67,6 +68,15 @@ class TestAccountAdapterSendNotificationMail:
         message = mail.outbox[0]
         assert "A passkey was removed" in message.subject
         assert "IP address" in message.body
+
+    @pytest.mark.parametrize("prefix", ["mfa/email/webauthn_added", "mfa/email/webauthn_removed"])
+    def test_passkey_notifications_name_where_passkeys_are(self, user_in_db, prefix):
+        self._notify(user_in_db, prefix)
+
+        html = " ".join(BeautifulSoup(mail.outbox[0].alternatives[0][0], "html.parser").get_text().split())
+        for text in (mail.outbox[0].body, html):
+            assert "Passkeys in DAIV's settings" in text
+            assert "account menu" not in text
 
     def test_non_passkey_prefix_falls_through_to_allauth(self, user_in_db):
         # Non-passkey prefixes (TOTP/recovery codes, not mounted in this repo) go to

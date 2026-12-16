@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage
 from sessions.artifacts import serialize_artifact
 from sessions.delegation import Delegations
 from sessions.executor.lock import LiveRun, SessionActivity
+from sessions.inbox.merge_request_jobs import NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import CHAT_PROMPT_MAX_LENGTH, Run, RunArtifact, RunStatus, Session, SessionOrigin
 from sessions.transcript import (
@@ -242,6 +243,16 @@ def test_a_leg_its_delegating_session_cancelled_renders_aborted_marker():
         "status": "aborted",
         "message": CANCELLED_BY_COORDINATOR_MESSAGE,
     }
+
+
+@pytest.mark.parametrize("trigger_type", [SessionOrigin.API_JOB, SessionOrigin.CHAT])
+@pytest.mark.parametrize("reason", [NOT_STARTED_MERGED, NOT_STARTED_CLOSED])
+def test_a_merge_request_job_that_never_ran_renders_an_aborted_marker_with_why(reason, trigger_type):
+    run = _run("r1", status=RunStatus.FAILED, error_message=reason, trigger_type=trigger_type)
+
+    marker = annotate_transcript([], [run])[-1]
+
+    assert (marker["status"], marker["message"]) == ("aborted", reason)
 
 
 @pytest.mark.parametrize("label", [NOT_RUN_MERGED, NOT_RUN_CLOSED])

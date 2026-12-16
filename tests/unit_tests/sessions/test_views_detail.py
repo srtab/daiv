@@ -21,6 +21,7 @@ from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
 from sessions.executor.lock import STALE_RUN_MINUTES
 from sessions.hydration import HydratedThread
+from sessions.inbox.merge_request_jobs import NOT_STARTED_CLOSED
 from sessions.models import (
     EventFailure,
     EventKind,
@@ -1459,6 +1460,19 @@ def test_detail_status_is_the_latest_runs(member_client, member_user, status, va
     assert (payload["label"], payload["variant"]) == (label, variant)
     assert b'id="session-header"' in resp.content
     assert f">{label}</span>" in _topbar(resp)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_STARTED_CLOSED}])
+def test_detail_says_stopped_for_a_latest_run_that_was_stopped_or_never_ran(member_client, member_user, fields):
+    session = _create_session(user=member_user)
+    _create_run(session, status=RunStatus.FAILED, **fields)
+
+    resp = _get_detail(member_client, session)
+
+    payload = resp.context["header"]["latest_run"]
+    assert (payload["label"], payload["variant"]) == ("Stopped", "pending")
+    assert ">Stopped</span>" in _topbar(resp)
 
 
 @pytest.mark.django_db

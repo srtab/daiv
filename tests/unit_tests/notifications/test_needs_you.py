@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, time, timedelta
 
-from django.db import connection
+from django.db import OperationalError, connection
+from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -13,6 +14,7 @@ from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou, NeedsYouItem
 from notifications.outcomes import ENVELOPE_OUTCOMES, KEY_EXPIRED, KEY_EXPIRING
+from sessions.inbox.merge_request_jobs import NOT_STARTED_ACCESS_DENIED, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import APIKey, Role, User
@@ -55,6 +57,16 @@ class TestCount:
 
         assert len(NeedsYou(member_user).items()) == 10
 
+    @pytest.mark.parametrize(
+        ("error_message", "listed"),
+        [(NOT_STARTED_MERGED, 0), (NOT_STARTED_CLOSED, 0), (NOT_STARTED_ACCESS_DENIED, 1), ("boom", 1)],
+    )
+    def test_a_job_whose_merge_request_ended_before_it_started_is_no_failure(self, member_user, error_message, listed):
+        session = _session(member_user, SessionOrigin.API_JOB, status=RunStatus.FAILED)
+        session.runs.update(error_message=error_message)
+
+        assert NeedsYou(member_user).count() == len(NeedsYou(member_user).items()) == listed
+
     def test_count_takes_a_fixed_number_of_queries(self, member_user):
         _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
         with CaptureQueriesContext(connection) as one:
@@ -76,8 +88,68 @@ class TestCount:
         assert sum("socialaccount" in query["sql"] for query in queries) == 1
 
 
+def _request(user):
+    request = RequestFactory().get("/")
+    request.user = user
+    return request
+
+
+@pytest.mark.django_db
+class TestOfRequest:
+    def test_reads_once_for_everything_on_the_page(self, member_user, mocker):
+        _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        request = _request(member_user)
+        items = mocker.spy(NeedsYou, "items")
+
+        first, second = NeedsYou.of_request(request), NeedsYou.of_request(request)
+
+        assert [item.outcome.key for item in first] == ["failed"]
+        assert second is first
+        assert items.call_count == 1
+
+    def test_nothing_waiting_is_not_read_again(self, member_user, mocker):
+        request = _request(member_user)
+        items = mocker.spy(NeedsYou, "items")
+
+        assert NeedsYou.of_request(request) == NeedsYou.of_request(request) == []
+        assert items.call_count == 1
+
+    def test_a_failed_read_raises_each_time_and_is_tried_and_logged_once(self, member_user, mocker, caplog):
+        request = _request(member_user)
+        items = mocker.patch.object(NeedsYou, "items", side_effect=OperationalError("gone"))
+
+        with caplog.at_level("ERROR", logger="daiv.notifications"):
+            for _ in range(2):
+                with pytest.raises(OperationalError):
+                    NeedsYou.of_request(request)
+
+        assert items.call_count == 1
+        assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
 def _pause(session):
     return make_event(session, EventKind.CI_FAILED, wake=False, reason=QuietReason.RUN_LIMIT)
+
+
+@pytest.mark.django_db
+class TestThreadId:
+    def test_items_about_a_session_carry_it(self, member_user):
+        waiting = _session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT)
+        paused = _session(member_user, SessionOrigin.PIPELINE_WEBHOOK)
+        _pause(paused)
+
+        assert [item.thread_id for item in NeedsYou(member_user).items()] == [waiting.thread_id, paused.thread_id]
+
+    def test_schedule_account_and_key_items_carry_none(self, admins, service_account):
+        TestServiceAccountSchedules()._failing(service_account)
+        TestServiceAccountCantRun._failing(service_account)
+        _key(service_account, expires_at=timezone.now() + timedelta(days=3))
+
+        assert [(item.outcome.key, item.thread_id) for item in NeedsYou(admins[0]).items()] == [
+            ("cant-run", ""),
+            ("cant-run", ""),
+            ("key-expiring", ""),
+        ]
 
 
 @pytest.mark.django_db

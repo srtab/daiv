@@ -17,6 +17,7 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext
 from django.views.generic import DetailView, ListView, TemplateView, View
 
+from notifications.needs_you import NeedsYou
 from sessions.filters import SCOPE_ALL, SCOPE_CHOICES, SCOPE_MINE
 from sessions.spend_ledger import COLUMNS, SpendLedger
 from skills.models import SkillInvocation
@@ -31,7 +32,7 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
-from dashboard.schedule_list import DONE, ScheduleBoard
+from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
@@ -157,10 +158,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         has_started_runs = home.has_started_runs(user)
-        needs_you = home.needs_you_panel(user)
         context.update({
-            "needs_you": needs_you,
-            "needs_you_count": needs_you["total"],
+            "needs_you": home.needs_you_panel(NeedsYou.of_request(self.request)),
             "has_started_runs": has_started_runs,
             "your_week": home.your_week(user) if has_started_runs else None,
             "ways": home.ways_to_use(),
@@ -305,19 +304,24 @@ class SkillUsageView(AdminRequiredMixin, SkillPageMixin, TemplateView):
 
 
 class SidebarListsView(LoginRequiredMixin, TemplateView):
-    """The sidebar's two lists alone, for the sidebar to swap in when runs start or finish."""
+    """What the sidebar lists, alone, for the sidebar to swap in when any of it may have changed."""
 
     template_name = "dashboard/_sidebar_lists.html"
 
     def get_context_data(self, **kwargs):
         query = self.request.GET
-        try:
-            limit = int(query.get("limit", SESSIONS_PAGE))
-        except ValueError:
-            limit = SESSIONS_PAGE
-        lists = Sidebar(self.request.user, viewing=query.get("viewing", "")).lists(limit=limit)
+        sidebar = Sidebar.for_request(
+            self.request, viewing=query.get("viewing", ""), viewing_schedule=self._number("schedule", None)
+        )
+        lists = sidebar.lists(limit=self._number("limit", SESSIONS_PAGE))
         # The page's section, not this endpoint's: the rows highlight the section the sidebar is on.
         return super().get_context_data(nav_sidebar=lists, nav_active_section=query.get("section", ""), **kwargs)
+
+    def _number[T](self, name: str, default: T) -> int | T:
+        try:
+            return int(self.request.GET.get(name, ""))
+        except ValueError:
+            return default
 
 
 class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
@@ -407,10 +411,12 @@ class ScheduleListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         rows = self.board.rows(list(context["schedules"]))
+        shown = {firing.outcome.key for row in rows for firing in row.firings if firing}
         return {
             **context,
             "rows": rows,
-            "shows_done": any(firing and firing.outcome.key == DONE.key for row in rows for firing in row.firings),
+            "shows_done": DONE.key in shown,
+            "shows_stopped": STOPPED.key in shown,
             "counts": self.board.counts(),
             "countdown_formats": countdown_formats(),
             "schedule_templates": ScheduleTemplate.picker_payload(),

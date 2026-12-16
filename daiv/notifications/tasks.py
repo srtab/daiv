@@ -14,7 +14,7 @@ from django.utils.translation import gettext
 
 from asgiref.sync import sync_to_async
 from crontask import cron
-from sessions.legs import Leg
+from sessions.inbox.merge_request_jobs import NEVER_RAN_MESSAGES
 from sessions.live.notify import aneeds_you_changed
 from sessions.models import Run, RunStatus, SessionOrigin
 
@@ -149,8 +149,8 @@ async def classify_run_task(run_id: str) -> None:
     one envelope (the OneToOne would otherwise raise on a second insert).
 
     The load-bearing invariants are enforced here, in code, so no future method choice can break
-    them: a leg follow-up that stopped at its start because its leg's merge request was merged or closed
-    is ``all-clear`` with its not-run label (nothing failed, and its coordinator acts on it); any other FAILED run is
+    them: a run that never ran because its merge request was merged or closed, or its session was archived, is
+    ``all-clear`` with why (nothing failed, and its coordinator or its merge request says so); any other FAILED run is
     a tooling problem (``failed``, no LLM call); a WAITING_INPUT run is
     ``needs-input`` with its question lines (no LLM call); a ``report``-intent run never
     yields a finding (``actionable == []``); a ``found-issues`` draft with no items is coerced to
@@ -208,8 +208,8 @@ async def classify_run_task(run_id: str) -> None:
             else:
                 await aneeds_you_changed(run.user_id)
 
-    if run.status == RunStatus.FAILED and (label := Leg.not_run_label(run)) is not None:
-        await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=label, actionable=[])
+    if run.status == RunStatus.FAILED and run.error_message in NEVER_RAN_MESSAGES:
+        await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=gettext(run.error_message), actionable=[])
         return
 
     # Deterministic FAILED gating (AC5): a failed run is a tooling problem, decided before — and

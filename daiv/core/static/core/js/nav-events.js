@@ -23,8 +23,11 @@
  * A frame that moves the user's own running snapshot (`own_running_runs` or
  * `own_latest_running_start`) is announced as `daiv:runs-changed`, and so is every reopen after
  * the tab was hidden, since runs may have started and finished unseen. The page seed never is:
- * it carries no start, so the first frame's start is only recorded. The sidebar's lists, which
- * show only the user's own sessions, refetch on it; runs they merely see do not move it.
+ * it carries no start, so the first frame's start is only recorded. The sidebar's lists
+ * refetch on it; runs the user merely sees do not move it.
+ *
+ * A frame whose `needs_you_count` differs from the one held is announced as `daiv:sidebar-changed`
+ * too: what needs the user also changes with no run of theirs, as when a key is about to expire.
  */
 document.addEventListener("alpine:init", () => {
   Alpine.store("nav", {
@@ -67,7 +70,7 @@ document.addEventListener("alpine:init", () => {
       this._source = new EventSource(this._url);
       this._source.addEventListener("snapshot", (event) => this._apply(event.data));
       this._source.addEventListener("session", (event) => this._announceSession(event.data));
-      this._source.addEventListener("sidebar", () => window.dispatchEvent(new CustomEvent("daiv:sidebar-changed")));
+      this._source.addEventListener("sidebar", () => this._announceSidebar());
       this._source.addEventListener("end", () => this.stop());
     },
 
@@ -85,8 +88,10 @@ document.addEventListener("alpine:init", () => {
         return;
       }
       const moved = this._runsMoved(snapshot);
+      const { needsYou } = this;
       this._applyState(snapshot);
       if (moved) this._announceRuns();
+      if (this.needsYou !== needsYou) this._announceSidebar();
     },
 
     _runsMoved(state) {
@@ -101,6 +106,10 @@ document.addEventListener("alpine:init", () => {
 
     _announceRuns() {
       window.dispatchEvent(new CustomEvent("daiv:runs-changed"));
+    },
+
+    _announceSidebar() {
+      window.dispatchEvent(new CustomEvent("daiv:sidebar-changed"));
     },
 
     _announceSession(data) {

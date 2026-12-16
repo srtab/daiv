@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import Error as DatabaseError
 from django.db.models import Count, Exists, Max, OuterRef
@@ -9,14 +9,18 @@ from django.utils.functional import SimpleLazyObject
 
 from sessions.models import Run, RunStatus, Session
 
-from dashboard.sidebar import Sidebar, SidebarLists
+from dashboard.sidebar import Sidebar
+
+if TYPE_CHECKING:
+    from dashboard.sidebar import SidebarLists
 
 logger = logging.getLogger("daiv.dashboard")
 
 _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
     "dashboard": {"dashboard"},
     "insights": {"insights", "insights_spend"},
-    "sessions": {"session_list", "session_new_chat", "session_detail", "session_stream", "session_run_download_md"},
+    "new_session": {"session_new_chat"},
+    "sessions": {"session_list", "session_detail", "session_stream", "session_run_download_md"},
     "artifacts": {"artifact_list", "session_artifact_detail", "session_artifact_raw"},
     "schedules": {
         "schedule_list",
@@ -29,12 +33,12 @@ _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
         "schedule_run_now",
     },
     "notifications": {"notifications:list"},
-    # The account menu's pages; the mfa_* names are passkey (WebAuthn) pages under /accounts/mfa/.
-    "account": {
-        "user_channels",
-        "api_keys",
-        "api_key_create",
-        "api_key_revoke",
+}
+
+_SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
+    "channels": {"user_channels"},
+    "api_keys": {"api_keys", "api_key_create", "api_key_revoke"},
+    "passkeys": {
         "mfa_index",
         "mfa_list_webauthn",
         "mfa_add_webauthn",
@@ -42,9 +46,6 @@ _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
         "mfa_remove_webauthn",
         "mfa_reauthenticate_webauthn",
     },
-}
-
-_SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
     "schedule_templates": {
         "schedule_template_list",
         "schedule_template_create",
@@ -160,16 +161,29 @@ def _viewed_thread_id(request) -> str:
     return match.kwargs.get("thread_id", "")
 
 
-def sidebar_state(request, user) -> SidebarLists:
-    """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``; ``failed`` on a DB error."""
+def _viewed_schedule_id(request) -> int | None:
+    match = getattr(request, "resolver_match", None)
+    if match is None or _resolve_active_section(request) != "schedules":
+        return None
+    return match.kwargs.get("pk")
+
+
+def sidebar_state(request) -> SidebarLists:
+    """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``.
+
+    On a ``DatabaseError`` they are ``failed``, and still hold what needs the user, which is read apart from them.
+    """
     cached = getattr(request, "_daiv_sidebar_lists", None)
     if cached is not None:
         return cached
+    sidebar = Sidebar.for_request(
+        request, viewing=_viewed_thread_id(request), viewing_schedule=_viewed_schedule_id(request)
+    )
     try:
-        state = Sidebar(user, viewing=_viewed_thread_id(request)).lists()
+        state = sidebar.lists()
     except DatabaseError:
-        logger.exception("Failed to compute the sidebar lists for user %s", user.pk)
-        state = SidebarLists(failed=True)
+        logger.exception("Failed to compute the sidebar lists for user %s", request.user.pk)
+        state = sidebar.lists_unreadable()
     request._daiv_sidebar_lists = state
     return state
 
@@ -192,5 +206,6 @@ def nav(request) -> dict[str, Any]:
         "nav_active_section": active_section,
         "nav_settings_mode": active_section in _SETTINGS_SECTION_URL_NAMES,
         "nav_session_thread_id": _viewed_thread_id(request),
-        "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request, user)),
+        "nav_schedule_id": _viewed_schedule_id(request),
+        "nav_sidebar": SimpleLazyObject(lambda: sidebar_state(request)),
     }

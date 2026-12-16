@@ -1,6 +1,6 @@
 """Needs you: what is waiting on a user, derived from the state of their sessions and schedules.
 
-Home's panel, the sidebar badge and the notifications page all read it, so they show the same list and number.
+Home's panel, the sidebar's group and the notifications page all read it, so they show the same list and number.
 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
@@ -10,11 +10,13 @@ new jobs for its default model, and each of its unrevoked keys in its last ``EXP
 expiry reach every active admin. A service account's own Needs you is empty.
 """
 
+import logging
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
-from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db import Error as DatabaseError
+from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -41,6 +43,8 @@ from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+
+logger = logging.getLogger("daiv.notifications")
 
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at MAX_AGE, a schedule when it can run again.
@@ -80,6 +84,8 @@ class NeedsYouItem(NamedTuple):
     as_admin: bool = False
     time: str = ""
     """A ready time phrase, shown in place of ``at``'s."""
+    thread_id: str = ""
+    """The session the item is about; blank for a schedule, an account or a key."""
 
     @property
     def severity(self) -> int:
@@ -99,6 +105,24 @@ class NeedsYou:
         self._rules = self._rules_at(self.now)
         self._is_active_admin = user.is_admin and user.is_active
 
+    @classmethod
+    def of_request(cls, request) -> list[NeedsYouItem]:
+        """``items`` of the request's user, read once and kept on the request, so all a page shows of them agrees.
+
+        A failed read is kept too: it is logged once, here, and every call raises its ``DatabaseError``.
+        """
+        read = getattr(request, "_daiv_needs_you", None)
+        if read is None:
+            try:
+                read = cls(request.user).items()
+            except DatabaseError as error:
+                logger.exception("Failed to read what needs user %s", request.user.pk)
+                read = error
+            request._daiv_needs_you = read
+        if isinstance(read, DatabaseError):
+            raise read
+        return read
+
     @staticmethod
     def lists_envelope(trigger_type: str, status: str) -> bool:
         """Whether classifying a run of ``trigger_type`` as ``status`` can put it in its starter's Needs you."""
@@ -107,16 +131,7 @@ class NeedsYou:
     def items(self) -> list[NeedsYouItem]:
         """Everything waiting, questions first, newest first within a rank."""
         run_rows = list(
-            self
-            ._runs()
-            .annotate(
-                needs_you_rank=Case(
-                    *(When(q, then=Value(_SEVERITY[outcome.key])) for q, outcome in self._rules),
-                    output_field=IntegerField(),
-                )
-            )
-            .order_by("needs_you_rank", "-session__last_active_at")
-            .values(
+            self._runs().values(
                 "needs_you_outcome",
                 "session_id",
                 "session__title",
@@ -199,7 +214,8 @@ class NeedsYou:
         rules = [
             (Q(status=RunStatus.WAITING_INPUT), ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT]),
             (
-                Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True, retried=False)
+                Run.objects.failed_q()
+                & Q(retried=False)
                 & (Q(finished_at__gte=failed_since) | Q(finished_at__isnull=True, created_at__gte=failed_since)),
                 ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED],
             ),
@@ -382,4 +398,5 @@ class NeedsYou:
             at=at,
             account=Account(account_name) if account_name is not None else None,
             as_admin=as_admin,
+            thread_id=thread_id,
         )

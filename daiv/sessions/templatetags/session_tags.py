@@ -145,13 +145,15 @@ def short_timestamp(dt) -> str:
 
 
 _DAY = 86400
-# (below this many seconds, seconds per unit, label); the m/h/d labels are the sidebar's ``compact_time`` ones.
+# (below this many seconds or None, seconds per unit, label); the m/h/d labels are the sidebar's ``compact_time`` ones.
 _AGE_UNITS = (
+    (60, 60, gettext_lazy("now")),
     (3600, 60, gettext_lazy("%(count)dm")),
     (_DAY, 3600, gettext_lazy("%(count)dh")),
     (14 * _DAY, _DAY, gettext_lazy("%(count)dd")),
     (60 * _DAY, 7 * _DAY, gettext_lazy("%(count)dw")),
     (365 * _DAY, 30 * _DAY, gettext_lazy("%(count)dmo")),
+    (None, 365 * _DAY, gettext_lazy("%(count)dy")),
 )
 
 
@@ -161,12 +163,14 @@ def short_age(dt) -> str:
     if dt is None:
         return ""
     seconds = (timezone.now() - dt).total_seconds()
-    if seconds < 60:
-        return gettext("now")
-    for below, unit, label in _AGE_UNITS:
-        if seconds < below:
-            return label % {"count": seconds // unit}
-    return gettext("%(count)dy") % {"count": seconds // (365 * _DAY)}
+    unit, label = next((unit, label) for below, unit, label in _AGE_UNITS if below is None or seconds < below)
+    return label % {"count": seconds // unit}
+
+
+@register.simple_tag
+def age_formats() -> list[tuple[int | None, int, str]]:
+    """``short_age``'s table, shared with ``sidebar-ages.js``, which rewrites the ages once a minute."""
+    return [(below, unit, str(label)) for below, unit, label in _AGE_UNITS]
 
 
 @register.filter

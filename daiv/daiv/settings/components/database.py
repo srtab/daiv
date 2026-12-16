@@ -16,6 +16,8 @@ DATABASES_OPTIONS = {
     "keepalives_idle": config("DB_KEEPALIVES_IDLE", default=60, cast=int),
     "keepalives_interval": config("DB_KEEPALIVES_INTERVAL", default=10, cast=int),
     "keepalives_count": config("DB_KEEPALIVES_COUNT", default=5, cast=int),
+    # JIT compiles the per-viewer access queries for longer than they run.
+    "options": "-c jit=off",
 }
 
 DATABASES = {

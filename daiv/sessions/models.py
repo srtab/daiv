@@ -69,10 +69,23 @@ class RunStatus(models.TextChoices):
     def terminal(cls) -> frozenset[str]:
         return frozenset({cls.SUCCESSFUL, cls.WAITING_INPUT, cls.FAILED})
 
+
+class SessionStatus(models.TextChoices):
+    """The status a session is listed under: its latest run's, but ``STOPPED`` when that run is FAILED without having
+    failed on its own (``RunQuerySet.failed_q``)."""
+
+    QUEUED = RunStatus.QUEUED.value, RunStatus.QUEUED.label
+    READY = RunStatus.READY.value, RunStatus.READY.label
+    RUNNING = RunStatus.RUNNING.value, RunStatus.RUNNING.label
+    SUCCESSFUL = RunStatus.SUCCESSFUL.value, RunStatus.SUCCESSFUL.label
+    WAITING_INPUT = RunStatus.WAITING_INPUT.value, RunStatus.WAITING_INPUT.label
+    FAILED = RunStatus.FAILED.value, RunStatus.FAILED.label
+    STOPPED = "STOPPED", _("Stopped")
+
     @classmethod
     def attention_order(cls) -> tuple[str, ...]:
         """Statuses ordered by how much they need a person: waiting on them first, done last."""
-        return (cls.WAITING_INPUT, cls.RUNNING, cls.READY, cls.QUEUED, cls.FAILED, cls.SUCCESSFUL)
+        return (cls.WAITING_INPUT, cls.RUNNING, cls.READY, cls.QUEUED, cls.FAILED, cls.STOPPED, cls.SUCCESSFUL)
 
 
 class PublishStatus(models.TextChoices):

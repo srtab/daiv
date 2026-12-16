@@ -171,7 +171,7 @@ While the agent works on a task in chat, it may come across an unrelated problem
 
 ## Seeing the batch
 
-Every leg is its own session in the [Sessions](sessions.md) list, and the legs of one call share a batch. The coordinator's session page shows where each leg stands now, not where it stood when it was delegated:
+Every leg is its own session in the [Sessions](sessions.md) list, and the legs of one call share a batch. The [app sidebar](sessions.md#what-a-sessions-row-shows) lists a coordinator's legs as jobs, folded under the coordinator's own row. The coordinator's session page shows where each leg stands now, not where it stood when it was delegated:
 
 - **Transcript** — each `delegate_jobs` call is a **Delegated jobs** card: its goal, and one row per leg with its state, merge request and session.
 - **Sidebar** — the **Delegated jobs** section of the **Info** tab lists the legs batch by batch, newest first.

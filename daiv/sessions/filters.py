@@ -11,7 +11,7 @@ from django.utils.translation import gettext_lazy as _
 import django_filters
 
 from sessions.artifacts import KNOWN_KIND_CONTENT_TYPES, ArtifactKind, content_types_for_kind
-from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
+from sessions.models import Run, RunArtifact, Session, SessionOrigin, SessionStatus, SpendRecord, SpendTask
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -26,12 +26,13 @@ RANGE_CHOICES: list[tuple[str, str]] = [
 STATUS_CHOICES: list[tuple[str, str]] = [
     (status.value, status.label)
     for status in (
-        RunStatus.WAITING_INPUT,
-        RunStatus.FAILED,
-        RunStatus.RUNNING,
-        RunStatus.QUEUED,
-        RunStatus.READY,
-        RunStatus.SUCCESSFUL,
+        SessionStatus.WAITING_INPUT,
+        SessionStatus.FAILED,
+        SessionStatus.RUNNING,
+        SessionStatus.QUEUED,
+        SessionStatus.READY,
+        SessionStatus.STOPPED,
+        SessionStatus.SUCCESSFUL,
     )
 ]
 
@@ -156,8 +157,8 @@ class SessionFilter(django_filters.FilterSet):
         return queryset.filter(Q(title__icontains=value) | Q(repo_id__icontains=value))
 
     def filter_status(self, queryset, name, value):
-        # Requires the with_latest_status() annotation on the base queryset.
-        return queryset.filter(latest_run_status=value)
+        # Requires the with_session_status() annotation on the base queryset.
+        return queryset.filter(session_status=value)
 
     def filter_batch(self, queryset, name, value):
         return queryset.filter(pk__in=Run.objects.filter(batch_id=value).values("session_id"))

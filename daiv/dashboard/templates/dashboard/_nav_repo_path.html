@@ -1,0 +1,7 @@
+{% load nav_tags %}
+{% comment %}
+A repository's path in a narrow row, which shortens its start and keeps its last part whole.
+
+Parameters: `repo_id`.
+{% endcomment %}
+{% with parts=repo_id|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}

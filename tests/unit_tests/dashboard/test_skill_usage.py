@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 from skills.models import SkillInvocation
 
@@ -71,6 +72,23 @@ def test_each_recent_invocation_opens_the_run_it_happened_in(admin_client):
         f"{session_url}#run-{first.pk}",
     ]
     assert f'href="{session_url}#run-{second.pk}"' in response.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("fields", "label", "edged"), [({}, "Failed", True), ({"cancel_requested_at": timezone.now()}, "Stopped", False)]
+)
+def test_a_run_that_was_stopped_reads_stopped_without_the_failed_edge(admin_client, fields, label, edged):
+    thread_id = uuid.uuid4()
+    start = timezone.now() - timedelta(hours=1)
+    run = _run(_session(thread_id), start, status=RunStatus.FAILED)
+    Run.objects.filter(pk=run.pk).update(**{"title": "Plan", **fields})
+    _invocation(thread_id, start + timedelta(minutes=5))
+
+    row = BeautifulSoup(admin_client.get(USAGE_URL).content, "html.parser").select_one(".session-row")
+
+    assert row.select_one(".status-dot + .sr-only").get_text(strip=True) == label
+    assert ("session-row--failed" in row["class"]) is edged
 
 
 @pytest.mark.django_db

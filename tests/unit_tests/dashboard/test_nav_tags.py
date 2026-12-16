@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.utils.formats import date_format
 
 import pytest
-from dashboard.templatetags.nav_tags import compact_time
+from dashboard.templatetags.nav_tags import compact_time, repo_parts
 
 
 def _render(template_source: str, context_dict: dict) -> str:
@@ -52,3 +52,15 @@ class TestCompactTime:
     def test_a_week_or_more_away_shows_the_date(self, days):
         moment = timezone.now() + timedelta(days=days)
         assert compact_time(moment) == date_format(timezone.localtime(moment), "M j")
+
+
+@pytest.mark.parametrize(
+    ("repo_id", "parts"),
+    [
+        ("company/team/backend/service-a", ("company/team/backend", "/service-a")),
+        ("acme/api", ("acme", "/api")),
+        ("api", ("", "api")),
+    ],
+)
+def test_repo_parts_keep_the_last_part_whole(repo_id, parts):
+    assert repo_parts(repo_id) == parts

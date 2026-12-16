@@ -28,6 +28,7 @@ from notifications.tasks import (
     reclassify_missing_envelopes_cron_task,
     redrive_missing_notifications_cron_task,
 )
+from sessions.inbox.merge_request_jobs import NOT_STARTED_ACCESS_DENIED, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 
@@ -1193,6 +1194,33 @@ async def test_a_leg_follow_up_not_run_is_all_clear_with_why_and_no_model_call(l
     llm.assert_not_called()
     envelope = await RunEnvelope.objects.aget(run=run)
     assert (envelope.status, envelope.summary, envelope.actionable) == (EnvelopeStatus.ALL_CLEAR, label, [])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("error_message", "status", "notified"),
+    [
+        (NOT_STARTED_MERGED, EnvelopeStatus.ALL_CLEAR, 0),
+        (NOT_STARTED_CLOSED, EnvelopeStatus.ALL_CLEAR, 0),
+        (NOT_STARTED_ACCESS_DENIED, EnvelopeStatus.FAILED, 1),
+    ],
+)
+async def test_a_job_whose_merge_request_ended_before_it_started_notifies_no_one(
+    member_user, email_binding, error_message, status, notified
+):
+    session = await Session.objects.acreate(
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="x/y", user=member_user
+    )
+    run = await Run.objects.acreate(
+        session=session, trigger_type=SessionOrigin.API_JOB, repo_id="x/y", status=RunStatus.FAILED,
+        error_message=error_message, user=member_user, finished_at=timezone.now(),
+    )  # fmt: skip
+
+    await classify_run_task.func(str(run.pk))
+
+    envelope = await RunEnvelope.objects.aget(run=run)
+    assert (envelope.status, envelope.summary) == (status, error_message)
+    assert await Notification.objects.filter(recipient=member_user).acount() == notified
 
 
 @pytest.mark.django_db(transaction=True)

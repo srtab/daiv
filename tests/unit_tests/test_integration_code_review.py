@@ -19,6 +19,7 @@ from django.db.models import Prefetch
 
 import pytest
 from git import Actor, GitCommandError, Repo
+from sessions.managers import SessionQuerySet
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from schedules.models import ScheduledJob
@@ -164,8 +165,10 @@ def test_owner_fixture_limits_actor_access_to_their_own_thread(patched_tree, mem
     "case_id,queries", [("clean-session-runs-prefetch", 2), ("bug-session-runs-prefetch-deferred-fk", 8)]
 )
 def test_prefetch_fixture_counts_the_implicit_foreign_key_reads(
-    patched_tree, admin_user, django_assert_num_queries, case_id, queries
+    patched_tree, admin_user, django_assert_num_queries, monkeypatch, case_id, queries
 ):
+    # The frozen patches call this method by the name it had at their base commit.
+    monkeypatch.setattr(SessionQuerySet, "with_latest_status", SessionQuerySet.with_session_status, raising=False)
     get_queryset = _function(
         patched_tree(case_id),
         "daiv/sessions/views.py",

@@ -70,6 +70,7 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  --motion-tint: 1600ms;
   --ease-enter: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
   --loading-delay: 150ms;
@@ -160,7 +161,6 @@
 
     & .sidebar__brand,
     & .sidebar__nav-item,
-    & .sidebar__footer-link,
     & .sidebar__account {
       justify-content: center;
       padding-left: 0.5rem;
@@ -192,6 +192,10 @@
     /* The heading keeps its box so the groups stay separated once its label is hidden. */
     & .sidebar__group-heading {
       height: 1.25rem;
+    }
+
+    & .sidebar__nav-item > .nav-badge {
+      @apply absolute top-0 left-[calc(50%+0.25rem)] h-4 min-w-4 justify-center px-1 py-0 text-[10px];
     }
 
     /* The toggle stacks under the mark, and its chevron turns to point back out. */
@@ -233,6 +237,23 @@
            text-text-muted transition-colors hover:text-text;
   }
 
+  /* On what the row holds, not the row: `nav_active`'s text colour would win there on its own page. */
+  .nav-new-session > :not(kbd) {
+    @apply text-accent transition-colors;
+  }
+
+  .nav-new-session:hover > :not(kbd) {
+    @apply text-accent-bright;
+  }
+
+  .nav-new-session > kbd {
+    @apply rounded border border-border px-[5px] font-mono text-[11px] leading-4 text-text-faint;
+  }
+
+  .nav-new-session.sidebar__nav-item--active > kbd {
+    @apply border-(--edge-strong);
+  }
+
   /* The main and Settings menus side by side in one grid row; `--settings` slides both one
      width left. `clip`, not `hidden`, so focusing an item can never scroll the track. */
   .nav-panels {
@@ -270,13 +291,14 @@
     @apply bg-accent;
   }
 
-  /* The active item's 3px brand rail. `nav_active` adds the modifier, so it is drawn on
-     the one active item instead of hidden with `opacity-0` inside every other. */
+  /* The 3px brand rail of the one item or row the page shows. `nav_active` adds the modifier, so it is
+     drawn there instead of hidden with `opacity-0` inside every other. */
   .sidebar__nav-item--active {
     position: relative;
   }
 
-  .sidebar__nav-item--active::before {
+  .sidebar__nav-item--active::before,
+  .nav-row--active::before {
     content: "";
     position: absolute;
     left: 0;
@@ -301,30 +323,57 @@
   }
 
   .nav-badge {
-    @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] tabular-nums;
+    @apply inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold tabular-nums text-accent-ink;
   }
 
-  /* The session and schedule lists: dot, truncating title, right-aligned meta. The rail
-     hides the whole scroller, so none of these needs a rail rule. */
+  /* The lists under the fixed rows. The first carries their top padding, as rows would show through the
+     scroller's above the pinned group. The rail hides the whole scroller, so none of these needs a rail rule. */
+  .nav-group {
+    @apply mt-5;
+  }
+
+  .nav-group:first-child {
+    @apply mt-0 pt-3;
+  }
+
+  /* As wide as the scroller, so that no row shows beside it while it is pinned. */
+  .nav-group--needs-you {
+    @apply -mx-3 bg-surface-1 px-3 pb-2;
+
+    & + .nav-group {
+      @apply mt-3;
+    }
+  }
+
+  /* Short windows have no room to pin it in, and the jobs of an open fold could cover the lists. */
+  @media (height >= 640px) {
+    .nav-group--needs-you:not(:has(.nav-jobs__toggle[aria-expanded="true"])) {
+      @apply sticky top-0 z-10;
+
+      /* The group's height with 3 items, then with their closed folds: a focused row scrolls clear of it.
+         A menu's items are drawn over the group, so focusing one must not scroll. */
+      & ~ .nav-group :is(a, button):not([role="menuitem"]) {
+        scroll-margin-top: 14rem;
+      }
+
+      &:has(.nav-jobs__toggle) ~ .nav-group :is(a, button):not([role="menuitem"]) {
+        scroll-margin-top: 19rem;
+      }
+    }
+  }
+
   .nav-group-heading {
     @apply mb-1 flex items-center justify-between gap-2 px-3;
   }
 
   .nav-group-title {
-    @apply label-caps relative -mx-1.5 rounded-md px-1.5 py-0.5 text-text-faint;
+    @apply label-caps relative -mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-text-faint
+           transition-colors hover:text-text;
   }
 
-  .nav-group-actions {
-    @apply -mr-1.5 flex items-center gap-0.5;
-  }
-
-  .nav-group-action {
-    @apply inline-flex h-6 w-6 items-center justify-center rounded-md text-text-faint transition-colors
-           hover:bg-surface-3 hover:text-text;
-  }
-
-  .nav-group-action--primary {
-    @apply text-accent hover:text-accent-bright;
+  /* 24px to aim at, while the heading keeps the height the rows under the pinned group scroll clear of. */
+  .nav-group-title::after {
+    @apply absolute inset-x-0 -inset-y-0.5 content-[''];
   }
 
   .nav-row {
@@ -341,17 +390,93 @@
     @apply pl-8 text-xs;
   }
 
+  .nav-row--job {
+    @apply pl-8;
+  }
+
   .nav-row--quiet {
     @apply text-xs text-text-faint;
   }
 
+  /* A schedule's arrow lies over the start of its link, not in it, so the link's ground and bar span the row. */
+  .nav-schedule {
+    @apply relative;
+  }
+
+  .nav-schedule__toggle {
+    @apply absolute inset-y-0 left-1 z-1 my-auto inline-flex h-7 w-7 items-center justify-center rounded-md
+           text-text-muted transition-colors hover:bg-border hover:text-text;
+  }
+
+  .nav-row--schedule {
+    @apply pl-8.5;
+  }
+
   .nav-row__title {
-    @apply min-w-0 flex-1 truncate;
+    @apply min-w-0 flex-1 truncate text-text;
+  }
+
+  .nav-row--active .nav-row__title {
+    @apply text-text-strong;
+  }
+
+  .nav-row__date {
+    @apply min-w-0 flex-1 truncate font-mono;
+  }
+
+  .nav-row--session {
+    @apply items-start;
+  }
+
+  .nav-row__lead {
+    @apply flex h-[1lh] items-center;
+  }
+
+  .nav-row__lead--outcome {
+    color: var(--outcome-color);
+  }
+
+  .nav-row__lines {
+    @apply min-w-0 flex-1;
+  }
+
+  .nav-row__line {
+    @apply flex items-center gap-2.5;
+  }
+
+  .nav-row__detail {
+    @apply flex items-center gap-2 text-[11px] leading-4 text-text-faint;
+  }
+
+  .nav-row__failed {
+    @apply shrink-0 text-status-fail;
+  }
+
+  .nav-row__repo {
+    @apply flex min-w-0 flex-1 gap-1 font-mono;
+  }
+
+  /* Only the start of a path shortens; its last part tells repositories apart, so it is cut only when it is
+     wider than the row by itself. */
+  .nav-row__path {
+    @apply flex min-w-0;
+  }
+
+  .nav-row__path-start {
+    @apply truncate;
+  }
+
+  .nav-row__path-end {
+    @apply max-w-full shrink-0 truncate;
+  }
+
+  .nav-row__age {
+    @apply shrink-0 font-mono tabular-nums;
   }
 
   /* New, or its run changed state, in a live refresh (`core/js/sidebar-lists.js`). */
   .nav-row--changed {
-    animation: row-changed 1.6s var(--ease-enter);
+    animation: row-changed var(--motion-tint) var(--ease-enter);
   }
 
   @keyframes row-changed {
@@ -362,6 +487,10 @@
 
   .nav-row__meta {
     @apply flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-text-faint;
+  }
+
+  .nav-row__meta--fail {
+    @apply text-status-fail;
   }
 
   .nav-row__chevron {
@@ -378,14 +507,14 @@
   }
 
   /* Transparent, never `hidden`: the archive dialog hands focus back to it after the row lost focus-within.
-     It sits in the row's right padding, which widens while it shows so the merge request icon moves left of it. */
+     It sits at the end of the title line, which makes room for it while it shows, so the age below stays put. */
   .nav-session__trigger {
-    @apply absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md
+    @apply absolute top-1 right-1.5 flex h-6 w-6 items-center justify-center rounded-md
       text-text-faint opacity-0 transition-colors hover:text-text;
   }
 
-  .nav-session:is(:hover, :focus-within, .nav-session--open) > .nav-row {
-    @apply pr-9;
+  .nav-session:is(:hover, :focus-within, .nav-session--open) .nav-row__line {
+    @apply pr-6;
   }
 
   .nav-session:is(:hover, :focus-within, .nav-session--open) .nav-session__trigger {
@@ -401,8 +530,8 @@
   }
 
   @media (hover: none) {
-    .nav-session > .nav-row {
-      @apply pr-9;
+    .nav-session .nav-row__line {
+      @apply pr-6;
     }
 
     .nav-session__trigger {
@@ -412,6 +541,18 @@
 
   [aria-expanded="true"] > .nav-row__chevron {
     @apply rotate-90;
+  }
+
+  .nav-jobs__toggle {
+    @apply gap-2 py-1 text-xs;
+  }
+
+  .nav-jobs__state {
+    @apply truncate text-text-faint;
+  }
+
+  .nav-jobs__state--fail {
+    @apply text-status-fail;
   }
 
   .nav-empty {
@@ -5872,7 +6013,7 @@ html {
     @apply relative isolate flex items-center gap-3 border-t border-border px-5 py-2.5
       transition-colors hover:bg-surface-3;
   }
-  .session-row--failed, .nav-row--failed { box-shadow: inset 2px 0 0 var(--color-status-fail); }
+  .session-row--failed { box-shadow: inset 2px 0 0 var(--color-status-fail); }
   .session-row__title { @apply flex min-w-0 items-center gap-2; }
   .session-row__meta { @apply mt-0.5 flex min-w-0 items-center gap-2.5 overflow-hidden; }
   /* Above the row's stretched link so its title shows; `core/js/row-hints.js` forwards the click. */
@@ -6293,6 +6434,7 @@ html {
   .run-strip__bar--attn { @apply bg-status-attn; }
   .run-strip__bar--fail { @apply bg-status-fail; }
   .run-strip__bar--done { @apply bg-text-muted; }
+  .run-strip__bar--stopped { @apply bg-transparent ring-1 ring-inset ring-text-muted; }
   .run-strip__bar--running {
     @apply bg-status-attn;
     animation: pulse-dot 2s ease-in-out infinite;

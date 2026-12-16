@@ -31,6 +31,7 @@ document.addEventListener("alpine:init", () => {
         if (status === "RUNNING") return "Running";
         if (status === "QUEUED") return "Queued";
         if (status === "WAITING_INPUT") return "Needs input";
+        if (status === "STOPPED") return "Stopped";
         return "Pending";
     }
 

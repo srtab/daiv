@@ -35,7 +35,7 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_ALL, SessionFilter, local_midnight
-from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionStatus
 from sessions.templatetags.session_tags import duration
 
 from codebase.models import MergeMetric
@@ -76,7 +76,7 @@ RUN_OUTCOMES = [
     ("changed", _("Changed code"), "bg-status-clear", Q(status=RunStatus.SUCCESSFUL, code_changes=True)),
     ("done", _("Done, no changes"), "bg-text-muted", Q(status=RunStatus.SUCCESSFUL, code_changes=False)),
     ("input", _("Needs input"), "bg-status-found", Q(status=RunStatus.WAITING_INPUT)),
-    ("failed", _("Failed"), "bg-status-fail", Q(status=RunStatus.FAILED)),
+    ("failed", _("Failed"), "bg-status-fail", Run.objects.failed_q()),
 ]
 MERGE_KINDS = [
     ("daiv", _("Involved DAIV"), "bg-brand", Q(daiv_commits__gt=0)),
@@ -222,7 +222,7 @@ def _run_stats(runs: QuerySet[Run]) -> dict:
     stats = runs.aggregate(
         total=Count("id"),
         successful=Count("id", filter=Q(status=RunStatus.SUCCESSFUL)),
-        failed=Count("id", filter=Q(status=RunStatus.FAILED)),
+        failed=Count("id", filter=Run.objects.failed_q()),
         code_changes=Count("id", filter=Q(status=RunStatus.SUCCESSFUL, code_changes=True)),
         avg_duration=Avg(duration_expr, filter=Q(status=RunStatus.SUCCESSFUL)),
     )
@@ -408,7 +408,7 @@ def session_breakdown(user: User, window: Window, previous: Window | None) -> di
         sessions
         .order_by()
         .values("origin")
-        .annotate(n=Count("pk"), failed=Count("pk", filter=Q(latest_run_status=RunStatus.FAILED)))
+        .annotate(n=Count("pk"), failed=Count("pk", filter=Q(session_status=SessionStatus.FAILED)))
     )
     origin_counts = {row["origin"]: row["n"] for row in rows}
     total = sum(origin_counts.values())
@@ -441,7 +441,7 @@ def session_breakdown(user: User, window: Window, previous: Window | None) -> di
         "sessions_url": session_list_url(linked),
         "segments": segments,
         "sessions_failed": sum(row["failed"] for row in rows),
-        "sessions_failed_url": session_list_url({**linked, "status": RunStatus.FAILED}),
+        "sessions_failed_url": session_list_url({**linked, "status": SessionStatus.FAILED}),
         "has_sparks": any(segment["spark"] for segment in segments),
     }
 
