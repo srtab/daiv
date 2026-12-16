@@ -100,9 +100,7 @@ def emit_key_expiry(key: APIKey, now: datetime) -> None:
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=Notification.fit_subject(
-            lambda **names: template % {**params, **names}, account=account.name, key=key.name
-        ),
+        subject=Notification.fit_subject(template.__mod__, **params),
         body=body % params,
         link_url=reverse("service_account_detail", args=[account.pk]) + "#api-keys",
         channels=enabled_channel_types(),

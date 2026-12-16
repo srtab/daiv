@@ -144,9 +144,8 @@ class SessionQuerySet(models.QuerySet["Session"]):
 
         This is the boundary for continuing a session: chat, Stop, Retry and ``thread_id``
         jobs. A write subscriber of a service account's session passes it only while they write
-        every repository and read every fetched submodule of it. A service account passes it only
-        for its own sessions, never for a shared thread a merge request job of its ran in. It
-        builds with no DB read, so it is safe to construct inside async query chains
+        every repository and read every fetched submodule of it. It builds with no DB read, so
+        it is safe to construct inside async query chains
         (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the broader
         "can view" surface that also includes repo-read access.
         """

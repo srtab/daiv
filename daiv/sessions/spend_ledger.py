@@ -100,7 +100,7 @@ class SpendLedger:
         person = cls.person(record)
         if person.kind == "user":
             assert record.user is not None, "person() reports a user only for a record that has one"
-            person_text = record.user.name if record.user.is_service_account else record.user.username
+            person_text = record.user.handle
         elif person.kind == "daiv":
             person_text = DAIV_LABEL
         else:

@@ -186,13 +186,13 @@ def recount_needs_you_on_unlisting(sender, instance, **kwargs) -> None:
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL, dispatch_uid="notifications.user_activation_needs_you")
 def recount_needs_you_on_activation(sender, instance, created, update_fields=None, **kwargs) -> None:
-    """A subscriber switched off or on leaves or takes back their waiting questions; a service account's failing
-    schedules leave or enter every active admin's Needs you."""
+    """A subscriber switched off or on leaves or takes back their waiting questions; a service account's alerts and
+    failing schedules leave or enter every active admin's Needs you."""
     if created or (update_fields is not None and "is_active" not in update_fields):
         return
     if not instance.is_service_account:
         poke_question_holders(user=instance)
-    elif ScheduledJob.objects.filter(user=instance).failing().exists():
+    elif instance.lists_admin_alerts() or ScheduledJob.objects.filter(user=instance).failing().exists():
         User.poke_active_admins()
 
 

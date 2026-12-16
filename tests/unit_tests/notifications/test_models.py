@@ -15,7 +15,7 @@ from tests.unit_tests.notifications.conftest import actionable_item
 class TestFitSubject:
     @staticmethod
     def _fit(**names):
-        return Notification.fit_subject("{account} failed on {repo}".format, **names)
+        return Notification.fit_subject("{account} failed on {repo}".format_map, **names)
 
     def test_a_subject_that_fits_is_left_whole(self):
         assert self._fit(account="RT", repo="acme/infra") == "RT failed on acme/infra"

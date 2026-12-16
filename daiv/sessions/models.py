@@ -747,9 +747,9 @@ class Run(models.Model):
         return self.user if self.user is not None and self.user.is_service_account else None
 
     def admins_hold_question(self) -> bool:
-        """Whether every active admin holds this waiting question of a service account's, as no subscriber stored in
-        its audience (``notifications.RunAudience``) still subscribes. SYNC ONLY."""
-        return not self.audience.still_subscribing().exists()
+        """Whether every active admin holds this waiting question of a service account's, as no member of its audience
+        hears it now (``notifications.RunAudienceQuerySet.hearing_now``). SYNC ONLY."""
+        return not self.audience.hearing_now().exists()
 
     @property
     def acting_user_id(self) -> int | None:

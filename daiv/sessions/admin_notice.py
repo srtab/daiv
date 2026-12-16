@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 from django.utils.translation import gettext as _
 
 from codebase.models import ServiceAccountRepository
-from sessions.models import Run, RunStatus
+from sessions.models import RunStatus
 
 if TYPE_CHECKING:
     from accounts.models import User
-    from sessions.models import Session
+    from sessions.models import Run, Session
 
 
 @dataclass(frozen=True)
@@ -40,8 +40,9 @@ class AdminNotice:
             return cls(newest.service_account, cls._question_text(session, newest, newest.service_account))
         if (account := session.service_account) is None:
             return None
-        audience_run = Run.objects.ended_by_session_owner(session.pk, account.pk).first()
-        if audience_run is not None and audience_run.audience.filter(fallback=False).exists():
+        ended = (run for run in reversed(runs) if run.user_id == account.pk and run.status in RunStatus.terminal())
+        audience_run = next(ended, None)
+        if audience_run is not None and audience_run.audience.filter(fallback=False).exists():  # ty: ignore[missing-attribute]
             return None
         return cls(account, cls._fallback_text(session, account))
 

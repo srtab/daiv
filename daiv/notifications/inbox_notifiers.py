@@ -43,7 +43,7 @@ def emit_inbox_paused(*, session: Session, first_blocked_event_id: str, runs_in_
     if (account := session.service_account) is not None:
         recipients, fallback = session_audience(session)
         subject = Notification.fit_subject(
-            _("DAIV paused {account}'s session on {repo}").format, account=account.name, repo=session.repo_id
+            _("DAIV paused {account}'s session on {repo}").format_map, account=account.name, repo=session.repo_id
         )
         why_for = partial(reader_why, account, session.repo_id, fallback=fallback)
     else:

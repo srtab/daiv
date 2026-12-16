@@ -15,14 +15,14 @@ from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
 from notifications.models import RunAudience
 from notifications.needs_you import NeedsYou
-from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.models import RunStatus
 
 from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.htmltree import TextByTestId
-from tests.unit_tests.sessions.conftest import subscribe
+from tests.unit_tests.sessions.conftest import make_run, subscribe
 
 
 @pytest.fixture
@@ -318,17 +318,8 @@ class TestUserUpdateView:
     def test_switching_a_subscriber_off_or_on_pokes_them_and_the_admins_about_a_waiting_question(
         self, admin_client, admin_user, member_user, service_account
     ):
-        subscribe(service_account, "acme/infra", member_user)
-        session = Session.objects.create(
-            thread_id="rt-question", origin=SessionOrigin.API_JOB, repo_id="acme/infra", user=service_account
-        )
-        question = Run.objects.create(
-            session=session,
-            status=RunStatus.WAITING_INPUT,
-            trigger_type=SessionOrigin.API_JOB,
-            repo_id="acme/infra",
-            user=service_account,
-        )
+        subscribe(service_account, "acme/api", member_user)
+        question = make_run(session_id="rt-question", status=RunStatus.WAITING_INPUT, user=service_account)
         RunAudience.objects.create(run=question, user=member_user)
         url = reverse("user_update", kwargs={"pk": member_user.pk})
         fields = {"name": "Member", "email": member_user.email, "role": Role.MEMBER}

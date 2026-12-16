@@ -123,29 +123,7 @@ class TestResolveAudience:
         assert {u.username for u in resolve_audience(run)} == {"ana", "dora"}
         assert _members(run) == {"ana", "dora"}
 
-    def test_a_caller_that_lost_the_race_returns_the_winners_rows(self, people, service_account, caplog):
-        run = _run(service_account, status=RunStatus.WAITING_INPUT)
-        RunAudience.objects.create(run=run, user=people["dora"], fallback=True)
-
-        reads = iter([[], None])
-        real_stored = audience._stored
-
-        def stored_after_the_winner(r):
-            # The first read happens before the winner committed; the second, under the lock, after.
-            value = next(reads)
-            return real_stored(r) if value is None else value
-
-        with (
-            patch.object(audience, "_stored", side_effect=stored_after_the_winner),
-            caplog.at_level(logging.WARNING, logger="daiv.notifications"),
-        ):
-            members = resolve_audience(run)
-
-        assert [u.username for u in members] == ["dora"]
-        assert _members(run) == {"dora"}
-        assert not caplog.records
-
-    def test_a_rival_that_stores_before_the_lock_is_granted_wins(self, people, service_account):
+    def test_a_rival_that_stores_before_the_lock_is_granted_wins(self, people, service_account, caplog):
         run = _run(service_account, status=RunStatus.WAITING_INPUT)
         compile_sql = SQLCompiler.as_sql
 
@@ -154,11 +132,15 @@ class TestResolveAudience:
                 RunAudience.objects.get_or_create(run=run, user=people["bob"])
             return compile_sql(compiler, *args, **kwargs)
 
-        with patch.object(SQLCompiler, "as_sql", lock_granted_after_the_rival):
+        with (
+            patch.object(SQLCompiler, "as_sql", lock_granted_after_the_rival),
+            caplog.at_level(logging.WARNING, logger="daiv.notifications"),
+        ):
             members = resolve_audience(run)
 
         assert [u.username for u in members] == ["bob"]
         assert _members(run) == {"bob"}
+        assert not caplog.records
 
 
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite takes no row lock")

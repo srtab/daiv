@@ -11,6 +11,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 import pytest
+from asgiref.sync import async_to_sync
 from notifications.choices import EventType
 from notifications.models import Notification
 from notifications.policy import SOURCE_USER
@@ -134,11 +135,8 @@ def test_a_person_or_a_missing_account_tells_no_one(admins, member_user):
     ids=["expiring", "expired"],
 )
 def test_a_key_alert_with_the_longest_names_keeps_what_happened_and_when(longest_named, admins, now, ending):
-    _, prefix, hashed = APIKey.objects.key_generator.generate()
     name = "k" * APIKey._meta.get_field("name").max_length
-    key = APIKey.objects.create(
-        user=longest_named, name=name, prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
-    )
+    key, _ = async_to_sync(APIKey.objects.create_key)(longest_named, name, FAILING_SINCE)
 
     emit_key_expiry(key, now)
 
@@ -156,10 +154,7 @@ def test_a_key_alert_with_the_longest_names_keeps_what_happened_and_when(longest
 def test_a_key_alert_in_portuguese_names_the_account_and_no_integration(service_account, admins, now):
     po = Path(apps.get_app_config("notifications").path, "locale/pt/LC_MESSAGES/django.po")
     pairs = re.findall(r'^msgid (".+")\nmsgstr (".+")$', po.read_text(encoding="utf-8"), re.MULTILINE)
-    _, prefix, hashed = APIKey.objects.key_generator.generate()
-    key = APIKey.objects.create(
-        user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
-    )
+    key, _ = async_to_sync(APIKey.objects.create_key)(service_account, "RT production", FAILING_SINCE)
 
     with catalog({ast.literal_eval(msgid): ast.literal_eval(msgstr) for msgid, msgstr in pairs}):
         emit_key_expiry(key, now)
@@ -178,10 +173,7 @@ def test_a_key_alert_in_portuguese_names_the_account_and_no_integration(service_
     ids=["expiring", "expired"],
 )
 def test_a_second_key_alert_per_admin_and_stage_is_refused_by_the_database(service_account, admins, now, event_type):
-    _, prefix, hashed = APIKey.objects.key_generator.generate()
-    key = APIKey.objects.create(
-        user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
-    )
+    key, _ = async_to_sync(APIKey.objects.create_key)(service_account, "RT production", FAILING_SINCE)
     emit_key_expiry(key, now)
     row = Notification.objects.get(recipient=admins[0])
 

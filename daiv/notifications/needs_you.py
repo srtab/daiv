@@ -4,12 +4,10 @@ Home's panel, the sidebar badge and the notifications page all read it, so they 
 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
-session, and every active admin while an ended run has none stored. Its waiting question is the exception: it stays with
-the stored subscribers who still subscribe (``RunAudienceQuerySet.still_subscribing``), and reaches every active admin
-while none does, read here each time so that it moves with the list and its subscribers. An active account's failing
-schedules, the account itself while DAIV refuses its new jobs for its default model, and each of its unrevoked keys in
-its last ``EXPIRES_SOON_DAYS`` days or past its expiry reach every active admin. A service account's own Needs you is
-empty.
+session, and every active admin while an ended run has none stored. Its waiting question reaches whoever hears it now
+(``RunAudienceQuerySet.hearing_now``). An active account's failing schedules, the account itself while DAIV refuses its
+new jobs for its default model, and each of its unrevoked keys in its last ``EXPIRES_SOON_DAYS`` days or past its
+expiry reach every active admin. A service account's own Needs you is empty.
 """
 
 from datetime import datetime, timedelta
@@ -238,38 +236,30 @@ class NeedsYou:
         audience holds, as building it reads the DB."""
         return Session.objects.visible_to(self.user) if self._hears_accounts else Session.objects.none()
 
-    def _heard(self, run_ref: str, *, session_ref: str, ended: Q) -> tuple[Q, Q]:
+    def _heard(self, audience: QuerySet[RunAudience], run_ref: str, *, session_ref: str, ended: Q) -> tuple[Q, Q]:
         """Whether the user hears the service account's run ``run_ref`` names, and whether as an admin: a member of its
-        stored audience who can view its session, ``session_ref``, or, while the run is ``ended`` with none stored, an
+        ``audience`` who can view its session, ``session_ref``, or, while the run is ``ended`` with no member, an
         active admin, who views every session."""
-        member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user))
-        fallback_member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user, fallback=True))
+        audience = audience.filter(run=OuterRef(run_ref))
+        member = Exists(audience.filter(user=self.user))
+        fallback_member = Exists(audience.filter(user=self.user, fallback=True))
         if not self._is_active_admin:
             viewable = Q(**{f"{session_ref}__in": self._viewable_sessions.values("pk")})
             return member & viewable, Q(fallback_member)
-        unheard = ~Exists(RunAudience.objects.filter(run=OuterRef(run_ref))) & ended
+        unheard = ~Exists(audience) & ended
         return member | unheard, fallback_member | unheard
-
-    def _holds_question(self) -> tuple[Q, Q]:
-        """Whether the user holds a service account's waiting question, and whether as an admin: a member of its run's
-        stored audience who still subscribes and can view its session, or, while no member does, an active admin."""
-        subscribing = RunAudience.objects.filter(run=OuterRef("pk")).still_subscribing()
-        holder = Q(Exists(subscribing.filter(user=self.user)))
-        unheld = ~Q(Exists(subscribing))
-        if self._is_active_admin:
-            return holder | unheld, unheld
-        return holder & Q(session__in=self._viewable_sessions.values("pk")), unheld
 
     def _runs(self) -> QuerySet[Run]:
         """At most one run per session: its newest, when the user hears it and it left them something to do. A person
-        hears their own runs; a service account's waiting question reaches whoever holds it now, and its other runs
-        their stored audience, or every active admin once ended with none."""
+        hears their own runs; a service account's run reaches the members of its audience who hear it now, or every
+        active admin once it has ended with none."""
         service_account = Q(user__in=User.objects.service_accounts())
-        question = Q(status=RunStatus.WAITING_INPUT)
-        holds, holds_as_admin = self._holds_question()
-        hears, hears_as_admin = self._heard("pk", session_ref="session", ended=Q(status__in=RunStatus.terminal()))
-        heard = (question & holds) | (~question & hears)
-        as_admin = (question & holds_as_admin) | (~question & hears_as_admin)
+        heard, as_admin = self._heard(
+            RunAudience.objects.all().hearing_now(),
+            "pk",
+            session_ref="session",
+            ended=Q(status__in=RunStatus.terminal()),
+        )
         return (
             (Run.objects.started_by(self.user).exclude(service_account) | Run.objects.filter(service_account & heard))
             .filter(
@@ -305,7 +295,7 @@ class NeedsYou:
         service_account = Q(user__in=account_pks)
         # A session with no ended run of its account's has no audience run; every active admin hears it, as the
         # session's notices do.
-        heard, as_admin = self._heard("audience_run_id", session_ref="pk", ended=Q())
+        heard, as_admin = self._heard(RunAudience.objects.all(), "audience_run_id", session_ref="pk", ended=Q())
         return (
             Session.objects
             .filter(user__in=[*self._own_pks, *account_pks])

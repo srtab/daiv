@@ -46,8 +46,7 @@ def _question_admin_ids(thread_id: str) -> set[int]:
 
 def publish_session_changed(thread_id: str, *, needs_you: bool = False) -> None:
     """SYNC ONLY: poke ``thread_id``'s page, then, if that poke went out, its parent's, and with ``needs_you`` the nav
-    of everyone whose Needs you can list the session: its owner, its runs' starters, their audience and the admins who
-    hold its question. Never raises."""
+    of everyone whose Needs you can list the session. Never raises."""
     from sessions.models import Run, Session
 
     if not ui_events.publisher.session_changed(thread_id):

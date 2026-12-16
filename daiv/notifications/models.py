@@ -10,6 +10,7 @@ from django.utils.text import Truncator
 from django.utils.translation import gettext_lazy as _
 
 from django_extensions.db.models import TimeStampedModel
+from sessions.models import RunStatus
 
 from codebase.models import ServiceAccountRepository
 from core import ui_events
@@ -18,6 +19,7 @@ from notifications.classification.envelopes import validate_actionable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Any
 
 
 def publish_unread_changed(user_id) -> None:
@@ -87,14 +89,16 @@ class Notification(TimeStampedModel):
         return f"{self.event_type} → {self.recipient_id}"
 
     @classmethod
-    def fit_subject(cls, render: Callable[..., str], **names: str) -> str:
-        """The subject ``render(**names)`` gives, its longest names cut until the column holds it, so it still says
-        what happened."""
+    def fit_subject(cls, render: Callable[[dict[str, Any]], str], **values: Any) -> str:
+        """The subject ``render`` gives for ``values``, its longest texts cut until the column holds it, so it still
+        says what happened."""
         limit = cls._meta.get_field("subject").max_length
-        room = max(len(name) for name in names.values())
-        while len(subject := render(**names)) > limit and room > 1:
+        room = max(len(value) for value in values.values() if isinstance(value, str))
+        while len(subject := render(values)) > limit and room > 1:
             room -= 1
-            names = {key: Truncator(name).chars(room) for key, name in names.items()}
+            values = {
+                key: Truncator(value).chars(room) if isinstance(value, str) else value for key, value in values.items()
+            }
         return subject[:limit]
 
     @property
@@ -214,15 +218,19 @@ class UserChannelBinding(TimeStampedModel):
 
 
 class RunAudienceQuerySet(models.QuerySet["RunAudience"]):
-    def still_subscribing(self) -> models.QuerySet[RunAudience]:
-        """The members who hold their run's waiting question now: stored as subscribers, active, and subscribed to the
-        session's main repository on the account's list. With none, every active admin holds it."""
+    def hearing_now(self) -> models.QuerySet[RunAudience]:
+        """The members who hear their run now: everyone stored, but for a waiting question only those stored as
+        subscribers who are active and subscribe to the session's main repository on the account's list. With none,
+        every active admin hears it."""
         listed = ServiceAccountRepository.objects.on_platform().filter(
             service_account=models.OuterRef("run__user"),
             repo_id=models.OuterRef("run__session__repo_id"),
             subscribers=models.OuterRef("user"),
         )
-        return self.filter(models.Exists(listed), fallback=False, user__is_active=True)
+        return self.filter(
+            ~models.Q(run__status=RunStatus.WAITING_INPUT)
+            | models.Q(models.Exists(listed), fallback=False, user__is_active=True)
+        )
 
 
 class RunAudience(models.Model):
@@ -230,7 +238,7 @@ class RunAudience(models.Model):
 
     Stored once, when the run ends, by :func:`notifications.audience.resolve_audience`, and never recomputed, so every
     notifier and Needs you read the same people. A waiting question alone follows today's subscriptions
-    (:meth:`RunAudienceQuerySet.still_subscribing`). ``fallback`` marks a member the admin fallback chose.
+    (:meth:`RunAudienceQuerySet.hearing_now`). ``fallback`` marks a member the admin fallback chose.
     """
 
     run = models.ForeignKey(

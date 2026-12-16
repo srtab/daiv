@@ -60,11 +60,10 @@ def _render_payload(
     names = ", ".join(failing_jobs) or _("the pipeline")
     if account is not None:
         subject = Notification.fit_subject(
-            partial(
-                _("CI still failing on {account}'s merge request {repo}!{iid}").format, iid=ownership.merge_request_iid
-            ),
+            _("CI still failing on {account}'s merge request {repo}!{iid}").format_map,
             account=account.name,
             repo=ownership.repo_id,
+            iid=ownership.merge_request_iid,
         )
     else:
         subject = _("CI still failing on {repo}!{iid}").format(repo=ownership.repo_id, iid=ownership.merge_request_iid)

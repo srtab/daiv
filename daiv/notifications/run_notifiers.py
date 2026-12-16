@@ -253,9 +253,7 @@ def _account_subject(account: User, repo: str, status: str, count: int) -> str:
         template = _("%(account)s finished on %(repo)s")
     else:
         raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
-    return Notification.fit_subject(
-        lambda **names: template % {**names, "count": count}, account=account.name, repo=repo
-    )
+    return Notification.fit_subject(template.__mod__, account=account.name, repo=repo, count=count)
 
 
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
@@ -285,9 +283,7 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
             template = _("'%(name)s' finished on %(repo)s — %(owner)s")
         else:
             raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
-        subject = Notification.fit_subject(
-            lambda **names: template % {**names, "count": count}, name=name, owner=owner, repo=repo
-        )
+        subject = Notification.fit_subject(template.__mod__, name=name, owner=owner, repo=repo, count=count)
     else:
         params = {"repo": repo, "count": count}
         if status == EnvelopeStatus.FOUND_ISSUES:
@@ -354,15 +350,11 @@ def _render_batch_payload(run, rows: list[BatchRow]) -> tuple[str, str, dict]:
 
     if is_schedule:
         template = _("'%(name)s' batch: %(notable)d/%(total)d need a look — %(owner)s")
-        subject = Notification.fit_subject(
-            lambda **names: template % {**names, "notable": notable, "total": total}, name=name, owner=owner
-        )
+        subject = Notification.fit_subject(template.__mod__, name=name, owner=owner, notable=notable, total=total)
     elif account is not None:
         template = _("%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s")
         subject = Notification.fit_subject(
-            lambda **names: template % {**names, "notable": notable, "total": total},
-            account=account.name,
-            repos=_summarize_repos(repo_ids),
+            template.__mod__, account=account.name, repos=_summarize_repos(repo_ids), notable=notable, total=total
         )
     else:
         repo_summary = _summarize_repos(repo_ids)
