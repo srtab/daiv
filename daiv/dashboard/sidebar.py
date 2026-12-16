@@ -1,29 +1,36 @@
-"""The rows the sidebar lists: the user's own sessions, and their schedules with each one's recent firings."""
+"""The rows the sidebar lists: the user's own sessions, each with the jobs it delegated, and their schedules, each with
+its recent firings."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import reduce
+from functools import cached_property, reduce
 from operator import attrgetter, or_
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import F, OuterRef, Q, QuerySet, Subquery
+from django.db.models import F, OuterRef, Prefetch, Q, QuerySet, Subquery, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import ngettext_lazy
 
-from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
 from sessions.templatetags.session_tags import attach_merge_request_states, session_merge_request
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from codebase.authorization import runnable_repo_ids
+from codebase.models import ServiceAccountRepository
 from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from accounts.models import User
 
 
 SESSIONS_PAGE = 8
 SESSIONS_MAX = 80
+JOBS_LIMIT = 10
+JOB_STATES_LIMIT = 2
 STATE_WORD_STATUSES = frozenset({RunStatus.RUNNING, RunStatus.WAITING_INPUT, RunStatus.FAILED})
 SCHEDULES_LIMIT = 10
 FIRINGS_PER_SCHEDULE = 3
@@ -39,18 +46,78 @@ WORST_FIRST = (
 _OPENS_SCHEDULE = frozenset({RunStatus.FAILED, RunStatus.WAITING_INPUT})
 NEWEST_SESSIONS = FIRINGS_PER_SCHEDULE * MAX_REPOS_PER_BATCH
 
-_SESSION_FIELDS = ("thread_id", "title", "last_active_at", "repo_id", "merge_request_iid")
+_SESSION_FIELDS = ("thread_id", "title", "last_active_at", "repo_id", "merge_request_iid", "parent_id")
 
 
 @dataclass(frozen=True, slots=True)
 class SessionRow:
+    """A session as the sidebar lists it. ``last_active_at`` is the newest activity of the session or its jobs."""
+
     thread_id: str
     title: str
     status: str
     last_active_at: datetime
     active: bool
+    repo_id: str
+    extra_repo_ids: tuple[str, ...] = ()
+    failed: bool = False
     merge_request: dict[str, Any] | None = None
     can_archive: bool = False
+    jobs: JobsFold | None = None
+
+    @property
+    def repo_ids(self) -> tuple[str, ...]:
+        return (self.repo_id, *self.extra_repo_ids)
+
+    @property
+    def repositories(self) -> str:
+        return ", ".join(self.repo_ids)
+
+
+_JOB_STATES = {
+    RunStatus.FAILED: ngettext_lazy("%(count)d failed", "%(count)d failed", "count"),
+    RunStatus.WAITING_INPUT: ngettext_lazy("%(count)d needs input", "%(count)d need input", "count"),
+    RunStatus.RUNNING: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
+    RunStatus.QUEUED: ngettext_lazy("%(count)d queued", "%(count)d queued", "count"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class JobState:
+    """How many jobs of a fold are in one state: ``text`` says it, ``tone`` is ``fail`` or blank."""
+
+    text: str
+    tone: str
+
+    @classmethod
+    def worst_of(cls, statuses: Iterable[str]) -> tuple[JobState, ...]:
+        """The states jobs with ``statuses`` are in, worst first, up to ``JOB_STATES_LIMIT``; done is not one."""
+        counts = Counter(RunStatus.QUEUED if status == RunStatus.READY else status for status in statuses)
+        states = [
+            cls(label % {"count": counts[status]}, "fail" if status == RunStatus.FAILED else "")
+            for status, label in _JOB_STATES.items()
+            if counts[status]
+        ]
+        return tuple(states[:JOB_STATES_LIMIT])
+
+
+@dataclass(frozen=True, slots=True)
+class JobsFold:
+    """The jobs a session delegated. ``rows`` lists the newest, and the viewed one wherever it falls; ``count``,
+    ``states`` and ``repositories`` cover them all. A job that was stopped or never ran counts as in no state."""
+
+    count: int
+    states: tuple[JobState, ...]
+    rows: tuple[SessionRow, ...]
+    repositories: frozenset[str]
+
+    @property
+    def starts_open(self) -> bool:
+        return any(row.active for row in self.rows)
+
+    @property
+    def more(self) -> int:
+        return self.count - len(self.rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +150,13 @@ class SidebarLists:
     schedules: tuple[ScheduleRow, ...] = ()
     limit: int = SESSIONS_PAGE
     failed: bool = False
+
+    @property
+    def shows_repositories(self) -> bool:
+        """Whether the sessions and all their jobs, listed or not, are on more than one repository."""
+        repositories = {repo_id for row in self.sessions for repo_id in row.repo_ids}
+        repositories.update(*(row.jobs.repositories for row in self.sessions if row.jobs))
+        return len(repositories) > 1
 
     @property
     def next_limit(self) -> int | None:
@@ -132,19 +206,32 @@ class Sidebar:
         sessions, has_more = self.session_rows(limit=limit)
         return SidebarLists(sessions=sessions, has_more=has_more, schedules=self.schedule_rows(), limit=limit)
 
-    def session_rows(self, *, limit: int = SESSIONS_PAGE) -> tuple[tuple[SessionRow, ...], bool]:
-        """The user's own sessions outside any schedule, newest first, and whether more follow.
+    @cached_property
+    def _subscribes(self) -> bool:
+        """Whether the user subscribes to a service account's repository; most don't, and knowing so spares each query
+        the costliest part of its ownership check."""
+        return ServiceAccountRepository.objects.on_platform().filter(subscribers=self.user).exists()
 
-        The session being viewed is appended when it is theirs but falls outside the page.
+    def session_rows(self, *, limit: int = SESSIONS_PAGE) -> tuple[tuple[SessionRow, ...], bool]:
+        """The user's own sessions outside any schedule, each with its jobs, and whether more follow.
+
+        Newest activity first, a job's counting for the session that started it. The session being viewed, or the one
+        that started the job being viewed, is appended when it falls outside the page.
         """
-        sessions = list(self._own_sessions()[: limit + 1])
-        has_more = len(sessions) > limit
-        sessions = sessions[:limit]
-        if self.viewing and not any(session.thread_id == self.viewing for session in sessions):
-            sessions.extend(self._own_sessions().filter(thread_id=self.viewing))
-        attach_merge_request_states(sessions)
-        runnable = runnable_repo_ids(self.user, {session.repo_id for session in sessions}) if sessions else set()
-        return tuple(self._session_row(session, runnable) for session in sessions), has_more
+        sessions, has_more = self._starting_sessions(limit)
+        sessions += self._viewed_session({session.thread_id for session in sessions})
+        prefetch_related_objects(sessions, Prefetch("delegated_sessions", self._own_jobs(), to_attr="own_jobs"))
+        sessions.sort(key=self._newest_activity, reverse=True)
+        outside = [session for session in sessions[limit:] if self._holds_viewed(session)]
+        sessions = [*sessions[:limit], *outside]
+        jobs = [job for session in sessions for job in self._jobs_of(session)]
+        extras = SessionRepository.objects.only("session_id", "repo_id")
+        prefetch_related_objects([*sessions, *jobs], Prefetch("extra_repositories", extras))
+        shown = [*sessions, *(job for session in sessions for job in self._listed_jobs(session))]
+        attach_merge_request_states(shown)
+        runnable = runnable_repo_ids(self.user, {session.repo_id for session in shown}) if shown else set()
+        rows = (self._session_row(session, runnable, self._jobs_fold(session, runnable)) for session in sessions)
+        return tuple(rows), has_more
 
     def schedule_rows(self) -> tuple[ScheduleRow, ...]:
         """The schedules the user owns or subscribes to that are enabled or fired lately, each with its newest firings.
@@ -158,25 +245,101 @@ class Sidebar:
         return tuple(self._schedule_row(schedule, firings.get(schedule["pk"], [])) for schedule in schedules)
 
     def _own_sessions(self) -> QuerySet[Session]:
+        return self._as_rows(Session.objects.listed_for(self.user, mine=True, subscribes=self._subscribes))
+
+    def _own_jobs(self) -> QuerySet[Session]:
+        """Not ``listed_for``: no job is a CI-watch placeholder, and its check costs Postgres a scan."""
+        jobs = Session.objects.owned_by(self.user, subscribes=self._subscribes)
+        return self._as_rows(jobs.filter(parent__isnull=False, archived_at__isnull=True).with_latest_status())
+
+    @staticmethod
+    def _as_rows(sessions: QuerySet[Session]) -> QuerySet[Session]:
+        """What ``_session_row`` reads of ``sessions``, those of a schedule left out, newest first."""
         return (
-            Session.objects
-            .listed_for(self.user, mine=True)
+            sessions
             .filter(scheduled_job__isnull=True)
             .only(*_SESSION_FIELDS)
+            .with_latest_run_failed()  # ty: ignore[missing-attribute]
             .with_linked_merge_request()
             .order_by("-last_active_at")
         )
 
-    def _session_row(self, session: Session, runnable: set[str]) -> SessionRow:
+    def _starting_sessions(self, limit: int) -> tuple[list[Session], bool]:
+        """The sessions that can be among the ``limit`` with the newest activity, and whether more than ``limit`` exist.
+
+        The newest by their own activity, and those a newer job lifts above the last of them. Sorting by a subquery on
+        the jobs instead reads every session: it took 2.8s at 5,000.
+        """
+        own = self._own_sessions().filter(parent__isnull=True)
+        sessions = list(own[: limit + 1])
+        if len(sessions) <= limit:
+            return sessions, False
+        lifting = self._own_jobs().filter(last_active_at__gt=sessions[-1].last_active_at).order_by()
+        lifted = set(lifting.values_list("parent_id", flat=True)) - {session.thread_id for session in sessions}
+        if lifted:
+            sessions += own.filter(pk__in=lifted)
+        return sessions, True
+
+    def _viewed_session(self, held: set[str]) -> list[Session]:
+        """The session to add to ``held`` for the viewed one to show: the one that started it when it can be listed,
+        else itself; none when it already shows or isn't the user's."""
+        if not self.viewing or self.viewing in held:
+            return []
+        own = self._own_sessions()
+        viewed = own.filter(pk=self.viewing).first()
+        if viewed is None or viewed.parent_id in held:
+            return []
+        start = own.filter(pk=viewed.parent_id).first() if viewed.parent_id else None
+        return [start or viewed]
+
+    @staticmethod
+    def _jobs_of(session: Session) -> list[Any]:
+        """The jobs ``session_rows`` read for ``session``, newest first."""
+        return session.own_jobs  # ty: ignore[missing-attribute]
+
+    def _newest_activity(self, session: Session) -> datetime:
+        return max(row.last_active_at for row in (session, *self._jobs_of(session)[:1]))
+
+    def _holds_viewed(self, session: Session) -> bool:
+        return any(row.thread_id == self.viewing for row in (session, *self._jobs_of(session)))
+
+    def _listed_jobs(self, session: Session) -> list[Session]:
+        """The newest ``JOBS_LIMIT`` jobs of ``session``, then the viewed one when it is older."""
+        jobs = self._jobs_of(session)
+        return [*jobs[:JOBS_LIMIT], *(job for job in jobs[JOBS_LIMIT:] if job.thread_id == self.viewing)]
+
+    def _session_row(self, session: Session, runnable: set[str], jobs: JobsFold | None = None) -> SessionRow:
         return SessionRow(
             thread_id=session.thread_id,
             title=session.title,
             status=session.latest_run_status or "",  # ty: ignore[missing-attribute]
-            last_active_at=session.last_active_at,
+            last_active_at=max(row.last_active_at for row in (session, *(jobs.rows[:1] if jobs else ()))),
             active=session.thread_id == self.viewing,
+            repo_id=session.repo_id,
+            extra_repo_ids=self._extra_repo_ids(session),
+            failed=session.latest_run_failed,  # ty: ignore[missing-attribute]
             merge_request=session_merge_request(session),
             can_archive=session.repo_id in runnable,
+            jobs=jobs,
         )
+
+    def _jobs_fold(self, session: Session, runnable: set[str]) -> JobsFold | None:
+        jobs = self._jobs_of(session)
+        if not jobs:
+            return None
+        statuses = [
+            job.latest_run_status for job in jobs if job.latest_run_failed or job.latest_run_status != RunStatus.FAILED
+        ]
+        return JobsFold(
+            count=len(jobs),
+            states=JobState.worst_of(statuses),
+            rows=tuple(self._session_row(job, runnable) for job in self._listed_jobs(session)),
+            repositories=frozenset(repo_id for job in jobs for repo_id in (job.repo_id, *self._extra_repo_ids(job))),
+        )
+
+    @staticmethod
+    def _extra_repo_ids(session: Session) -> tuple[str, ...]:
+        return tuple(extra.repo_id for extra in session.extra_repositories.all())  # ty: ignore[missing-attribute]
 
     def _schedules(self) -> list[dict[str, Any]]:
         newest = Session.objects.filter(scheduled_job=OuterRef("pk"), archived_at__isnull=True).order_by("-created_at")

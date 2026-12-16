@@ -22,18 +22,36 @@ def make_schedule(user, **fields) -> ScheduledJob:
     return ScheduledJob.objects.create(user=user, **(defaults | fields))
 
 
-def make_session(user, *, minutes_ago=0, title="A session", scheduled_job=None, origin=SessionOrigin.CHAT) -> Session:
+def make_session(
+    user,
+    *,
+    minutes_ago=0,
+    title="A session",
+    scheduled_job=None,
+    origin=SessionOrigin.CHAT,
+    repo_id="daiv/test",
+    parent=None,
+) -> Session:
     moment = timezone.now() - timedelta(minutes=minutes_ago)
     return Session.objects.create(
         thread_id=str(uuid.uuid4()),
         origin=origin,
-        repo_id="daiv/test",
+        repo_id=repo_id,
         user=user,
         title=title,
         scheduled_job=scheduled_job,
+        parent=parent,
         created_at=moment,
         last_active_at=moment,
     )
+
+
+def make_job(start, status=None, *, user=None, **fields) -> Session:
+    """A session ``start`` delegated, with one run when ``status`` is given."""
+    job = make_session(user or start.user, parent=start, origin=SessionOrigin.DELEGATED_JOB, **fields)
+    if status:
+        make_run(job, status)
+    return job
 
 
 def make_run(session, status, *, minutes_ago=0, trigger_type=None, batch_id=None, **fields) -> Run:

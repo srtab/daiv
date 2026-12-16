@@ -9,17 +9,36 @@ import pytest
 from dashboard.sidebar import (
     FIRED_WITHIN,
     FIRINGS_PER_SCHEDULE,
+    JOBS_LIMIT,
     SCHEDULES_LIMIT,
     SESSIONS_MAX,
     SESSIONS_PAGE,
     Sidebar,
     SidebarLists,
 )
-from sessions.models import MergeRequestOwnership, MergeRequestState, RunStatus, Session, SessionOrigin
+from sessions.legs import NOT_RUN_CLOSED
+from sessions.models import (
+    MergeRequestOwnership,
+    MergeRequestState,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+)
 from sessions.validators import MAX_REPOS_PER_BATCH
 
-from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
+from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
 from tests.unit_tests.sessions.conftest import grant_access, subscribe
+
+
+def _archive(session) -> None:
+    Session.objects.filter(pk=session.pk).update(archived_at=timezone.now())
+
+
+def _fill_page(user, *, count=SESSIONS_PAGE) -> None:
+    for minutes_ago in range(count):
+        make_session(user, minutes_ago=minutes_ago)
 
 
 @pytest.mark.django_db
@@ -176,20 +195,295 @@ class TestSessionRows:
 
         assert row.can_archive is can_archive
 
-    @pytest.mark.parametrize("count", [3, 9])
-    @pytest.mark.parametrize(("with_merge_requests", "page_queries"), [(False, 2), (True, 3)])
-    def test_query_count_is_fixed(
-        self, member_user, django_assert_max_num_queries, count, with_merge_requests, page_queries
-    ):
-        sessions = [make_session(member_user, minutes_ago=minutes_ago) for minutes_ago in range(count)]
-        for iid, session in enumerate(sessions, start=1):
-            merge_request = {"merge_request_iid": iid, "merge_request_web_url": f"https://git/{iid}"}
-            make_run(session, RunStatus.SUCCESSFUL, **(merge_request if with_merge_requests else {}))
+    def test_extra_repositories_in_order_without_submodules(self, member_user):
+        session = make_session(member_user, repo_id="acme/api")
+        SessionRepository.objects.create(session=session, position=2, repo_id="acme/a")
+        SessionRepository.objects.create(session=session, position=1, repo_id="acme/b")
+        SessionSubmodule.objects.create(
+            session=session, root_repo_id="acme/api", parent_repo_id="acme/api", path="lib", repo_id="acme/lib"
+        )
 
-        with django_assert_max_num_queries(page_queries):
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert (row.repo_id, row.extra_repo_ids) == ("acme/api", ("acme/b", "acme/a"))
+        assert row.repositories == "acme/api, acme/b, acme/a"
+
+    @pytest.mark.parametrize(
+        ("fields", "failed"),
+        [
+            ({"status": RunStatus.FAILED}, True),
+            ({"status": RunStatus.FAILED, "cancel_requested_at": timezone.now()}, False),
+            ({"status": RunStatus.FAILED, "error_message": NOT_RUN_CLOSED}, False),
+            ({"status": RunStatus.SUCCESSFUL}, False),
+        ],
+        ids=["failed", "stopped", "never-ran", "done"],
+    )
+    def test_failed_is_only_a_run_that_failed_on_its_own(self, member_user, fields, failed):
+        make_run(make_session(member_user), **fields)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert row.failed is failed
+
+    @pytest.mark.parametrize("count", [3, 9])
+    def test_query_count_is_fixed(self, member_user, django_assert_max_num_queries, count):
+        for iid in range(1, count + 1):
+            session = make_session(member_user, minutes_ago=count * 10 - iid)
+            SessionRepository.objects.create(session=session, position=1, repo_id=f"acme/{iid}")
+            make_run(session, RunStatus.SUCCESSFUL, merge_request_iid=iid, merge_request_web_url=f"https://git/{iid}")
+            jobs = [make_job(session, RunStatus.RUNNING, minutes_ago=minutes_ago) for minutes_ago in range(2)]
+        oldest = Session.objects.filter(parent=None).order_by("last_active_at").first()
+        viewed_job = Session.objects.filter(parent=oldest).first()
+
+        with django_assert_max_num_queries(7):
             Sidebar(member_user).session_rows()
-        with django_assert_max_num_queries(page_queries + 2):
-            Sidebar(member_user, viewing=sessions[-1].thread_id).session_rows()
+        for viewed in (oldest, viewed_job, jobs[0]):
+            with django_assert_max_num_queries(9):
+                Sidebar(member_user, viewing=viewed.thread_id).session_rows()
+
+
+@pytest.mark.django_db
+class TestJobs:
+    def test_jobs_leave_the_list_and_fold_under_their_session(self, member_user):
+        start = make_session(member_user, minutes_ago=30)
+        older = make_job(start, minutes_ago=20)
+        newer = make_job(start, minutes_ago=10)
+
+        rows, _ = Sidebar(member_user).session_rows()
+
+        assert [row.thread_id for row in rows] == [start.thread_id]
+        assert [job.thread_id for job in rows[0].jobs.rows] == [newer.thread_id, older.thread_id]
+        assert rows[0].jobs.starts_open is False
+
+    def test_a_session_without_jobs_has_no_fold(self, member_user):
+        make_session(member_user)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert row.jobs is None
+
+    def test_archived_and_other_peoples_jobs_do_not_count(self, member_user, admin_user):
+        start = make_session(member_user, minutes_ago=30)
+        make_job(start, RunStatus.SUCCESSFUL)
+        _archive(make_job(start, RunStatus.FAILED))
+        make_job(start, RunStatus.FAILED, user=admin_user)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert (row.jobs.count, row.jobs.states) == (1, ())
+
+    def test_the_fold_goes_when_its_last_job_is_archived(self, member_user):
+        _archive(make_job(make_session(member_user)))
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert row.jobs is None
+
+    def test_states_are_the_two_worst(self, member_user):
+        start = make_session(member_user)
+        for status in (
+            RunStatus.SUCCESSFUL,
+            RunStatus.QUEUED,
+            RunStatus.RUNNING,
+            RunStatus.WAITING_INPUT,
+            RunStatus.FAILED,
+        ):
+            make_job(start, status)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert row.jobs.count == 5
+        assert [(state.text, state.tone) for state in row.jobs.states] == [("1 failed", "fail"), ("1 needs input", "")]
+
+    def test_states_past_the_first_two_show_when_the_worse_ones_are_absent(self, member_user):
+        start = make_session(member_user)
+        for status in (RunStatus.QUEUED, RunStatus.READY, RunStatus.RUNNING, RunStatus.SUCCESSFUL):
+            make_job(start, status)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert [state.text for state in row.jobs.states] == ["1 running", "2 queued"]
+
+    def test_states_pluralise(self, member_user):
+        start = make_session(member_user)
+        for status in (RunStatus.FAILED, RunStatus.FAILED, RunStatus.WAITING_INPUT, RunStatus.WAITING_INPUT):
+            make_job(start, status)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert [state.text for state in row.jobs.states] == ["2 failed", "2 need input"]
+
+    @pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_RUN_CLOSED}])
+    def test_a_stopped_or_never_run_job_is_not_failed(self, member_user, fields):
+        make_run(make_job(make_session(member_user)), RunStatus.FAILED, **fields)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert row.jobs.states == ()
+        assert row.jobs.rows[0].failed is False
+
+    def test_a_session_rises_with_its_newest_job(self, member_user):
+        start = make_session(member_user, minutes_ago=100)
+        for minutes_ago in range(1, SESSIONS_PAGE + 2):
+            make_session(member_user, minutes_ago=minutes_ago)
+        job = make_job(start)
+
+        rows, has_more = Sidebar(member_user).session_rows()
+
+        assert rows[0].thread_id == start.thread_id
+        assert rows[0].last_active_at == job.last_active_at
+        assert (len(rows), has_more) == (8, True)
+
+    def test_jobs_of_scheduled_sessions_do_not_crowd_out_a_risen_session(self, member_user):
+        start = make_session(member_user, minutes_ago=100)
+        for minutes_ago in range(2, SESSIONS_PAGE + 3):
+            make_session(member_user, minutes_ago=minutes_ago)
+        schedule = make_schedule(member_user)
+        for _ in range(30):
+            scheduled = make_session(
+                member_user, minutes_ago=100, scheduled_job=schedule, origin=SessionOrigin.SCHEDULE
+            )
+            make_job(scheduled)
+        make_job(start, minutes_ago=1)
+
+        rows, _ = Sidebar(member_user).session_rows()
+
+        assert rows[0].thread_id == start.thread_id
+        assert len(rows) == 8
+
+    def test_the_fold_lists_ten_and_counts_the_rest(self, member_user):
+        start = make_session(member_user)
+        for minutes_ago in range(JOBS_LIMIT + 2):
+            make_job(start, minutes_ago=minutes_ago)
+
+        (row,), _ = Sidebar(member_user).session_rows()
+
+        assert (row.jobs.count, len(row.jobs.rows), row.jobs.more) == (12, 10, 2)
+
+    def test_jobs_do_not_count_towards_the_page(self, member_user):
+        _fill_page(member_user)
+        start = Session.objects.first()
+        for minutes_ago in range(JOBS_LIMIT + 2):
+            make_job(start, minutes_ago=minutes_ago)
+
+        rows, has_more = Sidebar(member_user).session_rows()
+
+        assert (len(rows), has_more) == (8, False)
+
+    def test_job_rows_carry_what_a_session_row_does(self, member_user):
+        job = make_job(make_session(member_user), repo_id="acme/web")
+        make_run(job, RunStatus.FAILED, merge_request_iid=7, merge_request_web_url="https://git/mr/7")
+
+        (row,), _ = Sidebar(member_user).session_rows()
+        (job_row,) = row.jobs.rows
+
+        assert (job_row.repo_id, job_row.failed, job_row.can_archive) == ("acme/web", True, True)
+        assert job_row.merge_request == {"iid": 7, "url": "https://git/mr/7", "state": MergeRequestState.OPEN}
+        assert job_row.jobs is None
+
+
+@pytest.mark.django_db
+class TestViewedJob:
+    def _start_with_jobs(self, user, count, **fields):
+        start = make_session(user, **fields)
+        return start, [make_job(start, minutes_ago=200 + minutes_ago) for minutes_ago in range(count)]
+
+    def test_opens_its_fold(self, member_user):
+        _, jobs = self._start_with_jobs(member_user, 5)
+
+        (row,), _ = Sidebar(member_user, viewing=jobs[2].thread_id).session_rows()
+
+        assert row.active is False
+        assert row.jobs.starts_open is True
+        assert [job.active for job in row.jobs.rows] == [False, False, True, False, False]
+
+    def test_past_the_tenth_is_listed_after_the_first_ten(self, member_user):
+        _, jobs = self._start_with_jobs(member_user, 12)
+
+        (row,), _ = Sidebar(member_user, viewing=jobs[11].thread_id).session_rows()
+
+        assert [job.thread_id for job in row.jobs.rows] == [job.thread_id for job in [*jobs[:10], jobs[11]]]
+        assert row.jobs.rows[-1].active is True
+        assert row.jobs.more == 1
+
+    def test_brings_in_its_session_from_further_down(self, member_user):
+        _fill_page(member_user, count=SESSIONS_PAGE + 2)
+        start, jobs = self._start_with_jobs(member_user, 3, minutes_ago=300)
+
+        rows, has_more = Sidebar(member_user, viewing=jobs[0].thread_id).session_rows()
+
+        assert (len(rows), has_more) == (9, True)
+        assert rows[-1].thread_id == start.thread_id
+        assert [job.active for job in rows[-1].jobs.rows] == [True, False, False]
+
+    @pytest.mark.parametrize("start_is", ["archived", "scheduled", "someone_elses"])
+    def test_without_a_listed_session_gets_its_own_row(self, member_user, admin_user, start_is):
+        start = make_session(
+            admin_user if start_is == "someone_elses" else member_user,
+            scheduled_job=make_schedule(member_user) if start_is == "scheduled" else None,
+        )
+        if start_is == "archived":
+            _archive(start)
+        job = make_job(start, user=member_user, minutes_ago=99)
+        _fill_page(member_user)
+
+        unseen, _ = Sidebar(member_user).session_rows()
+        rows, _ = Sidebar(member_user, viewing=job.thread_id).session_rows()
+
+        assert job.thread_id not in {row.thread_id for row in unseen}
+        assert len(rows) == 9
+        assert (rows[-1].thread_id, rows[-1].active, rows[-1].jobs) == (job.thread_id, True, None)
+
+    def test_archived_adds_nothing(self, member_user):
+        start, (job,) = self._start_with_jobs(member_user, 1, minutes_ago=300)
+        _archive(job)
+        _fill_page(member_user)
+
+        rows, _ = Sidebar(member_user, viewing=job.thread_id).session_rows()
+
+        assert start.thread_id not in {row.thread_id for row in rows}
+        assert not any(row.active for row in rows)
+
+
+@pytest.mark.django_db
+class TestShowsRepositories:
+    def _lists(self, user) -> SidebarLists:
+        return Sidebar(user).lists()
+
+    def test_one_repository_everywhere_does_not(self, member_user):
+        make_job(make_session(member_user))
+        make_session(member_user)
+
+        assert self._lists(member_user).shows_repositories is False
+
+    def test_a_session_elsewhere_does(self, member_user):
+        make_session(member_user)
+        make_session(member_user, repo_id="acme/web")
+
+        assert self._lists(member_user).shows_repositories is True
+
+    def test_an_extra_repository_does(self, member_user):
+        SessionRepository.objects.create(session=make_session(member_user), position=1, repo_id="acme/web")
+
+        assert self._lists(member_user).shows_repositories is True
+
+    def test_a_job_elsewhere_past_the_tenth_does(self, member_user):
+        start = make_session(member_user)
+        for minutes_ago in range(JOBS_LIMIT):
+            make_job(start, minutes_ago=minutes_ago)
+        assert self._lists(member_user).shows_repositories is False
+
+        make_job(start, minutes_ago=99, repo_id="acme/web")
+        assert self._lists(member_user).shows_repositories is True
+
+    def test_a_jobs_extra_repository_does(self, member_user):
+        job = make_job(make_session(member_user))
+        SessionRepository.objects.create(session=job, position=1, repo_id="acme/web")
+
+        assert self._lists(member_user).shows_repositories is True
+
+    def test_nothing_listed_does_not(self, member_user):
+        assert self._lists(member_user).shows_repositories is False
 
 
 @pytest.mark.django_db

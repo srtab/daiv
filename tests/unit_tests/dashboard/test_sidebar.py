@@ -19,7 +19,7 @@ from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, Sess
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from schedules.models import ScheduledJob
-from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
+from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
 from tests.unit_tests.translation_stub import catalog
 
 
@@ -668,14 +668,17 @@ class TestSidebarQueries:
         assert spy.call_count == 1
 
     def test_query_count_does_not_grow_with_rows(self, member_user, member_client):
-        for minutes_ago in range(3):
-            make_session(member_user, minutes_ago=minutes_ago)
+        """Both pages leave out sessions a newer job lifts, which takes the sidebar two more queries."""
+        for minutes_ago in range(SESSIONS_PAGE * 2):
+            make_job(make_session(member_user, minutes_ago=minutes_ago))
         member_client.get(reverse("artifact_list"))
         with CaptureQueriesContext(connection) as few:
             member_client.get(reverse("artifact_list"))
 
-        for minutes_ago in range(3, 12):
-            make_session(member_user, minutes_ago=minutes_ago)
+        for minutes_ago in range(SESSIONS_PAGE * 2, SESSIONS_PAGE * 4):
+            session = make_session(member_user, minutes_ago=minutes_ago)
+            for _ in range(3):
+                make_job(session)
         with CaptureQueriesContext(connection) as many:
             member_client.get(reverse("artifact_list"))
 
