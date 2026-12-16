@@ -222,6 +222,7 @@ class Session(models.Model):
     watch_armed_at = models.DateTimeField(_("watch armed at"), null=True, blank=True)
     archived_at = models.DateTimeField(_("archived at"), null=True, blank=True)
     archive_pending = models.BooleanField(_("archive pending"), default=False)
+    archived_by_merge = models.BooleanField(_("archived by a merge"), default=False)
     parent = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,

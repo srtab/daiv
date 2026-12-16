@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open a session page and start a run sooner, with fewer Redis round trips and a branch's merge request cached for an hour instead of a minute ([#1906](https://github.com/srtab/daiv/pull/1906))
 - Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 - Show only images DAIV serves itself in agent messages, Markdown artifacts and repository memory, and only embedded media in HTML artifacts, so they can't make your browser send data to another site ([#1911](https://github.com/srtab/daiv/pull/1911))
+- Continue a session after its merge request merged when a job names its `thread_id`: the job unarchives it instead of being refused with `400`, as it still is on a session a person archived
 
 ### Added
 

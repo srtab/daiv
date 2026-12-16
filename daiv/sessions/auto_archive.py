@@ -3,12 +3,13 @@ from __future__ import annotations
 import logging
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
 
 from sessions.live.notify import session_changed
-from sessions.models import ArchivedMerge, Session
+from sessions.models import ArchivedMerge, MergeRequestOwnership, Session, SessionRepository
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -23,6 +24,9 @@ class MergeArchive:
     of its own or of one of its legs ends, when its submodule merge is settled, or when a leg's merge request merges or
     closes. Each merge is handled once (``ArchivedMerge``), so a redelivered merge archives nothing, not even a session
     someone has unarchived since.
+
+    A session it archives is marked ``archived_by_merge``, which lets a job continue it (:meth:`reopen`); one a person
+    archived refuses the job.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -64,6 +68,30 @@ class MergeArchive:
         pending, parent_id, parent_pending = found
         return cls._archive_idle([pk for pk, due in ((thread_id, pending), (parent_id, parent_pending)) if due])
 
+    @classmethod
+    def reopen(cls, session: Session) -> None:
+        """Unarchive ``session`` for a job that continues it, when a merge archived it. Each of its repositories left on
+        a merged branch goes back to its default one, so new changes open a merge request instead of reaching the merged
+        one. SYNC ONLY, with the session row locked."""
+        if session.archived_at is None or not session.archived_by_merge:
+            return
+        session.archived_at, session.archived_by_merge = None, False
+        if cls._is_on_merged_branch(session):
+            session.ref = ""
+        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
+        merged = MergeRequestOwnership.objects.merged_from(OuterRef("repo_id"), OuterRef("ref"))
+        SessionRepository.objects.filter(Exists(merged), session=session).update(ref="")
+        session_changed(session.pk, needs_you=True)
+
+    @staticmethod
+    def _is_on_merged_branch(session: Session) -> bool:
+        """Whether ``session`` is on the branch of a merged merge request: one a session published, or the one it was
+        opened for, which no session owns when DAIV only reviewed it."""
+        if MergeRequestOwnership.objects.merged_from(session.repo_id, session.ref).exists():
+            return True
+        iid = session.merge_request_iid
+        return iid is not None and ArchivedMerge.objects.filter(repo_id=session.repo_id, merge_request_iid=iid).exists()
+
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
         """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page and Needs you;
@@ -79,7 +107,7 @@ class MergeArchive:
             Session.objects
             .filter(pk__in=thread_ids, archived_at__isnull=True)
             .without_live_work()
-            .update(archived_at=now, archive_pending=False)
+            .update(archived_at=now, archive_pending=False, archived_by_merge=True)
         )
         if updated == len(thread_ids):
             archived = list(thread_ids)

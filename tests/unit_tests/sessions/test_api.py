@@ -762,6 +762,21 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("archived", [True, False])
+async def test_a_persons_archive_or_unarchive_replaces_the_merges(client, authed, archived):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user, archived_at=timezone.now(), archived_by_merge=True)
+
+    with patch.object(Drain, "start_logged", autospec=True):
+        await client.post(
+            f"/sessions/{session.thread_id}/archive", json={"archived": archived}, headers=_auth_headers(raw)
+        )
+
+    await session.arefresh_from_db()
+    assert (session.archived_at is not None, session.archived_by_merge) == (archived, False)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_archiving_a_session_recounts_its_owners_needs_you(client, authed):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user)

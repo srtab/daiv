@@ -11,12 +11,22 @@ from asgiref.sync import async_to_sync, sync_to_async
 from django_tasks_db.models import DBTaskResult
 from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
+from sessions.auto_archive import MergeArchive
 from sessions.executor.tasks import run_job_task
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule
+from sessions.models import (
+    EventKind,
+    InboxEvent,
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionSubmodule,
+)
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
-from codebase.authorization import assert_can_run
+from codebase.authorization import RepositoryAccessDenied, assert_can_run
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
@@ -732,7 +742,7 @@ class TestThreadContinuationAPI:
         assert response.status_code == 400
         assert "thread_id not found" in response.json()["detail"]
 
-    async def test_continuation_of_an_archived_session_rejects(self, authenticated_client, db):
+    async def test_continuation_of_a_session_a_person_archived_rejects(self, authenticated_client, db):
         user = await User.objects.aget(username="testuser")
         thread = str(uuid.uuid4())
         await Session.objects.acreate(
@@ -832,6 +842,41 @@ class TestFollowUpThroughTheInbox:
         event = await InboxEvent.objects.aget(session=session)
         assert (event.kind, event.run_id) == (EventKind.FOLLOW_UP_JOB, run.pk)
         assert mock_task.aenqueue.call_args.kwargs["inbox"] is True
+
+    async def _merge_archived(self) -> Session:
+        """A session whose published merge request merged, which archived it."""
+        session = await self._session()
+        await Session.objects.filter(pk=session.pk).aupdate(ref="daiv/fix")
+        await MergeRequestOwnership.objects.acreate(
+            repo_id="group/project", merge_request_iid=7, session=session, source_branch="daiv/fix",
+            closed_at=timezone.now(), merged=True,
+        )  # fmt: skip
+        assert await MergeArchive("group/project", 7).aarchive() == [session.pk]
+        return session
+
+    async def test_a_session_its_merge_archived_runs_the_job_off_the_merged_branch(self, authenticated_client):
+        session = await self._merge_archived()
+
+        with patch("sessions.queue.run_job_task") as mock_task:
+            mock_task.aenqueue = AsyncMock(return_value=await _make_task_row())
+            body = await self._submit(authenticated_client, session)
+
+        [job] = body["jobs"]
+        run = await Run.objects.aget(session=session)
+        assert (job["job_id"], job["status"], job["thread_id"]) == (str(run.pk), "READY", session.thread_id)
+        assert mock_task.aenqueue.call_args.kwargs["ref"] is None
+        await session.arefresh_from_db()
+        assert session.archived_at is None
+
+    async def test_a_refused_job_leaves_a_session_its_merge_archived_archived(self, authenticated_client):
+        session = await self._merge_archived()
+
+        with patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["group/project"])):
+            response = await authenticated_client.post("/jobs", json=_single_repo_body(thread_id=session.thread_id))
+
+        assert response.status_code == 404
+        await session.arefresh_from_db()
+        assert session.archived_at is not None
 
     async def test_jobs_on_one_branch_of_a_busy_session_share_its_next_run(self, authenticated_client):
         session = await self._busy()

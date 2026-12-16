@@ -247,7 +247,8 @@ async def asubmit_jobs(
     a multi-repository session, a run on a merge request for a target that names one, else an independent run per
     repository.
 
-    ``thread_id`` must name a session ``user`` owns and has not archived; the session then decides whether the
+    ``thread_id`` must name a session ``user`` owns that no person archived; one a merge archived is unarchived when the
+    job is posted to it (:meth:`sessions.auto_archive.MergeArchive.reopen`). The session then decides whether the
     continuation is shared, whatever ``shared`` says, so a one-repository shared session continues like any other
     single-repository one. Every refusal is an
     :class:`~sessions.admission.AdmissionError`. The result holds one outcome per entry of ``repos``, or a shared
@@ -259,13 +260,15 @@ async def asubmit_jobs(
     if on_merge_request and len(repos) != 1:
         raise AdmissionError(MERGE_REQUEST_ALONE)
     if thread_id is not None:
-        row = await Session.objects.by_owner(user).filter(thread_id=thread_id).values_list("archived_at").afirst()
+        owned = Session.objects.by_owner(user).filter(thread_id=thread_id)
+        row = await owned.values_list("archived_at", "archived_by_merge").afirst()
         shared = row is not None and await ais_multi_repo(thread_id)
         if not shared and len(repos) != 1:
             raise AdmissionError("thread_id continuation requires exactly one repo")
         if row is None:
             raise AdmissionError(THREAD_NOT_FOUND)
-        if row[0] is not None:
+        archived_at, archived_by_merge = row
+        if archived_at is not None and not archived_by_merge:
             raise AdmissionError(THREAD_ARCHIVED)
     if shared:
         validate_shared_repos(repos, continuation=thread_id is not None)

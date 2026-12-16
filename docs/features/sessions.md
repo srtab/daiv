@@ -165,7 +165,7 @@ Sessions with a run in flight (**Queued**, **Pending** or **Running**) update th
 
 ### Archived sessions
 
-An archived session is archived for everyone, not only for the person who archived it. It leaves **Sessions**, the app sidebar and **Needs you** on **Home**, and it takes no follow-ups until someone unarchives it.
+An archived session is archived for everyone, not only for the person who archived it. It leaves **Sessions**, the app sidebar and **Needs you** on **Home**, and it takes no follow-ups until it is unarchived.
 
 A filtered list that hides archived sessions says how many match: select **Show archived** under the list to see them.
 
@@ -181,10 +181,18 @@ Closing a merge request without merging does not archive the sessions on it. DAI
 
 An archived session refuses new work:
 
-- A chat message and a job that continues it with `thread_id` are refused, with a message that says to unarchive the session first.
+- A chat message is refused, with a message that says to unarchive the session first. So is a job that continues the session with `thread_id`, unless DAIV archived it because its merge request merged.
 - A leg follow-up for it is refused, and one already waiting stops with *not run: its session was archived*; see [Following up a leg](orchestration.md#following-up-a-leg).
 - A label or mention on its issue, a mention on its merge request, or a mention on a merge request it owns starts nothing. DAIV replies with a link to the session, once per mention and at most once a day for a label.
-- Requests already waiting in its [inbox](#the-session-inbox), and a CI failure or finished delegated batch that arrives, wait there until someone unarchives the session.
+- Requests already waiting in its [inbox](#the-session-inbox), and a CI failure or finished delegated batch that arrives, wait there until the session is unarchived.
+
+#### Continue a session after a merge
+
+A job that names a session's `thread_id`, sent through the [Jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md), unarchives the session when DAIV archived it because its merge request merged. An integration that keeps one session per ticket therefore keeps the conversation when the requester replies after the merge.
+
+The agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
+
+A job can't continue a session a person archived. To keep jobs off a session that a merge archived, [unarchive it](#unarchive-a-session), then [archive it](#archive-a-session) yourself.
 
 #### Archive a session
 

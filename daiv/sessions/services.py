@@ -18,6 +18,7 @@ from sessions.admission import aassert_repo_access
 from sessions.live.notify import asession_changed
 from sessions.models import (
     LINK_FAILED_PREFIX,
+    ArchivedMerge,
     EventKind,
     EventState,
     InboxEvent,
@@ -212,8 +213,17 @@ async def apersist_session_ref(
     A blank ref is filled only when the branch is known: a merge request that didn't revive stays an
     ``lc:2`` envelope with no top-level ``source_branch``, and a publish can land before its merge
     request opens, so either leaves it alone.
+
+    A run that published nothing leaves the checkpoint's last merge request in place; once that one merged, the
+    session stays off its branch.
     """
-    branch = (mr_to_payload(merge_request) or {}).get("working_branch")
+    payload = mr_to_payload(merge_request) or {}
+    branch = payload.get("working_branch")
+    if branch and branch != current_ref and not published:
+        repo_id = Session.objects.filter(thread_id=thread_id).values("repo_id")
+        merges = ArchivedMerge.objects.filter(repo_id__in=repo_id, merge_request_iid=payload.get("id"))
+        if await merges.aexists():
+            branch = merge_request = None
     updated = 0
     if isinstance(branch, str) and branch and branch != current_ref:
         updated = await Session.objects.filter(thread_id=thread_id).exclude(ref=branch).aupdate(ref=branch)
