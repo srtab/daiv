@@ -15,7 +15,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 from django.db import Error as DatabaseError
-from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -129,16 +129,7 @@ class NeedsYou:
     def items(self) -> list[NeedsYouItem]:
         """Everything waiting, questions first, newest first within a rank."""
         run_rows = list(
-            self
-            ._runs()
-            .annotate(
-                needs_you_rank=Case(
-                    *(When(q, then=Value(_SEVERITY[outcome.key])) for q, outcome in self._rules),
-                    output_field=IntegerField(),
-                )
-            )
-            .order_by("needs_you_rank", "-session__last_active_at")
-            .values(
+            self._runs().values(
                 "needs_you_outcome",
                 "session_id",
                 "session__title",
