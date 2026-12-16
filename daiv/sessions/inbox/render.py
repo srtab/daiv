@@ -130,14 +130,15 @@ class RunInput:
     async def aof_run(cls, run: Run) -> RunInput:
         return await sync_to_async(cls.of_run)(run)
 
-    def render(self, run: Run, *, fast_forward: FastForward | None = None) -> RenderedInput:
-        """The input for ``run`` from its events, and what bringing its checkout up to the remote branch did."""
+    def render(self, run: Run, *, fast_forward: FastForward | None = None, branch: str | None = None) -> RenderedInput:
+        """The input for ``run`` from its events, and what bringing its checkout up to the remote ``branch`` did:
+        ``run.ref`` unless given, blank when the checkout left its branch for the default one."""
         # Deferred: ``sessions.signals`` imports this module at app load, and the agent stack must not load with it.
         from langchain_core.messages import HumanMessage
 
         from automation.agent.synthetic import synthetic_message
 
-        context = self.context(fast_forward=fast_forward, branch=run.ref)
+        context = self.context(fast_forward=fast_forward, branch=run.ref if branch is None else branch)
         return RenderedInput(
             context=synthetic_message(context, kind=INBOX_CONTEXT_KIND) if context else None,
             request=HumanMessage(content=self.request(), id=run.message_id or None),

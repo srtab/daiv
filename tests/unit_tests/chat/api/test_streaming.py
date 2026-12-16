@@ -1665,6 +1665,23 @@ class TestInboxContext:
         [context] = agent.aupdate_state.await_args.args[1]["messages"]
         assert "The branch main moved on the remote. Your working copy was fast-forwarded." in context.content
 
+    @pytest.mark.parametrize("ref", ["", "daiv/gone"], ids=["merged", "deleted"])
+    async def test_a_checkout_that_left_its_branch_is_not_told_as_a_rewrite_of_the_default_one(
+        self, real_chat_inbox, ref
+    ):
+        await Session.objects.acreate(thread_id="t-stream", origin="chat", repo_id="a/b", ref=ref)
+        streamer = _streamer(ref=ref, chat_run=await _arecord_run())
+        await streamer._on_context_ready("main")
+        agent = MagicMock(aupdate_state=AsyncMock())
+
+        await streamer._add_inbox_context(
+            streamer._turn, SimpleNamespace(agent=agent, config={}, fast_forward="replaced")
+        )
+
+        [context] = agent.aupdate_state.await_args.args[1]["messages"]
+        assert "- Your working copy was moved to the latest commit of the default branch." in context.content
+        assert "rewritten" not in context.content
+
     async def test_a_failed_write_is_logged_and_the_turn_goes_on(self, real_chat_inbox, caplog):
         await self._session_with_taken_events()
         streamer = _streamer(chat_run=await _arecord_run())
