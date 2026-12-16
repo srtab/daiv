@@ -2554,6 +2554,8 @@ A job that names a session's `thread_id`, sent through the [Jobs API](https://do
 
 Whether a job or a person unarchives the session, the agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
 
+The same goes for a session that stays listed after a merge, such as one over two repositories where only one merge request merged: its next run starts from the default branch of the merged repository and from the working branch of the other. A run already in progress when the merge request merges finishes on the merged branch.
+
 A job can't continue a session a person archived. To keep jobs off a session that a merge archived, [unarchive it](#unarchive-a-session), then [archive it](#archive-a-session) yourself.
 
 #### Archive a session
@@ -3241,7 +3243,7 @@ The job status adds two lists:
 
 ### Continuing a multi-repository session
 
-Pass the session's `thread_id`. `shared_session` is optional and ignored, because the session decides whether a continuation is shared: a single-repository session continues as one even with `shared_session: true`. Send the main repository alone, or the identical list in the same order, and no `ref`. Anything else returns `400`. Each repository continues on its stored working branch. A repository whose branch was merged falls back to its default branch when that branch is gone or the job [continues the session after a merge](https://docs.daivagent.com/dev/features/sessions/#continue-a-session-after-a-merge), and opens a new merge request the next time it changes.
+Pass the session's `thread_id`. `shared_session` is optional and ignored, because the session decides whether a continuation is shared: a single-repository session continues as one even with `shared_session: true`. Send the main repository alone, or the identical list in the same order, and no `ref`. Anything else returns `400`. Each repository continues on its stored working branch. A repository whose branch was merged [continues from its default branch](https://docs.daivagent.com/dev/features/sessions/#continue-a-session-after-a-merge), even while the others' merge requests are open, and opens a new merge request the next time it changes. So does one whose branch was deleted.
 
 ### Visibility and CI
 

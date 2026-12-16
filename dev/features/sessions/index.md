@@ -188,6 +188,8 @@ A job that names a session's `thread_id`, sent through the [Jobs API](https://do
 
 Whether a job or a person unarchives the session, the agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
 
+The same goes for a session that stays listed after a merge, such as one over two repositories where only one merge request merged: its next run starts from the default branch of the merged repository and from the working branch of the other. A run already in progress when the merge request merges finishes on the merged branch.
+
 A job can't continue a session a person archived. To keep jobs off a session that a merge archived, [unarchive it](#unarchive-a-session), then [archive it](#archive-a-session) yourself.
 
 #### Archive a session
