@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.core.cache import cache
 from django.db import OperationalError, connection
@@ -26,7 +26,7 @@ from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
 from dashboard.home import NEEDS_YOU_LIMIT
-from dashboard.sidebar import SidebarLists
+from dashboard.sidebar import Sidebar, SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
@@ -1275,22 +1275,42 @@ class TestSidebarListsView:
         assert response.url.startswith("/accounts/login/")
 
     @pytest.mark.parametrize(("query", "limit"), [("", 8), ("?limit=16", 16), ("?limit=9999", 9999), ("?limit=abc", 8)])
-    def test_parses_limit(self, member_user, member_client, mocker, query, limit):
-        spy = mocker.patch("dashboard.views.Sidebar")
+    def test_parses_limit(self, member_client, mocker, query, limit):
+        spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
 
         member_client.get(reverse("sidebar_lists") + query)
 
-        spy.assert_called_once_with(member_user, viewing="")
+        spy.assert_called_once_with(ANY, viewing="")
         spy.return_value.lists.assert_called_once_with(limit=limit)
 
-    def test_passes_viewing(self, member_user, member_client, mocker):
-        spy = mocker.patch("dashboard.views.Sidebar")
+    def test_passes_viewing(self, member_client, mocker):
+        spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
 
         member_client.get(reverse("sidebar_lists") + "?viewing=thread-1")
 
-        spy.assert_called_once_with(member_user, viewing="thread-1")
+        spy.assert_called_once_with(ANY, viewing="thread-1")
+
+    def test_shows_what_needs_you_from_one_read(self, member_user, member_client, mocker):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        items, count = mocker.spy(NeedsYou, "items"), mocker.spy(NeedsYou, "count")
+
+        lists = member_client.get(reverse("sidebar_lists")).context["nav_sidebar"]
+
+        assert (lists.needs_you.total, lists.sessions) == (1, ())
+        assert (items.call_count, count.call_count) == (1, 0)
+
+    def test_an_unreadable_needs_you_still_refreshes_the_lists(self, member_user, member_client):
+        session = _make_session(member_user, SessionOrigin.CHAT)
+
+        with patch.object(NeedsYou, "items", side_effect=OperationalError("gone")):
+            response = member_client.get(reverse("sidebar_lists"))
+
+        assert response.status_code == 200
+        lists = response.context["nav_sidebar"]
+        assert lists.needs_you.failed is True
+        assert [row.thread_id for row in lists.sessions] == [session.thread_id]
 
     @pytest.mark.parametrize(("query", "section"), [("?section=schedules", "schedules"), ("", "")])
     def test_highlights_the_section_of_the_page_it_refreshes(self, member_client, query, section):

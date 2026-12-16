@@ -16,6 +16,7 @@ import pytest
 from bs4 import BeautifulSoup
 from dashboard.sidebar import JOBS_LIMIT, SESSIONS_PAGE, Sidebar
 from notifications.models import Notification
+from notifications.needs_you import MAX_AGE
 from sessions.hydration import HydratedThread
 from sessions.legs import NOT_RUN_CLOSED
 from sessions.models import (
@@ -275,6 +276,10 @@ class TestSidebarOrder:
         assert lists.find_parent(attrs={"data-sidebar-scroll": True})
 
 
+# Old enough that its state no longer lists the session under Needs you, which would take it out of Sessions.
+NEEDS_YOU_NO_MORE = int(MAX_AGE / timedelta(minutes=1)) + 1
+
+
 def _group(sidebar, testid):
     return sidebar.select_one(f'[data-testid="{testid}"]')
 
@@ -308,7 +313,7 @@ class TestSidebarSessionsGroup:
         assert row.get_text(" ", strip=True) == "Running A session"
 
     def test_waiting_session_shows_the_diamond(self, member_user, member_client):
-        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+        make_run(make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE), RunStatus.WAITING_INPUT)
 
         (row,) = _sidebar(member_client).select('[data-testid="nav-session-row"]')
 
@@ -327,8 +332,8 @@ class TestSidebarSessionsGroup:
     @pytest.mark.parametrize("repo_id", ["daiv/test", "acme/web"])
     def test_a_failed_row_says_failed_and_has_no_edge(self, member_user, member_client, repo_id):
         """The word stays when every session is on one repository, whose line goes."""
-        make_run(make_session(member_user), RunStatus.FAILED)
-        make_session(member_user, minutes_ago=5, repo_id=repo_id)
+        make_run(make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE), RunStatus.FAILED)
+        make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE + 5, repo_id=repo_id)
 
         row = _sidebar(member_client).select_one('[data-testid="nav-session-row"]')
 
@@ -340,7 +345,7 @@ class TestSidebarSessionsGroup:
 
     @pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_RUN_CLOSED}])
     def test_a_stopped_or_never_run_session_has_no_word_for_anyone(self, member_user, member_client, fields):
-        make_run(make_session(member_user), RunStatus.FAILED, **fields)
+        make_run(make_session(member_user, minutes_ago=NEEDS_YOU_NO_MORE), RunStatus.FAILED, **fields)
 
         (row,) = _sidebar(member_client).select('[data-testid="nav-session-row"]')
 

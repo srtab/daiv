@@ -314,7 +314,7 @@ class SidebarListsView(LoginRequiredMixin, TemplateView):
             limit = int(query.get("limit", SESSIONS_PAGE))
         except ValueError:
             limit = SESSIONS_PAGE
-        lists = Sidebar(self.request.user, viewing=query.get("viewing", "")).lists(limit=limit)
+        lists = Sidebar.for_request(self.request, viewing=query.get("viewing", "")).lists(limit=limit)
         # The page's section, not this endpoint's: the rows highlight the section the sidebar is on.
         return super().get_context_data(nav_sidebar=lists, nav_active_section=query.get("section", ""), **kwargs)
 

@@ -10,12 +10,15 @@ from dashboard.sidebar import (
     FIRED_WITHIN,
     FIRINGS_PER_SCHEDULE,
     JOBS_LIMIT,
+    NEEDS_YOU_LIMIT,
     SCHEDULES_LIMIT,
     SESSIONS_MAX,
     SESSIONS_PAGE,
+    NeedsYouGroup,
     Sidebar,
     SidebarLists,
 )
+from notifications.needs_you import NeedsYou
 from sessions.legs import NOT_RUN_CLOSED
 from sessions.models import (
     MergeRequestOwnership,
@@ -28,6 +31,7 @@ from sessions.models import (
 )
 from sessions.validators import MAX_REPOS_PER_BATCH
 
+from schedules.models import DispatchError
 from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
 from tests.unit_tests.sessions.conftest import grant_access, subscribe
 
@@ -729,6 +733,169 @@ class TestScheduleRows:
     )
     def test_sidebar_lists_clamps_the_limit(self, member_user, asked, limit):
         assert Sidebar(member_user).lists(limit=asked).limit == limit
+
+
+def _waiting(user, *, status=RunStatus.WAITING_INPUT, **fields) -> Session:
+    session = make_session(user, **fields)
+    make_run(session, status)
+    return session
+
+
+def _with_needs_you(user, **options) -> SidebarLists:
+    return Sidebar(user, needs_you=NeedsYou(user).items(), **options).lists()
+
+
+def _thread_ids(rows) -> list[str]:
+    return [row.thread_id for row in rows]
+
+
+@pytest.mark.django_db
+class TestNeedsYouGroup:
+    def test_holds_the_first_three_in_the_order_needs_you_gives_them(self, member_user):
+        failures = [_waiting(member_user, status=RunStatus.FAILED, minutes_ago=ago) for ago in (1, 2, 3)]
+        questions = [_waiting(member_user, minutes_ago=ago) for ago in (10, 20)]
+
+        group = _with_needs_you(member_user).needs_you
+
+        assert (len(group.rows), group.total, group.more, group.failed) == (NEEDS_YOU_LIMIT, 5, 2, False)
+        shown = [session.thread_id for session in (*questions, failures[0])]
+        assert [row.item.thread_id for row in group.rows] == _thread_ids(row.session for row in group.rows) == shown
+
+    def test_three_leave_no_more_and_none_leave_it_empty(self, member_user):
+        assert _with_needs_you(member_user).needs_you == NeedsYouGroup()
+
+        for _ in range(NEEDS_YOU_LIMIT):
+            _waiting(member_user)
+
+        group = _with_needs_you(member_user).needs_you
+        assert (len(group.rows), group.more) == (3, 0)
+
+    def test_shown_sessions_leave_sessions_which_fills_its_page_with_the_fourth_and_others(self, member_user):
+        waiting = [_waiting(member_user, minutes_ago=ago) for ago in range(4)]
+        others = [make_session(member_user, minutes_ago=10 + ago) for ago in range(9)]
+
+        lists = _with_needs_you(member_user)
+
+        assert _thread_ids(row.session for row in lists.needs_you.rows) == _thread_ids(waiting[:3])
+        assert _thread_ids(lists.sessions) == _thread_ids([waiting[3], *others[:7]])
+        assert lists.has_more is True
+
+    def test_a_shown_session_lifted_by_a_job_stays_out_of_sessions(self, member_user):
+        start = _waiting(member_user, minutes_ago=200)
+        make_job(start)
+        _fill_page(member_user, count=SESSIONS_PAGE + 2)
+
+        lists = _with_needs_you(member_user)
+
+        assert start.thread_id not in _thread_ids(lists.sessions)
+        assert len(lists.sessions) == SESSIONS_PAGE
+
+    def test_a_waiting_session_keeps_its_jobs_and_its_rights(self, member_user):
+        start = _waiting(member_user, repo_id="acme/api")
+        for status in (RunStatus.FAILED, RunStatus.SUCCESSFUL):
+            make_job(start, status, repo_id="acme/web")
+
+        with patch("dashboard.sidebar.runnable_repo_ids", return_value={"acme/api"}):
+            (row,) = _with_needs_you(member_user).needs_you.rows
+
+        assert (row.session.jobs.count, [state.text for state in row.session.jobs.states]) == (2, ["1 failed"])
+        assert row.session.can_archive is True
+        assert [job.can_archive for job in row.session.jobs.rows] == [False, False]
+
+    def test_a_viewed_item_is_marked_in_the_group_and_not_listed_again(self, member_user):
+        viewed = _waiting(member_user)
+        make_session(member_user)
+
+        lists = _with_needs_you(member_user, viewing=viewed.thread_id)
+
+        (row,) = lists.needs_you.rows
+        assert (row.active, row.session.active) == (True, True)
+        assert viewed.thread_id not in _thread_ids(lists.sessions)
+        assert not any(session.active for session in lists.sessions)
+
+    def test_a_viewed_job_is_marked_in_its_fold_under_the_item(self, member_user):
+        start = _waiting(member_user)
+        viewed, _ = make_job(start), make_job(start)
+        make_session(member_user)
+
+        lists = _with_needs_you(member_user, viewing=viewed.thread_id)
+
+        (row,) = lists.needs_you.rows
+        assert (row.active, row.session.jobs.starts_open) == (False, True)
+        assert sorted(job.active for job in row.session.jobs.rows) == [False, True]
+        assert [session.active for session in lists.sessions] == [False]
+
+    def test_a_schedules_waiting_session_has_its_row_and_its_run_stays_under_scheduled(self, member_user):
+        _, (session,) = make_firing(make_schedule(member_user), RunStatus.FAILED)
+
+        lists = _with_needs_you(member_user, viewing=session.thread_id)
+
+        (row,) = lists.needs_you.rows
+        assert (row.session.thread_id, row.active) == (session.thread_id, True)
+        assert lists.sessions == ()
+        (schedule,) = lists.schedules
+        (firing,) = schedule.firings
+        assert firing.url == reverse("session_detail", args=[session.thread_id])
+        assert firing.active is True
+
+    def test_a_service_accounts_session_an_admin_hears_has_its_row(self, admin_user, service_account):
+        session = _waiting(service_account, status=RunStatus.FAILED)
+
+        lists = _with_needs_you(admin_user)
+
+        (row,) = lists.needs_you.rows
+        assert (row.session.thread_id, row.item.as_admin) == (session.thread_id, True)
+        assert lists.sessions == ()
+
+    def test_an_item_about_no_session_has_none(self, member_user):
+        make_schedule(member_user, failing_since=timezone.now(), dispatch_error=DispatchError.UNEXPECTED)
+
+        (row,) = _with_needs_you(member_user, viewing="").needs_you.rows
+
+        assert (row.item.outcome.key, row.session, row.active) == ("cant-run", None, False)
+
+    def test_an_item_whose_session_left_since_keeps_its_place(self, member_user):
+        session = _waiting(member_user)
+        (item,) = NeedsYou(member_user).items()
+        session.delete()
+
+        group = Sidebar(member_user, needs_you=[item]).lists().needs_you
+
+        (row,) = group.rows
+        assert (row.item, row.session, group.total) == (item, None, 1)
+
+    def test_a_repository_only_the_group_holds_brings_no_lines_to_sessions(self, member_user):
+        _waiting(member_user, repo_id="acme/web")
+        make_session(member_user)
+
+        assert _with_needs_you(member_user).shows_repositories is False
+
+    def test_an_unreadable_needs_you_leaves_the_lists(self, member_user):
+        session = _waiting(member_user)
+        schedule = make_schedule(member_user)
+
+        lists = Sidebar(member_user, needs_you=None).lists()
+
+        assert lists.needs_you == NeedsYouGroup(failed=True)
+        assert lists.failed is False
+        assert _thread_ids(lists.sessions) == [session.thread_id]
+        assert [row.pk for row in lists.schedules] == [schedule.pk]
+
+    @pytest.mark.parametrize("count", [1, 12])
+    def test_query_count_is_fixed(self, member_user, django_assert_max_num_queries, count):
+        for number in range(count):
+            session = _waiting(member_user, minutes_ago=number, repo_id=f"acme/{number}")
+            SessionRepository.objects.create(session=session, position=1, repo_id="acme/shared")
+            for _ in range(2):
+                job = make_job(session, RunStatus.RUNNING)
+        _, (run_session,) = make_firing(make_schedule(member_user), RunStatus.FAILED)
+        items = NeedsYou(member_user).items()
+
+        with django_assert_max_num_queries(11):
+            Sidebar(member_user, needs_you=items).lists()
+        for viewed in (session, job, run_session):
+            with django_assert_max_num_queries(13):
+                Sidebar(member_user, viewing=viewed.thread_id, needs_you=items).lists()
 
 
 class TestNextLimit:

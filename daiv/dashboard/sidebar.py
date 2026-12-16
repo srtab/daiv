@@ -1,5 +1,5 @@
-"""The rows the sidebar lists: the user's own sessions, each with the jobs it delegated, and their schedules, each with
-its recent firings."""
+"""The rows the sidebar lists: what needs the user, their own sessions, each with the jobs it delegated, and their
+schedules, each with its recent firings."""
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -8,11 +8,13 @@ from functools import cached_property, reduce
 from operator import attrgetter, or_
 from typing import TYPE_CHECKING, Any
 
+from django.db import Error as DatabaseError
 from django.db.models import F, OuterRef, Prefetch, Q, QuerySet, Subquery, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import ngettext_lazy
 
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
 from sessions.templatetags.session_tags import attach_merge_request_states, session_merge_request
 from sessions.validators import MAX_REPOS_PER_BATCH
@@ -22,11 +24,14 @@ from codebase.models import ServiceAccountRepository
 from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from notifications.needs_you import NeedsYouItem
 
     from accounts.models import User
 
 
+NEEDS_YOU_LIMIT = 3
 SESSIONS_PAGE = 8
 SESSIONS_MAX = 80
 JOBS_LIMIT = 10
@@ -126,6 +131,29 @@ class JobsFold:
 
 
 @dataclass(frozen=True, slots=True)
+class NeedsYouRow:
+    """Something that needs the user, as the sidebar lists it. ``session`` is the row of the session it is about: none
+    for a schedule, an account or a key, or when the session could not be read."""
+
+    item: NeedsYouItem
+    session: SessionRow | None = None
+    active: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class NeedsYouGroup:
+    """The first of what needs the user, and how much there is. ``failed`` means it could not be read."""
+
+    rows: tuple[NeedsYouRow, ...] = ()
+    total: int = 0
+    failed: bool = False
+
+    @property
+    def more(self) -> int:
+        return self.total - len(self.rows)
+
+
+@dataclass(frozen=True, slots=True)
 class FiringRow:
     batch_id: str
     fired_at: datetime
@@ -148,8 +176,13 @@ class ScheduleRow:
 
 @dataclass(frozen=True, slots=True)
 class SidebarLists:
-    """The rows both lists show. ``failed`` means they could not be read, so their emptiness says nothing."""
+    """The rows the sidebar shows; a session ``needs_you`` shows is not in ``sessions``.
 
+    ``failed`` means the sessions and schedules could not be read, so their emptiness says nothing; ``needs_you`` says
+    so for itself.
+    """
+
+    needs_you: NeedsYouGroup = NeedsYouGroup()
     sessions: tuple[SessionRow, ...] = ()
     has_more: bool = False
     schedules: tuple[ScheduleRow, ...] = ()
@@ -198,18 +231,68 @@ class _Firing:
 
 
 class Sidebar:
-    """The sidebar's lists for ``user``, marking ``viewing``, the session their page shows, wherever it falls."""
+    """The sidebar's lists for ``user``, marking ``viewing``, the session their page shows, wherever it falls.
 
-    def __init__(self, user: User, *, viewing: str = "", now: datetime | None = None) -> None:
+    ``needs_you`` is what needs them, in order, or None when it could not be read.
+    """
+
+    def __init__(
+        self,
+        user: User,
+        *,
+        viewing: str = "",
+        needs_you: Sequence[NeedsYouItem] | None = (),
+        now: datetime | None = None,
+    ) -> None:
         self.user = user
         self.viewing = viewing
+        self.needs_you = needs_you
         self.now = now or timezone.now()
 
+    @classmethod
+    def for_request(cls, request, *, viewing: str = "") -> Sidebar:
+        """The sidebar of the request's user, over the page's one read of what needs them, which logs its failure."""
+        try:
+            needs_you = NeedsYou.of_request(request)
+        except DatabaseError:
+            needs_you = None
+        return cls(request.user, viewing=viewing, needs_you=needs_you)
+
     def lists(self, *, limit: int = SESSIONS_PAGE) -> SidebarLists:
-        """Both lists, with ``limit`` sessions clamped to between one page and ``SESSIONS_MAX``."""
+        """Every list, with ``limit`` sessions clamped to between one page and ``SESSIONS_MAX``."""
         limit = min(max(limit, SESSIONS_PAGE), SESSIONS_MAX)
-        sessions, has_more = self.session_rows(limit=limit)
-        return SidebarLists(sessions=sessions, has_more=has_more, schedules=self.schedule_rows(), limit=limit)
+        rows, has_more = self.session_rows(limit=limit)
+        grouped = {row.thread_id: row for row in rows if row.thread_id in self._grouped_ids}
+        return SidebarLists(
+            needs_you=self.needs_you_group(grouped),
+            sessions=tuple(row for row in rows if row.thread_id not in grouped),
+            has_more=has_more,
+            schedules=self.schedule_rows(),
+            limit=limit,
+        )
+
+    def lists_unreadable(self) -> SidebarLists:
+        """What the sidebar shows when ``lists`` fails: what needs the user, which was read before it."""
+        return SidebarLists(needs_you=self.needs_you_group(), failed=True)
+
+    def needs_you_group(self, sessions: Mapping[str, SessionRow] | None = None) -> NeedsYouGroup:
+        """The Needs you group, each item with its row in ``sessions``, keyed by thread id."""
+        if self.needs_you is None:
+            return NeedsYouGroup(failed=True)
+        rows = (
+            NeedsYouRow(
+                item=item,
+                session=sessions.get(item.thread_id) if sessions else None,
+                active=bool(item.thread_id) and item.thread_id == self.viewing,
+            )
+            for item in self.needs_you[:NEEDS_YOU_LIMIT]
+        )
+        return NeedsYouGroup(rows=tuple(rows), total=len(self.needs_you))
+
+    @cached_property
+    def _grouped_ids(self) -> frozenset[str]:
+        """The sessions the Needs you group shows."""
+        return frozenset(item.thread_id for item in (self.needs_you or ())[:NEEDS_YOU_LIMIT] if item.thread_id)
 
     @cached_property
     def _subscribes(self) -> bool:
@@ -221,16 +304,18 @@ class Sidebar:
         """The user's own sessions outside any schedule, each with its jobs, and whether more follow.
 
         Newest activity first, a job's counting for the session that started it. The session being viewed, or the one
-        that started the job being viewed, is appended when it falls outside the page.
+        that started the job being viewed, is appended when it falls outside the page. The sessions the Needs you group
+        shows come before them all and take no place on the page.
         """
+        grouped = self._grouped_sessions()
         sessions, has_more = self._starting_sessions(limit)
-        added = self._viewed_session({session.thread_id for session in sessions})
+        added = self._viewed_session(self._grouped_ids | {session.thread_id for session in sessions})
         prefetch_related_objects(
-            [*sessions, *added], Prefetch("delegated_sessions", self._own_jobs(), to_attr="own_jobs")
+            [*grouped, *sessions, *added], Prefetch("delegated_sessions", self._own_jobs(), to_attr="own_jobs")
         )
         sessions.sort(key=self._newest_activity, reverse=True)
         outside = [session for session in sessions[limit:] if self._holds_viewed(session)]
-        sessions = [*sessions[:limit], *outside, *added]
+        sessions = [*grouped, *sessions[:limit], *outside, *added]
         jobs = [job for session in sessions for job in self._jobs_of(session)]
         extras = SessionRepository.objects.only("session_id", "repo_id")
         prefetch_related_objects([*sessions, *jobs], Prefetch("extra_repositories", extras))
@@ -251,20 +336,28 @@ class Sidebar:
         firings = self._firings(schedules)
         return tuple(self._schedule_row(schedule, firings.get(schedule["pk"], [])) for schedule in schedules)
 
+    def _grouped_sessions(self) -> list[Session]:
+        """The sessions the Needs you group shows, a schedule's among them, read by id alone: ``NeedsYou`` decided that
+        the user hears them."""
+        if not self._grouped_ids:
+            return []
+        return list(self._as_rows(Session.objects.filter(pk__in=self._grouped_ids).with_latest_status()))
+
     def _own_sessions(self) -> QuerySet[Session]:
-        return self._as_rows(Session.objects.listed_for(self.user, mine=True, subscribes=self._subscribes))
+        own = Session.objects.listed_for(self.user, mine=True, subscribes=self._subscribes)
+        return self._as_rows(own.filter(scheduled_job__isnull=True))
 
     def _own_jobs(self) -> QuerySet[Session]:
         """Not ``listed_for``: no job is a CI-watch placeholder, and its check costs Postgres a scan."""
         jobs = Session.objects.owned_by(self.user, subscribes=self._subscribes)
-        return self._as_rows(jobs.filter(parent__isnull=False, archived_at__isnull=True).with_latest_status())
+        unarchived = jobs.filter(parent__isnull=False, archived_at__isnull=True, scheduled_job__isnull=True)
+        return self._as_rows(unarchived.with_latest_status())
 
     @staticmethod
     def _as_rows(sessions: QuerySet[Session]) -> QuerySet[Session]:
-        """What ``_session_row`` reads of ``sessions``, those of a schedule left out, newest first."""
+        """What ``_session_row`` reads of ``sessions``, newest first."""
         return (
             sessions
-            .filter(scheduled_job__isnull=True)
             .only(*_SESSION_FIELDS)
             .with_latest_run_failed()  # ty: ignore[missing-attribute]
             .with_linked_merge_request()
@@ -277,17 +370,18 @@ class Sidebar:
         The newest by their own activity, and those a newer job lifts above the last of them. Sorting by a subquery on
         the jobs instead reads every session: it took 2.8s at 5,000.
         """
-        own = self._own_sessions().filter(parent__isnull=True)
+        own = self._own_sessions().filter(parent__isnull=True).exclude(pk__in=self._grouped_ids)
         sessions = list(own[: limit + 1])
         if len(sessions) <= limit:
             return sessions, False
         lifting = self._own_jobs().filter(last_active_at__gt=sessions[-1].last_active_at).order_by()
-        lifted = set(lifting.values_list("parent_id", flat=True)) - {session.thread_id for session in sessions}
+        held = self._grouped_ids | {session.thread_id for session in sessions}
+        lifted = set(lifting.values_list("parent_id", flat=True)) - held
         if lifted:
             sessions += own.filter(pk__in=lifted)
         return sessions, True
 
-    def _viewed_session(self, held: set[str]) -> list[Session]:
+    def _viewed_session(self, held: frozenset[str]) -> list[Session]:
         """The session to add to ``held`` for the viewed one to show: the one that started it when it can be listed,
         else itself; none when it already shows or isn't the user's."""
         if not self.viewing or self.viewing in held:

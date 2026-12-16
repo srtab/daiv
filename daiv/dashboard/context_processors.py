@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import Error as DatabaseError
 from django.db.models import Count, Exists, Max, OuterRef
@@ -9,7 +9,10 @@ from django.utils.functional import SimpleLazyObject
 
 from sessions.models import Run, RunStatus, Session
 
-from dashboard.sidebar import Sidebar, SidebarLists
+from dashboard.sidebar import Sidebar
+
+if TYPE_CHECKING:
+    from dashboard.sidebar import SidebarLists
 
 logger = logging.getLogger("daiv.dashboard")
 
@@ -161,15 +164,19 @@ def _viewed_thread_id(request) -> str:
 
 
 def sidebar_state(request, user) -> SidebarLists:
-    """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``; ``failed`` on a DB error."""
+    """The sidebar's lists, memoized per-request on ``request._daiv_sidebar_lists``.
+
+    On a ``DatabaseError`` they are ``failed``, and still hold what needs the user, which is read apart from them.
+    """
     cached = getattr(request, "_daiv_sidebar_lists", None)
     if cached is not None:
         return cached
+    sidebar = Sidebar.for_request(request, viewing=_viewed_thread_id(request))
     try:
-        state = Sidebar(user, viewing=_viewed_thread_id(request)).lists()
+        state = sidebar.lists()
     except DatabaseError:
         logger.exception("Failed to compute the sidebar lists for user %s", user.pk)
-        state = SidebarLists(failed=True)
+        state = sidebar.lists_unreadable()
     request._daiv_sidebar_lists = state
     return state
 
