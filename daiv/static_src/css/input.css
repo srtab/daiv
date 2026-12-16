@@ -6455,7 +6455,7 @@ html {
   }
   .schedule-head__line { @apply flex flex-wrap items-center gap-x-3 gap-y-1; }
   .schedule-head__name {
-    @apply -mx-1.5 h-auto w-auto max-w-full min-w-[12ch] rounded-lg border-transparent bg-transparent px-1.5 py-0
+    @apply -mx-1.5 h-auto w-auto max-w-full min-w-[2ch] rounded-lg border-transparent bg-transparent px-1.5 py-0
       text-2xl font-bold field-sizing-content tracking-tight text-text-strong shadow-none transition-colors
       placeholder:font-normal placeholder:text-text-faint hover:bg-surface-2 focus:bg-surface-2
       disabled:bg-transparent;
@@ -6471,6 +6471,8 @@ html {
      before the form, and its history after it. */
   .schedule-page {
     @apply mt-8 grid items-start gap-6 pb-6;
+    /* Without it the column grows to its widest item's min-content: a run summary is one nowrap line. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "next" "form" "recent" "about";
   }
   @media (width >= theme(--breakpoint-lg)) {
