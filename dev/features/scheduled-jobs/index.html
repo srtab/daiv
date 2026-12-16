@@ -2137,7 +2137,7 @@
 <li>Works out the next run time from the schedule's frequency. A <strong>Once</strong> schedule retires instead.</li>
 </ol>
 <p>If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and sends the <strong>Schedule can't run</strong> notification; see <a href="#when-a-schedule-cant-run">When a schedule can't run</a>.</p>
-<p>A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.</p>
+<p>A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. DAIV skips a schedule whose owner is inactive, a <a href="../../getting-started/accounts/#deactivate-a-service-account">deactivated service account</a> included, and starts it once the owner is active again. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.</p>
 <p>A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool. When the prompt can be read more than one way, the agent goes with the most reasonable reading and says in its reply what it assumed. When the prompt lacks a fact the agent cannot find, such as a name or an ID, it reports what is missing instead of guessing.</p>
 <h2 id="time-zone">Time zone</h2>
 <p>DAIV reads schedule times in the <code>Europe/Lisbon</code> time zone, and a schedule has no time zone of its own. A daily schedule set to 09:00 fires at 09:00 <code>Europe/Lisbon</code> all year, across daylight saving changes. The zone is fixed in the settings; see <a href="../../reference/env-variables/#time-zone">Time zone</a>.</p>
@@ -2220,7 +2220,7 @@
 <p>A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:</p>
 <ul>
 <li>The schedule's row reads <strong>Can't run</strong> and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads <strong>Paused</strong> but keeps the reason.</li>
-<li>The owner gets one <strong>Schedule can't run</strong> <a href="../notifications/">notification</a> per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked <strong>As admin</strong>, and a <strong>Can't run</strong> item in their <a href="../sessions/#home">Needs you</a>.</li>
+<li>The owner gets one <strong>Schedule can't run</strong> <a href="../notifications/">notification</a> per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked <strong>As admin</strong>, and a <strong>Can't run</strong> item in their <a href="../sessions/#home">Needs you</a> while the account is active.</li>
 <li>A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select <strong>Resume</strong> to try again.</li>
 </ul>
 <p>A <a href="../../getting-started/accounts/#service-accounts">service account</a> reaches only the repositories on its list that DAIV can reach, so on a schedule it owns, the access cause is a repository missing from that list or one DAIV can't reach. The row then reads, for example, <code>RT can't reach group/project</code>, and the schedule's page links the service account's page, where an admin adds the repository; otherwise remove the repository from the schedule.</p>
@@ -2323,7 +2323,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 08:23:06 UTC">December 16, 2026</span>
   </span>
 
     

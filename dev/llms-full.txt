@@ -1518,14 +1518,14 @@ A service account has a name and nothing else a person has:
 
 A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](https://docs.daivagent.com/dev/features/spend/index.md), it has its own [rate limit](https://docs.daivagent.com/dev/features/jobs-api/#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). A job of its that starts a new session runs on its [default model and thinking level](#set-a-service-accounts-default-model-and-thinking-level) where the job names none. The jobs keep working after the person who set it up is deactivated.
 
-Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
+Its keys see only the service account's own sessions, runs, spend records and session files, on every API, and [answer](https://docs.daivagent.com/dev/features/sessions/#who-can-answer-a-session) only its own sessions. They never see a person's.
 
 A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:
 
 - The run's eligible subscribers: the people [subscribed](#subscribe-people-to-a-service-accounts-repositories) to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.
 - When none is eligible, every active admin, marked **As admin**.
 
-They get the [notifications](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](https://docs.daivagent.com/dev/features/scheduled-jobs/#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox) one of its sessions or that the [CI watch](https://docs.daivagent.com/dev/features/pipeline-watch/#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run). Its sessions show in their [Needs you](https://docs.daivagent.com/dev/features/sessions/#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.
+They get the [notifications](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](https://docs.daivagent.com/dev/features/scheduled-jobs/#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox) one of its sessions or that the [CI watch](https://docs.daivagent.com/dev/features/pipeline-watch/#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run). Its sessions show in their [Needs you](https://docs.daivagent.com/dev/features/sessions/#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a [waiting question](#when-a-waiting-question-moves-to-the-admins) changes hands afterwards, in **Needs you**.
 
 Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
@@ -1585,6 +1585,14 @@ A subscription stays when its person loses access or is deactivated, so they hea
 
 Removing a repository from the list removes its subscribers too: the remove dialog names them.
 
+### When a waiting question moves to the admins
+
+A question a service account's run asked stays in the [Needs you](https://docs.daivagent.com/dev/features/sessions/#home) of the subscribers who heard it while they are active and subscribe to the session's main repository. Once none of them does, the question moves to every active admin, marked **As admin**. This happens when you remove the repository from the list, or unsubscribe, deactivate or delete the last of them. The session's page then tells an admin why, under **You got this as an admin.**
+
+The question goes back to a subscriber who heard it once you subscribe them again or activate them. DAIV sends no notification when a question moves either way. A subscriber who loses read access stops seeing the question, but doesn't pass it to the admins.
+
+Only questions move. Failures, findings and paused sessions stay with the people DAIV picked when the run ended.
+
 ### Create and revoke a service account's API keys
 
 To create a key:
@@ -1622,11 +1630,11 @@ DAIV keeps the saved values and shows **DAIV can't use** and the model under the
 
 ### A service account that can't run
 
-While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/#error-responses) and the chat API, and an error on the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as [When a schedule can't run](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run) describes.
+While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/#error-responses) and on the chat API's hand-off, and an error on the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A chat the account opens itself through the chat API never uses the default model: naming no model, it runs on the repository's or the site's. A schedule it owns fails on its own, as [When a schedule can't run](https://docs.daivagent.com/dev/features/scheduled-jobs/#when-a-schedule-cant-run) describes.
 
 On the first refused job, every active admin gets one [notification](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification) naming the account and the model, and a **Can't run** item in their [Needs you](https://docs.daivagent.com/dev/features/sessions/#home) that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a **Can't run** badge and a banner saying since when, its **Model** pill is marked stale, and its row under **Admin** → **Users** shows **Can't run**. An inactive service account shows **Inactive** and none of these.
 
-The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.
+The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its on the default model again or one of its schedules starts on it at a scheduled time, for example after its provider is switched back on. A later refused job notifies every active admin again.
 
 ### Deactivate a service account
 
@@ -1635,7 +1643,16 @@ Deactivate a service account to have DAIV reject its integration's calls at once
 1. On the service account's page, select **Deactivate**.
 1. In the dialog, select **Deactivate**.
 
-The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md), the chat, sessions and spend APIs and the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md). Runs it already submitted carry on. Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
+The page shows **Inactive**. While a service account is inactive:
+
+- DAIV rejects all its API keys on the [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md), the chat, sessions and spend APIs and the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md).
+- Its [schedules don't start](https://docs.daivagent.com/dev/features/scheduled-jobs/#how-scheduled-runs-start) at their scheduled times.
+- DAIV starts no run to [fix CI](https://docs.daivagent.com/dev/features/pipeline-watch/#how-it-works) on its merge requests.
+- Its failing schedules, its **Can't run** state and its keys leave every admin's [Needs you](https://docs.daivagent.com/dev/features/sessions/#home).
+
+The jobs it already submitted carry on: a queued one still runs, and a finished delegated batch still resumes the run that delegated it.
+
+Select **Activate** to accept its keys again; revoked and expired keys stay rejected. Its items that still apply return to **Needs you**. DAIV doesn't start the CI fixes the account missed.
 
 ### Give a service account MCP servers
 
@@ -2130,13 +2147,14 @@ The steps below give the same flow in text.
 
 1. **Waking the session.** A failure wakes the owning session only when all of these hold. The first one that does not is recorded as the reason the failure was only remembered, and the agent sees it the next time it runs.
 
-   | Condition                                                                                                                                                               | Reason when it fails   |
-   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-   | The watch is on for the repository and for this merge request                                                                                                           | Watch off              |
-   | The pipeline ran on the commit DAIV last pushed                                                                                                                         | Not DAIV's commit      |
-   | No CI run looked at that commit yet                                                                                                                                     | Already examined       |
-   | Attempts are left                                                                                                                                                       | Attempts spent         |
-   | DAIV has not started three runs in a row on the session without a person (see [The session inbox](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox)) | Too many runs in a row |
+   | Condition                                                                                                                                                               | Reason when it fails     |
+   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+   | The session doesn't belong to an inactive [service account](https://docs.daivagent.com/dev/getting-started/accounts/#deactivate-a-service-account)                      | Service account inactive |
+   | The watch is on for the repository and for this merge request                                                                                                           | Watch off                |
+   | The pipeline ran on the commit DAIV last pushed                                                                                                                         | Not DAIV's commit        |
+   | No CI run looked at that commit yet                                                                                                                                     | Already examined         |
+   | Attempts are left                                                                                                                                                       | Attempts spent           |
+   | DAIV has not started three runs in a row on the session without a person (see [The session inbox](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox)) | Too many runs in a row   |
 
 1. **The CI run.** DAIV runs it in the publishing session, on the merge request's branch, with a prompt naming the failed jobs and the pipeline URL. The agent reads the job logs through its `gitlab` / `gh` platform tool, then pushes a fix or explains why it pushed nothing. It can't ask a question: nobody is there to answer. If the session is busy, the failure waits and joins the session's next run.
 
@@ -2187,7 +2205,7 @@ ______________________________________________________________________
 
 ## Notifications
 
-Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
+Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. While the service account is inactive, DAIV starts no CI run on its merge requests and sends no **CI still failing** notification. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
 
 ______________________________________________________________________
 
@@ -2362,6 +2380,8 @@ Answering a session means sending it a message, answering its question, retrying
 
 A [service account's](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) session is also yours when you [subscribe](https://docs.daivagent.com/dev/getting-started/accounts/#subscribe-people-to-a-service-accounts-repositories) to its main repository on the service account's list, write every repository of the session and read every submodule DAIV checked out in it. An admin who subscribes needs only the subscription. Your reply runs as you, not as the service account: the new run is yours, it counts against your spend and your rate limit, and it uses your own MCP servers. The page says so above the message box: `Your reply runs as you: your spend, your rate limit and your MCP servers.`
 
+A service account's API keys answer and stop only the sessions the service account owns. Its [jobs on a merge request](https://docs.daivagent.com/dev/features/jobs-api/#run-a-job-on-a-merge-request) still run in the session that owns the merge request, whoever owns that session.
+
 When you can see a session but not answer it, a bar with a lock takes the message box's place and says why, and the question card's options are disabled:
 
 | When                                                                                              | The bar says                                                                                                    |
@@ -2428,7 +2448,7 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
-- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](https://docs.daivagent.com/dev/getting-started/accounts/#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model or a job of the account runs on its default model again.
+- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](https://docs.daivagent.com/dev/getting-started/accounts/#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model, or when a job or a scheduled run of the account starts on its default model again.
 - **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
 - **Key expired**: for an admin, an active service account's API key [has expired](https://docs.daivagent.com/dev/getting-started/accounts/#when-a-service-accounts-key-is-about-to-expire). The item says since when, and leaves when an admin revokes the key.
 - **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
@@ -2436,7 +2456,7 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
-A [service account's](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. Its failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's. Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
+A [service account's](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. A question moves to every active admin once none of the subscribers who heard it is active and still subscribes ([When a waiting question moves to the admins](https://docs.daivagent.com/dev/getting-started/accounts/#when-a-waiting-question-moves-to-the-admins)). An active service account's failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's, and leave while the account is [inactive](https://docs.daivagent.com/dev/getting-started/accounts/#deactivate-a-service-account). Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
@@ -2801,6 +2821,8 @@ A run acts as the person whose request woke it:
 - A run that DAIV woke for a CI failure acts as the session's owner. A run that resumes a finished delegated batch acts as the user who delegated it, muted when their run was.
 
 DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner, or the people who hear the session's runs when a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns it. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.
+
+While a service account is inactive, a CI failure doesn't wake the sessions it owns: they only remember it, and **Up next** shows `not fixing: the service account is inactive`.
 
 ## Linking back to sessions
 
@@ -3442,7 +3464,7 @@ Every minute, DAIV checks for enabled schedules that are due. For each one it:
 
 If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and sends the **Schedule can't run** notification; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
+A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. DAIV skips a schedule whose owner is inactive, a [deactivated service account](https://docs.daivagent.com/dev/getting-started/accounts/#deactivate-a-service-account) included, and starts it once the owner is active again. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
 
 A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool. When the prompt can be read more than one way, the agent goes with the most reasonable reading and says in its reply what it assumed. When the prompt lacks a fact the agent cannot find, such as a name or an ID, it reports what is missing instead of guessing.
 
@@ -3522,7 +3544,7 @@ Deleting a schedule removes it permanently and cannot be undone. A run that is a
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
 - The schedule's row reads **Can't run** and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
-- The owner gets one **Schedule can't run** [notification](https://docs.daivagent.com/dev/features/notifications/index.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](https://docs.daivagent.com/dev/features/sessions/#home).
+- The owner gets one **Schedule can't run** [notification](https://docs.daivagent.com/dev/features/notifications/index.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](https://docs.daivagent.com/dev/features/sessions/#home) while the account is active.
 - A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select **Resume** to try again.
 
 A [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) reaches only the repositories on its list that DAIV can reach, so on a schedule it owns, the access cause is a repository missing from that list or one DAIV can't reach. The row then reads, for example, `RT can't reach group/project`, and the schedule's page links the service account's page, where an admin adds the repository; otherwise remove the repository from the schedule.
@@ -4258,24 +4280,24 @@ DAIV keeps spend records with no end date and never prunes them. A record outliv
 
 **Download CSV** in the toolbar downloads every record behind the page, for its period and scope, as `daiv-spend-<start>-<end>.csv`, up to 10 downloads an hour per user. One row is one record: one model through one provider for one run, or for one background task call. Its `cost_usd` column adds up to the page's total cost.
 
-| Column                                                                                                         | Meaning                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `occurred_at`                                                                                                  | When the record counts, in UTC                                                                                           |
-| `kind`                                                                                                         | `run` or `background`                                                                                                    |
-| `task`                                                                                                         | The background task, or empty                                                                                            |
-| `trigger_type`                                                                                                 | The run's trigger type, or empty                                                                                         |
-| `person`, `person_kind`                                                                                        | The DAIV username, the external username, the deleted user's name or `DAIV`; and `user`, `external`, `deleted` or `daiv` |
-| `repo_id`, `session_id`, `run_id`, `schedule_id`                                                               | What the spend served; `run_id` is the jobs API's `job_id`                                                               |
-| `model`, `provider`, `provider_name`                                                                           | The model, and the slug and name of the provider that served it                                                          |
-| `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`, `reasoning_tokens`, `total_tokens` | Tokens by kind; cache reads and writes are part of the input, reasoning part of the output                               |
-| `cost_usd`                                                                                                     | The priced cost                                                                                                          |
-| `reported_cost_usd`                                                                                            | The part the provider reported, or empty when the split is unknown                                                       |
-| `unpriced_tokens`                                                                                              | Tokens with no price, which add nothing to the cost                                                                      |
-| `cache_reported`                                                                                               | Whether the provider reported cache use; when `false`, a `cache_read_tokens` of 0 means unknown                          |
-| `cache_saving_usd`, `cache_unpriced_tokens`                                                                    | The estimated saving from cache reads, and the cache-read tokens it could not price                                      |
-| `cost_source`                                                                                                  | `reported`, `estimated`, `mixed`, `unknown` or `unpriced`                                                                |
-| `final`                                                                                                        | `false` while the record's run is still running and its figures can still grow                                           |
-| `updated_at`                                                                                                   | When the record last changed, in UTC                                                                                     |
+| Column                                                                                                         | Meaning                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `occurred_at`                                                                                                  | When the record counts, in UTC                                                                                                                       |
+| `kind`                                                                                                         | `run` or `background`                                                                                                                                |
+| `task`                                                                                                         | The background task, or empty                                                                                                                        |
+| `trigger_type`                                                                                                 | The run's trigger type, or empty                                                                                                                     |
+| `person`, `person_kind`                                                                                        | The DAIV username, the service account's name, the external username, the deleted user's name or `DAIV`; and `user`, `external`, `deleted` or `daiv` |
+| `repo_id`, `session_id`, `run_id`, `schedule_id`                                                               | What the spend served; `run_id` is the jobs API's `job_id`                                                                                           |
+| `model`, `provider`, `provider_name`                                                                           | The model, and the slug and name of the provider that served it                                                                                      |
+| `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`, `reasoning_tokens`, `total_tokens` | Tokens by kind; cache reads and writes are part of the input, reasoning part of the output                                                           |
+| `cost_usd`                                                                                                     | The priced cost                                                                                                                                      |
+| `reported_cost_usd`                                                                                            | The part the provider reported, or empty when the split is unknown                                                                                   |
+| `unpriced_tokens`                                                                                              | Tokens with no price, which add nothing to the cost                                                                                                  |
+| `cache_reported`                                                                                               | Whether the provider reported cache use; when `false`, a `cache_read_tokens` of 0 means unknown                                                      |
+| `cache_saving_usd`, `cache_unpriced_tokens`                                                                    | The estimated saving from cache reads, and the cache-read tokens it could not price                                                                  |
+| `cost_source`                                                                                                  | `reported`, `estimated`, `mixed`, `unknown` or `unpriced`                                                                                            |
+| `final`                                                                                                        | `false` while the record's run is still running and its figures can still grow                                                                       |
+| `updated_at`                                                                                                   | When the record last changed, in UTC                                                                                                                 |
 
 ## Read spend records through the API
 

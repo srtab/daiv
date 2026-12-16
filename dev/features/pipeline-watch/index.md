@@ -64,13 +64,14 @@ The steps below give the same flow in text.
 
 1. **Waking the session.** A failure wakes the owning session only when all of these hold. The first one that does not is recorded as the reason the failure was only remembered, and the agent sees it the next time it runs.
 
-   | Condition                                                                                                                                                               | Reason when it fails   |
-   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-   | The watch is on for the repository and for this merge request                                                                                                           | Watch off              |
-   | The pipeline ran on the commit DAIV last pushed                                                                                                                         | Not DAIV's commit      |
-   | No CI run looked at that commit yet                                                                                                                                     | Already examined       |
-   | Attempts are left                                                                                                                                                       | Attempts spent         |
-   | DAIV has not started three runs in a row on the session without a person (see [The session inbox](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox)) | Too many runs in a row |
+   | Condition                                                                                                                                                               | Reason when it fails     |
+   | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+   | The session doesn't belong to an inactive [service account](https://docs.daivagent.com/dev/getting-started/accounts/#deactivate-a-service-account)                      | Service account inactive |
+   | The watch is on for the repository and for this merge request                                                                                                           | Watch off                |
+   | The pipeline ran on the commit DAIV last pushed                                                                                                                         | Not DAIV's commit        |
+   | No CI run looked at that commit yet                                                                                                                                     | Already examined         |
+   | Attempts are left                                                                                                                                                       | Attempts spent           |
+   | DAIV has not started three runs in a row on the session without a person (see [The session inbox](https://docs.daivagent.com/dev/features/sessions/#the-session-inbox)) | Too many runs in a row   |
 
 1. **The CI run.** DAIV runs it in the publishing session, on the merge request's branch, with a prompt naming the failed jobs and the pipeline URL. The agent reads the job logs through its `gitlab` / `gh` platform tool, then pushes a fix or explains why it pushed nothing. It can't ask a question: nobody is there to answer. If the session is busy, the failure waits and joins the session's next run.
 
@@ -121,7 +122,7 @@ ______________________________________________________________________
 
 ## Notifications
 
-Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
+Every CI run produces the usual run notification, with the run's summary, so you hear what it found whether it pushed a fix or explained why it didn't. When attempts run out on a new DAIV commit, the merge request's owner gets one **CI still failing** notification for that commit, linking the owning session. When a [service account](https://docs.daivagent.com/dev/getting-started/accounts/#service-accounts) owns the session, the people who hear its runs get the notification instead: its eligible subscribers, or every active admin when none is eligible. DAIV posts no merge request comment. While the service account is inactive, DAIV starts no CI run on its merge requests and sends no **CI still failing** notification. A merge request whose owning session has no DAIV user behind it gets that outcome, and each CI run's summary, as a merge request comment instead.
 
 ______________________________________________________________________
 

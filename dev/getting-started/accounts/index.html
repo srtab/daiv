@@ -712,6 +712,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#when-a-waiting-question-moves-to-the-admins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a waiting question moves to the admins
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#create-and-revoke-a-service-accounts-api-keys" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2124,6 +2135,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#when-a-waiting-question-moves-to-the-admins" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a waiting question moves to the admins
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#create-and-revoke-a-service-accounts-api-keys" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2527,13 +2549,13 @@
 <li>It cannot subscribe to a <a href="../../features/scheduled-jobs/#subscribers">scheduled job</a>.</li>
 </ul>
 <p>A job its keys submit on one of <a href="#list-a-service-accounts-repositories">its repositories</a> runs as the service account. Its runs show under its name in <a href="../../features/spend/">spend</a>, it has its own <a href="../../features/jobs-api/#rate-limiting">rate limit</a> bucket at the site's jobs rate, and its runs load its own <a href="#give-a-service-account-mcp-servers">MCP servers</a>. A job of its that starts a new session runs on its <a href="#set-a-service-accounts-default-model-and-thinking-level">default model and thinking level</a> where the job names none. The jobs keep working after the person who set it up is deactivated.</p>
-<p>Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.</p>
+<p>Its keys see only the service account's own sessions, runs, spend records and session files, on every API, and <a href="../../features/sessions/#who-can-answer-a-session">answer</a> only its own sessions. They never see a person's.</p>
 <p>A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:</p>
 <ul>
 <li>The run's eligible subscribers: the people <a href="#subscribe-people-to-a-service-accounts-repositories">subscribed</a> to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.</li>
 <li>When none is eligible, every active admin, marked <strong>As admin</strong>.</li>
 </ul>
-<p>They get the <a href="../../features/notifications/#what-produces-a-notification">notifications</a> of its runs and of the runs of the <a href="../../features/scheduled-jobs/#subscribers">schedules it owns</a>, a batch summary over the runs they hear, and the notices that DAIV <a href="../../features/sessions/#the-session-inbox">paused</a> one of its sessions or that the <a href="../../features/pipeline-watch/#notifications">CI watch</a> gave up on one of its merge requests. Every active admin gets the notice that one of its schedules <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">can't run</a>. Its sessions show in their <a href="../../features/sessions/#home">Needs you</a>, and its session's page tells an admin who heard it as an admin <strong>You got this as an admin.</strong> DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.</p>
+<p>They get the <a href="../../features/notifications/#what-produces-a-notification">notifications</a> of its runs and of the runs of the <a href="../../features/scheduled-jobs/#subscribers">schedules it owns</a>, a batch summary over the runs they hear, and the notices that DAIV <a href="../../features/sessions/#the-session-inbox">paused</a> one of its sessions or that the <a href="../../features/pipeline-watch/#notifications">CI watch</a> gave up on one of its merge requests. Every active admin gets the notice that one of its schedules <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">can't run</a>. Its sessions show in their <a href="../../features/sessions/#home">Needs you</a>, and its session's page tells an admin who heard it as an admin <strong>You got this as an admin.</strong> DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a <a href="#when-a-waiting-question-moves-to-the-admins">waiting question</a> changes hands afterwards, in <strong>Needs you</strong>.</p>
 <p>Only admins manage service accounts. Under <strong>Admin</strong> → <strong>Users</strong>, a service account's row shows a <strong>Service account</strong> pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The <strong>Service account</strong> filter lists only service accounts, and the <strong>Member</strong> filter lists only people.</p>
 <h3 id="create-a-service-account">Create a service account</h3>
 <p>Each service account needs a name no other service account has. DAIV ignores letter case when it compares names, so <code>RT</code> and <code>rt</code> are the same name.</p>
@@ -2577,6 +2599,10 @@
 </ul>
 <p>A subscription stays when its person loses access or is deactivated, so they hear the runs again once they are back. Under the row, a note says when every admin hears its runs: <strong>No subscribers</strong> when it has none, and <strong>No subscriber can read this repository now</strong> when none of its subscribers can.</p>
 <p>Removing a repository from the list removes its subscribers too: the remove dialog names them.</p>
+<h3 id="when-a-waiting-question-moves-to-the-admins">When a waiting question moves to the admins</h3>
+<p>A question a service account's run asked stays in the <a href="../../features/sessions/#home">Needs you</a> of the subscribers who heard it while they are active and subscribe to the session's main repository. Once none of them does, the question moves to every active admin, marked <strong>As admin</strong>. This happens when you remove the repository from the list, or unsubscribe, deactivate or delete the last of them. The session's page then tells an admin why, under <strong>You got this as an admin.</strong></p>
+<p>The question goes back to a subscriber who heard it once you subscribe them again or activate them. DAIV sends no notification when a question moves either way. A subscriber who loses read access stops seeing the question, but doesn't pass it to the admins.</p>
+<p>Only questions move. Failures, findings and paused sessions stay with the people DAIV picked when the run ended.</p>
 <h3 id="create-and-revoke-a-service-accounts-api-keys">Create and revoke a service account's API keys</h3>
 <p>To create a key:</p>
 <ol>
@@ -2602,16 +2628,24 @@
 <p>DAIV saves both values when you close the picker with a change, and a change reaches only the sessions the account starts afterwards. With only a thinking level set, the pill shows <strong>default</strong>, <strong>Repository or site default</strong> and the level. To clear both, select <strong>Use the default</strong>.</p>
 <p>DAIV keeps the saved values and shows <strong>DAIV can't use</strong> and the model under the pill when you pick a model it can't use now: one whose provider is switched off or has no API key, or one it can't parse.</p>
 <h3 id="a-service-account-that-cant-run">A service account that can't run</h3>
-<p>While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no <code>agent_model</code>: <code>400</code> on the <a href="../../features/jobs-api/#error-responses">Jobs API</a> and the chat API, and an error on the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">When a schedule can't run</a> describes.</p>
+<p>While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no <code>agent_model</code>: <code>400</code> on the <a href="../../features/jobs-api/#error-responses">Jobs API</a> and on the chat API's hand-off, and an error on the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A chat the account opens itself through the chat API never uses the default model: naming no model, it runs on the repository's or the site's. A schedule it owns fails on its own, as <a href="../../features/scheduled-jobs/#when-a-schedule-cant-run">When a schedule can't run</a> describes.</p>
 <p>On the first refused job, every active admin gets one <a href="../../features/notifications/#what-produces-a-notification">notification</a> naming the account and the model, and a <strong>Can't run</strong> item in their <a href="../../features/sessions/#home">Needs you</a> that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a <strong>Can't run</strong> badge and a banner saying since when, its <strong>Model</strong> pill is marked stale, and its row under <strong>Admin</strong> → <strong>Users</strong> shows <strong>Can't run</strong>. An inactive service account shows <strong>Inactive</strong> and none of these.</p>
-<p>The state ends when an admin saves the account's model, another one or <strong>Use the default</strong>, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.</p>
+<p>The state ends when an admin saves the account's model, another one or <strong>Use the default</strong>, or when DAIV accepts a job of its on the default model again or one of its schedules starts on it at a scheduled time, for example after its provider is switched back on. A later refused job notifies every active admin again.</p>
 <h3 id="deactivate-a-service-account">Deactivate a service account</h3>
 <p>Deactivate a service account to have DAIV reject its integration's calls at once, for example when a key leaks.</p>
 <ol>
 <li>On the service account's page, select <strong>Deactivate</strong>.</li>
 <li>In the dialog, select <strong>Deactivate</strong>.</li>
 </ol>
-<p>The page shows <strong>Inactive</strong>. While a service account is inactive, DAIV rejects all its API keys on the <a href="../../features/jobs-api/">Jobs API</a>, the chat, sessions and spend APIs and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. Runs it already submitted carry on. Select <strong>Activate</strong> to accept its keys again; revoked and expired keys stay rejected.</p>
+<p>The page shows <strong>Inactive</strong>. While a service account is inactive:</p>
+<ul>
+<li>DAIV rejects all its API keys on the <a href="../../features/jobs-api/">Jobs API</a>, the chat, sessions and spend APIs and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>.</li>
+<li>Its <a href="../../features/scheduled-jobs/#how-scheduled-runs-start">schedules don't start</a> at their scheduled times.</li>
+<li>DAIV starts no run to <a href="../../features/pipeline-watch/#how-it-works">fix CI</a> on its merge requests.</li>
+<li>Its failing schedules, its <strong>Can't run</strong> state and its keys leave every admin's <a href="../../features/sessions/#home">Needs you</a>.</li>
+</ul>
+<p>The jobs it already submitted carry on: a queued one still runs, and a finished delegated batch still resumes the run that delegated it.</p>
+<p>Select <strong>Activate</strong> to accept its keys again; revoked and expired keys stay rejected. Its items that still apply return to <strong>Needs you</strong>. DAIV doesn't start the CI fixes the account missed.</p>
 <h3 id="give-a-service-account-mcp-servers">Give a service account MCP servers</h3>
 <p>A service account's runs load every global MCP server and its own personal servers, never a person's. To add one, select <strong>Add server</strong> under <strong>MCP servers</strong> on its page. <a href="../../customization/mcp-tools/#personal-servers">Personal servers</a> describes what every admin can change on them.</p>
 <h3 id="delete-a-service-account">Delete a service account</h3>
@@ -2702,7 +2736,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 04:02:58 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 08:23:06 UTC">December 16, 2026</span>
   </span>
 
     
