@@ -1,5 +1,6 @@
+import re
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from django.db import Error as DatabaseError
@@ -8,18 +9,30 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.html import escapejs
 
 import pytest
 from bs4 import BeautifulSoup
-from dashboard.sidebar import SESSIONS_PAGE, Sidebar
+from dashboard.sidebar import JOBS_LIMIT, SESSIONS_PAGE, Sidebar
 from notifications.models import Notification
 from sessions.hydration import HydratedThread
-from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
+from sessions.legs import NOT_RUN_CLOSED
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+)
+from sessions.templatetags.session_tags import short_age
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from schedules.models import ScheduledJob
 from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
+from tests.unit_tests.test_template_comments import DAIV_DIR
 from tests.unit_tests.translation_stub import catalog
 
 
@@ -309,26 +322,78 @@ class TestSidebarSessionsGroup:
         (row,) = _sidebar(member_client).select('[data-testid="nav-session-row"]')
 
         assert not row.select(".status-dot")
-        assert "nav-row--failed" not in row["class"]
 
-    def test_failed_session_has_the_red_edge_and_no_dot(self, member_user, member_client):
+    @pytest.mark.parametrize("repo_id", ["daiv/test", "acme/web"])
+    def test_a_failed_row_says_failed_and_has_no_edge(self, member_user, member_client, repo_id):
+        """The word stays when every session is on one repository, whose line goes."""
         make_run(make_session(member_user), RunStatus.FAILED)
+        make_session(member_user, minutes_ago=5, repo_id=repo_id)
+
+        row = _sidebar(member_client).select_one('[data-testid="nav-session-row"]')
+
+        failed = row.select_one('[data-testid="nav-session-failed"]')
+        assert failed.get_text() == "Failed"
+        assert bool(row.select('[data-testid="nav-session-repo"]')) is (repo_id != "daiv/test")
+        assert "nav-row--failed" not in row["class"]
+        assert not row.select(".status-dot, .sr-only")
+
+    @pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_RUN_CLOSED}])
+    def test_a_stopped_or_never_run_session_has_no_word_for_anyone(self, member_user, member_client, fields):
+        make_run(make_session(member_user), RunStatus.FAILED, **fields)
 
         (row,) = _sidebar(member_client).select('[data-testid="nav-session-row"]')
 
-        assert "nav-row--failed" in row["class"]
-        assert not row.select(".status-dot")
-        assert row.select_one(".sr-only").get_text() == "Failed"
+        assert row.get_text(" ", strip=True) == "A session"
 
-    def test_date_moves_to_the_tooltip(self, member_user, member_client):
+    def test_several_repositories_show_on_every_row_with_the_age(self, member_user, member_client):
+        session = make_session(member_user, title="Fix the tests", repo_id="acme/api", minutes_ago=5)
+        for position, repo_id in enumerate(("acme/web", "acme/docs"), start=1):
+            SessionRepository.objects.create(session=session, position=position, repo_id=repo_id)
+        SessionSubmodule.objects.create(
+            session=session, root_repo_id="acme/api", parent_repo_id="acme/api", path="lib", repo_id="acme/lib"
+        )
+        make_session(member_user, title="Fix the tests", repo_id="acme/web", minutes_ago=60)
+
+        rows = _sidebar(member_client).select('[data-testid="nav-session-row"]')
+
+        repositories = [row.select_one('[data-testid="nav-session-repo"]').get_text(strip=True) for row in rows]
+        assert repositories == ["acme/api+2", "acme/web"]
+        age = rows[0].select_one('[data-testid="nav-session-age"]')
+        assert (age.name, age.get_text()) == ("time", short_age(session.last_active_at))
+        assert "data-age" in age.attrs
+        assert datetime.fromisoformat(age["datetime"]) == session.last_active_at
+        moment = date_format(timezone.localtime(session.last_active_at), "DATETIME_FORMAT")
+        assert rows[0]["title"] == f"Fix the tests · acme/api, acme/web, acme/docs · {moment}"
+
+    def test_one_repository_hides_the_line_and_keeps_the_age_in_the_tooltip(self, member_user, member_client):
         session = make_session(member_user, minutes_ago=5)
         make_run(session, RunStatus.SUCCESSFUL)
-        last_active_at = Session.objects.get(pk=session.pk).last_active_at
 
         (row,) = _sidebar(member_client).select('[data-testid="nav-session-row"]')
 
-        assert row["title"] == f"A session · {date_format(timezone.localtime(last_active_at), 'DATETIME_FORMAT')}"
+        moment = date_format(timezone.localtime(session.last_active_at), "DATETIME_FORMAT")
+        assert row["title"] == f"A session · daiv/test · {moment}"
         assert row.get_text(" ", strip=True) == "Done A session"
+
+    def test_a_job_on_another_repository_brings_the_line_back_on_every_row(self, member_user, member_client):
+        make_job(make_session(member_user), repo_id="acme/web")
+        make_session(member_user)
+
+        rows = _sidebar(member_client).select('[data-testid="nav-session-row"]')
+
+        repositories = [row.select_one('[data-testid="nav-session-repo"]').get_text(strip=True) for row in rows]
+        assert sorted(repositories) == ["acme/web", "daiv/test", "daiv/test"]
+
+    def test_only_the_start_of_a_path_shortens(self, member_user, member_client):
+        make_session(member_user, repo_id="company/team/backend/service-a")
+        make_session(member_user, repo_id="api", minutes_ago=5)
+
+        rows = _sidebar(member_client).select('[data-testid="nav-session-row"]')
+
+        assert [
+            (row.select_one(".nav-row__path-start").get_text(), row.select_one(".nav-row__path-end").get_text())
+            for row in rows
+        ] == [("company/team/backend", "/service-a"), ("", "api")]
 
     def test_session_without_runs_tells_screen_readers_nothing(self, member_user, member_client):
         make_session(member_user)
@@ -417,6 +482,136 @@ class TestSidebarSessionsGroup:
         assert on_home["data-section"] == "dashboard"
         assert on_session["data-viewing"] == session.thread_id
         assert on_session["data-section"] == "sessions"
+
+
+@pytest.mark.django_db
+class TestSidebarJobs:
+    def _fold(self, scope):
+        """The fold's button, then the list it opens."""
+        return scope.select_one('[data-testid="nav-jobs-toggle"]'), scope.select_one('[data-testid="nav-jobs"]')
+
+    def test_the_fold_button_names_the_jobs_and_states(self, member_user, member_client):
+        start = make_session(member_user)
+        for status in (RunStatus.FAILED, RunStatus.RUNNING, RunStatus.RUNNING, *[RunStatus.SUCCESSFUL] * 3):
+            make_job(start, status)
+
+        button, fold = self._fold(_sidebar(member_client))
+
+        assert button.get_text(" ", strip=True) == "6 jobs 1 failed 2 running"
+        assert [state["class"] for state in button.select(".nav-jobs__state")] == [
+            ["nav-jobs__state", "nav-jobs__state--fail"],
+            ["nav-jobs__state"],
+        ]
+        assert (button.name, button["aria-expanded"]) == ("button", "false")
+        assert fold.has_attr("x-cloak")
+        assert len(fold.select('[data-testid="nav-session-row"]')) == 6
+
+    def test_the_fold_is_bound_to_the_store(self, member_user, member_client):
+        start = make_session(member_user)
+        make_job(start)
+
+        button, fold = self._fold(_sidebar(member_client))
+
+        thread_id = escapejs(start.thread_id)
+        assert button["data-row-key"] == f"jobs:{start.thread_id}"
+        assert button["@click"] == f"$store.sidebarLists.toggleJobs('{thread_id}', false)"
+        assert button[":aria-expanded"] == f"$store.sidebarLists.jobsOpen('{thread_id}', false).toString()"
+        assert fold["x-show"] == f"$store.sidebarLists.jobsOpen('{thread_id}', false)"
+
+    def test_job_rows_have_their_own_menu_outside_the_parents_hover_area(self, member_user, member_client):
+        start = make_session(member_user)
+        for _ in range(2):
+            make_job(start)
+
+        sidebar = _sidebar(member_client)
+        _, fold = self._fold(sidebar)
+
+        assert not sidebar.select('.nav-session [data-testid="nav-jobs"]')
+        assert len(fold.select('[data-testid="nav-session-menu"]')) == 2
+
+    def test_more_jobs_open_the_starting_session(self, member_user, member_client):
+        start = make_session(member_user)
+        for _ in range(JOBS_LIMIT + 2):
+            make_job(start)
+
+        _, fold = self._fold(_sidebar(member_client))
+
+        assert len(fold.select('[data-testid="nav-session-row"]')) == JOBS_LIMIT
+        more = fold.select_one('[data-testid="nav-jobs-more"]')
+        assert more.get_text(strip=True) == "2 more"
+        assert more["href"] == reverse("session_detail", args=[start.thread_id])
+
+    def test_no_jobs_no_fold(self, member_user, member_client):
+        make_session(member_user)
+
+        assert self._fold(_sidebar(member_client)) == (None, None)
+
+    def test_a_viewed_job_is_marked_in_its_open_fold(self, member_user, member_client):
+        start = make_session(member_user)
+        job = make_job(start)
+
+        sidebar = _session_page(member_client, job)
+        button, fold = self._fold(sidebar)
+
+        assert button["aria-expanded"] == "true"
+        assert not fold.has_attr("x-cloak")
+        (marked,) = sidebar.select(".nav-row--active")
+        assert marked["href"] == reverse("session_detail", args=[job.thread_id])
+
+    def test_a_job_with_no_listed_session_stays_on_the_sessions_page(self, member_user, admin_user, member_client):
+        job = make_job(make_session(admin_user), user=member_user)
+
+        page = _soup(member_client, "session_list")
+
+        assert not page.select_one("#app-sidebar").select('[data-testid="nav-session-row"]')
+        assert page.select_one("#app-sidebar").select_one(f'a[href^="{reverse("session_list")}"]')
+        assert page.select_one("main").select_one(f'a[href="{reverse("session_detail", args=[job.thread_id])}"]')
+
+
+@pytest.mark.django_db
+class TestOneMarker:
+    """The full sidebar marks one place: the page with an entry, else the session, job or schedule run it shows."""
+
+    def _marked(self, sidebar) -> list[str]:
+        marked = sidebar.select(".sidebar__nav-item--active, .nav-row--active")
+        return [item["href"] for item in marked if not item.find_parent(class_="sidebar__rail-only")]
+
+    @pytest.mark.parametrize("url_name", ["dashboard", "notifications:list", "artifact_list"])
+    def test_a_page(self, member_user, member_client, url_name):
+        make_job(make_session(member_user))
+
+        assert self._marked(_sidebar(member_client, url_name)) == [reverse(url_name)]
+
+    @pytest.mark.parametrize("viewed", ["session", "job", "run"])
+    def test_a_session_however_it_is_listed(self, member_user, member_client, viewed):
+        session = make_session(member_user)
+        _, (run_session,) = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
+        shown = {"session": session, "job": make_job(session), "run": run_session}[viewed]
+
+        sidebar = _session_page(member_client, shown)
+
+        assert self._marked(sidebar) == [reverse("session_detail", args=[shown.thread_id])]
+        (row,) = sidebar.select('[aria-current="page"]')
+        assert "nav-row--active" in row["class"]
+
+    def test_names_take_the_text_colour_and_run_dates_do_not(self, member_user, member_client):
+        css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
+        make_job(make_session(member_user, title="Session"), title="Job")
+        make_firing(make_schedule(member_user, name="Schedule"), RunStatus.SUCCESSFUL)
+
+        names = [name.get_text(strip=True) for name in _sidebar(member_client).select(".nav-row__title")]
+
+        assert names == ["Session", "Job", "Schedule"]
+        assert re.search(r"\.nav-row__title \{\s*@apply [^;]*\btext-text;", css)
+
+    def test_rows_and_items_share_the_bar(self):
+        css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
+
+        (bar,) = re.findall(r"([^{}]+)\{[^{}]*background: var\(--color-brand\);", css)
+        assert {selector.strip() for selector in bar.split(",")} >= {
+            ".sidebar__nav-item--active::before",
+            ".nav-row--active::before",
+        }
 
 
 @pytest.mark.django_db

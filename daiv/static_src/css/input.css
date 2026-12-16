@@ -270,13 +270,14 @@
     @apply bg-accent;
   }
 
-  /* The active item's 3px brand rail. `nav_active` adds the modifier, so it is drawn on
-     the one active item instead of hidden with `opacity-0` inside every other. */
+  /* The 3px brand rail of the one item or row the page shows. `nav_active` adds the modifier, so it is
+     drawn there instead of hidden with `opacity-0` inside every other. */
   .sidebar__nav-item--active {
     position: relative;
   }
 
-  .sidebar__nav-item--active::before {
+  .sidebar__nav-item--active::before,
+  .nav-row--active::before {
     content: "";
     position: absolute;
     left: 0;
@@ -341,12 +342,71 @@
     @apply pl-8 text-xs;
   }
 
+  .nav-row--job {
+    @apply pl-8;
+  }
+
   .nav-row--quiet {
     @apply text-xs text-text-faint;
   }
 
   .nav-row__title {
-    @apply min-w-0 flex-1 truncate;
+    @apply min-w-0 flex-1 truncate text-text;
+  }
+
+  .nav-row--active .nav-row__title {
+    @apply text-text-strong;
+  }
+
+  .nav-row__date {
+    @apply min-w-0 flex-1 truncate font-mono;
+  }
+
+  /* A session's row: the dot beside its title line, and its repository and age under the title. */
+  .nav-row--session {
+    @apply items-start;
+  }
+
+  .nav-row__lead {
+    @apply flex h-[1lh] items-center;
+  }
+
+  .nav-row__lines {
+    @apply min-w-0 flex-1;
+  }
+
+  .nav-row__line {
+    @apply flex items-center gap-2.5;
+  }
+
+  .nav-row__detail {
+    @apply flex items-center gap-2 text-[11px] leading-4 text-text-faint;
+  }
+
+  .nav-row__failed {
+    @apply shrink-0 text-status-fail;
+  }
+
+  .nav-row__repo {
+    @apply flex min-w-0 flex-1 gap-1 font-mono;
+  }
+
+  /* Only the start of a path shortens; its last part tells repositories apart, so it is cut only when it is
+     wider than the row by itself. */
+  .nav-row__path {
+    @apply flex min-w-0;
+  }
+
+  .nav-row__path-start {
+    @apply truncate;
+  }
+
+  .nav-row__path-end {
+    @apply max-w-full shrink-0 truncate;
+  }
+
+  .nav-row__age {
+    @apply shrink-0 font-mono tabular-nums;
   }
 
   /* New, or its run changed state, in a live refresh (`core/js/sidebar-lists.js`). */
@@ -378,14 +438,14 @@
   }
 
   /* Transparent, never `hidden`: the archive dialog hands focus back to it after the row lost focus-within.
-     It sits in the row's right padding, which widens while it shows so the merge request icon moves left of it. */
+     It sits at the end of the title line, which makes room for it while it shows, so the age below stays put. */
   .nav-session__trigger {
-    @apply absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md
+    @apply absolute top-1 right-1.5 flex h-6 w-6 items-center justify-center rounded-md
       text-text-faint opacity-0 transition-colors hover:text-text;
   }
 
-  .nav-session:is(:hover, :focus-within, .nav-session--open) > .nav-row {
-    @apply pr-9;
+  .nav-session:is(:hover, :focus-within, .nav-session--open) .nav-row__line {
+    @apply pr-6;
   }
 
   .nav-session:is(:hover, :focus-within, .nav-session--open) .nav-session__trigger {
@@ -401,8 +461,8 @@
   }
 
   @media (hover: none) {
-    .nav-session > .nav-row {
-      @apply pr-9;
+    .nav-session .nav-row__line {
+      @apply pr-6;
     }
 
     .nav-session__trigger {
@@ -412,6 +472,18 @@
 
   [aria-expanded="true"] > .nav-row__chevron {
     @apply rotate-90;
+  }
+
+  .nav-jobs__toggle {
+    @apply gap-2 py-1 text-xs;
+  }
+
+  .nav-jobs__state {
+    @apply truncate text-text-faint;
+  }
+
+  .nav-jobs__state--fail {
+    @apply text-status-fail;
   }
 
   .nav-empty {
@@ -5872,7 +5944,7 @@ html {
     @apply relative isolate flex items-center gap-3 border-t border-border px-5 py-2.5
       transition-colors hover:bg-surface-3;
   }
-  .session-row--failed, .nav-row--failed { box-shadow: inset 2px 0 0 var(--color-status-fail); }
+  .session-row--failed { box-shadow: inset 2px 0 0 var(--color-status-fail); }
   .session-row__title { @apply flex min-w-0 items-center gap-2; }
   .session-row__meta { @apply mt-0.5 flex min-w-0 items-center gap-2.5 overflow-hidden; }
   /* Above the row's stretched link so its title shows; `core/js/row-hints.js` forwards the click. */

@@ -1,0 +1,119 @@
+{% load i18n icon_tags l10n nav_tags session_tags %}
+{% comment %}
+One session as the sidebar lists it, with its menu, and the jobs it delegated in a fold beneath it.
+
+Parameters: `row` (a `dashboard.sidebar.SessionRow`), `shows_repositories` (whether the rows name theirs) and
+`nested` (the row is a job in a fold). The fold sits beside `.nav-session`, whose hover shows its own menu button only.
+{% endcomment %}
+{% with variant=row.status|status_variant label=row.status|run_status_label %}
+{% url 'session_detail' thread_id=row.thread_id as session_url %}
+<li>
+  <div class="nav-session" x-data="menuButton" x-id="['nav-session-menu']"
+       :class="{ 'nav-session--open': open }"
+       @keydown.escape="onEscape($event)" @click.outside="close()">
+    <a href="{{ session_url }}"
+       data-testid="nav-session-row"
+       data-row-key="s:{{ row.thread_id }}"
+       data-row-state="{{ row.status }}|{{ row.merge_request.state|default:'' }}"
+       title="{% if row.title %}{{ row.title }}{% else %}{% translate 'generating title…' %}{% endif %} · {{ row.repositories }} · {{ row.last_active_at|date:'DATETIME_FORMAT' }}"
+       {% if row.active %}aria-current="page"{% endif %}
+       class="nav-row nav-row--session{% if nested %} nav-row--job{% endif %}{% if row.active %} nav-row--active{% endif %}">
+      {% if variant == "running" or variant == "waiting" %}<span class="nav-row__lead"><span class="status-dot status-dot-{{ variant }}" aria-hidden="true"></span></span>{% endif %}
+      {% if label and row.status != "FAILED" %}<span class="sr-only">{{ label }}</span>{% endif %}
+      <span class="nav-row__lines">
+        <span class="nav-row__line">
+          <span class="nav-row__title">{% if row.title %}{{ row.title }}{% else %}<em>{% translate "generating title…" %}</em>{% endif %}</span>
+          {% if row.merge_request %}
+          <span class="nav-row__mr nav-row__mr--{{ row.merge_request.state }}"
+                title="!{{ row.merge_request.iid|unlocalize }} · {{ row.merge_request.state.label }}">{% icon "merge-request" "h-3.5 w-3.5" %}</span>
+          {% endif %}
+        </span>
+        {% if shows_repositories or row.failed %}
+        <span class="nav-row__detail">
+          {% if row.failed %}<span data-testid="nav-session-failed" class="nav-row__failed">{{ label }}</span>{% endif %}
+          {% if shows_repositories %}
+          <span data-testid="nav-session-repo" class="nav-row__repo">
+            {% with parts=row.repo_id|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}
+            {% if row.extra_repo_ids %}<span class="shrink-0">+{{ row.extra_repo_ids|length }}</span>{% endif %}
+          </span>
+          <time data-testid="nav-session-age" data-age datetime="{{ row.last_active_at|date:'c' }}" class="nav-row__age">{{ row.last_active_at|short_age }}</time>
+          {% endif %}
+        </span>
+        {% endif %}
+      </span>
+    </a>
+    {% translate "Session actions" as actions_label %}
+    <button type="button"
+            x-ref="trigger"
+            data-testid="nav-session-menu"
+            @click="toggle()"
+            @keydown.arrow-down.prevent="show(0)"
+            @keydown.arrow-up.prevent="show(-1)"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            :aria-expanded="open.toString()"
+            :aria-controls="$id('nav-session-menu')"
+            aria-label="{{ actions_label }}"
+            title="{{ actions_label }}"
+            class="nav-session__trigger">{% icon "ellipsis-horizontal" "h-4 w-4" %}</button>
+    <div x-ref="menu" role="menu" :id="$id('nav-session-menu')" x-show="open" x-cloak data-surface
+         data-testid="nav-session-menu-items"
+         @keydown="onMenuKey($event)"
+         :class="{ 'nav-session__menu--up': up }"
+         class="nav-session__menu">
+      {% if row.merge_request.url %}
+      <a role="menuitem" tabindex="-1" class="session-menu__item" href="{{ row.merge_request.url }}" target="_blank" rel="noopener noreferrer">
+        {% icon "merge-request" "session-menu__icon" %}{% blocktranslate with iid=row.merge_request.iid|unlocalize %}Open merge request !{{ iid }}{% endblocktranslate %}
+      </a>
+      {% endif %}
+      <button type="button" role="menuitem" tabindex="-1" class="session-menu__item"
+              @click="close(true); $store.sessionActions.copyLink('{{ session_url }}')">
+        {% icon "link" "session-menu__icon" %}{% translate "Copy link" %}
+      </button>
+      <a role="menuitem" tabindex="-1" class="session-menu__item" href="{{ session_url }}" target="_blank" rel="noopener">
+        {% icon "arrow-top-right-on-square" "session-menu__icon" %}{% translate "Open in new tab" %}
+      </a>
+      {% if row.can_archive %}
+      <div class="session-menu__divider" role="separator"></div>
+      <button type="button" role="menuitem" tabindex="-1" class="session-menu__item session-menu__item--danger"
+              data-testid="nav-session-archive"
+              @click="close(true); $store.sessionActions.askArchive(() => $store.sessionActions.archive('{% url 'api:session_archive' row.thread_id %}'))">
+        {% icon "archive-box" "session-menu__icon" %}{% translate "Archive" %}
+      </button>
+      {% endif %}
+    </div>
+  </div>
+  {% if row.jobs %}
+  {% with starts_open=row.jobs.starts_open|yesno:"true,false" %}
+  <button type="button"
+          data-testid="nav-jobs-toggle"
+          data-row-key="jobs:{{ row.thread_id }}"
+          data-row-state="{{ row.jobs.count|unlocalize }}{% for state in row.jobs.states %}|{{ state.text }}{% endfor %}"
+          aria-expanded="{{ starts_open }}"
+          :aria-expanded="$store.sidebarLists.jobsOpen('{{ row.thread_id|escapejs }}', {{ starts_open }}).toString()"
+          @click="$store.sidebarLists.toggleJobs('{{ row.thread_id|escapejs }}', {{ starts_open }})"
+          class="nav-row nav-jobs__toggle">
+    {% icon "chevron-right" "nav-row__chevron h-3 w-3 shrink-0" %}
+    <span>{% blocktranslate count counter=row.jobs.count %}{{ counter }} job{% plural %}{{ counter }} jobs{% endblocktranslate %}</span>
+    {% for state in row.jobs.states %}
+    <span class="nav-jobs__state{% if state.tone %} nav-jobs__state--{{ state.tone }}{% endif %}">{{ state.text }}</span>
+    {% endfor %}
+  </button>
+  {# Without JavaScript the server's default stands; a fold that starts open must not wait on Alpine. #}
+  <ul data-testid="nav-jobs" x-show="$store.sidebarLists.jobsOpen('{{ row.thread_id|escapejs }}', {{ starts_open }})"{% if not row.jobs.starts_open %} x-cloak{% endif %}>
+    {% for job in row.jobs.rows %}
+    {% include "dashboard/_nav_session_row.html" with row=job nested=True %}
+    {% endfor %}
+    {% if row.jobs.more %}
+    <li>
+      <a href="{{ session_url }}"
+         data-testid="nav-jobs-more"
+         data-row-key="jobs-more:{{ row.thread_id }}"
+         class="nav-row nav-row--nested nav-row--quiet">{% blocktranslate count counter=row.jobs.more %}{{ counter }} more{% plural %}{{ counter }} more{% endblocktranslate %}</a>
+    </li>
+    {% endif %}
+  </ul>
+  {% endwith %}
+  {% endif %}
+</li>
+{% endwith %}
