@@ -824,6 +824,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#continue-a-session-after-a-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Continue a session after a merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#archive-a-session" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2060,6 +2071,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#continue-a-session-after-a-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Continue a session after a merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#archive-a-session" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2626,7 +2648,7 @@
 </ul>
 <p>Sessions with a run in flight (<strong>Queued</strong>, <strong>Pending</strong> or <strong>Running</strong>) update their status dot and red edge in place, without a reload. Grouped by status, a session moves to its new group when its status changes.</p>
 <h3 id="archived-sessions">Archived sessions</h3>
-<p>An archived session is archived for everyone, not only for the person who archived it. It leaves <strong>Sessions</strong>, the app sidebar and <strong>Needs you</strong> on <strong>Home</strong>, and it takes no follow-ups until someone unarchives it.</p>
+<p>An archived session is archived for everyone, not only for the person who archived it. It leaves <strong>Sessions</strong>, the app sidebar and <strong>Needs you</strong> on <strong>Home</strong>, and it takes no follow-ups until it is unarchived.</p>
 <p>A filtered list that hides archived sessions says how many match: select <strong>Show archived</strong> under the list to see them.</p>
 <p>Links that open the list with the <strong>Including archived</strong> chip are listed in <a href="#filter-the-list">Filter the list</a>. <strong>Your week</strong> and <strong>Insights</strong> count archived sessions too.</p>
 <p>DAIV archives a session when its merge request merges. It archives every session that carries the merge request's number, ran on it or owns it: the session that opened it, its review and comment sessions, and the issue sessions that published it. DAIV holds a session back while it has live work:</p>
@@ -2638,11 +2660,15 @@
 <p>Closing a merge request without merging does not archive the sessions on it. DAIV handles each merge once: a session you unarchive stays unarchived if the platform sends the same merge again.</p>
 <p>An archived session refuses new work:</p>
 <ul>
-<li>A chat message and a job that continues it with <code>thread_id</code> are refused, with a message that says to unarchive the session first.</li>
+<li>A chat message is refused, with a message that says to unarchive the session first. So is a job that continues the session with <code>thread_id</code>, unless DAIV archived it because its merge request merged.</li>
 <li>A leg follow-up for it is refused, and one already waiting stops with <em>not run: its session was archived</em>; see <a href="../orchestration/#following-up-a-leg">Following up a leg</a>.</li>
 <li>A label or mention on its issue, a mention on its merge request, or a mention on a merge request it owns starts nothing. DAIV replies with a link to the session, once per mention and at most once a day for a label.</li>
-<li>Requests already waiting in its <a href="#the-session-inbox">inbox</a>, and a CI failure or finished delegated batch that arrives, wait there until someone unarchives the session.</li>
+<li>Requests already waiting in its <a href="#the-session-inbox">inbox</a>, and a CI failure or finished delegated batch that arrives, wait there until the session is unarchived.</li>
 </ul>
+<h4 id="continue-a-session-after-a-merge">Continue a session after a merge</h4>
+<p>A job that names a session's <code>thread_id</code>, sent through the <a href="../jobs-api/">Jobs API</a> or the <a href="../mcp-endpoint/">MCP endpoint</a>, unarchives the session when DAIV archived it because its merge request merged. An integration that keeps one session per ticket therefore keeps the conversation when the requester replies after the merge.</p>
+<p>Whether a job or a person unarchives the session, the agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.</p>
+<p>A job can't continue a session a person archived. To keep jobs off a session that a merge archived, <a href="#unarchive-a-session">unarchive it</a>, then <a href="#archive-a-session">archive it</a> yourself.</p>
 <h4 id="archive-a-session">Archive a session</h4>
 <p>You need to be able to run agents on the session's repository. Archiving hides the session for everyone else, so check that nobody needs it first.</p>
 <ol>
@@ -2655,6 +2681,7 @@
 <li>Open the archived session.</li>
 <li>Select <strong>Unarchive</strong> beside <strong>This session is archived.</strong>, or <strong>⋯</strong> → <strong>Unarchive</strong>.</li>
 </ol>
+<p>The session keeps its branch while its merge request is open, or when it was closed without merging. Once its merge request merged, it continues <a href="#continue-a-session-after-a-merge">from the default branch</a>.</p>
 <h2 id="session-detail">Session detail</h2>
 <p>Select a session to open its page (<code>/dashboard/sessions/&lt;thread_id&gt;/</code>), which holds:</p>
 <ul>
@@ -2988,7 +3015,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 08:23:06 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 11:04:18 UTC">December 16, 2026</span>
   </span>
 
     
