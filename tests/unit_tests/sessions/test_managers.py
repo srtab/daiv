@@ -11,6 +11,7 @@ from allauth.socialaccount.models import SocialAccount
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 from sessions.executor.lock import DeadWorkerError
+from sessions.legs import NOT_RUN_LABELS
 from sessions.models import (
     Run,
     RunArtifact,
@@ -560,6 +561,42 @@ class TestLatestInSession:
 
 
 @pytest.mark.django_db
+class TestWithLatestRunFailed:
+    def _failed(self, session) -> bool:
+        return Session.objects.with_latest_run_failed().get(pk=session.pk).latest_run_failed
+
+    @pytest.mark.parametrize(
+        ("fields", "failed"),
+        [
+            ({"status": RunStatus.FAILED}, True),
+            ({"status": RunStatus.FAILED, "error_message": "boom"}, True),
+            ({"status": RunStatus.FAILED, "cancel_requested_at": timezone.now()}, False),
+            *[({"status": RunStatus.FAILED, "error_message": label}, False) for label in sorted(NOT_RUN_LABELS)],
+            ({"status": RunStatus.SUCCESSFUL}, False),
+        ],
+    )
+    def test_is_only_a_run_that_failed_on_its_own(self, member_user, fields, failed):
+        session = _session(member_user)
+        _run_at(session, timezone.now(), **fields)
+
+        assert self._failed(session) is failed
+
+    @pytest.mark.parametrize(
+        ("older", "newer", "failed"),
+        [(RunStatus.FAILED, RunStatus.SUCCESSFUL, False), (RunStatus.SUCCESSFUL, RunStatus.FAILED, True)],
+    )
+    def test_reads_the_newest_run(self, member_user, older, newer, failed):
+        session = _session(member_user)
+        _run_at(session, timezone.now() - timedelta(minutes=5), status=older)
+        _run_at(session, timezone.now(), status=newer)
+
+        assert self._failed(session) is failed
+
+    def test_a_session_without_runs_did_not_fail(self, member_user):
+        assert self._failed(_session(member_user)) is False
+
+
+@pytest.mark.django_db
 class TestWithRowRuns:
     def test_loads_only_the_newest_run_of_each_session(self, member_user, django_assert_num_queries):
         now = timezone.now()
@@ -941,6 +978,17 @@ class TestSubscriberOwnership:
         )
 
         assert _owns(carla, doras) == (False, False)
+
+    def test_without_subscriptions_leaves_out_service_account_sessions(self, service_account, rt_session):
+        carla = _person("carla")
+        grant_access(carla, "acme/web-shop")
+        subscribe(service_account, "acme/web-shop", carla)
+        own = _session(carla)
+
+        assert set(Session.objects.owned_by(carla)) == {own, rt_session}
+        assert set(Session.objects.owned_by(carla, subscribes=False)) == {own}
+        assert set(Session.objects.listed_for(carla, mine=True)) == {own, rt_session}
+        assert set(Session.objects.listed_for(carla, mine=True, subscribes=False)) == {own}
 
     @pytest.mark.parametrize("who", ["member_user", "admin_user", "service_account"])
     def test_the_ownership_filters_build_with_no_query(self, request, django_assert_num_queries, who):

@@ -124,7 +124,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
             | (shared & models.Exists(run_match))
         )
 
-    def owned_by(self, user: User) -> models.QuerySet[Session]:
+    def owned_by(self, user: User, *, subscribes: bool = True) -> models.QuerySet[Session]:
         """Sessions the user owns, admins included: the session list's "Mine" scope and the app sidebar's list.
 
         Unlike :meth:`by_owner` this is a view filter, not a visibility boundary, so an admin's
@@ -132,9 +132,11 @@ class SessionQuerySet(models.QuerySet["Session"]):
         everything they may see. Beyond ``_owner_q``, a service account's session is owned by the
         subscribers of its main repository who write every repository of it and read every submodule
         it fetched (``_subscriber_q``); ``visible_to`` needs no such branch, since its readers see
-        those sessions already. Builds with no DB read.
+        those sessions already. Builds with no DB read. ``subscribes=False`` leaves that branch out, for a caller that
+        knows ``user`` subscribes to no service account's repository.
         """
-        return self.filter(self._owner_q(user) | _subscriber_q(user))
+        owned = self._owner_q(user)
+        return self.filter(owned | _subscriber_q(user) if subscribes else owned)
 
     def by_owner(self, user: User) -> models.QuerySet[Session]:
         """Sessions the user owns (ownership only), or every session for an admin.
@@ -219,12 +221,15 @@ class SessionQuerySet(models.QuerySet["Session"]):
         placeholders = Session.objects.filter(origin=SessionOrigin.PIPELINE_WEBHOOK).exclude(has_run)
         return self.exclude(pk__in=placeholders.values("pk"))
 
-    def listed_for(self, user: User, *, mine: bool = False, archived: bool | None = False) -> models.QuerySet[Session]:
+    def listed_for(
+        self, user: User, *, mine: bool = False, archived: bool | None = False, subscribes: bool = True
+    ) -> models.QuerySet[Session]:
         """The rows the session list shows ``user`` before any filter: their own when ``mine``, else all visible.
 
         ``archived`` swaps in the archived sessions, which every other list leaves out; ``None`` lists both.
+        ``subscribes`` is :meth:`owned_by`'s, for ``mine``.
         """
-        sessions = self.owned_by(user) if mine else self.visible_to(user)
+        sessions = self.owned_by(user, subscribes=subscribes) if mine else self.visible_to(user)
         if archived is not None:
             sessions = sessions.filter(archived_at__isnull=not archived)
         return sessions.without_watch_placeholders().with_latest_status()
@@ -252,6 +257,20 @@ class SessionQuerySet(models.QuerySet["Session"]):
         """
         latest = _session_runs_newest_first(models.OuterRef("pk"))
         return self.annotate(latest_run_status=models.Subquery(latest.values("status")[:1]))
+
+    def with_latest_run_failed(self) -> models.QuerySet[Session]:
+        """Annotate ``latest_run_failed``: the newest run failed on its own, rather than because someone stopped it
+        (``cancel_requested_at``) or it never ran (``legs.NOT_RUN_LABELS``)."""
+        from sessions.legs import NOT_RUN_LABELS
+        from sessions.models import RunStatus
+
+        failed = models.Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True) & ~models.Q(
+            error_message__in=NOT_RUN_LABELS
+        )
+        latest = _session_runs_newest_first(models.OuterRef("pk")).annotate(
+            failed=models.ExpressionWrapper(failed, output_field=models.BooleanField())
+        )
+        return self.annotate(latest_run_failed=Coalesce(models.Subquery(latest.values("failed")[:1]), False))
 
     def with_status_rank(self) -> models.QuerySet[Session]:
         """Annotate ``status_rank``: where ``latest_run_status`` falls in ``RunStatus.attention_order()``, sessions with
