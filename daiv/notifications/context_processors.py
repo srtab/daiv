@@ -32,22 +32,23 @@ def unread_notification_count(request) -> dict[str, Any]:
     (so the badge is right on first paint), and to the notifications page's tabs and Mark all as
     read. Each is wrapped in ``SimpleLazyObject`` so its queries run only if the template
     references it — non-HTML responses (redirects, HTMX fragments, SSE) skip them entirely.
+    Either is 0 when it can't be read; ``NeedsYou.of_request`` logs its own failure.
     """
     if not getattr(request, "user", None) or not request.user.is_authenticated:
         return {}
     user = request.user
 
-    def _lazy(count, what: str) -> SimpleLazyObject:
-        def _count() -> int:
-            try:
-                return count(user)
-            except DatabaseError:
-                logger.exception("Failed to fetch the %s count for user %s", what, user.pk)
-                return 0
+    def _unread() -> int:
+        try:
+            return query_unread_count(user)
+        except DatabaseError:
+            logger.exception("Failed to fetch the unread notification count for user %s", user.pk)
+            return 0
 
-        return SimpleLazyObject(_count)
+    def _needs_you() -> int:
+        try:
+            return len(NeedsYou.of_request(request))
+        except DatabaseError:
+            return 0
 
-    return {
-        "unread_count": _lazy(query_unread_count, "unread notification"),
-        "needs_you_count": _lazy(lambda user: NeedsYou(user).count(), "Needs-you"),
-    }
+    return {"unread_count": SimpleLazyObject(_unread), "needs_you_count": SimpleLazyObject(_needs_you)}

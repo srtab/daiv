@@ -757,6 +757,33 @@ class TestNeedsYouPanel:
 
 
 @pytest.mark.django_db
+class TestNeedsYouIsReadOnce:
+    @pytest.mark.parametrize(
+        ("url_name", "query"),
+        [
+            ("dashboard", ""),
+            ("notifications:list", ""),
+            ("notifications:list", "?tab=updates"),
+            ("artifact_list", ""),
+            ("sandbox_envs:list", ""),
+        ],
+    )
+    def test_a_page_reads_the_items_once_and_never_counts(self, member_user, member_client, mocker, url_name, query):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        items, count = mocker.spy(NeedsYou, "items"), mocker.spy(NeedsYou, "count")
+
+        content = member_client.get(reverse(url_name) + query).content.decode()
+
+        assert (items.call_count, count.call_count) == (1, 0)
+        assert "needs_you_count: 1" in content
+
+    @pytest.mark.parametrize("url_name", ["dashboard", "notifications:list"])
+    def test_a_page_about_it_fails_rather_than_say_nothing_waits(self, member_client, url_name):
+        with patch.object(NeedsYou, "items", side_effect=OperationalError("gone")), pytest.raises(OperationalError):
+            member_client.get(reverse(url_name))
+
+
+@pytest.mark.django_db
 class TestWaysToUse:
     def test_gitlab_instance(self, member_client):
         content = member_client.get(reverse("dashboard")).content.decode()

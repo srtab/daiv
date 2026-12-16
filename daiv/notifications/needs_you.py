@@ -9,10 +9,12 @@ can't run because DAIV refuses its new jobs for its default model, reach every a
 of an active one in its last ``EXPIRES_SOON_DAYS`` days or past its expiry. A service account's own Needs you is empty.
 """
 
+import logging
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
+from django.db import Error as DatabaseError
 from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
@@ -40,6 +42,8 @@ from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+
+logger = logging.getLogger("daiv.notifications")
 
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at MAX_AGE, a schedule when it can run again.
@@ -79,6 +83,8 @@ class NeedsYouItem(NamedTuple):
     as_admin: bool = False
     time: str = ""
     """A ready time phrase, shown in place of ``at``'s."""
+    thread_id: str = ""
+    """The session the item is about; blank for a schedule, an account or a key."""
 
     @property
     def severity(self) -> int:
@@ -96,6 +102,24 @@ class NeedsYou:
         self._active_since = self.now - MAX_AGE
         self._rules = self._rules_at(self.now)
         self._is_active_admin = user.is_admin and user.is_active
+
+    @classmethod
+    def of_request(cls, request) -> list[NeedsYouItem]:
+        """``items`` of the request's user, read once and kept on the request, so all a page shows of them agrees.
+
+        A failed read is kept too: it is logged once, here, and every call raises its ``DatabaseError``.
+        """
+        read = getattr(request, "_daiv_needs_you", None)
+        if read is None:
+            try:
+                read = cls(request.user).items()
+            except DatabaseError as error:
+                logger.exception("Failed to read what needs user %s", request.user.pk)
+                read = error
+            request._daiv_needs_you = read
+        if isinstance(read, DatabaseError):
+            raise read
+        return read
 
     @staticmethod
     def lists_envelope(trigger_type: str, status: str) -> bool:
@@ -374,4 +398,5 @@ class NeedsYou:
             at=at,
             account=Account(account_name) if account_name is not None else None,
             as_admin=as_admin,
+            thread_id=thread_id,
         )
