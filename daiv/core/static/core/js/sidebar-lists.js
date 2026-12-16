@@ -1,7 +1,7 @@
 /**
- * The sidebar's session and schedule lists: which schedules and job folds are open, how far
- * "Show more" reached, and swapping in fresh rows when runs start or finish or a merge
- * request's state changes.
+ * What the sidebar lists, from Needs you to the schedules: which schedules and job folds are open, how
+ * far "Show more" reached, and swapping in fresh rows when runs start or finish, a merge request's state
+ * changes or what needs the user does.
  *
  * The rows are server-rendered (`dashboard/_sidebar_lists.html`) into every
  * `[data-testid="sidebar-lists"]` — the persistent sidebar and the mobile sheet. On
@@ -14,7 +14,9 @@
  *     <ul x-show="$store.sidebarLists.isOpen(7, false)" x-cloak>
  *
  * A session's jobs fold the same way with `jobsOpen` and `toggleJobs`, whose second argument says
- * the fold holds the session on the page: it is open then, until toggled on that page.
+ * the fold holds the session on the page: it is open then, until toggled on that page. `toggleJobs`
+ * also takes its button: an open fold unpins the Needs you group (input.css), which would scroll the
+ * button of a fold inside it out of view.
  *
  * A refresh that fails — an error status, a redirect to the sign-in page, a body that is not
  * the lists — keeps the rows already shown. Schedule choices persist per browser, job folds and
@@ -23,7 +25,8 @@
  *
  * A refresh tints each row that is new or whose `data-row-state` changed (`nav-row--changed`), and,
  * where View Transitions exist and motion isn't reduced, glides the rows to their new places. Only
- * rows inside the scroller's box are named: a named row is drawn above the page while it moves.
+ * rows inside the scroller's box, and not under the pinned Needs you group, are named: a named row is
+ * drawn above the page while it moves.
  * `data-gliding` on `<html>` drops the root from the transition, so the rest of the page stays live
  * under the rows, and the next fetch waits for the glide to finish rather than cutting it short.
  */
@@ -32,6 +35,7 @@ document.addEventListener("alpine:init", () => {
   const JOBS_KEY = "daiv.sidebar.jobs";
   const SCROLL_KEY = "daiv.sidebar.scroll";
   const CONTAINERS = '[data-testid="sidebar-lists"]';
+  const NEEDS_YOU = '[data-testid="nav-needs-you-group"]';
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
   const DEBOUNCE_MS = 400;
   const TINT_MS = 1600; // As long as `row-changed` in input.css.
@@ -64,15 +68,24 @@ document.addEventListener("alpine:init", () => {
     return `row-${key.replace(/[^\w-]/g, "_")}`;
   }
 
+  // Where the pinned Needs you group stops covering the rows that scroll under it.
+  function pinnedBottom(group) {
+    const pinned = group && getComputedStyle(group).position === "sticky";
+    return pinned ? group.getBoundingClientRect().bottom : -Infinity;
+  }
+
   // The elements on screen in a shown copy of the lists, each named for the transition.
   function nameGliding() {
     const named = [];
     for (const container of document.querySelectorAll(CONTAINERS)) {
       if (!container.checkVisibility()) continue;
       const box = container.closest("[data-sidebar-scroll]")?.getBoundingClientRect();
+      const group = container.querySelector(NEEDS_YOU);
+      const covered = pinnedBottom(group);
       for (const el of container.querySelectorAll(GLIDING)) {
         const rect = el.getBoundingClientRect();
         if (box && (rect.bottom <= box.top || rect.top >= box.bottom)) continue;
+        if (rect.top < covered && !group.contains(el)) continue;
         el.style.viewTransitionName = glideName(el);
         named.push(el);
       }
@@ -127,10 +140,11 @@ document.addEventListener("alpine:init", () => {
       return this.jobs[threadId] === true;
     },
 
-    toggleJobs(threadId, holdsViewed) {
+    toggleJobs(threadId, holdsViewed, button) {
       this.jobs = { ...this.jobs, [threadId]: !this.jobsOpen(threadId, holdsViewed) };
       this._toggledHere = { ...this._toggledHere, [threadId]: true };
       saveChoices("sessionStorage", JOBS_KEY, this.jobs);
+      if (button.closest(NEEDS_YOU)) Alpine.nextTick(() => button.scrollIntoView({ block: "nearest" }));
     },
 
     more(limit) {

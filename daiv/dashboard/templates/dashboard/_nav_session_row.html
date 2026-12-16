@@ -96,7 +96,7 @@ The fold sits beside `.nav-session`, whose hover shows its own menu button only.
           data-row-state="{{ row.jobs.count|unlocalize }}{% for state in row.jobs.states %}|{{ state.text }}{% endfor %}"
           aria-expanded="{{ starts_open }}"
           :aria-expanded="$store.sidebarLists.jobsOpen('{{ row.thread_id|escapejs }}', {{ starts_open }}).toString()"
-          @click="$store.sidebarLists.toggleJobs('{{ row.thread_id|escapejs }}', {{ starts_open }})"
+          @click="$store.sidebarLists.toggleJobs('{{ row.thread_id|escapejs }}', {{ starts_open }}, $el)"
           class="nav-row nav-jobs__toggle">
     {% icon "chevron-right" "nav-row__chevron h-3 w-3 shrink-0" %}
     <span>{% blocktranslate count counter=row.jobs.count %}{{ counter }} job{% plural %}{{ counter }} jobs{% endblocktranslate %}</span>

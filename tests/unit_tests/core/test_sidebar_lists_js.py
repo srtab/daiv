@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const payload = JSON.parse(readFileSync(0, "utf8"));
-const { src, stored, scroll, jobs, responses, actions, html, glide, reduce, viewport } = payload;
+const { src, stored, scroll, jobs, responses, actions, html, glide, reduce, viewport, pinnedTo } = payload;
 const stores = {};
 const local = { ...stored };
 const session = scroll === null || scroll === "blocked" ? {} : { "daiv.sidebar.scroll": String(scroll) };
@@ -39,10 +39,11 @@ const windowListeners = {};
 let nextTimer = 1;
 let focused = null;
 const results = [];
+const scrolledTo = [];
 
 function makeContainer(name) {
   const dataset = { url: "/dashboard/sidebar/lists/", viewing: "thread-1", section: "schedules" };
-  const container = { name, dataset, rows: [] };
+  const container = { name, dataset, rows: [], group: null };
   const scroller = { scrollTop: 300 };
   Object.defineProperty(container, "innerHTML", {
     get() { return this._html; },
@@ -52,13 +53,19 @@ function makeContainer(name) {
       // Alpine shows the rows of an open fold from a microtask, and a hidden row takes no focus.
       let shown = false;
       queueMicrotask(() => { shown = true; });
+      const grouped = value.match(/<section data-testid="nav-needs-you-group">.*?<\/section>/)?.[0] ?? "";
+      this.group = grouped && {
+        contains: (row) => row.group !== null,
+        getBoundingClientRect: () => ({ top: 0, bottom: pinnedTo ?? 0 }),
+      };
       this.rows = [...value.matchAll(/<\w+([^>]*data-row-key="[^"]+"[^>]*)>/g)].map(([, attrs], index) => {
         const key = attrs.match(/data-row-key="([^"]+)"/)[1];
         const state = attrs.match(/data-row-state="([^"]*)"/)?.[1];
         const dataset = state === undefined ? { rowKey: key } : { rowKey: key, rowState: state };
         const classes = new Set();
         const row = {
-          dataset, classes, style: {},
+          dataset, classes, style: {}, group: grouped.includes(`"${key}"`) ? this.group : null,
+          scrollIntoView: (options) => { scrolledTo.push([key, options]); },
           classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) },
           getBoundingClientRect: () => ({ top: index * 30, bottom: index * 30 + 30 }),
           focus: () => {
@@ -69,6 +76,7 @@ function makeContainer(name) {
         };
         row.closest = (selector) => {
           if (selector === "[data-row-key]") return row;
+          if (selector.includes("needs-you-group")) return row.group;
           return selector.includes("sidebar-lists") ? container : null;
         };
         return row;
@@ -76,6 +84,7 @@ function makeContainer(name) {
     },
   });
   container.querySelectorAll = () => container.rows;
+  container.querySelector = () => container.group || null;
   container.checkVisibility = () => name === "persistent";
   scroller.getBoundingClientRect = () => ({ top: 0, bottom: viewport ?? 1000 });
   container.closest = (selector) => (selector === "[data-sidebar-scroll]" ? scroller : null);
@@ -140,7 +149,11 @@ if (glide) {
     return { ready: updated, updateCallbackDone: updated, finished };
   };
 }
-sandbox.Alpine = { store: (name, value) => { stores[name] = value; value.init?.(); } };
+sandbox.getComputedStyle = () => ({ position: pinnedTo === null ? "static" : "sticky" });
+sandbox.Alpine = {
+  store: (name, value) => { stores[name] = value; value.init?.(); },
+  nextTick: (cb) => { frames.push(cb); },
+};
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
@@ -171,7 +184,7 @@ for (const action of actions) {
   else if (action.isOpen) results.push(lists.isOpen(...action.isOpen));
   else if (action.toggle) lists.toggle(...action.toggle);
   else if (action.jobsOpen) results.push(lists.jobsOpen(...action.jobsOpen));
-  else if (action.toggleJobs) lists.toggleJobs(...action.toggleJobs);
+  else if (action.toggleJobs) lists.toggleJobs(...action.toggleJobs, rowOf(action.button ?? "outside"));
   else if (action.restoreScroll) {
     lists.restoreScroll(scroller);
     results.push(scroller.scrollTop);
@@ -187,6 +200,7 @@ process.stdout.write(JSON.stringify({
   scrollTops: containers.map((c) => c.scroller.scrollTop),
   focused,
   results,
+  scrolledTo,
   glides,
   names: names(),
   gliding: "gliding" in documentElement.dataset,
@@ -199,9 +213,21 @@ process.stdout.write(JSON.stringify({
 
 
 def drive(
-    actions, *, responses=(), stored=None, scroll=None, jobs=None, html=LISTS, glide=False, reduce=False, viewport=None
+    actions,
+    *,
+    responses=(),
+    stored=None,
+    scroll=None,
+    jobs=None,
+    html=LISTS,
+    glide=False,
+    reduce=False,
+    viewport=None,
+    pinned_to=None,
 ) -> dict:
+    """``pinned_to`` pins the Needs you group, down to that height of the scroller."""
     payload = {
+        "pinnedTo": pinned_to,
         "glide": glide,
         "reduce": reduce,
         "viewport": viewport,
@@ -267,6 +293,16 @@ class TestJobFolds:
 
         assert state["results"] == [False]
         assert json.loads(state["session"]["daiv.sidebar.jobs"]) == {"t1": False}
+
+    def test_a_fold_in_the_needs_you_group_is_kept_in_view(self):
+        """Opening it unpins the group, which moves the button away from under the pointer."""
+        html = '<section data-testid="nav-needs-you-group"><button data-row-key="jobs:n"></button></section>' + LISTS
+        html = html.replace("</a></section>", '</a><button data-row-key="jobs:b"></button></section>')
+        actions = [{"toggleJobs": ["n", False], "button": "jobs:n"}, {"toggleJobs": ["b", False], "button": "jobs:b"}]
+
+        state = drive([*actions, "flush"], html=html)
+
+        assert state["scrolledTo"] == [["jobs:n", {"block": "nearest"}]]
 
     def test_unreadable_storage_leaves_folds_closed(self):
         assert drive([{"jobsOpen": ["t1", False]}], jobs="not json")["results"] == [False]
@@ -383,6 +419,7 @@ LIVE_FRESH = (
     '<a data-row-key="s:c" data-row-state="RUNNING|"></a><a data-row-key="s:b" data-row-state="FINISHED|"></a>'
     '<a data-row-key="s:a" data-row-state="RUNNING|"></a><a data-row-key="more"></a></section>'
 )
+NEEDS_YOU = '<section data-testid="nav-needs-you-group">{}</section>'
 REFRESHED = ["runs-changed", "tick", "flush", "tick", "flush"]
 
 
@@ -425,6 +462,26 @@ class TestLiveChange:
         state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)], glide=True, viewport=60)
 
         assert [key for key, _ in state["glides"][0]["after"]] == ["s:c", "s:b"]
+
+    @pytest.mark.parametrize(
+        ("pinned_to", "named"), [(60, ["s:n", "s:b", "s:a"]), (None, ["s:n", "s:c", "s:b", "s:a"])]
+    )
+    def test_a_row_under_the_pinned_group_is_not_named(self, pinned_to, named):
+        """It would glide over the group that hides it. The group's own row, at the same height, still glides."""
+        before = NEEDS_YOU.format("") + LIVE
+        after = NEEDS_YOU.format('<a data-row-key="s:n" data-row-state="FAILED|"></a>') + LIVE_FRESH
+        state = drive(REFRESHED, html=before, responses=[ok(after)], glide=True, pinned_to=pinned_to)
+
+        assert [key for key, _ in state["glides"][0]["after"] if key != "more"] == named
+
+    def test_a_session_that_starts_to_need_the_user_glides_into_the_group(self):
+        row = '<a data-row-key="s:a" data-row-state="{}|"></a>'
+        sessions = '<section data-testid="nav-sessions-group">{}</section>'
+        after = NEEDS_YOU.format(row.format("FAILED")) + sessions.format("")
+        state = drive(REFRESHED, html=sessions.format(row.format("RUNNING")), responses=[ok(after)], glide=True)
+
+        (glide,) = state["glides"]
+        assert glide["before"] == glide["after"] == [["s:a", "row-s_a"]]
 
     def test_a_refresh_landing_mid_glide_waits_for_it_to_finish(self):
         """Starting a second transition would cut the first short, and its end would clear the names the second

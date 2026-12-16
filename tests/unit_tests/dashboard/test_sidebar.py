@@ -545,7 +545,7 @@ class TestSidebarJobs:
 
         thread_id = escapejs(start.thread_id)
         assert button["data-row-key"] == f"jobs:{start.thread_id}"
-        assert button["@click"] == f"$store.sidebarLists.toggleJobs('{thread_id}', false)"
+        assert button["@click"] == f"$store.sidebarLists.toggleJobs('{thread_id}', false, $el)"
         assert button[":aria-expanded"] == f"$store.sidebarLists.jobsOpen('{thread_id}', false).toString()"
         assert fold["x-show"] == f"$store.sidebarLists.jobsOpen('{thread_id}', false)"
 
