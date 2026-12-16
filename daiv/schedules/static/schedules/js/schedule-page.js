@@ -1,6 +1,6 @@
 /**
- * The schedule page: whether its form has unsaved edits, and the composer's options sheet with the Tools group
- * (`mcp-selection.js`) merged in. `window.__scheduleFormDirty` mirrors `dirty` for the template gallery.
+ * The schedule page: whether its form has unsaved edits, and the composer's MCP servers menu (`mcp-selection.js`)
+ * merged in. `window.__scheduleFormDirty` mirrors `dirty` for the template gallery.
  *
  * Dirty compares the form's values with those it had when the user first touched the page, so a picker that
  * fills a hidden input counts as an edit, and undoing an edit clears it.

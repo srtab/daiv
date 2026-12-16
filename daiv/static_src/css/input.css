@@ -1789,8 +1789,8 @@ html {
     flex: 1 1 auto;
   }
 
-  /* One anatomy at every width — the composer carries todos, files and options in
-     sheets, so there is no rail column to reserve. The column is centred at the
+  /* One anatomy at every width — the composer carries todos, files and MCP servers
+     itself, so there is no rail column to reserve. The column is centred at the
      width the transcript reads best at. */
   @media (min-width: 1100px) {
     .chat-column {
@@ -4469,11 +4469,11 @@ html {
     color: var(--color-text-faint);
   }
 
-  /* `+`, the text and the buttons share one row; they sit on its last line as the text grows. */
+  /* The plug, the text and the buttons share one row; they sit on its last line as the text grows. */
   .chat-composer {
     --composer-font: 15px;
     --composer-leading: 1.55;
-    /* One text line plus the textarea's 4px + 4px margin: the `+` and the buttons sit on it. */
+    /* One text line plus the textarea's 4px + 4px margin: the plug and the buttons sit on it. */
     --composer-line: calc(var(--composer-font) * var(--composer-leading) + 8px);
     position: relative;
     display: flex;
@@ -4681,16 +4681,19 @@ html {
     }
   }
 
-  /* The options `+`. */
+  /* The MCP servers trigger: a plug and how many servers are on. */
 
   .composer-trigger {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
+    gap: 5px;
     height: 28px;
-    padding: 0;
+    padding: 0 9px 0 8px;
+    @apply font-mono;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
     border-radius: 999px;
     border: 1px solid var(--color-border);
     background: var(--color-surface-3);
@@ -4698,13 +4701,17 @@ html {
     transition: border-color 0.15s ease, color 0.15s ease;
   }
 
-  .composer-trigger:hover {
+  .composer-trigger:hover:not(:disabled) {
     border-color: var(--edge-strong);
     color: var(--color-text-strong);
   }
 
-  /* Selection differs from the defaults — currently only MCP servers can cause it,
-     since the env is pinned for the life of the thread. */
+  .composer-trigger:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  /* The selection differs from the defaults. */
   .composer-trigger__dot {
     position: absolute;
     top: -1px;
@@ -5166,10 +5173,7 @@ html {
     color: var(--color-text-strong);
   }
 
-  /* The `overflow` is safe now that no sheet hosts a floating popover: every list inside
-     one expands in place, so an `overflow` ancestor has nothing left to clip. The per-list
-     contained scrolls still bound the common case; this bounds the sheet itself when
-     several are open at once or the viewport is short. */
+  /* The `overflow` is safe: no sheet hosts a floating popover for it to clip. */
   .composer-sheet__body {
     padding: 0 14px 16px;
     max-height: min(60vh, 460px);
@@ -5259,13 +5263,9 @@ html {
     color: var(--color-text);
   }
 
-  /* Sheet groups that hold a list: a disclosure row carrying the current selection,
-     expanding in place into a searchable, contained-scroll list. Shared by Environment
-     (single-select) and Tools (multi-select) so the sheet reads as one surface — and so
-     neither has to escape it as a floating popover, which a sheet flush with the viewport
-     bottom has nowhere to open into. */
+  /* A new chat's locked environment in the context sheet: stated as a fact rather than a control. */
 
-  .sheet-disclosure {
+  .composer-sheet__env {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -5276,195 +5276,248 @@ html {
     background: var(--color-ground);
     color: var(--color-text);
     font-size: 13px;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-
-  .sheet-disclosure:hover {
-    background: var(--color-surface-3);
-  }
-
-  /* Locked (the env, once a thread pins it): same row, stated as a fact rather than a
-     control — no chevron, no hover, a lock where the chevron would be. */
-  .sheet-disclosure--locked {
-    cursor: default;
     opacity: 0.75;
   }
 
-  .sheet-disclosure--locked:hover {
-    background: var(--color-ground);
+  /* The MCP servers menu (`mcp_connectors/_mcp_menu.html`), on the `.composer-sheet` container. Its list is the
+     only part that scrolls. */
+
+  .mcp-menu {
+    max-height: 80vh;
+    max-height: 80dvh;
+    outline: none;
   }
 
-  /* Open: square off the bottom so trigger + list read as one control. */
-  .sheet-disclosure--open {
-    background: var(--color-surface-3);
-    color: var(--color-text-strong);
-    border-bottom-color: transparent;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
+  .mcp-menu__head {
+    display: flex;
+    align-items: center;
+    padding: 12px 8px 10px 16px;
   }
 
-  .sheet-disclosure__title {
-    flex: 0 1 auto;
+  .mcp-menu__titles {
+    flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  .sheet-disclosure__count {
-    margin-left: auto;
+  .mcp-menu__title {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--color-text-strong);
+  }
+
+  .mcp-menu__subtitle {
     font-size: 12px;
-    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
     color: var(--color-text-muted);
-    white-space: nowrap;
   }
 
-  .sheet-disclosure__sep {
-    color: var(--color-text-faint);
-  }
-
-  .sheet-disclosure__chev {
-    transition: transform 0.15s ease;
-  }
-
-  .sheet-disclosure--open .sheet-disclosure__chev {
-    transform: rotate(180deg);
-  }
-
-  .sheet-panel {
-    border: 1px solid var(--color-border);
-    border-top: none;
-    border-radius: 0 0 10px 10px;
-    background: var(--color-surface-2);
-    padding: 8px;
-  }
-
-  .sheet-panel__bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .sheet-panel__search {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding-top: 4px !important;
-    padding-bottom: 4px !important;
-    font-size: 12.5px !important;
-  }
-
-  .sheet-panel__bulk {
+  .mcp-menu__link,
+  .mcp-menu__close {
+    display: inline-flex;
     flex: 0 0 auto;
-    padding: 4px 8px;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: 8px;
-    border: 1px solid var(--color-border);
-    font-size: 11.5px;
-    color: var(--color-text-muted);
-    cursor: pointer;
   }
 
-  .sheet-panel__bulk:hover {
+  .mcp-menu__link {
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--color-accent);
+  }
+
+  .mcp-menu__link:hover {
     background: var(--color-surface-3);
-    color: var(--color-text);
+    color: var(--color-accent-bright);
   }
 
-  /* Contained scroll: the groups above the Tools list stay reachable no matter how many
-     servers there are. */
-  .sheet-panel__scroll {
-    margin-top: 6px;
-    max-height: 150px;
-    overflow-y: auto;
+  .mcp-menu__filter {
+    position: relative;
+    margin: 0 12px 8px;
   }
 
-  .sheet-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    width: 100%;
-    padding: 5px 4px;
-    border-radius: 6px;
-    text-align: left;
-    cursor: pointer;
+  .mcp-menu__filter-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    translate: 0 -50%;
+    color: var(--color-text-faint);
+    pointer-events: none;
   }
 
-  .sheet-row:hover {
-    background: var(--color-surface-3);
+  .mcp-menu__filter input {
+    @apply w-full border border-border bg-ground text-text placeholder-text-faint;
+    padding: 10px 10px 10px 32px;
+    border-radius: 10px;
+    font-size: 16px;
   }
 
-  .sheet-row__switch {
-    margin-top: 3px;
-    flex: 0 0 auto;
-  }
-
-  .sheet-row__body {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
+  .mcp-menu__list {
     flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 8px 8px;
   }
 
-  .sheet-row__head {
+  .mcp-menu__group + .mcp-menu__group {
+    margin-top: 10px;
+  }
+
+  .mcp-menu__label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-muted);
+  }
+
+  .mcp-menu__count {
+    @apply font-mono;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mcp-menu__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 4px 8px;
+    border-radius: 10px;
+  }
+
+  label.mcp-menu__row {
+    cursor: pointer;
+  }
+
+  label.mcp-menu__row:hover {
+    background: var(--color-surface-3);
+  }
+
+  .mcp-menu__tile {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--color-surface-3);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* Both are `surface-3` at rest, which the hovered row would swallow. */
+  label.mcp-menu__row:hover .mcp-menu__tile,
+  label.mcp-menu__row:hover .toggle-switch__input:not(:checked) + .toggle-switch__track {
+    background: var(--color-surface-2);
+  }
+
+  .mcp-menu__body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .mcp-menu__name {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-width: 0;
-  }
-
-  .sheet-row__name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
     color: var(--color-text);
   }
 
-  .sheet-row__meta {
-    font-size: 11.5px;
-    color: var(--color-text-faint);
+  .mcp-menu__tag {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--color-ground);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--color-text-muted);
   }
 
-  /* Single-select rows (Environment) mark the current value instead of switching it. */
-  .sheet-row--selected {
-    background: var(--color-surface-3);
+  .mcp-menu__meta {
+    display: block;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--color-text-muted);
   }
 
-  .sheet-row--selected .sheet-row__name {
-    color: var(--color-text-strong);
-  }
-
-  .sheet-row__check {
-    flex: 0 0 14px;
-    margin-top: 3px;
-    height: 14px;
-    width: 14px;
-    color: var(--color-text-strong);
-  }
-
-  .sheet-row__check--off {
-    visibility: hidden;
-  }
-
-  .sheet-panel__footer {
-    margin-top: 6px;
-    border-top: 1px solid var(--color-border);
-    padding-top: 4px;
-  }
-
-  .sheet-row--unavailable {
-    cursor: default;
-    opacity: 0.55;
-  }
-
-  .sheet-row--unavailable:hover {
-    background: transparent;
-  }
-
-  .sheet-row--unavailable .sheet-row__meta {
+  .mcp-menu__meta--warn {
     color: var(--color-status-found);
+  }
+
+  .mcp-menu__none {
+    padding: 10px 8px 14px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+  }
+
+  .mcp-menu__foot {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    padding: 6px 8px;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .mcp-menu__link--end {
+    margin-left: auto;
+  }
+
+  @media (width >= 1100px) {
+    /* The composer box is then the menu's containing block, so their left edges line up. */
+    .mcp-menu-anchor {
+      position: static;
+    }
+
+    /* `--mcp-menu-room`, set as it opens, is the height free above the composer box. */
+    .mcp-menu {
+      left: -1px;
+      max-height: var(--mcp-menu-room, 80vh);
+      /* It scrolls into view while its entrance still holds it `--surface-rise-from` too low. */
+      scroll-margin-top: calc(8px + var(--surface-rise-from));
+    }
+
+    .mcp-menu__head {
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .mcp-menu__titles {
+      padding-top: 2px;
+    }
+
+    .mcp-menu__link,
+    .mcp-menu__close {
+      min-width: 30px;
+      min-height: 30px;
+    }
+
+    .mcp-menu__filter input {
+      padding-block: 7px;
+      font-size: 13px;
+    }
+
+    .mcp-menu__list {
+      max-height: min(60vh, 440px);
+    }
+
+    .mcp-menu__row {
+      min-height: 44px;
+    }
   }
 }
 
@@ -5555,6 +5608,12 @@ html {
     @apply opacity-50 cursor-not-allowed;
   }
 
+  /* The input is `sr-only`, so the global ring would draw on a single pixel. */
+  .toggle-switch__input:focus-visible + .toggle-switch__track {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
   .env-pill,
   .agent-pill {
     @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-3 px-2.5 py-1
@@ -5643,7 +5702,7 @@ html {
 
   /* A trigger anywhere but hard left puts a 320px panel over the right edge of a phone,
      and no anchor tweak fixes every case — so below 1100px every picker is a bottom
-     sheet, the same surface the chat composer's options and progress already use.
+     sheet, the same surface the chat composer's own use.
      Stays last: it re-declares geometry and `display` the rules above set.
      `--breakpoint-popover` is this number as a variant; keep the two in step. */
   @media (width < 1100px) {

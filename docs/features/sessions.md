@@ -450,7 +450,7 @@ Switching **Mode** never removes repositories. While the list holds more reposit
 | Ref | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch |
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the run executes in. **Auto** lets DAIV choose for each repository |
 | Agent model and **Effort** | The model and thinking level for every run, from the model picker in the message row. Left alone, each run uses its repository's defaults |
-| **Tools** | The MCP servers the runs can use, under the **+** in the message row |
+| **MCP servers** | The [MCP servers](../customization/mcp-tools.md) the runs can use, behind the plug in the message row. The number beside the plug is how many are on |
 
 DAIV notifies you on outcomes that need you: found issues, needs attention, needs input and failed. To silence a run, pass `muted` through the [jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md). For a scheduled run, use the schedule's **Mute notifications** setting.
 

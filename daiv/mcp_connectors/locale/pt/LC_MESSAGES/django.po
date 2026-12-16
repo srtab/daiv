@@ -150,18 +150,11 @@ msgstr "ícone"
 msgid "tools synced at"
 msgstr "ferramentas sincronizadas em"
 
-msgid "not synced yet"
-msgstr "ainda não sincronizado"
-
 #, python-format
 msgid "%(count)d tool"
 msgid_plural "%(count)d tools"
 msgstr[0] "%(count)d ferramenta"
 msgstr[1] "%(count)d ferramentas"
-
-#, python-format
-msgid "%(tools)s · filtered to %(count)d"
-msgstr "%(tools)s · filtradas para %(count)d"
 
 msgid "Sent with every request."
 msgstr "Enviado em todos os pedidos."
@@ -310,35 +303,66 @@ msgstr "Remover cabeçalho"
 msgid "MCP servers"
 msgstr "Servidores MCP"
 
-msgid "on"
-msgstr "ativas"
-
-msgid "available"
-msgstr "disponíveis"
-
 msgid "Filter servers…"
 msgstr "Filtrar servidores…"
 
-msgid "Filter servers by name"
-msgstr "Filtrar servidores por nome"
-
-msgid "none"
-msgstr "nenhum"
-
-msgid "reset"
-msgstr "repor"
-
-msgid "global"
-msgstr "global"
-
-msgid "mine"
-msgstr "meu"
-
-msgid "needs authorization — unavailable this run"
-msgstr "requer autorização — indisponível nesta execução"
-
 msgid "No servers match"
 msgstr "Nenhum servidor corresponde"
+
+#, python-brace-format
+msgid "MCP servers, {count} on"
+msgstr "Servidores MCP, {count} ativos"
+
+#, python-brace-format
+msgid "MCP servers, {count} on, changed from the defaults"
+msgstr "Servidores MCP, {count} ativos, diferente da predefinição"
+
+msgid "Opens the MCP servers page in a new tab"
+msgstr "Abre a página dos servidores MCP num novo separador"
+
+msgid "Manage"
+msgstr "Gerir"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Filter servers"
+msgstr "Filtrar servidores"
+
+msgid "On by default"
+msgstr "Ativos por predefinição"
+
+msgid "On demand"
+msgstr "A pedido"
+
+#, python-format, python-brace-format
+msgid "{on} of %(total)s on"
+msgstr "{on} de %(total)s ativos"
+
+#, python-format
+msgid "%(on)d of %(total)d tool"
+msgid_plural "%(on)d of %(total)d tools"
+msgstr[0] "%(on)d de %(total)d ferramenta"
+msgstr[1] "%(on)d de %(total)d ferramentas"
+
+msgid "Can’t load. Check its credentials."
+msgstr "Não é possível carregar. Verifique as credenciais."
+
+msgid "Can’t load. Ask an admin to check its credentials."
+msgstr "Não é possível carregar. Peça a um administrador que verifique as credenciais."
+
+msgid "Fix"
+msgstr "Corrigir"
+
+#, python-format
+msgid "Fix %(name)s"
+msgstr "Corrigir %(name)s"
+
+msgid "Turn all off"
+msgstr "Desativar todos"
+
+msgid "Back to defaults"
+msgstr "Repor predefinições"
 
 msgid "Owner"
 msgstr "Proprietário"

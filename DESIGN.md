@@ -1098,6 +1098,18 @@ the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the dr
 bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
 above the composer: 12px in `text-faint`.
 
+- **MCP servers menu.** `mcp_connectors/_mcp_menu.html`, shared with the schedule page: a `.composer-trigger`
+  pill at the composer's left edge, the `plug` icon and how many servers are on in `font-mono`, with a dot once
+  that differs from the defaults. It opens `.mcp-menu` on the `.composer-sheet` container: a 380px popover from
+  1100px, its left edge on the composer box's and no taller than the room above it, and a bottom sheet below,
+  with 52px rows and 44px targets. Servers sit in two groups, **On by default** and **On demand**, each heading
+  counting its own; a switch never moves its row. Each row is a `<label>`: a 28px `surface-3` tile with the
+  server's icon, the name, what it loads in 12px `text-muted`, and a `.toggle-switch`. A server that can't load
+  says so in `status-found`, with no switch, and offers **Fix** to whoever may manage it. The subtitle says what
+  a change affects.
+- **Context ring's sheet.** Only on a new chat, where no details panel exists: **Session**, with the usage and
+  the locked environment.
+
 ### Prose / Markdown Content
 
 Use the `.prose-dark` component class for rendered markdown inside dark containers:

@@ -464,7 +464,7 @@
     now: 0,
     _nowTimer: null,
     _announceOpen: null,
-    // Which composer surface is open: "" | "options" | "context" | "progress" (the drawer). One at a time.
+    // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
     // Translated fragments the JS composes counts out of; the server owns the wording.
     _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
@@ -1662,7 +1662,7 @@
     },
 
     _postRun({ runId = uuid(), messages, forwardedProps }) {
-      // Only sent once the user has actually touched the Tools sheet: an absent key tells
+      // Only sent once the user has actually touched the MCP servers menu: an absent key tells
       // the server to keep the thread's stored overrides. Sending an untouched selection
       // would be harmless but would re-diff it against a pool the admin may have changed.
       if (this._mcpTouched) forwardedProps = { ...forwardedProps, mcp_servers: [...this.mcpSelected] };

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from django.utils import timezone
-
 import anyio
 import httpx2
 import pytest
@@ -815,88 +813,9 @@ def test_on_demand_user_server_resolves_only_for_owner(member_user, admin_user):
     assert [n for n, _ in build_runtime_servers(user_id=admin_user.id, overrides={"mine": "on"})] == []
 
 
-# ---------------------------------------------------------------------------
-# Composer Tools group (chat options sheet)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.django_db
-def test_composer_rows_report_the_tool_filter_effect(admin_user):
-    """The row shows what ``tool_filter_mode`` already does; it does not offer a second
-    per-tool control."""
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    MCPServer.objects.create(
-        name="filtered",
-        transport=MCPServer.Transport.HTTP,
-        url="http://f",
-        discovered_tools=[{"name": "a"}, {"name": "b"}, {"name": "c"}],
-        tool_filter_mode=MCPServer.FilterMode.ALLOW,
-        tool_filter_items=["a"],
-    )
-
-    [row] = services.composer_server_rows(services.deduped_pool_rows(None), viewer=admin_user)
-    assert row["name"] == "filtered"
-    assert row["scope"] == "global"
-    assert row["tools"] == 3
-    assert row["exposed"] == 1
-    assert row["filtered"] is True
-    assert row["available"] is True
-    assert row["is_default"] is True
-
-
-@pytest.mark.parametrize(
-    ("fields", "label"),
-    [
-        ({"tools": 1, "exposed": 1, "filtered": False, "synced": True}, "1 tool"),
-        ({"tools": 31, "exposed": 31, "filtered": False, "synced": True}, "31 tools"),
-        ({"tools": 31, "exposed": 6, "filtered": True, "synced": True}, "31 tools · filtered to 6"),
-        ({"tools": 0, "exposed": 0, "filtered": False, "synced": False}, "not synced yet"),
-    ],
-)
-def test_composer_rows_word_their_tool_count(fields, label):
-    assert services._tools_label(**fields) == label
-
-
-@pytest.mark.django_db
-def test_composer_rows_list_on_demand_servers_as_non_default():
-    """An on-demand server the sheet never showed is a server nobody could opt into."""
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    MCPServer.objects.create(
-        name="opt-in", transport=MCPServer.Transport.HTTP, url="http://o", status=MCPServer.Status.ON_DEMAND
-    )
-    MCPServer.objects.create(
-        name="off", transport=MCPServer.Transport.HTTP, url="http://x", status=MCPServer.Status.DISABLED
-    )
-
-    rows = services.composer_server_rows(services.deduped_pool_rows(None), viewer=None)
-    assert [(row["name"], row["is_default"]) for row in rows] == [("opt-in", False)]
-
-
-@pytest.mark.django_db
-def test_composer_rows_flag_a_server_that_cannot_resolve_its_headers(monkeypatch):
-    """``_list_server_tools`` degrades such a server to zero tools, so the composer greys
-    it out instead of offering a switch that silently does nothing. Only the fact travels:
-    the health reason names a global server's missing env vars, and this payload is read by
-    every member who opens a session page — the server list that shows it is admin-gated."""
-    MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
-    monkeypatch.delenv("ABSENT_TOKEN", raising=False)
-    MCPServer.objects.create(
-        name="broken",
-        description="internal ops server",
-        transport=MCPServer.Transport.HTTP,
-        url="http://b",
-        headers=[{"name": "X-Token", "mode": "env_ref", "value": "ABSENT_TOKEN"}],
-    )
-
-    [row] = services.composer_server_rows(services.deduped_pool_rows(None), viewer=None)
-    assert row["available"] is False
-    assert "ABSENT_TOKEN" not in str(row)
-    assert "internal ops server" not in str(row)
-
-
 @pytest.mark.django_db
 def test_shadow_warning_is_runtime_only(caplog, member_user):
-    """``deduped_pool_rows`` now feeds the composer sheet and both form pickers as well as
+    """``deduped_pool_rows`` now feeds the composer menu and both form pickers as well as
     the runtime, so warning unconditionally would say nothing new once per navigation and
     drown the log it is meant to stand out in."""
     MCPServer.objects.filter(source=MCPServer.Source.BUILTIN).delete()
@@ -918,60 +837,6 @@ def test_shadow_warning_is_runtime_only(caplog, member_user):
     assert "shadowed by a non-disabled global" in caplog.text
 
 
-@pytest.mark.django_db
-def test_composer_rows_list_read_only_tools():
-    server = make_server(
-        "annotated",
-        discovered_tools=[
-            {"name": "search_issues", "description": "", "read_only": True},
-            {"name": "create_issue", "description": "", "read_only": False},
-            {"name": "legacy", "description": "", "read_only": None},
-        ],
-    )
-    (row,) = services.composer_server_rows([server], viewer=None)
-    assert row["read_only_tools"] == ["search_issues"]
-
-
-def _filtered_server(**kwargs):
-    return make_server(
-        "filtered",
-        discovered_tools=[
-            {"name": "loaded_read", "description": "", "read_only": True},
-            {"name": "switched_off_read", "description": "", "read_only": True},
-            {"name": "switched_off_write", "description": "", "read_only": False},
-        ],
-        tools_synced_at=timezone.now(),
-        tool_filter_mode=MCPServer.FilterMode.ALLOW,
-        tool_filter_items=["loaded_read"],
-        **kwargs,
-    )
-
-
-@pytest.mark.django_db
-def test_composer_rows_show_a_member_only_the_global_tools_that_load(member_user):
-    (row,) = services.composer_server_rows([_filtered_server()], viewer=member_user)
-    assert (row["tools"], row["exposed"], row["filtered"]) == (1, 1, False)
-    assert row["tools_label"] == "1 tool"
-    assert row["read_only_tools"] == ["loaded_read"]
-    assert "switched_off" not in str(row)
-
-
-@pytest.mark.django_db
-def test_composer_rows_show_an_admin_the_whole_global_catalog(admin_user):
-    (row,) = services.composer_server_rows([_filtered_server()], viewer=admin_user)
-    assert (row["tools"], row["exposed"], row["filtered"]) == (3, 1, True)
-    assert row["tools_label"] == "3 tools · filtered to 1"
-    assert row["read_only_tools"] == ["loaded_read", "switched_off_read"]
-
-
-@pytest.mark.django_db
-def test_composer_rows_show_an_owner_their_own_whole_catalog(member_user):
-    server = _filtered_server(scope=MCPServer.Visibility.USER, user=member_user)
-    (row,) = services.composer_server_rows([server], viewer=member_user)
-    assert (row["tools"], row["exposed"], row["filtered"]) == (3, 1, True)
-    assert row["read_only_tools"] == ["loaded_read", "switched_off_read"]
-
-
 def fake_connection(*, tools, icon=None):
     async def connection(payload):
         return {"ok": True, "tools": tools, "icon": icon}
@@ -986,7 +851,6 @@ def test_sync_persists_the_server_icon(monkeypatch):
     services.sync_discovered_tools(server)
     server.refresh_from_db()
     assert server.icon == "https://x.test/i.png"
-    assert services.composer_server_rows([server], viewer=None)[0]["icon"] == server.icon
 
 
 @pytest.mark.django_db

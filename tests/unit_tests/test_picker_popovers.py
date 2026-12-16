@@ -32,7 +32,7 @@ SURFACE_SCRIPTS = (
     "mcp_connectors/static/mcp_connectors/js/mcp-server-list.js",
     "dashboard/static/dashboard/js/service-account-page.js",
 )
-EXPECTED_SURFACES = 13
+EXPECTED_SURFACES = 12
 
 # Surfaces that carry their own container class (`.picker-popover` is matched by CONTAINER
 # instead). A new kind of surface belongs here, not just tagged `data-surface`. The

@@ -222,12 +222,11 @@ def test_the_workspace_card_is_in_the_page_at_load_not_inserted_by_alpine(member
 
 
 @pytest.mark.django_db
-def test_the_composer_has_no_repository_row_and_the_options_sheet_no_environment_picker(member_client):
+def test_the_composer_has_no_repository_row_and_no_environment_picker(member_client):
     html = render_new_chat(member_client)
 
     assert 'class="chat-context"' not in html
-    options = BeautifulSoup(html, "html.parser").select_one(".composer-sheet--options")
-    assert "daiv:env-changed" not in str(options) and "Tools" in options.get_text()
+    assert "daiv:env-changed" not in str(BeautifulSoup(html, "html.parser").select_one("form.chat-composer"))
 
 
 @pytest.mark.django_db
@@ -497,8 +496,8 @@ def test_the_page_polls_only_without_a_bus(member_client, member_user, settings,
 
 
 @pytest.mark.django_db
-def test_detail_seeds_the_tools_sheet_with_the_effective_selection(member_client, member_user):
-    """The reloaded Tools sheet is seeded with the effective selection (defaults with the
+def test_detail_seeds_the_mcp_servers_menu_with_the_effective_selection(member_client, member_user):
+    """The reloaded MCP servers menu is seeded with the effective selection (defaults with the
     session's stored overrides applied), not with the raw ``mcp_overrides`` keys."""
     from mcp_connectors.models import MCPServer
 
