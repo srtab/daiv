@@ -10,7 +10,17 @@ import pytest
 from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
+from sessions.models import (
+    EventKind,
+    InboxEvent,
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionSubmodule,
+    SpendRecord,
+)
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
@@ -119,6 +129,34 @@ async def test_blank_ref_follows_up_a_session_started_without_one(
     assert response.status_code == 200
     await asyncio.gather(*captured_runs)
     assert patched_streamer.call_args.kwargs["ref"] == ""
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("merged", "ref"), [(True, ""), (False, "daiv/fix")])
+async def test_a_turn_sent_from_the_merged_branch_its_session_left_runs_on_the_sessions_own(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, merged, ref
+):
+    """The page sends the branch it last showed, which an unarchive it has not heard of yet may have changed."""
+    _, raw, user = authed
+    session = await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-left", user=user, repo_id="a/b", ref=""
+    )
+    await MergeRequestOwnership.objects.acreate(
+        repo_id="a/b", merge_request_iid=7, session=session, source_branch="daiv/fix", merged=merged,
+        closed_at=timezone.now(),
+    )  # fmt: skip
+
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-left"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "daiv/fix"}),
+    )
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    assert patched_streamer.call_args.kwargs["ref"] == ref
+    assert (await Run.objects.aget(session=session)).ref == ref
     await user.adelete()
 
 

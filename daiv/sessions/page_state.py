@@ -99,11 +99,13 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     expired_banner = hydrated.expired and not activity.in_flight and not annotated
     extra_repositories = await aload_extra_repos(session.thread_id)
     published_submodules = [row for row in await aload_submodules(session.thread_id) if row.merge_request_iid]
-    # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
-    # ``Session.ref`` lags it on any run that never synced back.
-    thread_ref = (merge_request or {}).get("working_branch") or session.ref
 
     def finish() -> SessionState:
+        # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
+        # ``Session.ref`` lags it on any run that never synced back, until that branch is merged.
+        thread_ref = (merge_request or {}).get("working_branch") or session.ref
+        if thread_ref != session.ref and session.is_merged_branch(thread_ref):
+            thread_ref = session.ref
         turns = interleave_inbox_events(
             annotated if hydrated.messages else annotated + expired_run_turns(runs, annotated),
             runs,

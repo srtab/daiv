@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open a session page and start a run sooner, with fewer Redis round trips and a branch's merge request cached for an hour instead of a minute ([#1906](https://github.com/srtab/daiv/pull/1906))
 - Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 - Show only images DAIV serves itself in agent messages, Markdown artifacts and repository memory, and only embedded media in HTML artifacts, so they can't make your browser send data to another site ([#1911](https://github.com/srtab/daiv/pull/1911))
+- Continue a session after its merge request merged when a job names its `thread_id`: the job unarchives it instead of being refused with `400`, as it still is on a session a person archived ([#1972](https://github.com/srtab/daiv/pull/1972))
 
 ### Added
 
@@ -87,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a chat follow-up switching a single-repository session to another repository with `X-Repo-ID`: it now gets `400` ([#1912](https://github.com/srtab/daiv/pull/1912))
 - Fix anyone who could open a merge or pull request from a fork and mention DAIV being able to change your repository's branch of the same name: DAIV no longer pushes for a fork ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix DAIV pushing to a merge request's branch when it could not check whether the branch is protected: it now opens a new merge request instead ([#1915](https://github.com/srtab/daiv/pull/1915))
+- Fix a session you unarchive after its merge request merged staying on the merged branch, where its next changes could be pushed: it now continues from the default branch and opens a new merge request ([#1972](https://github.com/srtab/daiv/pull/1972))
 
 ## [3.0.0] - 2026-11-24
 

@@ -15,7 +15,16 @@ from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.hydration import HydratedThread
 from sessions.inbox.drain import Drain
-from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+    SpendRecord,
+)
 
 from accounts.models import APIKey, User
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
@@ -759,6 +768,47 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
     assert session.archived_at is None
     assert poke.await_args_list == [call(session.pk, needs_you=True), call(session.pk, needs_you=True)]
     assert [c.args[0].thread_id for c in drain.call_args_list] == [session.pk, session.pk]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("archived", [True, False])
+async def test_a_persons_archive_or_unarchive_replaces_the_merges(client, authed, archived):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user, archived_at=timezone.now(), archived_by_merge=True)
+
+    with patch.object(Drain, "start_logged", autospec=True):
+        await client.post(
+            f"/sessions/{session.thread_id}/archive", json={"archived": archived}, headers=_auth_headers(raw)
+        )
+
+    await session.arefresh_from_db()
+    assert (session.archived_at is not None, session.archived_by_merge) == (archived, False)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("closed", "merged", "ref"),
+    [(True, True, ""), (True, False, "daiv/fix"), (False, False, "daiv/fix")],
+    ids=["merged", "closed", "open"],
+)
+async def test_unarchiving_a_session_leaves_only_merged_branches(client, authed, closed, merged, ref):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user, ref="daiv/fix", archived_at=timezone.now())
+    extra = await SessionRepository.objects.acreate(session=session, position=1, repo_id="group/extra", ref="daiv/x")
+    for repo_id, branch in (("group/project", "daiv/fix"), ("group/extra", "daiv/x")):
+        await MergeRequestOwnership.objects.acreate(
+            repo_id=repo_id, merge_request_iid=7, session=session, source_branch=branch, merged=merged,
+            closed_at=timezone.now() if closed else None,
+        )  # fmt: skip
+
+    with patch.object(Drain, "start_logged", autospec=True):
+        await client.post(
+            f"/sessions/{session.thread_id}/archive", json={"archived": False}, headers=_auth_headers(raw)
+        )
+
+    await session.arefresh_from_db()
+    await extra.arefresh_from_db()
+    assert (session.archived_at, session.ref, extra.ref) == (None, ref, "daiv/x" if ref else "")
 
 
 @pytest.mark.django_db(transaction=True)

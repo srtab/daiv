@@ -342,3 +342,44 @@ def test_ownerships_closed_by_a_merge_before_the_merged_flag_are_marked_merged(m
         sibling_merged.pk: True,
         moved.pk: True,
     }
+
+
+archived_by_merge_migration = import_module("sessions.migrations.0053_session_archived_by_merge")
+
+
+@pytest.mark.django_db
+def test_only_sessions_archived_as_their_merge_request_merged_are_marked():
+    from datetime import timedelta
+
+    from django.apps import apps as global_apps
+    from django.utils import timezone
+
+    from sessions.models import ArchivedMerge, MergeRequestOwnership
+
+    merged_at = timezone.now()
+    with_it = merged_at + timedelta(milliseconds=20)
+    ArchivedMerge.objects.create(repo_id="group/repo", merge_request_iid=7, created_at=merged_at)
+
+    def _session(thread_id, archived_at, **fields):
+        return Session.objects.create(
+            thread_id=thread_id, origin=SessionOrigin.CHAT, repo_id="group/repo", archived_at=archived_at, **fields
+        )
+
+    _session("opened-for-it", with_it, merge_request_iid=7)
+    MergeRequestOwnership.objects.create(
+        repo_id="group/repo", merge_request_iid=7, session=_session("owner", with_it), source_branch="daiv/7"
+    )
+    Run.objects.create(
+        session=_session("ran-on-it", with_it),
+        trigger_type=SessionOrigin.CHAT,
+        repo_id="group/repo",
+        merge_request_iid=7,
+    )
+    _session("archived-later", merged_at + timedelta(hours=1), merge_request_iid=7)
+    _session("on-another", with_it, merge_request_iid=8)
+    _session("not-archived", None, merge_request_iid=7)
+
+    archived_by_merge_migration.mark_merge_archives(global_apps, None)
+
+    marked = set(Session.objects.filter(archived_by_merge=True).values_list("pk", flat=True))
+    assert marked == {"opened-for-it", "owner", "ran-on-it"}

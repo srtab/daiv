@@ -10,6 +10,7 @@ from django.db import transaction
 
 from asgiref.sync import sync_to_async
 
+from sessions.auto_archive import MergeArchive
 from sessions.inbox.drain import Drain
 from sessions.inbox.kinds import KEY_MAX_LENGTH, OWN_RUN_KINDS, WAKING_KINDS, EventContent, SourceKey, Subject
 from sessions.inbox.next_runs import NextRuns
@@ -69,7 +70,8 @@ class Inbox:
         event concerns, stored only when it is not the session's own: ``ref`` and ``merge_request_iid`` are then that
         repository's, and the event waits for the session's next run on its own branch
         (:meth:`sessions.inbox.next_runs.NextRuns.branch_of`). ``author_provider``/``author_uid``: the platform account
-        of an author no DAIV user is linked to.
+        of an author no DAIV user is linked to. A follow-up job unarchives a session a merge archived
+        (:meth:`sessions.auto_archive.MergeArchive.reopen`); any other event leaves it archived.
 
         Raises ``ValueError`` for an invalid payload, ``wake`` on a kind that never wakes, or a kind posted with its own
         run (:meth:`sessions.inbox.leg_follow_ups.LegFollowUps.post`,
@@ -95,6 +97,8 @@ class Inbox:
         }
         with transaction.atomic():
             session = Session.objects.select_for_update().get(pk=self.thread_id)
+            if kind == EventKind.FOLLOW_UP_JOB:
+                MergeArchive.reopen(session)
             event = InboxEvent(
                 session=session,
                 wake=wake,

@@ -3,12 +3,13 @@ from __future__ import annotations
 import logging
 
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
 
 from sessions.live.notify import session_changed
-from sessions.models import ArchivedMerge, Session
+from sessions.models import ArchivedMerge, MergeRequestOwnership, Session, SessionRepository
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -23,6 +24,9 @@ class MergeArchive:
     of its own or of one of its legs ends, when its submodule merge is settled, or when a leg's merge request merges or
     closes. Each merge is handled once (``ArchivedMerge``), so a redelivered merge archives nothing, not even a session
     someone has unarchived since.
+
+    A session it archives is marked ``archived_by_merge``, which lets a job continue it (:meth:`reopen`); one a person
+    archived refuses the job.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -41,12 +45,12 @@ class MergeArchive:
     @transaction.atomic
     def _archive(self) -> list[str]:
         on_it = Session.objects.on_merge_request(self.merge_request_iid, repo_id=self.repo_id)
-        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
-        if not candidates:
+        if not on_it.exists():
             return []
         _, created = ArchivedMerge.objects.get_or_create(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
         if not created:
             return []
+        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
         archived = self._archive_idle(candidates)
         Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
             archive_pending=True
@@ -64,6 +68,34 @@ class MergeArchive:
         pending, parent_id, parent_pending = found
         return cls._archive_idle([pk for pk, due in ((thread_id, pending), (parent_id, parent_pending)) if due])
 
+    @classmethod
+    def reopen(cls, session: Session) -> None:
+        """Unarchive ``session`` for a job that continues it, when a merge archived it. SYNC ONLY, with the session row
+        locked."""
+        if session.archived_by_merge and cls._unarchive(session):
+            session_changed(session.pk, needs_you=True)
+
+    @classmethod
+    @transaction.atomic
+    def unarchive(cls, thread_id: str) -> bool:
+        """Unarchive ``thread_id`` for a person, whoever archived it; returns whether it was archived. SYNC ONLY."""
+        return cls._unarchive(Session.objects.select_for_update().get(pk=thread_id))
+
+    @staticmethod
+    def _unarchive(session: Session) -> bool:
+        """Unarchive the locked ``session``, unless it is not archived. Each of its repositories left on a merged branch
+        goes back to its default one, so new changes open a merge request instead of reaching the merged one."""
+        if session.archived_at is None:
+            return False
+        session.archived_at, session.archived_by_merge = None, False
+        if session.is_merged_branch(session.ref):
+            session.ref = ""
+        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
+        published = MergeRequestOwnership.objects.published_from(OuterRef("repo_id"), OuterRef("ref"))
+        on_branch = SessionRepository.objects.annotate(branch_merged=Subquery(published.values("merged")[:1]))
+        on_branch.filter(session=session, branch_merged=True).update(ref="")
+        return True
+
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
         """Archive each of ``thread_ids`` that is unarchived and has no live work, and poke its page and Needs you;
@@ -79,7 +111,7 @@ class MergeArchive:
             Session.objects
             .filter(pk__in=thread_ids, archived_at__isnull=True)
             .without_live_work()
-            .update(archived_at=now, archive_pending=False)
+            .update(archived_at=now, archive_pending=False, archived_by_merge=True)
         )
         if updated == len(thread_ids):
             archived = list(thread_ids)

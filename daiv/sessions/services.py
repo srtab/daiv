@@ -212,8 +212,15 @@ async def apersist_session_ref(
     A blank ref is filled only when the branch is known: a merge request that didn't revive stays an
     ``lc:2`` envelope with no top-level ``source_branch``, and a publish can land before its merge
     request opens, so either leaves it alone.
+
+    A run that published nothing leaves the checkpoint's last merge request in place; once its branch was merged, the
+    session stays off it.
     """
     branch = (mr_to_payload(merge_request) or {}).get("working_branch")
+    if isinstance(branch, str) and branch not in ("", current_ref) and not published:
+        session = await Session.objects.filter(thread_id=thread_id).afirst()
+        if session is not None and await sync_to_async(session.is_merged_branch)(branch):
+            branch = merge_request = None
     updated = 0
     if isinstance(branch, str) and branch and branch != current_ref:
         updated = await Session.objects.filter(thread_id=thread_id).exclude(ref=branch).aupdate(ref=branch)
