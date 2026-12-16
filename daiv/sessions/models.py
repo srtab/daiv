@@ -69,10 +69,23 @@ class RunStatus(models.TextChoices):
     def terminal(cls) -> frozenset[str]:
         return frozenset({cls.SUCCESSFUL, cls.WAITING_INPUT, cls.FAILED})
 
+
+class SessionStatus(models.TextChoices):
+    """The status a session is listed under: its latest run's, but ``STOPPED`` when that run is FAILED without having
+    failed on its own (``RunQuerySet.failed_q``)."""
+
+    QUEUED = RunStatus.QUEUED.value, RunStatus.QUEUED.label
+    READY = RunStatus.READY.value, RunStatus.READY.label
+    RUNNING = RunStatus.RUNNING.value, RunStatus.RUNNING.label
+    SUCCESSFUL = RunStatus.SUCCESSFUL.value, RunStatus.SUCCESSFUL.label
+    WAITING_INPUT = RunStatus.WAITING_INPUT.value, RunStatus.WAITING_INPUT.label
+    FAILED = RunStatus.FAILED.value, RunStatus.FAILED.label
+    STOPPED = "STOPPED", _("Stopped")
+
     @classmethod
     def attention_order(cls) -> tuple[str, ...]:
         """Statuses ordered by how much they need a person: waiting on them first, done last."""
-        return (cls.WAITING_INPUT, cls.RUNNING, cls.READY, cls.QUEUED, cls.FAILED, cls.SUCCESSFUL)
+        return (cls.WAITING_INPUT, cls.RUNNING, cls.READY, cls.QUEUED, cls.FAILED, cls.STOPPED, cls.SUCCESSFUL)
 
 
 class PublishStatus(models.TextChoices):
@@ -222,6 +235,7 @@ class Session(models.Model):
     watch_armed_at = models.DateTimeField(_("watch armed at"), null=True, blank=True)
     archived_at = models.DateTimeField(_("archived at"), null=True, blank=True)
     archive_pending = models.BooleanField(_("archive pending"), default=False)
+    archived_by_merge = models.BooleanField(_("archived by a merge"), default=False)
     parent = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,
@@ -329,6 +343,29 @@ class Session(models.Model):
 
     async def arepo_ids(self) -> list[str]:
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
+
+    def branch_unless_left(self, branch: str) -> str:
+        """``branch``, or the session's own once ``branch`` was merged and the session left it. SYNC ONLY."""
+        if branch in ("", self.ref):
+            return branch
+        merged = MergeRequestOwnership.objects.is_merged_branch(
+            self.repo_id, branch, merge_request_iid=self.merge_request_iid
+        )
+        return self.ref if merged else branch
+
+    def leave_merged_branches(self) -> bool:
+        """Move each repository of the session that is on a merged branch to its default one, so new changes open a
+        merge request instead of reaching the merged one; returns whether any was. SYNC ONLY, with the session row
+        locked."""
+        left = False
+        for repository in (self, *self.extra_repositories.all()):
+            if repository.ref and MergeRequestOwnership.objects.is_merged_branch(
+                repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
+            ):
+                repository.ref = ""
+                repository.save(update_fields=["ref"])
+                left = True
+        return left
 
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""
@@ -746,6 +783,11 @@ class Run(models.Model):
         """The service account that started the run, or ``None`` when a person or nobody did."""
         return self.user if self.user is not None and self.user.is_service_account else None
 
+    def admins_hold_question(self) -> bool:
+        """Whether every active admin holds this waiting question of a service account's, as no member of its audience
+        hears it now (``notifications.RunAudienceQuerySet.hearing_now``). SYNC ONLY."""
+        return not self.audience.hearing_now().exists()
+
     @property
     def acting_user_id(self) -> int | None:
         """The DAIV user the run acts as: its ``user``, unless it is only attributed to them."""
@@ -1079,8 +1121,8 @@ class MergeRequestOwnership(models.Model):
 
 
 class ArchivedMerge(models.Model):
-    """A merge request whose merge archived its sessions (``sessions.auto_archive``): a redelivered merge finds it and
-    archives nothing, not even a session someone has unarchived since."""
+    """A merged merge request sessions worked on, whose merge archived those still listed (``sessions.auto_archive``): a
+    redelivered merge finds it and archives nothing, not even a session someone has unarchived since."""
 
     repo_id = models.CharField(_("repository"), max_length=255)
     merge_request_iid = models.PositiveIntegerField(_("merge request IID"))
@@ -1136,6 +1178,7 @@ class QuietReason(models.TextChoices):
     BUDGET_SPENT = "budget_spent", _("The CI attempts are spent")
     WATCH_OFF = "watch_off", _("The CI watch is off")
     RUN_LIMIT = "run_limit", _("Too many runs in a row without a person")
+    ACCOUNT_INACTIVE = "account_inactive", _("The service account is inactive")
 
 
 class EventFailure(models.TextChoices):

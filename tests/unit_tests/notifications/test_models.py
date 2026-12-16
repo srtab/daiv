@@ -12,6 +12,28 @@ from sessions.models import Run, RunStatus, Session, SessionOrigin
 from tests.unit_tests.notifications.conftest import actionable_item
 
 
+class TestFitSubject:
+    @staticmethod
+    def _fit(**names):
+        return Notification.fit_subject("{account} failed on {repo}".format_map, **names)
+
+    def test_a_subject_that_fits_is_left_whole(self):
+        assert self._fit(account="RT", repo="acme/infra") == "RT failed on acme/infra"
+
+    def test_the_longest_name_is_cut_and_the_other_kept(self):
+        subject = self._fit(account="RT", repo="r" * 255)
+
+        assert len(subject) == 255
+        assert subject.startswith("RT failed on rrr")
+        assert subject.endswith("r…")
+
+    def test_names_of_one_length_are_both_cut_around_what_happened(self):
+        subject = self._fit(account="a" * 255, repo="r" * 255)
+
+        assert 250 <= len(subject) <= 255
+        assert "a… failed on r" in subject
+
+
 @pytest.mark.django_db
 class TestNotification:
     def test_create_minimal(self, member_user):

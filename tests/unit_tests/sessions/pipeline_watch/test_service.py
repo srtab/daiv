@@ -24,6 +24,8 @@ from sessions.pipeline_watch.service import PipelineWatch
 from sessions.pipeline_watch.store import WatchStore
 from sessions.signal_defs import watch_exhausted
 
+from accounts.models import User
+
 from ..conftest import make_job, make_pipeline
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -440,9 +442,50 @@ class TestWakeRule:
 
         assert await _quiet_reason(watch) == QuietReason.RUN_LIMIT
 
+    @pytest.mark.parametrize("watch_enabled", [True, False])
+    @pytest.mark.parametrize("pipeline", [make_pipeline("failed"), _workflow_run("failed")], ids=["gitlab", "github"])
+    async def test_the_sessions_service_account_inactive(self, watch, drain, service_account, pipeline, watch_enabled):
+        await User.objects.filter(pk=service_account.pk).aupdate(is_active=False)
+        await _owned(session={"user_id": service_account.pk}, watch_enabled=watch_enabled)
 
-async def _quiet_reason(watch) -> str:
-    watch.platform.pipeline = make_pipeline("failed")
+        assert await _quiet_reason(watch, pipeline) == QuietReason.ACCOUNT_INACTIVE
+        drain.assert_not_called()
+
+    async def test_an_active_service_accounts_session_still_wakes(self, watch, drain, service_account):
+        await _owned(session={"user_id": service_account.pk})
+        watch.platform.pipeline = make_pipeline("failed")
+
+        await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        assert (await _event()).wake is True
+        drain.assert_called_once()
+
+    async def test_an_inactive_persons_session_still_wakes(self, watch, member_user):
+        await User.objects.filter(pk=member_user.pk).aupdate(is_active=False)
+        await _owned(session={"user_id": member_user.pk})
+        watch.platform.pipeline = make_pipeline("failed")
+
+        await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
+
+        assert (await _event()).wake is True
+
+    async def test_a_failure_missed_while_the_account_was_inactive_is_not_judged_again_once_it_is_active(
+        self, watch, drain, service_account
+    ):
+        await User.objects.filter(pk=service_account.pk).aupdate(is_active=False)
+        await _owned(session={"user_id": service_account.pk})
+        watch.platform.latest = [make_pipeline("failed")]
+        await watch.make().aevaluate_latest(ref=BRANCH)
+        await User.objects.filter(pk=service_account.pk).aupdate(is_active=True)
+
+        await watch.make().aevaluate_latest(ref=BRANCH)
+
+        assert [(event.reason, event.wake) for event in await _events()] == [(QuietReason.ACCOUNT_INACTIVE, False)]
+        drain.assert_not_called()
+
+
+async def _quiet_reason(watch, pipeline=None) -> str:
+    watch.platform.pipeline = pipeline or make_pipeline("failed")
     await watch.make().aevaluate(ref=BRANCH, pipeline_id=100)
     event = await _event()
     assert (event.kind, event.wake) == (EventKind.CI_FAILED, False)

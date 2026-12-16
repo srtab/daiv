@@ -71,11 +71,23 @@ msgstr "Terminar sessão"
 msgid "Open navigation"
 msgstr "Abrir navegação"
 
+msgid "Navigation"
+msgstr "Navegação"
+
+msgid "New session"
+msgstr "Nova sessão"
+
 msgid "Artifacts"
 msgstr "Artefactos"
 
-msgid "Search sessions"
-msgstr "Pesquisar sessões"
+msgid "Open Needs you"
+msgstr "Abrir Precisa de si"
+
+msgid "Open Sessions (/ to search)"
+msgstr "Abrir Sessões (/ para pesquisar)"
+
+msgid "Open Scheduled"
+msgstr "Abrir Agendadas"
 
 msgid "Scheduled"
 msgstr "Agendadas"
@@ -83,14 +95,41 @@ msgstr "Agendadas"
 msgid "No sessions yet."
 msgstr "Ainda não há sessões."
 
-msgid "Manage schedules"
-msgstr "Gerir agendamentos"
+msgid "Start one"
+msgstr "Iniciar uma"
+
+msgid "No other sessions."
+msgstr "Não há outras sessões."
+
+#, python-format
+msgid "Latest runs of %(name)s"
+msgstr "Últimas execuções de %(name)s"
+
+msgid "Show the latest runs"
+msgstr "Mostrar as últimas execuções"
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+#, python-format
+msgid "Ran %(when)s"
+msgstr "Executado em %(when)s"
 
 msgid "All runs"
 msgstr "Todas as execuções"
 
 msgid "No schedules yet."
 msgstr "Ainda não há agendamentos."
+
+msgid "Couldn't load what needs you."
+msgstr "Não foi possível carregar o que precisa de si."
+
+msgid "As admin"
+msgstr "Como administrador"
 
 msgid "Couldn't load your sessions."
 msgstr "Não foi possível carregar as suas sessões."
@@ -346,9 +385,6 @@ msgstr "DAIV"
 msgid "no price"
 msgstr "sem preço"
 
-msgid "New chat"
-msgstr "Nova conversa"
-
 #, python-format
 msgid "was %(was)s"
 msgstr "era %(was)s"
@@ -419,6 +455,9 @@ msgstr "Chaves de acesso"
 msgid "Settings"
 msgstr "Definições"
 
+msgid "You"
+msgstr "Você"
+
 msgid "Resize sidebar"
 msgstr "Redimensionar barra lateral"
 
@@ -428,8 +467,47 @@ msgstr "Arraste para redimensionar, faça duplo clique para repor"
 msgid "generating title…"
 msgstr "a gerar título…"
 
-msgid "Start a chat"
-msgstr "Iniciar conversa"
+#, python-format
+msgid "%(counter)s job"
+msgid_plural "%(counter)s jobs"
+msgstr[0] "%(counter)s tarefa"
+msgstr[1] "%(counter)s tarefas"
+
+#, python-format
+msgid "%(counter)s more"
+msgid_plural "%(counter)s more"
+msgstr[0] "Mais %(counter)s"
+msgstr[1] "Mais %(counter)s"
+
+#, python-format
+msgid "%(count)d failed"
+msgid_plural "%(count)d failed"
+msgstr[0] "%(count)d falhou"
+msgstr[1] "%(count)d falharam"
+
+#, python-format
+msgid "%(count)d needs input"
+msgid_plural "%(count)d need input"
+msgstr[0] "%(count)d aguarda resposta"
+msgstr[1] "%(count)d aguardam resposta"
+
+#, python-format
+msgid "%(count)d running"
+msgid_plural "%(count)d running"
+msgstr[0] "%(count)d em execução"
+msgstr[1] "%(count)d em execução"
+
+#, python-format
+msgid "%(count)d queued"
+msgid_plural "%(count)d queued"
+msgstr[0] "%(count)d em fila"
+msgstr[1] "%(count)d em fila"
+
+#, python-format
+msgid "%(count)d stopped"
+msgid_plural "%(count)d stopped"
+msgstr[0] "%(count)d parada"
+msgstr[1] "%(count)d paradas"
 
 msgid "Show more"
 msgstr "Mostrar mais"

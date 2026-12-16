@@ -6,6 +6,6 @@
 {% blocktranslate %}IP address: {{ ip }}{% endblocktranslate %}
 {% blocktranslate %}Browser: {{ user_agent }}{% endblocktranslate %}
 
-{% translate "If you do not recognize this change, remove the passkey from Passkeys in your account menu and change any passwords you use elsewhere." %}
+{% translate "If you do not recognize this change, remove the passkey from Passkeys in DAIV's settings and change any passwords you use elsewhere." %}
 
 — DAIV{% endautoescape %}

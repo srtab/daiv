@@ -78,6 +78,11 @@ class User(AbstractUser):
         return self.kind == Kind.SERVICE
 
     @property
+    def handle(self) -> str:
+        """The username, or a service account's name, as its username is generated."""
+        return self.name if self.is_service_account else self.username
+
+    @property
     def cant_run(self) -> bool:
         """An active service account whose default model DAIV refuses its new jobs for."""
         return self.is_service_account and self.is_active and self.default_model_failing_since is not None

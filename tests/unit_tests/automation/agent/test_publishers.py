@@ -138,10 +138,7 @@ def _make_publisher(
         ctx.repository.html_url = "https://github.com/owner/repo"
 
     publisher = GitChangePublisher(
-        ctx,
-        FakeWorkspace(),
-        settings=settings or agent_settings(),
-        session_links=AsyncMock(return_value=session_links) if session_links else None,
+        ctx, FakeWorkspace(), settings=settings or agent_settings(), session_links=session_links
     )
     publisher.client = Mock()
     publisher.client.is_branch_protected.return_value = False
@@ -1017,11 +1014,10 @@ class TestPublishSandboxEgressRefreshAtTheSandbox:
 
 
 async def _publish_to_a_new_merge_request(
-    *, session_links: SessionLinks | None, skip_ci: bool = False
-) -> tuple[GitChangePublisher, Mock, AsyncMock]:
-    """Publish a dirty tree onto a fresh MR; return the publisher, its git manager and the ``_create_merge_request``
-    mock."""
-    publisher = _publisher_no_issue(session_links=session_links)
+    *, session_links: SessionLinks | None, skip_ci: bool = False, settings: AgentSettings | None = None
+) -> tuple[Mock, AsyncMock]:
+    """Publish a dirty tree onto a fresh MR; return the git manager and the ``_create_merge_request`` mock."""
+    publisher = _publisher_no_issue(session_links=session_links, settings=settings)
     gm = _fake_git_manager()
     _use_git_manager(publisher, gm)
 
@@ -1032,14 +1028,14 @@ async def _publish_to_a_new_merge_request(
     ):
         await publisher.publish(merge_request=None, skip_ci=skip_ci)
 
-    return publisher, gm, create_mr
+    return gm, create_mr
 
 
 class TestPublishCommitMessage:
     """What publish() actually hands to ``commit_all`` — the trailer and the skip-ci prefix."""
 
     async def _commit_message(self, *, session_links, skip_ci=False) -> str:
-        _, gm, _ = await _publish_to_a_new_merge_request(session_links=session_links, skip_ci=skip_ci)
+        gm, _ = await _publish_to_a_new_merge_request(session_links=session_links, skip_ci=skip_ci)
         return gm.commit_all.await_args.args[0]
 
     async def test_commit_carries_the_session_trailer(self):
@@ -1059,23 +1055,22 @@ class TestPublishCommitMessage:
 
 
 class TestPublishSessionLinks:
-    """A publish builds the session links only once it has something to push, and builds them once."""
+    async def test_the_commit_and_the_new_merge_request_carry_them(self):
+        gm, create_mr = await _publish_to_a_new_merge_request(session_links=_LINKS)
 
-    async def test_a_publish_with_nothing_to_push_never_builds_them(self):
-        publisher = _publisher_no_issue(session_links=_LINKS)
-        _use_git_manager(publisher, _fake_git_manager(dirty=False, diff=""))
-
-        outcome = await publisher.publish(merge_request=None)
-
-        assert outcome.published is False
-        publisher.session_links.assert_not_awaited()
-
-    async def test_the_commit_and_the_new_merge_request_share_one_build(self):
-        publisher, gm, create_mr = await _publish_to_a_new_merge_request(session_links=_LINKS)
-
-        publisher.session_links.assert_awaited_once()
         assert gm.commit_all.await_args.args[0].endswith(_LINKS.detail)
         assert create_mr.await_args.kwargs["session_links"] is _LINKS
+
+    @pytest.mark.parametrize(
+        "settings",
+        [_settings(site={"session_link_enabled": False}), _settings(session_link=False)],
+        ids=["off-site-wide", "off-per-repository"],
+    )
+    async def test_neither_carries_them_when_the_settings_turn_them_off(self, settings):
+        gm, create_mr = await _publish_to_a_new_merge_request(session_links=_LINKS, settings=settings)
+
+        assert gm.commit_all.await_args.args[0] == "msg"
+        assert create_mr.await_args.kwargs["session_links"] is None
 
 
 _FAILED = {
@@ -2356,16 +2351,15 @@ class TestPublishExtraRepos:
     async def test_publish_extra_repos_uses_each_repos_own_view(self):
         mod = make_repo_handle("g/mod")
         ctx = _multi_repo_ctx(mod)
-        links = AsyncMock()
 
-        _, pub_cls, _, workspace = await _publish_extras(ctx, session_links=links)
+        _, pub_cls, _, workspace = await _publish_extras(ctx, session_links=_LINKS)
 
         workspace.for_repo.assert_called_once_with(mod)
         pub_cls.assert_called_once()
         view, publish_workspace = pub_cls.call_args.args
         assert view.repos == (mod,)
         assert publish_workspace is workspace.for_repo.return_value
-        assert pub_cls.call_args.kwargs["session_links"] is links
+        assert pub_cls.call_args.kwargs["session_links"] is _LINKS
 
     async def test_a_sibling_publish_drops_platform_issue_refs_but_keeps_the_others(self):
         ticket = ExternalRef(key="SUP-1", provider="rt", url="https://support.example.com/SUP-1")

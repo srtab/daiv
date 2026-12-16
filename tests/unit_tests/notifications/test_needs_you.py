@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, time, timedelta
 
-from django.db import connection
+from django.db import OperationalError, connection
+from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -13,11 +14,14 @@ from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou, NeedsYouItem
 from notifications.outcomes import ENVELOPE_OUTCOMES, KEY_EXPIRED, KEY_EXPIRING
+from sessions.inbox.merge_request_jobs import NOT_STARTED_ACCESS_DENIED, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import APIKey, Role, User
+from codebase.base import GitPlatform
+from codebase.models import RepositoryAccess, ServiceAccountRepository
 from schedules.models import DispatchError, ScheduledJob
-from tests.unit_tests.sessions.conftest import grant_read_access
+from tests.unit_tests.sessions.conftest import grant_access, grant_read_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import make_event, make_leg_session
 
 
@@ -53,6 +57,16 @@ class TestCount:
 
         assert len(NeedsYou(member_user).items()) == 10
 
+    @pytest.mark.parametrize(
+        ("error_message", "listed"),
+        [(NOT_STARTED_MERGED, 0), (NOT_STARTED_CLOSED, 0), (NOT_STARTED_ACCESS_DENIED, 1), ("boom", 1)],
+    )
+    def test_a_job_whose_merge_request_ended_before_it_started_is_no_failure(self, member_user, error_message, listed):
+        session = _session(member_user, SessionOrigin.API_JOB, status=RunStatus.FAILED)
+        session.runs.update(error_message=error_message)
+
+        assert NeedsYou(member_user).count() == len(NeedsYou(member_user).items()) == listed
+
     def test_count_takes_a_fixed_number_of_queries(self, member_user):
         _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
         with CaptureQueriesContext(connection) as one:
@@ -74,8 +88,68 @@ class TestCount:
         assert sum("socialaccount" in query["sql"] for query in queries) == 1
 
 
+def _request(user):
+    request = RequestFactory().get("/")
+    request.user = user
+    return request
+
+
+@pytest.mark.django_db
+class TestOfRequest:
+    def test_reads_once_for_everything_on_the_page(self, member_user, mocker):
+        _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        request = _request(member_user)
+        items = mocker.spy(NeedsYou, "items")
+
+        first, second = NeedsYou.of_request(request), NeedsYou.of_request(request)
+
+        assert [item.outcome.key for item in first] == ["failed"]
+        assert second is first
+        assert items.call_count == 1
+
+    def test_nothing_waiting_is_not_read_again(self, member_user, mocker):
+        request = _request(member_user)
+        items = mocker.spy(NeedsYou, "items")
+
+        assert NeedsYou.of_request(request) == NeedsYou.of_request(request) == []
+        assert items.call_count == 1
+
+    def test_a_failed_read_raises_each_time_and_is_tried_and_logged_once(self, member_user, mocker, caplog):
+        request = _request(member_user)
+        items = mocker.patch.object(NeedsYou, "items", side_effect=OperationalError("gone"))
+
+        with caplog.at_level("ERROR", logger="daiv.notifications"):
+            for _ in range(2):
+                with pytest.raises(OperationalError):
+                    NeedsYou.of_request(request)
+
+        assert items.call_count == 1
+        assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
 def _pause(session):
     return make_event(session, EventKind.CI_FAILED, wake=False, reason=QuietReason.RUN_LIMIT)
+
+
+@pytest.mark.django_db
+class TestThreadId:
+    def test_items_about_a_session_carry_it(self, member_user):
+        waiting = _session(member_user, SessionOrigin.CHAT, status=RunStatus.WAITING_INPUT)
+        paused = _session(member_user, SessionOrigin.PIPELINE_WEBHOOK)
+        _pause(paused)
+
+        assert [item.thread_id for item in NeedsYou(member_user).items()] == [waiting.thread_id, paused.thread_id]
+
+    def test_schedule_account_and_key_items_carry_none(self, admins, service_account):
+        TestServiceAccountSchedules()._failing(service_account)
+        TestServiceAccountCantRun._failing(service_account)
+        _key(service_account, expires_at=timezone.now() + timedelta(days=3))
+
+        assert [(item.outcome.key, item.thread_id) for item in NeedsYou(admins[0]).items()] == [
+            ("cant-run", ""),
+            ("cant-run", ""),
+            ("key-expiring", ""),
+        ]
 
 
 @pytest.mark.django_db
@@ -184,26 +258,26 @@ def _heard(user) -> list[tuple[str, str | None, bool]]:
 class TestServiceAccountRuns:
     def test_its_stored_audience_hears_it_as_admins(self, admins, member_user, service_account):
         admin, dora = admins
-        _rt_session(service_account, audience=[(admin, True), (dora, True)])
+        _rt_session(service_account, status=RunStatus.FAILED, audience=[(admin, True), (dora, True)])
 
-        assert _heard(admin) == _heard(dora) == [("needs-input", "RT", True)]
+        assert _heard(admin) == _heard(dora) == [("failed", "RT", True)]
         assert NeedsYou(admin).count() == 1
         assert _heard(member_user) == []
         assert _heard(service_account) == []
 
     def test_a_subscriber_hears_it_not_as_an_admin_and_no_admin_does(self, admins, member_user, service_account):
         admin, dora = admins
-        session = _rt_session(service_account, audience=[(member_user, False)])
+        session = _rt_session(service_account, status=RunStatus.FAILED, audience=[(member_user, False)])
         grant_read_access(member_user, session.repo_id)
 
-        assert _heard(member_user) == [("needs-input", "RT", False)]
+        assert _heard(member_user) == [("failed", "RT", False)]
         assert _heard(admin) == _heard(dora) == []
 
     def test_a_run_ended_with_no_audience_stored_reaches_every_active_admin(self, admins, member_user, service_account):
         admin, dora = admins
-        _rt_session(service_account)
+        _rt_session(service_account, status=RunStatus.FAILED)
 
-        assert _heard(admin) == _heard(dora) == [("needs-input", "RT", True)]
+        assert _heard(admin) == _heard(dora) == [("failed", "RT", True)]
         assert _heard(member_user) == []
         assert NeedsYou(service_account).count() == 0
 
@@ -215,7 +289,7 @@ class TestServiceAccountRuns:
 
     def test_an_admin_promoted_after_it_ended_does_not_hear_it(self, admins, member_user, service_account):
         admin, _ = admins
-        _rt_session(service_account, audience=[(admin, True)])
+        _rt_session(service_account, status=RunStatus.FAILED, audience=[(admin, True)])
         User.objects.filter(pk=member_user.pk).update(role=Role.ADMIN)
 
         assert NeedsYou(User.objects.get(pk=member_user.pk)).count() == 0
@@ -254,6 +328,7 @@ class TestServiceAccountRuns:
         session = _rt_session(service_account, audience=[(member_user, False), (bruno, False)], days_ago=1)
         for subscriber in (member_user, bruno):
             grant_read_access(subscriber, session.repo_id)
+        subscribe(service_account, session.repo_id, member_user, bruno)
         assert NeedsYou(member_user).count() == NeedsYou(bruno).count() == 1
 
         Run.objects.create(
@@ -280,6 +355,174 @@ class TestServiceAccountRuns:
         _session(admin, SessionOrigin.CHAT, status=RunStatus.FAILED)
 
         assert _heard(admin) == [("failed", None, False)]
+
+
+@pytest.mark.django_db
+class TestServiceAccountQuestions:
+    """Carla and Bruno, stored as subscribers of RT's waiting question, hold it while they subscribe."""
+
+    @pytest.fixture
+    def carla(self, db) -> User:
+        return User.objects.create_user(username="carla", email="carla@test.com")
+
+    @pytest.fixture
+    def bruno(self, db) -> User:
+        return User.objects.create_user(username="bruno", email="bruno@test.com")
+
+    @staticmethod
+    def _ask(service_account, *people, **fields) -> Session:
+        session = _rt_session(service_account, audience=[(person, False) for person in people], **fields)
+        for person in people:
+            grant_access(person, session.repo_id, "read")
+        subscribe(service_account, session.repo_id, *people)
+        return session
+
+    @staticmethod
+    def _change_account(person, **fields) -> None:
+        User.objects.filter(pk=person.pk).update(**fields)
+        person.refresh_from_db()
+
+    AS_HOLDER = [("needs-input", "RT", False)]
+    AS_ADMIN = [("needs-input", "RT", True)]
+
+    def test_its_subscribers_hold_it_and_no_admin_does(self, admins, carla, bruno, service_account, platform):
+        self._ask(service_account, carla, bruno)
+
+        assert _heard(carla) == _heard(bruno) == self.AS_HOLDER
+        assert [NeedsYou(user).count() for user in (carla, bruno, *admins)] == [1, 1, 0, 0]
+
+    @pytest.mark.parametrize("change", ["unlisted", "unsubscribed", "deactivated"])
+    def test_losing_its_last_holder_gives_it_to_every_active_admin(
+        self, admins, carla, service_account, platform, change
+    ):
+        session = self._ask(service_account, carla)
+        match change:
+            case "unlisted":
+                ServiceAccountRepository.objects.remove(service_account, session.repo_id)
+            case "unsubscribed":
+                ServiceAccountRepository.objects.get().unsubscribe(carla.pk)
+            case "deactivated":
+                self._change_account(carla, is_active=False)
+
+        assert _heard(carla) == []
+        assert _heard(admins[0]) == _heard(admins[1]) == self.AS_ADMIN
+        assert [NeedsYou(user).count() for user in (carla, *admins)] == [0, 1, 1]
+        assert NeedsYou(User.objects.get(username="eli")).count() == 0
+
+    def test_deleting_its_last_holder_gives_it_to_every_active_admin(self, admins, carla, service_account):
+        self._ask(service_account, carla)
+
+        carla.delete()
+
+        assert _heard(admins[0]) == _heard(admins[1]) == self.AS_ADMIN
+
+    def test_losing_one_of_two_holders_leaves_it_with_the_other(self, admins, carla, bruno, service_account, platform):
+        self._ask(service_account, carla, bruno)
+
+        ServiceAccountRepository.objects.get().unsubscribe(carla.pk)
+
+        assert _heard(carla) == []
+        assert _heard(bruno) == self.AS_HOLDER
+        assert _heard(admins[0]) == _heard(admins[1]) == []
+
+    @pytest.mark.parametrize("kept", ["another-repository", "another-account", "the-other-platform"])
+    def test_a_subscription_to_anything_else_keeps_no_hold_on_it(self, admins, carla, service_account, platform, kept):
+        session = self._ask(service_account, carla)
+        asked_row = ServiceAccountRepository.objects.get()
+        match kept:
+            case "another-repository":
+                subscribe(service_account, "acme/web-shop", carla)
+            case "another-account":
+                subscribe(User.objects.create_service_account("Jira sync"), session.repo_id, carla)
+            case "the-other-platform":
+                other = GitPlatform.GITHUB if platform == GitPlatform.GITLAB else GitPlatform.GITLAB
+                ServiceAccountRepository.objects.create(
+                    service_account=service_account, provider=other.value, repo_id=session.repo_id
+                ).subscribers.add(carla)
+
+        asked_row.unsubscribe(carla.pk)
+
+        assert _heard(carla) == []
+        assert _heard(admins[0]) == _heard(admins[1]) == self.AS_ADMIN
+
+    def test_a_holder_subscribed_again_takes_it_back_from_the_admins(self, admins, carla, service_account, platform):
+        session = self._ask(service_account, carla)
+        ServiceAccountRepository.objects.remove(service_account, session.repo_id)
+
+        subscribe(service_account, session.repo_id, carla)
+
+        assert _heard(carla) == self.AS_HOLDER
+        assert _heard(admins[0]) == _heard(admins[1]) == []
+
+    def test_a_holder_active_again_takes_it_back_from_the_admins(self, admins, carla, service_account):
+        self._ask(service_account, carla)
+        self._change_account(carla, is_active=False)
+        assert NeedsYou(admins[0]).count() == 1
+
+        self._change_account(carla, is_active=True)
+
+        assert _heard(carla) == self.AS_HOLDER
+        assert NeedsYou(admins[0]).count() == 0
+
+    def test_a_holder_who_lost_read_access_moves_it_to_no_one(self, admins, carla, bruno, service_account):
+        self._ask(service_account, carla, bruno)
+
+        RepositoryAccess.objects.filter(username="carla").delete()
+
+        assert _heard(carla) == []
+        assert _heard(bruno) == self.AS_HOLDER
+        assert _heard(admins[0]) == _heard(admins[1]) == []
+
+    def test_its_only_holder_losing_read_access_leaves_it_listed_to_no_one(self, admins, carla, service_account):
+        self._ask(service_account, carla)
+
+        RepositoryAccess.objects.filter(username="carla").delete()
+
+        assert _heard(carla) == _heard(admins[0]) == _heard(admins[1]) == []
+
+    def test_an_admin_promoted_after_it_reached_the_admins_holds_it_too(self, admins, carla, service_account):
+        _rt_session(service_account, audience=[(admin, True) for admin in admins])
+        assert _heard(carla) == []
+
+        self._change_account(carla, role=Role.ADMIN)
+
+        assert _heard(carla) == self.AS_ADMIN
+
+    def test_someone_subscribed_after_it_was_asked_takes_it_from_nobody(self, admins, carla, service_account):
+        admin, dora = admins
+        session = _rt_session(service_account, audience=[(admin, True), (dora, True)])
+        grant_access(carla, session.repo_id, "write")
+
+        subscribe(service_account, session.repo_id, carla, admin)
+
+        assert _heard(carla) == []
+        assert _heard(admin) == _heard(dora) == self.AS_ADMIN
+
+    def test_an_admin_who_holds_it_hears_it_as_a_subscriber(self, admins, service_account):
+        admin, dora = admins
+        self._ask(service_account, admin)
+
+        assert _heard(admin) == self.AS_HOLDER
+        assert _heard(dora) == []
+
+    def test_an_admin_who_was_its_last_holder_keeps_it_as_an_admin(self, admins, service_account):
+        admin, dora = admins
+        self._ask(service_account, admin)
+
+        ServiceAccountRepository.objects.get().unsubscribe(admin.pk)
+
+        assert _heard(admin) == _heard(dora) == self.AS_ADMIN
+
+    @pytest.mark.parametrize("status", [RunStatus.FAILED, RunStatus.SUCCESSFUL], ids=["failure", "finding"])
+    def test_a_failure_or_finding_stays_with_the_people_it_was_stored_for(self, admins, carla, service_account, status):
+        session = self._ask(service_account, carla, status=status)
+        if status == RunStatus.SUCCESSFUL:
+            RunEnvelope.objects.create(run=session.runs.get(), status=EnvelopeStatus.FOUND_ISSUES)
+
+        ServiceAccountRepository.objects.remove(service_account, session.repo_id)
+
+        assert NeedsYou(carla).count() == 1
+        assert NeedsYou(admins[0]).count() == NeedsYou(admins[1]).count() == 0
 
 
 @pytest.mark.django_db
@@ -330,6 +573,18 @@ class TestServiceAccountSchedules:
         assert NeedsYou(admins[1]).count() == 1
         assert NeedsYou(member_user).count() == 0
         assert NeedsYou(service_account).count() == 0
+
+    def test_an_inactive_accounts_failing_schedule_lists_nothing_until_it_is_active_again(
+        self, admins, service_account
+    ):
+        self._failing(service_account)
+        User.objects.filter(pk=service_account.pk).update(is_active=False)
+        assert _heard(admins[0]) == []
+        assert NeedsYou(admins[0]).count() == 0
+
+        User.objects.filter(pk=service_account.pk).update(is_active=True)
+
+        assert _heard(admins[0]) == [("cant-run", "RT", True)]
 
     def test_a_persons_failing_schedule_reaches_its_owner_only(self, admins, member_user):
         self._failing(member_user)

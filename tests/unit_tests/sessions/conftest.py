@@ -278,6 +278,20 @@ async def amake_owned_merge_request(
     )
 
 
+async def amake_merged_ownership(
+    session: Session, branch: str, *, repo_id: str = "", merge_request_iid: int = 7
+) -> MergeRequestOwnership:
+    """A merged merge request ``session`` published from ``branch``, whatever branch the session is on now."""
+    return await MergeRequestOwnership.objects.acreate(
+        repo_id=repo_id or session.repo_id,
+        merge_request_iid=merge_request_iid,
+        session=session,
+        source_branch=branch,
+        merged=True,
+        closed_at=timezone.now(),
+    )
+
+
 async def amake_job_session(thread_id: str | None = None, **fields) -> str:
     """Create a job ``Session`` row and return its thread id."""
     thread_id = thread_id or str(uuid.uuid4())

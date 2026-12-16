@@ -8,7 +8,7 @@ from asgiref.sync import sync_to_async
 from deepagents.backends.composite import CompositeBackend
 
 from automation.agent.constants import REPO_PATH, WORKSPACE_PATH
-from automation.agent.workspace.git_manager import FastForward, GitManager, PublishScope
+from automation.agent.workspace.git_manager import GitManager
 from automation.agent.workspace.git_runners import SandboxGitRunner
 from automation.agent.workspace.repo_view import RepoWorkspace
 from automation.agent.workspace.sandbox_backend import SandboxFileBackend
@@ -54,8 +54,8 @@ class SandboxWorkspace:
         return self.session.is_acquired
 
     async def aresolve_browser(self, site: SiteSnapshot) -> None:
-        """The capability is asked last, so a service that lacks it is logged only where the browser was wanted. A
-        failure to ask leaves the run without a browser rather than failing it."""
+        """The capability is asked last, so only a run that wants the browser waits for the service. A failure to ask
+        leaves the run without a browser rather than failing it."""
         if not (site.sandbox_browser_enabled and self.session.spec.browser and self.is_ready):
             return
         capabilities = await SandboxCapabilityProbe().aget(self.session.client)
@@ -119,9 +119,6 @@ class SandboxWorkspace:
             return git
 
         return RepoWorkspace(self.backend, path, authenticate)
-
-    async def fast_forward(self, branch: str, *, scope: PublishScope = PublishScope()) -> FastForward:  # noqa: B008
-        return await (await self.authenticated_git()).fast_forward(branch, scope=scope)
 
     async def download_file(self, path: str, *, max_bytes: int) -> FileDownloadResponse:
         (response,) = await self.bash.adownload_files([path], max_bytes=max_bytes)

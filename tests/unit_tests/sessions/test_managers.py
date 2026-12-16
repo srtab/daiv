@@ -11,6 +11,13 @@ from allauth.socialaccount.models import SocialAccount
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 from sessions.executor.lock import DeadWorkerError
+from sessions.inbox.merge_request_jobs import (
+    NOT_STARTED_ACCESS_DENIED,
+    NOT_STARTED_BRANCH_GONE,
+    NOT_STARTED_CLOSED,
+    NOT_STARTED_MERGED,
+)
+from sessions.legs import NOT_RUN_LABELS
 from sessions.models import (
     Run,
     RunArtifact,
@@ -18,6 +25,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionStatus,
     SessionSubmodule,
     SpendRecord,
     SpendTask,
@@ -560,6 +568,47 @@ class TestLatestInSession:
 
 
 @pytest.mark.django_db
+class TestWithSessionStatus:
+    def _status(self, session) -> str | None:
+        return Session.objects.with_session_status().get(pk=session.pk).session_status
+
+    @pytest.mark.parametrize("status", sorted(RunStatus))
+    def test_is_the_latest_runs_status(self, member_user, status):
+        session = _session(member_user)
+        _run_at(session, timezone.now() - timedelta(minutes=5), status=RunStatus.FAILED)
+        _run_at(session, timezone.now(), status=status)
+
+        assert self._status(session) == status
+
+    @pytest.mark.parametrize(
+        ("fields", "status"),
+        [
+            ({"error_message": "boom"}, SessionStatus.FAILED),
+            ({"cancel_requested_at": timezone.now()}, SessionStatus.STOPPED),
+            *[({"error_message": label}, SessionStatus.STOPPED) for label in sorted(NOT_RUN_LABELS)],
+            ({"error_message": NOT_STARTED_MERGED}, SessionStatus.STOPPED),
+            ({"error_message": NOT_STARTED_CLOSED}, SessionStatus.STOPPED),
+            ({"error_message": NOT_STARTED_ACCESS_DENIED}, SessionStatus.FAILED),
+            ({"error_message": NOT_STARTED_BRANCH_GONE}, SessionStatus.FAILED),
+        ],
+    )
+    def test_is_stopped_for_a_run_that_did_not_fail_on_its_own(self, member_user, fields, status):
+        session = _session(member_user)
+        _run_at(session, timezone.now(), status=RunStatus.FAILED, **fields)
+
+        assert self._status(session) == status
+
+    def test_a_run_asked_to_stop_keeps_its_status_until_it_ends(self, member_user):
+        session = _session(member_user)
+        _run_at(session, timezone.now(), status=RunStatus.RUNNING, cancel_requested_at=timezone.now())
+
+        assert self._status(session) == SessionStatus.RUNNING
+
+    def test_a_session_without_runs_has_none(self, member_user):
+        assert self._status(_session(member_user)) is None
+
+
+@pytest.mark.django_db
 class TestWithRowRuns:
     def test_loads_only_the_newest_run_of_each_session(self, member_user, django_assert_num_queries):
         now = timezone.now()
@@ -858,6 +907,38 @@ def _owns(user: User, session: Session) -> tuple[bool, bool]:
 
 
 @pytest.mark.django_db
+class TestServiceAccountOwnership:
+    def test_it_owns_its_sessions_and_no_shared_thread_it_ran_in(self, service_account, member_user, platform):
+        subscribe(service_account, "acme/web-shop")
+        own, shared, persons = (
+            Session.objects.create(
+                thread_id=str(uuid.uuid4()), origin=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop", user=owner
+            )
+            for owner in (service_account, None, member_user)
+        )
+        for session in (own, shared, persons):
+            Run.objects.create(
+                session=session, trigger_type=SessionOrigin.API_JOB, repo_id="acme/web-shop", user=service_account
+            )
+
+        assert [_owns(service_account, session) for session in (own, shared, persons)] == [
+            (True, True),
+            (False, False),
+            (False, False),
+        ]
+
+    def test_a_person_still_owns_the_shared_thread_they_ran_in(self, member_user):
+        shared = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop"
+        )
+        Run.objects.create(
+            session=shared, trigger_type=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop", user=member_user
+        )
+
+        assert _owns(member_user, shared) == (True, True)
+
+
+@pytest.mark.django_db
 class TestSubscriberOwnership:
     @pytest.fixture
     def rt_session(self, service_account, platform) -> Session:
@@ -941,6 +1022,17 @@ class TestSubscriberOwnership:
         )
 
         assert _owns(carla, doras) == (False, False)
+
+    def test_without_subscriptions_leaves_out_service_account_sessions(self, service_account, rt_session):
+        carla = _person("carla")
+        grant_access(carla, "acme/web-shop")
+        subscribe(service_account, "acme/web-shop", carla)
+        own = _session(carla)
+
+        assert set(Session.objects.owned_by(carla)) == {own, rt_session}
+        assert set(Session.objects.owned_by(carla, subscribes=False)) == {own}
+        assert set(Session.objects.listed_for(carla, mine=True)) == {own, rt_session}
+        assert set(Session.objects.listed_for(carla, mine=True, subscribes=False)) == {own}
 
     @pytest.mark.parametrize("who", ["member_user", "admin_user", "service_account"])
     def test_the_ownership_filters_build_with_no_query(self, request, django_assert_num_queries, who):

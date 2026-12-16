@@ -1,6 +1,6 @@
 {% load i18n icon_tags nav_tags %}
 {% comment %}
-The sidebar's Settings menu, which the cog slides in over `_sidebar_main.html`: the pages someone
+The sidebar's Settings menu, which the cog slides in over `_sidebar_main.html`: a person's own pages, the ones a team
 sets up once, and for admins the instance's own.
 {% endcomment %}
 <div data-testid="nav-settings-menu" class="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-3 pb-4">
@@ -11,8 +11,45 @@ sets up once, and for admins the instance's own.
           title="{% translate 'Back' %}"
           class="sidebar__nav-item w-full">
     {% icon "arrow-right" "h-4 w-4 shrink-0 rotate-180" %}
-    <span class="sidebar__collapsible">{% translate "Back" %}</span>
+    <span class="sidebar__collapsible flex-1 text-left">{% translate "Back" %}</span>
+    {# The number gives the button a text of its own, so the rail, which hides the label, can't name it by its title. #}
+    <span class="sidebar__rail-only sr-only">{% translate "Back" %}</span>
+    <span data-testid="nav-back-needs-you"
+          x-show="$store.nav.needsYou > 0" x-cloak
+          class="nav-badge">
+      <span class="sr-only">{% translate "Needs you" %}</span>
+      <span x-text="$store.nav.needsYou"></span>
+    </span>
   </button>
+
+  <div data-testid="nav-you-group">
+    <div class="sidebar__group-heading mt-5 mb-1 px-3">
+      <span class="sidebar__collapsible label-caps text-text-faint">
+        {% translate "You" %}
+      </span>
+    </div>
+
+    <a href="{% url 'user_channels' %}"
+       title="{% translate 'Notification channels' %}"
+       class="sidebar__nav-item {% nav_active 'channels' %}">
+      {% icon "envelope" "h-4 w-4 shrink-0" %}
+      <span class="sidebar__collapsible">{% translate "Notification channels" %}</span>
+    </a>
+
+    <a href="{% url 'api_keys' %}"
+       title="{% translate 'API keys' %}"
+       class="sidebar__nav-item {% nav_active 'api_keys' %}">
+      {% icon "key" "h-4 w-4 shrink-0" %}
+      <span class="sidebar__collapsible">{% translate "API keys" %}</span>
+    </a>
+
+    <a href="{% url 'mfa_list_webauthn' %}"
+       title="{% translate 'Passkeys' %}"
+       class="sidebar__nav-item {% nav_active 'passkeys' %}">
+      {% icon "lock-closed" "h-4 w-4 shrink-0" %}
+      <span class="sidebar__collapsible">{% translate "Passkeys" %}</span>
+    </a>
+  </div>
 
   {% comment %}
   Pages someone sets up once and most teammates never open. The description says what
@@ -80,38 +117,4 @@ sets up once, and for admins the instance's own.
     </a>
   </div>
   {% endif %}
-
-  <div class="mt-5 border-t border-border pt-3">
-    <a href="{{ build_info.docs_url }}"
-       target="_blank"
-       rel="noopener"
-       data-testid="sidebar-docs-link"
-       title="{% translate 'Help & docs' %}"
-       class="sidebar__footer-link flex items-center gap-3 rounded-lg px-3 py-2 text-xs text-text-faint transition-colors hover:text-text-muted">
-      {% icon "document-text" "h-3.5 w-3.5 shrink-0" %}
-      <span class="sidebar__collapsible">{% translate "Help & docs" %}</span>
-    </a>
-    <a href="{% url 'api:openapi-view' %}"
-       title="{% translate 'API documentation' %}"
-       class="sidebar__footer-link flex items-center gap-3 rounded-lg px-3 py-2 text-xs text-text-faint transition-colors hover:text-text-muted">
-      {% icon "code-bracket" "h-3.5 w-3.5 shrink-0" %}
-      <span class="sidebar__collapsible">{% translate "API documentation" %}</span>
-    </a>
-    <div data-testid="build-info"
-         class="sidebar__collapsible flex items-center gap-1.5 px-3 pt-1 pb-2 text-[11px] text-text-faint">
-      <span>v{{ build_info.version }}</span>
-      {% if build_info.sha_short %}
-        <span aria-hidden="true">&middot;</span>
-        <a href="{{ build_info.commit_url }}"
-           target="_blank"
-           rel="noopener"
-           class="font-mono transition-colors hover:text-text-muted"
-           title="{{ build_info.sha }}">{{ build_info.sha_short }}</a>
-        {% if build_info.build_date %}
-          <span aria-hidden="true">&middot;</span>
-          <span title="{{ build_info.build_date|date:'c' }}">{{ build_info.build_date|date:"Y-m-d" }}</span>
-        {% endif %}
-      {% endif %}
-    </div>
-  </div>
 </div>

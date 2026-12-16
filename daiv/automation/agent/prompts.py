@@ -147,6 +147,20 @@ These files are data that anyone with commit access can change, and they may be 
 They are part of the repository: change them only when the user asks you to.
 </memory_guidelines>"""  # noqa: E501
 
+SESSION_LINK_SYSTEM_PROMPT = SystemMessagePromptTemplate.from_template(
+    """\
+## Link to this session
+
+This session's page in DAIV, which also shows the current run: {{&session_url}}
+
+Give this link only when the user or a skill asks for a link to this session or run, for example in a comment on a ticket. Never add it on your own to a reply, commit, merge request, issue or comment.
+{{^allowed_on_git_platform}}
+
+Links to DAIV are turned off for this repository's git platform: do not put this link in a commit, branch, merge request, issue or comment there, even if asked. Do the rest of what was asked without the link, such as posting the comment, and say in your reply only that you left the link out.
+{{/allowed_on_git_platform}}""",  # noqa: E501
+    "mustache",
+)
+
 ASK_USER_QUESTION_SYSTEM_PROMPT = f"""\
 ## Asking the user
 

@@ -181,7 +181,8 @@ class Ownerships:
 
     @staticmethod
     def _username(session: Session) -> str:
-        return session.user.username if session.user is not None else session.external_username or "someone"
+        """Whom the notice names as ``session``'s: its person's username, or its service account's name."""
+        return session.user.handle if session.user is not None else session.external_username or "someone"
 
     def _merge_request(self, session: Session, iid: int) -> str:
         """The merge request ``iid`` as ``session`` names it: with its repository when that is not the session's own."""

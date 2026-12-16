@@ -13,9 +13,12 @@ from automation.agent.workspace.git_manager import KeptOut
 from codebase.base import MergeRequest, MergeRequestDiffStats
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
 logger = logging.getLogger("daiv.tools")
+
+type MergedCheck = Callable[[MergeRequest], Awaitable[bool]]
+"""Whether a checkpointed merge request was merged."""
 
 
 @dataclass(frozen=True)

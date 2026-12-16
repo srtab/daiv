@@ -10,10 +10,13 @@ from django.utils.http import urlencode
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.models import RunAudience
 from notifications.needs_you import NeedsYou
+from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import APIKey, Kind, Role, User
 from codebase.models import RepositoryAccess, RepositoryCatalog, ServiceAccountRepository
+from schedules.models import Frequency, ScheduledJob
 
 
 def _patch(client, account, **payload):
@@ -116,6 +119,28 @@ class TestServiceAccountUpdate:
 
             assert {c.args[0] for c in publish.call_args_list} == {admin_user.pk, dora.pk}
             assert [NeedsYou(admin).count() for admin in (admin_user, dora)] == [listed, listed]
+
+    def test_switching_an_account_with_a_failing_schedule_off_or_on_hides_or_lists_its_item_and_pokes_the_admins(
+        self, admin_client, admin_user, service_account
+    ):
+        ScheduledJob.objects.create(
+            user=service_account,
+            name="Nightly",
+            prompt="p",
+            repos=[{"repo_id": "acme/web-shop", "ref": ""}],
+            frequency=Frequency.DAILY,
+            failing_since=timezone.now(),
+        )
+
+        for is_active, listed in ((False, 0), (True, 1)):
+            with (
+                patch("core.ui_events.publisher.notifications_changed") as publish,
+                TestCase.captureOnCommitCallbacks(execute=True),
+            ):
+                assert _patch(admin_client, service_account, is_active=is_active).status_code == 200
+
+            assert {c.args[0] for c in publish.call_args_list} == {admin_user.pk}
+            assert NeedsYou(admin_user).count() == listed
 
     def test_a_role_or_email_is_ignored(self, admin_client, service_account):
         response = _patch(admin_client, service_account, role=Role.ADMIN, email="rt@example.com", is_superuser=True)
@@ -366,3 +391,44 @@ class TestServiceAccountSubscribers:
 
         assert _subscribe(admin_client, member_user, "acme/web-shop", carla.pk).status_code == 404
         assert _unsubscribe(admin_client, member_user, "acme/web-shop", carla.pk).status_code == 404
+
+    @pytest.mark.parametrize("remove", ["repository", "subscriber"])
+    def test_a_waiting_question_moves_to_the_admins_and_back_and_pokes_them(
+        self, admin_client, admin_user, service_account, web_shop, remove
+    ):
+        _catalog("acme/web-shop")
+        carla = _reader("carla", "Carla Mendes")
+        web_shop.subscribers.add(carla)
+        session = Session.objects.create(
+            thread_id="rt-question", origin=SessionOrigin.API_JOB, repo_id="acme/web-shop", user=service_account
+        )
+        run = Run.objects.create(
+            session=session,
+            status=RunStatus.WAITING_INPUT,
+            trigger_type=SessionOrigin.API_JOB,
+            repo_id="acme/web-shop",
+            user=service_account,
+        )
+        RunAudience.objects.create(run=run, user=carla)
+
+        def moved(*requests) -> tuple[set[int], list[int]]:
+            with (
+                patch("core.ui_events.publisher.notifications_changed") as publish,
+                TestCase.captureOnCommitCallbacks(execute=True),
+            ):
+                for request in requests:
+                    assert request().status_code in (201, 204)
+            return {c.args[0] for c in publish.call_args_list}, [NeedsYou(u).count() for u in (carla, admin_user)]
+
+        assert NeedsYou(carla).count() == 1
+        if remove == "repository":
+            gone = moved(lambda: _remove(admin_client, service_account, "acme/web-shop"))
+        else:
+            gone = moved(lambda: _unsubscribe(admin_client, service_account, "acme/web-shop", carla.pk))
+        back = moved(
+            lambda: _add(admin_client, service_account, "acme/web-shop"),
+            lambda: _subscribe(admin_client, service_account, "acme/web-shop", carla.pk),
+        )
+
+        assert gone == ({carla.pk, admin_user.pk}, [0, 1])
+        assert back == ({carla.pk, admin_user.pk}, [1, 0])

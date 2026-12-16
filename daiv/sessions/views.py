@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, F, Max, Q, Subquery
+from django.db.models import Count, F, Max, Q
 from django.http import Http404, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -38,6 +38,7 @@ from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
 from core.ui_events import redis_connections
 from core.utils import is_htmx
+from sessions.admin_notice import AdminNotice
 from sessions.artifacts import ArtifactKind, guess_content_type, open_artifact_file
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
@@ -62,7 +63,17 @@ from sessions.filters import (
     resolve_archived,
     resolve_scope,
 )
-from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask, ToolResultMedia
+from sessions.models import (
+    Run,
+    RunArtifact,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionStatus,
+    SpendRecord,
+    SpendTask,
+    ToolResultMedia,
+)
 from sessions.multi_repo import max_session_repositories
 from sessions.page_state import aload_session_state
 from sessions.signal_defs import batch_viewed, session_viewed
@@ -80,8 +91,6 @@ if TYPE_CHECKING:
 
     from django.db.models import QuerySet
 
-    from accounts.models import User
-
 
 POLL_INTERVAL = 2.0
 
@@ -93,7 +102,8 @@ def _visible_run_ids(user, run_ids: list[uuid.UUID]) -> set[uuid.UUID]:
 
 @stream_query
 def _run_statuses(run_ids: set[uuid.UUID]) -> list[tuple[uuid.UUID, str]]:
-    return list(Run.objects.filter(id__in=run_ids).values_list("id", "status"))
+    runs = Run.objects.filter(id__in=run_ids).with_session_status()  # ty: ignore[missing-attribute]
+    return list(runs.values_list("id", "session_status"))
 
 
 class SessionStreamView(View):
@@ -123,7 +133,7 @@ class SessionStreamView(View):
         Sync from DBTaskResult happens in the worker via django-tasks signals; this view
         only reads already-synced rows and emits SSE events for state changes.
         """
-        terminal = RunStatus.terminal()
+        terminal = RunStatus.terminal() | {SessionStatus.STOPPED}
         # Authorize the requested ids once: run visibility is stable for the life of the
         # stream, so re-running the visibility filter every tick is wasted work.
         # Restricting ``tracking`` to visible ids also lets the loop finish cleanly instead
@@ -191,7 +201,7 @@ class SessionListView(LoginRequiredMixin, FilterView):
         return response
 
     def get_queryset(self) -> QuerySet[Session]:
-        # ``latest_run_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
+        # ``session_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
         # ``Run.id``) and the ``linked_mr_*`` annotations, so a row must not read ``session.runs``.
         return self._listed(archived=self.archived).with_row_runs()
 
@@ -366,8 +376,9 @@ class SessionListView(LoginRequiredMixin, FilterView):
     @staticmethod
     def _status_groups(sessions: QuerySet[Session]) -> list[tuple[str | None, str, int]]:
         """Each status present in the filtered list, in attention order, with its label and its total across pages."""
-        totals = dict(sessions.order_by().values_list("latest_run_status").annotate(total=Count("pk")))
-        groups = [(status, RunStatus(status).label, totals.get(status, 0)) for status in RunStatus.attention_order()]
+        totals = dict(sessions.order_by().values_list("session_status").annotate(total=Count("pk")))
+        order = SessionStatus.attention_order()
+        groups = [(status, SessionStatus(status).label, totals.get(status, 0)) for status in order]
         groups.append((None, _("No runs"), totals.get(None, 0)))
         return [group for group in groups if group[2]]
 
@@ -656,19 +667,9 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["live_run_stoppable"] = bool(live and live.stoppable)
         non_terminal = [r for r in runs if r.status not in RunStatus.terminal()]
         ctx["in_flight_ids"] = ",".join(str(r.id) for r in non_terminal) if is_in_flight else ""
-        ctx["fallback_account"] = self._fallback_account(session)
+        ctx["admin_notice"] = AdminNotice.for_viewer(session, runs, self.request.user)
 
         return ctx
-
-    def _fallback_account(self, session: Session) -> User | None:
-        """The service account that owns ``session``, for an admin viewer while its audience is the admin fallback:
-        no audience run yet, or one whose stored audience is the fallback or missing."""
-        account = session.service_account
-        if not self.request.user.is_admin or account is None:
-            return None
-        audience_run = Run.objects.ended_by_session_owner(session.pk, account.pk).values("pk")[:1]
-        chosen = Run.objects.filter(pk=Subquery(audience_run), audience__fallback=False).exists()
-        return None if chosen else account
 
 
 class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):

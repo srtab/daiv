@@ -78,3 +78,14 @@ def test_a_swap_drops_the_statuses_the_old_rows_showed():
 
     assert out["changed"] == [{"id": 1, "status": "WAITING_INPUT"}]
     assert out["result"] == {"session-row--failed": False}
+
+
+def test_a_run_stopped_while_it_is_shown_reads_stopped_without_the_failed_edge():
+    out = _run("""
+        rows["1"] = { dataset: { runStatus: "RUNNING" } };
+        frame({ id: 1, status: "STOPPED" });
+        const { hidden } = stream.dotClass("1", "RUNNING");
+        return [stream.statusLabel("1", "Running"), stream.rowClass("1", "RUNNING"), hidden];
+    """)
+
+    assert out["result"] == ["Stopped", {"session-row--failed": False}, True]

@@ -10,12 +10,23 @@ import pytest
 from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.inbox.chat_claim import ChatClaim
-from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
+from sessions.models import (
+    EventKind,
+    InboxEvent,
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionSubmodule,
+    SpendRecord,
+)
 from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 
 from accounts.models import APIKey, User
 from codebase.authorization import assert_can_run
 from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import amake_event
@@ -118,6 +129,34 @@ async def test_blank_ref_follows_up_a_session_started_without_one(
     assert response.status_code == 200
     await asyncio.gather(*captured_runs)
     assert patched_streamer.call_args.kwargs["ref"] == ""
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("merged", "ref"), [(True, ""), (False, "daiv/fix")])
+async def test_a_turn_sent_from_the_merged_branch_its_session_left_runs_on_the_sessions_own(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer, merged, ref
+):
+    """The page sends the branch it last showed, which an unarchive it has not heard of yet may have changed."""
+    _, raw, user = authed
+    session = await Session.objects.acreate(
+        origin=SessionOrigin.CHAT, thread_id="t-left", user=user, repo_id="a/b", ref=""
+    )
+    await MergeRequestOwnership.objects.acreate(
+        repo_id="a/b", merge_request_iid=7, session=session, source_branch="daiv/fix", merged=merged,
+        closed_at=timezone.now(),
+    )  # fmt: skip
+
+    response = await client.post(
+        "/chat/completions",
+        json=_run_agent_input(threadId="t-left"),
+        headers=_auth_headers(raw, **{"X-Repo-ID": "a/b", "X-Ref": "daiv/fix"}),
+    )
+
+    assert response.status_code == 200
+    await asyncio.gather(*captured_runs)
+    assert patched_streamer.call_args.kwargs["ref"] == ref
+    assert (await Run.objects.aget(session=session)).ref == ref
     await user.adelete()
 
 
@@ -923,7 +962,6 @@ async def test_completion_as_a_service_account_on_an_unlisted_repo_returns_404_a
     from django.core.cache import cache
 
     from codebase.authorization import assert_can_run
-    from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
     await cache.aclear()
     for slug in ("group/repo", "group/listed"):
@@ -2132,6 +2170,31 @@ async def test_who_can_t_answer_it_is_refused_without_a_run(
     assert response.status_code == status
     assert captured_runs == []
     assert await Run.objects.filter(session=session).acount() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_service_account_neither_answers_nor_stops_a_thread_it_only_ran_in(
+    client: TestAsyncClient, service_account, platform, real_run_access, fake_redis, captured_runs, patched_streamer
+):
+    from django.core.cache import cache
+
+    await cache.aclear()
+    await RepositoryCatalog.objects.acreate(provider=platform, slug=WEB_SHOP, synced_at=timezone.now())
+    await sync_to_async(subscribe)(service_account, WEB_SHOP)
+    _key, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+    session = await _rt_thread(service_account)
+    await Session.objects.filter(pk=session.pk).aupdate(user=None)
+
+    answered = await _answer(client, raw, session)
+    await Session.objects.filter(pk=session.pk).aupdate(active_run_id="r-9")
+    stopped = await client.post(
+        "/chat/cancel", json={"thread_id": session.thread_id, "run_id": "r-9"}, headers=_auth_headers(raw)
+    )
+
+    assert (answered.status_code, stopped.status_code) == (403, 404)
+    assert captured_runs == []
+    assert await Run.objects.filter(session=session).acount() == 1
+    assert (await Session.objects.aget(pk=session.pk)).active_run_id == "r-9"
 
 
 @pytest.mark.django_db(transaction=True)

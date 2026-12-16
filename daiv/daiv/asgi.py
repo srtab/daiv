@@ -10,6 +10,7 @@ https://docs.djangoproject.com/en/stable/howto/deployment/asgi/
 """
 
 import asyncio
+import contextvars
 import logging
 import os
 import signal
@@ -21,6 +22,8 @@ from django.db import close_old_connections
 
 from asgiref.sync import sync_to_async
 from starlette.responses import JSONResponse
+
+from core.database_thread import DatabaseThread
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -101,6 +104,11 @@ class Application:
             await mcp_app(scope, receive, send)
             return
 
+        # uvicorn can start a request in the context of the previous one on its connection (python/cpython#140947):
+        # an /mcp call would run on that request's thread, which ends first and takes the database connection with it.
+        await asyncio.create_task(self._serve(scope, receive, send), context=contextvars.Context())
+
+    async def _serve(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
         if scope["type"] in ("http", "websocket") and _is_mcp_path(path):
             try:
@@ -113,7 +121,10 @@ class Application:
                 return
             await _dispatch_with_connection_management(mcp_app, scope, receive, send)
         else:
-            await django_application(scope, receive, send)
+            # Django's request_finished can come before the view, when the client leaves as a sync middleware hands over
+            # to async code, so it is not enough to close the view's connection.
+            async with DatabaseThread():
+                await django_application(scope, receive, send)
 
     def _acting_on_lifespan(self, receive: Receive) -> Receive:
         """``receive`` for the lifespan protocol, acting on each message before the MCP app gets it: at startup, stop

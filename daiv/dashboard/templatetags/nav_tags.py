@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.formats import date_format
 from django.utils.translation import gettext
 
-from sessions.models import RunStatus
+from sessions.models import SessionStatus
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -51,5 +51,12 @@ def compact_time(moment: datetime) -> str:
 
 
 @register.filter
-def run_status_label(status: str) -> str:
-    return str(RunStatus(status).label) if status in RunStatus.values else ""
+def session_status_label(status: str) -> str:
+    return str(SessionStatus(status).label) if status in SessionStatus.values else ""
+
+
+@register.filter
+def repo_parts(repo_id: str) -> tuple[str, str]:
+    """``repo_id`` split before its last part, the one a narrow row keeps whole: ``a/b/c`` gives ``("a/b", "/c")``."""
+    start, slash, name = repo_id.rpartition("/")
+    return start, slash + name

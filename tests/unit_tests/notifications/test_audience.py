@@ -1,8 +1,11 @@
 import logging
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models.sql.compiler import SQLCompiler
 from django.utils import timezone
 
 import pytest
@@ -120,27 +123,55 @@ class TestResolveAudience:
         assert {u.username for u in resolve_audience(run)} == {"ana", "dora"}
         assert _members(run) == {"ana", "dora"}
 
-    def test_a_caller_that_lost_the_race_returns_the_winners_rows(self, people, service_account, caplog):
+    def test_a_rival_that_stores_before_the_lock_is_granted_wins(self, people, service_account, caplog):
         run = _run(service_account, status=RunStatus.WAITING_INPUT)
-        RunAudience.objects.create(run=run, user=people["dora"], fallback=True)
+        compile_sql = SQLCompiler.as_sql
 
-        reads = iter([[], None])
-        real_stored = audience._stored
-
-        def stored_after_the_winner(r):
-            # The first read happens before the winner committed; the second, under the lock, after.
-            value = next(reads)
-            return real_stored(r) if value is None else value
+        def lock_granted_after_the_rival(compiler, *args, **kwargs):
+            if compiler.query.select_for_update:
+                RunAudience.objects.get_or_create(run=run, user=people["bob"])
+            return compile_sql(compiler, *args, **kwargs)
 
         with (
-            patch.object(audience, "_stored", side_effect=stored_after_the_winner),
+            patch.object(SQLCompiler, "as_sql", lock_granted_after_the_rival),
             caplog.at_level(logging.WARNING, logger="daiv.notifications"),
         ):
             members = resolve_audience(run)
 
-        assert [u.username for u in members] == ["dora"]
-        assert _members(run) == {"dora"}
+        assert [u.username for u in members] == ["bob"]
+        assert _members(run) == {"bob"}
         assert not caplog.records
+
+
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite takes no row lock")
+@pytest.mark.django_db(transaction=True)
+def test_two_callers_at_once_store_one_audience(people, service_account):
+    run = _run(service_account, status=RunStatus.WAITING_INPUT)
+    both_found_none = threading.Barrier(2, timeout=10)
+    real_stored, read_before = audience._stored, threading.local()
+
+    def stored(r):
+        members = real_stored(r)
+        if not getattr(read_before, "lock", False):
+            read_before.lock = True
+            both_found_none.wait()
+        return members
+
+    def resolve():
+        try:
+            return [member.username for member in resolve_audience(run)]
+        finally:
+            connection.close()
+
+    with (
+        patch.object(audience, "_stored", side_effect=stored),
+        patch.object(audience, "eligible_subscribers", side_effect=[[people["bob"]], [people["dora"]]]),
+        ThreadPoolExecutor(2) as pool,
+    ):
+        first, second = (future.result() for future in [pool.submit(resolve) for _ in range(2)])
+
+    assert first == second
+    assert _members(run) == set(first)
 
 
 @pytest.mark.django_db

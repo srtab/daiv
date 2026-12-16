@@ -48,7 +48,7 @@ from automation.agent.middlewares.git import GitMiddleware
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
-from automation.agent.middlewares.memory import RepositoryMemoryMiddleware, build_agents_memory_middleware
+from automation.agent.middlewares.memory import AgentsMemoryMiddleware, RepositoryMemoryMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.skills import SkillModelMiddleware, SkillsMiddleware
@@ -60,7 +60,12 @@ from automation.agent.middlewares.verification import VerificationMiddleware, Ve
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.profile import register as _register_harness_profile
-from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT, DAIV_SYSTEM_PROMPT, WRITE_TODOS_SYSTEM_PROMPT
+from automation.agent.prompts import (
+    AGENTS_MEMORY_SYSTEM_PROMPT,
+    DAIV_SYSTEM_PROMPT,
+    SESSION_LINK_SYSTEM_PROMPT,
+    WRITE_TODOS_SYSTEM_PROMPT,
+)
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.subagents import (
     EXPLORE_NAME,
@@ -84,7 +89,8 @@ if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.artifacts import ArtifactStore
     from automation.agent.delegation import JobDelegator
-    from automation.agent.session_links import SessionLinksResolver
+    from automation.agent.git_state import MergedCheck
+    from automation.agent.session_links import SessionLinks
     from automation.agent.tool_media import ToolMediaStore
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.browser import SandboxBrowser
@@ -174,6 +180,13 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
     )
 
 
+def _session_link_system_prompt(session_links: SessionLinks, settings: AgentSettings) -> str:
+    message = SESSION_LINK_SYSTEM_PROMPT.format(
+        session_url=session_links.detail, allowed_on_git_platform=settings.features.session_link
+    )
+    return cast("str", message.content).strip()
+
+
 def _browser_middleware(browser: SandboxBrowser) -> AgentMiddleware:
     # Imported here so Stagehand loads only in processes that run a browser.
     from automation.agent.middlewares.browser import BrowserMiddleware
@@ -197,7 +210,8 @@ async def create_daiv_agent(
     interrupt_on: dict[str, bool | InterruptOnConfig] | None = None,
     middleware: list[AgentMiddleware] | None = None,
     ask_user_enabled: bool = True,
-    session_links: SessionLinksResolver | None = None,
+    session_links: SessionLinks | None = None,
+    is_merged: MergedCheck | None = None,
     delegator: JobDelegator | None = None,
     fork_branch: bool = False,
 ):
@@ -222,8 +236,10 @@ async def create_daiv_agent(
         interrupt_on: The interrupt on configuration for the agent.
         middleware: The middleware to use for the agent.
         ask_user_enabled: Whether the agent may stop to ask the user; off when nobody can answer during the run.
-        session_links: What builds the run's session links, from the run executor, for the publish to put in the commit
-            and the merge request; ``None`` publishes without them.
+        session_links: The run's session links, for the agent to give when asked and, unless the settings turn them
+            off, for the publish to put in the commit and the merge request; ``None`` runs without them.
+        is_merged: Whether a merge request an earlier turn recorded was merged, from the run executor, so a run that has
+            left its branch forgets it; ``None`` keeps it.
         delegator: What starts ``delegate_jobs`` sub-jobs, from the run executor unless the repository turns
             orchestration off; ``None`` binds no ``delegate_jobs`` tool.
         fork_branch: Whether the run publishes to a new branch and merge request even when the checked-out branch
@@ -247,8 +263,12 @@ async def create_daiv_agent(
     # The run's absolute repo root, shared with subagents so their filesystem path directives name
     # the same root the main agent's prompt does (``dynamic_daiv_system_prompt`` derives the same value).
     working_directory = f"{agent_root}/"
-    agents_memory = build_agents_memory_middleware(
-        backend, agent_root, ctx.config.context_file_name, AGENTS_MEMORY_SYSTEM_PROMPT
+    agents_memory = AgentsMemoryMiddleware(
+        backend,
+        agent_root,
+        ctx.config.context_file_name,
+        AGENTS_MEMORY_SYSTEM_PROMPT,
+        session_prompt=_session_link_system_prompt(session_links, settings) if session_links else None,
     )
 
     # Bound before subagents are built so the general-purpose and custom subagents inherit the
@@ -374,6 +394,7 @@ async def create_daiv_agent(
             auto_commit_changes=auto_commit_changes,
             capture_patch=capture_patch,
             session_links=session_links,
+            is_merged=is_merged,
             fork_branch=fork_branch,
         ),
         GitPlatformMiddleware(git_platform=ctx.git_platform, backend=backend),

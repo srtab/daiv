@@ -13,8 +13,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
-from core.sandbox.capabilities import NO_BROWSER_MESSAGE
-from core.sandbox.schemas import SandboxCapabilities
+from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 
 DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
 TEMPLATES_DIR = DAIV_DIR / "configuration" / "templates"
@@ -1693,8 +1692,8 @@ class TestSandboxBrowserWarning:
 
     def _get(self, client, admin_user, group_url, *, browser: bool | None):
         client.force_login(admin_user)
-        capabilities = None if browser is None else SandboxCapabilities(browser=browser)
-        with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=capabilities)) as probe:
+        status = None if browser is None else SandboxStatus(browser=browser)
+        with patch("configuration.views.SandboxCapabilityProbe.aget", AsyncMock(return_value=status)) as probe:
             response = client.get(group_url("sandbox"))
         return response.content.decode(), probe
 
@@ -1733,11 +1732,18 @@ class TestSandboxBrowserWarning:
         assert form.parent is not grid
         assert form.parent in warning.parents
 
-    def test_no_warning_and_no_probe_while_the_switch_is_off(self, client, admin_user, group_url):
+    def test_no_browser_warning_while_the_switch_is_off_though_the_service_is_asked(
+        self, client, admin_user, group_url
+    ):
         content, probe = self._get(client, admin_user, group_url, browser=False)
 
         assert self.WARNING not in content
-        probe.assert_not_awaited()
+        probe.assert_awaited_once()
+
+    def test_other_groups_do_not_ask_the_sandbox_service(self, admin_client, group_url, sandbox_probe):
+        admin_client.get(group_url("agent"))
+
+        sandbox_probe.assert_not_awaited()
 
     def test_the_browser_fields_render_in_the_sandbox_group(self, client, admin_user, group_url):
         content, _ = self._get(client, admin_user, group_url, browser=True)
@@ -1752,3 +1758,70 @@ class TestSandboxBrowserWarning:
 
         cpus_input = re.search(r'<input[^>]*name="sandbox_browser_cpus"[^>]*>', content).group(0)
         assert "disabled" in cpus_input
+
+
+@pytest.mark.django_db
+class TestSandboxServiceStatus:
+    FLOOR_WARNING = BELOW_FLOOR_MESSAGE % {"version": "v0.6.1"}
+    CLOCK_PREFIX = "The sandbox service reports:"
+
+    @pytest.fixture
+    def page(self, admin_client, group_url, sandbox_probe):
+        """Renders the Sandbox group as the sandbox service answering ``status`` leaves it."""
+
+        def render(status: SandboxStatus | None) -> str:
+            sandbox_probe.return_value = status
+            return admin_client.get(group_url("sandbox")).content.decode()
+
+        return render
+
+    def test_warns_below_1_0_with_the_browser_setting_off(self, page):
+        content = page(SandboxStatus(browser=False, version="v0.6.1"))
+
+        assert self.FLOOR_WARNING in content
+        assert NO_BROWSER_MESSAGE not in content
+
+    def test_warns_below_1_0_beside_the_no_browser_warning(self, page, monkeypatch):
+        monkeypatch.setenv("DAIV_SANDBOX_BROWSER_ENABLED", "true")
+
+        content = page(SandboxStatus(browser=False, version="v0.6.1"))
+
+        assert self.FLOOR_WARNING in content
+        assert NO_BROWSER_MESSAGE in content
+
+    def test_no_floor_warning_while_the_service_is_unreachable(self, page):
+        content = page(None)
+
+        assert "daiv-sandbox 1.0 or later" not in content
+        assert "Sandbox runtime" not in content
+        assert self.CLOCK_PREFIX not in content
+
+    def test_shows_the_runtime_after_the_fields(self, page):
+        content = page(SandboxStatus(browser=True, runtime="runc"))
+
+        soup = BeautifulSoup(content, "html.parser")
+        label = soup.find("span", string="Sandbox runtime")
+        row = label.parent
+        assert row.find("p", class_="font-mono").get_text(strip=True) == "runc"
+        assert "shares the host kernel" in row.get_text(" ", strip=True)
+        fields = row.parent
+        assert row is fields.find_all(recursive=False)[-1]
+        assert fields.find("input", attrs={"name": "sandbox_timeout"}) is not None
+
+    def test_shows_the_clock_warning_right_after_the_browser_field(self, page):
+        status = SandboxStatus(browser=True, runtime="runsc", clock_warning="clocksource is hpet")
+
+        content = page(status)
+
+        soup = BeautifulSoup(content, "html.parser")
+        browser_field = soup.find("input", attrs={"name": "sandbox_browser_enabled", "type": "checkbox"})
+        notice = browser_field.find_parent("label").parent.find_next_sibling()
+        assert "notice--found" in notice["class"]
+        assert notice.get_text(" ", strip=True) == f"{self.CLOCK_PREFIX} clocksource is hpet"
+
+    def test_shows_nothing_on_1_0_without_a_node_answer(self, page):
+        content = page(SandboxStatus(browser=True, version="v1.0.0"))
+
+        assert "daiv-sandbox 1.0 or later" not in content
+        assert "Sandbox runtime" not in content
+        assert self.CLOCK_PREFIX not in content

@@ -4,10 +4,16 @@ import signal
 from unittest.mock import AsyncMock, Mock
 
 import django
+from django.core.handlers.asgi import ASGIHandler
+from django.http import HttpResponse
+from django.urls import path
 
 import httpx2
 import pytest
+from asgiref.sync import ThreadSensitiveContext, async_to_sync, markcoroutinefunction, sync_to_async
+from asgiref.testing import ApplicationCommunicator
 from mcp_api.server import mcp
+from starlette.responses import Response
 
 import daiv
 from accounts.models import APIKey
@@ -209,3 +215,68 @@ async def test_a_signal_left_to_its_default_action_is_not_chained(asgi, monkeypa
 
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
     await lifespan.shut_down()
+
+
+@pytest.fixture
+def serve_with(asgi, settings, monkeypatch):
+    def serve(view):
+        settings.ROOT_URLCONF, settings.MIDDLEWARE = (path("", view),), []
+        monkeypatch.setattr(asgi, "django_application", ASGIHandler())
+
+    return serve
+
+
+async def test_a_disconnect_during_the_hand_over_to_async_code_still_closes_the_connection(
+    asgi, thread_connection, serve_with
+):
+    loop = asyncio.get_running_loop()
+    scope = {"type": "http", "method": "GET", "path": "/", "headers": []}
+    request = ApplicationCommunicator(asgi.application, scope)
+
+    async def client_disconnects():
+        await request.send_input({"type": "http.disconnect"})
+        for _ in range(50):  # Django drops the view and sends request_finished, all before the view's bridge starts
+            await asyncio.sleep(0)
+
+    def entering_the_bridge():
+        asyncio.run_coroutine_threadsafe(client_disconnects(), loop).result(timeout=5)
+        return asyncio.sleep(0)
+
+    def view(http_request):
+        async_to_sync(markcoroutinefunction(entering_the_bridge))()
+        thread_connection.open()
+        return HttpResponse()
+
+    serve_with(view)
+    await request.send_input({"type": "http.request"})
+    await request.wait(timeout=5)
+
+    thread_connection.close.assert_called()
+
+
+@pytest.mark.parametrize("url_path", ["/", "/mcp"])
+async def test_a_request_started_in_another_ones_context_closes_its_connection(
+    asgi, thread_connection, serve_with, monkeypatch, url_path
+):
+    answering, other_ended = asyncio.Event(), asyncio.Event()
+
+    async def view(http_request):
+        await sync_to_async(thread_connection.open)()
+        answering.set()
+        await other_ended.wait()
+        return HttpResponse()
+
+    async def mcp_app(scope, receive, send):
+        await view(None)
+        await Response()(scope, receive, send)
+
+    serve_with(view)
+    monkeypatch.setattr(asgi, "_get_mcp_application", lambda: mcp_app)
+    async with ThreadSensitiveContext():
+        # Not ApplicationCommunicator: it starts the app in an empty context, so this would pass without the fix.
+        served = asyncio.create_task(_http(asgi.application).get(url_path))
+        await asyncio.wait_for(answering.wait(), timeout=5)
+    other_ended.set()
+    await served
+
+    thread_connection.close.assert_called()

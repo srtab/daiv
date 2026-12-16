@@ -2,6 +2,8 @@ import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.utils import timezone
+
 import pytest
 from sessions.executor.lock import stale_cutoff
 from sessions.inbox import kinds
@@ -308,6 +310,22 @@ class TestDelegatedCiOutcome:
         )
 
         assert await InboxEvent.objects.acount() == 0
+
+
+class TestMergeArchivedSession:
+    async def _archived_after(self, kind: str, payload: dict) -> bool:
+        session = await amake_session(archived_at=timezone.now(), archived_by_merge=True)
+        await Inbox(session.thread_id).apost(kind=kind, source_key="k", payload=payload, wake=True)
+        await session.arefresh_from_db()
+        return session.archived_at is not None
+
+    async def test_a_follow_up_job_unarchives_it(self, drain):
+        payload = {"prompt": "Bump it", "trigger_type": SessionOrigin.API_JOB}
+
+        assert not await self._archived_after(EventKind.FOLLOW_UP_JOB, payload)
+
+    async def test_another_event_leaves_it_archived(self, drain):
+        assert await self._archived_after(EventKind.CI_FAILED, ci_payload())
 
 
 class TestRefusals:

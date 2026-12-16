@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session, schedule or schedule run you are on the same way everywhere ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Show a run that someone stopped, or that never ran, as **Stopped** instead of **Failed** on the session, sessions, schedules and skill usage pages, with a filter value and a group of its own in the session list ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Open pages sooner for people with thousands of sessions, by turning off PostgreSQL's JIT compilation for DAIV's connections ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))
 - Move the deployment samples and the quickstart to daiv-sandbox 1.0, which by default limits a sandbox to 2 CPUs and 512 processes, gives it no Linux capabilities and runs it under gVisor when Docker has it ([#1945](https://github.com/srtab/daiv/pull/1945))
@@ -33,13 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show a form as submitting, and ignore a second click while the server answers ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Keep an error toast until it is closed, pause other toasts while hovered or focused, and announce every toast to screen readers ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Open a session page and start a run sooner, with fewer Redis round trips and a branch's merge request cached for an hour instead of a minute ([#1906](https://github.com/srtab/daiv/pull/1906))
-- Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
+- Show what needs you in a **Needs you** group at the top of the sidebar, with a grey dot on **Notifications** for unread updates in place of the count, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 - Show only images DAIV serves itself in agent messages, Markdown artifacts and repository memory, and only embedded media in HTML artifacts, so they can't make your browser send data to another site ([#1911](https://github.com/srtab/daiv/pull/1911))
+- Continue a session after its merge request merged when a job names its `thread_id`: the job unarchives it instead of being refused with `400`, as it still is on a session a person archived ([#1972](https://github.com/srtab/daiv/pull/1972))
 
 ### Added
 
 - Run the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before publishing, let the agent fix failures, and report the results in the merge request ([#1699](https://github.com/srtab/daiv/pull/1699))
 - Add service accounts, so an integration's jobs run under an account of its own instead of a person's: admins choose the repositories it can work on and who hears and answers its runs ([#1967](https://github.com/srtab/daiv/pull/1967))
+- Let the agent link to its own session from what it posts outside DAIV, such as a tracker comment, when a prompt or a skill asks for the link ([#1976](https://github.com/srtab/daiv/pull/1976))
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
 - Keep the prompt cache when a model listed in `DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS`, such as GLM, loads tools with `tool_search` ([#1943](https://github.com/srtab/daiv/pull/1943))
 - Record Umami events on the public pages when `DAIV_UMAMI_WEBSITE_ID` is set: clicks on links to other sites, plays of the homepage demo and opened FAQ answers ([#1929](https://github.com/srtab/daiv/pull/1929))
@@ -55,7 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Fix **Insights** counting runs that someone stopped, or that never ran, as failed ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Fix a forged webhook being able to start a run as someone else or put words in another account's comment ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Fix the web app hanging until a restart, after chat runs, pages left while loading or requests sharing a connection had used up its pool of database connections ([#1973](https://github.com/srtab/daiv/pull/1973))
 - Fix **Back to sign in** reloading the page that asks for an emailed sign-in code instead of leaving it ([#1968](https://github.com/srtab/daiv/pull/1968))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix a `SiteConfiguration not available` error in Sentry on each deploy that adds a site configuration field, and a changed jobs rate limit needing a restart ([#1948](https://github.com/srtab/daiv/pull/1948), [#1961](https://github.com/srtab/daiv/pull/1961))
@@ -87,6 +97,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix a chat follow-up switching a single-repository session to another repository with `X-Repo-ID`: it now gets `400` ([#1912](https://github.com/srtab/daiv/pull/1912))
 - Fix anyone who could open a merge or pull request from a fork and mention DAIV being able to change your repository's branch of the same name: DAIV no longer pushes for a fork ([#1915](https://github.com/srtab/daiv/pull/1915))
 - Fix DAIV pushing to a merge request's branch when it could not check whether the branch is protected: it now opens a new merge request instead ([#1915](https://github.com/srtab/daiv/pull/1915))
+- Fix a session staying on its branch after the merge request merged, where its next changes could be pushed, whether the session stayed listed or you unarchive it: it now continues from the default branch and opens a new merge request ([#1972](https://github.com/srtab/daiv/pull/1972), [#1975](https://github.com/srtab/daiv/pull/1975))
 
 ## [3.0.0] - 2026-11-24
 

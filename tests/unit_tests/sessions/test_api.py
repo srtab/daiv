@@ -15,12 +15,22 @@ from asgiref.sync import sync_to_async
 from ninja.testing import TestAsyncClient
 from sessions.hydration import HydratedThread
 from sessions.inbox.drain import Drain
-from sessions.models import MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin, SessionSubmodule, SpendRecord
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+    SpendRecord,
+)
 
 from accounts.models import APIKey, User
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import (
+    amake_merged_ownership,
     delegate_messages,
     grant_read_access,
     make_artifact,
@@ -762,6 +772,37 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_a_persons_archive_replaces_the_merges(client, authed):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(user=user, archived_at=timezone.now(), archived_by_merge=True)
+
+    await client.post(f"/sessions/{session.thread_id}/archive", json={"archived": True}, headers=_auth_headers(raw))
+
+    await session.arefresh_from_db()
+    assert (session.archived_at is not None, session.archived_by_merge) == (True, False)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_unarchiving_a_session_takes_its_repositories_off_merged_branches(client, authed):
+    _key_obj, raw, user = authed
+    session = await sync_to_async(_create_session)(
+        user=user, ref="daiv/fix", archived_at=timezone.now(), archived_by_merge=True
+    )
+    extra = await SessionRepository.objects.acreate(session=session, position=1, repo_id="group/extra", ref="daiv/x")
+    for repo_id, branch in (("group/project", "daiv/fix"), ("group/extra", "daiv/x")):
+        await amake_merged_ownership(session, branch, repo_id=repo_id)
+
+    with patch.object(Drain, "start_logged", autospec=True):
+        await client.post(
+            f"/sessions/{session.thread_id}/archive", json={"archived": False}, headers=_auth_headers(raw)
+        )
+
+    await session.arefresh_from_db()
+    await extra.arefresh_from_db()
+    assert (session.archived_at, session.archived_by_merge, session.ref, extra.ref) == (None, False, "", "")
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_archiving_a_session_recounts_its_owners_needs_you(client, authed):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user)
@@ -1207,4 +1248,4 @@ class TestServiceAccountKeySeesOnlyItsOwn:
 
         response = await client.get("/spend/records", query_params=_spend_range(), headers=_auth_headers(raw))
 
-        assert [item["person"] for item in response.json()["items"]] == [account.username]
+        assert [item["person"] for item in response.json()["items"]] == ["RT"]

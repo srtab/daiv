@@ -11,12 +11,13 @@ from asgiref.sync import async_to_sync, sync_to_async
 from django_tasks_db.models import DBTaskResult
 from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
+from sessions.auto_archive import MergeArchive
 from sessions.executor.tasks import run_job_task
 from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
-from codebase.authorization import assert_can_run
+from codebase.authorization import RepositoryAccessDenied, assert_can_run
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
@@ -28,6 +29,7 @@ from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import (
     FakeRun,
+    amake_owned_merge_request,
     fake_acreate_run,
     grant_access,
     make_artifact,
@@ -731,7 +733,7 @@ class TestThreadContinuationAPI:
         assert response.status_code == 400
         assert "thread_id not found" in response.json()["detail"]
 
-    async def test_continuation_of_an_archived_session_rejects(self, authenticated_client, db):
+    async def test_continuation_of_a_session_a_person_archived_rejects(self, authenticated_client, db):
         user = await User.objects.aget(username="testuser")
         thread = str(uuid.uuid4())
         await Session.objects.acreate(
@@ -831,6 +833,42 @@ class TestFollowUpThroughTheInbox:
         event = await InboxEvent.objects.aget(session=session)
         assert (event.kind, event.run_id) == (EventKind.FOLLOW_UP_JOB, run.pk)
         assert mock_task.aenqueue.call_args.kwargs["inbox"] is True
+
+    async def _merge_archived(self) -> Session:
+        """A session whose published merge request merged, which archived it."""
+        owned = await amake_owned_merge_request(
+            thread_id=str(uuid.uuid4()),
+            repo_id="group/project",
+            user=await User.objects.aget(username="testuser"),
+            closed_at=timezone.now(),
+            merged=True,
+        )
+        assert await MergeArchive("group/project", 7).aarchive() == [owned.session_id]
+        return owned.session
+
+    async def test_a_session_its_merge_archived_runs_the_job_off_the_merged_branch(self, authenticated_client):
+        session = await self._merge_archived()
+
+        with patch("sessions.queue.run_job_task") as mock_task:
+            mock_task.aenqueue = AsyncMock(return_value=await _make_task_row())
+            body = await self._submit(authenticated_client, session)
+
+        [job] = body["jobs"]
+        run = await Run.objects.aget(session=session)
+        assert (job["job_id"], job["status"], job["thread_id"]) == (str(run.pk), "READY", session.thread_id)
+        assert mock_task.aenqueue.call_args.kwargs["ref"] is None
+        await session.arefresh_from_db()
+        assert session.archived_at is None
+
+    async def test_a_refused_job_leaves_a_session_its_merge_archived_archived(self, authenticated_client):
+        session = await self._merge_archived()
+
+        with patch("sessions.admission.assert_can_run", side_effect=RepositoryAccessDenied(["group/project"])):
+            response = await authenticated_client.post("/jobs", json=_single_repo_body(thread_id=session.thread_id))
+
+        assert response.status_code == 404
+        await session.arefresh_from_db()
+        assert session.archived_at is not None
 
     async def test_jobs_on_one_branch_of_a_busy_session_share_its_next_run(self, authenticated_client):
         session = await self._busy()
@@ -1632,6 +1670,47 @@ async def _rt_waiting(service_account, *, submodule: str = "") -> Session:
             session=session, root_repo_id=RT_REPO, parent_repo_id=RT_REPO, path="lib", repo_id=submodule
         )
     return session
+
+
+@pytest.mark.django_db(transaction=True)
+class TestServiceAccountFollowUps:
+    @pytest.fixture(autouse=True)
+    async def _reachable(self, service_account, platform):
+        await _catalog_row(platform)
+        await _list(service_account, platform)
+
+    @pytest.mark.parametrize(
+        ("owner", "status", "runs"), [("itself", 202, 2), ("no one", 400, 1), ("a person", 400, 1)]
+    )
+    async def test_it_continues_only_a_thread_it_owns(
+        self, service_account, member_user, rt_client, owner, status, runs
+    ):
+        session = await _rt_waiting(service_account)
+        session.user = {"itself": service_account, "no one": None, "a person": member_user}[owner]
+        await session.asave(update_fields=["user"])
+
+        with _real_access():
+            response = await rt_client.post("/jobs", json=_rt_body() | {"thread_id": session.thread_id})
+
+        assert response.status_code == status
+        if status == 400:
+            assert "thread_id not found" in response.json()["detail"]
+        assert await Run.objects.filter(session=session).acount() == runs
+
+    async def test_its_merge_request_jobs_keep_running_in_the_persons_thread_that_owns_it(
+        self, service_account, member_user, rt_client, merge_request_platform
+    ):
+        merge_request_platform.get_merge_request.return_value = _open_merge_request(repo_id=RT_REPO)
+        owned = await amake_owned_merge_request(repo_id=RT_REPO, merge_request_iid=7, user=member_user)
+        await Session.objects.filter(pk=owned.session_id).aupdate(active_run_id="other", last_active_at=timezone.now())
+        body = {"repos": [{"repo_id": RT_REPO, "merge_request": 7}], "prompt": "/code-review"}
+
+        with _real_access():
+            responses = [await rt_client.post("/jobs", json=body) for _ in range(2)]
+
+        assert [response.json()["jobs"][0]["thread_id"] for response in responses] == [owned.session_id] * 2
+        runs = Run.objects.filter(session_id=owned.session_id, user=service_account)
+        assert await runs.acount() == 2
 
 
 async def _subscriber_client(service_account, username: str, level: str) -> tuple[User, TestAsyncClient]:

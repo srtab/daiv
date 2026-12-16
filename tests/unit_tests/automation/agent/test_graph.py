@@ -24,13 +24,14 @@ from automation.agent.middlewares.deferred_tools import DeferredToolsMiddleware
 from automation.agent.middlewares.ensure_response import ensure_non_empty_response
 from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
-from automation.agent.middlewares.memory import build_agents_memory_middleware
+from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_media import ToolMediaMiddleware
 from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
+from automation.agent.session_links import SessionLinks
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
 from automation.agent.workspace.browser import SandboxBrowser
 from automation.agent.workspace.disk import DiskWorkspace
@@ -168,20 +169,45 @@ async def test_without_an_artifact_store_the_agent_has_no_artifact_tools():
     assert FETCH_ARTIFACT_TOOL_NAME not in tools
 
 
+def _prompt_with_memory(built: SimpleNamespace, instructions: str) -> str:
+    """The system prompt once the memory middleware, the last to append to it, has loaded ``instructions``."""
+    [memory] = [m for m in _middleware(built) if isinstance(m, MemoryMiddleware)]
+    request = ModelRequest(
+        model=MagicMock(),
+        messages=[],
+        system_message=SystemMessage("base"),
+        state={"memory_contents": {memory.sources[0]: instructions}},
+        runtime=MagicMock(),
+    )
+    return memory.modify_request(request).system_message.text
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["links-on", "links-off"])
+async def test_the_system_prompt_ends_on_the_sessions_url_and_the_switch_keeps_it_off_the_git_platform(enabled):
+    url = "https://daiv.test/dashboard/sessions/t-1/"
+    built = await _build(
+        _disk_workspace(),
+        site_overrides={"session_link_enabled": enabled},
+        session_links=SessionLinks(detail=url, merge_request=f"{url}merge-request/"),
+    )
+
+    shared, link = _prompt_with_memory(built, "Run tests.").split("\n\n## Link to this session\n\n")
+    assert "Run tests." in shared
+    assert url not in shared
+    assert url in link
+    assert ("Links to DAIV are turned off" in link) is not enabled
+
+
+async def test_a_run_without_session_links_has_no_link_section():
+    assert "Link to this session" not in _prompt_with_memory(await _build(_disk_workspace()), "Run tests.")
+
+
 async def test_memory_files_load_with_daivs_guidelines_not_deepagents():
     built = await _build(_disk_workspace())
 
     [memory] = [m for m in _middleware(built) if isinstance(m, MemoryMiddleware)]
     assert memory.sources == built.create_deep_agent.call_args.kwargs["memory"]
-    request = ModelRequest(
-        model=MagicMock(),
-        messages=[],
-        system_message=SystemMessage("base"),
-        state={"memory_contents": {memory.sources[0]: "Run tests with `make test`."}},
-        runtime=MagicMock(),
-    )
-
-    system_prompt = memory.modify_request(request).system_message.text
+    system_prompt = _prompt_with_memory(built, "Run tests with `make test`.")
     assert "Run tests with `make test`." in system_prompt
     assert "change them only when the user asks you to" in system_prompt
     assert "edit_file" not in system_prompt
@@ -207,15 +233,30 @@ def test_deepagents_puts_daivs_memory_and_summarization_in_its_default_slots():
     passed so the memory slot exists. A deepagents change that appends instead brings its defaults back."""
     model = ChatAnthropic(model="claude-sonnet-4-5-20250929", api_key="sk-ant-not-used")
     backend = StateBackend()
-    memory = build_agents_memory_middleware(backend, "/repo", "AGENTS.md", AGENTS_MEMORY_SYSTEM_PROMPT)
+    memory = AgentsMemoryMiddleware(backend, "/repo", "AGENTS.md", AGENTS_MEMORY_SYSTEM_PROMPT)
     summarization = build_summarization_middleware(model, backend)
 
     default = _final_stack(model=model, backend=backend, memory=memory.sources)
     merged = _final_stack(model=model, backend=backend, memory=memory.sources, middleware=[summarization, memory])
 
-    assert [type(m) for m in merged] == [type(m) for m in default]
+    assert [m.name for m in merged] == [m.name for m in default]
     assert merged.index(memory) == next(i for i, m in enumerate(default) if isinstance(m, MemoryMiddleware))
     assert summarization in merged
+
+
+def test_the_memory_slot_appends_to_the_system_prompt_after_daivs_own_middleware():
+    """The session's URL goes in that slot, so anything appended after it would leave the cache sessions share."""
+    backend = StateBackend()
+    memory = AgentsMemoryMiddleware(backend, "/repo", "AGENTS.md", AGENTS_MEMORY_SYSTEM_PROMPT)
+
+    stack = _final_stack(
+        model=ChatAnthropic(model="claude-sonnet-5-5", api_key="sk-ant-not-used"),
+        backend=backend,
+        memory=memory.sources,
+        middleware=[memory, dynamic_daiv_system_prompt],
+    )
+
+    assert stack.index(dynamic_daiv_system_prompt) < stack.index(memory)
 
 
 def test_ask_user_question_is_always_loaded():

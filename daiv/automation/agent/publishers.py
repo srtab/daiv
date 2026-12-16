@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.context import RepoHandle, RuntimeCtx, SubmoduleRole
-    from automation.agent.session_links import SessionLinks, SessionLinksResolver
+    from automation.agent.session_links import SessionLinks
     from automation.agent.verification.outcome import VerificationOutcome
     from automation.agent.workspace.base import PublishWorkspace, Workspace
     from automation.agent.workspace.git_manager import GitManager, PendingMerge
@@ -164,8 +164,8 @@ class GitChangePublisher:
     """
     Publisher for changes made by the agent to the Git repository.
 
-    ``session_links`` builds the links a publish puts in the commit and the merge request, only once it has something
-    to push; ``None`` when the run has no session to link, or links are off.
+    ``session_links`` is what a publish puts in the commit and the merge request, unless ``settings`` turn the links
+    off; ``None`` when the run has no session to link.
     """
 
     def __init__(
@@ -174,7 +174,7 @@ class GitChangePublisher:
         workspace: PublishWorkspace,
         *,
         settings: AgentSettings,
-        session_links: SessionLinksResolver | None,
+        session_links: SessionLinks | None,
     ):
         self.ctx = ctx
         self.workspace = workspace
@@ -300,7 +300,7 @@ class GitChangePublisher:
                 remote_head=remote_head,
             )
 
-        links = await self.session_links() if self.session_links else None
+        links = self.session_links if self.settings.features.session_link else None
 
         pr_metadata_diff = snapshot.diff if merge_request is None else None
         commit_message_diff = snapshot.uncommitted_diff if dirty and pending_merge is None else None
@@ -912,7 +912,7 @@ async def apublish_extra_repos(
     workspace: Workspace,
     *,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
     skip_ci: bool = False,
     recovering: bool = False,
 ) -> list[RepoPublish]:
@@ -957,7 +957,7 @@ async def apublish_submodules(
     handle: RepoHandle,
     *,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
     skip_ci: bool = False,
     recovering: bool = False,
 ) -> tuple[list[RepoPublish], dict[str, str]]:
@@ -1065,7 +1065,7 @@ async def _apublish_repo(
     *,
     scope: PublishScope,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
     skip_ci: bool,
     recovering: bool,
     submodule_path: str = "",

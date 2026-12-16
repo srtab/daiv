@@ -7,6 +7,10 @@ only remembered, with the reason recorded, and the session's owner is told once 
 (:meth:`WakePolicy.report_run_limit`). A leg follow-up's run is one DAIV started, so CI failures after it stay limited;
 a leg's first run is not, which ``SessionOrigin.daiv_authored`` leaves out, as transcript authorship and classification
 also read it.
+
+A CI failure, alone, doesn't wake the session of a service account that is inactive either
+(:meth:`WakePolicy.account_inactive`). The finished delegated batch of one still does: its run completes a job taken
+while the account was active.
 """
 
 from __future__ import annotations
@@ -42,21 +46,28 @@ class WakePolicy:
     async def amay_wake(self, kind: str) -> QuietReason | None:
         return await sync_to_async(self.may_wake)(kind)
 
+    def account_inactive(self) -> bool:
+        """Whether the session belongs to an inactive service account, for which DAIV starts no CI fix. SYNC ONLY."""
+        account = self.session.service_account
+        return account is not None and not account.is_active
+
+    async def aaccount_inactive(self) -> bool:
+        return await sync_to_async(self.account_inactive)()
+
     def quiet_reasons_now(self, events: Iterable[InboxEvent]) -> dict[uuid.UUID, QuietReason]:
         """Why the drain would keep each of ``events`` from waking the session if it ran now, by event pk; an event it
         would wake, or that was never going to wake it, is left out. A fixed number of queries, however many events.
         SYNC ONLY.
         """
         waking = [event for event in events if event.wake]
-        stopped = self._stopped_ci(waking)
-        reasons = dict.fromkeys(
-            (
-                event.pk
-                for event in waking
-                if event.kind == EventKind.CI_FAILED and self._merge_request(event) in stopped
-            ),
-            QuietReason.WATCH_OFF,
-        )
+        failures = [event for event in waking if event.kind == EventKind.CI_FAILED]
+        if failures and self.account_inactive():
+            reasons = dict.fromkeys((event.pk for event in failures), QuietReason.ACCOUNT_INACTIVE)
+        else:
+            stopped = self._stopped_ci(failures)
+            reasons = dict.fromkeys(
+                (event.pk for event in failures if self._merge_request(event) in stopped), QuietReason.WATCH_OFF
+            )
         gated = [event.pk for event in waking if event.kind in GATED_KINDS and event.pk not in reasons]
         if gated and (reason := self._gate()) is not None:
             reasons.update(dict.fromkeys(gated, reason))
@@ -109,14 +120,10 @@ class WakePolicy:
     def _merge_request(self, event: InboxEvent) -> tuple[str, int | None]:
         return event.effective_repo_id(self.session.repo_id), event.merge_request_iid
 
-    def _stopped_ci(self, events: list[InboxEvent]) -> set[tuple[str, int | None]]:
-        """The ``(repo_id, merge_request_iid)`` of the CI failures among ``events`` whose merge request was closed, or
-        whose watch was turned off."""
-        failed = {
-            self._merge_request(event)
-            for event in events
-            if event.kind == EventKind.CI_FAILED and event.merge_request_iid is not None
-        }
+    def _stopped_ci(self, failures: list[InboxEvent]) -> set[tuple[str, int | None]]:
+        """The ``(repo_id, merge_request_iid)`` of the CI ``failures`` whose merge request was closed, or whose watch
+        was turned off."""
+        failed = {self._merge_request(event) for event in failures if event.merge_request_iid is not None}
         if not failed:
             return set()
         stopped = (

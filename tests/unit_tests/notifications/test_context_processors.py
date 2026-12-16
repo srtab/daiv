@@ -54,7 +54,7 @@ class TestUnreadNotificationCount:
         Notification.objects.create(recipient=member_user, event_type="e", subject="s", body="b", link_url="/")
         request = rf.get("/")
         request.user = member_user
-        with patch.object(NeedsYou, "count", side_effect=OperationalError("gone")):
+        with patch.object(NeedsYou, "items", side_effect=OperationalError("gone")):
             result = unread_notification_count(request)
             assert result == {"unread_count": 1, "needs_you_count": 0}
 

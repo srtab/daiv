@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.core.cache import cache
 from django.db import OperationalError, connection
@@ -26,12 +26,13 @@ from dashboard.comparisons import CHECKED, COMPARISONS
 from dashboard.conf import DashboardSettings
 from dashboard.conf import settings as dashboard_settings
 from dashboard.home import NEEDS_YOU_LIMIT
-from dashboard.sidebar import SidebarLists
+from dashboard.sidebar import Sidebar, SidebarLists
 from dashboard.tasks import BOT_USERNAME_CACHE_KEY, BOT_USERNAME_PENDING_KEY
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou
 from pydantic import HttpUrl
+from sessions.inbox.merge_request_jobs import NOT_STARTED_CLOSED
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
@@ -757,6 +758,33 @@ class TestNeedsYouPanel:
 
 
 @pytest.mark.django_db
+class TestNeedsYouIsReadOnce:
+    @pytest.mark.parametrize(
+        ("url_name", "query"),
+        [
+            ("dashboard", ""),
+            ("notifications:list", ""),
+            ("notifications:list", "?tab=updates"),
+            ("artifact_list", ""),
+            ("sandbox_envs:list", ""),
+        ],
+    )
+    def test_a_page_reads_the_items_once_and_never_counts(self, member_user, member_client, mocker, url_name, query):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        items, count = mocker.spy(NeedsYou, "items"), mocker.spy(NeedsYou, "count")
+
+        content = member_client.get(reverse(url_name) + query).content.decode()
+
+        assert (items.call_count, count.call_count) == (1, 0)
+        assert "needs_you_count: 1" in content
+
+    @pytest.mark.parametrize("url_name", ["dashboard", "notifications:list"])
+    def test_a_page_about_it_fails_rather_than_say_nothing_waits(self, member_client, url_name):
+        with patch.object(NeedsYou, "items", side_effect=OperationalError("gone")), pytest.raises(OperationalError):
+            member_client.get(reverse(url_name))
+
+
+@pytest.mark.django_db
 class TestWaysToUse:
     def test_gitlab_instance(self, member_client):
         content = member_client.get(reverse("dashboard")).content.decode()
@@ -918,6 +946,15 @@ class TestInsightsPage:
         assert _list_count(member_client, breakdown["sessions_url"]) == breakdown["sessions_total"] == 2
         assert _list_count(member_client, breakdown["sessions_failed_url"]) == breakdown["sessions_failed"] == 1
 
+    def test_a_stopped_session_is_not_one_whose_latest_run_failed(self, member_user, member_client):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        stopped = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        stopped.runs.update(cancel_requested_at=timezone.now())
+
+        breakdown = _insights(member_client)["breakdown"]
+
+        assert _list_count(member_client, breakdown["sessions_failed_url"]) == breakdown["sessions_failed"] == 1
+
     def test_archived_sessions_are_still_counted(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT)
         archived = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -947,6 +984,21 @@ class TestInsightsPage:
         two_days_ago = chart["columns"][4]
         assert [(s["label"], s["count"]) for s in two_days_ago["segments"]] == [("Changed code", 1)]
         assert _list_count(member_client, two_days_ago["url"]) == 1
+
+    @pytest.mark.parametrize(
+        "fields",
+        [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_STARTED_CLOSED}],
+        ids=["stopped", "never-ran"],
+    )
+    def test_a_stopped_or_never_run_run_is_no_failure(self, member_user, member_client, fields):
+        _make_session(member_user, SessionOrigin.CHAT)
+        unfailed = _make_session(member_user, SessionOrigin.API_JOB, status=RunStatus.FAILED)
+        unfailed.runs.update(**fields)
+
+        activity = _insights(member_client)["activity"]
+
+        assert {item["label"]: item["count"] for item in activity["chart"]["legend"]}["Failed"] == 0
+        assert (activity["total"], activity["success_rate"]) == (2, "100%")
 
     def test_success_rate_change_is_in_points_and_was_a_rate(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -1076,6 +1128,7 @@ class TestYourWeek:
         RunEnvelope.objects.create(run=flagged, status=EnvelopeStatus.FOUND_ISSUES)
         _week_run(session, RunStatus.FAILED)
         _week_run(session, RunStatus.FAILED, cancel_requested_at=timezone.now())
+        _week_run(session, RunStatus.FAILED, error_message=NOT_STARTED_CLOSED)
         _week_run(session, RunStatus.RUNNING)
 
         week = _week(member_client)
@@ -1248,29 +1301,58 @@ class TestSidebarListsView:
         assert response.url.startswith("/accounts/login/")
 
     @pytest.mark.parametrize(("query", "limit"), [("", 8), ("?limit=16", 16), ("?limit=9999", 9999), ("?limit=abc", 8)])
-    def test_parses_limit(self, member_user, member_client, mocker, query, limit):
-        spy = mocker.patch("dashboard.views.Sidebar")
+    def test_parses_limit(self, member_client, mocker, query, limit):
+        spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
 
         member_client.get(reverse("sidebar_lists") + query)
 
-        spy.assert_called_once_with(member_user, viewing="")
+        spy.assert_called_once_with(ANY, viewing="", viewing_schedule=None)
         spy.return_value.lists.assert_called_once_with(limit=limit)
 
-    def test_passes_viewing(self, member_user, member_client, mocker):
-        spy = mocker.patch("dashboard.views.Sidebar")
+    @pytest.mark.parametrize(
+        ("query", "viewing", "viewing_schedule"),
+        [
+            ("?viewing=thread-1&schedule=", "thread-1", None),
+            ("?schedule=1234", "", 1234),
+            ("?schedule=x", "", None),
+            ("?schedule=1,234", "", None),
+        ],
+    )
+    def test_passes_what_the_page_shows(self, member_client, mocker, query, viewing, viewing_schedule):
+        spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
 
-        member_client.get(reverse("sidebar_lists") + "?viewing=thread-1")
+        member_client.get(reverse("sidebar_lists") + query)
 
-        spy.assert_called_once_with(member_user, viewing="thread-1")
+        spy.assert_called_once_with(ANY, viewing=viewing, viewing_schedule=viewing_schedule)
+
+    def test_shows_what_needs_you_from_one_read(self, member_user, member_client, mocker):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        items, count = mocker.spy(NeedsYou, "items"), mocker.spy(NeedsYou, "count")
+
+        lists = member_client.get(reverse("sidebar_lists")).context["nav_sidebar"]
+
+        assert (lists.needs_you.total, lists.sessions) == (1, ())
+        assert (items.call_count, count.call_count) == (1, 0)
+
+    def test_an_unreadable_needs_you_still_refreshes_the_lists(self, member_user, member_client):
+        session = _make_session(member_user, SessionOrigin.CHAT)
+
+        with patch.object(NeedsYou, "items", side_effect=OperationalError("gone")):
+            response = member_client.get(reverse("sidebar_lists"))
+
+        assert response.status_code == 200
+        lists = response.context["nav_sidebar"]
+        assert lists.needs_you.failed is True
+        assert [row.thread_id for row in lists.sessions] == [session.thread_id]
 
     @pytest.mark.parametrize(("query", "section"), [("?section=schedules", "schedules"), ("", "")])
     def test_highlights_the_section_of_the_page_it_refreshes(self, member_client, query, section):
         response = member_client.get(reverse("sidebar_lists") + query)
 
         assert response.context["nav_active_section"] == section
-        heading = BeautifulSoup(response.content, "html.parser").select_one('[data-testid="nav-scheduled-group"] h2')
+        heading = BeautifulSoup(response.content, "html.parser").select_one('[data-testid="nav-scheduled-heading"]')
         assert ("sidebar__nav-item--active" in heading["class"]) is bool(section)
 
 
@@ -1446,6 +1528,13 @@ class TestSpendExport:
 
         assert (rows[0]["person"], rows[0]["repo_id"]) == ('\'=HYPERLINK("http://x")', "'@acme/api")
         assert rows[0]["cost_usd"] == "1.000000"
+
+    def test_a_service_account_is_named_by_its_name(self, service_account, admin_client):
+        spend_record(spend_run(spend_session(service_account)))
+
+        _response, rows = self._csv(admin_client, scope="all")
+
+        assert [(row["person"], row["person_kind"]) for row in rows] == [("RT", "user")]
 
     def test_a_member_never_gets_a_row_from_a_private_repository(self, member_user, other_user, member_client):
         grant_read_access(member_user, "acme/api")
@@ -1861,6 +1950,17 @@ class TestScheduleListStrip:
 
         make_firing(make_schedule(member_user, name="unclassified"), RunStatus.SUCCESSFUL)
         assert "Done" in legend()
+
+    def test_the_legend_lists_stopped_only_when_shown(self, member_client, member_user):
+        def legend():
+            soup = BeautifulSoup(member_client.get(reverse("schedule_list")).content, "html.parser")
+            return soup.select_one("#schedule-list .run-strip__legend").get_text(" ", strip=True)
+
+        _, [session] = make_firing(make_schedule(member_user), RunStatus.FAILED)
+        assert "Stopped" not in legend()
+
+        session.runs.update(cancel_requested_at=timezone.now())
+        assert "Stopped" in legend()
 
     def test_a_paused_row_dims_its_bars(self, member_client, member_user):
         paused = make_schedule(member_user, name="paused", is_enabled=False)

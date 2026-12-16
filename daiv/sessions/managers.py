@@ -10,6 +10,7 @@ from django.db.models.functions import Coalesce
 from django.tasks import TaskResultStatus
 from django.utils import timezone
 
+from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 
 from core import ui_events
@@ -124,7 +125,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
             | (shared & models.Exists(run_match))
         )
 
-    def owned_by(self, user: User) -> models.QuerySet[Session]:
+    def owned_by(self, user: User, *, subscribes: bool = True) -> models.QuerySet[Session]:
         """Sessions the user owns, admins included: the session list's "Mine" scope and the app sidebar's list.
 
         Unlike :meth:`by_owner` this is a view filter, not a visibility boundary, so an admin's
@@ -132,9 +133,14 @@ class SessionQuerySet(models.QuerySet["Session"]):
         everything they may see. Beyond ``_owner_q``, a service account's session is owned by the
         subscribers of its main repository who write every repository of it and read every submodule
         it fetched (``_subscriber_q``); ``visible_to`` needs no such branch, since its readers see
-        those sessions already. Builds with no DB read.
+        those sessions already. A service account owns only the sessions whose row it owns, as in
+        ``visible_to``. Builds with no DB read. ``subscribes=False`` leaves the subscriber branch out, for a
+        caller that knows ``user`` subscribes to no service account's repository.
         """
-        return self.filter(self._owner_q(user) | _subscriber_q(user))
+        if user.is_service_account:
+            return self.filter(user=user)
+        owned = self._owner_q(user)
+        return self.filter(owned | _subscriber_q(user) if subscribes else owned)
 
     def by_owner(self, user: User) -> models.QuerySet[Session]:
         """Sessions the user owns (ownership only), or every session for an admin.
@@ -173,7 +179,7 @@ class SessionQuerySet(models.QuerySet["Session"]):
         IID (on their main repository, another of theirs or a submodule they published), ran on it, or own it.
 
         MR-scope sessions carry the IID from the webhook; an issue-scope session only learns it when its run backfills
-        at completion. Subqueries rather than joins keep this one row per session, so ``with_latest_status``'s per-row
+        at completion. Subqueries rather than joins keep this one row per session, so ``with_session_status``'s per-row
         subquery is not multiplied.
         """
         from sessions.models import MergeRequestOwnership, Run, SessionRepository, SessionSubmodule
@@ -219,15 +225,18 @@ class SessionQuerySet(models.QuerySet["Session"]):
         placeholders = Session.objects.filter(origin=SessionOrigin.PIPELINE_WEBHOOK).exclude(has_run)
         return self.exclude(pk__in=placeholders.values("pk"))
 
-    def listed_for(self, user: User, *, mine: bool = False, archived: bool | None = False) -> models.QuerySet[Session]:
+    def listed_for(
+        self, user: User, *, mine: bool = False, archived: bool | None = False, subscribes: bool = True
+    ) -> models.QuerySet[Session]:
         """The rows the session list shows ``user`` before any filter: their own when ``mine``, else all visible.
 
         ``archived`` swaps in the archived sessions, which every other list leaves out; ``None`` lists both.
+        ``subscribes`` is :meth:`owned_by`'s, for ``mine``.
         """
-        sessions = self.owned_by(user) if mine else self.visible_to(user)
+        sessions = self.owned_by(user, subscribes=subscribes) if mine else self.visible_to(user)
         if archived is not None:
             sessions = sessions.filter(archived_at__isnull=not archived)
-        return sessions.without_watch_placeholders().with_latest_status()
+        return sessions.without_watch_placeholders().with_session_status()
 
     def archived(self) -> models.QuerySet[Session]:
         return self.filter(archived_at__isnull=False)
@@ -245,21 +254,18 @@ class SessionQuerySet(models.QuerySet["Session"]):
             run_spend=models.Subquery(total), run_spend_floor=models.Exists(records.filter(unpriced_tokens__gt=0))
         )
 
-    def with_latest_status(self) -> models.QuerySet[Session]:
-        """Annotate each session with ``latest_run_status`` (status of the newest run).
-
-        NULL for chat-only sessions that predate run tracking.
-        """
-        latest = _session_runs_newest_first(models.OuterRef("pk"))
-        return self.annotate(latest_run_status=models.Subquery(latest.values("status")[:1]))
+    def with_session_status(self) -> models.QuerySet[Session]:
+        """Annotate ``session_status``: the ``SessionStatus`` the newest run gives the session, NULL without one."""
+        latest = _session_runs_newest_first(models.OuterRef("pk")).with_session_status()
+        return self.annotate(session_status=models.Subquery(latest.values("session_status")[:1]))
 
     def with_status_rank(self) -> models.QuerySet[Session]:
-        """Annotate ``status_rank``: where ``latest_run_status`` falls in ``RunStatus.attention_order()``, sessions with
-        no run last. Needs ``with_latest_status()``."""
-        from sessions.models import RunStatus
+        """Annotate ``status_rank``: where ``session_status`` falls in ``SessionStatus.attention_order()``, sessions
+        with no run last. Needs ``with_session_status()``."""
+        from sessions.models import SessionStatus
 
-        order = RunStatus.attention_order()
-        whens = [models.When(latest_run_status=status, then=models.Value(rank)) for rank, status in enumerate(order)]
+        order = SessionStatus.attention_order()
+        whens = [models.When(session_status=status, then=models.Value(rank)) for rank, status in enumerate(order)]
         return self.annotate(
             status_rank=models.Case(*whens, default=models.Value(len(order)), output_field=models.IntegerField())
         )
@@ -272,7 +278,12 @@ class SessionQuerySet(models.QuerySet["Session"]):
         """
         from sessions.models import Run
 
-        newest = Run.objects.only("id", "session_id", "status", "agent_model", "created_at").order_by(*_NEWEST_FIRST)
+        newest = (
+            Run.objects
+            .only("id", "session_id", "agent_model", "created_at")
+            .with_session_status()  # ty: ignore[missing-attribute]
+            .order_by(*_NEWEST_FIRST)
+        )
         return (
             self
             .select_related("user", "scheduled_job")
@@ -291,8 +302,8 @@ class SessionQuerySet(models.QuerySet["Session"]):
         )
 
 
-# ``by_owner``/``visible_to``/``with_latest_status`` live on the QuerySet so they chain
-# (``Session.objects.visible_to(user).with_latest_status()``); the manager re-exports
+# ``by_owner``/``visible_to``/``with_session_status`` live on the QuerySet so they chain
+# (``Session.objects.visible_to(user).with_session_status()``); the manager re-exports
 # them for the bare ``Session.objects.by_owner(...)`` call sites.
 class SessionManager(models.Manager.from_queryset(SessionQuerySet)):
     pass
@@ -301,6 +312,21 @@ class SessionManager(models.Manager.from_queryset(SessionQuerySet)):
 class MergeRequestOwnershipQuerySet(models.QuerySet["MergeRequestOwnership"]):
     def open(self) -> models.QuerySet[MergeRequestOwnership]:
         return self.filter(closed_at__isnull=True)
+
+    def is_merged_branch(self, repo_id: str, branch: str, *, merge_request_iid: int | None) -> bool:
+        """Whether ``branch`` of ``repo_id`` was merged: by the newest merge request DAIV published from it, since a
+        branch can open another after one merged, else by ``merge_request_iid``, the session's there, which no session
+        owns when DAIV pushed nothing to it. SYNC ONLY."""
+        from sessions.models import ArchivedMerge
+
+        published = self.filter(repo_id=repo_id, source_branch=branch).order_by("-merge_request_iid")
+        merged = published.values_list("merged", flat=True).first()
+        if merged is not None or merge_request_iid is None:
+            return bool(merged)
+        return ArchivedMerge.objects.filter(repo_id=repo_id, merge_request_iid=merge_request_iid).exists()
+
+    async def ais_merged_branch(self, repo_id: str, branch: str, *, merge_request_iid: int | None) -> bool:
+        return await sync_to_async(self.is_merged_branch)(repo_id, branch, merge_request_iid=merge_request_iid)
 
 
 class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):
@@ -312,6 +338,28 @@ class RunQuerySet(models.QuerySet["Run"]):
         """Runs the user started, as themselves or through a git platform account they linked; not those of a schedule
         they subscribe to."""
         return self.filter(_started_by_q(user))
+
+    @staticmethod
+    def failed_q() -> models.Q:
+        """Runs that failed on their own, rather than because someone stopped them (``cancel_requested_at``) or they
+        never ran, as their merge request had merged or closed or their session was archived."""
+        from sessions.inbox.merge_request_jobs import NEVER_RAN_MESSAGES
+        from sessions.models import RunStatus
+
+        return models.Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True) & ~models.Q(
+            error_message__in=NEVER_RAN_MESSAGES
+        )
+
+    def with_session_status(self) -> models.QuerySet[Run]:
+        """Annotate ``session_status``: the ``SessionStatus`` each run gives its session while it is the newest."""
+        from sessions.models import RunStatus, SessionStatus
+
+        stopped = models.When(
+            models.Q(status=RunStatus.FAILED) & ~self.failed_q(), then=models.Value(SessionStatus.STOPPED)
+        )
+        return self.annotate(
+            session_status=models.Case(stopped, default=models.F("status"), output_field=models.CharField())
+        )
 
     def that_pushed(self) -> models.QuerySet[Run]:
         """Runs that pushed a commit, to their main repository or to another of their session's repositories."""
@@ -342,6 +390,15 @@ class RunQuerySet(models.QuerySet["Run"]):
         follow_up = InboxEvent.objects.filter(kind=EventKind.LEG_FOLLOW_UP, run=models.OuterRef("pk"))
         return self.annotate(is_leg_follow_up=models.Exists(follow_up))
 
+    def service_account_questions(self) -> models.QuerySet[Run]:
+        """Service accounts' runs that wait for an answer, newest first."""
+        from accounts.models import User
+        from sessions.models import RunStatus
+
+        return self.filter(status=RunStatus.WAITING_INPUT, user__in=User.objects.service_accounts()).order_by(
+            *_NEWEST_FIRST
+        )
+
     def with_daiv_started(self) -> models.QuerySet[Run]:
         """Annotate ``daiv_started``: DAIV started the run itself, as a CI fix, a delegation resume or a coordinator's
         leg follow-up. A leg's first delegated run is not one."""
@@ -355,7 +412,7 @@ class RunQuerySet(models.QuerySet["Run"]):
         )
 
     def latest_in_session(self) -> models.QuerySet[Run]:
-        """Each session's newest run, whoever started it: the run ``with_latest_status`` reads the status of."""
+        """Each session's newest run, whoever started it: the run ``with_session_status`` reads the status of."""
         newest = _session_runs_newest_first(models.OuterRef("session")).values("pk")[:1]
         return self.filter(pk=models.Subquery(newest))
 

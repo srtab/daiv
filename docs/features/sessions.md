@@ -6,7 +6,7 @@ description: "Every DAIV agent execution is recorded as a session: chat with the
 
 DAIV records every agent execution in a **session**: one persistent conversation with the agent, tied to a repository and ref. Every way you can trigger DAIV (webhooks, the jobs API, the MCP endpoint, scheduled jobs, or a chat you type yourself) produces a session, and every time the agent runs in that session adds a **run** to it.
 
-Your own sessions are listed in the [app sidebar](#the-app-sidebar). The search icon beside its **Sessions** heading opens the full list (`/dashboard/sessions/`), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.
+Your own sessions are listed in the [app sidebar](#the-app-sidebar). Its **Sessions** heading opens the full list (`/dashboard/sessions/`), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.
 
 ## Who can see a session
 
@@ -17,6 +17,8 @@ Admins see every session on every repository. Other users see their own sessions
 Answering a session means sending it a message, answering its question, retrying its failed run or sending it a [follow-up job](jobs-api.md#answer-a-question). You can answer a session you own while you can write every repository of it. You own the sessions you started, through DAIV or through a GitLab or GitHub account you signed in with, and the sessions of the [scheduled jobs](scheduled-jobs.md) you subscribe to. Admins can answer every session. **Stop** needs only ownership, so an owner who lost write access can still stop a run.
 
 A [service account's](../getting-started/accounts.md#service-accounts) session is also yours when you [subscribe](../getting-started/accounts.md#subscribe-people-to-a-service-accounts-repositories) to its main repository on the service account's list, write every repository of the session and read every submodule DAIV checked out in it. An admin who subscribes needs only the subscription. Your reply runs as you, not as the service account: the new run is yours, it counts against your spend and your rate limit, and it uses your own MCP servers. The page says so above the message box: `Your reply runs as you: your spend, your rate limit and your MCP servers.`
+
+A service account's API keys answer and stop only the sessions the service account owns. Its [jobs on a merge request](jobs-api.md#run-a-job-on-a-merge-request) still run in the session that owns the merge request, whoever owns that session.
 
 When you can see a session but not answer it, a bar with a lock takes the message box's place and says why, and the question card's options are disabled:
 
@@ -67,24 +69,58 @@ Each session carries the origin that created it:
 
 ## The app sidebar
 
-The sidebar lists your sessions, so any of them is one click away from every page:
+The sidebar lists what needs you and your sessions, so any of them is one click away from every page:
 
-- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. A pulsing dot marks a running session, a diamond one waiting for your input, and a red edge one that failed; other sessions have no mark. An icon on the right shows that the session has a merge request: green while it is open, grey once merged, red if closed. Hover a row to see when the session was last active and to show its **⋯** menu (on a touch screen **⋯** is always there): open the merge request, copy the session's link, open it in a new tab, or archive it. The session you are viewing is always in the list. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut `/`) opens the sessions list with its search box focused, and **+** starts a chat.
-- **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days, each with its next run. Expand one for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule, and the list icon beside the heading opens the schedules page. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it.
-- **Settings**, the cog beside your account, slides in the pages you set up once (**Sandbox environments**, **MCP servers** and **Memory**, under **Agent setup**, and for admins **Users**, **Configuration**, **Schedule templates** and **Skills**, under **Admin**) along with the documentation links. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in.
+- **New session**: the first row starts a session, as [Start a chat session](#start-a-chat-session) describes.
+- **Needs you**: the first 3 items of [Home's Needs you](#home), in the same order, under a number that counts them all. Past 3, the last row, such as **2 more**, opens the **Needs you** tab of the [notifications page](notifications.md#the-in-app-list). When nothing needs you, the group is not there. [What an item that needs you shows](#what-an-item-that-needs-you-shows) explains the rows.
+- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under **Needs you**: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
+- **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days. Select a schedule's name to open its page, or its list of sessions when you subscribe to it and are not an admin. Select the arrow before the name for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it. [What a schedule's row shows](#what-a-schedules-row-shows) explains the rows.
+- **Settings**, the cog beside your account, slides in the pages you set up once: **Notification channels**, **API keys** and **Passkeys** under **You**; **Sandbox environments**, **MCP servers** and **Memory** under **Agent setup**; and for admins **Users**, **Configuration**, **Schedule templates** and **Skills** under **Admin**. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
+- Your email, at the bottom beside the cog, opens a menu with **Help & docs**, **API documentation**, the version of DAIV and **Sign out**.
 
-The lists update as runs start and finish, without a reload. Where the sidebar narrows to icons, **+** starts a chat, the magnifier opens the session search, and **Sessions** and **Scheduled** open their pages.
+Each heading is a link: **Needs you** opens the **Needs you** tab of the notifications page, **Sessions** the list of every session you can see, and **Scheduled** the [schedules page](scheduled-jobs.md#manage-schedules).
+
+From any page, press `n` to start a session, or `/` to open the sessions list with its search box focused. On those two pages the keys move you to the message box and to the search box. Neither does anything while you type in a field, or while a menu or a dialog is open.
+
+The entry of the page, session, job, schedule or schedule run you are on is highlighted, with a violet bar at its left edge. A session or a schedule the sidebar doesn't list highlights its heading, **Sessions** or **Scheduled**, instead. The lists update without a reload, as runs start and finish and as what needs you changes. **Needs you** stays in place while you scroll the lists under it, unless the window is short or you have opened a session's jobs in it. Where the sidebar narrows to icons, **New session** comes first, and in place of the lists an exclamation mark with a number shows how many things need you and opens the **Needs you** tab, and **Sessions** and **Scheduled** open their pages.
 
 To see more of long titles, drag the sidebar's right edge to widen it, or focus the edge and use the arrow keys; double-click the edge to reset it. This browser remembers the width. The sidebar never takes so much room that the page beside it gets cramped, so on smaller windows it widens less.
 
+### What an item that needs you shows
+
+- **Title** of the session, or the name of the schedule or service account, after an icon for what happened.
+- **What happened**, such as **Needs input** or **Failed**, then the session's repository. An item about a schedule, a service account or an API key shows the details instead, such as why the schedule can't run.
+- **The service account's avatar**, at the right, when the item is about one, a session it started or a schedule it owns.
+
+Hover a row for the full text and the time, with **As admin** when a service account's session or schedule reaches you only because you are an admin. A session's row has the same **⋯** menu and the same **Jobs** line as under **Sessions**.
+
+### What a session's row shows
+
+- **Title**, after a pulsing dot while the session runs or a diamond while it waits for your input. An icon on the right shows that the session has a merge request: green while it is open, grey while it is a draft, violet once merged, red if closed.
+- **Repository and age**, under the title. `+2` after the repository says the session works on 2 more. A path too long for the row keeps its last part, the repository's own name. The age is the time since the session, or a job it delegated, was last active: `5m`, `3h`, `2d`. While every session and job behind the list is on one repository, the rows leave this line out.
+- **Failed**, in red before the repository, when the session's latest run failed. A run that someone stopped, or that never ran because its merge request was merged or closed, does not count.
+- **Jobs**, under a session that [delegated work](orchestration.md): how many, then up to 2 states, worst first, such as `6 jobs`, `1 failed`, `2 running`. Archived jobs and other people's are not counted or listed here, so the number falls as merge requests merge, while the page of the session that started them still shows every job. Select the line to list the 10 most recently active jobs. With more than 10, the last row, such as **2 more**, opens that page. The list starts open while you view one of its jobs, and this browser tab remembers the ones you open and close. A job whose starting session is archived, belongs to a schedule or is someone else's is in the sidebar only while you view it, on a row of its own; the sessions list always has it.
+
+Hover a row for its full title, every repository it works on and when it was last active, and for its **⋯** menu (on a touch screen **⋯** is always there): open the merge request, copy the session's link, open it in a new tab, or archive it.
+
+### What a schedule's row shows
+
+After the schedule's name, the row says the first of these that applies:
+
+- **Can't run**, in red: DAIV could not start its last run. [When a schedule can't run](scheduled-jobs.md#when-a-schedule-cant-run) lists the causes.
+- **Running**, **Needs input** or **Failed**, after a dot: the state of its latest run, at its worst across the repositories. A run that someone stopped does not count as failed.
+- **Paused**: the schedule is paused.
+- **Ran** and a date, such as **Ran Dec 3**: a **Once** schedule that has run.
+- The time of its next run.
+
 ## Home
 
-**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**, **Key expired**), then **Found issues** and **Key expiring**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item, and the number next to **Notifications** in the sidebar counts them.
+**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**, **Key expired**), then **Found issues** and **Key expiring**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item. The [sidebar](#the-app-sidebar) shows the first 3 on every page, and counts them all.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
-- **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
+- **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled, or a job that never ran because its merge request was merged or closed, does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
-- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](../getting-started/accounts.md#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model or a job of the account runs on its default model again.
+- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](../getting-started/accounts.md#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model, or when a job or a scheduled run of the account starts on its default model again.
 - **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
 - **Key expired**: for an admin, an active service account's API key [has expired](../getting-started/accounts.md#when-a-service-accounts-key-is-about-to-expire). The item says since when, and leaves when an admin revokes the key.
 - **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
@@ -92,9 +128,9 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
-A [service account's](../getting-started/accounts.md#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. Its failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's. Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
+A [service account's](../getting-started/accounts.md#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. A question moves to every active admin once none of the subscribers who heard it is active and still subscribes ([When a waiting question moves to the admins](../getting-started/accounts.md#when-a-waiting-question-moves-to-the-admins)). An active service account's failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's, and leave while the account is [inactive](../getting-started/accounts.md#deactivate-a-service-account). Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
 
-Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
+Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A run you cancelled, or a job that never ran because its merge request was merged or closed, is not counted. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
 Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
 
@@ -104,16 +140,18 @@ Team statistics are on **Insights**, linked as **Team insights** at the top of H
 
 **Insights** has two tabs. **Activity** (`/dashboard/insights/`) shows how DAIV is used across the repositories you can see, and **Spend** shows what it spent; [Spend](spend.md) describes that tab. On **Activity**, choose a period: **Today**, **7 days** (the default), **30 days**, **90 days** or **All time**.
 
-- **Agent activity**: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods).
+- **Agent activity**: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods). The success rate is the share of runs that succeeded among those that succeeded or failed.
 - **Runs over time**: a column per day (per week for 30 and 90 days, per month for all time), stacked by outcome: changed code, done without changes, needs input, failed. A column opens the sessions active in its days. The chart is hidden for **Today**.
 - **Sessions by origin**: each origin's sessions this period and the period before, the change, and a small bar per day. Every count for this period opens the session list it counts. The previous period and the bars count sessions with a run in those days, so later activity does not move them.
 - **Code velocity**: see [merge metrics](merge-metrics.md).
+
+No figure here counts a run someone stopped, or a job that never ran because its merge request was merged or closed, as failed.
 
 ## Sessions list
 
 **Sessions** lists sessions, most recently active first. Each row shows:
 
-- A status dot while the latest run is **Running** (it pulses) or **Needs input** (a diamond). A failed latest run marks the row with a red edge. Other states have no mark.
+- A status dot while the latest run is **Running** (it pulses) or **Needs input** (a diamond). A failed latest run marks the row with a red edge. Other states, **Stopped** among them, have no mark.
 - The title, generated from the first prompt or the issue or merge request subject, and beside it the merge request when there is one.
 - Under the title, the repository and the branch.
 - An icon for the session's [origin](#session-origins).
@@ -129,7 +167,7 @@ Search matches a session's title or repository. **Filter** (or the `F` key) open
 
 | Filter | What it does |
 |--------|--------------|
-| **Status** | **Needs input**, **Failed**, **Running**, **Queued**, **Pending** or **Done**, by the session's latest run |
+| **Status** | **Needs input**, **Failed**, **Running**, **Queued**, **Pending**, **Stopped** or **Done**, by the session's latest run. **Stopped** covers a run someone stopped, and one that never ran because its merge request was merged or closed or its session was archived |
 | **Type** | One [origin](#session-origins) |
 | **Active** | When the session was last active: **Today**, **Last 2 days**, **Last 7 days**, **Last 30 days**, or a **Custom range** of two dates |
 | **Repository** | One repository of the sessions in **Mine** or **Everyone**; clearing it clears the merge request too |
@@ -163,7 +201,7 @@ Sessions with a run in flight (**Queued**, **Pending** or **Running**) update th
 
 ### Archived sessions
 
-An archived session is archived for everyone, not only for the person who archived it. It leaves **Sessions**, the app sidebar and **Needs you** on **Home**, and it takes no follow-ups until someone unarchives it.
+An archived session is archived for everyone, not only for the person who archived it. It leaves **Sessions**, the app sidebar and **Needs you** on **Home**, and it takes no follow-ups until it is unarchived.
 
 A filtered list that hides archived sessions says how many match: select **Show archived** under the list to see them.
 
@@ -179,10 +217,20 @@ Closing a merge request without merging does not archive the sessions on it. DAI
 
 An archived session refuses new work:
 
-- A chat message and a job that continues it with `thread_id` are refused, with a message that says to unarchive the session first.
+- A chat message is refused, with a message that says to unarchive the session first. So is a job that continues the session with `thread_id`, unless DAIV archived it because its merge request merged.
 - A leg follow-up for it is refused, and one already waiting stops with *not run: its session was archived*; see [Following up a leg](orchestration.md#following-up-a-leg).
 - A label or mention on its issue, a mention on its merge request, or a mention on a merge request it owns starts nothing. DAIV replies with a link to the session, once per mention and at most once a day for a label.
-- Requests already waiting in its [inbox](#the-session-inbox), and a CI failure or finished delegated batch that arrives, wait there until someone unarchives the session.
+- Requests already waiting in its [inbox](#the-session-inbox), and a CI failure or finished delegated batch that arrives, wait there until the session is unarchived.
+
+#### Continue a session after a merge
+
+A job that names a session's `thread_id`, sent through the [Jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md), unarchives the session when DAIV archived it because its merge request merged. An integration that keeps one session per ticket therefore keeps the conversation when the requester replies after the merge.
+
+Whether a job or a person unarchives the session, the agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
+
+The same goes for a session that stays listed after a merge, such as one over two repositories where only one merge request merged: its next run starts from the default branch of the merged repository and from the working branch of the other. A run already in progress when the merge request merges finishes on the merged branch.
+
+A job can't continue a session a person archived. To keep jobs off a session that a merge archived, [unarchive it](#unarchive-a-session), then [archive it](#archive-a-session) yourself.
 
 #### Archive a session
 
@@ -197,6 +245,8 @@ You need the same access. The session comes back for everyone.
 
 1. Open the archived session.
 2. Select **Unarchive** beside **This session is archived.**, or **⋯** → **Unarchive**.
+
+The session keeps its branch while its merge request is open, or when it was closed without merging. Once its merge request merged, it continues [from the default branch](#continue-a-session-after-a-merge).
 
 ## Session detail
 
@@ -304,7 +354,7 @@ A revised artifact stays on the run that first published it, on the dashboard an
 
 A chat is the interactive workspace where you work with the agent turn by turn. You need access to at least one repository that DAIV serves.
 
-1. In the sidebar, select **New chat**, the **+** beside **Sessions** (`/dashboard/sessions/new/chat/`). **New** on **Sessions** and **New session** on **Home** open the same page.
+1. In the sidebar, select **New session** (`/dashboard/sessions/new/chat/`), or press `n`. **New session** on **Sessions** and on **Home** opens the same page.
 2. In the **Workspace** card, leave **Mode** on **Chat**, then select **Add repository**, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with **Language** (a repository counts when that language is at least 10% of its code) and **Topic**. The ref defaults to the repository's default branch.
 3. To work from another branch, select the branch button on the repository's row, and pick the branch.
 4. Optional: in **Environment**, pick the [sandbox environment](sandbox-environments.md) the agent's commands run in. It stays on **Auto**, resolved for the main repository, until you pick one.
@@ -364,7 +414,7 @@ A session with no saved transcript, such as one whose state expired before DAIV 
 
 When a request is ambiguous, or a decision is yours to make, the agent stops and asks instead of guessing. The run ends in the **Needs input** status, and the last turn shows a card with 1 to 4 questions. Each question offers option buttons and a free-text field. This also happens in webhook and job sessions: the same card shows wherever a run ended on a question.
 
-1. Open the session. A session that needs you also appears under **Needs you** on **Home**.
+1. Open the session. A session that needs you also appears under **Needs you**, in the sidebar and on **Home**.
 2. For each question, select an option. A question marked `Pick any that apply.` takes several, and selecting an option again clears it.
 3. If no option fits, or the question has none, type your own answer in the free-text field.
 4. Select **Answer**.
@@ -421,7 +471,7 @@ To retry:
 
 **Retry** sends your next message in the same session: `The previous run failed. Please try again.` when the run got far enough to be in the conversation, or the run's own prompt again when it failed before that.
 
-A run that was stopped (by you, by the session that delegated it, or by an interruption) shows a grey marker without **Retry**. Send a message to carry on.
+A run that was stopped (by you, by the session that delegated it, or by an interruption), or that never ran because its merge request was merged or closed, shows a grey marker without **Retry**. Send a message to carry on.
 
 ## The session inbox
 
@@ -458,6 +508,8 @@ A run acts as the person whose request woke it:
 
 DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner, or the people who hear the session's runs when a [service account](../getting-started/accounts.md#service-accounts) owns it. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.
 
+While a service account is inactive, a CI failure doesn't wake the sessions it owns: they only remember it, and **Up next** shows `not fixing: the service account is inactive`.
+
 ## Linking back to sessions
 
 This applies to every session origin, wherever the agent commits.
@@ -473,6 +525,24 @@ DAIV-Session: https://daiv.example.com/dashboard/sessions/<thread_id>/
 Unlike the description, the trailer is per commit and append-only. It survives a rewritten description, reaches requests that DAIV only adopts (whose description it leaves untouched), and travels with the commit when it is squashed or cherry-picked. It joins any trailer block the commit message already ends with, so `Co-authored-by` and `Closes` keep working.
 
 An admin turns both off for the whole instance under **Configuration** → **Agent** → **Link sessions from merge requests**, or for one repository with `session_link: false` in `.daiv.yml` ([Repository configuration](../customization/repository-config.md) lists it).
+
+## Link to a session from outside DAIV
+
+When the agent posts somewhere else, such as a comment on a Jira issue through an [MCP server](../customization/mcp-tools.md), the comment can link back to the session that wrote it:
+
+```text
+https://daiv.example.com/dashboard/sessions/<thread_id>/
+```
+
+The agent knows this address in every session, but adds it only when you ask for it, in the prompt or in a [skill](../customization/agent-skills.md). For example, a skill that analyzes a ticket can end with this instruction:
+
+```text
+Post a two-sentence summary as a comment on the ticket, and end it with a link to this session.
+```
+
+Opening the link needs a DAIV account that can see the session. A finished session opens at the answer of its last run, so after a follow-up message that is the newer answer, not the one the comment came from.
+
+**Link sessions from merge requests** and `session_link` are about the git platform, so turning them off does not stop the agent from linking the session in a ticket. It does tell the agent to keep the link out of commits, merge requests, issues and comments on GitLab or GitHub. That is an instruction to the model, and DAIV does not check what the agent posts.
 
 ## Related pages
 

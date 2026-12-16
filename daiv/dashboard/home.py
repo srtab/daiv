@@ -9,7 +9,6 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from notifications.choices import EnvelopeStatus
-from notifications.needs_you import NeedsYou
 from notifications.outcomes import CANT_RUN
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_MINE
 from sessions.models import MergeRequestOwnership, Run, RunStatus, SessionOrigin
@@ -22,6 +21,8 @@ from dashboard import insights
 from dashboard.tasks import bot_username
 
 if TYPE_CHECKING:
+    from notifications.needs_you import NeedsYouItem
+
     from accounts.models import User
 
 
@@ -46,7 +47,7 @@ WEEK_OUTCOMES = [
         "bg-status-found",
         Q(status=RunStatus.WAITING_INPUT) | (Q(status=RunStatus.SUCCESSFUL) & _FLAGGED),
     ),
-    ("failed", _("Failed"), "bg-status-fail", Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True)),
+    ("failed", _("Failed"), "bg-status-fail", Run.objects.failed_q()),
 ]
 
 
@@ -54,9 +55,8 @@ def my_sessions_url(**params: str) -> str:
     return insights.session_list_url(params, scope=SCOPE_MINE)
 
 
-def needs_you_panel(user: User) -> dict:
-    """Needs you on Home: the first items, how many there are, and links to the full lists behind them."""
-    items = NeedsYou(user).items()
+def needs_you_panel(items: list[NeedsYouItem]) -> dict:
+    """Needs you on Home: the first of ``items``, how many there are, and links to the full lists behind them."""
     outcomes = {item.outcome.key for item in items}
     see_all_links = [
         {"label": label, "url": my_sessions_url(status=status)}

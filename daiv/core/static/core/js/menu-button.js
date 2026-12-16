@@ -55,7 +55,7 @@ document.addEventListener("alpine:init", () => {
     close(refocus = false) {
       if (!this.open) return;
       this.open = false;
-      if (refocus) this.$refs.trigger.focus();
+      if (refocus) this.$refs.trigger.focus({ preventScroll: true });
     },
 
     onEscape(event) {

@@ -12,7 +12,7 @@ Use a schedule for recurring work such as a weekly dependency audit, a nightly c
 
 You need access to the repositories you want to run against. A schedule runs with its owner's repository permissions, so DAIV must be able to confirm that you have write access to each repository; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-1. In the sidebar, select **Manage schedules**, the list icon beside **Scheduled**.
+1. In the sidebar, select **Scheduled** (`/dashboard/schedules/`).
 2. Select **Create schedule**.
 3. At the top of the page, where it reads **Name this schedule**, enter a name, for example `Weekly dep audit`.
 4. In the **Workspace** card, select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
@@ -67,7 +67,7 @@ Every minute, DAIV checks for enabled schedules that are due. For each one it:
 
 If a schedule fails to start, DAIV still moves its next run time forward, so it does not fire again every minute. If even that recovery fails, DAIV disables the schedule. Either way, DAIV records the failure on the schedule and sends the **Schedule can't run** notification; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. A schedule whose owner is inactive is skipped. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
+A schedule never starts twice when a check overruns the minute, and one schedule's failure does not stop the others. DAIV skips a schedule whose owner is inactive, a [deactivated service account](../getting-started/accounts.md#deactivate-a-service-account) included, and starts it once the owner is active again. After downtime, the times a schedule missed collapse into a single run, and DAIV then moves to the next time after now.
 
 A scheduled run cannot ask you a question, because nobody is there to answer. The agent does not get the ask-the-user tool. When the prompt can be read more than one way, the agent goes with the most reasonable reading and says in its reply what it assumed. When the prompt lacks a fact the agent cannot find, such as a name or an ID, it reports what is missing instead of guessing.
 
@@ -127,7 +127,7 @@ On a narrow screen the page is one column: **Next runs**, the form, then **Recen
 
 ### Run history
 
-Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads **Done** in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.
+Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running. It is an outline, **Stopped** in the legend, when someone stopped a run and nothing in the batch was worse, and it reads **Done** when its runs finished before DAIV classified them. The legend under the list names each colour.
 
 Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the **Sessions** list filtered to the batch when it covered several repositories.
 
@@ -146,7 +146,7 @@ The bars show only sessions you can open, so a batch an admin started on your sc
 A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:
 
 - The schedule's row reads **Can't run** and shows the reason, and the schedule's page explains how to fix it. A paused schedule reads **Paused** but keeps the reason.
-- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](sessions.md#home).
+- The owner gets one **Schedule can't run** [notification](notifications.md) per failing streak, even when the schedule is muted. Subscribers get none, since they cannot fix the owner's access. When a service account owns the schedule, every active admin gets the notification instead, marked **As admin**, and a **Can't run** item in their [Needs you](sessions.md#home) while the account is active.
 - A recurring schedule keeps trying at each scheduled time. A one-off schedule retires; give it a new date and time, save it, then select **Resume** to try again.
 
 A [service account](../getting-started/accounts.md#service-accounts) reaches only the repositories on its list that DAIV can reach, so on a schedule it owns, the access cause is a repository missing from that list or one DAIV can't reach. The row then reads, for example, `RT can't reach group/project`, and the schedule's page links the service account's page, where an admin adds the repository; otherwise remove the repository from the schedule.

@@ -720,8 +720,10 @@ oldest on the left, each one firing of the schedule (one run per repository, sha
 firings is padded on the left with empty slots.
 
 - **Tones.** `.run-strip__bar--<tone>`, keyed by the outcome's tone: `clear`, `found` (found issues or needs
-  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `done` (`text-muted`, a run
-  finished before it was classified) and `empty` (`text-faint` at 22%). The colour encodes the outcome only.
+  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `stopped` (a `text-muted`
+  outline with no fill, a run someone stopped), `done` (`text-muted`, a run finished before it was classified) and
+  `empty` (`text-faint` at 22%). The colour encodes the outcome only. The legend lists `stopped` and `done` only while
+  a bar shows them.
 - **Hover card.** `.chart-card.run-strip__card`, opened by CSS `:hover` below the bar and centred: the firing's time,
   its outcome with a tone square, then the repository and the run's summary, or the repository count and one line per
   outcome, worst first. Its footer says what a click opens, so clickability never rides on colour. The hovered row is
@@ -896,12 +898,12 @@ Requires `is_paginated` and `page_obj` in template context (standard Django `Lis
 `base_app.html` is the chrome every signed-in page inherits: the sidebar and a
 scrolling `<main>`. There is no top bar from `md:` up — everything global lives in the
 sidebar. Below `md:` the sidebar becomes a sheet, opened from a slim top bar (menu button,
-wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
+wordmark and a teal New session `+`) that is the only nav entry point on a phone.
 
 - **Tiers.** `< md` sheet + slim top bar; `md–lg` icon rail; `>= lg` full sidebar, which the
   collapse toggle (`sidebar__toggle`, by the brand, `lg:` only; shortcut `[`) folds back to the
-  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New chat, the
-  badges and the account menu. The choice is per browser (`localStorage` key `daiv.sidebar`):
+  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New session,
+  Needs you and the account menu. The choice is per browser (`localStorage` key `daiv.sidebar`):
   an inline script in `base.html`'s `<head>` sets `data-sidebar="rail"` on `<html>` before
   first paint, and the `sidebar` store (`core/js/sidebar.js`) owns it from there. The `[`
   shortcut works only while its button is shown, and stands down while typing, with Ctrl or
@@ -919,76 +921,125 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   The width shown is what `localStorage` keeps (`daiv.sidebar.width`, dropped at the default),
   and the same head script restores it before first paint. Neither the rail nor the sheet resizes.
 - **Layout.** Top to bottom: brand and toggle, then the `<nav>`, then the account chip with
-  the Settings cog beside it (`.sidebar__footer`; the rail stacks the cog above the chip). In the `<nav>`, fixed rows — Home (URL name `dashboard`), Notifications,
-  Artifacts — sit above a scroller holding two lists, `dashboard/_sidebar_lists.html` read from
-  `nav_sidebar` (`dashboard/sidebar.py`). Each list's heading carries icon actions
-  (`.nav-group-action`). **Sessions**: search (the sessions page's search box, `#search`;
-  shortcut `/`) and a teal `+` for New chat; the user's own sessions outside any
-  schedule, newest first, 8 at a time with "Show more" (up to 80, then it links the
-  sessions page), marked as the sessions list marks them: the pulsing dot while running,
-  the diamond while waiting, a red left edge (`.nav-row--failed`) when failed and nothing
-  otherwise, the state word kept for screen readers (`sr-only`). In place of a time, a
-  merge-request icon (`.nav-row__mr`) coloured by its MR's state as `.mr-pill` is (open
-  `status-clear`, draft `text-muted`, merged `brand-bright`, closed `status-fail`); the
-  last-active date moves into the row's `title`. Each row's ⋯ (`.nav-session__trigger`,
-  transparent but focusable until hover or focus, always shown on touch) opens a `menuButton`
-  menu — open the merge request, copy link, open in new tab, Archive (with run access to the
-  repository, as on the session page) — and while it shows the row's right padding widens so the MR
-  icon sits left of it. Archive asks in the one `dashboard/_session_archive_dialog.html` the session
-  page shares; the
-  menu opens upward only when it overflows the scroller below and fits above
-  (`[data-menu-bounds]`). The session being viewed is marked and appended when off the page. **Scheduled**: up to 10 schedules the user owns
-  or subscribes to that are enabled or fired in the last 14 days, each expanding to its 3
+  the Settings cog beside it (`.sidebar__footer`; the rail stacks the cog above the chip). In the `<nav>`, fixed rows —
+  New session (below), Home (URL name `dashboard`), Notifications, Artifacts — sit above a scroller holding three groups, `dashboard/_sidebar_lists.html` read from
+  `nav_sidebar` (`dashboard/sidebar.py`). **Needs you** (below) comes first, and only while something
+  waits. **Sessions**: the user's own sessions outside any
+  schedule, newest activity first, 8 at a time with "Show more" (up to 80, then it links the
+  sessions page), each a session row (below); those Needs you shows are left out, and when none remain it says "No other sessions." The session being
+  viewed is appended when off the page. **Scheduled**: up to 10 schedules the user owns
+  or subscribes to that are enabled or fired in the last 14 days, each a schedule row (below) over its 3
   newest firings (one row per dispatch, worst status of its sessions, a repository count
-  past one) and "All runs". Its heading takes the `schedules` section's active state;
-  its list icon links the schedules page. Headings are `.nav-group-title`, on the `label-caps` utility, and
-  the rows' times and counts (`.nav-row__meta`, a firing's date) are Geist Mono. When the
+  past one) and "All runs". The rows' times and counts (`.nav-row__meta`, a firing's date) are Geist Mono. When the
   lists cannot be read (`SidebarLists.failed`), each says so in place of its empty state, whose
-  "No sessions yet" would be untrue. The queries run once per page, behind the lazy
+  "No sessions yet" would be untrue. Needs you fails apart from them (`NeedsYouGroup.failed`). The
+  queries run once per page, behind the lazy
   `nav_sidebar`. Order and contents are pinned by
   `dashboard/test_sidebar.py` and `dashboard/test_sidebar_lists.py`.
+- **Headings.** Each opens its list's page: `dashboard/_nav_heading.html` draws an `<h2>` holding one link
+  (`.nav-group-title`, on the `label-caps` utility), the word then a 10px `chevron-right`, with nothing beside it but
+  Needs you's number. An `::after` makes the target 24px tall without growing the heading, which the pinned group's
+  height counts on. `/` follows the Sessions one to the sessions page's search box (`#search`), or focuses that box
+  when it is on screen, by the rules of `[`.
+- **Needs you group.** The first 3 items of `NeedsYou`, in its order, under a teal `.nav-badge` that counts them all,
+  then "N more" to the notifications page. No group when nothing waits; "Couldn't load what needs you." when it can't be read.
+  - *Row* (`dashboard/_nav_needs_you_link.html`): the outcome's icon in its colour (`.nav-row__lead--outcome`), the
+    title, then the `.outcome-label` and, in Geist Mono, a session's repository or the reason, with the service
+    account's glyph at the right edge. The tooltip adds the time and "As admin". A session's item is a session row
+    whose link this replaces, so it keeps that row's ⋯ menu and jobs fold; the others have neither.
+  - *Pinned* (`.nav-group--needs-you`): it sticks to the scroller's top from 640px of window height, on `surface-1`
+    across the scroller's width, so no row shows through or beside it. An open jobs fold in it lets go of it, and
+    `toggleJobs` scrolls that fold's button back into view. Rows under it have a `scroll-margin-top` of its height at 3
+    items, so keyboard focus never lands behind it: change that with the row's height.
+- **Session row.** `dashboard/_nav_session_row.html` is the one copy of the row, its menu and its
+  jobs fold; it takes `row`, `shows_repositories`, `nested` and `item`, the Needs you item that then draws its link.
+  - *Title line* (`.nav-row__line`): the pulsing dot while running or the diamond while waiting, the
+    title in `text` (`text-strong` when active, as schedule names), and a merge-request icon
+    (`.nav-row__mr`) coloured by its MR's state as `.mr-pill` is (open `status-clear`, draft
+    `text-muted`, merged `brand-bright`, closed `status-fail`). The state word is kept for screen
+    readers (`sr-only`) unless the row says "Failed".
+  - *Detail line* (`.nav-row__detail`, 11px, `text-faint`): "Failed" in `status-fail` when the latest
+    run failed, never for one that was stopped or never ran; the repository in Geist Mono with `+N`
+    for its others; the age at the right edge. Only the start of a path shortens
+    (`.nav-row__path-start`), so the last part survives a narrow row. With every listed session and job
+    on one repository (`SidebarLists.shows_repositories`) the line is left out, except for "Failed". A failed
+    row has no red edge here, which would sit where the active bar does; the sessions page keeps its own.
+  - *Tooltip*: the full title, every repository, the date and time.
+  - *⋯* (`.nav-session__trigger`, transparent but focusable until hover or focus, always shown on
+    touch) opens a `menuButton` menu — open the merge request, copy link, open in new tab, Archive
+    (with run access to the repository, as on the session page) — at the end of the title line, which
+    makes room while it shows. Archive asks in the one `dashboard/_session_archive_dialog.html` the
+    session page shares; the menu opens upward only when it overflows the scroller below and fits
+    above (`[data-menu-bounds]`).
+  - *Jobs fold*: a `.nav-jobs__toggle` disclosure button, "6 jobs" and the 2 worst states with
+    failures in `status-fail`, over the 10 newest jobs as indented session rows (`.nav-row--job`) and
+    an "N more" link to the starting session. It sits beside `.nav-session`, not inside, so hovering
+    the session doesn't show every job's ⋯. It starts closed, but open while it holds the viewed job.
+  - *Ages* are `<time data-age>`, which `core/js/sidebar-ages.js` rewrites once a minute, and when a
+    hidden tab is shown, in the wordings of `session_tags.age_formats`. A row with a run going, its own
+    or a listed job's, has no `data-age`: the run moves its activity with no refresh of the list, so the
+    age stays as the server wrote it until the refresh when the run ends.
+- **Schedule row.** A wrapper (`.nav-schedule`) holds two controls side by side, never one in the other: the arrow
+  (`.nav-schedule__toggle`, a 28px button that shows the latest runs) over the start of the link, so the link's ground
+  and bar span the row. The link opens the schedule's page, or its sessions for a follower who may not open it.
+  The right edge says the first that applies (`ScheduleState` in `dashboard/sidebar.py`): "Can't run" in `status-fail`,
+  the latest run's state after its dot, "Paused", "Ran Dec 3" for a one-off, else the next run. Only a run's state has
+  a dot.
+- **One marker.** Where the user is has the `surface-3` ground and the 3px `brand` bar, written once for
+  `.sidebar__nav-item--active` and `.nav-row--active`: a page, a session, a job, a schedule or a schedule's run. The
+  Sessions and Scheduled headings are marked on their section's pages only while no row is
+  (`SidebarLists.marks_a_row`), so one place is marked; the rail, which hides the rows, marks the section's icon. The
+  Needs you heading and the account chip are never marked.
 - **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
   (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
-  — Back, **Agent setup** — Sandbox environments, MCP servers, Memory, set up once, so the
+  — Back, **You** — Notification channels, API keys, Passkeys — then **Agent setup** — Sandbox
+  environments, MCP servers, Memory, set up once, so the
   heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
-  (`is_admin` only), then Help & docs, API documentation and the build line. The cog
+  (`is_admin` only). The cog
   (`.nav-cog`, a disclosure button) slides Settings in and Back or Escape slides it out, with
-  no page load; focus moves to Back, then back to the cog, and the hidden menu is `inert`.
+  no page load; focus moves to Back, then back to the cog, and the hidden menu is `inert`. Back carries
+  Needs you's number, whose group it hides.
   Each sidebar copy keeps its own state in a `sidebarMenus` component (`core/js/sidebar.js`),
   started open on a page whose section is in `_SETTINGS_SECTION_URL_NAMES`
   (`dashboard/context_processors.py`), with the lists already behind it for Back. Schedules and Insights are not settings: their pages
   open on the lists, and Insights is reached from Home.
-- **Live lists.** The `nav` store announces `daiv:runs-changed` when a frame moves the
+- **Live lists.** The server renders the lists once, in the persistent sidebar, and the `sidebarLists` store copies
+  them into the mobile sheet as the page loads. The `nav` store announces `daiv:runs-changed` when a frame moves the
   running snapshot of the user's own sessions (`own_running_runs`, `own_latest_running_start`;
-  runs they merely see do not count) or the stream reopens; the `sidebarLists` store
-  (`core/js/sidebar-lists.js`) then refetches the `sidebar_lists` fragment, passing the
-  page's section so the Scheduled heading keeps its highlight, into every
+  runs they merely see do not count) or the stream reopens, and `daiv:sidebar-changed` when one
+  changes `needs_you_count`; the `sidebarLists` store (`core/js/sidebar-lists.js`) then refetches the
+  `sidebar_lists` fragment, passing the page's section and the session or schedule it shows so the mark
+  survives, into every
   `[data-testid="sidebar-lists"]`, both copies at once, and keeps the rows shown if the
-  response is not the lists. Expand state is the store's (per browser, `localStorage`
-  `daiv.sidebar.schedules`, over the server's open-when-failed default), so a swap cannot
-  close a schedule; focus follows `data-row-key` and the scroll position is kept per tab.
+  response is not the lists. Expand state is the store's, so a swap cannot close a list:
+  schedules per browser (`localStorage` `daiv.sidebar.schedules`, over the server's
+  open-when-failed default), job folds per tab (`sessionStorage` `daiv.sidebar.jobs`; a fold
+  holding the viewed job opens on each page until toggled there). Focus follows `data-row-key`
+  and is restored once Alpine has shown the open lists, as a hidden row takes none; the scroll
+  position is kept per tab.
 - **Sidebar hooks.** The rail's rules are written once, under the `sidebar-rail` custom
   variant in `input.css`: forced between `md` and `lg`, and from `lg` up under
   `:root[data-sidebar="rail"]`, which also sets `--app-sidebar-width` to 4rem so the sheet
   inset follows. Anything the rail must hide carries `sidebar__collapsible` — the lists'
   whole scroller does — and anything only the rail shows carries `sidebar__rail-only`: the
-  dot that stands in for the Notifications badge, and the New chat, Search, Sessions (dotted while
-  anything runs) and Scheduled icons that stand in for the lists and their headings. The elements it
-  re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__footer-link` /
-  `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
+  dot over the Notifications bell, and the Needs you (with its number, only while something waits),
+  Sessions (dotted while anything runs) and Scheduled icons that stand in for the lists and their
+  headings. A `.nav-badge` in a nav item sits over its icon there. The elements it
+  re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
   toggle stacks under the mark with its chevron (`sidebar__toggle-icon`) turned outward. A
   new nav item wraps its text in `sidebar__collapsible`, or the label overflows the 4rem
   rail. The mobile sheet includes the same partial *without* `sidebar--rail`, so it keeps
   its labels and lists. A nav item's appearance is the `.sidebar__nav-item` component class,
   not a utility chain, and its active state comes from `{% nav_active %}` — which adds
-  `sidebar__nav-item--active`, the class that draws the 3px brand rail. The lists' rows are
-  `.nav-row` (with `--active`, `--nested`, `--quiet`), never seen by the rail, so they are
+  `sidebar__nav-item--active`, the class that draws the 3px brand bar. The lists' rows are
+  `.nav-row` (with `--active`, `--session`, `--job`, `--schedule`, `--nested`, `--quiet`), never seen by the rail, so they are
   not `sidebar__` hooks.
-- **New chat.** The `+` in the Sessions heading starts a chat (`session_new_chat`); the
-  rail, which hides that heading, shows its own `+` above Sessions, and the mobile top bar a
-  teal one. The Sessions list's New button and Home's Ways to use DAIV open the same page, whose
-  Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
+- **New session.** The first row (`.nav-new-session`, teal label and icon) starts a session (`session_new_chat`) in
+  the full sidebar, the rail and the sheet alike, with its shortcut, `n`, in a `<kbd>` at the right edge, which
+  only the rail hides. `n` follows the row, or focuses the composer when its page is open, by the rules of `[`,
+  and leaves Alt alone too. The mobile top bar's `+`, the Sessions list's button and Home's Ways to use DAIV carry the same name and open
+  the same page, whose Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
   URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
   overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
@@ -996,14 +1047,13 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   inside the `<nav>` does — so the fixed rows, the cog and the account chip stay pinned and
   the account menu can open past the rail's edge without being clipped.
 - **Account menu.** The chip at the bottom of the sidebar (`.sidebar__account`) opens a
-  menu holding the personal pages — notification channels, API keys, passkeys — and
-  sign-out. It opens upward over the full sidebar and the sheet, and beside the rail
-  (`sidebar__account-menu`). The chip takes the active state on any of those pages: they
-  share the one `account` section in `SECTION_URL_NAMES`.
-- **Notifications.** A nav item whose teal badge counts what Needs you lists (`needsYou` in
-  the `nav` store). When nothing needs you but updates are unread, a `bg-text-muted` dot
-  labelled "Unread updates" takes the badge's place. The rail shows one dot instead, teal or
-  muted the same way, and the mobile top bar's menu button carries the same dot.
+  menu holding Help & docs, API documentation, the build line and sign-out; the personal pages are under
+  Settings. It opens upward over the full sidebar and the sheet, and beside the rail
+  (`sidebar__account-menu`) at the same width, so nothing in it is `sidebar__collapsible`.
+- **Notifications.** A nav item with a `bg-text-muted` dot, labelled "Unread updates", while updates are
+  unread; the rail shows it over the bell. It carries no number: what needs the user is counted once, on the
+  Needs you group, and by `needsYou` in the `nav` store where the group is hidden (the rail's icon, Back). The
+  mobile top bar's menu button, which hides both, has one dot: teal while something needs the user, else muted.
 
 ### Session sidebar
 
@@ -1118,6 +1168,7 @@ Motion says what changed and where it went; it never decorates. The tokens sit i
 | `--motion-fast` | `120ms` | Hover and press feedback, every exit, a signed-in page's fade |
 | `--motion-base` | `180ms` | A surface or dialog opening |
 | `--motion-slow` | `240ms` | Something arriving or moving: a live turn, a toast, the sidebar folding, rows gliding |
+| `--motion-tint` | `1600ms` | A sidebar row's tint after a refresh changed it |
 | `--ease-enter` | `cubic-bezier(0.2, 0, 0, 1)` | Entering and moving |
 | `--ease-exit` | `cubic-bezier(0.3, 0, 1, 1)` | Leaving |
 | `--loading-delay` | `150ms` | How long a loading state waits before it shows |
@@ -1138,7 +1189,8 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
   live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
   `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
-  the page root out, so the rest of the page stays live, and that the next refresh waits for.
+  the page root out, so the rest of the page stays live, and that the next refresh waits for. Rows
+  under the pinned Needs you group stay out of it too, or they would be drawn over the group.
 - **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
   travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
   `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so

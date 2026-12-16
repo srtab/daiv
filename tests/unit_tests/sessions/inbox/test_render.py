@@ -167,12 +167,17 @@ class TestContext:
             "merge request."
         ]
 
-    def test_a_quiet_ci_failure_says_why_the_agent_was_not_woken(self):
-        quiet = _event(EventKind.CI_FAILED, ci_payload(), wake=False, reason=QuietReason.ALREADY_EXAMINED)
+    @pytest.mark.parametrize(
+        ("reason", "text"),
+        [
+            (QuietReason.ALREADY_EXAMINED, "you already examined this commit"),
+            (QuietReason.ACCOUNT_INACTIVE, "the service account is inactive"),
+        ],
+    )
+    def test_a_quiet_ci_failure_says_why_the_agent_was_not_woken(self, reason, text):
+        quiet = _event(EventKind.CI_FAILED, ci_payload(), wake=False, reason=reason)
 
-        assert (
-            RunInput([quiet]).context().endswith("You were not asked to act on it: you already examined this commit.")
-        )
+        assert RunInput([quiet]).context().endswith(f"You were not asked to act on it: {text}.")
 
     def test_a_comment_quote_is_cut(self):
         text = RunInput([_comment("x" * (QUOTE_MAX_CHARS + 50))]).context()
@@ -228,6 +233,23 @@ class TestFastForward:
         assert RunInput([]).context(fast_forward="advanced", branch="chore/x").splitlines()[2:] == [
             "- The branch chore/x moved on the remote. Your working copy was fast-forwarded."
         ]
+
+    @pytest.mark.parametrize(
+        ("result", "sentence"),
+        [
+            ("replaced", "Your working copy was moved to the latest commit of the default branch."),
+            (
+                "diverged",
+                "Your working copy could not be moved to the latest commit of the default branch because you have "
+                "unpublished commits.",
+            ),
+        ],
+    )
+    def test_a_move_to_the_default_branch_is_not_told_as_a_push_to_the_branch_it_left(self, result, sentence):
+        push, moved = RunInput([self._push()]).context(fast_forward=result).splitlines()[-2:]
+
+        assert push.endswith("(e96f1f77 → 0a1b2c3d).")
+        assert moved == f"- {sentence}"
 
 
 class TestRequest:

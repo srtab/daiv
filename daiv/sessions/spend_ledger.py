@@ -95,11 +95,12 @@ class SpendLedger:
 
     @classmethod
     def row(cls, record: SpendRecord) -> dict[str, Any]:
-        """One record as the export and the API serve it, keyed by ``COLUMNS``, with None for an empty value."""
+        """One record as the export and the API serve it, keyed by ``COLUMNS``, with None for an empty value. A user
+        is their username, a service account its name."""
         person = cls.person(record)
         if person.kind == "user":
             assert record.user is not None, "person() reports a user only for a record that has one"
-            person_text = record.user.username
+            person_text = record.user.handle
         elif person.kind == "daiv":
             person_text = DAIV_LABEL
         else:
@@ -177,6 +178,7 @@ _ROW_FIELDS = (
     *(field.name for field in SpendRecord._meta.concrete_fields),
     "user__username",
     "user__name",
+    "user__kind",
     "session__scheduled_job",
     "run__status",
 )

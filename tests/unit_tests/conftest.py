@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import DEFAULT, AsyncMock, Mock, patch
 
 from django.core.cache import cache
-from django.db import NotSupportedError
+from django.db import NotSupportedError, connections
 from django.db.models.sql.compiler import SQLCompiler
 from django.db.models.sql.constants import LOUTER
 from django.test import Client
@@ -61,6 +61,8 @@ from core.sandbox.schemas import (
     RunCommandsRequest,
     RunCommandsResponse,
     SandboxCapabilities,
+    SandboxNodeStatus,
+    SandboxVersion,
     StartSessionRequest,
 )
 from core.site_settings import SiteSnapshot, site_settings
@@ -214,6 +216,8 @@ class FakeSandboxClient:
         self._failures: dict[str, Exception] = {}
         self._next_id = 0
         self.capabilities = SandboxCapabilities()
+        self.version = SandboxVersion(version="v1.0.0")
+        self.node_status = SandboxNodeStatus(runtime="runsc")
         self.browser_start_response = BrowserStartResponse(
             started=True, profile="empty", devtools_port=39222, browser_ws_path="/devtools/browser/guid"
         )
@@ -335,6 +339,14 @@ class FakeSandboxClient:
     async def get_capabilities(self) -> SandboxCapabilities:
         self._record("get_capabilities")
         return self.capabilities
+
+    async def get_version(self) -> SandboxVersion:
+        self._record("get_version")
+        return self.version
+
+    async def get_node_status(self) -> SandboxNodeStatus:
+        self._record("get_node_status")
+        return self.node_status
 
     async def start_browser(
         self, session_id: str, request: BrowserStartRequest, extension_archive: bytes | None
@@ -659,6 +671,18 @@ def allow_internal_networks(monkeypatch) -> Callable[..., None]:
         monkeypatch.setitem(site_settings.__dict__, "allowed_internal_networks", networks_setting)
 
     return allow
+
+
+@pytest.fixture
+def thread_connection(monkeypatch):
+    """``open`` opens the calling thread's database connection, whose close ``close`` then records."""
+    close = Mock()
+
+    def open_connection():
+        connections["default"].ensure_connection()
+        monkeypatch.setattr(connections["default"], "close", close)
+
+    return SimpleNamespace(open=open_connection, close=close)
 
 
 @pytest.fixture

@@ -1,11 +1,10 @@
 import threading
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from automation.agent.workspace.backends import WORKSPACE_FENCE_PERMISSIONS
 from automation.agent.workspace.disk import DiskWorkspace
-from automation.agent.workspace.git_manager import PublishScope
 from automation.agent.workspace.git_runners import LocalGitRunner
 from codebase.clients.base import GitAuthEnv
 
@@ -165,18 +164,6 @@ async def test_for_repo_sibling_runs_git_in_its_clone_and_mints_its_auth(tmp_pat
     assert (await view.authenticated_git())._runner == LocalGitRunner(sibling.gitrepo, auth_env=auth_env)
     sibling.client.get_git_auth_env.assert_called_once_with(sibling.repository)
     ctx.repo.client.get_git_auth_env.assert_not_called()
-
-
-async def test_fast_forward_fetches_with_a_credential_minted_now(tmp_path):
-    ctx = _ctx(tmp_path)
-    workspace = DiskWorkspace(ctx)
-    git = MagicMock(fast_forward=AsyncMock(return_value="advanced"))
-
-    scope = PublishScope(submodules=True)
-    with patch.object(DiskWorkspace, "authenticated_git", AsyncMock(return_value=git)):
-        assert await workspace.fast_forward("chore/x", scope=scope) == "advanced"
-
-    git.fast_forward.assert_awaited_once_with("chore/x", scope=scope)
 
 
 async def test_a_disk_workspace_never_has_a_browser(tmp_path):

@@ -13,13 +13,16 @@ import pytest
 from allauth.mfa.models import Authenticator
 from allauth.socialaccount.models import SocialAccount
 from bs4 import BeautifulSoup
+from notifications.models import RunAudience
 from notifications.needs_you import NeedsYou
+from sessions.models import RunStatus
 
 from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.htmltree import TextByTestId
+from tests.unit_tests.sessions.conftest import make_run, subscribe
 
 
 @pytest.fixture
@@ -311,6 +314,22 @@ class TestUserUpdateView:
         )
         assert response.status_code == 200
         assert response.context["form"].errors
+
+    def test_switching_a_subscriber_off_or_on_pokes_them_and_the_admins_about_a_waiting_question(
+        self, admin_client, admin_user, member_user, service_account
+    ):
+        subscribe(service_account, "acme/api", member_user)
+        question = make_run(session_id="rt-question", status=RunStatus.WAITING_INPUT, user=service_account)
+        RunAudience.objects.create(run=question, user=member_user)
+        url = reverse("user_update", kwargs={"pk": member_user.pk})
+        fields = {"name": "Member", "email": member_user.email, "role": Role.MEMBER}
+
+        for is_active in ("false", "true"):
+            response, poked = _poked(lambda: admin_client.post(url, fields | {"is_active": is_active}))  # noqa: B023
+
+            assert response.status_code == 302
+            assert User.objects.get(pk=member_user.pk).is_active is (is_active == "true")
+            assert poked == {member_user.pk, admin_user.pk}
 
     def test_passkeys_in_context(self, admin_client, member_user):
         _create_passkey(member_user, name="alice-key")

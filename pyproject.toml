@@ -323,6 +323,7 @@ ini_options.markers = [
   "memory: scored eval of repository-memory extraction and consolidation (paid model calls)",
   "own_replies: test registers its own webhook reply responses; skips the blanket sendMessage mock",
   "sandbox: integration test against a real sandbox executor",
+  "session_url: integration eval of the agent linking to its own session only when asked (paid model calls)",
   "skills: integration test of built-in agent skills",
   "subagents: integration test of the explore subagent's tools and report (paid model calls)",
   "todos: integration test that multi-step work is planned with write_todos (paid model calls)",

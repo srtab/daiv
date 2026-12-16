@@ -79,7 +79,7 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 ### Sign in with a passkey
 
-A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one under **Passkeys** in the account menu at the bottom of the sidebar. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
+A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
 ### Create the OAuth app
 
@@ -194,14 +194,14 @@ A service account has a name and nothing else a person has:
 
 A job its keys submit on one of [its repositories](#list-a-service-accounts-repositories) runs as the service account. Its runs show under its name in [spend](../features/spend.md), it has its own [rate limit](../features/jobs-api.md#rate-limiting) bucket at the site's jobs rate, and its runs load its own [MCP servers](#give-a-service-account-mcp-servers). A job of its that starts a new session runs on its [default model and thinking level](#set-a-service-accounts-default-model-and-thinking-level) where the job names none. The jobs keep working after the person who set it up is deactivated.
 
-Its keys see only the service account's own sessions, runs, spend records and session files, on every API. They never see a person's.
+Its keys see only the service account's own sessions, runs, spend records and session files, on every API, and [answer](../features/sessions.md#who-can-answer-a-session) only its own sessions. They never see a person's.
 
 A service account gets no notifications: the people who hear its runs get them in its place. When a run ends, DAIV picks them once:
 
 - The run's eligible subscribers: the people [subscribed](#subscribe-people-to-a-service-accounts-repositories) to its session's main repository on the service account's list who are active and can read every repository of the session, the submodules DAIV fetched in it included.
 - When none is eligible, every active admin, marked **As admin**.
 
-They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications.
+They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a [waiting question](#when-a-waiting-question-moves-to-the-admins) changes hands afterwards, in **Needs you**.
 
 Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
@@ -261,6 +261,14 @@ A subscription stays when its person loses access or is deactivated, so they hea
 
 Removing a repository from the list removes its subscribers too: the remove dialog names them.
 
+### When a waiting question moves to the admins
+
+A question a service account's run asked stays in the [Needs you](../features/sessions.md#home) of the subscribers who heard it while they are active and subscribe to the session's main repository. Once none of them does, the question moves to every active admin, marked **As admin**. This happens when you remove the repository from the list, or unsubscribe, deactivate or delete the last of them. The session's page then tells an admin why, under **You got this as an admin.**
+
+The question goes back to a subscriber who heard it once you subscribe them again or activate them. DAIV sends no notification when a question moves either way. A subscriber who loses read access stops seeing the question, but doesn't pass it to the admins.
+
+Only questions move. Failures, findings and paused sessions stay with the people DAIV picked when the run ended.
+
 ### Create and revoke a service account's API keys
 
 To create a key:
@@ -298,11 +306,11 @@ DAIV keeps the saved values and shows **DAIV can't use** and the model under the
 
 ### A service account that can't run
 
-While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](../features/jobs-api.md#error-responses) and the chat API, and an error on the [MCP endpoint](../features/mcp-endpoint.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A schedule it owns fails on its own, as [When a schedule can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run) describes.
+While a service account's default model can't be used, for example after its provider is switched off, DAIV refuses every job of its that starts a new session and names no `agent_model`: `400` on the [Jobs API](../features/jobs-api.md#error-responses) and on the chat API's hand-off, and an error on the [MCP endpoint](../features/mcp-endpoint.md). DAIV checks the repositories first, so a job on a repository out of its reach still answers as not found. Its jobs that name a model, and the ones that continue a session, still run. A chat the account opens itself through the chat API never uses the default model: naming no model, it runs on the repository's or the site's. A schedule it owns fails on its own, as [When a schedule can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run) describes.
 
 On the first refused job, every active admin gets one [notification](../features/notifications.md#what-produces-a-notification) naming the account and the model, and a **Can't run** item in their [Needs you](../features/sessions.md#home) that opens the account's page. Later refused jobs send nothing more until the state ends. While it lasts, the account's page shows a **Can't run** badge and a banner saying since when, its **Model** pill is marked stale, and its row under **Admin** → **Users** shows **Can't run**. An inactive service account shows **Inactive** and none of these.
 
-The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its that ran on the default model again, for example after its provider is switched back on. A later refused job notifies every active admin again.
+The state ends when an admin saves the account's model, another one or **Use the default**, or when DAIV accepts a job of its on the default model again or one of its schedules starts on it at a scheduled time, for example after its provider is switched back on. A later refused job notifies every active admin again.
 
 ### Deactivate a service account
 
@@ -311,7 +319,16 @@ Deactivate a service account to have DAIV reject its integration's calls at once
 1. On the service account's page, select **Deactivate**.
 2. In the dialog, select **Deactivate**.
 
-The page shows **Inactive**. While a service account is inactive, DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md). Runs it already submitted carry on. Select **Activate** to accept its keys again; revoked and expired keys stay rejected.
+The page shows **Inactive**. While a service account is inactive:
+
+- DAIV rejects all its API keys on the [Jobs API](../features/jobs-api.md), the chat, sessions and spend APIs and the [MCP endpoint](../features/mcp-endpoint.md).
+- Its [schedules don't start](../features/scheduled-jobs.md#how-scheduled-runs-start) at their scheduled times.
+- DAIV starts no run to [fix CI](../features/pipeline-watch.md#how-it-works) on its merge requests.
+- Its failing schedules, its **Can't run** state and its keys leave every admin's [Needs you](../features/sessions.md#home).
+
+The jobs it already submitted carry on: a queued one still runs, and a finished delegated batch still resumes the run that delegated it.
+
+Select **Activate** to accept its keys again; revoked and expired keys stay rejected. Its items that still apply return to **Needs you**. DAIV doesn't start the CI fixes the account missed.
 
 ### Give a service account MCP servers
 
@@ -327,7 +344,7 @@ A service account's runs load every global MCP server and its own personal serve
 
 ## Account pages
 
-Every signed-in user, member or admin, has these pages. All but **Home** open from the account menu at the bottom of the sidebar.
+Every signed-in user, member or admin, has these pages. All but **Home** are under **You** in the sidebar's **Settings** menu, the cog beside your account.
 
 | Page | Route | What it does |
 |------|-------|--------------|

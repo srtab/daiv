@@ -249,6 +249,15 @@ class SandboxCapabilities(BaseModel):
     browser: bool = Field(default=False, description="Whether the service can run a browser beside a session.")
 
 
+class SandboxVersion(BaseModel):
+    version: str = Field(description="The service's version, such as 'v1.0.0', or a build's label, such as 'sha-…'.")
+
+
+class SandboxNodeStatus(BaseModel):
+    runtime: str = Field(default="", description="The container runtime the answering node starts sessions with.")
+    clock_warning: str = Field(default="", description="Why the node's clock may be wrong; empty when it is not.")
+
+
 class BrowserStartRequest(BaseModel):
     memory_bytes: int = Field(
         ge=256 << 20, description="Memory limit of the browser container, in bytes; at least 256 MiB."

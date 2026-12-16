@@ -2,20 +2,22 @@
 {% comment %}
 Context:
 - session: the row's session, from ``Session.objects.with_row_runs``.
+- statuses: ``sessions.filters.STATUS_CHOICES``.
 {% endcomment %}
 {% with latest=session.latest_runs|first %}
-{% with variant=latest.status|status_variant %}
-<div class="session-row group{% if latest.status == 'FAILED' %} session-row--failed{% endif %}"
-     {% if latest %}data-run-id="{{ latest.id }}" data-run-status="{{ latest.status }}"
-     :class="rowClass('{{ latest.id }}', '{{ latest.status }}')"{% endif %}>
+{% with status=latest.session_status %}
+{% with variant=status|status_variant label=statuses|option_label:status %}
+<div class="session-row group{% if status == 'FAILED' %} session-row--failed{% endif %}"
+     {% if latest %}data-run-id="{{ latest.id }}" data-run-status="{{ status }}"
+     :class="rowClass('{{ latest.id }}', '{{ status }}')"{% endif %}>
     <a href="{% url 'session_detail' thread_id=session.thread_id %}" class="absolute inset-0"
        aria-label="{% translate 'View session' %}"></a>
 
     <span class="status-dot status-dot-{{ variant }}{% if variant != 'running' and variant != 'waiting' %} hidden{% endif %}"
-          {% if latest %}:class="dotClass('{{ latest.id }}', '{{ latest.status }}')"{% endif %}></span>
+          {% if latest %}:class="dotClass('{{ latest.id }}', '{{ status }}')"{% endif %}></span>
     <span class="sr-only"
-          {% if latest %}x-text="statusLabel('{{ latest.id }}', '{{ latest.get_status_display }}')"{% endif %}>
-        {{ latest.get_status_display }}
+          {% if latest %}x-text="statusLabel('{{ latest.id }}', '{{ label }}')"{% endif %}>
+        {{ label }}
     </span>
 
     <span class="session-row__hint shrink-0 text-text-faint" title="{{ session.get_origin_display }}">
@@ -63,5 +65,6 @@ Context:
         {% icon "chevron-right" "h-3.5 w-3.5 text-text-faint transition-colors group-hover:text-text-muted" %}
     </div>
 </div>
+{% endwith %}
 {% endwith %}
 {% endwith %}

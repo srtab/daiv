@@ -36,7 +36,16 @@ from codebase.models import RepositoryCatalog
 from codebase.repo_config import RepositoryConfig
 from sessions.delegation import Delegations
 from sessions.inbox_display import stopped_after
-from sessions.models import EventKind, MergeRequestOwnership, QuietReason, Run, RunStatus, Session, SessionOrigin
+from sessions.models import (
+    EventKind,
+    MergeRequestOwnership,
+    QuietReason,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionStatus,
+)
 from sessions.pipeline_watch.policy import WatchPolicy
 from sessions.pipeline_watch.store import ci_results, latest_ci_results, on_newest_commit
 from sessions.templatetags.session_tags import session_title, status_variant
@@ -75,7 +84,8 @@ def retry_for(runs: list[Run], turns: list[dict[str, Any]], continuation: Contin
 
 
 def latest_run_payload(runs: list[Run], retry: str) -> dict[str, str] | None:
-    """The newest of ``runs`` (oldest first) as the header's status pill and the Retry on its marker read it.
+    """The newest of ``runs`` (oldest first, read :meth:`~sessions.managers.RunQuerySet.with_session_status`) as the
+    header's status pill and the Retry on its marker read it.
 
     ``retry`` is what ``retry_for`` returned for the same runs.
     """
@@ -84,8 +94,8 @@ def latest_run_payload(runs: list[Run], retry: str) -> dict[str, str] | None:
     latest = runs[-1]
     return {
         "marker_id": marker_id(latest),
-        "label": str(latest.get_status_display()),
-        "variant": status_variant(latest.status),
+        "label": str(SessionStatus(latest.session_status).label),
+        "variant": status_variant(latest.session_status),
         "finished_at": latest.finished_at.isoformat() if latest.finished_at else "",
         "retry": retry,
     }

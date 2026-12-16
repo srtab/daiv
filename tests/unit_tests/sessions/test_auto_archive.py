@@ -56,6 +56,7 @@ class TestMergeArchive:
 
         assert set(archived) == {owner.session_id, "review", "issue"}
         assert not await Session.objects.filter(archived_at__isnull=True).aexists()
+        assert not await Session.objects.filter(archived_by_merge=False).aexists()
 
     async def test_another_repository_or_merge_request_is_left_alone(self):
         other_repo = await Session.objects.acreate(thread_id="other-repo", origin=SessionOrigin.CHAT, repo_id="o/r")
@@ -120,6 +121,7 @@ class TestMergeArchive:
         await Run.objects.filter(session=leg).aupdate(status=RunStatus.SUCCESSFUL)
 
         assert await sync_to_async(MergeArchive.settle)("leg") == ["coord"]
+        assert (await Session.objects.aget(pk="coord")).archived_by_merge
 
     async def test_a_session_owning_another_open_merge_request_waits_for_that_merge_not_a_run(self):
         merged = await _merged("s")
@@ -164,6 +166,14 @@ class TestMergeArchive:
         assert await MergeArchive("group/repo", 7).aarchive() == []
         assert not await ArchivedMerge.objects.aexists()
 
+    async def test_a_merge_redelivered_after_an_unarchive_spares_a_session_archived_before_it(self):
+        await _merged("s")
+        await Session.objects.filter(pk="s").aupdate(archived_at=timezone.now())
+
+        assert await MergeArchive("group/repo", 7).aarchive() == []
+        await Session.objects.filter(pk="s").aupdate(archived_at=None)
+        assert await MergeArchive("group/repo", 7).aarchive() == []
+
     async def test_a_session_no_merge_left_pending_is_not_settled(self):
         await Session.objects.acreate(thread_id="s", origin=SessionOrigin.CHAT, repo_id="group/repo")
 
@@ -206,6 +216,158 @@ class TestMergeArchive:
             await MergeArchive("group/repo", 7).aarchive()
 
         poke.assert_called_once_with("s", needs_you=True)
+
+
+def _archived(*, by_merge: bool = True, **fields) -> Session:
+    defaults = {"origin": SessionOrigin.API_JOB, "repo_id": "group/repo", "ref": "daiv/fix"}
+    return Session.objects.create(
+        thread_id="s", archived_at=timezone.now(), archived_by_merge=by_merge, **(defaults | fields)
+    )
+
+
+def _published(
+    session: Session, iid: int, branch: str, *, repo_id: str = "group/repo", merged: bool = True, closed: bool = True
+) -> None:
+    MergeRequestOwnership.objects.create(
+        repo_id=repo_id,
+        merge_request_iid=iid,
+        session=session,
+        source_branch=branch,
+        closed_at=timezone.now() if closed else None,
+        merged=merged,
+    )
+
+
+@pytest.mark.django_db
+class TestMergeLeavesASessionListed:
+    def _listed(self) -> Session:
+        session = Session.objects.create(thread_id="s", origin=SessionOrigin.CHAT, repo_id="group/api", ref="daiv/api")
+        SessionRepository.objects.create(session=session, position=1, repo_id="group/web", ref="daiv/web")
+        return session
+
+    def _refs(self) -> tuple[str, str]:
+        session = Session.objects.get(pk="s")
+        assert session.archived_at is None
+        return session.ref, session.extra_repositories.get().ref
+
+    @pytest.mark.parametrize(
+        ("merged", "still_open", "refs"),
+        [
+            (("group/api", "daiv/api"), ("group/web", "daiv/web"), ("", "daiv/web")),
+            (("group/web", "daiv/web"), ("group/api", "daiv/api"), ("daiv/api", "")),
+        ],
+        ids=["main-merged", "extra-merged"],
+    )
+    def test_the_repository_that_merged_goes_back_to_its_default_branch(self, merged, still_open, refs):
+        session = self._listed()
+        _published(session, 7, merged[1], repo_id=merged[0])
+        _published(session, 3, still_open[1], repo_id=still_open[0], merged=False, closed=False)
+
+        with patch("sessions.auto_archive.session_changed", new=Mock()) as poke:
+            assert MergeArchive(merged[0], 7)._archive() == []
+
+        assert self._refs() == refs
+        poke.assert_called_once_with("s")
+
+    def test_a_branch_with_a_newer_merge_request_that_closed_unmerged_is_kept(self):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+        _published(session, 8, "daiv/api", repo_id="group/api", merged=False)
+        _published(session, 3, "daiv/web", repo_id="group/web", merged=False, closed=False)
+
+        MergeArchive("group/api", 7)._archive()
+
+        assert self._refs() == ("daiv/api", "daiv/web")
+
+    def test_a_session_waiting_for_its_run_to_end_leaves_the_branch_too(self):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+        Run.objects.create(
+            session=session, trigger_type=SessionOrigin.CHAT, repo_id="group/api", status=RunStatus.RUNNING
+        )
+
+        MergeArchive("group/api", 7)._archive()
+
+        assert self._refs() == ("", "daiv/web")
+
+    def test_an_archived_session_keeps_the_branch_it_worked_on_until_it_is_unarchived(self):
+        session = self._listed()
+        _published(session, 7, "daiv/api", repo_id="group/api")
+
+        assert MergeArchive("group/api", 7)._archive() == ["s"]
+        assert Session.objects.get(pk="s").ref == "daiv/api"
+
+        MergeArchive.unarchive("s")
+        assert self._refs() == ("", "daiv/web")
+
+
+@pytest.mark.django_db
+class TestReopen:
+    def _reopen(self, session: Session) -> Session:
+        MergeArchive.reopen(session)
+        return Session.objects.get(pk=session.pk)
+
+    def test_a_session_a_merge_archived_comes_back_on_its_default_branch(self):
+        session = _archived()
+        _published(session, 7, "daiv/fix")
+
+        with patch("sessions.auto_archive.session_changed", new=Mock()) as poke:
+            reopened = self._reopen(session)
+
+        assert (reopened.archived_at, reopened.archived_by_merge, reopened.ref) == (None, False, "")
+        poke.assert_called_once_with("s", needs_you=True)
+
+    def test_a_session_a_person_archived_stays_archived(self):
+        session = _archived(by_merge=False)
+        _published(session, 7, "daiv/fix")
+
+        reopened = self._reopen(session)
+
+        assert (reopened.archived_at is not None, reopened.ref) == (True, "daiv/fix")
+
+    def test_a_branch_whose_merge_request_was_only_closed_is_kept(self):
+        session = _archived()
+        _published(session, 7, "daiv/first")
+        _published(session, 8, "daiv/fix", merged=False)
+
+        assert self._reopen(session).ref == "daiv/fix"
+
+    def test_a_merged_branch_published_from_again_is_kept(self):
+        session = _archived()
+        _published(session, 7, "daiv/fix")
+        _published(session, 8, "daiv/fix", merged=False, closed=False)
+
+        assert self._reopen(session).ref == "daiv/fix"
+
+    def test_a_merged_merge_requests_session_keeps_the_branch_it_published_since(self):
+        ArchivedMerge.objects.create(repo_id="group/repo", merge_request_iid=7)
+        session = _archived(origin=SessionOrigin.MR_WEBHOOK, ref="daiv/since", merge_request_iid=7)
+        _published(session, 8, "daiv/since", merged=False)
+
+        assert self._reopen(session).ref == "daiv/since"
+
+    def test_the_session_of_a_merged_merge_request_daiv_only_reviewed_leaves_its_branch(self):
+        ArchivedMerge.objects.create(repo_id="group/repo", merge_request_iid=7)
+        session = _archived(origin=SessionOrigin.MR_WEBHOOK, ref="feat/theirs", merge_request_iid=7)
+
+        assert self._reopen(session).ref == ""
+
+    def test_only_the_extra_repositories_on_a_merged_branch_leave_it(self):
+        session = _archived()
+        for position, repo_id in enumerate(("group/merged", "group/unmerged", "group/unpushed"), start=1):
+            SessionRepository.objects.create(
+                session=session, position=position, repo_id=repo_id, ref="daiv/fix", merge_request_iid=3
+            )
+        _published(session, 3, "daiv/fix", repo_id="group/merged")
+        ArchivedMerge.objects.create(repo_id="group/unpushed", merge_request_iid=3)
+
+        reopened = self._reopen(session)
+
+        refs = dict(session.extra_repositories.values_list("repo_id", "ref"))
+        assert (reopened.ref, refs) == (
+            "daiv/fix",
+            {"group/merged": "", "group/unmerged": "daiv/fix", "group/unpushed": ""},
+        )
 
 
 @pytest.mark.django_db

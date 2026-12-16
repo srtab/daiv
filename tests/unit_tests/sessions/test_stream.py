@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from django.urls import reverse
+from django.utils import timezone
 
 import pytest
+from asgiref.sync import sync_to_async
 from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.views import SessionStreamView
 
 from accounts.models import User
 
@@ -76,10 +80,23 @@ class TestSessionStreamView:
         """session_stream URL resolves to SessionStreamView, not SessionDetailView."""
         from django.urls import resolve
 
-        from sessions.views import SessionStreamView
-
         match = resolve(reverse("session_stream"))
         assert match.func.view_class is SessionStreamView
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("fields", "status"), [({}, "FAILED"), ({"cancel_requested_at": timezone.now()}, "STOPPED")])
+async def test_a_run_that_was_stopped_is_sent_as_stopped_and_ends_the_stream(user, monkeypatch, fields, status):
+    monkeypatch.setattr("sessions.views.POLL_INTERVAL", 0)
+    session = await sync_to_async(_create_session)(user=user)
+    run = await sync_to_async(_create_run)(session, user=user, status=RunStatus.FAILED, **fields)
+
+    frames = [frame async for frame in SessionStreamView()._stream([run.id], user)]
+
+    assert [json.loads(frame.removeprefix("data: ")) for frame in frames] == [
+        {"id": str(run.id), "status": status},
+        {"done": True, "complete": True},
+    ]
 
 
 @pytest.fixture

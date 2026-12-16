@@ -28,6 +28,7 @@ from notifications.tasks import (
     reclassify_missing_envelopes_cron_task,
     redrive_missing_notifications_cron_task,
 )
+from sessions.inbox.merge_request_jobs import NOT_STARTED_ACCESS_DENIED, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.legs import NOT_RUN_CLOSED, NOT_RUN_MERGED
 from sessions.models import EventKind, EventState, Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 
@@ -1196,6 +1197,33 @@ async def test_a_leg_follow_up_not_run_is_all_clear_with_why_and_no_model_call(l
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("error_message", "status", "notified"),
+    [
+        (NOT_STARTED_MERGED, EnvelopeStatus.ALL_CLEAR, 0),
+        (NOT_STARTED_CLOSED, EnvelopeStatus.ALL_CLEAR, 0),
+        (NOT_STARTED_ACCESS_DENIED, EnvelopeStatus.FAILED, 1),
+    ],
+)
+async def test_a_job_whose_merge_request_ended_before_it_started_notifies_no_one(
+    member_user, email_binding, error_message, status, notified
+):
+    session = await Session.objects.acreate(
+        thread_id=str(uuid.uuid4()), origin=SessionOrigin.API_JOB, repo_id="x/y", user=member_user
+    )
+    run = await Run.objects.acreate(
+        session=session, trigger_type=SessionOrigin.API_JOB, repo_id="x/y", status=RunStatus.FAILED,
+        error_message=error_message, user=member_user, finished_at=timezone.now(),
+    )  # fmt: skip
+
+    await classify_run_task.func(str(run.pk))
+
+    envelope = await RunEnvelope.objects.aget(run=run)
+    assert (envelope.status, envelope.summary) == (status, error_message)
+    assert await Notification.objects.filter(recipient=member_user).acount() == notified
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_any_other_failed_run_is_still_failed():
     run = await _make_scheduled_run(status=RunStatus.FAILED, error_message="Not run: something else", response_text="")
 
@@ -1247,13 +1275,13 @@ def test_redrive_of_a_service_accounts_batch_expects_no_rollup_for_a_member_whos
 EXPIRES = datetime(2027, 3, 10, 12, 0, tzinfo=UTC)
 EXPIRING_SUBJECT = 'RT\'s API key "RT production" expires on Mar 10, 2027'
 EXPIRING_BODY = (
-    "RT's API key \"RT production\" expires on Mar 10, 2027. After that, DAIV rejects RT's calls that use it, and RT's "
-    "scrip doesn't show errors. Create a new key on RT's page, put it in the integration, then revoke this one."
+    "RT's API key \"RT production\" expires on Mar 10, 2027. After that, DAIV rejects RT's calls that use it, and RT "
+    "may not show an error. Create a new key on RT's page, put it in the integration, then revoke this one."
 )
 EXPIRED_SUBJECT = 'RT\'s API key "RT production" expired on Mar 10, 2027'
 EXPIRED_BODY = (
-    "RT's API key \"RT production\" expired on Mar 10, 2027. DAIV now rejects RT's calls that use it, and RT's scrip "
-    "doesn't show errors. If the integration still uses it, create a new key on RT's page and put it in the "
+    "RT's API key \"RT production\" expired on Mar 10, 2027. DAIV now rejects RT's calls that use it, and RT may "
+    "not show an error. If the integration still uses it, create a new key on RT's page and put it in the "
     "integration. Then revoke this key."
 )
 

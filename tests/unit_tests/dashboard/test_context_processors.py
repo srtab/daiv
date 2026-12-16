@@ -8,10 +8,13 @@ from django.urls import reverse
 
 import pytest
 from dashboard.context_processors import _resolve_active_section, nav, running_jobs_count, sidebar_state
-from dashboard.sidebar import SidebarLists
+from dashboard.sidebar import NeedsYouGroup, Sidebar, SidebarLists
+from notifications.context_processors import unread_notification_count
+from notifications.needs_you import NeedsYou
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import User
+from tests.unit_tests.dashboard.factories import make_run, make_session
 
 
 def _nav_for(user) -> dict:
@@ -156,6 +159,14 @@ class TestResolveActiveSection:
         request.resolver_match = type("Match", (), {"view_name": view_name})()
         assert _resolve_active_section(request) == "mcp_servers"
 
+    @pytest.mark.parametrize(
+        ("view_name", "section"), [("session_new_chat", "new_session"), ("session_detail", "sessions")]
+    )
+    def test_a_new_session_has_a_section_of_its_own(self, view_name, section):
+        request = RequestFactory().get("/")
+        request.resolver_match = type("Match", (), {"view_name": view_name})()
+        assert _resolve_active_section(request) == section
+
     @pytest.mark.parametrize("view_name", ["schedule_detail", "schedule_next_runs"])
     def test_schedules_section_covers_the_detail_page(self, view_name):
         request = RequestFactory().get("/")
@@ -187,7 +198,12 @@ class TestNavSidebar:
             ("schedule_list", False),
             ("insights", False),
             ("session_list", False),
-            ("user_channels", False),
+            ("notifications:list", False),
+            ("user_channels", True),
+            ("api_key_create", True),
+            ("api_key_revoke", True),
+            ("mfa_index", True),
+            ("mfa_reauthenticate_webauthn", True),
         ],
     )
     def test_settings_mode_is_on_for_settings_sections(self, member_user, view_name, settings_mode):
@@ -208,20 +224,74 @@ class TestNavSidebar:
             nav(_request_at(member_user, "dashboard"))
 
     def test_sidebar_is_flagged_failed_on_database_error(self, member_user, mocker):
-        sidebar = mocker.patch("dashboard.context_processors.Sidebar")
-        sidebar.return_value.lists.side_effect = DatabaseError("connection lost")
+        mocker.patch.object(Sidebar, "lists", side_effect=DatabaseError("connection lost"))
 
-        assert sidebar_state(_request_at(member_user, "dashboard"), member_user) == SidebarLists(failed=True)
+        assert sidebar_state(_request_at(member_user, "dashboard")) == SidebarLists(failed=True)
+
+    def test_unreadable_lists_leave_what_needs_you(self, member_user, mocker, caplog):
+        sessions = [make_session(member_user, minutes_ago=ago) for ago in range(4)]
+        for session in sessions:
+            make_run(session, RunStatus.WAITING_INPUT)
+        mocker.patch.object(Sidebar, "session_rows", side_effect=DatabaseError("connection lost"))
+
+        with caplog.at_level("ERROR"):
+            state = sidebar_state(_request_at(member_user, "session_detail", thread_id=sessions[0].thread_id))
+
+        assert (state.failed, state.sessions, state.schedules) == (True, (), ())
+        group = state.needs_you
+        assert (group.failed, group.total, group.more) == (False, 4, 1)
+        assert [(row.item.thread_id, row.session, row.active) for row in group.rows] == [
+            (sessions[0].thread_id, None, True),
+            (sessions[1].thread_id, None, False),
+            (sessions[2].thread_id, None, False),
+        ]
+        assert [record.name for record in caplog.records] == ["daiv.dashboard"]
+
+    def test_an_unreadable_needs_you_leaves_the_lists_and_is_tried_once(self, member_user, mocker, caplog):
+        session = make_session(member_user)
+        items = mocker.patch.object(NeedsYou, "items", side_effect=DatabaseError("connection lost"))
+        request = _request_at(member_user, "dashboard")
+
+        with caplog.at_level("ERROR"):
+            state = sidebar_state(request)
+            assert unread_notification_count(request)["needs_you_count"] == 0
+
+        assert state.needs_you == NeedsYouGroup(failed=True)
+        assert (state.failed, [row.thread_id for row in state.sessions]) == (False, [session.thread_id])
+        assert items.call_count == 1
+        assert [record.name for record in caplog.records] == ["daiv.notifications"]
 
     @pytest.mark.parametrize(
         ("view_name", "viewing"), [("session_detail", "thread-1"), ("session_artifact_detail", ""), ("dashboard", "")]
     )
     def test_viewing_comes_from_the_session_detail_url(self, member_user, mocker, view_name, viewing):
-        spy = mocker.patch("dashboard.context_processors.Sidebar")
+        spy = mocker.patch.object(Sidebar, "for_request")
         spy.return_value.lists.return_value = SidebarLists()
         request = _request_at(member_user, view_name, thread_id="thread-1")
 
-        sidebar_state(request, member_user)
+        sidebar_state(request)
 
-        spy.assert_called_once_with(member_user, viewing=viewing)
+        spy.assert_called_once_with(request, viewing=viewing, viewing_schedule=None)
         assert nav(request)["nav_session_thread_id"] == viewing
+
+    @pytest.mark.parametrize(
+        ("view_name", "kwargs", "viewing_schedule"),
+        [
+            ("schedule_detail", {"pk": 7}, 7),
+            ("schedule_delete", {"pk": 7}, 7),
+            ("schedule_create", {}, None),
+            ("schedule_template_update", {"pk": 7}, None),
+            ("user_update", {"pk": 7}, None),
+        ],
+    )
+    def test_the_viewed_schedule_is_the_one_a_schedules_page_names(
+        self, member_user, mocker, view_name, kwargs, viewing_schedule
+    ):
+        spy = mocker.patch.object(Sidebar, "for_request")
+        spy.return_value.lists.return_value = SidebarLists()
+        request = _request_at(member_user, view_name, **kwargs)
+
+        sidebar_state(request)
+
+        spy.assert_called_once_with(request, viewing="", viewing_schedule=viewing_schedule)
+        assert nav(request)["nav_schedule_id"] == viewing_schedule

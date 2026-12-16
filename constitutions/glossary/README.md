@@ -32,7 +32,7 @@ as far as the next reader is concerned.
 | Rocket.Chat account | The Rocket.Chat account DAIV posts notifications as, whose `_id` and personal access token the Rocket Chat settings hold | bot user |
 | Schedule | A saved job that submits runs on a cron schedule, or once | cron job |
 | Inbox event | Something that happened which concerns a Session: a CI result, a mention, a queued chat message, a follow-up job, a leg follow-up, a delegated batch finishing (`InboxEvent`). It wakes the agent or is only remembered | message, notification |
-| Needs you | What is waiting on a person now, derived from their sessions and schedules: a question, a failure, a paused session or a finding of a job they started (`notifications.needs_you.NeedsYou`). Home, the **Notifications** badge and the notifications page show it | inbox, to-do |
+| Needs you | What is waiting on a person now, derived from their sessions and schedules: a question, a failure, a paused session or a finding of a job they started (`notifications.needs_you.NeedsYou`). Home, the sidebar's **Needs you** group and the notifications page show it | inbox, to-do |
 | Owning session | The Session that most recently published a merge request, among the sessions of the person who first published it (`MergeRequestOwnership`) | MR thread |
 | Next run | A QUEUED Run that waking events join while their Session is busy: one per branch and requester | queued job |
 | Coordinator | The session whose run delegated work with `delegate_jobs`, and which is resumed when its batch finishes | parent job, orchestrator |

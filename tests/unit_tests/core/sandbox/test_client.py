@@ -536,6 +536,45 @@ async def test_get_capabilities_raises_on_other_errors():
         await client.get_capabilities()
 
 
+async def test_get_version_reads_the_service_answer():
+    client = _open_client(get=_response("GET", 200, {"version": "v0.6.1"}))
+    assert (await client.get_version()).version == "v0.6.1"
+    client._client.get.assert_awaited_once_with("-/version/", timeout=5)
+
+
+async def test_get_version_is_empty_from_a_service_without_the_endpoint():
+    client = _open_client(get=_response("GET", 404))
+    assert (await client.get_version()).version == ""
+
+
+async def test_get_version_raises_on_other_errors():
+    client = _open_client(get=_response("GET", 500))
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_version()
+
+
+async def test_get_node_status_reads_the_runtime_and_clock_warning_and_ignores_the_rest():
+    body = {"node": "n1", "sessions": 2, "clocksource": "hpet", "runtime": "runc", "clock_warning": "clock is hpet"}
+    client = _open_client(get=_response("GET", 200, body))
+
+    status = await client.get_node_status()
+
+    assert (status.runtime, status.clock_warning) == ("runc", "clock is hpet")
+    client._client.get.assert_awaited_once_with("-/node/", timeout=5)
+
+
+async def test_get_node_status_is_empty_from_a_service_without_the_endpoint():
+    client = _open_client(get=_response("GET", 404))
+    status = await client.get_node_status()
+    assert (status.runtime, status.clock_warning) == ("", "")
+
+
+async def test_get_node_status_raises_on_a_node_that_cannot_answer():
+    client = _open_client(get=_response("GET", 503))
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_node_status()
+
+
 async def test_start_browser_sends_the_request_and_archive_as_multipart():
     from core.sandbox.schemas import BrowserStartRequest
 

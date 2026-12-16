@@ -43,7 +43,8 @@ async def submit_job(request: HttpRequest, payload: JobSubmitRequest):
 
     If ``thread_id`` is supplied, the new job continues an existing thread: exactly one
     repo must be provided (a multi-repository session also takes its full list) and the
-    session owning that thread must belong to the caller and not be archived for them.
+    session owning that thread must belong to the caller. One a person archived is refused;
+    one archived when its merge request merged is unarchived and continues.
     If the session is busy, the job joins its next run for the job's branch (``QUEUED``), which
     other jobs on that branch may share, and so their ``job_id``.
 

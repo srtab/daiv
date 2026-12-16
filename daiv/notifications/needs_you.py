@@ -1,19 +1,22 @@
 """Needs you: what is waiting on a user, derived from the state of their sessions and schedules.
 
-Home's panel, the sidebar badge and the notifications page all read it, so they show the same list and number.
+Home's panel, the sidebar's group and the notifications page all read it, so they show the same list and number.
 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the
-session, and every active admin while an ended run has none stored; its failing schedules, and an active one that
-can't run because DAIV refuses its new jobs for its default model, reach every active admin, as does each unrevoked key
-of an active one in its last ``EXPIRES_SOON_DAYS`` days or past its expiry. A service account's own Needs you is empty.
+session, and every active admin while an ended run has none stored. Its waiting question reaches whoever hears it now
+(``RunAudienceQuerySet.hearing_now``). An active account's failing schedules, the account itself while DAIV refuses its
+new jobs for its default model, and each of its unrevoked keys in its last ``EXPIRES_SOON_DAYS`` days or past its
+expiry reach every active admin. A service account's own Needs you is empty.
 """
 
+import logging
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
-from django.db.models import BooleanField, Case, Exists, F, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db import Error as DatabaseError
+from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, QuerySet, Subquery, Value, When
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -40,6 +43,8 @@ from schedules.models import ScheduledJob
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+
+logger = logging.getLogger("daiv.notifications")
 
 # Each item stays until a newer run supersedes it, but findings and a given-up CI watch leave after 7 days and a
 # failure 14 days after it finished; a question leaves only at MAX_AGE, a schedule when it can run again.
@@ -79,6 +84,8 @@ class NeedsYouItem(NamedTuple):
     as_admin: bool = False
     time: str = ""
     """A ready time phrase, shown in place of ``at``'s."""
+    thread_id: str = ""
+    """The session the item is about; blank for a schedule, an account or a key."""
 
     @property
     def severity(self) -> int:
@@ -88,7 +95,8 @@ class NeedsYouItem(NamedTuple):
 class NeedsYou:
     """What is waiting on ``user`` now: the runs that are the newest in their session and left them something to do,
     the paused sessions and the failing schedules they hear. ``as_admin`` marks an item a reader hears only because
-    they are an admin: the admin fallback of a service account's run, or a service account's schedule."""
+    they are an admin: the admin fallback of a service account's run, a question of one that no subscriber holds, or a
+    service account's schedule."""
 
     def __init__(self, user: User):
         self.user = user
@@ -96,6 +104,24 @@ class NeedsYou:
         self._active_since = self.now - MAX_AGE
         self._rules = self._rules_at(self.now)
         self._is_active_admin = user.is_admin and user.is_active
+
+    @classmethod
+    def of_request(cls, request) -> list[NeedsYouItem]:
+        """``items`` of the request's user, read once and kept on the request, so all a page shows of them agrees.
+
+        A failed read is kept too: it is logged once, here, and every call raises its ``DatabaseError``.
+        """
+        read = getattr(request, "_daiv_needs_you", None)
+        if read is None:
+            try:
+                read = cls(request.user).items()
+            except DatabaseError as error:
+                logger.exception("Failed to read what needs user %s", request.user.pk)
+                read = error
+            request._daiv_needs_you = read
+        if isinstance(read, DatabaseError):
+            raise read
+        return read
 
     @staticmethod
     def lists_envelope(trigger_type: str, status: str) -> bool:
@@ -105,16 +131,7 @@ class NeedsYou:
     def items(self) -> list[NeedsYouItem]:
         """Everything waiting, questions first, newest first within a rank."""
         run_rows = list(
-            self
-            ._runs()
-            .annotate(
-                needs_you_rank=Case(
-                    *(When(q, then=Value(_SEVERITY[outcome.key])) for q, outcome in self._rules),
-                    output_field=IntegerField(),
-                )
-            )
-            .order_by("needs_you_rank", "-session__last_active_at")
-            .values(
+            self._runs().values(
                 "needs_you_outcome",
                 "session_id",
                 "session__title",
@@ -197,7 +214,8 @@ class NeedsYou:
         rules = [
             (Q(status=RunStatus.WAITING_INPUT), ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT]),
             (
-                Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True, retried=False)
+                Run.objects.failed_q()
+                & Q(retried=False)
                 & (Q(finished_at__gte=failed_since) | Q(finished_at__isnull=True, created_at__gte=failed_since)),
                 ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED],
             ),
@@ -234,24 +252,30 @@ class NeedsYou:
         audience holds, as building it reads the DB."""
         return Session.objects.visible_to(self.user) if self._hears_accounts else Session.objects.none()
 
-    def _heard(self, run_ref: str, *, session_ref: str, ended: Q) -> tuple[Q, Q]:
+    def _heard(self, audience: QuerySet[RunAudience], run_ref: str, *, session_ref: str, ended: Q) -> tuple[Q, Q]:
         """Whether the user hears the service account's run ``run_ref`` names, and whether as an admin: a member of its
-        stored audience who can view its session, ``session_ref``, or, while the run is ``ended`` with none stored, an
+        ``audience`` who can view its session, ``session_ref``, or, while the run is ``ended`` with no member, an
         active admin, who views every session."""
-        member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user))
-        fallback_member = Exists(RunAudience.objects.filter(run=OuterRef(run_ref), user=self.user, fallback=True))
+        audience = audience.filter(run=OuterRef(run_ref))
+        member = Exists(audience.filter(user=self.user))
+        fallback_member = Exists(audience.filter(user=self.user, fallback=True))
         if not self._is_active_admin:
             viewable = Q(**{f"{session_ref}__in": self._viewable_sessions.values("pk")})
             return member & viewable, Q(fallback_member)
-        unheard = ~Exists(RunAudience.objects.filter(run=OuterRef(run_ref))) & ended
+        unheard = ~Exists(audience) & ended
         return member | unheard, fallback_member | unheard
 
     def _runs(self) -> QuerySet[Run]:
         """At most one run per session: its newest, when the user hears it and it left them something to do. A person
-        hears their own runs; a service account's run reaches its stored audience, or every active admin once it has
-        ended with none."""
+        hears their own runs; a service account's run reaches the members of its audience who hear it now, or every
+        active admin once it has ended with none."""
         service_account = Q(user__in=User.objects.service_accounts())
-        heard, as_admin = self._heard("pk", session_ref="session", ended=Q(status__in=RunStatus.terminal()))
+        heard, as_admin = self._heard(
+            RunAudience.objects.all().hearing_now(),
+            "pk",
+            session_ref="session",
+            ended=Q(status__in=RunStatus.terminal()),
+        )
         return (
             (Run.objects.started_by(self.user).exclude(service_account) | Run.objects.filter(service_account & heard))
             .filter(
@@ -287,7 +311,7 @@ class NeedsYou:
         service_account = Q(user__in=account_pks)
         # A session with no ended run of its account's has no audience run; every active admin hears it, as the
         # session's notices do.
-        heard, as_admin = self._heard("audience_run_id", session_ref="pk", ended=Q())
+        heard, as_admin = self._heard(RunAudience.objects.all(), "audience_run_id", session_ref="pk", ended=Q())
         return (
             Session.objects
             .filter(user__in=[*self._own_pks, *account_pks])
@@ -308,9 +332,9 @@ class NeedsYou:
         )
 
     def _failing_schedules(self) -> QuerySet[ScheduledJob]:
-        """The user's failing schedules, and every service account's when the user is an active admin."""
-        accounts = self._accounts if self._is_active_admin else []
-        return ScheduledJob.objects.filter(user__in=[*self._own_pks, *(account.pk for account in accounts)]).failing()
+        """The user's failing schedules, and every active service account's when the user is an active admin."""
+        accounts = [account.pk for account in self._accounts if account.is_active] if self._is_active_admin else []
+        return ScheduledJob.objects.filter(user__in=[*self._own_pks, *accounts]).failing()
 
     def _cant_run_accounts(self) -> list[User]:
         """The active service accounts whose default model DAIV refuses their new jobs for, for an active admin."""
@@ -374,4 +398,5 @@ class NeedsYou:
             at=at,
             account=Account(account_name) if account_name is not None else None,
             as_admin=as_admin,
+            thread_id=thread_id,
         )

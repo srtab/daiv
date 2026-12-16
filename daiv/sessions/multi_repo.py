@@ -18,7 +18,15 @@ from sessions.admission import AdmissionError, aadmit, aassert_repo_access
 from sessions.inbox import kinds
 from sessions.merge_request_runs.service import MergeRequestRuns
 from sessions.merge_request_runs.starter import Caller, Request
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+)
 from sessions.services import (
     BatchSubmitResult,
     RepoTarget,
@@ -139,27 +147,34 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
     """Keep each extra repository's working branch, MR (title, draft flag) and change size on its row, so the next
     turn continues there.
 
-    A failed publish leaves its row alone; a blank ref is never written, since it means the default branch. A
-    submodule's entry is left to :func:`apersist_submodule_state`.
+    A failed publish leaves its row alone; a blank ref is never written, since it means the default branch, and neither
+    is a branch that merged while the run worked on it. A submodule's entry is left to
+    :func:`apersist_submodule_state`.
     """
+    rows = {row.repo_id: row for row in await aload_extra_repos(thread_id)}
     for rp in publishes:
-        if rp.error or rp.submodule_path:
+        row = rows.get(rp.repo_id)
+        if rp.error or rp.submodule_path or row is None:
             continue
         fields: dict[str, Any] = {}
         if rp.merge_request is not None:
+            branch, iid = rp.merge_request.source_branch, rp.merge_request.merge_request_id
             fields.update(
-                ref=rp.merge_request.source_branch,
-                merge_request_iid=rp.merge_request.merge_request_id,
+                merge_request_iid=iid,
                 merge_request_web_url=rp.merge_request.web_url or "",
                 merge_request_title=rp.merge_request.title,
                 merge_request_draft=rp.merge_request.draft,
             )
-        elif not rp.published and rp.current_ref:
-            fields["ref"] = rp.current_ref
+        else:
+            branch, iid = "" if rp.published else rp.current_ref, row.merge_request_iid
+        if branch not in ("", row.ref) and not await MergeRequestOwnership.objects.ais_merged_branch(
+            rp.repo_id, branch, merge_request_iid=iid
+        ):
+            fields["ref"] = branch
         if rp.diff_stats is not None:
             fields["diff_stats"] = rp.diff_stats.model_dump()
         if fields:
-            await SessionRepository.objects.filter(session_id=thread_id, repo_id=rp.repo_id).aupdate(**fields)
+            await SessionRepository.objects.filter(pk=row.pk).aupdate(**fields)
 
 
 def max_session_repositories() -> int:
@@ -247,7 +262,8 @@ async def asubmit_jobs(
     a multi-repository session, a run on a merge request for a target that names one, else an independent run per
     repository.
 
-    ``thread_id`` must name a session ``user`` owns and has not archived; the session then decides whether the
+    ``thread_id`` must name a session ``user`` owns that no person archived; one a merge archived is unarchived when the
+    job is posted to it (:meth:`sessions.auto_archive.MergeArchive.reopen`). The session then decides whether the
     continuation is shared, whatever ``shared`` says, so a one-repository shared session continues like any other
     single-repository one. Every refusal is an
     :class:`~sessions.admission.AdmissionError`. The result holds one outcome per entry of ``repos``, or a shared
@@ -259,13 +275,15 @@ async def asubmit_jobs(
     if on_merge_request and len(repos) != 1:
         raise AdmissionError(MERGE_REQUEST_ALONE)
     if thread_id is not None:
-        row = await Session.objects.by_owner(user).filter(thread_id=thread_id).values_list("archived_at").afirst()
+        owned = Session.objects.by_owner(user).filter(thread_id=thread_id)
+        row = await owned.values_list("archived_at", "archived_by_merge").afirst()
         shared = row is not None and await ais_multi_repo(thread_id)
         if not shared and len(repos) != 1:
             raise AdmissionError("thread_id continuation requires exactly one repo")
         if row is None:
             raise AdmissionError(THREAD_NOT_FOUND)
-        if row[0] is not None:
+        archived_at, archived_by_merge = row
+        if archived_at is not None and not archived_by_merge:
             raise AdmissionError(THREAD_ARCHIVED)
     if shared:
         validate_shared_repos(repos, continuation=thread_id is not None)

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -20,7 +22,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const {
-  src, motion, initial, wide, legacy, storage, surfaces, actions, search, field, remembered, maxWidth, startsOnSettings,
+  src, motion, initial, wide, legacy, storage, surfaces, actions, heading, field, remembered, maxWidth,
+  startsOnSettings, composer, path,
 } = JSON.parse(readFileSync(0, "utf8"));
 const MIN_WIDTH = 272;
 const stores = {};
@@ -31,6 +34,7 @@ const vars = stored["daiv.sidebar.width"] ? { "--app-sidebar-chosen": `${stored[
 const listeners = {};
 let assigned = null;
 let fieldFocused = false;
+let composerFocused = false;
 let captured = false;
 let resizingMidDrag = null;
 
@@ -68,8 +72,14 @@ const sandbox = {
     },
     addEventListener: (name, cb) => { if (name === "alpine:init") cb(); },
     querySelector: (selector) => {
-      if (!selector.includes("nav-sessions-search")) return element({ visible: wide });
-      return search ? { href: "/dashboard/sessions/#search" } : null;
+      if (selector.includes("nav-new-session")) {
+        return { href: "https://daiv.test/dashboard/sessions/new/chat/", pathname: "/dashboard/sessions/new/chat/" };
+      }
+      if (selector === ".chat-composer__textarea") {
+        return composer && { ...element({ visible: composer === "shown" }), focus: () => { composerFocused = true; } };
+      }
+      if (!selector.includes("nav-sessions-heading")) return element({ visible: wide });
+      return heading ? { href: "/dashboard/sessions/" } : null;
     },
     getElementById: (id) => {
       if (id === "app-sidebar") return aside;
@@ -88,7 +98,7 @@ const foldingAfterClick = [];
 const delays = [];
 sandbox.setTimeout = (cb, ms) => { delays.push(ms); return timers.push(cb); };
 sandbox.clearTimeout = (id) => { if (id) timers[id - 1] = null; };
-sandbox.location = { assign: (url) => { assigned = url; } };
+sandbox.location = { pathname: path, assign: (url) => { assigned = url; } };
 sandbox.window = sandbox;
 const windowListeners = {};
 sandbox.addEventListener = (name, cb) => (windowListeners[name] ||= []).push(cb);
@@ -153,7 +163,7 @@ for (const action of actions) {
 }
 timers.splice(0).forEach((cb) => cb?.());
 process.stdout.write(JSON.stringify({
-  rail: sidebar.rail, attr: dataset.sidebar ?? null, stored, prevented: seen, assigned, fieldFocused,
+  rail: sidebar.rail, attr: dataset.sidebar ?? null, stored, prevented: seen, assigned, fieldFocused, composerFocused,
   foldingAfterClick, folding: "sidebarFolding" in dataset, delays,
   settings: menus.settings, focused, focusedBeforeTick,
   width: sidebar.width, minWidth: sidebar.minWidth, maxWidth: sidebar.maxWidth,
@@ -171,14 +181,17 @@ def drive(
     legacy=False,
     storage="ok",
     surfaces=(),
-    search=True,
+    heading=True,
     field=False,
     remembered=None,
     max_width=512,
     starts_on_settings=False,
+    composer=None,
+    path="/dashboard/",
 ):
-    """``wide`` is whether the toggle button is on screen, which is what the shortcut follows. ``search`` is
-    whether the sidebar has its Search row, and ``field`` whether the page has the sessions search box.
+    """``wide`` is whether the toggle button is on screen, which is what the shortcut follows. ``heading`` is
+    whether the sidebar has its Sessions heading, and ``field`` whether the page has the sessions search box.
+    ``composer`` is "shown" or "hidden" where the page at ``path`` has one.
     The sidebar shows 272px (17rem) clamped up to ``max_width``, or the width ``remembered`` holds."""
     payload = {
         **locals(),
@@ -310,9 +323,14 @@ SLASH = {"key": {"key": "/"}}
 
 
 @requires_node
-def test_a_slash_opens_the_session_search():
-    state = drive([SLASH])
-    assert (state["assigned"], state["prevented"], state["rail"]) == ("/dashboard/sessions/#search", [True], False)
+@pytest.mark.parametrize("initial", [None, "rail"])
+def test_a_slash_opens_the_session_search(initial):
+    state = drive([SLASH], initial=initial)
+    assert (state["assigned"], state["prevented"], state["rail"]) == (
+        "/dashboard/sessions/#search",
+        [True],
+        initial == "rail",
+    )
 
 
 @requires_node
@@ -335,9 +353,69 @@ def test_a_slash_stands_down_like_the_bracket():
 
 
 @requires_node
-def test_a_slash_does_nothing_where_the_sidebar_has_no_search():
-    state = drive([SLASH], search=False)
+def test_a_slash_does_nothing_without_the_sessions_heading():
+    state = drive([SLASH], heading=False)
     assert (state["assigned"], state["prevented"]) == (None, [False])
+
+
+NEW_SESSION = "/dashboard/sessions/new/chat/"
+N = {"key": {"key": "n"}}
+
+
+@requires_node
+@pytest.mark.parametrize("initial", [None, "rail"])
+def test_n_opens_the_new_session_page(initial):
+    state = drive([N], initial=initial)
+    assert (state["assigned"], state["prevented"]) == (f"https://daiv.test{NEW_SESSION}", [True])
+
+
+@requires_node
+def test_n_focuses_the_composer_on_the_new_session_page():
+    state = drive([N], path=NEW_SESSION, composer="shown")
+    assert (state["composerFocused"], state["assigned"], state["prevented"]) == (True, None, [True])
+
+
+@requires_node
+@pytest.mark.parametrize(("path", "composer"), [(NEW_SESSION, None), (NEW_SESSION, "hidden"), ("/other/", "shown")])
+def test_n_opens_the_page_without_its_composer_on_screen(path, composer):
+    """Another page's composer continues its own session."""
+    state = drive([N], path=path, composer=composer)
+    assert (state["composerFocused"], bool(state["assigned"])) == (False, True)
+
+
+@requires_node
+@pytest.mark.parametrize("path", ["/dashboard/", NEW_SESSION])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"typing": "textarea"},
+        {"typing": "contenteditable"},
+        {"key": {"repeat": True}},
+        {"key": {"defaultPrevented": True}},
+        {"key": {"ctrlKey": True}},
+        {"key": {"metaKey": True}},
+        {"key": {"altKey": True}},
+        {"key": {"altGraph": True}},
+        {"key": {"ctrlKey": True, "altKey": True, "altGraph": True}},
+    ],
+    ids=lambda options: "-".join([options.get("typing", ""), *options.get("key", {})]).strip("-"),
+)
+def test_n_stands_down(options, path):
+    action = {"key": {"key": "n", **options.get("key", {})}, "typing": options.get("typing")}
+    state = drive([action], path=path, composer="shown")
+    assert (state["assigned"], state["composerFocused"], state["prevented"]) == (None, False, [False])
+
+
+@requires_node
+@pytest.mark.parametrize("path", ["/dashboard/", NEW_SESSION])
+def test_n_stands_down_while_a_surface_is_open(path):
+    state = drive([N], path=path, composer="shown", surfaces=[{"visible": True}])
+    assert (state["assigned"], state["composerFocused"], state["prevented"]) == (None, False, [False])
+
+
+def test_the_phones_navigation_sheet_is_one_of_the_surfaces():
+    surfaces = re.search(r"const SURFACES = '([^']+)'", SIDEBAR_JS.read_text(encoding="utf-8"))
+    assert surfaces and '[role="dialog"]' in surfaces.group(1).split(", ")
 
 
 WIDTH_KEY = "daiv.sidebar.width"
@@ -484,3 +562,31 @@ def test_the_head_script_restores_what_the_store_remembered():
 @requires_node
 def test_the_head_script_survives_blocked_storage():
     assert head_script({WIDTH_KEY: "400"}, blocked=True) == {"vars": {}, "sidebar": None}
+
+
+MENU_BUTTON_JS = DAIV_DIR / "core" / "static" / "core" / "js" / "menu-button.js"
+
+MENU_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const { src } = JSON.parse(readFileSync(0, "utf8"));
+let menu = null;
+const focused = [];
+const sandbox = {
+  document: { addEventListener: (name, cb) => cb() },
+  Alpine: { data: (name, factory) => { menu = factory(); } },
+};
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(src, "utf8"), sandbox);
+menu.$refs = { trigger: { focus: (options) => focused.push(options ?? null) } };
+menu.open = true;
+menu.onEscape({ stopPropagation: () => {} });
+process.stdout.write(JSON.stringify({ open: menu.open, focused }));
+"""
+
+
+@requires_node
+def test_escape_hands_focus_back_to_the_menu_button_without_scrolling():
+    """The button's `scroll-margin-top` would otherwise scroll the lists, though it is already in view."""
+    assert run_node(MENU_HARNESS, {"src": str(MENU_BUTTON_JS)}) == {"open": False, "focused": [{"preventScroll": True}]}

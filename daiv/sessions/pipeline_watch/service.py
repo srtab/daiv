@@ -7,12 +7,13 @@ What lives here is the sequencing between them, and the wake rule.
 A head pipeline posts ``ci_passed`` (green), ``ci_stopped`` (a status that needs a person) or ``ci_failed``. A
 failure wakes the owning session only when all of these hold, and the first that fails is the event's ``reason``:
 
-1. the watch is on for the merge request and the repository (``watch_off``);
-2. the pipeline ran on the commit DAIV last pushed (``not_daiv_commit``); a blank one, left by a migrated watch,
+1. the session doesn't belong to an inactive service account (``account_inactive``);
+2. the watch is on for the merge request and the repository (``watch_off``);
+3. the pipeline ran on the commit DAIV last pushed (``not_daiv_commit``); a blank one, left by a migrated watch,
    counts as DAIV's;
-3. no CI-woken run examined that commit yet (``already_examined``);
-4. attempts are left (``budget_spent``);
-5. the consecutive-run limit is not reached (``run_limit``).
+4. no CI-woken run examined that commit yet (``already_examined``);
+5. attempts are left (``budget_spent``);
+6. the consecutive-run limit is not reached (``run_limit``).
 
 The drain charges the attempt and records the examined commit when it starts the run. A run that pushes nothing
 leaves the watch observing: no pipeline follows, and the run's summary is the explanation. ``budget_spent`` records
@@ -283,6 +284,9 @@ class PipelineWatch:
     async def _aquiet_reason(
         self, ownership: MergeRequestOwnership, session: Session, report: PipelineReport
     ) -> QuietReason | None:
+        wake_policy = WakePolicy(session)
+        if await wake_policy.aaccount_inactive():
+            return QuietReason.ACCOUNT_INACTIVE
         policy = await self._apolicy()
         if not ownership.watch_enabled or not policy.enabled:
             return QuietReason.WATCH_OFF
@@ -292,7 +296,7 @@ class PipelineWatch:
             return QuietReason.ALREADY_EXAMINED
         if ownership.attempts >= policy.max_attempts:
             return QuietReason.BUDGET_SPENT
-        return await WakePolicy(session).amay_wake(EventKind.CI_FAILED)
+        return await wake_policy.amay_wake(EventKind.CI_FAILED)
 
     async def _anotify_exhausted(
         self, *, ownership: MergeRequestOwnership, session: Session, report: PipelineReport

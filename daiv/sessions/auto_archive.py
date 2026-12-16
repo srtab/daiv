@@ -23,6 +23,10 @@ class MergeArchive:
     of its own or of one of its legs ends, when its submodule merge is settled, or when a leg's merge request merges or
     closes. Each merge is handled once (``ArchivedMerge``), so a redelivered merge archives nothing, not even a session
     someone has unarchived since.
+
+    A session it archives is marked ``archived_by_merge``, which lets a job continue it (:meth:`reopen`); one a person
+    archived refuses the job. One it leaves listed moves off the merged branch at once, an archived one when it is
+    unarchived.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -41,16 +45,19 @@ class MergeArchive:
     @transaction.atomic
     def _archive(self) -> list[str]:
         on_it = Session.objects.on_merge_request(self.merge_request_iid, repo_id=self.repo_id)
-        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
-        if not candidates:
+        archived_ats = dict(on_it.values_list("pk", "archived_at"))
+        if not archived_ats:
             return []
         _, created = ArchivedMerge.objects.get_or_create(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
         if not created:
             return []
+        candidates = [pk for pk, archived_at in archived_ats.items() if archived_at is None]
         archived = self._archive_idle(candidates)
-        Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
-            archive_pending=True
-        )
+        still_listed = Session.objects.filter(pk__in=candidates, archived_at__isnull=True)
+        still_listed.without_open_merge_request().update(archive_pending=True)
+        for session in still_listed.select_for_update().order_by("pk"):
+            if session.leave_merged_branches():
+                session_changed(session.pk)
         return archived
 
     @classmethod
@@ -63,6 +70,30 @@ class MergeArchive:
             return []
         pending, parent_id, parent_pending = found
         return cls._archive_idle([pk for pk, due in ((thread_id, pending), (parent_id, parent_pending)) if due])
+
+    @classmethod
+    def reopen(cls, session: Session) -> None:
+        """Unarchive ``session`` for a job that continues it, when a merge archived it. SYNC ONLY, with the session row
+        locked."""
+        if session.archived_by_merge:
+            cls._unarchive(session)
+            session_changed(session.pk, needs_you=True)
+
+    @classmethod
+    @transaction.atomic
+    def unarchive(cls, thread_id: str) -> bool:
+        """Unarchive ``thread_id`` for a person, whoever archived it; returns whether it was archived. SYNC ONLY."""
+        session = Session.objects.select_for_update().get(pk=thread_id)
+        if session.archived_at is None:
+            return False
+        cls._unarchive(session)
+        return True
+
+    @staticmethod
+    def _unarchive(session: Session) -> None:
+        session.archived_at, session.archived_by_merge = None, False
+        session.save(update_fields=["archived_at", "archived_by_merge"])
+        session.leave_merged_branches()
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
@@ -79,7 +110,7 @@ class MergeArchive:
             Session.objects
             .filter(pk__in=thread_ids, archived_at__isnull=True)
             .without_live_work()
-            .update(archived_at=now, archive_pending=False)
+            .update(archived_at=now, archive_pending=False, archived_by_merge=True)
         )
         if updated == len(thread_ids):
             archived = list(thread_ids)

@@ -21,6 +21,7 @@ from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
 from sessions.executor.lock import STALE_RUN_MINUTES
 from sessions.hydration import HydratedThread
+from sessions.inbox.merge_request_jobs import NOT_STARTED_CLOSED
 from sessions.models import (
     EventFailure,
     EventKind,
@@ -1462,6 +1463,19 @@ def test_detail_status_is_the_latest_runs(member_client, member_user, status, va
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("fields", [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_STARTED_CLOSED}])
+def test_detail_says_stopped_for_a_latest_run_that_was_stopped_or_never_ran(member_client, member_user, fields):
+    session = _create_session(user=member_user)
+    _create_run(session, status=RunStatus.FAILED, **fields)
+
+    resp = _get_detail(member_client, session)
+
+    payload = resp.context["header"]["latest_run"]
+    assert (payload["label"], payload["variant"]) == ("Stopped", "pending")
+    assert ">Stopped</span>" in _topbar(resp)
+
+
+@pytest.mark.django_db
 def test_detail_links_the_issue_an_issue_session_addresses(member_client, member_user, create_db_task_result):
     from codebase.models import RepositoryCatalog
 
@@ -2171,10 +2185,11 @@ def test_the_composer_names_a_global_servers_switched_off_tools_to_admins_only(r
     assert ("switched_off_tool" in body) is shown
 
 
-def _rt_session(service_account, *, audience=()) -> Session:
-    """RT's session on acme/infra whose ended run reaches ``audience``, ``(user, fallback)`` pairs."""
-    session = _create_session(user=service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
-    run = _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=RunStatus.WAITING_INPUT)
+def _rt_session(service_account, *, audience=(), status=RunStatus.FAILED, owner=None) -> Session:
+    """RT's session on acme/infra, or ``owner``'s, whose ended run of RT reaches ``audience``, ``(user, fallback)``
+    pairs."""
+    session = _create_session(user=owner or service_account, origin=SessionOrigin.MCP_JOB, repo_id="acme/infra")
+    run = _create_run(session, user=service_account, trigger_type=SessionOrigin.MCP_JOB, status=status)
     for user, fallback in audience:
         RunAudience.objects.create(run=run, user=user, fallback=fallback)
     return session
@@ -2220,6 +2235,64 @@ def test_a_session_whose_account_has_no_ended_run_tells_the_admin_too(admin_clie
 @pytest.mark.django_db
 def test_no_notice_when_the_audience_run_reached_chosen_people(admin_client, member_user, service_account):
     session = _rt_session(service_account, audience=[(member_user, False)])
+
+    assert _fallback_notice(_get_detail(admin_client, session)) is None
+
+
+NOT_LISTED = "acme/infra is no longer on RT's list, so every admin can see its question."
+NO_HOLDER = "Nobody who was asked this question is an active subscriber of acme/infra now, so every admin can see it."
+NEVER_ASKED = (
+    "No subscriber of acme/infra can read it, so DAIV asked every admin. Add a subscriber on RT's page so the right "
+    "person hears next time."
+)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("owned", [True, False], ids=["its-thread", "a-persons-thread"])
+@pytest.mark.parametrize(
+    ("listed", "asked", "text"),
+    [
+        pytest.param(True, "subscribed", None, id="held"),
+        pytest.param(False, "unsubscribed", NOT_LISTED, id="unlisted"),
+        pytest.param(False, None, NOT_LISTED, id="unlisted-never-asked"),
+        pytest.param(True, "unsubscribed", NO_HOLDER, id="no-subscriber-left"),
+        pytest.param(True, "deleted", NO_HOLDER, id="subscriber-deleted"),
+        pytest.param(True, None, NEVER_ASKED, id="never-asked"),
+    ],
+)
+def test_an_admin_holding_a_question_is_told_the_reason(
+    admin_client, admin_user, member_user, service_account, platform, owned, listed, asked, text
+):
+    carla = User.objects.create_user(username="carla", email="carla@test.com")
+    session = _rt_session(
+        service_account,
+        audience=[(carla, False)] if asked else [(admin_user, True)],
+        status=RunStatus.WAITING_INPUT,
+        owner=None if owned else member_user,
+    )
+    if listed:
+        subscribe(service_account, session.repo_id, *([carla] if asked == "subscribed" else []))
+    if asked == "deleted":
+        carla.delete()
+
+    notice = _fallback_notice(_get_detail(admin_client, session))
+
+    if text is None:
+        assert notice is None
+    else:
+        assert _words(notice.select_one(".notice__title")) == "You got this as an admin."
+        assert _words(notice.select_one(".notice__body")) == f"{text} Open RT's page"
+        assert notice.select_one("a")["href"] == reverse("service_account_detail", args=[service_account.pk])
+
+
+@pytest.mark.django_db
+def test_the_notice_goes_once_someone_answers_a_question_in_a_persons_thread(
+    admin_client, member_user, service_account
+):
+    session = _rt_session(service_account, status=RunStatus.WAITING_INPUT, owner=member_user)
+    assert _fallback_notice(_get_detail(admin_client, session)) is not None
+
+    _create_run(session, user=member_user, status=RunStatus.SUCCESSFUL)
 
     assert _fallback_notice(_get_detail(admin_client, session)) is None
 

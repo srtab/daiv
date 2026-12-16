@@ -26,11 +26,11 @@ import logging
 from typing import TYPE_CHECKING
 
 from ag_ui.core.events import EventType, RunErrorEvent
-from asgiref.sync import ThreadSensitiveContext
 from sessions.live import relay
 from sessions.live.publisher import end_stream, publish_event
 
 from core.constants import CANCELLED_BY_USER_MESSAGE
+from core.database_thread import DatabaseThread
 
 if TYPE_CHECKING:
     from .streaming import ChatRunStreamer
@@ -52,20 +52,14 @@ async def run_to_relay(streamer: ChatRunStreamer) -> None:
     published on a best-effort basis in ``finally``; if even that fails (Redis
     down) the reader falls back to the liveness probe in ``_run_event_frames``.
 
-    The whole body runs inside its own ``ThreadSensitiveContext`` so every Django
-    ORM ``a*`` call the run makes (``events()`` alone hits ``set_runtime_ctx``,
-    the heartbeat, ``finalize_chat_run`` and the lock release)
-    resolves ``sync_to_async(thread_sensitive=True)`` to a run-owned single-thread
-    executor that lives exactly as long as the run — instead of the process-global
-    one shared across every detached run. Paired with the fresh spawn context (see
-    ``RunSupervisor.spawn``), this is what keeps the run off the request's executor:
-    without the fresh context the run would inherit the request's
-    ``ThreadSensitiveContext`` and this ``async with`` would be a re-entrant no-op.
+    The run's ORM calls (``events()`` alone hits ``set_runtime_ctx``, the heartbeat, ``finalize_chat_run`` and the
+    lock release) use a ``DatabaseThread`` of the run's own, not the process-global one every detached run would
+    share, and its connection goes back to the pool once the streamer has ended the turn.
     """
     thread_id, run_id = streamer.thread_id, streamer.run_id
     run_relay = relay.RunRelay(thread_id, run_id)
     try:
-        async with ThreadSensitiveContext(), contextlib.aclosing(streamer.events()) as events:
+        async with DatabaseThread(), contextlib.aclosing(streamer.events()) as events:
             async for event in events:
                 await publish_event(run_relay, event)
     except asyncio.CancelledError:
@@ -116,16 +110,8 @@ class RunSupervisor:
         existing = self._tasks.get(streamer.run_id)
         if existing is not None and not existing.done():
             raise RuntimeError(f"chat: a run task is already live for run_id={streamer.run_id}")
-        # Run in a fresh context, NOT the request's. ``create_task`` copies the
-        # current context by default, and a sync-only middleware (WhiteNoise) makes
-        # Django reach this async view through an ``async_to_sync`` bridge that binds
-        # a request-scoped ``CurrentThreadExecutor`` into ``AsyncToSync.executors``.
-        # Inheriting it means every ORM ``a*`` call the detached run makes after the
-        # request unwinds hits that now-torn-down executor and raises
-        # "CurrentThreadExecutor already quit or is broken". A clean context sheds the
-        # binding so ``run_to_relay``'s own ``ThreadSensitiveContext`` governs the
-        # run's thread-sensitive work. Nothing the run needs is inherited via
-        # contextvars — ``events()`` establishes its own runtime/usage/tracing context.
+        # A fresh context, not a copy of the request's: the run outlives the request, and ``events()`` sets up the
+        # runtime, usage and tracing context it needs.
         # Eager, so the turn's own ``finally`` owns the recorded Run before any cancel can land: a task cancelled
         # before its first step never runs a line of its body.
         task = asyncio.get_running_loop().create_task(

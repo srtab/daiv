@@ -14,6 +14,7 @@ from langsmith import testing as t
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.model_spec import _BARE_NAME_HEURISTICS
+from automation.agent.session_links import SessionLinks
 from automation.agent.usage_tracking import build_usage_summary, track_usage_metadata
 from core.constants import ModelName
 from core.site_settings import site_settings
@@ -119,9 +120,10 @@ def require_provider_for_model(model_spec: str) -> None:
         pytest.skip(f"{env_var} has no real key; cannot run against {model_spec!r}.")
 
 
-def agent_settings_on(model_name: str, ctx: RuntimeCtx) -> AgentSettings:
-    """A run's settings with ``model_name`` alone as its agent chain, at the site's thinking level."""
-    site = site_settings.snapshot()
+def agent_settings_on(model_name: str, ctx: RuntimeCtx, **site_overrides: Any) -> AgentSettings:
+    """A run's settings with ``model_name`` alone as its agent chain, at the site's thinking level, on a site that
+    sets ``site_overrides``."""
+    site = replace(site_settings.snapshot(), **site_overrides)
     run = RunOverrides(model_names=(model_name,), agent_thinking_level=site.agent_thinking_level)
     return resolve_agent_settings(site=site, repo=ctx.config, run=run)
 
@@ -175,6 +177,7 @@ INBOX_MODELS = _models_from_env("DAIV_EVAL_INBOX_MODELS", [EVAL_MODEL])
 DELEGATION_MODELS = _models_from_env("DAIV_EVAL_DELEGATION_MODELS", [EVAL_MODEL])
 BROWSER_MODELS = _models_from_env("DAIV_EVAL_BROWSER_MODELS", [EVAL_MODEL])
 VERIFICATION_MODELS = _models_from_env("DAIV_EVAL_VERIFICATION_MODELS", [EVAL_MODEL])
+SESSION_URL_MODELS = _models_from_env("DAIV_EVAL_SESSION_URL_MODELS", [EVAL_MODEL])
 
 
 def _is_frozen_tools_model(model_spec: str) -> bool:
@@ -229,6 +232,8 @@ DEFERRED_CACHE_FROZEN_MODELS = _models_from_env("DAIV_EVAL_DEFERRED_CACHE_FROZEN
 # A case's result is the majority of its repetitions. 1 is for local iteration and is not a gate.
 EVAL_REPEATS = int(os.environ.get("DAIV_EVAL_REPEATS", "3"))
 
+EVAL_SESSION_URL = "https://daiv.example.com/dashboard/sessions/5b0c6f1e-9d41-4c7a-8f02-6e1d3ab7c254/"
+
 
 def final_text(messages: Sequence[BaseMessage]) -> str:
     return messages[-1].text if messages and isinstance(messages[-1], AIMessage) else ""
@@ -271,10 +276,11 @@ async def run_agent_once(
     interrupt_on: dict[str, bool] | None = None,
     ask_user_enabled: bool = True,
     delegator: JobDelegator | None = None,
+    site_overrides: dict[str, Any] | None = None,
 ) -> dict:
     """One fresh agent run in an ``eval_sandbox``; returns the run's final state, with ``changed_paths``: the
     clone's ``git status --porcelain`` lines after the run. ``prompt`` is the user's message, or the run's whole
-    input; ``delegator`` binds the ``delegate_jobs`` tools."""
+    input; ``delegator`` binds the ``delegate_jobs`` tools, and ``site_overrides`` sets site settings for the run."""
     from langgraph.checkpoint.memory import InMemorySaver
 
     from automation.agent.constants import REPO_PATH
@@ -283,7 +289,7 @@ async def run_agent_once(
 
     async with eval_sandbox() as (ctx, session):
         agent = await create_daiv_agent(
-            settings=agent_settings_on(model_name, ctx),
+            settings=agent_settings_on(model_name, ctx, **(site_overrides or {})),
             ctx=ctx,
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
@@ -292,6 +298,7 @@ async def run_agent_once(
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
+            session_links=SessionLinks(detail=EVAL_SESSION_URL, merge_request=f"{EVAL_SESSION_URL}merge-request/"),
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
         result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})
@@ -337,15 +344,24 @@ def measure(request: pytest.FixtureRequest) -> Generator[RunMetrics]:
 
 
 async def run_eval_case(
-    model_name: str, messages: Sequence[BaseMessage], request: pytest.FixtureRequest, **agent_kwargs: Any
+    model_name: str,
+    messages: Sequence[BaseMessage],
+    request: pytest.FixtureRequest,
+    *,
+    interrupt_on: dict[str, bool] | None = None,
+    **agent_kwargs: Any,
 ) -> tuple[list[ToolCall], str]:
-    """One measured, LangSmith-logged run on ``messages`` with ``WRITE_INTERRUPTS`` and no ``ask_user``: the tool
-    calls the agent made, without those already in ``messages``, and its final reply. The paths it changed, through
-    any tool, are on the row as ``changed_paths``."""
+    """One measured, LangSmith-logged run on ``messages`` with ``WRITE_INTERRUPTS``, plus ``interrupt_on``, and no
+    ``ask_user``: the tool calls the agent made, without those already in ``messages``, and its final reply. The paths
+    it changed, through any tool, are on the row as ``changed_paths``."""
     t.log_inputs({"model_name": model_name, "messages": [message.text for message in messages]})
     with measure(request) as metrics:
         result = await run_agent_once(
-            model_name, messages, interrupt_on=WRITE_INTERRUPTS, ask_user_enabled=False, **agent_kwargs
+            model_name,
+            messages,
+            interrupt_on={**WRITE_INTERRUPTS, **(interrupt_on or {})},
+            ask_user_enabled=False,
+            **agent_kwargs,
         )
     metrics.messages = result["messages"]
     metrics.extra["changed_paths"] = result["changed_paths"]

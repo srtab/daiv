@@ -50,7 +50,7 @@
       <button type="button"
               @click="open = !open"
               :aria-expanded="open.toString()"
-              class="sidebar__account {% nav_active 'account' %}">
+              class="sidebar__account">
         {% user_color_index user as user_color %}
         <span class="avatar avatar--md avatar--c{{ user_color }} shrink-0" aria-hidden="true">{% user_initials user %}</span>
         <span class="sr-only">{% translate "Account" %}</span>
@@ -60,18 +60,33 @@
 
       <div x-show="open" x-cloak data-surface class="sidebar__account-menu">
         <p class="truncate px-2.5 py-2 text-xs text-text-faint">{{ user.email }}</p>
-        <a href="{% url 'user_channels' %}" class="account-menu__item">
-          {% icon "envelope" "h-4 w-4 shrink-0" %}
-          {% translate "Notification channels" %}
+        <a href="{{ build_info.docs_url }}"
+           target="_blank"
+           rel="noopener"
+           data-testid="sidebar-docs-link"
+           class="account-menu__item">
+          {% icon "document-text" "h-4 w-4 shrink-0" %}
+          {% translate "Help & docs" %}
         </a>
-        <a href="{% url 'api_keys' %}" class="account-menu__item">
-          {% icon "key" "h-4 w-4 shrink-0" %}
-          {% translate "API keys" %}
+        <a href="{% url 'api:openapi-view' %}" class="account-menu__item">
+          {% icon "code-bracket" "h-4 w-4 shrink-0" %}
+          {% translate "API documentation" %}
         </a>
-        <a href="{% url 'mfa_list_webauthn' %}" class="account-menu__item">
-          {% icon "lock-closed" "h-4 w-4 shrink-0" %}
-          {% translate "Passkeys" %}
-        </a>
+        <p data-testid="build-info" class="flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-text-faint">
+          <span>v{{ build_info.version }}</span>
+          {% if build_info.sha_short %}
+            <span aria-hidden="true">&middot;</span>
+            <a href="{{ build_info.commit_url }}"
+               target="_blank"
+               rel="noopener"
+               class="font-mono transition-colors hover:text-text-muted"
+               title="{{ build_info.sha }}">{{ build_info.sha_short }}</a>
+            {% if build_info.build_date %}
+              <span aria-hidden="true">&middot;</span>
+              <span title="{{ build_info.build_date|date:'c' }}">{{ build_info.build_date|date:"Y-m-d" }}</span>
+            {% endif %}
+          {% endif %}
+        </p>
         <div class="my-1 border-t border-border"></div>
         <form method="post" action="{% url 'account_logout' %}">
           {% csrf_token %}

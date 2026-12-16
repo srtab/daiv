@@ -11,7 +11,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.drain import Drain
-from sessions.models import EventFailure, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import ArchivedMerge, EventFailure, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
 from sessions.services import (
     BatchSubmitFailure,
     RepoTarget,
@@ -30,6 +30,7 @@ from sessions.validators import validate_repo_list
 from automation.agent.references import RefIn
 from codebase.base import MergeRequest
 from codebase.base import User as CodebaseUser
+from tests.unit_tests.sessions.conftest import amake_merged_ownership
 
 pytestmark = pytest.mark.django_db
 
@@ -853,6 +854,60 @@ async def test_persist_session_ref_follows_a_fork_merge_request_to_its_target_br
     )
 
     assert (await Session.objects.aget(thread_id="t-ref-fork")).ref == "main"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("ref", ["", "main"], ids=["unarchived", "fell-back-off-a-deleted-branch"])
+async def test_persist_session_ref_stays_off_a_merged_branch_when_nothing_was_published(ref):
+    session = await Session.objects.acreate(
+        thread_id="t-ref-merged", origin=SessionOrigin.API_JOB, repo_id="a/b", ref=ref
+    )
+    await amake_merged_ownership(session, "daiv/fix")
+
+    await apersist_session_ref(
+        thread_id="t-ref-merged", current_ref="main", merge_request=_mr("daiv/fix"), published=False
+    )
+
+    assert (await Session.objects.aget(thread_id="t-ref-merged")).ref == "main"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("published", [True, False])
+async def test_persist_session_ref_does_not_put_back_the_branch_that_merged_during_the_run(published):
+    session = await Session.objects.acreate(thread_id="t-ref-mid", origin=SessionOrigin.CHAT, repo_id="a/b", ref="")
+    await amake_merged_ownership(session, "daiv/fix")
+
+    await apersist_session_ref(
+        thread_id="t-ref-mid", current_ref="daiv/fix", merge_request=_mr("daiv/fix"), published=published
+    )
+
+    assert (await Session.objects.aget(thread_id="t-ref-mid")).ref == ""
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_persist_session_ref_fills_the_default_branch_after_the_merge_of_one_daiv_never_pushed_to():
+    await ArchivedMerge.objects.acreate(repo_id="a/b", merge_request_iid=7)
+    await Session.objects.acreate(thread_id="t-ref-theirs", origin=SessionOrigin.CHAT, repo_id="a/b", ref="")
+
+    await apersist_session_ref(
+        thread_id="t-ref-theirs", current_ref="main", merge_request=_mr("feat/theirs"), published=False
+    )
+
+    assert (await Session.objects.aget(thread_id="t-ref-theirs")).ref == "main"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_persist_session_ref_follows_a_new_merge_request_in_the_session_of_a_merged_one():
+    await ArchivedMerge.objects.acreate(repo_id="a/b", merge_request_iid=3)
+    await Session.objects.acreate(
+        thread_id="t-ref-next", origin=SessionOrigin.MR_WEBHOOK, repo_id="a/b", ref="", merge_request_iid=3
+    )
+
+    await apersist_session_ref(
+        thread_id="t-ref-next", current_ref="main", merge_request=_mr("daiv/fix"), published=True
+    )
+
+    assert (await Session.objects.aget(thread_id="t-ref-next")).ref == "daiv/fix"
 
 
 @pytest.mark.django_db(transaction=True)

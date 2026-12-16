@@ -9,6 +9,7 @@ from django.utils.translation import gettext as _
 
 from accounts.models import User
 from notifications.channels.registry import enabled_channel_types
+from notifications.models import Notification
 from notifications.policy import (
     notification_source_for_default_model_refused,
     notification_source_for_key_expiry,
@@ -78,19 +79,19 @@ def emit_key_expiry(key: APIKey, now: datetime) -> None:
         "date": date_format(timezone.localtime(key.expires_at), "M j, Y"),
     }
     if expired:
-        subject = _('%(account)s\'s API key "%(key)s" expired on %(date)s') % params
+        template = _('%(account)s\'s API key "%(key)s" expired on %(date)s')
         body = _(
             "%(account)s's API key \"%(key)s\" expired on %(date)s. DAIV now rejects %(account)s's calls that use it, "
-            "and %(account)s's scrip doesn't show errors. If the integration still uses it, create a new key on "
+            "and %(account)s may not show an error. If the integration still uses it, create a new key on "
             "%(account)s's page and put it in the integration. Then revoke this key."
         )
         tone, label = "failure", _("Key expired")
     else:
-        subject = _('%(account)s\'s API key "%(key)s" expires on %(date)s') % params
+        template = _('%(account)s\'s API key "%(key)s" expires on %(date)s')
         body = _(
             "%(account)s's API key \"%(key)s\" expires on %(date)s. After that, DAIV rejects %(account)s's calls that "
-            "use it, and %(account)s's scrip doesn't show errors. Create a new key on %(account)s's page, put it in "
-            "the integration, then revoke this one."
+            "use it, and %(account)s may not show an error. Create a new key on %(account)s's page, put it in the "
+            "integration, then revoke this one."
         )
         tone, label = "warning", _("Key expiring")
 
@@ -99,7 +100,7 @@ def emit_key_expiry(key: APIKey, now: datetime) -> None:
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
+        subject=Notification.fit_subject(template.__mod__, **params),
         body=body % params,
         link_url=reverse("service_account_detail", args=[account.pk]) + "#api-keys",
         channels=enabled_channel_types(),

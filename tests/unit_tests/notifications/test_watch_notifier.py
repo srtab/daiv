@@ -24,6 +24,7 @@ from sessions.models import (
 )
 
 from codebase.models import RepositoryAccess
+from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
 
 pytestmark = pytest.mark.django_db
@@ -276,6 +277,21 @@ class TestServiceAccountSession:
             assert notification.subject == "CI still failing on RT's merge request acme/infra!7"
             assert notification.body == f"{STOPPED}\n\n{RT_WHY}"
             assert notification.context["why"] == RT_WHY
+
+    def test_the_longest_names_are_cut_and_the_merge_request_number_kept(
+        self, longest_named, account_ownership, admins
+    ):
+        MergeRequestOwnership.objects.filter(pk=account_ownership.pk).update(repo_id=LONGEST_REPO)
+
+        _emit(MergeRequestOwnership.objects.select_related("session__user").get())
+
+        subjects = Notification.objects.values_list("subject", flat=True)
+        assert len(subjects) == 2
+        for subject in subjects:
+            assert len(subject) <= 255
+            assert subject.startswith("CI still failing on aaa")
+            assert "'s merge request acme/rrr" in subject
+            assert subject.endswith("…!7")
 
     def test_the_why_follows_the_explanation(self, account_ownership, admins, service_account):
         _ci_run(account_ownership, "The registry timed out.", user=service_account)

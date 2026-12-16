@@ -12,7 +12,7 @@ from langchain_core.runnables import RunnableLambda, RunnableParallel
 from automation.agent.base import get_model
 from automation.agent.constants import REPO_PATH
 from automation.agent.context import RuntimeCtx
-from automation.agent.middlewares.memory import build_agents_memory_middleware
+from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 
 from .prompts import human_commit_message, human_pr_metadata, memory_section, system
@@ -69,7 +69,7 @@ def create_diff_to_metadata_graph(
     fallback_models = [get_model(model=model_name) for model_name in model_names[1:]]
 
     middleware = [
-        build_agents_memory_middleware(backend, repo_path, ctx.config.context_file_name, memory_section),
+        AgentsMemoryMiddleware(backend, repo_path, ctx.config.context_file_name, memory_section),
         # Wraps caching so a fallback attempt is cached (or not) for its own model, not the primary's.
         *([ModelFallbackMiddleware(fallback_models[0], *fallback_models[1:])] if fallback_models else []),
         AnthropicPromptCachingMiddleware(),
