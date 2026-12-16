@@ -21,7 +21,7 @@ from sessions.validators import MAX_REPOS_PER_BATCH
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
-from dashboard.schedule_list import ran_text
+from dashboard.schedule_list import ScheduleBoard
 from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
@@ -195,7 +195,7 @@ class ScheduleState:
         if schedule["state"] == "paused":
             return cls(gettext("Paused"))
         if schedule["state"] == "fired":
-            return cls(ran_text(schedule["last_run_at"] or schedule["run_at"]))
+            return cls(ScheduleBoard.ran_text(schedule["last_run_at"] or schedule["run_at"]))
         return None
 
 

@@ -250,6 +250,10 @@
     @apply rounded border border-border px-[5px] font-mono text-[11px] leading-4 text-text-faint;
   }
 
+  .nav-new-session.sidebar__nav-item--active > kbd {
+    @apply border-(--edge-strong);
+  }
+
   /* The main and Settings menus side by side in one grid row; `--settings` slides both one
      width left. `clip`, not `hidden`, so focusing an item can never scroll the track. */
   .nav-panels {

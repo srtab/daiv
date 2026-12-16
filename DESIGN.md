@@ -1033,9 +1033,9 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
   `.nav-row` (with `--active`, `--session`, `--job`, `--schedule`, `--nested`, `--quiet`), never seen by the rail, so they are
   not `sidebar__` hooks.
 - **New session.** The first row (`.nav-new-session`, teal label and icon) starts a session (`session_new_chat`) in
-  the full sidebar, the rail and the sheet alike, with its shortcut, `n`, in a `<kbd>` at the right edge of the full
-  one. `n` follows the row, or focuses the composer when its page is open, by the rules of `[`, and leaves Alt alone
-  too. The mobile top bar's `+`, the Sessions list's button and Home's Ways to use DAIV carry the same name and open
+  the full sidebar, the rail and the sheet alike, with its shortcut, `n`, in a `<kbd>` at the right edge, which
+  only the rail hides. `n` follows the row, or focuses the composer when its page is open, by the rules of `[`,
+  and leaves Alt alone too. The mobile top bar's `+`, the Sessions list's button and Home's Ways to use DAIV carry the same name and open
   the same page, whose Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
   URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
