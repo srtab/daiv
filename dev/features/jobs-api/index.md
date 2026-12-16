@@ -22,7 +22,7 @@ DAIV shows the full key once, when you create it, and cannot show it again. Copy
 
 To create a key in the dashboard:
 
-1. Open the account menu at the bottom of the sidebar and select **API keys** (`/accounts/api-keys/`).
+1. In the sidebar, select **Settings** → **API keys** (`/accounts/api-keys/`).
 1. In **Create a new key**, enter a name, for example `CI/CD`.
 1. Select **Create key**.
 1. Select **Copy** next to **Your new API key**.
@@ -184,7 +184,7 @@ The job ends with one of these on the merge request:
 - **The result:** the final message, also returned in `result`.
 - **A question:** the question, mentioning the git platform account your DAIV account is linked to, if any, and the job is `WAITING_INPUT`. Anyone who mentions DAIV on the merge request answers it, or you send a new job with the same target. A question that mentions you sends no separate [notification](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification).
 - **A failure:** a short comment that DAIV could not complete the request, naming the provider's failure or a DAIV restart that interrupted the run when either caused it, and the job is `FAILED`. To run it again, send the job again: its session does not offer **Retry** for it ([Retry a run](https://docs.daivagent.com/dev/features/sessions/#retry-a-run)).
-- **A merge or close before the run started**, including while the job waited for another run in its session: DAIV posts "This merge request was merged before the job could start, so I didn't run it." ("closed" for a closed one), and the job is `FAILED` with that text in `error`.
+- **A merge or close before the run started**, including while the job waited for another run in its session: DAIV posts "This merge request was merged before the job could start, so I didn't run it." ("closed" for a closed one), and the job is `FAILED` with that text in `error`. Nothing went wrong, so DAIV sends no [notification](https://docs.daivagent.com/dev/features/notifications/#what-produces-a-notification).
 - **A deleted source branch:** when the run goes into the merge request's own session and the source branch no longer exists, DAIV posts "The source branch of this merge request no longer exists, so I didn't run the job.", and the job is `FAILED` with that text in `error`. A merge request merged or closed meanwhile gets the merge or close note instead.
 - **A repository you can't run on:** when the session that owns the merge request also works on a repository you can't run on, DAIV posts "The person this job would run as can't run on every repository its session works on, so I didn't run it." The job is `FAILED` with that text in `error`, or, when the session was idle, refused in `failed` with that text.
 

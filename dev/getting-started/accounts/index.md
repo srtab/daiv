@@ -75,7 +75,7 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 
 ### Sign in with a passkey
 
-A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one under **Passkeys** in the account menu at the bottom of the sidebar. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
+A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
 ### Create the OAuth app
 
@@ -342,7 +342,7 @@ Deleting removes the service account, its API keys, its MCP servers, its schedul
 
 ## Account pages
 
-Every signed-in user, member or admin, has these pages. All but **Home** open from the account menu at the bottom of the sidebar.
+Every signed-in user, member or admin, has these pages. All but **Home** are under **You** in the sidebar's **Settings** menu, the cog beside your account.
 
 | Page                      | Route                 | What it does                                                                                                                                            |
 | ------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

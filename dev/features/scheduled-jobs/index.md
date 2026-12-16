@@ -8,7 +8,7 @@ Use a schedule for recurring work such as a weekly dependency audit, a nightly c
 
 You need access to the repositories you want to run against. A schedule runs with its owner's repository permissions, so DAIV must be able to confirm that you have write access to each repository; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-1. In the sidebar, select **Manage schedules**, the list icon beside **Scheduled**.
+1. In the sidebar, select **Scheduled** (`/dashboard/schedules/`).
 1. Select **Create schedule**.
 1. At the top of the page, where it reads **Name this schedule**, enter a name, for example `Weekly dep audit`.
 1. In the **Workspace** card, select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
@@ -123,7 +123,7 @@ On a narrow screen the page is one column: **Next runs**, the form, then **Recen
 
 ### Run history
 
-Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads **Done** in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.
+Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running. It is an outline, **Stopped** in the legend, when someone stopped a run and nothing in the batch was worse, and it reads **Done** when its runs finished before DAIV classified them. The legend under the list names each colour.
 
 Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the **Sessions** list filtered to the batch when it covered several repositories.
 

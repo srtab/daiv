@@ -8,6 +8,8 @@ Notifications are per user. Each recipient gets their own copy, delivered throug
 
 DAIV classifies every finished run and notifies only when the outcome warrants it. The classifications that notify are **found-issues**, **needs-attention**, **needs-input** and **failed**. A run classified **all-clear** is silent: it appears in its session, under **Sessions**, and produces no notification. The exception is a run that a CI failure woke: it always notifies its owner, all-clear included (see [pipeline watch](https://docs.daivagent.com/dev/features/pipeline-watch/#notifications)).
 
+A job that never ran because its [merge request was merged or closed](https://docs.daivagent.com/dev/features/jobs-api/#run-a-job-on-a-merge-request) first is **all-clear**, not failed: DAIV says why on the merge request.
+
 A run is **needs-input** when the agent stopped to ask you a question instead of guessing. The notification's subject says the run is waiting for your answer, and its body lists the questions; open the session to answer them. A run that an issue or merge or pull request webhook started is the exception: DAIV posts its question as a comment on the issue or request, which mentions whoever triggered the run, so DAIV sends no separate notification for it. The same goes for a [job on a merge request](https://docs.daivagent.com/dev/features/jobs-api/#run-a-job-on-a-merge-request): DAIV posts its question on the merge request, mentioning the git platform account of whoever sent the job. When the sender has no linked git platform account to mention, the question mentions no one, and DAIV notifies them.
 
 Runs that webhooks start, such as [issue addressing](https://docs.daivagent.com/dev/features/issue-addressing/index.md) and the [pull request assistant](https://docs.daivagent.com/dev/features/pull-request-assistant/index.md), report back in the issue or request thread. Like runs you start from the dashboard, the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md), they also notify their initiator when the outcome notifies. To silence a run you start through the API or MCP, pass the `muted` flag.
@@ -34,12 +36,12 @@ Other notifications, such as the one DAIV sends when [pipeline watch](https://do
 
 DAIV reaches you through channels. In-app notifications are always on. Email, Rocket.Chat and Telegram are external channels, and your administrator decides which of the last two appear.
 
-| Channel         | What you get                                                                                           | What it needs                                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| In-app          | **Notifications** in the sidebar shows how many things need you and opens `/dashboard/notifications/`. | Nothing.                                                                                                        |
-| Email           | A message to your account email address.                                                               | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
-| **Rocket Chat** | A direct message from the DAIV bot.                                                                    | An administrator has enabled Rocket.Chat, and you have connected your `@username`.                              |
-| **Telegram**    | A direct message from the DAIV bot.                                                                    | An administrator has enabled Telegram, and you have connected your chat.                                        |
+| Channel         | What you get                                                                                                       | What it needs                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| In-app          | **Notifications** in the sidebar opens `/dashboard/notifications/`, and a grey dot beside it marks unread updates. | Nothing.                                                                                                        |
+| Email           | A message to your account email address.                                                                           | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
+| **Rocket Chat** | A direct message from the DAIV bot.                                                                                | An administrator has enabled Rocket.Chat, and you have connected your `@username`.                              |
+| **Telegram**    | A direct message from the DAIV bot.                                                                                | An administrator has enabled Telegram, and you have connected your chat.                                        |
 
 A message about a run includes the run's summary. For a run waiting for an answer, that is the list of questions.
 
@@ -69,7 +71,7 @@ Opening a notification marks it read, and so does opening the page it is about:
 
 Only your own notifications are marked read, never those of a teammate who opens the same page.
 
-The number next to **Notifications** in the sidebar is how many items **Needs you** lists. When nothing needs you but you have unread updates, a grey dot shows in its place. The badge and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
+The sidebar's [Needs you group](https://docs.daivagent.com/dev/features/sessions/#the-app-sidebar) shows the first 3 items of **Needs you** and how many there are. A grey dot beside **Notifications** means you have unread updates. The group, the dot and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
 
 ## Connect a channel
 
@@ -81,7 +83,7 @@ You need:
 - For Telegram, an administrator who has enabled it in **Settings** → **Configuration** → **Telegram**, as described in [Set up Telegram](https://docs.daivagent.com/dev/reference/site-configuration/#set-up-telegram). Telegram delivery to chats that are already linked needs only outbound internet access, but connecting a new chat needs DAIV reachable from the internet over HTTPS. On an instance without public ingress, you cannot link new chats.
 - Until the channel is enabled, its row does not appear on your channels page.
 
-To open the channels page, select **Notification channels** in the account menu at the bottom of the sidebar (`/accounts/channels/`).
+To open the channels page, select **Settings** → **Notification channels** in the sidebar (`/accounts/channels/`).
 
 ### Connect Rocket.Chat
 

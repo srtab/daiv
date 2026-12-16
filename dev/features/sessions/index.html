@@ -753,6 +753,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The app sidebar">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-an-item-that-needs-you-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an item that needs you shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-sessions-row-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a session's row shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-schedules-row-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a schedule's row shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2000,6 +2039,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The app sidebar">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-an-item-that-needs-you-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an item that needs you shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-sessions-row-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a session's row shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-schedules-row-shows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a schedule's row shows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2416,7 +2494,7 @@
 
 <h1 id="sessions">Sessions</h1>
 <p>DAIV records every agent execution in a <strong>session</strong>: one persistent conversation with the agent, tied to a repository and ref. Every way you can trigger DAIV (webhooks, the jobs API, the MCP endpoint, scheduled jobs, or a chat you type yourself) produces a session, and every time the agent runs in that session adds a <strong>run</strong> to it.</p>
-<p>Your own sessions are listed in the <a href="#the-app-sidebar">app sidebar</a>. The search icon beside its <strong>Sessions</strong> heading opens the full list (<code>/dashboard/sessions/</code>), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.</p>
+<p>Your own sessions are listed in the <a href="#the-app-sidebar">app sidebar</a>. Its <strong>Sessions</strong> heading opens the full list (<code>/dashboard/sessions/</code>), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.</p>
 <h2 id="who-can-see-a-session">Who can see a session</h2>
 <p>Admins see every session on every repository. Other users see their own sessions, sessions on repositories they can read on the Git platform, the sessions started by a GitLab or GitHub account they signed in to DAIV with (matched by the account's id, not its username), and the sessions of <a href="../scheduled-jobs/">scheduled jobs</a> they subscribe to. The same scoping applies to a session's page, its live updates and its retries.</p>
 <h2 id="who-can-answer-a-session">Who can answer a session</h2>
@@ -2529,19 +2607,48 @@
 </tbody>
 </table>
 <h2 id="the-app-sidebar">The app sidebar</h2>
-<p>The sidebar lists your sessions, so any of them is one click away from every page:</p>
+<p>The sidebar lists what needs you and your sessions, so any of them is one click away from every page:</p>
 <ul>
-<li><strong>Sessions</strong>: your own sessions, most recently active first, 8 at a time. <strong>Show more</strong> adds 8, up to 80; past that it opens the sessions list. A pulsing dot marks a running session, a diamond one waiting for your input, and a red edge one that failed; other sessions have no mark. An icon on the right shows that the session has a merge request: green while it is open, grey once merged, red if closed. Hover a row to see when the session was last active and to show its <strong>⋯</strong> menu (on a touch screen <strong>⋯</strong> is always there): open the merge request, copy the session's link, open it in a new tab, or archive it. The session you are viewing is always in the list. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can <a href="#who-can-answer-a-session">answer</a> them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut <code>/</code>) opens the sessions list with its search box focused, and <strong>+</strong> starts a chat.</li>
-<li><strong>Scheduled</strong>: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days, each with its next run. Expand one for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. <strong>All runs</strong> lists every session of the schedule, and the list icon beside the heading opens the schedules page. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it.</li>
-<li><strong>Settings</strong>, the cog beside your account, slides in the pages you set up once (<strong>Sandbox environments</strong>, <strong>MCP servers</strong> and <strong>Memory</strong>, under <strong>Agent setup</strong>, and for admins <strong>Users</strong>, <strong>Configuration</strong>, <strong>Schedule templates</strong> and <strong>Skills</strong>, under <strong>Admin</strong>) along with the documentation links. Nothing changes on the page until you pick one. <strong>Back</strong> (or Escape) slides your sessions back in.</li>
+<li><strong>New session</strong>: the first row starts a session, as <a href="#start-a-chat-session">Start a chat session</a> describes.</li>
+<li><strong>Needs you</strong>: the first 3 items of <a href="#home">Home's Needs you</a>, in the same order, under a number that counts them all. Past 3, the last row, such as <strong>2 more</strong>, opens the <strong>Needs you</strong> tab of the <a href="../notifications/#the-in-app-list">notifications page</a>. When nothing needs you, the group is not there. <a href="#what-an-item-that-needs-you-shows">What an item that needs you shows</a> explains the rows.</li>
+<li><strong>Sessions</strong>: your own sessions, most recently active first, 8 at a time. <strong>Show more</strong> adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under <strong>Needs you</strong>: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can <a href="#who-can-answer-a-session">answer</a> them as its subscriber; those its schedules started are not. <a href="#what-a-sessions-row-shows">What a session's row shows</a> explains the rows.</li>
+<li><strong>Scheduled</strong>: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days. Select a schedule's name to open its page, or its list of sessions when you subscribe to it and are not an admin. Select the arrow before the name for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. <strong>All runs</strong> lists every session of the schedule. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it. <a href="#what-a-schedules-row-shows">What a schedule's row shows</a> explains the rows.</li>
+<li><strong>Settings</strong>, the cog beside your account, slides in the pages you set up once: <strong>Notification channels</strong>, <strong>API keys</strong> and <strong>Passkeys</strong> under <strong>You</strong>; <strong>Sandbox environments</strong>, <strong>MCP servers</strong> and <strong>Memory</strong> under <strong>Agent setup</strong>; and for admins <strong>Users</strong>, <strong>Configuration</strong>, <strong>Schedule templates</strong> and <strong>Skills</strong> under <strong>Admin</strong>. Nothing changes on the page until you pick one. <strong>Back</strong> (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.</li>
+<li>Your email, at the bottom beside the cog, opens a menu with <strong>Help &amp; docs</strong>, <strong>API documentation</strong>, the version of DAIV and <strong>Sign out</strong>.</li>
 </ul>
-<p>The lists update as runs start and finish, without a reload. Where the sidebar narrows to icons, <strong>+</strong> starts a chat, the magnifier opens the session search, and <strong>Sessions</strong> and <strong>Scheduled</strong> open their pages.</p>
+<p>Each heading is a link: <strong>Needs you</strong> opens the <strong>Needs you</strong> tab of the notifications page, <strong>Sessions</strong> the list of every session you can see, and <strong>Scheduled</strong> the <a href="../scheduled-jobs/#manage-schedules">schedules page</a>.</p>
+<p>From any page, press <code>n</code> to start a session, or <code>/</code> to open the sessions list with its search box focused. On those two pages the keys move you to the message box and to the search box. Neither does anything while you type in a field, or while a menu or a dialog is open.</p>
+<p>The entry of the page, session, job, schedule or schedule run you are on is highlighted, with a violet bar at its left edge. A session or a schedule the sidebar doesn't list highlights its heading, <strong>Sessions</strong> or <strong>Scheduled</strong>, instead. The lists update without a reload, as runs start and finish and as what needs you changes. <strong>Needs you</strong> stays in place while you scroll the lists under it, unless the window is short or you have opened a session's jobs in it. Where the sidebar narrows to icons, <strong>New session</strong> comes first, and in place of the lists an exclamation mark with a number shows how many things need you and opens the <strong>Needs you</strong> tab, and <strong>Sessions</strong> and <strong>Scheduled</strong> open their pages.</p>
 <p>To see more of long titles, drag the sidebar's right edge to widen it, or focus the edge and use the arrow keys; double-click the edge to reset it. This browser remembers the width. The sidebar never takes so much room that the page beside it gets cramped, so on smaller windows it widens less.</p>
+<h3 id="what-an-item-that-needs-you-shows">What an item that needs you shows</h3>
+<ul>
+<li><strong>Title</strong> of the session, or the name of the schedule or service account, after an icon for what happened.</li>
+<li><strong>What happened</strong>, such as <strong>Needs input</strong> or <strong>Failed</strong>, then the session's repository. An item about a schedule, a service account or an API key shows the details instead, such as why the schedule can't run.</li>
+<li><strong>The service account's avatar</strong>, at the right, when the item is about one, a session it started or a schedule it owns.</li>
+</ul>
+<p>Hover a row for the full text and the time, with <strong>As admin</strong> when a service account's session or schedule reaches you only because you are an admin. A session's row has the same <strong>⋯</strong> menu and the same <strong>Jobs</strong> line as under <strong>Sessions</strong>.</p>
+<h3 id="what-a-sessions-row-shows">What a session's row shows</h3>
+<ul>
+<li><strong>Title</strong>, after a pulsing dot while the session runs or a diamond while it waits for your input. An icon on the right shows that the session has a merge request: green while it is open, grey while it is a draft, violet once merged, red if closed.</li>
+<li><strong>Repository and age</strong>, under the title. <code>+2</code> after the repository says the session works on 2 more. A path too long for the row keeps its last part, the repository's own name. The age is the time since the session, or a job it delegated, was last active: <code>5m</code>, <code>3h</code>, <code>2d</code>. While every session and job behind the list is on one repository, the rows leave this line out.</li>
+<li><strong>Failed</strong>, in red before the repository, when the session's latest run failed. A run that someone stopped, or that never ran because its merge request was merged or closed, does not count.</li>
+<li><strong>Jobs</strong>, under a session that <a href="../orchestration/">delegated work</a>: how many, then up to 2 states, worst first, such as <code>6 jobs</code>, <code>1 failed</code>, <code>2 running</code>. Archived jobs and other people's are not counted or listed here, so the number falls as merge requests merge, while the page of the session that started them still shows every job. Select the line to list the 10 most recently active jobs. With more than 10, the last row, such as <strong>2 more</strong>, opens that page. The list starts open while you view one of its jobs, and this browser tab remembers the ones you open and close. A job whose starting session is archived, belongs to a schedule or is someone else's is in the sidebar only while you view it, on a row of its own; the sessions list always has it.</li>
+</ul>
+<p>Hover a row for its full title, every repository it works on and when it was last active, and for its <strong>⋯</strong> menu (on a touch screen <strong>⋯</strong> is always there): open the merge request, copy the session's link, open it in a new tab, or archive it.</p>
+<h3 id="what-a-schedules-row-shows">What a schedule's row shows</h3>
+<p>After the schedule's name, the row says the first of these that applies:</p>
+<ul>
+<li><strong>Can't run</strong>, in red: DAIV could not start its last run. <a href="../scheduled-jobs/#when-a-schedule-cant-run">When a schedule can't run</a> lists the causes.</li>
+<li><strong>Running</strong>, <strong>Needs input</strong> or <strong>Failed</strong>, after a dot: the state of its latest run, at its worst across the repositories. A run that someone stopped does not count as failed.</li>
+<li><strong>Paused</strong>: the schedule is paused.</li>
+<li><strong>Ran</strong> and a date, such as <strong>Ran Dec 3</strong>: a <strong>Once</strong> schedule that has run.</li>
+<li>The time of its next run.</li>
+</ul>
 <h2 id="home">Home</h2>
-<p><strong>Home</strong> (<code>/dashboard/</code>) opens with <strong>Needs you</strong>: what is waiting on you, up to 8 items. Questions come first, then failures (<strong>Failed</strong>, <strong>CI still failing</strong>, <strong>Can't run</strong>, <strong>Paused</strong>, <strong>Key expired</strong>), then <strong>Found issues</strong> and <strong>Key expiring</strong>, then <strong>Needs attention</strong>; newest first within each. The <strong>Needs you</strong> tab of the <a href="../notifications/#the-in-app-list">notifications page</a> lists every item, and the number next to <strong>Notifications</strong> in the sidebar counts them.</p>
+<p><strong>Home</strong> (<code>/dashboard/</code>) opens with <strong>Needs you</strong>: what is waiting on you, up to 8 items. Questions come first, then failures (<strong>Failed</strong>, <strong>CI still failing</strong>, <strong>Can't run</strong>, <strong>Paused</strong>, <strong>Key expired</strong>), then <strong>Found issues</strong> and <strong>Key expiring</strong>, then <strong>Needs attention</strong>; newest first within each. The <strong>Needs you</strong> tab of the <a href="../notifications/#the-in-app-list">notifications page</a> lists every item. The <a href="#the-app-sidebar">sidebar</a> shows the first 3 on every page, and counts them all.</p>
 <ul>
 <li><strong>Needs input</strong>: your session's latest run asked you a question. The item leaves when you answer.</li>
-<li><strong>Failed</strong>: your session's latest run failed. The item leaves once a newer run starts in the session (<strong>Retry</strong> starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in <strong>Sessions</strong>. A run you cancelled does not count.</li>
+<li><strong>Failed</strong>: your session's latest run failed. The item leaves once a newer run starts in the session (<strong>Retry</strong> starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in <strong>Sessions</strong>. A run you cancelled, or a job that never ran because its merge request was merged or closed, does not count.</li>
 <li><strong>CI still failing</strong>: DAIV's CI watch on a merge request gave up. The item shows for 7 days.</li>
 <li><strong>Can't run</strong>: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose <a href="../../getting-started/accounts/#a-service-account-that-cant-run">default model can't be used</a>, saying since when; it leaves when an admin saves the account's model, or when a job or a scheduled run of the account starts on its default model again.</li>
 <li><strong>Paused</strong>: DAIV stopped waking one of your sessions on its own after <a href="#the-session-inbox">runs in a row that nobody asked for</a>. The item leaves when you send a message or start a run in the session.</li>
@@ -2551,21 +2658,22 @@
 </ul>
 <p>A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as <strong>Needs input</strong>. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.</p>
 <p>A <a href="../../getting-started/accounts/#service-accounts">service account's</a> sessions show in the <strong>Needs you</strong> of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. A question moves to every active admin once none of the subscribers who heard it is active and still subscribes (<a href="../../getting-started/accounts/#when-a-waiting-question-moves-to-the-admins">When a waiting question moves to the admins</a>). An active service account's failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's, and leave while the account is <a href="../../getting-started/accounts/#deactivate-a-service-account">inactive</a>. Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an <strong>As admin</strong> pill, except the account's own <strong>Can't run</strong>, <strong>Key expiring</strong> and <strong>Key expired</strong> items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.</p>
-<p>Below <strong>Needs you</strong>, Home shows <strong>Your week</strong>: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (<strong>Changed code</strong>, <strong>Done, no changes</strong>, <strong>Needed you</strong>, <strong>Failed</strong>), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the <a href="#the-app-sidebar">app sidebar</a>.</p>
+<p>Below <strong>Needs you</strong>, Home shows <strong>Your week</strong>: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (<strong>Changed code</strong>, <strong>Done, no changes</strong>, <strong>Needed you</strong>, <strong>Failed</strong>), and the section lists the merge requests those runs worked on and where you started work from. A run you cancelled, or a job that never ran because its merge request was merged or closed, is not counted. A day's column opens your sessions that ran that day. Your recent sessions are in the <a href="#the-app-sidebar">app sidebar</a>.</p>
 <p>Last comes <strong>Ways to use DAIV</strong>: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (<strong>New session</strong>). Fold it away with <strong>Hide</strong>; this browser remembers. A user who has not started a run yet sees only <strong>Needs you</strong> and <strong>Ways to use DAIV</strong>.</p>
 <p>Team statistics are on <strong>Insights</strong>, linked as <strong>Team insights</strong> at the top of Home.</p>
 <h2 id="insights">Insights</h2>
 <p><strong>Insights</strong> has two tabs. <strong>Activity</strong> (<code>/dashboard/insights/</code>) shows how DAIV is used across the repositories you can see, and <strong>Spend</strong> shows what it spent; <a href="../spend/">Spend</a> describes that tab. On <strong>Activity</strong>, choose a period: <strong>Today</strong>, <strong>7 days</strong> (the default), <strong>30 days</strong>, <strong>90 days</strong> or <strong>All time</strong>.</p>
 <ul>
-<li><strong>Agent activity</strong>: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods).</li>
+<li><strong>Agent activity</strong>: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods). The success rate is the share of runs that succeeded among those that succeeded or failed.</li>
 <li><strong>Runs over time</strong>: a column per day (per week for 30 and 90 days, per month for all time), stacked by outcome: changed code, done without changes, needs input, failed. A column opens the sessions active in its days. The chart is hidden for <strong>Today</strong>.</li>
 <li><strong>Sessions by origin</strong>: each origin's sessions this period and the period before, the change, and a small bar per day. Every count for this period opens the session list it counts. The previous period and the bars count sessions with a run in those days, so later activity does not move them.</li>
 <li><strong>Code velocity</strong>: see <a href="../merge-metrics/">merge metrics</a>.</li>
 </ul>
+<p>No figure here counts a run someone stopped, or a job that never ran because its merge request was merged or closed, as failed.</p>
 <h2 id="sessions-list">Sessions list</h2>
 <p><strong>Sessions</strong> lists sessions, most recently active first. Each row shows:</p>
 <ul>
-<li>A status dot while the latest run is <strong>Running</strong> (it pulses) or <strong>Needs input</strong> (a diamond). A failed latest run marks the row with a red edge. Other states have no mark.</li>
+<li>A status dot while the latest run is <strong>Running</strong> (it pulses) or <strong>Needs input</strong> (a diamond). A failed latest run marks the row with a red edge. Other states, <strong>Stopped</strong> among them, have no mark.</li>
 <li>The title, generated from the first prompt or the issue or merge request subject, and beside it the merge request when there is one.</li>
 <li>Under the title, the repository and the branch.</li>
 <li>An icon for the session's <a href="#session-origins">origin</a>.</li>
@@ -2585,7 +2693,7 @@
 <tbody>
 <tr>
 <td><strong>Status</strong></td>
-<td><strong>Needs input</strong>, <strong>Failed</strong>, <strong>Running</strong>, <strong>Queued</strong>, <strong>Pending</strong> or <strong>Done</strong>, by the session's latest run</td>
+<td><strong>Needs input</strong>, <strong>Failed</strong>, <strong>Running</strong>, <strong>Queued</strong>, <strong>Pending</strong>, <strong>Stopped</strong> or <strong>Done</strong>, by the session's latest run. <strong>Stopped</strong> covers a run someone stopped, and one that never ran because its merge request was merged or closed or its session was archived</td>
 </tr>
 <tr>
 <td><strong>Type</strong></td>
@@ -2786,7 +2894,7 @@
 <h2 id="start-a-chat-session">Start a chat session</h2>
 <p>A chat is the interactive workspace where you work with the agent turn by turn. You need access to at least one repository that DAIV serves.</p>
 <ol>
-<li>In the sidebar, select <strong>New chat</strong>, the <strong>+</strong> beside <strong>Sessions</strong> (<code>/dashboard/sessions/new/chat/</code>). <strong>New</strong> on <strong>Sessions</strong> and <strong>New session</strong> on <strong>Home</strong> open the same page.</li>
+<li>In the sidebar, select <strong>New session</strong> (<code>/dashboard/sessions/new/chat/</code>), or press <code>n</code>. <strong>New session</strong> on <strong>Sessions</strong> and on <strong>Home</strong> opens the same page.</li>
 <li>In the <strong>Workspace</strong> card, leave <strong>Mode</strong> on <strong>Chat</strong>, then select <strong>Add repository</strong>, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) and <strong>Topic</strong>. The ref defaults to the repository's default branch.</li>
 <li>To work from another branch, select the branch button on the repository's row, and pick the branch.</li>
 <li>Optional: in <strong>Environment</strong>, pick the <a href="../sandbox-environments/">sandbox environment</a> the agent's commands run in. It stays on <strong>Auto</strong>, resolved for the main repository, until you pick one.</li>
@@ -2852,7 +2960,7 @@
 <h2 id="answer-a-question">Answer a question</h2>
 <p>When a request is ambiguous, or a decision is yours to make, the agent stops and asks instead of guessing. The run ends in the <strong>Needs input</strong> status, and the last turn shows a card with 1 to 4 questions. Each question offers option buttons and a free-text field. This also happens in webhook and job sessions: the same card shows wherever a run ended on a question.</p>
 <ol>
-<li>Open the session. A session that needs you also appears under <strong>Needs you</strong> on <strong>Home</strong>.</li>
+<li>Open the session. A session that needs you also appears under <strong>Needs you</strong>, in the sidebar and on <strong>Home</strong>.</li>
 <li>For each question, select an option. A question marked <code>Pick any that apply.</code> takes several, and selecting an option again clears it.</li>
 <li>If no option fits, or the question has none, type your own answer in the free-text field.</li>
 <li>Select <strong>Answer</strong>.</li>
@@ -2922,7 +3030,7 @@
 <li>In the transcript, select <strong>Retry</strong> on the failure marker.</li>
 </ol>
 <p><strong>Retry</strong> sends your next message in the same session: <code>The previous run failed. Please try again.</code> when the run got far enough to be in the conversation, or the run's own prompt again when it failed before that.</p>
-<p>A run that was stopped (by you, by the session that delegated it, or by an interruption) shows a grey marker without <strong>Retry</strong>. Send a message to carry on.</p>
+<p>A run that was stopped (by you, by the session that delegated it, or by an interruption), or that never ran because its merge request was merged or closed, shows a grey marker without <strong>Retry</strong>. Send a message to carry on.</p>
 <h2 id="the-session-inbox">The session inbox</h2>
 <p>Everything that asks an existing session to act arrives in its inbox:</p>
 <ul>
@@ -3016,7 +3124,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 13:18:34 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 16:56:53 UTC">December 16, 2026</span>
   </span>
 
     

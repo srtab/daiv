@@ -2284,7 +2284,7 @@
 </div>
 <p>To create a key in the dashboard:</p>
 <ol>
-<li>Open the account menu at the bottom of the sidebar and select <strong>API keys</strong> (<code>/accounts/api-keys/</code>).</li>
+<li>In the sidebar, select <strong>Settings</strong> → <strong>API keys</strong> (<code>/accounts/api-keys/</code>).</li>
 <li>In <strong>Create a new key</strong>, enter a name, for example <code>CI/CD</code>.</li>
 <li>Select <strong>Create key</strong>.</li>
 <li>Select <strong>Copy</strong> next to <strong>Your new API key</strong>.</li>
@@ -2460,7 +2460,7 @@
 <li><strong>The result:</strong> the final message, also returned in <code>result</code>.</li>
 <li><strong>A question:</strong> the question, mentioning the git platform account your DAIV account is linked to, if any, and the job is <code>WAITING_INPUT</code>. Anyone who mentions DAIV on the merge request answers it, or you send a new job with the same target. A question that mentions you sends no separate <a href="../notifications/#what-produces-a-notification">notification</a>.</li>
 <li><strong>A failure:</strong> a short comment that DAIV could not complete the request, naming the provider's failure or a DAIV restart that interrupted the run when either caused it, and the job is <code>FAILED</code>. To run it again, send the job again: its session does not offer <strong>Retry</strong> for it (<a href="../sessions/#retry-a-run">Retry a run</a>).</li>
-<li><strong>A merge or close before the run started</strong>, including while the job waited for another run in its session: DAIV posts "This merge request was merged before the job could start, so I didn't run it." ("closed" for a closed one), and the job is <code>FAILED</code> with that text in <code>error</code>.</li>
+<li><strong>A merge or close before the run started</strong>, including while the job waited for another run in its session: DAIV posts "This merge request was merged before the job could start, so I didn't run it." ("closed" for a closed one), and the job is <code>FAILED</code> with that text in <code>error</code>. Nothing went wrong, so DAIV sends no <a href="../notifications/#what-produces-a-notification">notification</a>.</li>
 <li><strong>A deleted source branch:</strong> when the run goes into the merge request's own session and the source branch no longer exists, DAIV posts "The source branch of this merge request no longer exists, so I didn't run the job.", and the job is <code>FAILED</code> with that text in <code>error</code>. A merge request merged or closed meanwhile gets the merge or close note instead.</li>
 <li><strong>A repository you can't run on:</strong> when the session that owns the merge request also works on a repository you can't run on, DAIV posts "The person this job would run as can't run on every repository its session works on, so I didn't run it." The job is <code>FAILED</code> with that text in <code>error</code>, or, when the session was idle, refused in <code>failed</code> with that text.</li>
 </ul>
@@ -3029,7 +3029,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 13:18:34 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 16:56:53 UTC">December 16, 2026</span>
   </span>
 
     
