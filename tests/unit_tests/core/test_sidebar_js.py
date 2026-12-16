@@ -484,3 +484,31 @@ def test_the_head_script_restores_what_the_store_remembered():
 @requires_node
 def test_the_head_script_survives_blocked_storage():
     assert head_script({WIDTH_KEY: "400"}, blocked=True) == {"vars": {}, "sidebar": None}
+
+
+MENU_BUTTON_JS = DAIV_DIR / "core" / "static" / "core" / "js" / "menu-button.js"
+
+MENU_HARNESS = """
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const { src } = JSON.parse(readFileSync(0, "utf8"));
+let menu = null;
+const focused = [];
+const sandbox = {
+  document: { addEventListener: (name, cb) => cb() },
+  Alpine: { data: (name, factory) => { menu = factory(); } },
+};
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(src, "utf8"), sandbox);
+menu.$refs = { trigger: { focus: (options) => focused.push(options ?? null) } };
+menu.open = true;
+menu.onEscape({ stopPropagation: () => {} });
+process.stdout.write(JSON.stringify({ open: menu.open, focused }));
+"""
+
+
+@requires_node
+def test_escape_hands_focus_back_to_the_menu_button_without_scrolling():
+    """The button's `scroll-margin-top` would otherwise scroll the lists, though it is already in view."""
+    assert run_node(MENU_HARNESS, {"src": str(MENU_BUTTON_JS)}) == {"open": False, "focused": [{"preventScroll": True}]}

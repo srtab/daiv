@@ -334,12 +334,13 @@
     .nav-group--needs-you:not(:has(.nav-jobs__toggle[aria-expanded="true"])) {
       @apply sticky top-0 z-10;
 
-      /* The group's height with 3 items, then with their closed folds: a focused row scrolls clear of it. */
-      & ~ .nav-group :is(a, button) {
+      /* The group's height with 3 items, then with their closed folds: a focused row scrolls clear of it.
+         A menu's items are drawn over the group, so focusing one must not scroll. */
+      & ~ .nav-group :is(a, button):not([role="menuitem"]) {
         scroll-margin-top: 14rem;
       }
 
-      &:has(.nav-jobs__toggle) ~ .nav-group :is(a, button) {
+      &:has(.nav-jobs__toggle) ~ .nav-group :is(a, button):not([role="menuitem"]) {
         scroll-margin-top: 19rem;
       }
     }
