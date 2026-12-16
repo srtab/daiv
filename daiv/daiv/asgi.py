@@ -130,15 +130,14 @@ class Application:
         code, ``request_finished`` runs before the view, which then opens a connection the pool never gets back.
         """
         thread = ThreadPoolExecutor(max_workers=1)
-        try:
-            async with ThreadSensitiveContext(executor=thread):
-                try:
-                    await django_application(scope, receive, send)
-                finally:
-                    # Shielded: cancelling the wait would take the close off the thread's queue.
-                    await asyncio.shield(asyncio.wrap_future(thread.submit(connections.close_all)))
-        finally:
-            thread.shutdown(wait=False)
+        async with ThreadSensitiveContext(executor=thread):
+            try:
+                await django_application(scope, receive, send)
+            finally:
+                closed = asyncio.wrap_future(thread.submit(connections.close_all))
+                thread.shutdown(wait=False)
+                # Shielded: cancelling the wait would take the close off the thread's queue.
+                await asyncio.shield(closed)
 
     def _acting_on_lifespan(self, receive: Receive) -> Receive:
         """``receive`` for the lifespan protocol, acting on each message before the MCP app gets it: at startup, stop
