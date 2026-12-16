@@ -19,9 +19,10 @@
  * button of a fold inside it out of view.
  *
  * A refresh that fails — an error status, a redirect to the sign-in page, a body that is not
- * the lists — keeps the rows already shown. Schedule choices persist per browser, job folds and
- * the scroll position per tab, and "Show more" depth not at all. The server sets each "Show more" depth
- * and its cap; at the cap the row is a plain link to the sessions page.
+ * the lists — keeps the rows already shown. One that lands keeps the focus and the scroll position,
+ * unless the focused row would end up behind the pinned Needs you group. Schedule choices persist per
+ * browser, job folds and the scroll position per tab, and "Show more" depth not at all. The server sets
+ * each "Show more" depth and its cap; at the cap the row is a plain link to the sessions page.
  *
  * A refresh tints each row that is new or whose `data-row-state` changed (`nav-row--changed`), and,
  * where View Transitions exist and motion isn't reduced, glides the rows to their new places. Only
@@ -72,6 +73,11 @@ document.addEventListener("alpine:init", () => {
   function pinnedBottom(group) {
     const pinned = group && getComputedStyle(group).position === "sticky";
     return pinned ? group.getBoundingClientRect().bottom : -Infinity;
+  }
+
+  function isCovered(el) {
+    const group = el.closest(CONTAINERS).querySelector(NEEDS_YOU);
+    return !group?.contains(el) && el.getBoundingClientRect().top < pinnedBottom(group);
   }
 
   // The elements on screen in a shown copy of the lists, each named for the transition.
@@ -206,6 +212,7 @@ document.addEventListener("alpine:init", () => {
     _swap(html, live = false) {
       const focused = document.activeElement?.closest?.("[data-row-key]");
       const focusedIn = focused?.closest(CONTAINERS);
+      const wasCovered = focusedIn && isCovered(focused);
       const before = live ? rowStates() : null;
       const tops = new Map();
       const replace = () => {
@@ -218,8 +225,10 @@ document.addEventListener("alpine:init", () => {
       };
       const restore = () => {
         const rows = focusedIn ? [...focusedIn.querySelectorAll("[data-row-key]")] : [];
-        rows.find((row) => row.dataset.rowKey === focused.dataset.rowKey)?.focus();
+        const fresh = rows.find((row) => row.dataset.rowKey === focused.dataset.rowKey);
+        fresh?.focus();
         tops.forEach((top, scroller) => (scroller.scrollTop = top));
+        if (fresh && !wasCovered && isCovered(fresh)) fresh.scrollIntoView({ block: "nearest" });
       };
 
       if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {

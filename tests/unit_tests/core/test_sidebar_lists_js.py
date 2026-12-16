@@ -385,6 +385,24 @@ class TestRefresh:
         assert state["focused"] == "persistent:jobs:b"
         assert state["scrollTops"] == [300, 300]
 
+    @pytest.mark.parametrize("glide", [True, False])
+    @pytest.mark.parametrize(
+        ("grouped", "scrolled"),
+        [
+            pytest.param(True, [["s:a", {"block": "nearest"}]], id="leaves the group"),
+            pytest.param(False, [], id="was covered already"),
+        ],
+    )
+    def test_a_refresh_never_hides_the_focused_row_behind_the_pinned_group(self, grouped, scrolled, glide):
+        row, sessions = '<a data-row-key="s:a"></a>', '<section data-testid="nav-sessions-group">{}</section>'
+        after = NEEDS_YOU.format("") + sessions.format(row)
+        before = NEEDS_YOU.format(row) + sessions.format("") if grouped else after
+        actions = [{"focus": "s:a"}, "refresh", "tick", "flush", "tick", "flush"]
+        state = drive(actions, html=before, responses=[ok(after)], glide=glide, pinned_to=60)
+
+        assert state["focused"] == "persistent:s:a"
+        assert state["scrolledTo"] == scrolled
+
     def test_focus_outside_the_lists_is_left_alone(self):
         assert drive([{"focus": "outside"}, "refresh", "tick", "flush"], responses=[ok()])["focused"] is None
 
