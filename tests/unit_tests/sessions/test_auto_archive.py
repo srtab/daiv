@@ -166,7 +166,7 @@ class TestMergeArchive:
         assert await MergeArchive("group/repo", 7).aarchive() == []
         assert not await ArchivedMerge.objects.aexists()
 
-    async def test_a_session_unarchived_after_its_merge_survives_the_same_merge_again(self):
+    async def test_a_merge_redelivered_after_an_unarchive_spares_a_session_archived_before_it(self):
         await _merged("s")
         await Session.objects.filter(pk="s").aupdate(archived_at=timezone.now())
 
@@ -291,14 +291,20 @@ class TestReopen:
 
     def test_only_the_extra_repositories_on_a_merged_branch_leave_it(self):
         session = _archived()
-        for position, repo_id in enumerate(("group/merged", "group/unmerged"), start=1):
-            SessionRepository.objects.create(session=session, position=position, repo_id=repo_id, ref="daiv/fix")
+        for position, repo_id in enumerate(("group/merged", "group/unmerged", "group/unpushed"), start=1):
+            SessionRepository.objects.create(
+                session=session, position=position, repo_id=repo_id, ref="daiv/fix", merge_request_iid=3
+            )
         _published(session, 3, "daiv/fix", repo_id="group/merged")
+        ArchivedMerge.objects.create(repo_id="group/unpushed", merge_request_iid=3)
 
         reopened = self._reopen(session)
 
         refs = dict(session.extra_repositories.values_list("repo_id", "ref"))
-        assert (reopened.ref, refs) == ("daiv/fix", {"group/merged": "", "group/unmerged": "daiv/fix"})
+        assert (reopened.ref, refs) == (
+            "daiv/fix",
+            {"group/merged": "", "group/unmerged": "daiv/fix", "group/unpushed": ""},
+        )
 
 
 @pytest.mark.django_db

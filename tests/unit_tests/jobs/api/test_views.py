@@ -13,16 +13,7 @@ from mcp_connectors.models import MCPServer
 from ninja.testing import TestAsyncClient
 from sessions.auto_archive import MergeArchive
 from sessions.executor.tasks import run_job_task
-from sessions.models import (
-    EventKind,
-    InboxEvent,
-    MergeRequestOwnership,
-    Run,
-    RunStatus,
-    Session,
-    SessionOrigin,
-    SessionSubmodule,
-)
+from sessions.models import EventKind, InboxEvent, Run, RunStatus, Session, SessionOrigin, SessionSubmodule
 from sessions.services import BatchSubmitResult
 
 from accounts.models import APIKey, User
@@ -845,14 +836,15 @@ class TestFollowUpThroughTheInbox:
 
     async def _merge_archived(self) -> Session:
         """A session whose published merge request merged, which archived it."""
-        session = await self._session()
-        await Session.objects.filter(pk=session.pk).aupdate(ref="daiv/fix")
-        await MergeRequestOwnership.objects.acreate(
-            repo_id="group/project", merge_request_iid=7, session=session, source_branch="daiv/fix",
-            closed_at=timezone.now(), merged=True,
-        )  # fmt: skip
-        assert await MergeArchive("group/project", 7).aarchive() == [session.pk]
-        return session
+        owned = await amake_owned_merge_request(
+            thread_id=str(uuid.uuid4()),
+            repo_id="group/project",
+            user=await User.objects.aget(username="testuser"),
+            closed_at=timezone.now(),
+            merged=True,
+        )
+        assert await MergeArchive("group/project", 7).aarchive() == [owned.session_id]
+        return owned.session
 
     async def test_a_session_its_merge_archived_runs_the_job_off_the_merged_branch(self, authenticated_client):
         session = await self._merge_archived()

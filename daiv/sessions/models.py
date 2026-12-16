@@ -332,15 +332,16 @@ class Session(models.Model):
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
 
     def is_merged_branch(self, branch: str) -> bool:
-        """Whether ``branch`` of the session's main repository was merged: by the newest merge request DAIV published
-        from it, else by the one the session was opened for, which no session owns when DAIV only reviewed it. SYNC
-        ONLY."""
-        published = MergeRequestOwnership.objects.published_from(self.repo_id, branch)
-        merged = published.values_list("merged", flat=True).first()
-        if merged is not None or self.merge_request_iid is None:
-            return bool(merged)
-        own = ArchivedMerge.objects.filter(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
-        return own.exists()
+        """Whether ``branch`` of the session's main repository was merged. SYNC ONLY."""
+        return MergeRequestOwnership.objects.is_merged_branch(
+            self.repo_id, branch, merge_request_iid=self.merge_request_iid
+        )
+
+    def branch_unless_left(self, branch: str) -> str:
+        """``branch``, or the session's own once ``branch`` was merged and the session left it. SYNC ONLY."""
+        if branch in ("", self.ref) or not self.is_merged_branch(branch):
+            return branch
+        return self.ref
 
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""

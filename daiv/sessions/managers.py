@@ -305,12 +305,17 @@ class MergeRequestOwnershipQuerySet(models.QuerySet["MergeRequestOwnership"]):
     def open(self) -> models.QuerySet[MergeRequestOwnership]:
         return self.filter(closed_at__isnull=True)
 
-    def published_from(
-        self, repo_id: str | models.OuterRef, source_branch: str | models.OuterRef
-    ) -> models.QuerySet[MergeRequestOwnership]:
-        """The merge requests of ``repo_id`` from ``source_branch``, newest first: a branch can open another after one
-        merged, so the newest says whether the branch was merged."""
-        return self.filter(repo_id=repo_id, source_branch=source_branch).order_by("-merge_request_iid")
+    def is_merged_branch(self, repo_id: str, branch: str, *, merge_request_iid: int | None) -> bool:
+        """Whether ``branch`` of ``repo_id`` was merged: by the newest merge request DAIV published from it, since a
+        branch can open another after one merged, else by ``merge_request_iid``, the session's there, which no session
+        owns when DAIV pushed nothing to it. SYNC ONLY."""
+        from sessions.models import ArchivedMerge
+
+        published = self.filter(repo_id=repo_id, source_branch=branch).order_by("-merge_request_iid")
+        merged = published.values_list("merged", flat=True).first()
+        if merged is not None or merge_request_iid is None:
+            return bool(merged)
+        return ArchivedMerge.objects.filter(repo_id=repo_id, merge_request_iid=merge_request_iid).exists()
 
 
 class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):

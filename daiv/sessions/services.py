@@ -217,12 +217,13 @@ async def apersist_session_ref(
     session stays off it.
     """
     branch = (mr_to_payload(merge_request) or {}).get("working_branch")
-    if isinstance(branch, str) and branch not in ("", current_ref) and not published:
+    moved = isinstance(branch, str) and branch not in ("", current_ref)
+    if moved and not published:
         session = await Session.objects.filter(thread_id=thread_id).afirst()
         if session is not None and await sync_to_async(session.is_merged_branch)(branch):
-            branch = merge_request = None
+            moved, merge_request = False, None
     updated = 0
-    if isinstance(branch, str) and branch and branch != current_ref:
+    if moved:
         updated = await Session.objects.filter(thread_id=thread_id).exclude(ref=branch).aupdate(ref=branch)
     elif current_ref and (branch == current_ref or (merge_request is None and not published)):
         updated = await Session.objects.filter(thread_id=thread_id, ref="").aupdate(ref=current_ref)
