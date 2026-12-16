@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from datetime import datetime, timedelta
@@ -364,6 +365,12 @@ class TestSidebarSessionsGroup:
         assert datetime.fromisoformat(age["datetime"]) == session.last_active_at
         moment = date_format(timezone.localtime(session.last_active_at), "DATETIME_FORMAT")
         assert rows[0]["title"] == f"Fix the tests · acme/api, acme/web, acme/docs · {moment}"
+
+    def test_the_page_carries_the_wordings_the_ages_tick_in(self, member_client):
+        page = _soup(member_client, "dashboard")
+
+        assert json.loads(page.select_one("script#age-formats").string)["units"][0] == [3600, 60, "%(count)dm"]
+        assert page.select('script[src$="core/js/sidebar-ages.js"]')
 
     def test_one_repository_hides_the_line_and_keeps_the_age_in_the_tooltip(self, member_user, member_client):
         session = make_session(member_user, minutes_ago=5)

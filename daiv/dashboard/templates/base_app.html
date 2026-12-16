@@ -1,11 +1,14 @@
 {% extends "base.html" %}
-{% load i18n icon_tags static %}
+{% load i18n icon_tags session_tags static %}
 
 {% block alpine_stores %}
 <script defer src="{% static 'core/js/nav-events.js' %}"></script>
 <script defer src="{% static 'core/js/menu-button.js' %}"></script>
 <script defer src="{% static 'core/js/sidebar.js' %}"></script>
 <script defer src="{% static 'core/js/sidebar-lists.js' %}"></script>
+{% age_formats as formats %}
+{{ formats|json_script:"age-formats" }}
+<script defer src="{% static 'core/js/sidebar-ages.js' %}"></script>
 <script defer src="{% static 'core/js/session-actions.js' %}"></script>
 {% endblock alpine_stores %}
 

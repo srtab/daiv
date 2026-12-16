@@ -1,21 +1,24 @@
 /**
- * The sidebar's session and schedule lists: which schedules are expanded, how far "Show more"
- * reached, and swapping in fresh rows when runs start or finish or a merge request's state
- * changes.
+ * The sidebar's session and schedule lists: which schedules and job folds are open, how far
+ * "Show more" reached, and swapping in fresh rows when runs start or finish or a merge
+ * request's state changes.
  *
  * The rows are server-rendered (`dashboard/_sidebar_lists.html`) into every
  * `[data-testid="sidebar-lists"]` — the persistent sidebar and the mobile sheet. On
  * `daiv:runs-changed` or `daiv:sidebar-changed` (nav-events.js) the store fetches that same
  * partial from the container's `data-url` and replaces each container's rows. Expand state
- * lives here rather than in the rows, so a swap cannot close a schedule; the focused row and
- * the scroll position are carried across it by `data-row-key`.
+ * lives here rather than in the rows, so a swap cannot close a schedule or a fold; the focused
+ * row, by `data-row-key`, and the scroll position are carried across it.
  *
  *     <button @click="$store.sidebarLists.toggle(7, false)" :aria-expanded="...isOpen(7, false)...">
  *     <ul x-show="$store.sidebarLists.isOpen(7, false)" x-cloak>
  *
+ * A session's jobs fold the same way with `jobsOpen` and `toggleJobs`, whose second argument says
+ * the fold holds the session on the page: it is open then, until toggled on that page.
+ *
  * A refresh that fails — an error status, a redirect to the sign-in page, a body that is not
- * the lists — keeps the rows already shown. Expand choices persist per browser, the scroll
- * position per tab, and "Show more" depth not at all. The server sets each "Show more" depth
+ * the lists — keeps the rows already shown. Schedule choices persist per browser, job folds and
+ * the scroll position per tab, and "Show more" depth not at all. The server sets each "Show more" depth
  * and its cap; at the cap the row is a plain link to the sessions page.
  *
  * A refresh tints each row that is new or whose `data-row-state` changed (`nav-row--changed`), and,
@@ -26,6 +29,7 @@
  */
 document.addEventListener("alpine:init", () => {
   const CHOICES_KEY = "daiv.sidebar.schedules";
+  const JOBS_KEY = "daiv.sidebar.jobs";
   const SCROLL_KEY = "daiv.sidebar.scroll";
   const CONTAINERS = '[data-testid="sidebar-lists"]';
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
@@ -70,18 +74,29 @@ document.addEventListener("alpine:init", () => {
     return named;
   }
 
-  function readChoices() {
+  // `area` is a name because reading `window.localStorage` itself throws when storage is blocked.
+  function readChoices(area, key) {
     try {
-      const choices = JSON.parse(localStorage.getItem(CHOICES_KEY));
+      const choices = JSON.parse(window[area].getItem(key));
       return choices && typeof choices === "object" ? choices : {};
     } catch {
       return {};
     }
   }
 
+  function saveChoices(area, key, choices) {
+    try {
+      window[area].setItem(key, JSON.stringify(choices));
+    } catch {
+      // Blocked storage only means the next page load starts from the server's default.
+    }
+  }
+
   Alpine.store("sidebarLists", {
     limit: null,
-    choices: readChoices(),
+    choices: readChoices("localStorage", CHOICES_KEY),
+    jobs: readChoices("sessionStorage", JOBS_KEY),
+    _toggledHere: {},
     _timer: null,
     _inFlight: false,
     _again: false,
@@ -98,11 +113,18 @@ document.addEventListener("alpine:init", () => {
 
     toggle(scheduleId, startsOpen) {
       this.choices = { ...this.choices, [scheduleId]: !this.isOpen(scheduleId, startsOpen) };
-      try {
-        localStorage.setItem(CHOICES_KEY, JSON.stringify(this.choices));
-      } catch {
-        // Blocked storage only means the next page load starts from the server's default.
-      }
+      saveChoices("localStorage", CHOICES_KEY, this.choices);
+    },
+
+    jobsOpen(threadId, holdsViewed) {
+      if (holdsViewed && !this._toggledHere[threadId]) return true;
+      return this.jobs[threadId] === true;
+    },
+
+    toggleJobs(threadId, holdsViewed) {
+      this.jobs = { ...this.jobs, [threadId]: !this.jobsOpen(threadId, holdsViewed) };
+      this._toggledHere = { ...this._toggledHere, [threadId]: true };
+      saveChoices("sessionStorage", JOBS_KEY, this.jobs);
     },
 
     more(limit) {
@@ -171,18 +193,18 @@ document.addEventListener("alpine:init", () => {
           const scroller = container.closest("[data-sidebar-scroll]");
           if (scroller) tops.set(scroller, scroller.scrollTop);
           container.innerHTML = html;
-          if (container === focusedIn) {
-            const key = focused.dataset.rowKey;
-            [...container.querySelectorAll("[data-row-key]")].find((row) => row.dataset.rowKey === key)?.focus();
-          }
         }
         if (before) tintChanged(before);
       };
-      const restore = () => tops.forEach((top, scroller) => (scroller.scrollTop = top));
+      const restore = () => {
+        const rows = focusedIn ? [...focusedIn.querySelectorAll("[data-row-key]")] : [];
+        rows.find((row) => row.dataset.rowKey === focused.dataset.rowKey)?.focus();
+        tops.forEach((top, scroller) => (scroller.scrollTop = top));
+      };
 
       if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         replace();
-        // After Alpine has shown the expanded schedules in the new rows, or the height is short.
+        // After Alpine has shown the open lists in the new rows, or the height is short and their rows take no focus.
         requestAnimationFrame(restore);
         return;
       }
@@ -192,7 +214,7 @@ document.addEventListener("alpine:init", () => {
       root.dataset.gliding = "";
       const transition = document.startViewTransition(async () => {
         replace();
-        // Alpine shows the expanded schedules from microtasks; rendering is held, so no frame comes first.
+        // Alpine shows the open lists from microtasks; rendering is held, so no frame comes first.
         await new Promise((resolve) => setTimeout(resolve));
         restore();
         named = nameGliding();

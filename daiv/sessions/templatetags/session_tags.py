@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django import template
 from django.contrib.humanize.templatetags.humanize import naturaltime
@@ -167,6 +167,16 @@ def short_age(dt) -> str:
         if seconds < below:
             return label % {"count": seconds // unit}
     return gettext("%(count)dy") % {"count": seconds // (365 * _DAY)}
+
+
+@register.simple_tag
+def age_formats() -> dict[str, Any]:
+    """``short_age``'s wordings and units, shared with ``sidebar-ages.js``, which rewrites the ages once a minute."""
+    return {
+        "now": gettext("now"),
+        "units": [[below, unit, str(label)] for below, unit, label in _AGE_UNITS],
+        "years": gettext("%(count)dy"),
+    }
 
 
 @register.filter

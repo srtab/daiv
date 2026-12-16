@@ -25,10 +25,12 @@ HARNESS = r"""
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { src, stored, scroll, responses, actions, html, glide, reduce, viewport } = JSON.parse(readFileSync(0, "utf8"));
+const payload = JSON.parse(readFileSync(0, "utf8"));
+const { src, stored, scroll, jobs, responses, actions, html, glide, reduce, viewport } = payload;
 const stores = {};
 const local = { ...stored };
 const session = scroll === null || scroll === "blocked" ? {} : { "daiv.sidebar.scroll": String(scroll) };
+if (jobs) session["daiv.sidebar.jobs"] = jobs;
 const fetched = [];
 const timers = new Map();
 const frames = [];
@@ -46,6 +48,9 @@ function makeContainer(name) {
     set(value) {
       this._html = value;
       scroller.scrollTop = 0;
+      // Alpine shows the rows of an open fold from a microtask, and a hidden row takes no focus.
+      let shown = false;
+      queueMicrotask(() => { shown = true; });
       this.rows = [...value.matchAll(/<\w+([^>]*data-row-key="[^"]+"[^>]*)>/g)].map(([, attrs], index) => {
         const key = attrs.match(/data-row-key="([^"]+)"/)[1];
         const state = attrs.match(/data-row-state="([^"]*)"/)?.[1];
@@ -55,7 +60,11 @@ function makeContainer(name) {
           dataset, classes, style: {},
           classList: { add: (c) => classes.add(c) },
           getBoundingClientRect: () => ({ top: index * 30, bottom: index * 30 + 30 }),
-          focus: () => { focused = `${name}:${key}`; },
+          focus: () => {
+            if (!shown) return;
+            focused = `${name}:${key}`;
+            scroller.scrollTop = index * 30;
+          },
         };
         row.closest = (selector) => {
           if (selector === "[data-row-key]") return row;
@@ -156,6 +165,8 @@ for (const action of actions) {
   else if (action.focus) sandbox.document.activeElement = rowOf(action.focus);
   else if (action.isOpen) results.push(lists.isOpen(...action.isOpen));
   else if (action.toggle) lists.toggle(...action.toggle);
+  else if (action.jobsOpen) results.push(lists.jobsOpen(...action.jobsOpen));
+  else if (action.toggleJobs) lists.toggleJobs(...action.toggleJobs);
   else if (action.restoreScroll) {
     lists.restoreScroll(scroller);
     results.push(scroller.scrollTop);
@@ -183,7 +194,7 @@ process.stdout.write(JSON.stringify({
 
 
 def drive(
-    actions, *, responses=(), stored=None, scroll=None, html=LISTS, glide=False, reduce=False, viewport=None
+    actions, *, responses=(), stored=None, scroll=None, jobs=None, html=LISTS, glide=False, reduce=False, viewport=None
 ) -> dict:
     payload = {
         "glide": glide,
@@ -194,6 +205,7 @@ def drive(
         "responses": list(responses),
         "stored": stored if stored is not None else {},
         "scroll": scroll,
+        "jobs": jobs,
         "html": html,
     }
     return run_node(HARNESS, payload)
@@ -225,6 +237,40 @@ class TestExpandState:
 
     def test_blocked_storage_still_toggles_for_this_page(self):
         assert drive([{"toggle": [5, True]}, {"isOpen": [5, True]}], stored="blocked")["results"] == [False]
+
+
+class TestJobFolds:
+    def test_a_job_fold_is_closed_until_opened_and_remembered_for_the_tab(self):
+        state = drive([{"jobsOpen": ["t1", False]}, {"toggleJobs": ["t1", False]}, {"jobsOpen": ["t1", False]}])
+
+        assert state["results"] == [False, True]
+        assert json.loads(state["session"]["daiv.sidebar.jobs"]) == {"t1": True}
+        assert state["local"] == {}
+
+    def test_a_remembered_fold_opens_on_the_next_page(self):
+        jobs = json.dumps({"t1": True})
+
+        assert drive([{"jobsOpen": ["t1", False]}, {"jobsOpen": ["t2", False]}], jobs=jobs)["results"] == [True, False]
+
+    def test_the_viewed_fold_opens_despite_a_remembered_close(self):
+        assert drive([{"jobsOpen": ["t1", True]}], jobs=json.dumps({"t1": False}))["results"] == [True]
+
+    def test_the_viewed_fold_can_be_closed_on_its_page(self):
+        """And the live refresh, which renders it open again, leaves it closed."""
+        actions = [{"toggleJobs": ["t1", True]}, "refresh", "tick", "flush", {"jobsOpen": ["t1", True]}]
+        state = drive(actions, responses=[ok()])
+
+        assert state["results"] == [False]
+        assert json.loads(state["session"]["daiv.sidebar.jobs"]) == {"t1": False}
+
+    def test_unreadable_storage_leaves_folds_closed(self):
+        assert drive([{"jobsOpen": ["t1", False]}], jobs="not json")["results"] == [False]
+
+    def test_blocked_storage_still_folds_for_this_page(self):
+        actions = [{"toggleJobs": ["t1", False]}, {"jobsOpen": ["t1", False]}]
+        actions += [{"toggleJobs": ["t1", False]}, {"jobsOpen": ["t1", False]}]
+
+        assert drive(actions, scroll="blocked")["results"] == [True, False]
 
 
 class TestRefresh:
@@ -288,6 +334,15 @@ class TestRefresh:
         state = drive([{"focus": "s:b"}, "refresh", "tick", "flush"], responses=[ok()])
 
         assert state["focused"] == "persistent:s:b"
+
+    @pytest.mark.parametrize("glide", [False, True])
+    def test_a_refresh_keeps_focus_on_a_fold_button_and_the_scroll_position(self, glide):
+        html = LISTS.replace("</section>", '<button data-row-key="jobs:b"></button></section>')
+        actions = [{"focus": "jobs:b"}, "refresh", "tick", "flush", "tick", "flush"]
+        state = drive(actions, html=html, responses=[ok(html)], glide=glide)
+
+        assert state["focused"] == "persistent:jobs:b"
+        assert state["scrollTops"] == [300, 300]
 
     def test_focus_outside_the_lists_is_left_alone(self):
         assert drive([{"focus": "outside"}, "refresh", "tick", "flush"], responses=[ok()])["focused"] is None
