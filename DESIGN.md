@@ -960,7 +960,9 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
     an "N more" link to the starting session. It sits beside `.nav-session`, not inside, so hovering
     the session doesn't show every job's ⋯. It starts closed, but open while it holds the viewed job.
   - *Ages* are `<time data-age>`, which `core/js/sidebar-ages.js` rewrites once a minute, and when a
-    hidden tab is shown, in the wordings of `session_tags.age_formats`.
+    hidden tab is shown, in the wordings of `session_tags.age_formats`. A row with a run going, its own
+    or a listed job's, has no `data-age`: the run moves its activity with no refresh of the list, so the
+    age stays as the server wrote it until the refresh when the run ends.
 - **One marker.** Where the user is has the `surface-3` ground and the 3px `brand` bar, written once for
   `.sidebar__nav-item--active` and `.nav-row--active`: a page, a session, a job or a schedule's run. A
   session has no page entry, so one place is marked.

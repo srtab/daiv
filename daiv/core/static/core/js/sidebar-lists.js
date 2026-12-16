@@ -34,6 +34,7 @@ document.addEventListener("alpine:init", () => {
   const CONTAINERS = '[data-testid="sidebar-lists"]';
   const LISTS_MARKER = 'data-testid="nav-sessions-group"';
   const DEBOUNCE_MS = 400;
+  const TINT_MS = 1600; // As long as `row-changed` in input.css.
   const GLIDING = ".nav-row[data-row-key], .nav-group-heading";
 
   function rowStates() {
@@ -44,13 +45,18 @@ document.addEventListener("alpine:init", () => {
     return states;
   }
 
+  // The class goes when its time is up: left on a row in a closed fold, it would play each time the fold opens.
   function tintChanged(before) {
+    const tinted = [];
     for (const container of document.querySelectorAll(CONTAINERS)) {
       for (const row of container.querySelectorAll("[data-row-key]")) {
         const state = row.dataset.rowState;
-        if (state !== undefined && before.get(row.dataset.rowKey) !== state) row.classList.add("nav-row--changed");
+        if (state === undefined || before.get(row.dataset.rowKey) === state) continue;
+        row.classList.add("nav-row--changed");
+        tinted.push(row);
       }
     }
+    setTimeout(() => tinted.forEach((row) => row.classList.remove("nav-row--changed")), TINT_MS);
   }
 
   function glideName(el) {

@@ -434,6 +434,18 @@ class TestViewedJob:
         assert len(rows) == 9
         assert (rows[-1].thread_id, rows[-1].active, rows[-1].jobs) == (job.thread_id, True, None)
 
+    def test_without_a_listed_session_takes_no_place_on_the_page(self, member_user):
+        start = make_session(member_user, title="Archived")
+        _archive(start)
+        job = make_job(start)
+        for number in range(SESSIONS_PAGE):
+            make_session(member_user, title=f"Session {number}", minutes_ago=number + 1)
+
+        rows, has_more = Sidebar(member_user, viewing=job.thread_id).session_rows()
+
+        assert [row.title for row in rows[:-1]] == [f"Session {number}" for number in range(SESSIONS_PAGE)]
+        assert (rows[-1].thread_id, has_more) == (job.thread_id, False)
+
     def test_archived_adds_nothing(self, member_user):
         start, (job,) = self._start_with_jobs(member_user, 1, minutes_ago=300)
         _archive(job)

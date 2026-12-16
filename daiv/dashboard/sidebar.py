@@ -66,6 +66,11 @@ class SessionRow:
     jobs: JobsFold | None = None
 
     @property
+    def running(self) -> bool:
+        """Whether a run of the session or a listed job is going, moving its activity with no refresh of the list."""
+        return any(row.status == RunStatus.RUNNING for row in (self, *(self.jobs.rows if self.jobs else ())))
+
+    @property
     def repo_ids(self) -> tuple[str, ...]:
         return (self.repo_id, *self.extra_repo_ids)
 
@@ -219,11 +224,13 @@ class Sidebar:
         that started the job being viewed, is appended when it falls outside the page.
         """
         sessions, has_more = self._starting_sessions(limit)
-        sessions += self._viewed_session({session.thread_id for session in sessions})
-        prefetch_related_objects(sessions, Prefetch("delegated_sessions", self._own_jobs(), to_attr="own_jobs"))
+        added = self._viewed_session({session.thread_id for session in sessions})
+        prefetch_related_objects(
+            [*sessions, *added], Prefetch("delegated_sessions", self._own_jobs(), to_attr="own_jobs")
+        )
         sessions.sort(key=self._newest_activity, reverse=True)
         outside = [session for session in sessions[limit:] if self._holds_viewed(session)]
-        sessions = [*sessions[:limit], *outside]
+        sessions = [*sessions[:limit], *outside, *added]
         jobs = [job for session in sessions for job in self._jobs_of(session)]
         extras = SessionRepository.objects.only("session_id", "repo_id")
         prefetch_related_objects([*sessions, *jobs], Prefetch("extra_repositories", extras))

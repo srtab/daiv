@@ -33,6 +33,7 @@ const session = scroll === null || scroll === "blocked" ? {} : { "daiv.sidebar.s
 if (jobs) session["daiv.sidebar.jobs"] = jobs;
 const fetched = [];
 const timers = new Map();
+let clock = 0;
 const frames = [];
 const windowListeners = {};
 let nextTimer = 1;
@@ -58,7 +59,7 @@ function makeContainer(name) {
         const classes = new Set();
         const row = {
           dataset, classes, style: {},
-          classList: { add: (c) => classes.add(c) },
+          classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) },
           getBoundingClientRect: () => ({ top: index * 30, bottom: index * 30 + 30 }),
           focus: () => {
             if (!shown) return;
@@ -98,7 +99,7 @@ const sandbox = {
     querySelectorAll: () => containers,
   },
   addEventListener: (name, cb) => { (windowListeners[name] ||= []).push(cb); },
-  setTimeout: (cb) => { const id = nextTimer++; timers.set(id, cb); return id; },
+  setTimeout: (cb, ms = 0) => { const id = nextTimer++; timers.set(id, { cb, due: clock + ms }); return id; },
   clearTimeout: (id) => { timers.delete(id); },
   requestAnimationFrame: (cb) => { frames.push(cb); },
   fetch: (url, init) => {
@@ -151,17 +152,21 @@ const flush = async () => {
     while (frames.length) frames.shift()();
   }
 };
+const advance = (ms) => {
+  clock += ms;
+  const due = [...timers].filter(([, timer]) => timer.due <= clock);
+  due.forEach(([id]) => timers.delete(id));
+  due.forEach(([, { cb }]) => cb());
+};
 const scroller = containers[0].scroller;
 const rowOf = (key) => (key === "outside" ? outside : containers[0].rows.find((r) => r.dataset.rowKey === key));
 for (const action of actions) {
   if (action === "refresh") lists.refresh();
   else if (action.more) lists.more(action.more);
   else if (action === "runs-changed") (windowListeners["daiv:runs-changed"] || []).forEach((cb) => cb());
-  else if (action === "tick") {
-    const pending = [...timers.values()];
-    timers.clear();
-    pending.forEach((cb) => cb());
-  } else if (action === "flush") await flush();
+  else if (action === "tick") advance(400);
+  else if (action.advance) advance(action.advance);
+  else if (action === "flush") await flush();
   else if (action.focus) sandbox.document.activeElement = rowOf(action.focus);
   else if (action.isOpen) results.push(lists.isOpen(...action.isOpen));
   else if (action.toggle) lists.toggle(...action.toggle);
@@ -386,6 +391,12 @@ class TestLiveChange:
         state = drive(REFRESHED, html=LIVE, responses=[ok(LIVE_FRESH)])
 
         assert state["tinted"] == [["s:c", "s:b"], ["s:c", "s:b"]]
+
+    def test_the_tint_goes_once_its_time_has_passed(self):
+        """Left on, it would play again each time a closed fold shows the row."""
+        state = drive([*REFRESHED, {"advance": 1600}], html=LIVE, responses=[ok(LIVE_FRESH)])
+
+        assert state["tinted"] == [[], []]
 
     def test_rows_the_user_asked_for_with_show_more_are_not_tinted(self):
         state = drive([{"more": 16}, "flush"], html=LIVE, responses=[ok(LIVE_FRESH)])

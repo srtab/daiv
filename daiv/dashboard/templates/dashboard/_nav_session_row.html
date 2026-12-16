@@ -36,7 +36,7 @@ Parameters: `row` (a `dashboard.sidebar.SessionRow`), `shows_repositories` (whet
             {% with parts=row.repo_id|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}
             {% if row.extra_repo_ids %}<span class="shrink-0">+{{ row.extra_repo_ids|length }}</span>{% endif %}
           </span>
-          <time data-testid="nav-session-age" data-age datetime="{{ row.last_active_at|date:'c' }}" class="nav-row__age">{{ row.last_active_at|short_age }}</time>
+          <time data-testid="nav-session-age"{% if not row.running %} data-age{% endif %} datetime="{{ row.last_active_at|date:'c' }}" class="nav-row__age">{{ row.last_active_at|short_age }}</time>
           {% endif %}
         </span>
         {% endif %}

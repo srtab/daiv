@@ -366,6 +366,25 @@ class TestSidebarSessionsGroup:
         moment = date_format(timezone.localtime(session.last_active_at), "DATETIME_FORMAT")
         assert rows[0]["title"] == f"Fix the tests · acme/api, acme/web, acme/docs · {moment}"
 
+    def test_ages_stand_still_while_a_run_keeps_them_current(self, member_user, member_client):
+        """The run moves the activity without a refresh of the list, so a ticking age would count from a stale one."""
+        make_run(make_session(member_user, title="Running", repo_id="acme/api"), RunStatus.RUNNING)
+        make_job(make_session(member_user, title="Has a running job"), RunStatus.RUNNING, title="Running job")
+        make_job(make_session(member_user, title="Done"), RunStatus.SUCCESSFUL, title="Done job")
+
+        rows = _sidebar(member_client).select('[data-testid="nav-session-row"]')
+
+        ticks = {
+            row.select_one(".nav-row__title").get_text(): row.select_one("time").has_attr("data-age") for row in rows
+        }
+        assert ticks == {
+            "Running": False,
+            "Has a running job": False,
+            "Running job": False,
+            "Done": True,
+            "Done job": True,
+        }
+
     def test_the_page_carries_the_wordings_the_ages_tick_in(self, member_client):
         page = _soup(member_client, "dashboard")
 
@@ -606,10 +625,15 @@ class TestOneMarker:
         make_job(make_session(member_user, title="Session"), title="Job")
         make_firing(make_schedule(member_user, name="Schedule"), RunStatus.SUCCESSFUL)
 
-        names = [name.get_text(strip=True) for name in _sidebar(member_client).select(".nav-row__title")]
+        sidebar = _sidebar(member_client)
 
+        names = [name.get_text(strip=True) for name in sidebar.select(".nav-row__title")]
         assert names == ["Session", "Job", "Schedule"]
         assert re.search(r"\.nav-row__title \{\s*@apply [^;]*\btext-text;", css)
+        assert sidebar.select('[data-testid="nav-firing-row"] .nav-row__date')
+        (date_rule,) = re.findall(r"\.nav-row__date \{([^}]*)\}", css)
+        assert "text-" not in date_rule
+        assert "color" not in date_rule
 
     def test_rows_and_items_share_the_bar(self):
         css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
