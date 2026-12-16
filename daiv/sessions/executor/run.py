@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from langgraph.types import StateSnapshot
 
     from automation.agent.agent_settings import AgentSettings
-    from automation.agent.context import RuntimeCtx
+    from automation.agent.context import RepoHandle, RuntimeCtx
     from automation.agent.events import PublishResultRecorder
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
@@ -679,7 +679,9 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
-            await _move_to_default_branch(ctx, workspace, {extra.repo_id for extra in extra_repos if not extra.ref})
+            await _move_to_default_branch(
+                spec, ctx, workspace, {extra.repo_id for extra in extra_repos if not extra.ref}
+            )
             delegator = (
                 await SessionJobDelegator.afor(spec.thread_id)
                 if spec.thread_id is not None and settings.features.orchestration
@@ -759,46 +761,41 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
 
 
 async def _fast_forward(spec: RunSpec, ctx: RuntimeCtx, workspace: Workspace) -> FastForward | None:
-    """Bring a warm sandbox's checkout up to the remote branch, which someone may have pushed to since the session's
-    last run; a fresh checkout is already there. Best-effort: logged, and the run works from what it has."""
-    from automation.agent.workspace.session import SandboxAcquisition
-
-    session = workspace.session
-    if spec.thread_id is None or session is None or session.acquisition is not SandboxAcquisition.WARM:
+    """Bring the main repository's checkout up to the remote branch, which someone may have pushed to since the
+    session's last run."""
+    if spec.thread_id is None or ctx.repo.head_detached or not ctx.repo.ref:
         return None
-    if ctx.repo.head_detached or not ctx.repo.ref:
-        return None
-    from automation.agent.workspace.git_manager import PublishScope
-
-    try:
-        return await workspace.fast_forward(ctx.repo.ref, scope=PublishScope.from_config(ctx.config.checkout))
-    except Exception:
-        logger.exception("executor: could not fast-forward the checkout for thread_id=%s", spec.thread_id)
-        return None
+    return await _catch_up(spec, workspace, ctx.repo)
 
 
-async def _move_to_default_branch(ctx: RuntimeCtx, workspace: Workspace, repo_ids: set[str]) -> None:
-    """Bring the warm checkouts of the extra repositories ``repo_ids`` to the default branch the run starts them from.
-    One left on the merged branch it had would publish the merged changes again. Best-effort, as
-    :func:`_fast_forward`."""
-    from automation.agent.workspace.git_manager import PublishScope
-    from automation.agent.workspace.session import SandboxAcquisition
-
-    session = workspace.session
-    if session is None or session.acquisition is not SandboxAcquisition.WARM:
-        return
+async def _move_to_default_branch(spec: RunSpec, ctx: RuntimeCtx, workspace: Workspace, repo_ids: set[str]) -> None:
+    """Bring the checkouts of the extra repositories ``repo_ids`` to the default branch the run starts them from. One
+    left on the merged branch it had would publish the merged changes again."""
     for handle in ctx.extra_repos:
-        if handle.repo_id not in repo_ids:
-            continue
-        try:
-            git = await workspace.for_repo(handle).authenticated_git()
-            await git.fast_forward(handle.current_ref, scope=PublishScope.from_config(handle.config.checkout))
-        except Exception:
-            logger.exception("executor: could not move the checkout of %s to its default branch", handle.repo_id)
+        if handle.repo_id in repo_ids:
+            await _catch_up(spec, workspace, handle)
+
+
+async def _catch_up(spec: RunSpec, workspace: Workspace, handle: RepoHandle) -> FastForward | None:
+    """Bring ``handle``'s checkout in a warm sandbox up to its remote branch; a fresh one is already there.
+    Best-effort: logged, and the run works from what it has."""
+    from automation.agent.workspace.git_manager import PublishScope
+    from automation.agent.workspace.session import SandboxAcquisition
+
+    if workspace.session is None or workspace.session.acquisition is not SandboxAcquisition.WARM:
+        return None
+    try:
+        git = await workspace.for_repo(handle).authenticated_git()
+        return await git.fast_forward(handle.current_ref, scope=PublishScope.from_config(handle.config.checkout))
+    except Exception:
+        logger.exception(
+            "executor: could not fast-forward the checkout of %s for thread_id=%s", handle.repo_id, spec.thread_id
+        )
+        return None
 
 
 async def _is_merged(merge_request: MergeRequest) -> bool:
-    return await sync_to_async(MergeRequestOwnership.objects.is_merged_branch)(
+    return await MergeRequestOwnership.objects.ais_merged_branch(
         merge_request.repo_id, merge_request.source_branch, merge_request_iid=merge_request.merge_request_id
     )
 

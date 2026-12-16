@@ -331,17 +331,28 @@ class Session(models.Model):
     async def arepo_ids(self) -> list[str]:
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
 
-    def is_merged_branch(self, branch: str) -> bool:
-        """Whether ``branch`` of the session's main repository was merged. SYNC ONLY."""
-        return MergeRequestOwnership.objects.is_merged_branch(
-            self.repo_id, branch, merge_request_iid=self.merge_request_iid
-        )
-
     def branch_unless_left(self, branch: str) -> str:
         """``branch``, or the session's own once ``branch`` was merged and the session left it. SYNC ONLY."""
-        if branch in ("", self.ref) or not self.is_merged_branch(branch):
+        if branch in ("", self.ref):
             return branch
-        return self.ref
+        merged = MergeRequestOwnership.objects.is_merged_branch(
+            self.repo_id, branch, merge_request_iid=self.merge_request_iid
+        )
+        return self.ref if merged else branch
+
+    def leave_merged_branches(self) -> bool:
+        """Move each repository of the session that is on a merged branch to its default one, so new changes open a
+        merge request instead of reaching the merged one; returns whether any was. SYNC ONLY, with the session row
+        locked."""
+        left = False
+        for repository in (self, *self.extra_repositories.all()):
+            if repository.ref and MergeRequestOwnership.objects.is_merged_branch(
+                repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
+            ):
+                repository.ref = ""
+                repository.save(update_fields=["ref"])
+                left = True
+        return left
 
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""

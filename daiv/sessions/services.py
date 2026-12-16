@@ -221,17 +221,17 @@ async def apersist_session_ref(
     branch, iid = payload.get("working_branch"), payload.get("id")
     session = Session.objects.filter(thread_id=thread_id)
     repo_id = await session.values_list("repo_id", flat=True).afirst() or ""
-    is_merged_branch = sync_to_async(MergeRequestOwnership.objects.is_merged_branch)
+    is_merged_branch = MergeRequestOwnership.objects.ais_merged_branch
     moved = isinstance(branch, str) and branch not in ("", current_ref)
-    if moved and await is_merged_branch(repo_id, branch, merge_request_iid=iid):
-        moved, merge_request, iid = False, None, None
+    keeps_current = branch == current_ref or (not published and (moved or merge_request is None))
     updated = 0
-    if moved:
+    if moved and not await is_merged_branch(repo_id, branch, merge_request_iid=iid):
         updated = await session.exclude(ref=branch).aupdate(ref=branch)
     elif (
         current_ref
-        and (branch == current_ref or (merge_request is None and not published))
-        and not await is_merged_branch(repo_id, current_ref, merge_request_iid=iid)
+        and keeps_current
+        # The iid of the merge request that merged would make ``current_ref`` count as merged too.
+        and not await is_merged_branch(repo_id, current_ref, merge_request_iid=None if moved else iid)
     ):
         updated = await session.filter(ref="").aupdate(ref=current_ref)
     if updated:

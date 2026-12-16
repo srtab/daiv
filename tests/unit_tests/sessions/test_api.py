@@ -30,6 +30,7 @@ from accounts.models import APIKey, User
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import (
+    amake_merged_ownership,
     delegate_messages,
     grant_read_access,
     make_artifact,
@@ -789,10 +790,7 @@ async def test_unarchiving_a_session_takes_its_repositories_off_merged_branches(
     )
     extra = await SessionRepository.objects.acreate(session=session, position=1, repo_id="group/extra", ref="daiv/x")
     for repo_id, branch in (("group/project", "daiv/fix"), ("group/extra", "daiv/x")):
-        await MergeRequestOwnership.objects.acreate(
-            repo_id=repo_id, merge_request_iid=7, session=session, source_branch=branch, merged=True,
-            closed_at=timezone.now(),
-        )  # fmt: skip
+        await amake_merged_ownership(session, branch, repo_id=repo_id)
 
     with patch.object(Drain, "start_logged", autospec=True):
         await client.post(

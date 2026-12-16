@@ -10,6 +10,7 @@ from django.db.models.functions import Coalesce
 from django.tasks import TaskResultStatus
 from django.utils import timezone
 
+from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 
 from core import ui_events
@@ -316,6 +317,9 @@ class MergeRequestOwnershipQuerySet(models.QuerySet["MergeRequestOwnership"]):
         if merged is not None or merge_request_iid is None:
             return bool(merged)
         return ArchivedMerge.objects.filter(repo_id=repo_id, merge_request_iid=merge_request_iid).exists()
+
+    async def ais_merged_branch(self, repo_id: str, branch: str, *, merge_request_iid: int | None) -> bool:
+        return await sync_to_async(self.is_merged_branch)(repo_id, branch, merge_request_iid=merge_request_iid)
 
 
 class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):

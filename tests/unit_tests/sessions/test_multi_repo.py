@@ -3,22 +3,11 @@ from __future__ import annotations
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from django.utils import timezone
-
 import pytest
 from asgiref.sync import sync_to_async
 from sandbox_envs.models import SandboxEnvironment, Visibility
 from sessions.admission import AdmissionError, RepoAccessError
-from sessions.models import (
-    ArchivedMerge,
-    MergeRequestOwnership,
-    Run,
-    RunStatus,
-    Session,
-    SessionOrigin,
-    SessionRepository,
-    SessionSubmodule,
-)
+from sessions.models import ArchivedMerge, Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
 from sessions.multi_repo import (
     THREAD_NOT_FOUND,
     FetchedSubmodule,
@@ -39,7 +28,7 @@ from sessions.services import RepoTarget
 from automation.agent.references import RefIn
 from codebase.authorization import RepositoryAccessDenied
 from codebase.base import MergeRequestDiffStats
-from tests.unit_tests.sessions.conftest import make_task_result
+from tests.unit_tests.sessions.conftest import amake_merged_ownership, make_task_result
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -466,10 +455,7 @@ async def test_persist_extra_repo_state_without_an_mr():
 async def test_a_branch_that_merged_during_the_run_is_not_put_back_on_its_row():
     session = await _session_with_rows("g/idle", "g/reviewed", "g/next")
     for repo_id, branch in (("g/idle", "daiv/idle"), ("g/next", "daiv/next")):
-        await MergeRequestOwnership.objects.acreate(
-            repo_id=repo_id, merge_request_iid=3, session=session, source_branch=branch, merged=True,
-            closed_at=timezone.now(),
-        )  # fmt: skip
+        await amake_merged_ownership(session, branch, repo_id=repo_id, merge_request_iid=3)
     await ArchivedMerge.objects.acreate(repo_id="g/reviewed", merge_request_iid=3)
     await SessionRepository.objects.filter(session=session).aupdate(merge_request_iid=3)
 

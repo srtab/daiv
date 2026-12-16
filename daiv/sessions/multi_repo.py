@@ -151,10 +151,11 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
     is a branch that merged while the run worked on it. A submodule's entry is left to
     :func:`apersist_submodule_state`.
     """
+    rows = {row.repo_id: row for row in await aload_extra_repos(thread_id)}
     for rp in publishes:
-        if rp.error or rp.submodule_path:
+        row = rows.get(rp.repo_id)
+        if rp.error or rp.submodule_path or row is None:
             continue
-        row = SessionRepository.objects.filter(session_id=thread_id, repo_id=rp.repo_id)
         fields: dict[str, Any] = {}
         if rp.merge_request is not None:
             branch, iid = rp.merge_request.source_branch, rp.merge_request.merge_request_id
@@ -165,16 +166,15 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
                 merge_request_draft=rp.merge_request.draft,
             )
         else:
-            branch = "" if rp.published else rp.current_ref
-            iid = await row.values_list("merge_request_iid", flat=True).afirst()
-        if branch and not await sync_to_async(MergeRequestOwnership.objects.is_merged_branch)(
+            branch, iid = "" if rp.published else rp.current_ref, row.merge_request_iid
+        if branch not in ("", row.ref) and not await MergeRequestOwnership.objects.ais_merged_branch(
             rp.repo_id, branch, merge_request_iid=iid
         ):
             fields["ref"] = branch
         if rp.diff_stats is not None:
             fields["diff_stats"] = rp.diff_stats.model_dump()
         if fields:
-            await row.aupdate(**fields)
+            await SessionRepository.objects.filter(pk=row.pk).aupdate(**fields)
 
 
 def max_session_repositories() -> int:

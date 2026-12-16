@@ -8,7 +8,7 @@ from django.utils import timezone
 from asgiref.sync import sync_to_async
 
 from sessions.live.notify import session_changed
-from sessions.models import ArchivedMerge, MergeRequestOwnership, Session, SessionRepository
+from sessions.models import ArchivedMerge, Session
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -53,12 +53,10 @@ class MergeArchive:
             return []
         candidates = [pk for pk, archived_at in archived_ats.items() if archived_at is None]
         archived = self._archive_idle(candidates)
-        Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
-            archive_pending=True
-        )
-        still_listed = Session.objects.select_for_update().filter(pk__in=candidates, archived_at__isnull=True)
-        for session in still_listed.order_by("pk"):
-            if self._leave_merged_branches(session):
+        still_listed = Session.objects.filter(pk__in=candidates, archived_at__isnull=True)
+        still_listed.without_open_merge_request().update(archive_pending=True)
+        for session in still_listed.select_for_update().order_by("pk"):
+            if session.leave_merged_branches():
                 session_changed(session.pk)
         return archived
 
@@ -95,24 +93,7 @@ class MergeArchive:
     def _unarchive(session: Session) -> None:
         session.archived_at, session.archived_by_merge = None, False
         session.save(update_fields=["archived_at", "archived_by_merge"])
-        MergeArchive._leave_merged_branches(session)
-
-    @staticmethod
-    def _leave_merged_branches(session: Session) -> bool:
-        """Move each repository of the locked ``session`` that is on a merged branch to its default one, so new changes
-        open a merge request instead of reaching the merged one; returns whether any was."""
-        merged = [
-            repository
-            for repository in (session, *SessionRepository.objects.filter(session=session))
-            if repository.ref
-            and MergeRequestOwnership.objects.is_merged_branch(
-                repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
-            )
-        ]
-        for repository in merged:
-            repository.ref = ""
-            repository.save(update_fields=["ref"])
-        return bool(merged)
+        session.leave_merged_branches()
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:
