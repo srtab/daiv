@@ -19,7 +19,8 @@ logger = logging.getLogger("daiv.dashboard")
 _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
     "dashboard": {"dashboard"},
     "insights": {"insights", "insights_spend"},
-    "sessions": {"session_list", "session_new_chat", "session_detail", "session_stream", "session_run_download_md"},
+    "new_session": {"session_new_chat"},
+    "sessions": {"session_list", "session_detail", "session_stream", "session_run_download_md"},
     "artifacts": {"artifact_list", "session_artifact_detail", "session_artifact_raw"},
     "schedules": {
         "schedule_list",

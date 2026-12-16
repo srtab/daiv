@@ -1,5 +1,15 @@
 {% load i18n icon_tags nav_tags %}
 <div class="px-3">
+  <a href="{% url 'session_new_chat' %}"
+     data-testid="nav-new-session"
+     title="{% translate 'New session' %} (n)"
+     aria-keyshortcuts="n"
+     class="sidebar__nav-item nav-new-session {% nav_active 'new_session' %}">
+    {% icon "plus" "h-4 w-4 shrink-0" %}
+    <span class="sidebar__collapsible flex-1">{% translate "New session" %}</span>
+    <kbd class="sidebar__collapsible" aria-hidden="true">n</kbd>
+  </a>
+
   <a href="{% url 'dashboard' %}"
      data-testid="nav-home"
      title="{% translate 'Home' %}"
@@ -32,7 +42,7 @@
     <span class="sidebar__collapsible">{% translate "Artifacts" %}</span>
   </a>
 
-  {# The rail hides the lists and their headings, so it counts what needs the user, carries New chat and links the pages. #}
+  {# The rail hides the lists and their headings, so it counts what needs the user and links the pages. #}
   <div class="sidebar__rail-only">
     {% translate "Needs you" as needs_you_label %}
     <a href="{% url 'notifications:list' %}"
@@ -44,13 +54,6 @@
       {% icon "exclamation-circle" "h-4 w-4 shrink-0" %}
       <span x-text="$store.nav.needsYou" aria-hidden="true" class="nav-badge bg-accent font-semibold text-accent-ink"></span>
       <span class="sidebar__collapsible">{{ needs_you_label }}</span>
-    </a>
-    <a href="{% url 'session_new_chat' %}"
-       data-testid="nav-rail-new-chat"
-       title="{% translate 'New chat' %}"
-       class="sidebar__nav-item nav-group-action--primary">
-      {% icon "plus" "h-4 w-4 shrink-0" %}
-      <span class="sidebar__collapsible">{% translate "New chat" %}</span>
     </a>
     <a href="{% url 'session_list' %}#search"
        data-testid="nav-rail-search"

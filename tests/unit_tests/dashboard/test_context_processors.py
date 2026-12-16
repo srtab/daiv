@@ -159,6 +159,14 @@ class TestResolveActiveSection:
         request.resolver_match = type("Match", (), {"view_name": view_name})()
         assert _resolve_active_section(request) == "mcp_servers"
 
+    @pytest.mark.parametrize(
+        ("view_name", "section"), [("session_new_chat", "new_session"), ("session_detail", "sessions")]
+    )
+    def test_a_new_session_has_a_section_of_its_own(self, view_name, section):
+        request = RequestFactory().get("/")
+        request.resolver_match = type("Match", (), {"view_name": view_name})()
+        assert _resolve_active_section(request) == section
+
     @pytest.mark.parametrize("view_name", ["schedule_detail", "schedule_next_runs"])
     def test_schedules_section_covers_the_detail_page(self, view_name):
         request = RequestFactory().get("/")

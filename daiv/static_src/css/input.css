@@ -238,6 +238,19 @@
            text-text-muted transition-colors hover:text-text;
   }
 
+  /* On what the row holds, not the row: `nav_active`'s text colour would win there on its own page. */
+  .nav-new-session > :not(kbd) {
+    @apply text-accent transition-colors;
+  }
+
+  .nav-new-session:hover > :not(kbd) {
+    @apply text-accent-bright;
+  }
+
+  .nav-new-session > kbd {
+    @apply rounded border border-border px-[5px] font-mono text-[11px] leading-4 text-text-faint;
+  }
+
   /* The main and Settings menus side by side in one grid row; `--settings` slides both one
      width left. `clip`, not `hidden`, so focusing an item can never scroll the track. */
   .nav-panels {
@@ -361,10 +374,6 @@
   .nav-group-action {
     @apply inline-flex h-6 w-6 items-center justify-center rounded-md text-text-faint transition-colors
            hover:bg-surface-3 hover:text-text;
-  }
-
-  .nav-group-action--primary {
-    @apply text-accent hover:text-accent-bright;
   }
 
   .nav-row {

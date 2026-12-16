@@ -39,7 +39,7 @@
         {% translate "Kick off an agent on one of your repositories and it will show up here." %}
     </p>
     <a href="{% url 'session_new_chat' %}" class="btn-accent mt-5 inline-flex items-center gap-2">
-        {% icon "plus" "h-4 w-4" %}{% translate "New" %}
+        {% icon "plus" "h-4 w-4" %}{% translate "New session" %}
     </a>
     {% if current_scope == "mine" %}
     <a href="{% url 'session_list' %}?scope=all" class="mt-4 block text-sm text-text-muted hover:text-text-strong">

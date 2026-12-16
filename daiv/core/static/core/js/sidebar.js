@@ -14,6 +14,9 @@
  * `/` opens the session search under the same rules: it focuses the sessions page's search box
  * when that page is open, and otherwise follows the Sessions search icon, if the sidebar has one.
  *
+ * `n` starts a session under the same rules, and leaves Alt alone too: it focuses the composer when the
+ * new session page is open, and otherwise follows the sidebar's New session row.
+ *
  * The full sidebar's width follows its right edge, `.sidebar__resize`: drag it, nudge it with the
  * arrow keys, or double-click it to reset. The store writes `--app-sidebar-chosen` on `<html>` and
  * `input.css` clamps it between `--app-sidebar-min` and `--app-sidebar-max`, so `width` is the
@@ -159,12 +162,18 @@ document.addEventListener("alpine:init", () => {
     },
 
     onKey(event) {
-      if ((event.key !== "[" && event.key !== "/") || event.repeat || event.defaultPrevented) return;
-      if ((event.ctrlKey || event.metaKey) && !event.getModifierState?.("AltGraph")) return;
+      if (!["[", "/", "n"].includes(event.key) || event.repeat || event.defaultPrevented) return;
+      const altGraph = event.getModifierState?.("AltGraph");
+      if ((event.ctrlKey || event.metaKey) && !altGraph) return;
+      if (event.key === "n" && (event.altKey || altGraph)) return;
       const target = event.target;
       if (target?.isContentEditable || target?.closest?.(TYPING)) return;
       if (event.key === "/") {
         this._search(event);
+        return;
+      }
+      if (event.key === "n") {
+        this._newSession(event);
         return;
       }
       const button = document.querySelector(".sidebar__toggle");
@@ -181,6 +190,16 @@ document.addEventListener("alpine:init", () => {
       if ((!box && !link) || surfaceOpen()) return;
       event.preventDefault();
       if (box) box.focus();
+      else window.location.assign(link.href);
+    },
+
+    _newSession(event) {
+      const link = document.querySelector('[data-testid="nav-new-session"]');
+      if (!link || surfaceOpen()) return;
+      event.preventDefault();
+      const composer = document.querySelector(".chat-composer__textarea");
+      // The path alone: the page is the same one with `?mode=handoff`.
+      if (link.pathname === window.location.pathname && composer && shown(composer)) composer.focus();
       else window.location.assign(link.href);
     },
   });

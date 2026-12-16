@@ -22,14 +22,14 @@
   {% include "dashboard/_session_archive_dialog.html" %}
 
   {% comment %}
-  Mobile navigation sheet (< 768px) — reuses the sidebar partial WITHOUT the
-  icon-rail modifier, so it always shows full labels.
+  Mobile navigation sheet (< 768px): the sidebar without its icon-rail modifier, so with full labels.
+  No `data-surface`, which would animate it twice, nor `aria-modal`, which promises a focus trap.
   {% endcomment %}
   <div x-show="mobileNavOpen" x-cloak class="fixed inset-0 z-40 md:hidden">
     <div x-show="mobileNavOpen" x-transition.opacity
          @click="mobileNavOpen = false"
          class="absolute inset-0 bg-ground/70"></div>
-    <div x-show="mobileNavOpen"
+    <div x-show="mobileNavOpen" role="dialog" aria-label="{% translate 'Navigation' %}"
          x-transition:enter="transition-transform duration-(--motion-slow) ease-(--ease-enter)"
          x-transition:enter-start="-translate-x-full"
          x-transition:enter-end="translate-x-0"
@@ -59,9 +59,9 @@
         DAIV
       </a>
       <a href="{% url 'session_new_chat' %}"
-         data-testid="topbar-new-chat"
-         title="{% translate 'New chat' %}"
-         aria-label="{% translate 'New chat' %}"
+         data-testid="topbar-new-session"
+         title="{% translate 'New session' %}"
+         aria-label="{% translate 'New session' %}"
          class="ml-auto inline-flex h-11 w-11 items-center justify-center rounded-lg bg-accent text-accent-ink transition-colors hover:bg-accent-bright">
         {% icon "plus" "h-5 w-5" %}
       </a>

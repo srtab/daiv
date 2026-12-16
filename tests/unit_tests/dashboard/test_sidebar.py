@@ -89,6 +89,14 @@ class TestMobileTopBar:
         assert "bg-accent" in dots["$store.nav.needsYou > 0"]
         assert "bg-text-muted" in dots["$store.nav.needsYou === 0 && $store.nav.unread > 0"]
 
+    def test_the_sheet_is_a_named_dialog_so_the_shortcuts_stand_down_over_it(self, member_client):
+        sheet = _soup(member_client, "dashboard").select('[data-testid="app-sidebar"]')[1]
+        panel = sheet.find_parent(attrs={"x-show": "mobileNavOpen"})
+
+        assert (panel["role"], panel["aria-label"]) == ("dialog", "Navigation")
+        assert not panel.has_attr("data-surface")
+        assert not panel.has_attr("aria-modal")
+
 
 def _account_menu(content: str) -> str:
     """The account chip and its menu, sliced up to the sign-out form's `</form>`."""
@@ -192,6 +200,7 @@ class TestNavActiveState:
         [
             ("dashboard", "dashboard"),
             ("insights", "insights"),
+            ("session_new_chat", "new_session"),
             ("session_list", "sessions"),
             ("schedule_list", "schedules"),
             ("sandbox_envs:list", "sandbox_envs"),
@@ -240,7 +249,7 @@ def _session_page(client, session):
         return _sidebar(client, "session_detail", thread_id=session.thread_id)
 
 
-NORMAL_ORDER = ["nav-home", "nav-notifications", "nav-artifacts", "sidebar-lists", "nav-settings"]
+NORMAL_ORDER = ["nav-new-session", "nav-home", "nav-notifications", "nav-artifacts", "sidebar-lists", "nav-settings"]
 
 
 @pytest.mark.django_db
@@ -484,11 +493,13 @@ class TestSidebarSessionsGroup:
         assert more["href"] == reverse("session_list")
         assert not more.has_attr("@click.prevent")
 
-    def test_empty_state_invites_a_chat(self, member_client):
+    def test_empty_state_invites_a_session(self, member_client):
         group = _group(_sidebar(member_client), "nav-sessions-group")
 
         assert not group.select('[data-testid="nav-session-row"]')
-        assert group.select_one(f'.nav-empty a[href="{reverse("session_new_chat")}"]')
+        empty = group.select_one(".nav-empty")
+        assert empty.get_text(" ", strip=True) == "No sessions yet. Start one"
+        assert empty.select_one("a")["href"] == reverse("session_new_chat")
 
     def test_failed_read_says_so_instead_of_the_empty_states(self, member_client, mocker):
         mocker.patch.object(Sidebar, "lists", side_effect=DatabaseError("connection lost"))
@@ -820,7 +831,7 @@ class TestSidebarNeedsYouGroup:
             return _group(_sidebar(member_client), "nav-sessions-group").select_one(".nav-empty")
 
         self._failing_schedule(member_user)
-        assert empty_state().get_text(" ", strip=True) == "No sessions yet. Start a chat"
+        assert empty_state().get_text(" ", strip=True) == "No sessions yet. Start one"
 
         self._waiting(member_user)
         assert empty_state().get_text(" ", strip=True) == "No other sessions."
@@ -841,7 +852,7 @@ class TestOneMarker:
         marked = sidebar.select(".sidebar__nav-item--active, .nav-row--active")
         return [item["href"] for item in marked if not item.find_parent(class_="sidebar__rail-only")]
 
-    @pytest.mark.parametrize("url_name", ["dashboard", "notifications:list", "artifact_list"])
+    @pytest.mark.parametrize("url_name", ["session_new_chat", "dashboard", "notifications:list", "artifact_list"])
     def test_a_page(self, member_user, member_client, url_name):
         make_job(make_session(member_user))
 
@@ -1127,13 +1138,11 @@ class TestSidebarRail:
 
         assert sidebar.select_one('[data-testid="sidebar-lists"]').find_parent(class_="sidebar__collapsible")
         needs_you = sidebar.select_one('[data-testid="nav-rail-needs-you"]')
-        new_chat = sidebar.select_one('[data-testid="nav-rail-new-chat"]')
         search = sidebar.select_one('[data-testid="nav-rail-search"]')
         sessions = sidebar.select_one('[data-testid="nav-rail-sessions"]')
         scheduled = sidebar.select_one('[data-testid="nav-rail-scheduled"]')
-        for item in (needs_you, new_chat, search, sessions, scheduled):
+        for item in (needs_you, search, sessions, scheduled):
             assert item.find_parent(class_="sidebar__rail-only")
-        assert new_chat["href"] == reverse("session_new_chat")
         assert search["href"] == reverse("session_list") + "#search"
         assert sessions["href"] == reverse("session_list")
         assert scheduled["href"] == reverse("schedule_list")
@@ -1372,23 +1381,60 @@ class TestHome:
 
 
 @pytest.mark.django_db
-class TestNewChat:
-    def test_sessions_header_starts_a_chat(self, member_client):
-        group = _group(_sidebar(member_client), "nav-sessions-group")
-        new_chat = group.select_one('[data-testid="nav-new-chat"]')
+class TestNewSession:
+    def _rows(self, page) -> list:
+        """The row in the sidebar, which the full and the folded one share, and in the phone's sheet."""
+        return page.select('[data-testid="nav-new-session"]')
 
-        assert new_chat["href"] == reverse("session_new_chat")
-        assert new_chat["aria-label"]
+    def test_the_first_row_opens_the_composer_and_says_its_key(self, member_client):
+        page = _soup(member_client, "dashboard")
 
-    def test_top_bar_starts_a_chat(self, member_client):
-        bar = _soup(member_client).select_one('[data-testid="mobile-top-bar"]')
+        for row, panel in zip(self._rows(page), page.select('[data-testid="nav-main-panel"]'), strict=True):
+            assert row is panel.select_one("a, button")
+            assert row["href"] == reverse("session_new_chat")
+            assert (row["title"], row["aria-keyshortcuts"]) == ("New session (n)", "n")
+            key = row.select_one("kbd")
+            assert (key.get_text(), key["aria-hidden"]) == ("n", "true")
+            assert "sidebar__collapsible" in key["class"]
+            assert "nav-new-session" in row["class"]
+            assert not row.find_parent(class_="sidebar__rail-only")
 
-        assert bar.select_one('[data-testid="topbar-new-chat"]')["href"] == reverse("session_new_chat")
+    @pytest.mark.parametrize("query", ["", "?mode=handoff"])
+    def test_its_page_marks_it_and_not_sessions(self, member_client, query):
+        page = BeautifulSoup(member_client.get(reverse("session_new_chat") + query).content, "html.parser")
 
-    def test_the_sessions_page_starts_a_new_session_in_the_composer(self, member_client):
-        soup = _soup(member_client, "session_list")
+        marked = page.select_one("#app-sidebar").select(".sidebar__nav-item--active")
 
-        assert soup.select_one("main").select_one(f'a[href="{reverse("session_new_chat")}"]')
+        assert [item["data-testid"] for item in marked] == ["nav-new-session"]
+
+    def test_its_label_and_icon_are_teal_even_while_it_is_marked(self):
+        """The marked state sets a text colour on the row itself, so the teal is on what the row holds."""
+        css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
+
+        assert re.search(r"\.nav-new-session > :not\(kbd\) \{\s*@apply [^;]*\btext-accent\b", css)
+
+    @pytest.mark.parametrize("place", ["sidebar", "top_bar", "sessions_page", "empty_sessions_page"])
+    def test_it_is_called_new_session_everywhere(self, member_user, member_client, place):
+        if place == "sessions_page":
+            make_session(member_user)
+        page = _soup(member_client, "session_list" if place.endswith("sessions_page") else "dashboard")
+        scope = {
+            "sidebar": page.select_one("#app-sidebar"),
+            "top_bar": page.select_one('[data-testid="mobile-top-bar"]'),
+        }.get(place, page.select_one("main"))
+
+        links = scope.select(f'a[href="{reverse("session_new_chat")}"]')
+        names = {link.get("aria-label") or link.get_text(" ", strip=True) for link in links}
+
+        assert names == ({"New session n", "Start one"} if place == "sidebar" else {"New session"})
+        assert len(links) == (1 if place in ("top_bar", "sessions_page") else 2)
+
+    def test_the_sidebar_starts_a_session_from_no_heading(self, member_user, member_client):
+        make_session(member_user)
+
+        links = _sidebar(member_client).select(f'a[href="{reverse("session_new_chat")}"]')
+
+        assert [link["data-testid"] for link in links] == ["nav-new-session"]
 
 
 @pytest.mark.django_db

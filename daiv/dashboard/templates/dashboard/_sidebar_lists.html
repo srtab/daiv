@@ -45,12 +45,6 @@ the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in w
          aria-label="{{ search_label }}"
          aria-keyshortcuts="/"
          class="nav-group-action">{% icon "magnifying-glass" "h-3.5 w-3.5" %}</a>
-      <a href="{% url 'session_new_chat' %}"
-         data-testid="nav-new-chat"
-         data-row-key="new-chat"
-         title="{% translate 'New chat' %}"
-         aria-label="{% translate 'New chat' %}"
-         class="nav-group-action nav-group-action--primary">{% icon "plus" "h-4 w-4" %}</a>
     </div>
   </div>
   <ul>
@@ -64,7 +58,7 @@ the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in w
       {% translate "No other sessions." %}
       {% else %}
       {% translate "No sessions yet." %}
-      <a href="{% url 'session_new_chat' %}" class="nav-empty__link">{% translate "Start a chat" %}</a>
+      <a href="{% url 'session_new_chat' %}" class="nav-empty__link">{% translate "Start one" %}</a>
       {% endif %}
     </li>
     {% endfor %}

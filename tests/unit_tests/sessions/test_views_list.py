@@ -555,11 +555,11 @@ class TestSessionListView:
     def test_header_has_new_cta(self, logged_in_client, user):
         response = logged_in_client.get(reverse("session_list"))
         html = response.content.decode()
-        # Only a btn-accent link counts: the sidebar's new-chat button links to the same URL.
+        # Only a btn-accent link counts: the sidebar's New session row links to the same URL.
         target = f'href="{reverse("session_new_chat")}"'
         ctas = [a for a in re.findall(r"<a\b[^>]*>.*?</a>", html, re.DOTALL) if target in a and "btn-accent" in a]
         assert ctas, "no btn-accent CTA pointing at session_new_chat"
-        assert any("New" in a for a in ctas)
+        assert all("New session" in a for a in ctas)
 
     def test_filter_bar_has_search_input(self, logged_in_client, user):
         response = logged_in_client.get(reverse("session_list"))
