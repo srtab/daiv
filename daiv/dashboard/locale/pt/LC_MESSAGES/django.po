@@ -71,11 +71,23 @@ msgstr "Terminar sessão"
 msgid "Open navigation"
 msgstr "Abrir navegação"
 
+msgid "Navigation"
+msgstr "Navegação"
+
+msgid "New session"
+msgstr "Nova sessão"
+
 msgid "Artifacts"
 msgstr "Artefactos"
 
-msgid "Search sessions"
-msgstr "Pesquisar sessões"
+msgid "Open Needs you"
+msgstr "Abrir Precisa de si"
+
+msgid "Open Sessions (/ to search)"
+msgstr "Abrir Sessões (/ para pesquisar)"
+
+msgid "Open Scheduled"
+msgstr "Abrir Agendadas"
 
 msgid "Scheduled"
 msgstr "Agendadas"
@@ -83,11 +95,29 @@ msgstr "Agendadas"
 msgid "No sessions yet."
 msgstr "Ainda não há sessões."
 
+msgid "Start one"
+msgstr "Iniciar uma"
+
 msgid "No other sessions."
 msgstr "Não há outras sessões."
 
-msgid "Manage schedules"
-msgstr "Gerir agendamentos"
+#, python-format
+msgid "Latest runs of %(name)s"
+msgstr "Últimas execuções de %(name)s"
+
+msgid "Show the latest runs"
+msgstr "Mostrar as últimas execuções"
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+#, python-format
+msgid "Ran %(when)s"
+msgstr "Executado em %(when)s"
 
 msgid "All runs"
 msgstr "Todas as execuções"
@@ -355,9 +385,6 @@ msgstr "DAIV"
 msgid "no price"
 msgstr "sem preço"
 
-msgid "New chat"
-msgstr "Nova conversa"
-
 #, python-format
 msgid "was %(was)s"
 msgstr "era %(was)s"
@@ -428,6 +455,9 @@ msgstr "Chaves de acesso"
 msgid "Settings"
 msgstr "Definições"
 
+msgid "You"
+msgstr "Você"
+
 msgid "Resize sidebar"
 msgstr "Redimensionar barra lateral"
 
@@ -472,9 +502,6 @@ msgid "%(count)d queued"
 msgid_plural "%(count)d queued"
 msgstr[0] "%(count)d em fila"
 msgstr[1] "%(count)d em fila"
-
-msgid "Start a chat"
-msgstr "Iniciar conversa"
 
 msgid "Show more"
 msgstr "Mostrar mais"

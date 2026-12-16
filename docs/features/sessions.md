@@ -6,7 +6,7 @@ description: "Every DAIV agent execution is recorded as a session: chat with the
 
 DAIV records every agent execution in a **session**: one persistent conversation with the agent, tied to a repository and ref. Every way you can trigger DAIV (webhooks, the jobs API, the MCP endpoint, scheduled jobs, or a chat you type yourself) produces a session, and every time the agent runs in that session adds a **run** to it.
 
-Your own sessions are listed in the [app sidebar](#the-app-sidebar). The search icon beside its **Sessions** heading opens the full list (`/dashboard/sessions/`), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.
+Your own sessions are listed in the [app sidebar](#the-app-sidebar). Its **Sessions** heading opens the full list (`/dashboard/sessions/`), with every session you can see. A session's page holds its transcript, its run timeline, and its timing and usage.
 
 ## Who can see a session
 
@@ -71,12 +71,18 @@ Each session carries the origin that created it:
 
 The sidebar lists what needs you and your sessions, so any of them is one click away from every page:
 
+- **New session**: the first row starts a session, as [Start a chat session](#start-a-chat-session) describes.
 - **Needs you**: the first 3 items of [Home's Needs you](#home), in the same order, under a number that counts them all. Past 3, the last row, such as **2 more**, opens the **Needs you** tab of the [notifications page](notifications.md#the-in-app-list). When nothing needs you, the group is not there. [What an item that needs you shows](#what-an-item-that-needs-you-shows) explains the rows.
-- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under **Needs you**: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut `/`) opens the sessions list with its search box focused, and **+** starts a chat. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
-- **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days, each with its next run. Expand one for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule, and the list icon beside the heading opens the schedules page. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it.
-- **Settings**, the cog beside your account, slides in the pages you set up once (**Sandbox environments**, **MCP servers** and **Memory**, under **Agent setup**, and for admins **Users**, **Configuration**, **Schedule templates** and **Skills**, under **Admin**) along with the documentation links. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
+- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under **Needs you**: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
+- **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days. Select a schedule's name to open its page, or its list of sessions when you subscribe to it and are not an admin. Select the arrow before the name for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it. [What a schedule's row shows](#what-a-schedules-row-shows) explains the rows.
+- **Settings**, the cog beside your account, slides in the pages you set up once: **Notification channels**, **API keys** and **Passkeys** under **You**; **Sandbox environments**, **MCP servers** and **Memory** under **Agent setup**; and for admins **Users**, **Configuration**, **Schedule templates** and **Skills** under **Admin**. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
+- **Your account**: your email, at the bottom, opens a menu with **Help & docs**, **API documentation**, the version of DAIV and **Sign out**.
 
-The entry of the page, session or schedule run you are on is highlighted, with a violet bar at its left edge. The lists update without a reload, as runs start and finish and as what needs you changes. **Needs you** stays in place while you scroll the lists under it, unless the window is short or you have opened a session's jobs in it. Where the sidebar narrows to icons, an exclamation mark with a number shows how many things need you and opens the **Needs you** tab, **+** starts a chat, the magnifier opens the session search, and **Sessions** and **Scheduled** open their pages.
+Each heading is a link: **Needs you** opens the **Needs you** tab of the notifications page, **Sessions** the list of every session you can see, and **Scheduled** the [schedules page](scheduled-jobs.md#manage-schedules).
+
+From any page, press `n` to start a session, or `/` to open the sessions list with its search box focused. On those two pages the keys move you to the message box and to the search box. Neither does anything while you type in a field, or while a menu or a dialog is open.
+
+The entry of the page, session, job, schedule or schedule run you are on is highlighted, with a violet bar at its left edge. A session or a schedule the sidebar doesn't list highlights its heading, **Sessions** or **Scheduled**, instead. The lists update without a reload, as runs start and finish and as what needs you changes. **Needs you** stays in place while you scroll the lists under it, unless the window is short or you have opened a session's jobs in it. Where the sidebar narrows to icons, **New session** comes first, and in place of the lists an exclamation mark with a number shows how many things need you and opens the **Needs you** tab, and **Sessions** and **Scheduled** open their pages.
 
 To see more of long titles, drag the sidebar's right edge to widen it, or focus the edge and use the arrow keys; double-click the edge to reset it. This browser remembers the width. The sidebar never takes so much room that the page beside it gets cramped, so on smaller windows it widens less.
 
@@ -96,6 +102,16 @@ Hover a row for the full text and the time, with **As admin** when a service acc
 - **Jobs**, under a session that [delegated work](orchestration.md): how many, then up to 2 states, worst first, such as `6 jobs`, `1 failed`, `2 running`. Archived jobs and other people's are not counted or listed here, so the number falls as merge requests merge, while the page of the session that started them still shows every job. Select the line to list the 10 most recently active jobs. With more than 10, the last row, such as **2 more**, opens that page. The list starts open while you view one of its jobs, and this browser tab remembers the ones you open and close. A job whose starting session is archived, belongs to a schedule or is someone else's is in the sidebar only while you view it, on a row of its own; the sessions list always has it.
 
 Hover a row for its full title, every repository it works on and when it was last active, and for its **⋯** menu (on a touch screen **⋯** is always there): open the merge request, copy the session's link, open it in a new tab, or archive it.
+
+### What a schedule's row shows
+
+After the schedule's name, the row says the first of these that applies:
+
+- **Can't run**, in red: DAIV could not start its last run. [When a schedule can't run](scheduled-jobs.md#when-a-schedule-cant-run) lists the causes.
+- **Running**, **Needs input** or **Failed**, after a dot: the state of its latest run, at its worst across the repositories.
+- **Paused**: the schedule is paused.
+- **Ran** and a date, such as **Ran Dec 3**: a **Once** schedule that has run.
+- The time of its next run.
 
 ## Home
 
@@ -324,7 +340,7 @@ A revised artifact stays on the run that first published it, on the dashboard an
 
 A chat is the interactive workspace where you work with the agent turn by turn. You need access to at least one repository that DAIV serves.
 
-1. In the sidebar, select **New chat**, the **+** beside **Sessions** (`/dashboard/sessions/new/chat/`). **New** on **Sessions** and **New session** on **Home** open the same page.
+1. In the sidebar, select **New session** (`/dashboard/sessions/new/chat/`), or press `n`. **New session** on **Sessions** and on **Home** opens the same page.
 2. In the **Workspace** card, leave **Mode** on **Chat**, then select **Add repository**, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with **Language** (a repository counts when that language is at least 10% of its code) and **Topic**. The ref defaults to the repository's default branch.
 3. To work from another branch, select the branch button on the repository's row, and pick the branch.
 4. Optional: in **Environment**, pick the [sandbox environment](sandbox-environments.md) the agent's commands run in. It stays on **Auto**, resolved for the main repository, until you pick one.

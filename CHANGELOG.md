@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
-- Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session or schedule run you are on the same way everywhere ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session, schedule or schedule run you are on the same way everywhere ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Open pages sooner for people with thousands of sessions, by turning off PostgreSQL's JIT compilation for DAIV's connections ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))

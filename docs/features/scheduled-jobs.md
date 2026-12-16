@@ -12,7 +12,7 @@ Use a schedule for recurring work such as a weekly dependency audit, a nightly c
 
 You need access to the repositories you want to run against. A schedule runs with its owner's repository permissions, so DAIV must be able to confirm that you have write access to each repository; see [When a schedule can't run](#when-a-schedule-cant-run).
 
-1. In the sidebar, select **Manage schedules**, the list icon beside **Scheduled**.
+1. In the sidebar, select **Scheduled** (`/dashboard/schedules/`).
 2. Select **Create schedule**.
 3. At the top of the page, where it reads **Name this schedule**, enter a name, for example `Weekly dep audit`.
 4. In the **Workspace** card, select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.

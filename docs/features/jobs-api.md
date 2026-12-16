@@ -25,7 +25,7 @@ An API key belongs to one user and authenticates the jobs API and every other AP
 
 To create a key in the dashboard:
 
-1. Open the account menu at the bottom of the sidebar and select **API keys** (`/accounts/api-keys/`).
+1. In the sidebar, select **Settings** → **API keys** (`/accounts/api-keys/`).
 2. In **Create a new key**, enter a name, for example `CI/CD`.
 3. Select **Create key**.
 4. Select **Copy** next to **Your new API key**.
