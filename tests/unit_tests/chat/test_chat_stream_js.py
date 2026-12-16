@@ -1620,6 +1620,12 @@ def test_served_state_says_whether_the_session_is_in_flight(active):
     assert out["sessionLive"] is active
 
 
+def test_a_served_blank_branch_moves_the_page_to_the_default_one():
+    out = _apply_served_state(SERVED_STATE | {"thread_ref": ""})
+
+    assert (out["thread"]["ref"], out["thread"]["merge_request"]) == ("", SERVED_STATE["merge_request"])
+
+
 def test_served_state_keeps_what_it_does_not_carry():
     out = _apply_served_state({"thread_ref": "fix", "context_usage": None})
 

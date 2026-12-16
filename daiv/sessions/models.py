@@ -331,6 +331,17 @@ class Session(models.Model):
     async def arepo_ids(self) -> list[str]:
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
 
+    def is_merged_branch(self, branch: str) -> bool:
+        """Whether ``branch`` of the session's main repository was merged: by the newest merge request DAIV published
+        from it, else by the one the session was opened for, which no session owns when DAIV only reviewed it. SYNC
+        ONLY."""
+        published = MergeRequestOwnership.objects.published_from(self.repo_id, branch)
+        merged = published.values_list("merged", flat=True).first()
+        if merged is not None or self.merge_request_iid is None:
+            return bool(merged)
+        own = ArchivedMerge.objects.filter(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
+        return own.exists()
+
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""
         return list(self.submodules.values_list("repo_id", flat=True))
@@ -1085,8 +1096,8 @@ class MergeRequestOwnership(models.Model):
 
 
 class ArchivedMerge(models.Model):
-    """A merge request whose merge archived its sessions (``sessions.auto_archive``): a redelivered merge finds it and
-    archives nothing, not even a session someone has unarchived since."""
+    """A merged merge request sessions worked on, whose merge archived those still listed (``sessions.auto_archive``): a
+    redelivered merge finds it and archives nothing, not even a session someone has unarchived since."""
 
     repo_id = models.CharField(_("repository"), max_length=255)
     merge_request_iid = models.PositiveIntegerField(_("merge request IID"))

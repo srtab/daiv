@@ -10,7 +10,15 @@ import pytest
 from asgiref.sync import sync_to_async
 from gitlab.exceptions import GitlabError
 from sessions.hydration import HydratedThread
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+)
 from sessions.page_state import aload_session_state, turns_payload
 
 from codebase.authorization import runnable_repo_ids
@@ -88,6 +96,22 @@ async def test_the_branch_of_a_session_on_a_fork_merge_request_is_its_target(mem
         state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
 
     assert state.thread_ref == "main"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("merged", "thread_ref"), [(True, ""), (False, "daiv/fix")])
+async def test_a_session_that_left_a_merged_branch_is_on_its_own(member_user, merged, thread_ref):
+    session = await _session(member_user, in_flight=False)
+    await Session.objects.filter(pk=session.pk).aupdate(ref="")
+    await MergeRequestOwnership.objects.acreate(
+        repo_id="group/project", merge_request_iid=5, session=session, source_branch="daiv/fix", merged=merged,
+        closed_at=timezone.now(),
+    )  # fmt: skip
+
+    with patch("sessions.page_state.ahydrate_thread", _hydration(MERGE_REQUEST)):
+        state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+
+    assert (state.merge_request, state.thread_ref) == (MERGE_REQUEST, thread_ref)
 
 
 @pytest.mark.django_db(transaction=True)

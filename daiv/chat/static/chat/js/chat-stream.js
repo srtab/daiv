@@ -878,7 +878,7 @@
       if (this.streaming || this.resuming) return;
       if ("active" in data) this.sessionLive = Boolean(data.active);
       if ("merge_request" in data) {
-        this._applyRepoState({ merge_request: data.merge_request, ref: data.thread_ref || undefined });
+        this._applyRepoState({ merge_request: data.merge_request, ref: data.thread_ref });
       }
       if ("diff_stats" in data) this.diffStats = normalizeDiffStats(data.diff_stats);
       const usage = normalizeContextUsage(data.context_usage);
@@ -2036,7 +2036,7 @@
           if (this._lastMrKey !== key) {
             this._lastMrKey = key;
             const mr = normalizeStateMr(raw);
-            this._applyRepoState({ merge_request: mr, ref: mr ? mr.working_branch : undefined });
+            this._applyRepoState({ merge_request: mr, ref: mr?.working_branch || undefined });
           }
         }
       } else {
@@ -2051,9 +2051,10 @@
       // Replace `thread` wholesale so Alpine reactivity propagates the new
       // `ref` and `merge_request` to the composer pills. `merge_request` is
       // applied only when the caller explicitly provided the key — an absent
-      // key preserves the current pill, an explicit null clears it.
+      // key preserves the current pill, an explicit null clears it. A blank
+      // `ref` is the default branch; an absent one keeps the current branch.
       if (this.thread) {
-        const next = { ...this.thread, ref: value.ref || this.thread.ref };
+        const next = { ...this.thread, ref: value.ref ?? this.thread.ref };
         if ("merge_request" in value) next.merge_request = value.merge_request;
         this.thread = next;
       }

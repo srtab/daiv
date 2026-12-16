@@ -7,11 +7,22 @@ from types import SimpleNamespace
 from unittest import mock
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.utils import timezone
+
 import pytest
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.drain import Drain
-from sessions.models import ArchivedMerge, EventFailure, EventState, InboxEvent, Run, RunStatus, Session, SessionOrigin
+from sessions.models import (
+    EventFailure,
+    EventState,
+    InboxEvent,
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+)
 from sessions.services import (
     BatchSubmitFailure,
     RepoTarget,
@@ -856,10 +867,15 @@ async def test_persist_session_ref_follows_a_fork_merge_request_to_its_target_br
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("ref", ["", "main"], ids=["reopened-by-a-job", "fell-back-off-a-deleted-branch"])
+@pytest.mark.parametrize("ref", ["", "main"], ids=["unarchived", "fell-back-off-a-deleted-branch"])
 async def test_persist_session_ref_stays_off_a_merged_branch_when_nothing_was_published(ref):
-    await ArchivedMerge.objects.acreate(repo_id="a/b", merge_request_iid=7)
-    await Session.objects.acreate(thread_id="t-ref-merged", origin=SessionOrigin.API_JOB, repo_id="a/b", ref=ref)
+    session = await Session.objects.acreate(
+        thread_id="t-ref-merged", origin=SessionOrigin.API_JOB, repo_id="a/b", ref=ref
+    )
+    await MergeRequestOwnership.objects.acreate(
+        repo_id="a/b", merge_request_iid=7, session=session, source_branch="daiv/fix", merged=True,
+        closed_at=timezone.now(),
+    )  # fmt: skip
 
     await apersist_session_ref(
         thread_id="t-ref-merged", current_ref="main", merge_request=_mr("daiv/fix"), published=False

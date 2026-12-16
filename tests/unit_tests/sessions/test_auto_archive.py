@@ -166,6 +166,14 @@ class TestMergeArchive:
         assert await MergeArchive("group/repo", 7).aarchive() == []
         assert not await ArchivedMerge.objects.aexists()
 
+    async def test_a_session_unarchived_after_its_merge_survives_the_same_merge_again(self):
+        await _merged("s")
+        await Session.objects.filter(pk="s").aupdate(archived_at=timezone.now())
+
+        assert await MergeArchive("group/repo", 7).aarchive() == []
+        await Session.objects.filter(pk="s").aupdate(archived_at=None)
+        assert await MergeArchive("group/repo", 7).aarchive() == []
+
     async def test_a_session_no_merge_left_pending_is_not_settled(self):
         await Session.objects.acreate(thread_id="s", origin=SessionOrigin.CHAT, repo_id="group/repo")
 
@@ -258,6 +266,22 @@ class TestReopen:
         _published(session, 8, "daiv/fix", merged=False)
 
         assert self._reopen(session).ref == "daiv/fix"
+
+    def test_a_merged_branch_published_from_again_is_kept(self):
+        session = _archived()
+        _published(session, 7, "daiv/fix")
+        MergeRequestOwnership.objects.create(
+            repo_id="group/repo", merge_request_iid=8, session=session, source_branch="daiv/fix"
+        )
+
+        assert self._reopen(session).ref == "daiv/fix"
+
+    def test_a_merged_merge_requests_session_keeps_the_branch_it_published_since(self):
+        ArchivedMerge.objects.create(repo_id="group/repo", merge_request_iid=7)
+        session = _archived(origin=SessionOrigin.MR_WEBHOOK, ref="daiv/since", merge_request_iid=7)
+        _published(session, 8, "daiv/since", merged=False)
+
+        assert self._reopen(session).ref == "daiv/since"
 
     def test_the_session_of_a_merged_merge_request_daiv_only_reviewed_leaves_its_branch(self):
         ArchivedMerge.objects.create(repo_id="group/repo", merge_request_iid=7)

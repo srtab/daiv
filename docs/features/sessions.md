@@ -190,7 +190,7 @@ An archived session refuses new work:
 
 A job that names a session's `thread_id`, sent through the [Jobs API](jobs-api.md) or the [MCP endpoint](mcp-endpoint.md), unarchives the session when DAIV archived it because its merge request merged. An integration that keeps one session per ticket therefore keeps the conversation when the requester replies after the merge.
 
-The agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
+Whether a job or a person unarchives the session, the agent starts again from the default branch of each repository whose branch was merged, and its next changes there open a new merge request. The session stays listed until that merge request merges or someone archives it.
 
 A job can't continue a session a person archived. To keep jobs off a session that a merge archived, [unarchive it](#unarchive-a-session), then [archive it](#archive-a-session) yourself.
 
@@ -207,6 +207,8 @@ You need the same access. The session comes back for everyone.
 
 1. Open the archived session.
 2. Select **Unarchive** beside **This session is archived.**, or **⋯** → **Unarchive**.
+
+The session keeps its branch while its merge request is open, or when it was closed without merging. Once its merge request merged, it continues [from the default branch](#continue-a-session-after-a-merge).
 
 ## Session detail
 

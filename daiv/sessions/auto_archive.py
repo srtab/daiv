@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
@@ -45,12 +45,12 @@ class MergeArchive:
     @transaction.atomic
     def _archive(self) -> list[str]:
         on_it = Session.objects.on_merge_request(self.merge_request_iid, repo_id=self.repo_id)
-        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
-        if not candidates:
+        if not on_it.exists():
             return []
         _, created = ArchivedMerge.objects.get_or_create(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
         if not created:
             return []
+        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
         archived = self._archive_idle(candidates)
         Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
             archive_pending=True
@@ -70,27 +70,31 @@ class MergeArchive:
 
     @classmethod
     def reopen(cls, session: Session) -> None:
-        """Unarchive ``session`` for a job that continues it, when a merge archived it. Each of its repositories left on
-        a merged branch goes back to its default one, so new changes open a merge request instead of reaching the merged
-        one. SYNC ONLY, with the session row locked."""
-        if session.archived_at is None or not session.archived_by_merge:
-            return
-        session.archived_at, session.archived_by_merge = None, False
-        if cls._is_on_merged_branch(session):
-            session.ref = ""
-        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
-        merged = MergeRequestOwnership.objects.merged_from(OuterRef("repo_id"), OuterRef("ref"))
-        SessionRepository.objects.filter(Exists(merged), session=session).update(ref="")
-        session_changed(session.pk, needs_you=True)
+        """Unarchive ``session`` for a job that continues it, when a merge archived it. SYNC ONLY, with the session row
+        locked."""
+        if session.archived_by_merge and cls._unarchive(session):
+            session_changed(session.pk, needs_you=True)
+
+    @classmethod
+    @transaction.atomic
+    def unarchive(cls, thread_id: str) -> bool:
+        """Unarchive ``thread_id`` for a person, whoever archived it; returns whether it was archived. SYNC ONLY."""
+        return cls._unarchive(Session.objects.select_for_update().get(pk=thread_id))
 
     @staticmethod
-    def _is_on_merged_branch(session: Session) -> bool:
-        """Whether ``session`` is on the branch of a merged merge request: one a session published, or the one it was
-        opened for, which no session owns when DAIV only reviewed it."""
-        if MergeRequestOwnership.objects.merged_from(session.repo_id, session.ref).exists():
-            return True
-        iid = session.merge_request_iid
-        return iid is not None and ArchivedMerge.objects.filter(repo_id=session.repo_id, merge_request_iid=iid).exists()
+    def _unarchive(session: Session) -> bool:
+        """Unarchive the locked ``session``, unless it is not archived. Each of its repositories left on a merged branch
+        goes back to its default one, so new changes open a merge request instead of reaching the merged one."""
+        if session.archived_at is None:
+            return False
+        session.archived_at, session.archived_by_merge = None, False
+        if session.is_merged_branch(session.ref):
+            session.ref = ""
+        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
+        published = MergeRequestOwnership.objects.published_from(OuterRef("repo_id"), OuterRef("ref"))
+        on_branch = SessionRepository.objects.annotate(branch_merged=Subquery(published.values("merged")[:1]))
+        on_branch.filter(session=session, branch_merged=True).update(ref="")
+        return True
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:

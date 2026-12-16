@@ -273,6 +273,9 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
             except RepoAccessError as err:
                 raise Http404(str(err)) from err
         repo_id = session.repo_id
+        # The page sends the branch it last showed, which its session may have left once merged.
+        if ref not in ("", session.ref) and await sync_to_async(session.is_merged_branch)(ref):
+            ref = session.ref
 
     # Re-validate the pinned override before any other gate: a Provider row may
     # have been disabled or renamed since the session was created, OR a thinking

@@ -305,11 +305,12 @@ class MergeRequestOwnershipQuerySet(models.QuerySet["MergeRequestOwnership"]):
     def open(self) -> models.QuerySet[MergeRequestOwnership]:
         return self.filter(closed_at__isnull=True)
 
-    def merged_from(
+    def published_from(
         self, repo_id: str | models.OuterRef, source_branch: str | models.OuterRef
     ) -> models.QuerySet[MergeRequestOwnership]:
-        """The merged merge requests whose source branch is ``source_branch`` of ``repo_id``."""
-        return self.filter(repo_id=repo_id, source_branch=source_branch, merged=True)
+        """The merge requests of ``repo_id`` from ``source_branch``, newest first: a branch can open another after one
+        merged, so the newest says whether the branch was merged."""
+        return self.filter(repo_id=repo_id, source_branch=source_branch).order_by("-merge_request_iid")
 
 
 class MergeRequestOwnershipManager(models.Manager.from_queryset(MergeRequestOwnershipQuerySet)):
