@@ -1789,8 +1789,8 @@ html {
     flex: 1 1 auto;
   }
 
-  /* One anatomy at every width — the composer carries todos, files and options in
-     sheets, so there is no rail column to reserve. The column is centred at the
+  /* One anatomy at every width — the composer carries todos, files and MCP servers
+     itself, so there is no rail column to reserve. The column is centred at the
      width the transcript reads best at. */
   @media (min-width: 1100px) {
     .chat-column {
@@ -5265,7 +5265,7 @@ html {
 
   /* A new chat's locked environment in the context sheet: stated as a fact rather than a control. */
 
-  .sheet-disclosure {
+  .composer-sheet__env {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -5276,25 +5276,7 @@ html {
     background: var(--color-ground);
     color: var(--color-text);
     font-size: 13px;
-  }
-
-  .sheet-disclosure--locked {
     opacity: 0.75;
-  }
-
-  .sheet-disclosure__title {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sheet-disclosure__count {
-    margin-left: auto;
-    font-size: 12px;
-    color: var(--color-text-muted);
-    white-space: nowrap;
   }
 
   /* The MCP servers menu (`mcp_connectors/_mcp_menu.html`), on the `.composer-sheet` container. Its list is the
@@ -5353,15 +5335,6 @@ html {
   .mcp-menu__link:hover {
     background: var(--color-surface-3);
     color: var(--color-accent-bright);
-  }
-
-  .mcp-menu__close {
-    color: var(--color-text-muted);
-  }
-
-  .mcp-menu__close:hover {
-    background: var(--color-surface-3);
-    color: var(--color-text-strong);
   }
 
   .mcp-menu__filter {
@@ -5496,7 +5469,6 @@ html {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    justify-content: space-between;
     padding: 6px 8px;
     border-top: 1px solid var(--color-border);
   }

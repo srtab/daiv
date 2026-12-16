@@ -1747,7 +1747,7 @@ def test_row_shows_the_servers_own_icon_to_every_viewer(request, viewer, icon):
     g.save()
     body = _list(request.getfixturevalue(viewer))
     tile = re.search(r'mcp-row__tile">\s*(.*?)\s*</span>', _row_html(body, g), re.S).group(1)
-    assert tile == f'<img src="{icon}" alt="" class="h-4 w-4">'
+    assert tile == f'<img src="{icon}" alt="" loading="lazy" class="h-4 w-4">'
 
 
 @pytest.mark.django_db

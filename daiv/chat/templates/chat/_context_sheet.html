@@ -52,7 +52,12 @@ On a session page the ring opens the session details panel instead, which lists 
       {% include "chat/_usage_body.html" with group_class="composer-sheet__group" label_class="composer-sheet__label" %}
       <section class="composer-sheet__group">
         <h3 class="composer-sheet__label">{% translate "Environment" %}</h3>
-        {% include "sandbox_envs/_env_picker.html" with disabled=True selected_env=selected_sandbox_env dynamic_label_expr="lockedEnvLabel" %}
+        <div class="composer-sheet__env" aria-disabled="true">
+          {% icon "sandbox" "h-3.5 w-3.5 shrink-0 opacity-70" %}
+          <span class="sr-only">{% translate "Locked for this conversation" %}</span>
+          <span class="truncate" x-text="lockedEnvLabel"></span>
+          {% icon "lock-closed" "ml-auto h-3 w-3 shrink-0 opacity-60" %}
+        </div>
       </section>
     </div>
   </div>

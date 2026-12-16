@@ -41,7 +41,7 @@ SURFACES = frozenset({".composer-sheet", ".composer-autocomplete", ".picker-popo
 # BEM families rendering on those surfaces, even when unnamed (`.mcp-menu` is a `.composer-sheet`).
 # The progress drawer and its `.chat-todo` rows sit on darker surface-1, so the sheets' background is the stricter bar.
 FAMILIES = re.compile(
-    r"\.(composer-sheet|composer-autocomplete|picker-popover|env-popover|mcp-menu|sheet-disclosure|filter-menu|chat-todo|progress-drawer)"
+    r"\.(composer-sheet|composer-autocomplete|picker-popover|env-popover|mcp-menu|filter-menu|chat-todo|progress-drawer)"
 )
 
 AA_NORMAL_TEXT = 4.5

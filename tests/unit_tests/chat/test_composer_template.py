@@ -124,7 +124,7 @@ def test_the_mcp_servers_menu_opens_straight_onto_the_servers(member_client, mem
 
     menu = page.select_one(".chat-composer__tools .mcp-menu")
     assert [name.get_text(strip=True) for name in menu.select(".mcp-menu__name")] == ["sentry", "grafana"]
-    assert menu.select_one("#mcp-menu-subtitle").get_text(strip=True) == "This session, from your next message"
+    assert menu.select_one("#mcp-menu-subtitle span").string == "This session, from your next message"
 
 
 @pytest.mark.django_db
@@ -479,6 +479,9 @@ def test_a_new_chat_shows_its_locked_environment_with_its_usage(member_client):
 
     assert sheet["aria-label"] == "Session"
     assert sheet.select_one(".composer-sheet__title").get_text(strip=True) == "Session"
-    environment = sheet.find("h3", string="Environment").find_parent(class_="composer-sheet__group")
-    assert "lockedEnvLabel" in environment.select_one(".sheet-disclosure--locked .sheet-disclosure__title")["x-text"]
+    environment = sheet.select_one(".composer-sheet__env[aria-disabled=true]")
+    assert environment.find_previous("h3").string == "Environment"
+    assert environment.select_one("[x-text]")["x-text"] == "lockedEnvLabel"
+    assert environment.select_one(".sr-only").string == "Locked for this conversation"
+    assert environment.find("button") is None
     assert "daiv:env-changed" not in str(sheet)

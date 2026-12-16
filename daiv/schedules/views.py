@@ -15,8 +15,9 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
 
+from mcp_connectors.composer import ComposerServers
 from mcp_connectors.models import MCPServer
-from mcp_connectors.selection import form_mcp_sheet_context, override_against_default
+from mcp_connectors.selection import override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError
@@ -75,7 +76,7 @@ class _SchedulePageMixin(ContextMixin):
         form = context["form"]
         context.update(env_picker_context(form))
         context.update(agent_picker_context(form))
-        context.update(form_mcp_sheet_context(form))
+        context.update(ComposerServers.form_context(form))
         context.update(self._cadence_preview(form))
         context["countdown_formats"] = countdown_formats()
         context["max_repos"] = MAX_REPOS_PER_BATCH

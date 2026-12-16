@@ -28,7 +28,7 @@ from django.views.generic.detail import SingleObjectMixin
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
-from mcp_connectors.selection import composer_mcp_context
+from mcp_connectors.composer import ComposerServers
 from sandbox_envs.models import SandboxEnvironment
 
 from automation.picker.context import agent_picker_context
@@ -605,7 +605,9 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             )
         )
 
-        ctx.update(composer_mcp_context(self.request.user, session.mcp_overrides if session is not None else {}))
+        ctx.update(
+            ComposerServers.chat_context(self.request.user, session.mcp_overrides if session is not None else {})
+        )
 
         ctx["slash_command_rows"] = composer_command_rows()
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA

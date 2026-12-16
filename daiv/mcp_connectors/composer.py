@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -7,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
-from mcp_connectors.services import exposed_tools, server_health
+from mcp_connectors.selection import effective_selection, pool_from_rows
+from mcp_connectors.services import deduped_pool_rows, exposed_tools, server_health
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,6 +45,26 @@ class ComposerServers:
         self.rows = rows
         self.viewer = viewer
 
+    @classmethod
+    def chat_context(cls, user, overrides: dict | None = None) -> dict[str, Any]:
+        """Context for the chat composer's menu: its servers, plus the names ``overrides`` currently resolve to. Both
+        read the *viewer's* pool in a single query, which is the pool ``create_chat_completion`` diffs their next turn
+        against — resolving it twice would let an admin's status flip land between the two and hand the menu a catalog
+        and a selection computed against different pools."""
+        rows = deduped_pool_rows(getattr(user, "pk", None))
+        return cls(rows, viewer=user).context(sorted(effective_selection(overrides or {}, pool_from_rows(rows))))
+
+    @classmethod
+    def form_context(cls, form) -> dict[str, Any]:
+        """Context for the menu on a schedule form: the owner's pool and its selection, which the form's hidden
+        ``mcp_servers`` input also carries as JSON."""
+        selected = list(form["mcp_servers"].value() or [])
+        return {**cls(form.mcp_rows, viewer=form.user).context(selected), "mcp_selected_json": json.dumps(selected)}
+
+    def context(self, selected: list[str]) -> dict[str, Any]:
+        """What ``_mcp_menu.html`` and its scripts read, with the servers named in ``selected`` on."""
+        return {"mcp_server_rows": self.payload(), "mcp_server_groups": self.groups(), "mcp_servers_selected": selected}
+
     @cached_property
     def _loadable_names(self) -> frozenset[str]:
         return frozenset(server.name for server in self.rows if server_health(server)["ok"])
@@ -76,7 +98,7 @@ class ComposerServers:
             MenuRow(
                 server=server,
                 available=server.name in self._loadable_names,
-                can_manage=self.viewer is not None and server.manageable_by(self.viewer),
+                can_manage=self._sees_details(server),
                 tools_label=self._tools_label(server),
             )
             for server in self.rows

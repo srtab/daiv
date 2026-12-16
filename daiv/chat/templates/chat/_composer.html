@@ -59,12 +59,8 @@ box (``_command_menu.html``).
 
       <div class="chat-composer__tools">
         {% translate "This session, from your next message" as chat_subtitle %}
-        {% if session %}
-        {% include "mcp_connectors/_mcp_menu.html" with subtitle=chat_subtitle %}
-        {% else %}
         {% translate "Every session this hand-off starts" as handoff_subtitle %}
         {% include "mcp_connectors/_mcp_menu.html" with subtitle=chat_subtitle alt_subtitle=handoff_subtitle alt_when="sendsHandOff" %}
-        {% endif %}
       </div>
 
       <label for="chat_prompt" class="sr-only">{% translate "Message DAIV" %}</label>

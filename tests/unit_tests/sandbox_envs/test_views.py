@@ -1,5 +1,4 @@
 import json
-from types import SimpleNamespace
 
 from django.urls import reverse
 from django.utils.cache import has_vary_header
@@ -590,7 +589,6 @@ def test_picker_defaults_to_the_pill_and_popover():
 
     assert "env-pill" in html
     assert "picker-popover" in html
-    assert "sheet-disclosure" not in html
 
 
 @pytest.mark.django_db
@@ -601,7 +599,6 @@ def test_field_variant_is_a_select_that_floats_its_list():
     assert "env-field" in html
     assert POPOVER_CONTAINER.search(html)
     assert "env-pill" not in html
-    assert "sheet-disclosure" not in html
 
 
 @pytest.mark.django_db
@@ -610,21 +607,6 @@ def test_field_variant_names_auto_from_the_callers_expression():
     html = _render_picker(variant="field", auto_label_expr="autoEnvLabel")
 
     assert "_isAutoSelected() ? (autoEnvLabel) || 'Auto' : pillLabel.name" in html
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("selected_env", [None, SimpleNamespace(name="ci-heavy", scope="user")])
-def test_a_locked_env_is_stated_rather_than_offered(selected_env):
-    """The lock reason rides an `sr-only` line rather than `title`, which the env name would
-    otherwise overwrite — `aria-disabled` on a div and the greyed styling are weak on their own."""
-    html = _render_picker(disabled=True, selected_env=selected_env)
-
-    assert "sheet-disclosure--locked" in html
-    assert 'aria-disabled="true"' in html
-    assert "<button" not in html
-    assert "Locked for this conversation" in html
-    if selected_env is not None:
-        assert "ci-heavy" in html
 
 
 SITE_OFF_NOTE = "The site's Browser setting is off, so this has no effect yet."

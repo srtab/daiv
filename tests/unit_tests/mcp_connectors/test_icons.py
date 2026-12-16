@@ -61,6 +61,9 @@ def test_template_renders_each_kind():
     def render(icon):
         return render_to_string("mcp_connectors/_server_icon.html", {"icon": icon, "size": "size-5"}).strip()
 
-    assert render(ServerIcon(src="https://x.test/i.png")) == '<img src="https://x.test/i.png" alt="" class="size-5">'
+    assert (
+        render(ServerIcon(src="https://x.test/i.png"))
+        == '<img src="https://x.test/i.png" alt="" loading="lazy" class="size-5">'
+    )
     assert "core/img/icons/linear.svg" in render(ServerIcon(brand="linear"))
     assert render(ServerIcon(letter="Z")) == "Z"

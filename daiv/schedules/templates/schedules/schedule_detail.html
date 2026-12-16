@@ -32,8 +32,7 @@
          dirty: {{ form.is_bound|yesno:'true,false' }},
          catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
          selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
-     })"
-     @keydown.escape.window="closeSheet()">
+     })">
 
     <div class="page-header schedule-head">
         <div class="page-header__title">

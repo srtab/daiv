@@ -12,7 +12,7 @@ from mcp_connectors import composer
 from mcp_connectors.composer import ComposerServers
 from mcp_connectors.models import MCPServer
 
-from tests.unit_tests.mcp_connectors.helpers import make_server
+from tests.unit_tests.mcp_connectors.helpers import make_server, only_servers
 
 pytestmark = pytest.mark.django_db
 
@@ -21,7 +21,7 @@ ABSENT_TOKEN = [{"name": "X-Token", "mode": "env_ref", "value": "ABSENT_TOKEN"}]
 
 @pytest.fixture(autouse=True)
 def _only_the_servers_a_test_makes(monkeypatch):
-    MCPServer.objects.all().delete()
+    only_servers()
     monkeypatch.delenv("ABSENT_TOKEN", raising=False)
 
 
@@ -45,15 +45,9 @@ def _filtered_server(**kwargs) -> MCPServer:
 
 
 def _menu(*servers: MCPServer, viewer, **context) -> BeautifulSoup:
-    composer_servers = ComposerServers(servers, viewer=viewer)
     html = render_to_string(
         "mcp_connectors/_mcp_menu.html",
-        {
-            "mcp_server_rows": composer_servers.payload(),
-            "mcp_server_groups": composer_servers.groups(),
-            "subtitle": "What a change affects",
-            **context,
-        },
+        {**ComposerServers(servers, viewer=viewer).context([]), "subtitle": "What a change affects", **context},
     )
     return BeautifulSoup(html, "html.parser")
 

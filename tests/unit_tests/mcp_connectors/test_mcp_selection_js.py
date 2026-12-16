@@ -58,6 +58,8 @@ process.stdout.write(JSON.stringify({ own: page.own, selected: page.mcpSelected,
     assert _run(body, catalog=CATALOG) == {"own": 1, "selected": ["sentry", "grafana"], "dirty": True}
 
 
+WITH_A_BROKEN_SERVER = [*CATALOG, {"name": "figma", "is_default": True, "available": False}]
+
 MENU = """
 const page = mergeAlpine({
   sheet: "",
@@ -92,8 +94,7 @@ def test_a_server_that_cannot_load_stays_selected_and_never_counts():
 page.toggleMcp("grafana");
 process.stdout.write(JSON.stringify([page.mcpSelected, ...counts()]));
 """
-    catalog = [*CATALOG, {"name": "figma", "is_default": True, "available": False}]
-    assert _run(MENU + body, catalog=catalog) == [["sentry", "figma", "grafana"], 2, 1, 1]
+    assert _run(MENU + body, catalog=WITH_A_BROKEN_SERVER) == [["sentry", "figma", "grafana"], 2, 1, 1]
 
 
 def test_turning_all_off_keeps_a_selected_server_that_cannot_load():
@@ -101,8 +102,7 @@ def test_turning_all_off_keeps_a_selected_server_that_cannot_load():
 page.selectNoMcp();
 process.stdout.write(JSON.stringify([page.mcpSelected, page.mcpOnCount, page.mcpCanClear]));
 """
-    catalog = [*CATALOG, {"name": "figma", "is_default": True, "available": False}]
-    assert _run(MENU + body, catalog=catalog) == [["figma"], 0, False]
+    assert _run(MENU + body, catalog=WITH_A_BROKEN_SERVER) == [["figma"], 0, False]
 
 
 def test_back_to_defaults_turns_active_servers_on_and_on_demand_ones_off():

@@ -63,6 +63,9 @@ msgstr "Fechar"
 msgid "Environment"
 msgstr "Ambiente"
 
+msgid "Locked for this conversation"
+msgstr "Bloqueado para esta conversa"
+
 msgid "Tools"
 msgstr "Ferramentas"
 

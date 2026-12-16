@@ -259,9 +259,6 @@ msgstr "Combinar — ignorar nomes que já existem"
 msgid "Replace all current variables"
 msgstr "Substituir todas as variáveis atuais"
 
-msgid "Locked for this conversation"
-msgstr "Bloqueado para esta conversa"
-
 msgid "Auto"
 msgstr "Automático"
 

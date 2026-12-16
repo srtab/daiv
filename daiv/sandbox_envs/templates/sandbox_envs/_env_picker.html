@@ -10,23 +10,6 @@ Parameters:
 - field_name (default "")       — name of the hidden input that mirrors `selectedId` for form POSTs;
                                   leave empty to use the picker as an event-only source (e.g. chat hero)
 - on_change_event (default "")  — when set, the component dispatches this window event on selection with {id}
-- disabled (default False)      — render a static, server-rendered disclosure row (no Alpine, no list,
-                                  no caret). Used where the env is locked for the current context (the
-                                  context ring's sheet on a new chat, since the backend ignores env changes
-                                  after the first turn). Wins over `variant` — locking is about what the
-                                  user may do, not about chrome. Caller must pass
-                                  `selected_env` (the resolved env object, or None for Auto) since the
-                                  locked render doesn't ship the envs list.
-- selected_env (default None)   — pre-resolved env object for the locked render only.
-- dynamic_label_expr (default "") — Alpine expression read via ``x-text`` to override the locked pill's
-                                  name. Set by callers whose surrounding scope tracks the just-committed
-                                  selection (e.g. the chat composer, where the partial first renders
-                                  before the thread exists, so the static "Auto" sticks even after the
-                                  user picked an env). The expression must resolve to a non-empty string;
-                                  contributing a fallback ("Auto") is the caller's job.
-- dynamic_scope_expr (default "") — Alpine expression read via ``x-text``/``x-show``/``:class`` for the
-                                  scope tag next to the name. Resolves to the env's scope ("user" /
-                                  "shared" / "global"), or "" to hide the tag.
 - variant (default "pill")      — "field" renders a select-like trigger for a labelled form field (the new
                                   chat's Workspace card) over the pill's popover. Any other value renders
                                   the pill + popover, unchanged.
@@ -34,30 +17,6 @@ Parameters:
                                   Auto is selected (e.g. "Auto · php-8.3"); an empty result reads "Auto".
 {% endcomment %}
 
-{% if disabled %}
-{% comment %}
-``title`` reveals what ``.sheet-disclosure__title`` truncates; the lock reason rides an
-``sr-only`` line instead, which is announced whether or not an env is named.
-{% endcomment %}
-<div class="sheet-disclosure sheet-disclosure--locked"
-     {% if selected_env %}title="{{ selected_env.scope }} · {{ selected_env.name }}"{% endif %}
-     aria-disabled="true">
-    {% icon "sandbox" "h-3.5 w-3.5 shrink-0 opacity-70" %}
-    <span class="sr-only">{% translate "Locked for this conversation" %}</span>
-    <span class="sheet-disclosure__title"{% if dynamic_label_expr %} x-text="{{ dynamic_label_expr }}"{% endif %}>{% if selected_env %}{{ selected_env.name }}{% else %}{% translate "Auto" %}{% endif %}</span>
-    <span class="sheet-disclosure__count">
-        {% if dynamic_scope_expr %}
-        <span class="env-popover__scope-tag"
-              x-show="{{ dynamic_scope_expr }}" x-cloak
-              :class="'env-popover__scope-tag--' + ({{ dynamic_scope_expr }} === 'global' ? 'global' : 'user')"
-              x-text="{{ dynamic_scope_expr }}"></span>
-        {% elif selected_env %}
-        <span class="env-popover__scope-tag env-popover__scope-tag--{% if selected_env.scope == 'global' %}global{% else %}user{% endif %}">{{ selected_env.scope }}</span>
-        {% endif %}
-    </span>
-    {% icon "lock-closed" "h-3 w-3 shrink-0 opacity-60" %}
-</div>
-{% else %}
 {# One live component for both variants; ``variant`` selects only the trigger. #}
 <div x-data='envPicker({
         envs: [
@@ -205,4 +164,3 @@ Parameters:
     <input type="hidden" name="{{ field_name }}" value="{{ selected_id|default:'' }}" :value="selectedId">
     {% endif %}
 </div>
-{% endif %}
