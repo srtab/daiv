@@ -47,7 +47,7 @@ WEEK_OUTCOMES = [
         "bg-status-found",
         Q(status=RunStatus.WAITING_INPUT) | (Q(status=RunStatus.SUCCESSFUL) & _FLAGGED),
     ),
-    ("failed", _("Failed"), "bg-status-fail", Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True)),
+    ("failed", _("Failed"), "bg-status-fail", Run.objects.failed_q()),
 ]
 
 

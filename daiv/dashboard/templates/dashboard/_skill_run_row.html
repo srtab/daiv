@@ -1,17 +1,17 @@
-{% load humanize i18n icon_tags session_tags %}
+{% load humanize i18n icon_tags nav_tags session_tags %}
 {% comment %}
 A run that invoked the skill, on the Usage tab; the row opens the run in its session. Context: `skill_run`, a
 `dashboard.skill_usage.SkillRun`.
 {% endcomment %}
 {% with run=skill_run.run %}
-<div class="session-row group px-6{% if run.status == 'FAILED' %} session-row--failed{% endif %}">
+<div class="session-row group px-6{% if run.session_status == 'FAILED' %} session-row--failed{% endif %}">
     {% if skill_run.url %}
     <a href="{{ skill_run.url }}" class="absolute inset-0" aria-label="{% translate 'Open run' %}"></a>
     {% endif %}
 
     {% if run %}
-    <span class="status-dot status-dot-{{ run.status|status_variant }}"></span>
-    <span class="sr-only">{{ run.get_status_display }}</span>
+    <span class="status-dot status-dot-{{ run.session_status|status_variant }}"></span>
+    <span class="sr-only">{{ run.session_status|session_status_label }}</span>
     <span class="shrink-0 text-text-faint" title="{{ run.get_trigger_type_display }}">{% icon run.trigger_type|origin_icon "h-4 w-4" %}</span>
     {% else %}
     <span class="status-dot status-dot-pending"></span>

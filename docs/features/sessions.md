@@ -108,7 +108,7 @@ Hover a row for its full title, every repository it works on and when it was las
 After the schedule's name, the row says the first of these that applies:
 
 - **Can't run**, in red: DAIV could not start its last run. [When a schedule can't run](scheduled-jobs.md#when-a-schedule-cant-run) lists the causes.
-- **Running**, **Needs input** or **Failed**, after a dot: the state of its latest run, at its worst across the repositories.
+- **Running**, **Needs input** or **Failed**, after a dot: the state of its latest run, at its worst across the repositories. A run that someone stopped does not count as failed.
 - **Paused**: the schedule is paused.
 - **Ran** and a date, such as **Ran Dec 3**: a **Once** schedule that has run.
 - The time of its next run.
@@ -118,7 +118,7 @@ After the schedule's name, the row says the first of these that applies:
 **Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**, **Key expired**), then **Found issues** and **Key expiring**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item. The [sidebar](#the-app-sidebar) shows the first 3 on every page, and counts them all.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
-- **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
+- **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled, or a job that never ran because its merge request was merged or closed, does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
 - **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](../getting-started/accounts.md#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model, or when a job or a scheduled run of the account starts on its default model again.
 - **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
@@ -130,7 +130,7 @@ A session counts once, as the first of these it matches: a question in a session
 
 A [service account's](../getting-started/accounts.md#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. A question moves to every active admin once none of the subscribers who heard it is active and still subscribes ([When a waiting question moves to the admins](../getting-started/accounts.md#when-a-waiting-question-moves-to-the-admins)). An active service account's failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's, and leave while the account is [inactive](../getting-started/accounts.md#deactivate-a-service-account). Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
 
-Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
+Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A run you cancelled, or a job that never ran because its merge request was merged or closed, is not counted. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
 Last comes **Ways to use DAIV**: how to start work from your Git platform (issue labels, mentions and slash commands), from your editor (this instance's MCP URL), and right here (**New session**). Fold it away with **Hide**; this browser remembers. A user who has not started a run yet sees only **Needs you** and **Ways to use DAIV**.
 
@@ -140,16 +140,18 @@ Team statistics are on **Insights**, linked as **Team insights** at the top of H
 
 **Insights** has two tabs. **Activity** (`/dashboard/insights/`) shows how DAIV is used across the repositories you can see, and **Spend** shows what it spent; [Spend](spend.md) describes that tab. On **Activity**, choose a period: **Today**, **7 days** (the default), **30 days**, **90 days** or **All time**.
 
-- **Agent activity**: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods).
+- **Agent activity**: runs, success rate, runs that changed code and average duration, each compared with the period of the same length immediately before, up to the same time of day (the page names both periods). The success rate is the share of runs that succeeded among those that succeeded or failed.
 - **Runs over time**: a column per day (per week for 30 and 90 days, per month for all time), stacked by outcome: changed code, done without changes, needs input, failed. A column opens the sessions active in its days. The chart is hidden for **Today**.
 - **Sessions by origin**: each origin's sessions this period and the period before, the change, and a small bar per day. Every count for this period opens the session list it counts. The previous period and the bars count sessions with a run in those days, so later activity does not move them.
 - **Code velocity**: see [merge metrics](merge-metrics.md).
+
+No figure here counts a run someone stopped, or a job that never ran because its merge request was merged or closed, as failed.
 
 ## Sessions list
 
 **Sessions** lists sessions, most recently active first. Each row shows:
 
-- A status dot while the latest run is **Running** (it pulses) or **Needs input** (a diamond). A failed latest run marks the row with a red edge. Other states have no mark.
+- A status dot while the latest run is **Running** (it pulses) or **Needs input** (a diamond). A failed latest run marks the row with a red edge. Other states, **Stopped** among them, have no mark.
 - The title, generated from the first prompt or the issue or merge request subject, and beside it the merge request when there is one.
 - Under the title, the repository and the branch.
 - An icon for the session's [origin](#session-origins).
@@ -165,7 +167,7 @@ Search matches a session's title or repository. **Filter** (or the `F` key) open
 
 | Filter | What it does |
 |--------|--------------|
-| **Status** | **Needs input**, **Failed**, **Running**, **Queued**, **Pending** or **Done**, by the session's latest run |
+| **Status** | **Needs input**, **Failed**, **Running**, **Queued**, **Pending**, **Stopped** or **Done**, by the session's latest run. **Stopped** covers a run someone stopped, and one that never ran because its merge request was merged or closed or its session was archived |
 | **Type** | One [origin](#session-origins) |
 | **Active** | When the session was last active: **Today**, **Last 2 days**, **Last 7 days**, **Last 30 days**, or a **Custom range** of two dates |
 | **Repository** | One repository of the sessions in **Mine** or **Everyone**; clearing it clears the merge request too |
@@ -457,7 +459,7 @@ To retry:
 
 **Retry** sends your next message in the same session: `The previous run failed. Please try again.` when the run got far enough to be in the conversation, or the run's own prompt again when it failed before that.
 
-A run that was stopped (by you, by the session that delegated it, or by an interruption) shows a grey marker without **Retry**. Send a message to carry on.
+A run that was stopped (by you, by the session that delegated it, or by an interruption), or that never ran because its merge request was merged or closed, shows a grey marker without **Retry**. Send a message to carry on.
 
 ## The session inbox
 

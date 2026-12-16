@@ -32,6 +32,7 @@ from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou
 from pydantic import HttpUrl
+from sessions.inbox.merge_request_jobs import NOT_STARTED_CLOSED
 from sessions.models import (
     EventKind,
     MergeRequestOwnership,
@@ -945,6 +946,15 @@ class TestInsightsPage:
         assert _list_count(member_client, breakdown["sessions_url"]) == breakdown["sessions_total"] == 2
         assert _list_count(member_client, breakdown["sessions_failed_url"]) == breakdown["sessions_failed"] == 1
 
+    def test_a_stopped_session_is_not_one_whose_latest_run_failed(self, member_user, member_client):
+        _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        stopped = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
+        stopped.runs.update(cancel_requested_at=timezone.now())
+
+        breakdown = _insights(member_client)["breakdown"]
+
+        assert _list_count(member_client, breakdown["sessions_failed_url"]) == breakdown["sessions_failed"] == 1
+
     def test_archived_sessions_are_still_counted(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT)
         archived = _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -974,6 +984,21 @@ class TestInsightsPage:
         two_days_ago = chart["columns"][4]
         assert [(s["label"], s["count"]) for s in two_days_ago["segments"]] == [("Changed code", 1)]
         assert _list_count(member_client, two_days_ago["url"]) == 1
+
+    @pytest.mark.parametrize(
+        "fields",
+        [{"cancel_requested_at": timezone.now()}, {"error_message": NOT_STARTED_CLOSED}],
+        ids=["stopped", "never-ran"],
+    )
+    def test_a_stopped_or_never_run_run_is_no_failure(self, member_user, member_client, fields):
+        _make_session(member_user, SessionOrigin.CHAT)
+        unfailed = _make_session(member_user, SessionOrigin.API_JOB, status=RunStatus.FAILED)
+        unfailed.runs.update(**fields)
+
+        activity = _insights(member_client)["activity"]
+
+        assert {item["label"]: item["count"] for item in activity["chart"]["legend"]}["Failed"] == 0
+        assert (activity["total"], activity["success_rate"]) == (2, "100%")
 
     def test_success_rate_change_is_in_points_and_was_a_rate(self, member_user, member_client):
         _make_session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)
@@ -1103,6 +1128,7 @@ class TestYourWeek:
         RunEnvelope.objects.create(run=flagged, status=EnvelopeStatus.FOUND_ISSUES)
         _week_run(session, RunStatus.FAILED)
         _week_run(session, RunStatus.FAILED, cancel_requested_at=timezone.now())
+        _week_run(session, RunStatus.FAILED, error_message=NOT_STARTED_CLOSED)
         _week_run(session, RunStatus.RUNNING)
 
         week = _week(member_client)
@@ -1924,6 +1950,17 @@ class TestScheduleListStrip:
 
         make_firing(make_schedule(member_user, name="unclassified"), RunStatus.SUCCESSFUL)
         assert "Done" in legend()
+
+    def test_the_legend_lists_stopped_only_when_shown(self, member_client, member_user):
+        def legend():
+            soup = BeautifulSoup(member_client.get(reverse("schedule_list")).content, "html.parser")
+            return soup.select_one("#schedule-list .run-strip__legend").get_text(" ", strip=True)
+
+        _, [session] = make_firing(make_schedule(member_user), RunStatus.FAILED)
+        assert "Stopped" not in legend()
+
+        session.runs.update(cancel_requested_at=timezone.now())
+        assert "Stopped" in legend()
 
     def test_a_paused_row_dims_its_bars(self, member_client, member_user):
         paused = make_schedule(member_user, name="paused", is_enabled=False)

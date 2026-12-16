@@ -28,7 +28,7 @@ from mcp_connectors.selection import build_selection_pool, overrides_from_switch
 from automation.agent.references import merge_stored_refs, refs_from_stored
 from core.constants import BOT_NAME
 from sessions.inbox.own_runs import MERGE_REQUEST_STOPS, OwnRunEvents
-from sessions.legs import NOT_RUN_ARCHIVED
+from sessions.legs import NOT_RUN_ARCHIVED, NOT_RUN_LABELS
 from sessions.live.notify import session_changed
 from sessions.models import (
     EventFailure,
@@ -58,6 +58,7 @@ NOT_STARTED_ACCESS_DENIED = (
 )
 NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
 NOT_STARTED_TARGET_BRANCH_GONE = "The target branch of this merge request no longer exists, so I didn't run the job."
+NEVER_RAN_MESSAGES = NOT_RUN_LABELS | {NOT_STARTED_MERGED, NOT_STARTED_CLOSED}
 RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
 INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
 

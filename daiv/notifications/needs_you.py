@@ -214,7 +214,8 @@ class NeedsYou:
         rules = [
             (Q(status=RunStatus.WAITING_INPUT), ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT]),
             (
-                Q(status=RunStatus.FAILED, cancel_requested_at__isnull=True, retried=False)
+                Run.objects.failed_q()
+                & Q(retried=False)
                 & (Q(finished_at__gte=failed_since) | Q(finished_at__isnull=True, created_at__gte=failed_since)),
                 ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED],
             ),

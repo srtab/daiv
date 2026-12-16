@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from django.urls import reverse
+from django.utils.translation import gettext
 
 from skills.models import GlobalSkill, SkillInvocation
 
@@ -36,7 +37,7 @@ from core.models import ProviderFailureKind
 from core.provider_failures import failure_message
 from sessions.artifacts import published_tool_result
 from sessions.executor.lock import SessionActivity
-from sessions.legs import Leg
+from sessions.inbox.merge_request_jobs import NEVER_RAN_MESSAGES
 from sessions.models import (
     CHAT_PROMPT_MAX_LENGTH,
     EventState,
@@ -74,11 +75,13 @@ def _marker(run: Run) -> dict[str, Any] | None:
     """Return a run-status pseudo-turn for a FAILED run, else None."""
     if run.status != RunStatus.FAILED:
         return None
-    # error_message is user-safe only as the fixed constants the inline chat streamer writes
-    # (see chat.api.streaming). Task-backed runs, a chat message the inbox ran included, store
-    # raw exception text and tracebacks in error_message (sessions.queue), which must never be
-    # rendered verbatim. Fall those back to the generic sanitized message.
-    if run.trigger_type == SessionOrigin.CHAT and run.is_cancelled:
+    # error_message is user-safe only as the fixed constants a job that never ran finishes with, or
+    # the inline chat streamer writes (see chat.api.streaming). Task-backed runs, a chat message the
+    # inbox ran included, store raw exception text and tracebacks in error_message (sessions.queue),
+    # which must never be rendered verbatim. Fall those back to the generic sanitized message.
+    if run.error_message in NEVER_RAN_MESSAGES:
+        message, aborted = gettext(run.error_message), True
+    elif run.trigger_type == SessionOrigin.CHAT and run.is_cancelled:
         message, aborted = CANCELLED_BY_USER_MESSAGE, True
     elif run.failure_kind in ProviderFailureKind.values and not run.is_cancelled:
         message, aborted = failure_message(run.failure_kind, run.failure_provider), False
@@ -89,8 +92,6 @@ def _marker(run: Run) -> dict[str, Any] | None:
         # failure chip. This is the single, deliberate string-coupling point: nothing
         # persisted distinguishes them from a genuine failure except these shared messages.
         aborted = message in (CANCELLED_BY_USER_MESSAGE, INTERRUPTED_MESSAGE)
-    elif run.trigger_type == SessionOrigin.DELEGATED_JOB and (label := Leg.not_run_label(run)) is not None:
-        message, aborted = label, True
     elif run.is_cancelled:
         # Only a delegated leg is cancelled by its coordinator; any other run, by its owner from the session page.
         delegated = run.trigger_type == SessionOrigin.DELEGATED_JOB

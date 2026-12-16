@@ -63,7 +63,17 @@ from sessions.filters import (
     resolve_archived,
     resolve_scope,
 )
-from sessions.models import Run, RunArtifact, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask, ToolResultMedia
+from sessions.models import (
+    Run,
+    RunArtifact,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionStatus,
+    SpendRecord,
+    SpendTask,
+    ToolResultMedia,
+)
 from sessions.multi_repo import max_session_repositories
 from sessions.page_state import aload_session_state
 from sessions.signal_defs import batch_viewed, session_viewed
@@ -92,7 +102,8 @@ def _visible_run_ids(user, run_ids: list[uuid.UUID]) -> set[uuid.UUID]:
 
 @stream_query
 def _run_statuses(run_ids: set[uuid.UUID]) -> list[tuple[uuid.UUID, str]]:
-    return list(Run.objects.filter(id__in=run_ids).values_list("id", "status"))
+    runs = Run.objects.filter(id__in=run_ids).with_session_status()  # ty: ignore[missing-attribute]
+    return list(runs.values_list("id", "session_status"))
 
 
 class SessionStreamView(View):
@@ -122,7 +133,7 @@ class SessionStreamView(View):
         Sync from DBTaskResult happens in the worker via django-tasks signals; this view
         only reads already-synced rows and emits SSE events for state changes.
         """
-        terminal = RunStatus.terminal()
+        terminal = RunStatus.terminal() | {SessionStatus.STOPPED}
         # Authorize the requested ids once: run visibility is stable for the life of the
         # stream, so re-running the visibility filter every tick is wasted work.
         # Restricting ``tracking`` to visible ids also lets the loop finish cleanly instead
@@ -190,7 +201,7 @@ class SessionListView(LoginRequiredMixin, FilterView):
         return response
 
     def get_queryset(self) -> QuerySet[Session]:
-        # ``latest_run_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
+        # ``session_status`` drives the status FILTER; a row DISPLAYS ``latest_runs`` (the SSE dot keys on its
         # ``Run.id``) and the ``linked_mr_*`` annotations, so a row must not read ``session.runs``.
         return self._listed(archived=self.archived).with_row_runs()
 
@@ -365,8 +376,9 @@ class SessionListView(LoginRequiredMixin, FilterView):
     @staticmethod
     def _status_groups(sessions: QuerySet[Session]) -> list[tuple[str | None, str, int]]:
         """Each status present in the filtered list, in attention order, with its label and its total across pages."""
-        totals = dict(sessions.order_by().values_list("latest_run_status").annotate(total=Count("pk")))
-        groups = [(status, RunStatus(status).label, totals.get(status, 0)) for status in RunStatus.attention_order()]
+        totals = dict(sessions.order_by().values_list("session_status").annotate(total=Count("pk")))
+        order = SessionStatus.attention_order()
+        groups = [(status, SessionStatus(status).label, totals.get(status, 0)) for status in order]
         groups.append((None, _("No runs"), totals.get(None, 0)))
         return [group for group in groups if group[2]]
 

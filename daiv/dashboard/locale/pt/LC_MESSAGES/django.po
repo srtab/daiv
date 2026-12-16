@@ -503,6 +503,12 @@ msgid_plural "%(count)d queued"
 msgstr[0] "%(count)d em fila"
 msgstr[1] "%(count)d em fila"
 
+#, python-format
+msgid "%(count)d stopped"
+msgid_plural "%(count)d stopped"
+msgstr[0] "%(count)d parada"
+msgstr[1] "%(count)d paradas"
+
 msgid "Show more"
 msgstr "Mostrar mais"
 

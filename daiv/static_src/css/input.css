@@ -6434,6 +6434,7 @@ html {
   .run-strip__bar--attn { @apply bg-status-attn; }
   .run-strip__bar--fail { @apply bg-status-fail; }
   .run-strip__bar--done { @apply bg-text-muted; }
+  .run-strip__bar--stopped { @apply bg-transparent ring-1 ring-inset ring-text-muted; }
   .run-strip__bar--running {
     @apply bg-status-attn;
     animation: pulse-dot 2s ease-in-out infinite;

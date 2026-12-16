@@ -15,6 +15,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionStatus,
     SpendRecord,
     SpendTask,
 )
@@ -57,22 +58,24 @@ def _create_run(session: Session, **kwargs) -> Run:
 
 def _qs():
     """Base queryset with the annotation required by filter_status."""
-    return Session.objects.with_latest_status()
+    return Session.objects.with_session_status()
 
 
 def test_status_choices_put_what_waits_on_the_developer_first():
     assert [value for value, _label in STATUS_CHOICES] == [
-        RunStatus.WAITING_INPUT,
-        RunStatus.FAILED,
-        RunStatus.RUNNING,
-        RunStatus.QUEUED,
-        RunStatus.READY,
-        RunStatus.SUCCESSFUL,
+        SessionStatus.WAITING_INPUT,
+        SessionStatus.FAILED,
+        SessionStatus.RUNNING,
+        SessionStatus.QUEUED,
+        SessionStatus.READY,
+        SessionStatus.STOPPED,
+        SessionStatus.SUCCESSFUL,
     ]
 
 
-def test_status_choices_cover_every_run_status():
-    assert sorted(value for value, _label in STATUS_CHOICES) == sorted(RunStatus.values)
+def test_status_choices_cover_every_session_status():
+    assert sorted(value for value, _label in STATUS_CHOICES) == sorted(SessionStatus.values)
+    assert set(SessionStatus.values) == {*RunStatus.values, SessionStatus.STOPPED}
 
 
 @pytest.mark.parametrize(
@@ -212,6 +215,14 @@ class TestSessionFilter:
         assert wrong_repo.pk not in pks
 
     # --- Brief-specified new tests ---
+
+    def test_a_stopped_session_is_found_as_stopped_not_failed(self, user):
+        failed, stopped = _create_session(), _create_session()
+        _create_run(failed, status=RunStatus.FAILED)
+        _create_run(stopped, status=RunStatus.FAILED, cancel_requested_at=timezone.now())
+
+        assert list(SessionFilter({"status": "FAILED"}, queryset=_qs()).qs) == [failed]
+        assert list(SessionFilter({"status": "STOPPED"}, queryset=_qs()).qs) == [stopped]
 
     def test_status_filters_on_latest_run(self, user):
         """?status=RUNNING matches a session whose LATEST run is RUNNING, and does not

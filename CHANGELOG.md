@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
 - Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session, schedule or schedule run you are on the same way everywhere ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Show a run that someone stopped, or that never ran, as **Stopped** instead of **Failed** on the session, sessions, schedules and skill usage pages, with a filter value and a group of its own in the session list ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Open pages sooner for people with thousands of sessions, by turning off PostgreSQL's JIT compilation for DAIV's connections ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))
@@ -58,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Fix **Insights** counting runs that someone stopped, or that never ran, as failed ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Fix a forged webhook being able to start a run as someone else or put words in another account's comment ([#1916](https://github.com/srtab/daiv/pull/1916))
 - Fix **Back to sign in** reloading the page that asks for an emailed sign-in code instead of leaving it ([#1968](https://github.com/srtab/daiv/pull/1968))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))

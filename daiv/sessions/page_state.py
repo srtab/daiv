@@ -84,7 +84,7 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
     revision = await aread_session_revision(session.thread_id)
     await session.arefresh_from_db(fields=_ROW_FIELDS)
     hydrated = await ahydrate_thread(session.thread_id)
-    runs = [run async for run in Run.objects.filter(session=session).order_by("created_at")]
+    runs = [run async for run in Run.objects.filter(session=session).with_session_status().order_by("created_at")]
     activity = session_activity(session, runs)
 
     merge_request = hydrated.merge_request_payload

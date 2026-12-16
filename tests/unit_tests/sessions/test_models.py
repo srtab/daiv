@@ -200,14 +200,6 @@ def test_by_owner_matches_run_actor(django_user_model):
     assert list(Session.objects.by_owner(namesake)) == []
 
 
-def test_with_latest_status_annotation():
-    session = _mk_session()
-    _mk_run(session, status=RunStatus.SUCCESSFUL)
-    _mk_run(session, status=RunStatus.RUNNING)
-    annotated = Session.objects.with_latest_status().get(pk=session.pk)
-    assert annotated.latest_run_status == RunStatus.RUNNING
-
-
 def test_run_duration():
     from datetime import timedelta
 

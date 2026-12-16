@@ -23,7 +23,7 @@ from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy
 from notifications.choices import EnvelopeStatus
 from notifications.outcomes import ENVELOPE_OUTCOMES, Outcome
 from sessions.filters import ARCHIVED_INCLUDED
-from sessions.models import Run, RunStatus, Session, SessionOrigin
+from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionStatus
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from schedules.cadence import countdown
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 STRIP_LENGTH = 14
 RUNNING = Outcome("running", cast("str", gettext_lazy("Running")), "", "running")
 DONE = Outcome("done", cast("str", gettext_lazy("Done")), "", "done")
+STOPPED = Outcome("stopped", cast("str", gettext_lazy("Stopped")), "", "stopped")
 
 _NEWEST_SESSIONS = STRIP_LENGTH * MAX_REPOS_PER_BATCH
 _ACTIVE_STATUSES = (RunStatus.QUEUED, RunStatus.READY, RunStatus.RUNNING)
@@ -46,10 +47,12 @@ _STATUS_OUTCOMES = {
     RunStatus.WAITING_INPUT: ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT],
     RunStatus.FAILED: ENVELOPE_OUTCOMES[EnvelopeStatus.FAILED],
     RunStatus.SUCCESSFUL: DONE,
+    SessionStatus.STOPPED: STOPPED,
 }
 _WORST_FIRST = (
     RUNNING,
     *(ENVELOPE_OUTCOMES[status] for status in EnvelopeStatus.worst_first() if status != EnvelopeStatus.ALL_CLEAR),
+    STOPPED,
     DONE,
     ENVELOPE_OUTCOMES[EnvelopeStatus.ALL_CLEAR],
 )
@@ -66,6 +69,7 @@ _STATE_RANK = Case(
 COUNT_PHRASES = {
     RUNNING.key: ngettext_lazy("%(count)d running", "%(count)d running", "count"),
     DONE.key: ngettext_lazy("%(count)d done", "%(count)d done", "count"),
+    STOPPED.key: ngettext_lazy("%(count)d stopped", "%(count)d stopped", "count"),
     EnvelopeStatus.FAILED: ngettext_lazy("%(count)d failed", "%(count)d failed", "count"),
     EnvelopeStatus.NEEDS_INPUT: ngettext_lazy("%(count)d needs input", "%(count)d need input", "count"),
     EnvelopeStatus.FOUND_ISSUES: ngettext_lazy("%(count)d found issues", "%(count)d found issues", "count"),
@@ -75,8 +79,9 @@ COUNT_PHRASES = {
 
 
 def run_outcome(status: str, envelope_status: str | None) -> Outcome:
-    """A run's classification when it has one, else what its status says: no classification yet, or a legacy run."""
-    if envelope_status in ENVELOPE_OUTCOMES:
+    """A run's classification when it has one, else what its ``SessionStatus`` says: no classification yet, or a legacy
+    run. A stopped run is stopped whatever its classification, which calls it failed."""
+    if status != SessionStatus.STOPPED and envelope_status in ENVELOPE_OUTCOMES:
         return ENVELOPE_OUTCOMES[envelope_status]
     return _STATUS_OUTCOMES.get(status, RUNNING)
 
@@ -218,12 +223,13 @@ class ScheduleBoard:
                 session__in=visible,
                 trigger_type=SessionOrigin.SCHEDULE,
             )
+            .with_session_status()
             .order_by()
             .values_list(
                 "pk",
                 "batch_id",
                 "created_at",
-                "status",
+                "session_status",
                 "repo_id",
                 "session_id",
                 "session__scheduled_job_id",

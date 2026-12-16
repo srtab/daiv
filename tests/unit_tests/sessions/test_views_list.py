@@ -600,6 +600,17 @@ class TestSessionListView:
         assert not _row(soup, idle).has_attr("data-run-id")
         assert not _row(soup, idle).has_attr("data-run-status")
 
+    def test_a_stopped_row_says_stopped_without_the_edge(self, logged_in_client, user):
+        stopped = _create_session(user=user)
+        _create_run(stopped, status=RunStatus.FAILED, cancel_requested_at=timezone.now())
+
+        soup = BeautifulSoup(logged_in_client.get(reverse("session_list")).content, "html.parser")
+
+        row = _row(soup, stopped)
+        assert "session-row--failed" not in row["class"]
+        assert row["data-run-status"] == "STOPPED"
+        assert row.select_one(".sr-only").get_text(strip=True) == "Stopped"
+
     def test_row_puts_repo_and_branch_under_the_title(self, logged_in_client, user):
         session = _create_session(user=user, title="Do the thing", repo_id="group/project", ref="main")
         _create_run(session, merge_request_iid=7, merge_request_web_url="https://git.example/mr/7")
@@ -1189,6 +1200,11 @@ def _headers(response) -> list[str]:
 
 @pytest.mark.django_db
 class TestSessionListGrouping:
+    def _with_stopped(self, user) -> Session:
+        session = _create_session(user=user)
+        _create_run(session, status=RunStatus.FAILED, cancel_requested_at=timezone.now())
+        return session
+
     def _with_latest(self, user, status, *, hours_ago: int = 0, **fields) -> Session:
         session = _create_session(user=user, **fields)
         if status is not None:
@@ -1200,13 +1216,14 @@ class TestSessionListGrouping:
         no_run = self._with_latest(user, None)
         older_done = self._with_latest(user, RunStatus.SUCCESSFUL, hours_ago=5)
         newer_done = self._with_latest(user, RunStatus.SUCCESSFUL, hours_ago=1)
-        failed = self._with_latest(user, RunStatus.FAILED)
+        stopped = self._with_stopped(user)
+        failed = self._with_latest(user, RunStatus.FAILED, hours_ago=2)
         running = self._with_latest(user, RunStatus.RUNNING, hours_ago=9)
         waiting = self._with_latest(user, RunStatus.WAITING_INPUT, hours_ago=9)
 
         listed = _listed(logged_in_client, group="status")
 
-        assert listed == [s.pk for s in (waiting, running, failed, newer_done, older_done, no_run)]
+        assert listed == [s.pk for s in (waiting, running, failed, stopped, newer_done, older_done, no_run)]
 
     def test_status_headers_count_the_whole_filtered_list(self, logged_in_client, user):
         for _ in range(26):
@@ -1221,6 +1238,14 @@ class TestSessionListGrouping:
 
         assert _headers(first) == ["Failed 1", "Done 26"]
         assert _headers(second) == ["Done 26"]
+
+    def test_stopped_sessions_head_a_group_apart_from_failed_ones(self, logged_in_client, user):
+        self._with_stopped(user)
+        self._with_latest(user, RunStatus.FAILED)
+
+        headers = _headers(logged_in_client.get(reverse("session_list"), {"group": "status"}))
+
+        assert headers == ["Failed 1", "Stopped 1"]
 
     def test_no_run_sessions_head_their_own_group(self, logged_in_client, user):
         self._with_latest(user, None)

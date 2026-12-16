@@ -17,7 +17,7 @@ through its ``SessionOrigin.DELEGATED_JOB`` runs (its first run and any leg foll
 ``sessions.queue`` imports this module, so it imports only ``sessions.models``. SYNC ONLY, but for the async wrappers.
 A leg follow-up that does not run because its leg's merge request was merged or closed, or its session was archived,
 finishes its run FAILED with :data:`NOT_RUN_MERGED`, :data:`NOT_RUN_CLOSED` or :data:`NOT_RUN_ARCHIVED`, which readers
-of a run's outcome tell apart from a failure (:meth:`Leg.not_run_label`).
+of a run's outcome tell apart from a failure (``RunQuerySet.failed_q``).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from django.utils.translation import gettext, gettext_noop
+from django.utils.translation import gettext_noop
 
 from asgiref.sync import sync_to_async
 
@@ -56,11 +56,6 @@ class Leg:
 
     def __init__(self, session: Session):
         self.session = session
-
-    @staticmethod
-    def not_run_label(run: Run) -> str | None:
-        """The translated not-run label ``run`` finished with, or ``None`` when it finished otherwise."""
-        return gettext(run.error_message) if run.error_message in NOT_RUN_LABELS else None
 
     @classmethod
     def many(cls, sessions: Iterable[Session]) -> dict[str, Leg]:

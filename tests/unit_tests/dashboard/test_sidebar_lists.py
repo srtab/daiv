@@ -28,6 +28,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionStatus,
     SessionSubmodule,
 )
 from sessions.validators import MAX_REPOS_PER_BATCH
@@ -608,6 +609,16 @@ class TestScheduleRows:
         (row,) = Sidebar(member_user).schedule_rows()
 
         assert [firing.status for firing in row.firings] == [RunStatus.RUNNING, RunStatus.FAILED]
+
+    def test_a_stopped_firing_says_so_and_leaves_its_schedule_quiet(self, member_user):
+        schedule = make_schedule(member_user)
+        _, sessions = make_firing(schedule, RunStatus.FAILED, RunStatus.SUCCESSFUL)
+        sessions[0].runs.update(cancel_requested_at=timezone.now())
+
+        (row,) = Sidebar(member_user).schedule_rows()
+
+        assert [firing.status for firing in row.firings] == [SessionStatus.STOPPED]
+        assert (row.state, row.starts_open) == (None, False)
 
     def test_later_chat_run_does_not_make_a_second_firing(self, member_user):
         _, (session,) = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL, minutes_ago=30)

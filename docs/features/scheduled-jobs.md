@@ -127,7 +127,7 @@ On a narrow screen the page is one column: **Next runs**, the form, then **Recen
 
 ### Run history
 
-Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running, and reads **Done** in the legend when its runs finished before DAIV classified them. The legend under the list names each colour.
+Each row shows the schedule's last 14 runs as bars, oldest on the left. A bar is one batch: everything the schedule started at one time, on the clock or with **Run now**, one run per repository. Its colour is the batch's worst outcome: all clear, found issues or needs input, needs attention, or failed. A bar pulses while the batch is running. It is an outline, **Stopped** in the legend, when someone stopped a run and nothing in the batch was worse, and it reads **Done** when its runs finished before DAIV classified them. The legend under the list names each colour.
 
 Hold the pointer over a bar to see when the batch started and its outcome. For one repository, the card adds the repository and DAIV's one-line summary of the run; for several, how many repositories reached each outcome. Select a bar to open its session, or the **Sessions** list filtered to the batch when it covered several repositories.
 

@@ -720,8 +720,10 @@ oldest on the left, each one firing of the schedule (one run per repository, sha
 firings is padded on the left with empty slots.
 
 - **Tones.** `.run-strip__bar--<tone>`, keyed by the outcome's tone: `clear`, `found` (found issues or needs
-  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `done` (`text-muted`, a run
-  finished before it was classified) and `empty` (`text-faint` at 22%). The colour encodes the outcome only.
+  input), `attn` (needs attention), `fail`, `running` (`status-attn` with `pulse-dot`), `stopped` (a `text-muted`
+  outline with no fill, a run someone stopped), `done` (`text-muted`, a run finished before it was classified) and
+  `empty` (`text-faint` at 22%). The colour encodes the outcome only. The legend lists `stopped` and `done` only while
+  a bar shows them.
 - **Hover card.** `.chart-card.run-strip__card`, opened by CSS `:hover` below the bar and centred: the firing's time,
   its outcome with a tone square, then the repository and the run's summary, or the repository count and one line per
   outcome, worst first. Its footer says what a click opens, so clickability never rides on colour. The hovered row is

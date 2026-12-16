@@ -92,7 +92,8 @@ def match_runs(invocations: list[SkillInvocation]) -> list[SkillRun]:
             started_at__isnull=False,
             started_at__lte=latest,
         )
-        .only("session_id", "started_at", "status", "trigger_type", "title", "agent_model")
+        .only("session_id", "started_at", "trigger_type", "title", "agent_model")
+        .with_session_status()
         .order_by("started_at")
     )
     for run in session_runs:

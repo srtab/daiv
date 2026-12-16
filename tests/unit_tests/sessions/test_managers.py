@@ -11,6 +11,12 @@ from allauth.socialaccount.models import SocialAccount
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
 from sessions.executor.lock import DeadWorkerError
+from sessions.inbox.merge_request_jobs import (
+    NOT_STARTED_ACCESS_DENIED,
+    NOT_STARTED_BRANCH_GONE,
+    NOT_STARTED_CLOSED,
+    NOT_STARTED_MERGED,
+)
 from sessions.legs import NOT_RUN_LABELS
 from sessions.models import (
     Run,
@@ -19,6 +25,7 @@ from sessions.models import (
     Session,
     SessionOrigin,
     SessionRepository,
+    SessionStatus,
     SessionSubmodule,
     SpendRecord,
     SpendTask,
@@ -561,39 +568,44 @@ class TestLatestInSession:
 
 
 @pytest.mark.django_db
-class TestWithLatestRunFailed:
-    def _failed(self, session) -> bool:
-        return Session.objects.with_latest_run_failed().get(pk=session.pk).latest_run_failed
+class TestWithSessionStatus:
+    def _status(self, session) -> str | None:
+        return Session.objects.with_session_status().get(pk=session.pk).session_status
+
+    @pytest.mark.parametrize("status", sorted(RunStatus))
+    def test_is_the_latest_runs_status(self, member_user, status):
+        session = _session(member_user)
+        _run_at(session, timezone.now() - timedelta(minutes=5), status=RunStatus.FAILED)
+        _run_at(session, timezone.now(), status=status)
+
+        assert self._status(session) == status
 
     @pytest.mark.parametrize(
-        ("fields", "failed"),
+        ("fields", "status"),
         [
-            ({"status": RunStatus.FAILED}, True),
-            ({"status": RunStatus.FAILED, "error_message": "boom"}, True),
-            ({"status": RunStatus.FAILED, "cancel_requested_at": timezone.now()}, False),
-            *[({"status": RunStatus.FAILED, "error_message": label}, False) for label in sorted(NOT_RUN_LABELS)],
-            ({"status": RunStatus.SUCCESSFUL}, False),
+            ({"error_message": "boom"}, SessionStatus.FAILED),
+            ({"cancel_requested_at": timezone.now()}, SessionStatus.STOPPED),
+            *[({"error_message": label}, SessionStatus.STOPPED) for label in sorted(NOT_RUN_LABELS)],
+            ({"error_message": NOT_STARTED_MERGED}, SessionStatus.STOPPED),
+            ({"error_message": NOT_STARTED_CLOSED}, SessionStatus.STOPPED),
+            ({"error_message": NOT_STARTED_ACCESS_DENIED}, SessionStatus.FAILED),
+            ({"error_message": NOT_STARTED_BRANCH_GONE}, SessionStatus.FAILED),
         ],
     )
-    def test_is_only_a_run_that_failed_on_its_own(self, member_user, fields, failed):
+    def test_is_stopped_for_a_run_that_did_not_fail_on_its_own(self, member_user, fields, status):
         session = _session(member_user)
-        _run_at(session, timezone.now(), **fields)
+        _run_at(session, timezone.now(), status=RunStatus.FAILED, **fields)
 
-        assert self._failed(session) is failed
+        assert self._status(session) == status
 
-    @pytest.mark.parametrize(
-        ("older", "newer", "failed"),
-        [(RunStatus.FAILED, RunStatus.SUCCESSFUL, False), (RunStatus.SUCCESSFUL, RunStatus.FAILED, True)],
-    )
-    def test_reads_the_newest_run(self, member_user, older, newer, failed):
+    def test_a_run_asked_to_stop_keeps_its_status_until_it_ends(self, member_user):
         session = _session(member_user)
-        _run_at(session, timezone.now() - timedelta(minutes=5), status=older)
-        _run_at(session, timezone.now(), status=newer)
+        _run_at(session, timezone.now(), status=RunStatus.RUNNING, cancel_requested_at=timezone.now())
 
-        assert self._failed(session) is failed
+        assert self._status(session) == SessionStatus.RUNNING
 
-    def test_a_session_without_runs_did_not_fail(self, member_user):
-        assert self._failed(_session(member_user)) is False
+    def test_a_session_without_runs_has_none(self, member_user):
+        assert self._status(_session(member_user)) is None
 
 
 @pytest.mark.django_db

@@ -10,8 +10,8 @@
         </div>
         {% endifchanged %}
         {% elif group_by_status %}
-        {% ifchanged session.latest_run_status %}
-        {% for status, label, total in status_groups %}{% if status == session.latest_run_status %}
+        {% ifchanged session.session_status %}
+        {% for status, label, total in status_groups %}{% if status == session.session_status %}
         <div class="session-group-header">
             <span>{{ label }}<span class="session-group-header__count">{{ total }}</span></span>
         </div>

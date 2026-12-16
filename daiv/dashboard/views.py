@@ -32,7 +32,7 @@ from daiv import CANONICAL_ORIGIN, __version__
 from dashboard import home, insights, landing, spend
 from dashboard.comparisons import CHECKED, COMPARISONS, COMPARISONS_BY_SLUG
 from dashboard.conf import settings as dashboard_settings
-from dashboard.schedule_list import DONE, ScheduleBoard
+from dashboard.schedule_list import DONE, STOPPED, ScheduleBoard
 from dashboard.service_accounts import ServiceAccountPage
 from dashboard.sidebar import SESSIONS_PAGE, Sidebar
 from dashboard.skill_usage import RECENT_RUNS, match_runs, skill_usage
@@ -411,10 +411,12 @@ class ScheduleListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         rows = self.board.rows(list(context["schedules"]))
+        shown = {firing.outcome.key for row in rows for firing in row.firings if firing}
         return {
             **context,
             "rows": rows,
-            "shows_done": any(firing and firing.outcome.key == DONE.key for row in rows for firing in row.firings),
+            "shows_done": DONE.key in shown,
+            "shows_stopped": STOPPED.key in shown,
             "counts": self.board.counts(),
             "countdown_formats": countdown_formats(),
             "schedule_templates": ScheduleTemplate.picker_payload(),

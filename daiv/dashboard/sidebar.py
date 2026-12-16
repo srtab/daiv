@@ -28,7 +28,7 @@ from django.utils.translation import gettext, ngettext_lazy
 
 from notifications.choices import EnvelopeStatus
 from notifications.needs_you import NeedsYou
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository
+from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionStatus
 from sessions.templatetags.session_tags import attach_merge_request_states, session_merge_request
 from sessions.validators import MAX_REPOS_PER_BATCH
 
@@ -55,12 +55,13 @@ SCHEDULES_LIMIT = 10
 FIRINGS_PER_SCHEDULE = 3
 FIRED_WITHIN = timedelta(days=14)
 WORST_FIRST = (
-    RunStatus.FAILED,
-    RunStatus.WAITING_INPUT,
-    RunStatus.RUNNING,
-    RunStatus.QUEUED,
-    RunStatus.READY,
-    RunStatus.SUCCESSFUL,
+    SessionStatus.FAILED,
+    SessionStatus.WAITING_INPUT,
+    SessionStatus.RUNNING,
+    SessionStatus.QUEUED,
+    SessionStatus.READY,
+    SessionStatus.STOPPED,
+    SessionStatus.SUCCESSFUL,
 )
 _OPENS_SCHEDULE = frozenset({RunStatus.FAILED, RunStatus.WAITING_INPUT})
 NEWEST_SESSIONS = FIRINGS_PER_SCHEDULE * MAX_REPOS_PER_BATCH
@@ -70,7 +71,8 @@ _SESSION_FIELDS = ("thread_id", "title", "last_active_at", "repo_id", "merge_req
 
 @dataclass(frozen=True, slots=True)
 class SessionRow:
-    """A session as the sidebar lists it. ``last_active_at`` is the newest activity of the session or its jobs."""
+    """A session as the sidebar lists it. ``last_active_at`` is the newest activity of the session or its jobs, and
+    ``status`` its latest run's, blank when that run was stopped or never ran."""
 
     thread_id: str
     title: str
@@ -79,10 +81,13 @@ class SessionRow:
     active: bool
     repo_id: str
     extra_repo_ids: tuple[str, ...] = ()
-    failed: bool = False
     merge_request: dict[str, Any] | None = None
     can_archive: bool = False
     jobs: JobsFold | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.status == RunStatus.FAILED
 
     @property
     def running(self) -> bool:
@@ -404,7 +409,7 @@ class Sidebar:
         the user hears them."""
         if not self._grouped_ids:
             return []
-        return list(self._as_rows(Session.objects.filter(pk__in=self._grouped_ids).with_latest_status()))
+        return list(self._as_rows(Session.objects.filter(pk__in=self._grouped_ids).with_session_status()))
 
     def _own_sessions(self) -> QuerySet[Session]:
         own = Session.objects.listed_for(self.user, mine=True, subscribes=self._subscribes)
@@ -414,7 +419,7 @@ class Sidebar:
         """Not ``listed_for``: no job is a CI-watch placeholder, and its check costs Postgres a scan."""
         jobs = Session.objects.owned_by(self.user, subscribes=self._subscribes)
         unarchived = jobs.filter(parent__isnull=False, archived_at__isnull=True, scheduled_job__isnull=True)
-        return self._as_rows(unarchived.with_latest_status())
+        return self._as_rows(unarchived.with_session_status())
 
     @staticmethod
     def _as_rows(sessions: QuerySet[Session]) -> QuerySet[Session]:
@@ -422,8 +427,7 @@ class Sidebar:
         return (
             sessions
             .only(*_SESSION_FIELDS)
-            .with_latest_run_failed()  # ty: ignore[missing-attribute]
-            .with_linked_merge_request()
+            .with_linked_merge_request()  # ty: ignore[missing-attribute]
             .order_by("-last_active_at")
         )
 
@@ -476,27 +480,27 @@ class Sidebar:
         return SessionRow(
             thread_id=session.thread_id,
             title=session.title,
-            status=session.latest_run_status or "",  # ty: ignore[missing-attribute]
+            status=self._status(session),
             last_active_at=self._newest_activity(session),
             active=session.thread_id == self.viewing,
             repo_id=session.repo_id,
             extra_repo_ids=self._extra_repo_ids(session),
-            failed=session.latest_run_failed,  # ty: ignore[missing-attribute]
             merge_request=session_merge_request(session),
             can_archive=session.repo_id in runnable,
             jobs=self._jobs_fold(session, runnable),
         )
 
+    @staticmethod
+    def _status(session: Any) -> str:
+        return "" if session.session_status == SessionStatus.STOPPED else session.session_status or ""
+
     def _jobs_fold(self, session: Session, runnable: set[str]) -> JobsFold | None:
         jobs = self._jobs_of(session)
         if not jobs:
             return None
-        statuses = [
-            job.latest_run_status for job in jobs if job.latest_run_failed or job.latest_run_status != RunStatus.FAILED
-        ]
         return JobsFold(
             count=len(jobs),
-            states=JobState.worst_of(statuses),
+            states=JobState.worst_of(self._status(job) for job in jobs),
             rows=tuple(self._session_row(job, runnable) for job in self._listed_jobs(session)),
             repositories=frozenset(repo_id for job in jobs for repo_id in (job.repo_id, *self._extra_repo_ids(job))),
         )
@@ -600,10 +604,10 @@ class Sidebar:
             Session.objects
             .owned_by(self.user, subscribes=self._subscribes)
             .filter(archived_at__isnull=True)
-            .with_latest_status()
+            .with_session_status()
             .filter(runs__batch_id__in=batch_ids, runs__trigger_type=SessionOrigin.SCHEDULE)
             .order_by()
-            .values_list("runs__batch_id", "runs__created_at", "thread_id", "latest_run_status")
+            .values_list("runs__batch_id", "runs__created_at", "thread_id", "session_status")
         )
         firings: dict[Any, _Firing] = {}
         for batch_id, created_at, thread_id, status in rows:

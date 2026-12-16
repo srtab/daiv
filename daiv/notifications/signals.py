@@ -42,8 +42,9 @@ def classify_on_run_finished(sender, run, **kwargs) -> None:
     """Enqueue post-run classification for all non-chat origins (SCHEDULE + webhooks + prompt-driven).
 
     Universal gate: every terminal, non-chat run gets a RunEnvelope, including a ``never_started`` FAILED one,
-    which still deserves a ``failed`` envelope + failure notification; only a ``classify_eligible`` one, so a run a
-    worker shutdown stopped and DAIV enqueued again (``RunRequeue``) tells no one it failed.
+    which still deserves a ``failed`` envelope + failure notification unless nothing failed
+    (``NEVER_RAN_MESSAGES``); only a ``classify_eligible`` one, so a run a worker shutdown stopped and DAIV
+    enqueued again (``RunRequeue``) tells no one it failed.
 
     Exception-safe: classification must never affect the run lifecycle.
     """

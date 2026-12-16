@@ -14,6 +14,7 @@ from notifications.choices import EnvelopeStatus
 from notifications.models import RunAudience, RunEnvelope
 from notifications.needs_you import NeedsYou, NeedsYouItem
 from notifications.outcomes import ENVELOPE_OUTCOMES, KEY_EXPIRED, KEY_EXPIRING
+from sessions.inbox.merge_request_jobs import NOT_STARTED_ACCESS_DENIED, NOT_STARTED_CLOSED, NOT_STARTED_MERGED
 from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, SessionOrigin
 
 from accounts.models import APIKey, Role, User
@@ -55,6 +56,16 @@ class TestCount:
             _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED, days_ago=days_ago)
 
         assert len(NeedsYou(member_user).items()) == 10
+
+    @pytest.mark.parametrize(
+        ("error_message", "listed"),
+        [(NOT_STARTED_MERGED, 0), (NOT_STARTED_CLOSED, 0), (NOT_STARTED_ACCESS_DENIED, 1), ("boom", 1)],
+    )
+    def test_a_job_whose_merge_request_ended_before_it_started_is_no_failure(self, member_user, error_message, listed):
+        session = _session(member_user, SessionOrigin.API_JOB, status=RunStatus.FAILED)
+        session.runs.update(error_message=error_message)
+
+        assert NeedsYou(member_user).count() == len(NeedsYou(member_user).items()) == listed
 
     def test_count_takes_a_fixed_number_of_queries(self, member_user):
         _session(member_user, SessionOrigin.CHAT, status=RunStatus.FAILED)

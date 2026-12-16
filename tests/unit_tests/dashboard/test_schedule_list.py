@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 import pytest
 from dashboard.schedule_list import _RANK, COUNT_PHRASES, STRIP_LENGTH, ScheduleBoard, ScheduleCounts
@@ -77,6 +78,29 @@ class TestFirings:
         [firing] = _firings(_row(member_user, schedule))
 
         assert firing.outcome.key == key
+
+    @pytest.mark.parametrize("classified", [True, False])
+    def test_a_stopped_run_reads_stopped_whatever_its_classification(self, member_user, classified):
+        schedule = make_schedule(member_user)
+        _, [session] = make_firing(schedule, RunStatus.FAILED)
+        session.runs.update(cancel_requested_at=timezone.now())
+        if classified:
+            _classify(session, EnvelopeStatus.FAILED)
+
+        row = _row(member_user, schedule)
+
+        assert _firings(row)[0].outcome.key == "stopped"
+        assert row.strip_label == "Last 1 run: 1 stopped"
+
+    def test_stopped_ranks_between_what_needs_someone_and_done(self, member_user):
+        schedule = make_schedule(member_user)
+        _, sessions = make_firing(schedule, RunStatus.FAILED, RunStatus.SUCCESSFUL, RunStatus.SUCCESSFUL)
+        sessions[0].runs.update(cancel_requested_at=timezone.now())
+        _classify(sessions[1], EnvelopeStatus.NEEDS_ATTENTION)
+
+        [firing] = _firings(_row(member_user, schedule))
+
+        assert [outcome.key for outcome, _count in firing.breakdown] == ["needs-attention", "stopped", "done"]
 
     def test_done_ranks_worse_than_all_clear(self, member_user):
         schedule = make_schedule(member_user)

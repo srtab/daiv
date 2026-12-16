@@ -121,7 +121,7 @@ the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in w
               {% if firing.repo_count > 1 %}
               {% blocktranslate count counter=firing.repo_count %}{{ counter }} repo{% plural %}{{ counter }} repos{% endblocktranslate %} &middot;
               {% endif %}
-              {{ firing.status|run_status_label }}
+              {{ firing.status|session_status_label }}
             </span>
           </a>
         </li>

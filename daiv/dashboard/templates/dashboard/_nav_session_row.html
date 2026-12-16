@@ -6,7 +6,7 @@ Parameters: `row` (a `dashboard.sidebar.SessionRow`), `shows_repositories` (whet
 row is a job in a fold) and `item` (the Needs you item about the session, with its `active`, which then draws the link).
 The fold sits beside `.nav-session`, whose hover shows its own menu button only.
 {% endcomment %}
-{% with variant=row.status|status_variant label=row.status|run_status_label %}
+{% with variant=row.status|status_variant label=row.status|session_status_label %}
 {% url 'session_detail' thread_id=row.thread_id as session_url %}
 <li>
   <div class="nav-session" x-data="menuButton" x-id="['nav-session-menu']"
@@ -23,7 +23,7 @@ The fold sits beside `.nav-session`, whose hover shows its own menu button only.
        {% if row.active %}aria-current="page"{% endif %}
        class="nav-row nav-row--session{% if nested %} nav-row--job{% endif %}{% if row.active %} nav-row--active{% endif %}">
       {% if variant == "running" or variant == "waiting" %}<span class="nav-row__lead"><span class="status-dot status-dot-{{ variant }}" aria-hidden="true"></span></span>{% endif %}
-      {% if label and row.status != "FAILED" %}<span class="sr-only">{{ label }}</span>{% endif %}
+      {% if label and not row.failed %}<span class="sr-only">{{ label }}</span>{% endif %}
       <span class="nav-row__lines">
         <span class="nav-row__line">
           <span class="nav-row__title">{% if row.title %}{{ row.title }}{% else %}<em>{% translate "generating title…" %}</em>{% endif %}</span>
