@@ -79,6 +79,8 @@
     live_artifact_open: "Opening artifact",
     row_published: "Published",
     live_published: "Publishing",
+    row_run_url: "Got the run's link",
+    live_run_url: "Getting the run's link",
     row_delegate: "Delegated jobs",
     live_delegate: "Delegating jobs",
     row_check_jobs: "Checked delegated jobs",

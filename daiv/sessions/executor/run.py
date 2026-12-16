@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from automation.agent.events import PublishResultRecorder
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
-    from automation.agent.session_links import SessionLinksResolver
+    from automation.agent.session_links import RunUrlResolver, SessionLinksResolver
     from automation.agent.usage_tracking import CostAwareUsageMetadataCallbackHandler
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.browser import SandboxBrowser
@@ -697,6 +697,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 tool_media_store=RunToolMediaStore(),
                 mcp_tools=await mcp_listing,
                 session_links=session_links,
+                run_url=_run_url(spec),
                 is_merged=_is_merged,
                 delegator=delegator,
                 **spec.agent_options,
@@ -828,6 +829,14 @@ def _session_links(spec: RunSpec, settings: AgentSettings) -> SessionLinksResolv
     if spec.thread_id is None or not settings.features.session_link:
         return None
     return partial(_abuild_session_links, spec.thread_id)
+
+
+def _run_url(spec: RunSpec) -> RunUrlResolver | None:
+    """What builds the run's own URL when the agent asks for it, whatever the session-link switches say; ``None`` for a
+    run with no ``Run`` to link to."""
+    if spec.thread_id is None or spec.run_id is None:
+        return None
+    return partial(sync_to_async(Run.url_of), spec.thread_id, spec.run_id)
 
 
 async def _abuild_session_links(thread_id: str) -> SessionLinks | None:

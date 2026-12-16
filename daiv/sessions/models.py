@@ -21,6 +21,7 @@ from automation.agent.references import ExternalRef, refs_from_stored  # noqa: T
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind, ThinkingLevelChoices
 from core.provider_failures import failure_message
+from core.utils import build_absolute_url
 from sessions.artifacts import ArtifactKind, artifact_kind
 from sessions.executor.result import parse_agent_result
 from sessions.managers import (
@@ -746,6 +747,11 @@ class Run(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_trigger_type_display()} on {self.repo_id} ({self.status})"
+
+    @staticmethod
+    def url_of(thread_id: str, run_id: uuid.UUID | str) -> str:
+        """The absolute URL of the session page of ``thread_id``, opened at the run ``run_id``. SYNC ONLY."""
+        return build_absolute_url(reverse("session_detail", kwargs={"thread_id": thread_id})) + f"#run-{run_id}"
 
     def provider_failure_message(self) -> str | None:
         if self.failure_kind not in ProviderFailureKind.values:

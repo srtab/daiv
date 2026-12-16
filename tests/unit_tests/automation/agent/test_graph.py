@@ -25,6 +25,7 @@ from automation.agent.middlewares.ensure_response import ensure_non_empty_respon
 from automation.agent.middlewares.file_system import DAIVFilesystemMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.memory import build_agents_memory_middleware
+from automation.agent.middlewares.run_url import GET_RUN_URL_TOOL_NAME, RunUrlMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
@@ -332,10 +333,10 @@ def test_the_browser_tools_are_deferred():
     assert not BROWSER_TOOL_NAMES & ALWAYS_LOADED_TOOLS
 
 
-async def _first_request(workspace) -> ModelRequest:
+async def _first_request(workspace, **agent_kwargs) -> ModelRequest:
     """The main agent's first model request as the deferred-tools middleware sends it, over the stack's real tools."""
     middleware = _middleware(
-        await _build(workspace, site_overrides={"web_fetch_enabled": True, "web_search_enabled": True})
+        await _build(workspace, site_overrides={"web_fetch_enabled": True, "web_search_enabled": True}, **agent_kwargs)
     )
     tools = [t for m in middleware for t in (getattr(m, "tools", None) or []) if isinstance(t, BaseTool)]
     context = SimpleNamespace(
@@ -382,6 +383,31 @@ async def test_a_run_that_never_uses_the_browser_pays_only_three_index_lines():
     assert sorted(line.split(":", 1)[0] for line in added) == sorted(BROWSER_TOOL_NAMES)
     assert [line for line in on.system_prompt.splitlines() if line not in added] == off_lines
     assert sum(len(line) + 1 for line in added) / _input_size(off) < 0.02
+
+
+async def test_the_run_url_stays_out_of_the_prompt_sessions_share():
+    """Two runs send the same system prompt and tools, so the cached prefix holds; the URL comes only from the tool."""
+    urls = [AsyncMock(return_value=f"https://daiv.test/dashboard/sessions/t-{i}/#run-r-{i}") for i in (1, 2)]
+    first, second = [await _first_request(_sandbox_workspace()[0], run_url=url) for url in urls]
+
+    assert first.system_prompt == second.system_prompt
+    assert [convert_to_openai_tool(t) for t in first.tools] == [convert_to_openai_tool(t) for t in second.tools]
+    assert GET_RUN_URL_TOOL_NAME not in {t.name for t in first.tools}
+    assert f"\n{GET_RUN_URL_TOOL_NAME}: " in first.system_prompt
+    for url in urls:
+        url.assert_not_awaited()
+
+
+@pytest.mark.parametrize("session_links", [True, False], ids=["links-on", "links-off"])
+async def test_the_session_link_switch_reaches_the_run_url_tool_without_removing_it(session_links):
+    built = await _build(_disk_workspace(), site_overrides={"session_link_enabled": session_links}, run_url=AsyncMock())
+
+    [run_url] = [m for m in _middleware(built) if isinstance(m, RunUrlMiddleware)]
+    assert run_url._allowed_on_git_platform is session_links
+
+
+async def test_a_run_with_no_url_gets_no_run_url_tool():
+    assert not any(isinstance(m, RunUrlMiddleware) for m in _middleware(await _build(_disk_workspace())))
 
 
 def test_the_image_notice_replaces_deepagents_unsupported_content_middleware_in_place():

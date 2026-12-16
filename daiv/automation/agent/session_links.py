@@ -1,4 +1,4 @@
-"""The links a publish puts in its commit and merge request back to the session it comes from.
+"""The links back to a run's session: those a publish puts in its commit and merge request, and the run's own URL.
 
 Kept free of the agent stack so the run executor can build them without loading it.
 """
@@ -23,3 +23,6 @@ class SessionLinks:
 
 type SessionLinksResolver = Callable[[], Awaitable[SessionLinks | None]]
 """Builds the run's ``SessionLinks`` when a publish has something to push; ``None`` when they can't be built."""
+
+type RunUrlResolver = Callable[[], Awaitable[str]]
+"""Builds the absolute URL of the run on its session's page, when the agent asks for it."""

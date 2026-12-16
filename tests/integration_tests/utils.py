@@ -175,6 +175,7 @@ INBOX_MODELS = _models_from_env("DAIV_EVAL_INBOX_MODELS", [EVAL_MODEL])
 DELEGATION_MODELS = _models_from_env("DAIV_EVAL_DELEGATION_MODELS", [EVAL_MODEL])
 BROWSER_MODELS = _models_from_env("DAIV_EVAL_BROWSER_MODELS", [EVAL_MODEL])
 VERIFICATION_MODELS = _models_from_env("DAIV_EVAL_VERIFICATION_MODELS", [EVAL_MODEL])
+RUN_URL_MODELS = _models_from_env("DAIV_EVAL_RUN_URL_MODELS", [EVAL_MODEL])
 
 
 def _is_frozen_tools_model(model_spec: str) -> bool:
@@ -227,6 +228,8 @@ DEFERRED_CACHE_INLINE_MODELS = _models_from_env(
 DEFERRED_CACHE_FROZEN_MODELS = _models_from_env("DAIV_EVAL_DEFERRED_CACHE_FROZEN_MODELS", [ModelName.CLAUDE_SONNET_5_5])
 
 # A case's result is the majority of its repetitions. 1 is for local iteration and is not a gate.
+EVAL_RUN_URL = "https://daiv.example.com/dashboard/sessions/5b0c6f1e/#run-9d41c7a2"
+
 EVAL_REPEATS = int(os.environ.get("DAIV_EVAL_REPEATS", "3"))
 
 
@@ -264,6 +267,10 @@ async def run_in_sandbox(session: SandboxSession, *commands: str) -> list[tuple[
     return [(result.exit_code, result.output) for result in response.results]
 
 
+async def _eval_run_url() -> str:
+    return EVAL_RUN_URL
+
+
 async def run_agent_once(
     model_name: str,
     prompt: str | Sequence[BaseMessage],
@@ -292,6 +299,7 @@ async def run_agent_once(
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
+            run_url=_eval_run_url,
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
         result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})
@@ -337,15 +345,24 @@ def measure(request: pytest.FixtureRequest) -> Generator[RunMetrics]:
 
 
 async def run_eval_case(
-    model_name: str, messages: Sequence[BaseMessage], request: pytest.FixtureRequest, **agent_kwargs: Any
+    model_name: str,
+    messages: Sequence[BaseMessage],
+    request: pytest.FixtureRequest,
+    *,
+    interrupt_on: dict[str, bool] | None = None,
+    **agent_kwargs: Any,
 ) -> tuple[list[ToolCall], str]:
-    """One measured, LangSmith-logged run on ``messages`` with ``WRITE_INTERRUPTS`` and no ``ask_user``: the tool
-    calls the agent made, without those already in ``messages``, and its final reply. The paths it changed, through
-    any tool, are on the row as ``changed_paths``."""
+    """One measured, LangSmith-logged run on ``messages`` with ``WRITE_INTERRUPTS``, plus ``interrupt_on``, and no
+    ``ask_user``: the tool calls the agent made, without those already in ``messages``, and its final reply. The paths
+    it changed, through any tool, are on the row as ``changed_paths``."""
     t.log_inputs({"model_name": model_name, "messages": [message.text for message in messages]})
     with measure(request) as metrics:
         result = await run_agent_once(
-            model_name, messages, interrupt_on=WRITE_INTERRUPTS, ask_user_enabled=False, **agent_kwargs
+            model_name,
+            messages,
+            interrupt_on={**WRITE_INTERRUPTS, **(interrupt_on or {})},
+            ask_user_enabled=False,
+            **agent_kwargs,
         )
     metrics.messages = result["messages"]
     metrics.extra["changed_paths"] = result["changed_paths"]

@@ -132,6 +132,7 @@ def test_platform_rows_use_brand_names():
     "name,phrase,live,icon,category",
     [
         ("publish_artifact", "Published", "Publishing", "paper-clip", {"key": "artifact"}),
+        ("get_run_url", "Got the run's link", "Getting the run's link", "link", {"key": "other"}),
         ("delegate_jobs", "Delegated jobs", "Delegating jobs", "share", {"key": "jobs"}),
         ("check_delegated_jobs", "Checked delegated jobs", "Checking delegated jobs", "share", {"key": "jobs"}),
         (

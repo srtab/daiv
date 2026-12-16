@@ -499,11 +499,9 @@ class ReviewEntries:
 
     def _details_url(self, repo_id: str, run: Run | None) -> str | None:
         """The run on its session page, unless the repository turned session links off."""
-        from sessions.merge_request_runs.starter import RunStarter
-
         if run is None or not resolve_features(site=site_settings.snapshot(), repo=self._config(repo_id)).session_link:
             return None
-        return RunStarter.session_url(run.session_id) + f"#run-{run.pk}"
+        return Run.url_of(run.session_id, run.pk)
 
     def _head(self, entry: ReviewEntry) -> str | None:
         """The head of ``entry``'s merge request; ``None`` when it can't be read now. A merge request that is gone
