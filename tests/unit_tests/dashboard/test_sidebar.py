@@ -16,7 +16,7 @@ import pytest
 from bs4 import BeautifulSoup
 from dashboard.sidebar import JOBS_LIMIT, SESSIONS_PAGE, Sidebar
 from notifications.models import Notification
-from notifications.needs_you import MAX_AGE
+from notifications.needs_you import MAX_AGE, NeedsYou
 from sessions.hydration import HydratedThread
 from sessions.legs import NOT_RUN_CLOSED
 from sessions.models import (
@@ -30,9 +30,10 @@ from sessions.models import (
 )
 from sessions.templatetags.session_tags import short_age
 
+from accounts.models import APIKey, User
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
-from schedules.models import ScheduledJob
+from schedules.models import DispatchError, ScheduledJob
 from tests.unit_tests.dashboard.factories import make_firing, make_job, make_run, make_schedule, make_session
 from tests.unit_tests.test_template_comments import DAIV_DIR
 from tests.unit_tests.translation_stub import catalog
@@ -119,42 +120,31 @@ class TestNotificationsNavItem:
         assert 'data-testid="nav-notifications"' in content
         assert reverse("notifications:list") in content
 
-    def test_badge_is_bound_to_the_store(self, member_user, member_client):
+    def test_the_counts_are_seeded_by_the_server(self, member_user, member_client):
+        """So no dot or number flashes in before the stream connects."""
         Notification.objects.create(
             recipient=member_user, event_type="schedule.finished", subject="n", body="b", link_url="/"
         )
+        for _ in range(2):
+            make_run(make_session(member_user), RunStatus.FAILED)
+
         content = member_client.get(reverse("dashboard")).content.decode()
-        assert 'data-testid="nav-needs-you-badge"' in content
-        # Seeded server-side so the badge does not flash in before the stream connects.
-        assert "unread_count: 1" in content
 
-    def test_badge_counts_what_needs_you(self, member_user, member_client):
-        session = Session.objects.create(
-            thread_id=str(uuid.uuid4()), origin=SessionOrigin.UI_JOB, repo_id="daiv/api", user=member_user
-        )
-        Run.objects.create(
-            session=session, status=RunStatus.FAILED, trigger_type=SessionOrigin.UI_JOB, repo_id="daiv/api",
-            user=member_user,
-        )  # fmt: skip
-        content = member_client.get(reverse("dashboard")).content.decode()
-        item = BeautifulSoup(content, "html.parser").select_one('[data-testid="nav-notifications"]')
+        assert "unread_count: 1, needs_you_count: 2" in content
 
-        badge = item.select_one('[data-testid="nav-needs-you-badge"]')
-        assert (badge["x-show"], badge["x-text"]) == ("$store.nav.needsYou > 0", "$store.nav.needsYou")
-        assert "needs_you_count: 1" in content
+    def test_unread_updates_show_a_grey_dot_and_no_number_whatever_waits(self, member_user, member_client):
+        make_run(make_session(member_user), RunStatus.FAILED)
 
-    def test_a_muted_dot_marks_unread_updates_when_nothing_needs_you(self, member_client):
-        item = BeautifulSoup(member_client.get(reverse("dashboard")).content, "html.parser").select_one(
-            '[data-testid="nav-notifications"]'
-        )
+        item = _sidebar(member_client).select_one('[data-testid="nav-notifications"]')
 
         dot = item.select_one('[data-testid="nav-updates-dot"]')
-        assert dot["x-show"] == "$store.nav.needsYou === 0 && $store.nav.unread > 0"
-        assert "bg-text-muted" in dot["class"]
-        assert (dot["role"], dot["aria-label"]) == ("img", "Unread updates")
         rail = item.select_one(".sidebar__rail-only.status-dot")
-        assert rail["x-show"] == "$store.nav.needsYou > 0 || $store.nav.unread > 0"
-        assert rail[":class"] == "$store.nav.needsYou > 0 ? 'bg-accent' : 'bg-text-muted'"
+        assert dot["x-show"] == rail["x-show"] == "$store.nav.unread > 0"
+        assert "bg-text-muted" in dot["class"]
+        assert "bg-text-muted" in rail["class"]
+        assert (dot["role"], dot["aria-label"]) == ("img", "Unread updates")
+        assert not item.select(".nav-badge, [x-text]")
+        assert "needsYou" not in str(item)
 
 
 @pytest.mark.django_db
@@ -282,6 +272,16 @@ NEEDS_YOU_NO_MORE = int(MAX_AGE / timedelta(minutes=1)) + 1
 
 def _group(sidebar, testid):
     return sidebar.select_one(f'[data-testid="{testid}"]')
+
+
+def _moment(at: datetime) -> str:
+    return date_format(timezone.localtime(at), "DATETIME_FORMAT")
+
+
+def _expiring_key(account, name="RT production", *, days) -> None:
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    expires_at = timezone.now() + timedelta(days=days)
+    APIKey.objects.create(user=account, name=name, prefix=prefix, hashed_key=hashed, expires_at=expires_at)
 
 
 @pytest.mark.django_db
@@ -600,6 +600,230 @@ class TestSidebarJobs:
 
 
 @pytest.mark.django_db
+class TestSidebarNeedsYouGroup:
+    def _group(self, sidebar):
+        return _group(sidebar, "nav-needs-you-group")
+
+    def _items(self, scope) -> list:
+        return scope.select('[data-testid="nav-needs-you-item"]')
+
+    def _waiting(self, user, *, status=RunStatus.WAITING_INPUT, **fields) -> Session:
+        session = make_session(user, **fields)
+        make_run(session, status)
+        return session
+
+    def _failing_schedule(self, user, **fields) -> ScheduledJob:
+        return make_schedule(user, failing_since=timezone.now(), dispatch_error=DispatchError.UNEXPECTED, **fields)
+
+    def test_nothing_waiting_draws_no_group(self, member_user, member_client):
+        make_session(member_user)
+
+        assert self._group(_sidebar(member_client)) is None
+
+    def test_the_first_three_lead_the_lists_under_the_full_number(self, member_user, member_client):
+        sessions = [self._waiting(member_user, title=f"Question {ago}", minutes_ago=ago) for ago in range(5)]
+
+        sidebar = _sidebar(member_client)
+        group = self._group(sidebar)
+
+        assert sidebar.select_one('[data-testid="sidebar-lists"] section') is group
+        assert group.select_one("h2").get_text(strip=True) == "Needs you"
+        assert group.select_one('[data-testid="nav-needs-you-total"]').get_text(strip=True) == "5"
+        assert [item["href"] for item in self._items(group)] == [
+            reverse("session_detail", args=[session.thread_id]) for session in sessions[:3]
+        ]
+        more = group.select_one('[data-testid="nav-needs-you-more"]')
+        assert (more.get_text(strip=True), more["href"]) == ("2 more", reverse("notifications:list"))
+
+    def test_three_need_no_more(self, member_user, member_client):
+        for _ in range(3):
+            self._waiting(member_user)
+
+        group = self._group(_sidebar(member_client))
+
+        assert len(self._items(group)) == 3
+        assert not group.select('[data-testid="nav-needs-you-more"]')
+
+    def test_more_opens_the_tab_that_lists_what_the_sidebar_leaves_out(self, member_user, member_client):
+        for _ in range(3):
+            self._waiting(member_user)
+        schedule = self._failing_schedule(member_user)
+
+        more = self._group(_sidebar(member_client)).select_one('[data-testid="nav-needs-you-more"]')
+        tab = BeautifulSoup(member_client.get(more["href"]).content, "html.parser").select_one("main")
+
+        assert more.get_text(strip=True) == "1 more"
+        assert tab.select_one(f'a[href="{reverse("schedule_detail", args=[schedule.pk])}"]')
+
+    def test_a_session_item_says_what_happened_and_where(self, member_user, member_client):
+        session = self._waiting(member_user, title="Migrate sign-in", repo_id="company/team/storefront")
+
+        (item,) = self._items(_sidebar(member_client))
+
+        assert "outcome--found" in item["class"]
+        assert "icons/chat-bubble.svg" in str(item.select_one(".nav-row__lead--outcome"))
+        assert item.select_one(".nav-row__title").get_text() == "Migrate sign-in"
+        assert item.select_one(".outcome-label").get_text() == "Needs input"
+        assert item.select_one(".nav-row__path-start").get_text() == "company/team"
+        assert item.select_one(".nav-row__path-end").get_text() == "/storefront"
+        assert item["title"] == f"Migrate sign-in · company/team/storefront · {_moment(session.last_active_at)}"
+        assert not item.select("time, .nav-row__mr")
+
+    def test_an_untitled_session_is_named_by_its_repository_once(self, member_user, member_client):
+        session = self._waiting(member_user, title="", repo_id="acme/api")
+
+        (item,) = self._items(_sidebar(member_client))
+
+        assert item.get_text(" ", strip=True) == "acme/api Needs input"
+        assert item["title"] == f"acme/api · {_moment(session.last_active_at)}"
+
+    def test_a_schedule_item_says_why_and_opens_the_schedule(self, member_user, member_client):
+        schedule = self._failing_schedule(member_user, name="Check licences")
+
+        (item,) = self._items(_sidebar(member_client))
+
+        reason = item.select_one('[data-testid="nav-needs-you-detail"]').get_text()
+        assert reason == schedule.dispatch_error_message
+        assert "truncate" in item.select_one('[data-testid="nav-needs-you-detail"]')["class"]
+        assert item.get_text(" ", strip=True) == f"Check licences Can't run {reason}"
+        assert item["title"] == f"Check licences · {reason} · {_moment(schedule.failing_since)}"
+        assert item["href"] == reverse("schedule_detail", args=[schedule.pk])
+
+    def test_a_service_accounts_items_carry_its_avatar_and_say_who_hears_them(
+        self, admin_user, admin_client, service_account
+    ):
+        session = self._waiting(service_account, status=RunStatus.FAILED, title="Triage")
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="off:model-x", default_model_failing_since=timezone.now()
+        )
+        _expiring_key(service_account, days=3)
+
+        items = {item.select_one(".outcome-label").get_text(): item for item in self._items(_sidebar(admin_client))}
+
+        assert set(items) == {"Failed", "Can't run", "Key expiring"}
+        for item in items.values():
+            assert item.select_one(".avatar--service")["aria-label"] == "RT (service account)"
+        assert items["Failed"]["title"] == f"Triage · daiv/test · {_moment(session.last_active_at)} · As admin"
+        assert items["Can't run"]["title"].startswith("RT · Default model off:model-x is no longer available · since ")
+        assert items["Key expiring"]["title"].endswith(" · in 3 days")
+
+    def test_items_keep_their_repository_while_sessions_hides_its_own(self, member_user, member_client):
+        self._waiting(member_user, repo_id="acme/api")
+        make_session(member_user, repo_id="acme/api")
+
+        sidebar = _sidebar(member_client)
+
+        assert (
+            self._items(sidebar)[0].select_one('[data-testid="nav-needs-you-detail"]').get_text(strip=True)
+            == "acme/api"
+        )
+        assert not _group(sidebar, "nav-sessions-group").select('[data-testid="nav-session-repo"]')
+
+    @pytest.mark.parametrize("runnable", [True, False])
+    def test_only_a_session_item_has_the_menu_with_the_rights_it_has_in_sessions(
+        self, member_user, member_client, runnable
+    ):
+        session = self._waiting(member_user)
+        self._failing_schedule(member_user)
+
+        with patch("dashboard.sidebar.runnable_repo_ids", return_value={session.repo_id} if runnable else set()):
+            group = self._group(_sidebar(member_client))
+
+        with_menu, without = (item.find_parent("li") for item in self._items(group))
+        (menu,) = with_menu.select('[data-testid="nav-session-menu-items"]')
+        assert "Copy link" in menu.get_text()
+        assert bool(menu.select('[data-testid="nav-session-archive"]')) is runnable
+        assert not without.select("button, [role=menu]")
+
+    def test_a_waiting_sessions_jobs_fold_under_its_item(self, member_user, member_client):
+        start = self._waiting(member_user)
+        for _ in range(2):
+            make_job(start, RunStatus.SUCCESSFUL)
+
+        group = self._group(_sidebar(member_client))
+
+        (entry,) = (item.find_parent("li") for item in self._items(group))
+        jobs = entry.select('[data-testid="nav-jobs"] [data-testid="nav-session-row"]')
+        assert entry.select_one('[data-testid="nav-jobs-toggle"]').get_text(" ", strip=True) == "2 jobs"
+        assert len(jobs) == 2
+        assert all(job.select_one('[data-testid="nav-session-repo"]') and job.select_one("time") for job in jobs)
+
+    def test_a_row_keeps_its_key_and_state_when_it_enters_the_group(self, member_user, member_client):
+        session = make_session(member_user)
+        make_run(session, RunStatus.FAILED, merge_request_iid=7, merge_request_web_url="https://git/mr/7")
+        read = {}
+        for where, testid, items in (
+            ("group", "nav-needs-you-item", NeedsYou(member_user).items()),
+            ("sessions", "nav-session-row", []),
+        ):
+            with patch.object(NeedsYou, "items", return_value=items):
+                row = _sidebar(member_client).select_one(f'[data-testid="{testid}"]')
+            read[where] = (row["data-row-key"], row["data-row-state"])
+
+        assert read["group"] == read["sessions"] == (f"s:{session.thread_id}", "FAILED|open")
+
+    def test_two_keys_of_one_account_have_keys_of_their_own(self, admin_client, service_account):
+        """A key repeated on the page would stop the whole glide."""
+        _expiring_key(service_account, "RT production", days=3)
+        _expiring_key(service_account, "RT staging", days=3)
+
+        rows = self._items(_sidebar(admin_client))
+
+        assert len({row["data-row-key"] for row in rows}) == 2
+        assert {row["data-row-key"].split(":")[0] for row in rows} == {"n"}
+        assert {row["data-row-state"] for row in rows} == {"key-expiring"}
+
+    def test_an_item_whose_session_left_links_it_without_a_menu(self, member_user, member_client):
+        session = self._waiting(member_user)
+        items = NeedsYou(member_user).items()
+        url = reverse("session_detail", args=[session.thread_id])
+        session.delete()
+
+        with patch.object(NeedsYou, "items", return_value=items):
+            group = self._group(_sidebar(member_client))
+
+        (item,) = self._items(group)
+        assert item["href"] == url
+        assert not group.select("button")
+
+    def test_an_unreadable_needs_you_says_so_above_the_lists(self, member_user, member_client):
+        session = make_session(member_user)
+        schedule = make_schedule(member_user)
+
+        with patch.object(NeedsYou, "items", side_effect=DatabaseError("connection lost")):
+            sidebar = _sidebar(member_client, "artifact_list")
+
+        group = self._group(sidebar)
+        assert sidebar.select_one('[data-testid="sidebar-lists"] section') is group
+        assert group.get_text(" ", strip=True) == "Needs you Couldn't load what needs you."
+        assert sidebar.select_one('[data-testid="nav-session-row"]')["data-row-key"] == f"s:{session.thread_id}"
+        assert sidebar.select_one('[data-testid="nav-schedule-row"]')["data-schedule"] == str(schedule.pk)
+
+    def test_unreadable_lists_leave_the_items_and_their_number(self, member_user, member_client):
+        for _ in range(4):
+            self._waiting(member_user)
+
+        with patch.object(Sidebar, "session_rows", side_effect=DatabaseError("connection lost")):
+            sidebar = _sidebar(member_client)
+
+        group = self._group(sidebar)
+        assert len(self._items(group)) == 3
+        assert group.select_one('[data-testid="nav-needs-you-total"]').get_text(strip=True) == "4"
+        assert not group.select("button")
+        assert [node.get_text(strip=True) for node in sidebar.select(".nav-empty")] == [
+            "Couldn't load your sessions.",
+            "Couldn't load your schedules.",
+        ]
+
+    def test_the_fragment_carries_the_group(self, member_user, member_client):
+        self._waiting(member_user)
+
+        fragment = BeautifulSoup(member_client.get(reverse("sidebar_lists")).content, "html.parser")
+
+        assert len(self._items(self._group(fragment))) == 1
+
+
+@pytest.mark.django_db
 class TestOneMarker:
     """The full sidebar marks one place: the page with an entry, else the session, job or schedule run it shows."""
 
@@ -613,17 +837,33 @@ class TestOneMarker:
 
         assert self._marked(_sidebar(member_client, url_name)) == [reverse(url_name)]
 
-    @pytest.mark.parametrize("viewed", ["session", "job", "run"])
+    @pytest.mark.parametrize("viewed", ["session", "job", "run", "waiting", "waiting_job"])
     def test_a_session_however_it_is_listed(self, member_user, member_client, viewed):
-        session = make_session(member_user)
+        session, waiting = make_session(member_user), make_session(member_user)
+        make_run(waiting, RunStatus.WAITING_INPUT)
         _, (run_session,) = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
-        shown = {"session": session, "job": make_job(session), "run": run_session}[viewed]
+        shown = {
+            "session": session,
+            "job": make_job(session),
+            "run": run_session,
+            "waiting": waiting,
+            "waiting_job": make_job(waiting),
+        }[viewed]
 
         sidebar = _session_page(member_client, shown)
 
         assert self._marked(sidebar) == [reverse("session_detail", args=[shown.thread_id])]
         (row,) = sidebar.select('[aria-current="page"]')
         assert "nav-row--active" in row["class"]
+        in_group = bool(row.find_parent(attrs={"data-testid": "nav-needs-you-group"}))
+        assert in_group is viewed.startswith("waiting")
+
+    def test_a_schedules_waiting_session_lights_both_rows_that_stand_for_it(self, member_user, member_client):
+        _, (session,) = make_firing(make_schedule(member_user), RunStatus.FAILED)
+
+        marked = _session_page(member_client, session).select('[aria-current="page"]')
+
+        assert [row["data-testid"] for row in marked] == ["nav-needs-you-item", "nav-firing-row"]
 
     def test_names_take_the_text_colour_and_run_dates_do_not(self, member_user, member_client):
         css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
@@ -876,17 +1116,30 @@ class TestSidebarRail:
         sidebar = _sidebar(member_client)
 
         assert sidebar.select_one('[data-testid="sidebar-lists"]').find_parent(class_="sidebar__collapsible")
+        needs_you = sidebar.select_one('[data-testid="nav-rail-needs-you"]')
         new_chat = sidebar.select_one('[data-testid="nav-rail-new-chat"]')
         search = sidebar.select_one('[data-testid="nav-rail-search"]')
         sessions = sidebar.select_one('[data-testid="nav-rail-sessions"]')
         scheduled = sidebar.select_one('[data-testid="nav-rail-scheduled"]')
-        for item in (new_chat, search, sessions, scheduled):
+        for item in (needs_you, new_chat, search, sessions, scheduled):
             assert item.find_parent(class_="sidebar__rail-only")
         assert new_chat["href"] == reverse("session_new_chat")
         assert search["href"] == reverse("session_list") + "#search"
         assert sessions["href"] == reverse("session_list")
         assert scheduled["href"] == reverse("schedule_list")
         assert sessions.select_one('[x-show="$store.nav.running > 0"]')
+
+    def test_the_rail_counts_what_needs_you_while_something_does(self, member_client):
+        sidebar = _sidebar(member_client)
+        needs_you = sidebar.select_one('[data-testid="nav-rail-needs-you"]')
+
+        assert needs_you.find_previous("a", class_="sidebar__nav-item")["data-testid"] == "nav-artifacts"
+        assert needs_you["href"] == reverse("notifications:list")
+        assert needs_you["x-show"] == "$store.nav.needsYou > 0"
+        assert needs_you.has_attr("x-cloak")
+        assert needs_you[":title"] == "'Needs you: ' + $store.nav.needsYou"
+        number = needs_you.select_one(".nav-badge")
+        assert (number["x-text"], number["aria-hidden"]) == ("$store.nav.needsYou", "true")
 
 
 @pytest.mark.django_db
@@ -914,6 +1167,26 @@ class TestSidebarQueries:
             member_client.get(reverse("artifact_list"))
 
         assert len(many) == len(few)
+
+    def test_query_count_does_not_grow_with_what_needs_you(self, member_user, member_client):
+        def waiting(count):
+            for _ in range(count):
+                session = make_session(member_user)
+                make_run(session, RunStatus.WAITING_INPUT)
+                for _ in range(2):
+                    make_job(session, RunStatus.RUNNING)
+
+        for minutes_ago in range(1, SESSIONS_PAGE * 2):
+            make_job(make_session(member_user, minutes_ago=minutes_ago), minutes_ago=minutes_ago)
+        waiting(1)
+        member_client.get(reverse("artifact_list"))
+        with CaptureQueriesContext(connection) as few:
+            member_client.get(reverse("artifact_list"))
+        waiting(11)
+        with CaptureQueriesContext(connection) as many:
+            member_client.get(reverse("artifact_list"))
+
+        assert len(many) <= len(few) + 1
 
 
 def _item_label(item) -> str:
@@ -1051,6 +1324,16 @@ class TestSidebarSettingsMode:
         assert back.name == "button"
         assert back["@click"] == "showSettings(false)"
         assert back["title"]
+
+    def test_back_counts_what_needs_you_while_settings_covers_the_group(self, member_client):
+        back = _sidebar(member_client, "sandbox_envs:list").select_one('[data-testid="nav-settings-back"]')
+
+        number = back.select_one('[data-testid="nav-back-needs-you"]')
+        assert number["x-show"] == "$store.nav.needsYou > 0"
+        assert number.has_attr("x-cloak")
+        assert number.select_one(".sr-only").get_text() == "Needs you"
+        assert number.select_one('[x-text="$store.nav.needsYou"]')
+        assert back.select_one(".sidebar__rail-only.sr-only").get_text() == "Back"
 
     def test_settings_pages_keep_the_lists_behind_settings_for_back(self, member_client):
         main = _sidebar(member_client, "sandbox_envs:list").select_one('[data-testid="nav-main-panel"]')

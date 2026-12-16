@@ -11,7 +11,15 @@ sets up once, and for admins the instance's own.
           title="{% translate 'Back' %}"
           class="sidebar__nav-item w-full">
     {% icon "arrow-right" "h-4 w-4 shrink-0 rotate-180" %}
-    <span class="sidebar__collapsible">{% translate "Back" %}</span>
+    <span class="sidebar__collapsible flex-1 text-left">{% translate "Back" %}</span>
+    {# The number gives the button a text of its own, so the rail, which hides the label, can't name it by its title. #}
+    <span class="sidebar__rail-only sr-only">{% translate "Back" %}</span>
+    <span data-testid="nav-back-needs-you"
+          x-show="$store.nav.needsYou > 0" x-cloak
+          class="nav-badge bg-accent font-semibold text-accent-ink">
+      <span class="sr-only">{% translate "Needs you" %}</span>
+      <span x-text="$store.nav.needsYou"></span>
+    </span>
   </button>
 
   {% comment %}

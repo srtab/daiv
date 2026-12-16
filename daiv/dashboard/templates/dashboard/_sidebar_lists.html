@@ -1,10 +1,39 @@
 {% load i18n icon_tags nav_tags session_tags %}
 {% comment %}
-The sidebar's two lists, from `nav_sidebar` (a `dashboard.sidebar.SidebarLists`). Also the whole
-response of the `sidebar_lists` endpoint, which the sidebar swaps in when runs start or finish.
+What needs the user, their sessions and their schedules, from `nav_sidebar` (a `dashboard.sidebar.SidebarLists`). Also
+the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in when any of them may have changed.
 {% endcomment %}
 {% with lists=nav_sidebar %}
-<section data-testid="nav-sessions-group">
+{% with group=lists.needs_you %}
+{% if group.total or group.failed %}
+<section data-testid="nav-needs-you-group" class="nav-group nav-group--needs-you">
+  <div class="nav-group-heading">
+    <h2 class="nav-group-title">{% translate "Needs you" %}</h2>
+    {% if group.total %}<span data-testid="nav-needs-you-total" class="nav-badge bg-accent font-semibold text-accent-ink">{{ group.total }}</span>{% endif %}
+  </div>
+  {% if group.failed %}
+  <p class="nav-empty">{% translate "Couldn't load what needs you." %}</p>
+  {% else %}
+  <ul>
+    {% for entry in group.rows %}
+    {% if entry.session %}
+    {% include "dashboard/_nav_session_row.html" with row=entry.session item=entry.item active=entry.active shows_repositories=True %}
+    {% else %}
+    <li>{% include "dashboard/_nav_needs_you_link.html" with row=None item=entry.item active=entry.active %}</li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  {% if group.more %}
+  <a href="{% url 'notifications:list' %}"
+     data-testid="nav-needs-you-more"
+     data-row-key="needs-you-more"
+     class="nav-row nav-row--quiet">{% blocktranslate count counter=group.more %}{{ counter }} more{% plural %}{{ counter }} more{% endblocktranslate %}</a>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endwith %}
+<section data-testid="nav-sessions-group" class="nav-group">
   <div class="nav-group-heading">
     <h2 class="nav-group-title">{% translate "Sessions" %}</h2>
     <div class="nav-group-actions">
@@ -47,7 +76,7 @@ response of the `sidebar_lists` endpoint, which the sidebar swaps in when runs s
   {% endif %}
 </section>
 
-<section data-testid="nav-scheduled-group" class="mt-5">
+<section data-testid="nav-scheduled-group" class="nav-group">
   <div class="nav-group-heading">
     <h2 class="nav-group-title {% nav_active 'schedules' %}">{% translate "Scheduled" %}</h2>
     <div class="nav-group-actions">

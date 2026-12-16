@@ -194,6 +194,11 @@
       height: 1.25rem;
     }
 
+    /* A count sits over its item's icon, where the label beside it is hidden. */
+    & .sidebar__nav-item > .nav-badge {
+      @apply absolute top-0 left-[calc(50%+0.25rem)] h-4 min-w-4 justify-center px-1 py-0 text-[10px];
+    }
+
     /* The toggle stacks under the mark, and its chevron turns to point back out. */
     & .sidebar__brand {
       flex-direction: column;
@@ -305,8 +310,41 @@
     @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] tabular-nums;
   }
 
-  /* The session and schedule lists: dot, truncating title, right-aligned meta. The rail
-     hides the whole scroller, so none of these needs a rail rule. */
+  /* The lists under the fixed rows. The first carries their top padding, as rows would show through the
+     scroller's above the pinned group. The rail hides the whole scroller, so none of these needs a rail rule. */
+  .nav-group {
+    @apply mt-5;
+  }
+
+  .nav-group:first-child {
+    @apply mt-0 pt-3;
+  }
+
+  /* As wide as the scroller, so that no row shows beside it while it is pinned. */
+  .nav-group--needs-you {
+    @apply -mx-3 bg-surface-1 px-3 pb-2;
+
+    & + .nav-group {
+      @apply mt-3;
+    }
+  }
+
+  /* Short windows have no room to pin it in, and the jobs of an open fold could cover the lists. */
+  @media (height >= 640px) {
+    .nav-group--needs-you:not(:has(.nav-jobs__toggle[aria-expanded="true"])) {
+      @apply sticky top-0 z-10;
+
+      /* The group's height with 3 items, then with their closed folds: a focused row scrolls clear of it. */
+      & ~ .nav-group :is(a, button) {
+        scroll-margin-top: 14rem;
+      }
+
+      &:has(.nav-jobs__toggle) ~ .nav-group :is(a, button) {
+        scroll-margin-top: 19rem;
+      }
+    }
+  }
+
   .nav-group-heading {
     @apply mb-1 flex items-center justify-between gap-2 px-3;
   }
@@ -369,6 +407,10 @@
 
   .nav-row__lead {
     @apply flex h-[1lh] items-center;
+  }
+
+  .nav-row__lead--outcome {
+    color: var(--outcome-color);
   }
 
   .nav-row__lines {

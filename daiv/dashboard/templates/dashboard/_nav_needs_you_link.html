@@ -1,0 +1,33 @@
+{% load i18n icon_tags nav_tags %}
+{% comment %}
+The link of one Needs you item in the sidebar: what happened, then where or why.
+
+Parameters: `item` (a `notifications.needs_you.NeedsYouItem`), `row` (the `dashboard.sidebar.SessionRow` of the session
+it is about, or None) and `active` (the page shows that session). A session keeps the key and state its row has under
+Sessions, so moving between the two glides it and tints nothing.
+{% endcomment %}
+<a href="{{ item.url }}"
+   data-testid="nav-needs-you-item"
+   data-row-key="{% if item.thread_id %}s:{{ item.thread_id }}{% else %}n:{{ item.outcome.key }}:{{ item.url }}:{{ item.detail }}{% endif %}"
+   data-row-state="{% if row %}{{ row.status }}|{{ row.merge_request.state|default:'' }}{% else %}{{ item.outcome.key }}{% endif %}"
+   title="{{ item.title }}{% if item.detail %} · {{ item.detail }}{% endif %}{% if item.time %} · {{ item.time }}{% elif item.at %} · {{ item.at|date:'DATETIME_FORMAT' }}{% endif %}{% if item.as_admin %} · {% translate 'As admin' %}{% endif %}"
+   {% if active %}aria-current="page"{% endif %}
+   class="nav-row nav-row--session outcome--{{ item.outcome.tone }}{% if active %} nav-row--active{% endif %}">
+  <span class="nav-row__lead nav-row__lead--outcome">{% icon item.outcome.icon "h-4 w-4" %}</span>
+  <span class="nav-row__lines">
+    <span class="nav-row__line">
+      <span class="nav-row__title">{{ item.title }}</span>
+    </span>
+    <span class="nav-row__detail">
+      <span class="outcome-label shrink-0">{{ item.outcome.label }}</span>
+      {% if item.detail and item.thread_id %}
+      <span data-testid="nav-needs-you-detail" class="nav-row__repo">
+        {% with parts=item.detail|repo_parts %}<span class="nav-row__path"><span class="nav-row__path-start">{{ parts.0 }}</span><span class="nav-row__path-end">{{ parts.1 }}</span></span>{% endwith %}
+      </span>
+      {% elif item.detail %}
+      <span data-testid="nav-needs-you-detail" class="min-w-0 flex-1 truncate font-mono">{{ item.detail }}</span>
+      {% endif %}
+      {% if item.account %}{% include "accounts/_service_account_glyph.html" with account=item.account size="sm" extra="ml-auto" %}{% endif %}
+    </span>
+  </span>
+</a>
