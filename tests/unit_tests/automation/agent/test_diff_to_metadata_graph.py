@@ -9,7 +9,7 @@ from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.constants import REPO_PATH
 from automation.agent.diff_to_metadata.graph import create_diff_to_metadata_graph
 from automation.agent.diff_to_metadata.prompts import memory_section
-from automation.agent.middlewares.memory import build_agents_memory_middleware
+from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.workspace.backends import build_disk_workspace_backend
 from tests.unit_tests.conftest import OPENROUTER_CACHE_SETTINGS, model_attempts_with_failing_primary
 
@@ -54,8 +54,7 @@ def test_memory_files_load_without_the_main_agents_guidelines():
     with (
         patch("automation.agent.diff_to_metadata.graph.get_model") as get_model,
         patch(
-            "automation.agent.diff_to_metadata.graph.build_agents_memory_middleware",
-            wraps=build_agents_memory_middleware,
+            "automation.agent.diff_to_metadata.graph.AgentsMemoryMiddleware", wraps=AgentsMemoryMiddleware
         ) as build_memory,
     ):
         get_model.return_value = FakeListChatModel(responses=["ok"])
@@ -71,8 +70,7 @@ def test_a_sibling_repositorys_memory_files_are_read_from_its_own_path():
     with (
         patch("automation.agent.diff_to_metadata.graph.get_model") as get_model,
         patch(
-            "automation.agent.diff_to_metadata.graph.build_agents_memory_middleware",
-            wraps=build_agents_memory_middleware,
+            "automation.agent.diff_to_metadata.graph.AgentsMemoryMiddleware", wraps=AgentsMemoryMiddleware
         ) as build_memory,
     ):
         get_model.return_value = FakeListChatModel(responses=["ok"])

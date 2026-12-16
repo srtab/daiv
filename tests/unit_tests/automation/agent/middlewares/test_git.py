@@ -362,9 +362,9 @@ class TestGitMiddleware:
         assert result["published"] is True
         assert result["protected_branch_fallback_source"] is None
 
-    @pytest.mark.parametrize("session_links", [AsyncMock(), None], ids=["linked", "unlinked"])
+    @pytest.mark.parametrize("session_links", [object(), None], ids=["linked", "unlinked"])
     async def test_aafter_agent_passes_session_links_to_publisher(self, session_links):
-        """A run without links (one-shot, or links off) still publishes, just without them."""
+        """A one-shot run has no links and still publishes, just without them."""
         mw = GitMiddleware(
             settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace(), session_links=session_links
         )
@@ -1353,7 +1353,7 @@ class TestExtraRepoPublish:
     async def test_a_failed_main_publish_keeps_the_sibling_publishes(self, caplog):
         """Raising would discard this node's writes, and with them the siblings' freshly opened merge requests."""
         workspace = FakeWorkspace()
-        links = AsyncMock()
+        links = object()
         mw = GitMiddleware(settings=SETTINGS, workspace=workspace, skip_ci=True, session_links=links)
         runtime = _multi_repo_runtime(make_repo_handle("g/mod"))
 

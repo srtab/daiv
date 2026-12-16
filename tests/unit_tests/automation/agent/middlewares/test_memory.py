@@ -2,13 +2,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from deepagents.backends import StateBackend
+from langchain.agents.middleware import ModelRequest
+from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import SystemMessage
 from memory.models import RepositoryMemory
 
 from automation.agent.constants import AGENTS_MEMORY_PATH
 from automation.agent.middlewares.memory import (
     MEMORY_SECTION_HEADER,
+    AgentsMemoryMiddleware,
     RepositoryMemoryMiddleware,
-    build_agents_memory_middleware,
 )
 from codebase.repo_config import RepositoryConfig
 from core.models import SiteConfiguration
@@ -133,13 +136,42 @@ async def test_never_raises_on_lookup_failure():
 
 
 def test_agents_memory_loads_the_context_file_and_the_agents_directory_file():
-    memory = build_agents_memory_middleware(StateBackend(), "/repo", "CONTEXT.md", "<m>{agent_memory}</m>")
+    memory = AgentsMemoryMiddleware(StateBackend(), "/repo", "CONTEXT.md", "<m>{agent_memory}</m>")
 
     assert memory.sources == ["/repo/CONTEXT.md", f"/repo/{AGENTS_MEMORY_PATH}"]
     assert memory.system_prompt == "<m>{agent_memory}</m>"
 
 
 def test_agents_memory_skips_a_context_file_disabled_in_the_repo_config():
-    memory = build_agents_memory_middleware(StateBackend(), "/repo", None, "<m>{agent_memory}</m>")
+    memory = AgentsMemoryMiddleware(StateBackend(), "/repo", None, "<m>{agent_memory}</m>")
 
     assert memory.sources == [f"/repo/{AGENTS_MEMORY_PATH}"]
+
+
+def _system_blocks(session_prompt: str | None) -> list[dict]:
+    """The system prompt's blocks as the instruction files' middleware hands them to an Anthropic model."""
+    memory = AgentsMemoryMiddleware(
+        StateBackend(), "/repo", "AGENTS.md", "<m>{agent_memory}</m>", session_prompt=session_prompt
+    )
+    request = ModelRequest(
+        model=ChatAnthropic(model="claude-sonnet-5-5", api_key="sk-ant-not-used"),
+        messages=[],
+        system_message=SystemMessage("base"),
+        state={"memory_contents": {"/repo/AGENTS.md": "Run `make test`."}},
+        runtime=MagicMock(),
+    )
+    return memory.modify_request(request).system_message.content
+
+
+def test_the_session_prompt_follows_everything_sessions_share():
+    """Two sessions differ only past the cache breakpoint on AGENTS.md, so the second reads the first one's cache."""
+    first, second = [_system_blocks(f"session {number}") for number in (1, 2)]
+
+    assert first[:-1] == second[:-1]
+    assert first[-2]["cache_control"] == {"type": "ephemeral"}
+    assert "Run `make test`." in first[-2]["text"]
+    assert first[-1] == {"type": "text", "text": "\n\nsession 1"}
+
+
+def test_without_a_session_prompt_the_system_prompt_ends_on_the_instruction_files():
+    assert "Run `make test`." in _system_blocks(None)[-1]["text"]
