@@ -160,7 +160,6 @@
 
     & .sidebar__brand,
     & .sidebar__nav-item,
-    & .sidebar__footer-link,
     & .sidebar__account {
       justify-content: center;
       padding-left: 0.5rem;

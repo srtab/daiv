@@ -198,7 +198,12 @@ class TestNavSidebar:
             ("schedule_list", False),
             ("insights", False),
             ("session_list", False),
-            ("user_channels", False),
+            ("notifications:list", False),
+            ("user_channels", True),
+            ("api_key_create", True),
+            ("api_key_revoke", True),
+            ("mfa_index", True),
+            ("mfa_reauthenticate_webauthn", True),
         ],
     )
     def test_settings_mode_is_on_for_settings_sections(self, member_user, view_name, settings_mode):

@@ -33,12 +33,12 @@ _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
         "schedule_run_now",
     },
     "notifications": {"notifications:list"},
-    # The account menu's pages; the mfa_* names are passkey (WebAuthn) pages under /accounts/mfa/.
-    "account": {
-        "user_channels",
-        "api_keys",
-        "api_key_create",
-        "api_key_revoke",
+}
+
+_SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
+    "channels": {"user_channels"},
+    "api_keys": {"api_keys", "api_key_create", "api_key_revoke"},
+    "passkeys": {
         "mfa_index",
         "mfa_list_webauthn",
         "mfa_add_webauthn",
@@ -46,9 +46,6 @@ _MAIN_SECTION_URL_NAMES: dict[str, set[str]] = {
         "mfa_remove_webauthn",
         "mfa_reauthenticate_webauthn",
     },
-}
-
-_SETTINGS_SECTION_URL_NAMES: dict[str, set[str]] = {
     "schedule_templates": {
         "schedule_template_list",
         "schedule_template_create",

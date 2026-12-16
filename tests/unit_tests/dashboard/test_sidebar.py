@@ -13,6 +13,7 @@ from django.utils.formats import date_format
 from django.utils.html import escapejs
 
 import pytest
+from allauth.mfa.models import Authenticator
 from bs4 import BeautifulSoup
 from dashboard.sidebar import JOBS_LIMIT, SESSIONS_PAGE, Sidebar
 from notifications.models import Notification
@@ -64,18 +65,18 @@ class TestSidebarSmoke:
 
 @pytest.mark.django_db
 class TestSidebarDocsLink:
-    def test_footer_links_the_user_docs_with_a_collapsible_label(self, member_client):
-        content = member_client.get(reverse("sandbox_envs:list")).content.decode()
-        link = BeautifulSoup(content, "html.parser").select_one('[data-testid="sidebar-docs-link"]')
+    def test_links_the_user_docs(self, member_client):
+        link = _sidebar(member_client).select_one('[data-testid="sidebar-docs-link"]')
+
         assert link["href"] == "https://docs.daivagent.com/latest/"
-        assert link["target"] == "_blank"
-        assert "sidebar__footer-link" in link["class"]
-        assert link.select_one(".sidebar__collapsible").get_text() == "Help & docs"
+        assert (link["target"], link["rel"]) == ("_blank", ["noopener"])
+        assert link.get_text(strip=True) == "Help & docs"
 
     def test_label_is_translated(self, member_client):
         with catalog({"Help & docs": "Ajuda"}):
-            content = member_client.get(reverse("sandbox_envs:list")).content.decode()
-        assert '<span class="sidebar__collapsible">Ajuda</span>' in content
+            link = _sidebar(member_client).select_one('[data-testid="sidebar-docs-link"]')
+
+        assert link.get_text(strip=True) == "Ajuda"
 
 
 @pytest.mark.django_db
@@ -98,27 +99,38 @@ class TestMobileTopBar:
         assert not panel.has_attr("aria-modal")
 
 
-def _account_menu(content: str) -> str:
-    """The account chip and its menu, sliced up to the sign-out form's `</form>`."""
-    return content.split('data-testid="app-user-menu"', 1)[1].split("</form>", 1)[0]
-
-
 @pytest.mark.django_db
 class TestAccountMenu:
-    def test_holds_personal_settings_and_sign_out(self, member_client):
-        menu = _account_menu(member_client.get(reverse("dashboard")).content.decode())
-        for url_name in ("user_channels", "api_keys", "mfa_list_webauthn", "account_logout"):
-            assert reverse(url_name) in menu
+    @staticmethod
+    def _menu(sidebar):
+        return sidebar.select_one('[data-testid="app-user-menu"] .sidebar__account-menu')
 
-    @pytest.mark.parametrize("url_name", ["user_channels", "api_keys", "mfa_list_webauthn"])
-    def test_chip_is_active_on_the_pages_it_holds(self, member_client, url_name):
-        """Those pages have no nav item of their own, so the chip is the only element that can mark them active."""
-        chip = _account_menu(member_client.get(reverse(url_name)).content.decode()).split("</button>", 1)[0]
-        assert "sidebar__nav-item--active" in chip
+    def test_the_email_menu_holds_help_and_sign_out(self, member_user, member_client):
+        menu = self._menu(_sidebar(member_client))
 
-    def test_chip_is_inactive_elsewhere(self, member_client):
-        chip = _account_menu(member_client.get(reverse("dashboard")).content.decode()).split("</button>", 1)[0]
-        assert "sidebar__nav-item--active" not in chip
+        assert menu.select_one("p").get_text() == member_user.email
+        assert [item.get_text(strip=True) for item in menu.select(".account-menu__item")] == [
+            "Help & docs",
+            "API documentation",
+            "Sign out",
+        ]
+        assert [link["href"] for link in menu.select("a.account-menu__item")] == [
+            "https://docs.daivagent.com/latest/",
+            reverse("api:openapi-view"),
+        ]
+        assert menu.select_one("form")["action"] == reverse("account_logout")
+        assert menu.select_one('[data-testid="build-info"]').find_next("form")
+
+    def test_the_folded_sidebar_hides_nothing_of_the_menu(self, member_client):
+        """The menu opens beside the rail at its full width, and the rail hides every `sidebar__collapsible`."""
+        assert not self._menu(_sidebar(member_client)).select(".sidebar__collapsible")
+
+    @pytest.mark.parametrize("url_name", ["dashboard", "user_channels", "api_keys", "mfa_list_webauthn"])
+    def test_the_email_is_never_marked(self, member_client, url_name):
+        menu = _sidebar(member_client, url_name).select_one('[data-testid="app-user-menu"]')
+
+        assert menu.select_one(".sidebar__account")
+        assert not menu.select(".sidebar__nav-item--active")
 
 
 @pytest.mark.django_db
@@ -204,9 +216,9 @@ class TestNavActiveState:
             ("session_list", "sessions"),
             ("schedule_list", "schedules"),
             ("sandbox_envs:list", "sandbox_envs"),
-            ("user_channels", "account"),
-            ("api_keys", "account"),
-            ("mfa_list_webauthn", "account"),
+            ("user_channels", "channels"),
+            ("api_keys", "api_keys"),
+            ("mfa_list_webauthn", "passkeys"),
             ("artifact_list", "artifacts"),
             ("notifications:list", "notifications"),
         ],
@@ -1425,25 +1437,11 @@ def _item_label(item) -> str:
     return (label.find("span") or label).get_text(strip=True)
 
 
-MEMBER_SETTINGS = ["sandbox_envs:list", "mcp_connectors:list", "memory:list"]
+YOUR_SETTINGS = ["user_channels", "api_keys", "mfa_list_webauthn"]
+MEMBER_SETTINGS = [*YOUR_SETTINGS, "sandbox_envs:list", "mcp_connectors:list", "memory:list"]
 ADMIN_SETTINGS = ["user_list", "site_configuration_index", "schedule_template_list", "skills:list"]
-NORMAL_PAGES = [
-    "dashboard",
-    "session_list",
-    "schedule_list",
-    "insights",
-    "artifact_list",
-    "notifications:list",
-    "user_channels",
-]
-SETTINGS_ORDER = [
-    "nav-settings-back",
-    "nav-setup-group",
-    "nav-admin-group",
-    "sidebar-docs-link",
-    "build-info",
-    "nav-settings",
-]
+NORMAL_PAGES = ["dashboard", "session_list", "schedule_list", "insights", "artifact_list", "notifications:list"]
+SETTINGS_ORDER = ["nav-settings-back", "nav-you-group", "nav-setup-group", "nav-admin-group", "nav-settings"]
 
 
 @pytest.mark.django_db
@@ -1479,6 +1477,39 @@ class TestSidebarSettingsMode:
 
         assert _testids(sheet, SETTINGS_ORDER) == SETTINGS_ORDER
 
+    def test_you_comes_first_for_a_member_too(self, member_client):
+        groups = [name for name in SETTINGS_ORDER if name != "nav-admin-group"]
+
+        assert _testids(_sidebar(member_client, "user_channels"), SETTINGS_ORDER) == groups
+
+    def test_you_lists_your_three_pages(self, member_client):
+        group = _sidebar(member_client).select_one('[data-testid="nav-you-group"]')
+        links = group.select("a.sidebar__nav-item")
+
+        assert group.select_one(".sidebar__group-heading").get_text(strip=True) == "You"
+        assert [link["href"] for link in links] == [reverse(url_name) for url_name in YOUR_SETTINGS]
+        assert [(_item_label(link), link["title"]) for link in links] == [
+            (label, label) for label in ("Notification channels", "API keys", "Passkeys")
+        ]
+
+    @pytest.mark.parametrize("who", ["member", "admin"])
+    @pytest.mark.parametrize(
+        ("url_name", "takes_a_key"),
+        [("mfa_index", False), ("mfa_add_webauthn", False), ("mfa_edit_webauthn", True), ("mfa_remove_webauthn", True)],
+    )
+    def test_every_passkey_page_opens_on_settings_and_marks_passkeys(self, request, who, url_name, takes_a_key):
+        client, user = (request.getfixturevalue(f"{who}_{kind}") for kind in ("client", "user"))
+        kwargs = {}
+        if takes_a_key:
+            data = {"name": "Laptop", "credential": {}}
+            kwargs["pk"] = Authenticator.objects.create(user=user, type=Authenticator.Type.WEBAUTHN, data=data).pk
+
+        with patch("accounts.adapter.AccountAdapter.is_reauthentication_required", return_value=False):
+            sidebar = _sidebar(client, url_name, **kwargs)
+
+        _assert_starts_on_settings(sidebar)
+        assert [_item_label(item) for item in sidebar.select(".sidebar__nav-item--active")] == ["Passkeys"]
+
     def test_member_does_not_see_admin_group(self, member_client):
         assert not _sidebar(member_client, "sandbox_envs:list").select('[data-testid="nav-admin-group"]')
 
@@ -1498,6 +1529,9 @@ class TestSidebarSettingsMode:
     @pytest.mark.parametrize(
         ("url_name", "label"),
         [
+            ("user_channels", "Notification channels"),
+            ("api_keys", "API keys"),
+            ("mfa_list_webauthn", "Passkeys"),
             ("sandbox_envs:list", "Sandbox environments"),
             ("mcp_connectors:list", "MCP servers"),
             ("memory:list", "Memory"),
@@ -1541,14 +1575,6 @@ class TestSidebarSettingsMode:
         assert "Optional" in heading.get_text()
         assert heading["title"].startswith("Optional")
 
-    def test_docs_api_and_build_line_live_here(self, member_client):
-        sidebar = _sidebar(member_client, "dashboard")
-        api_docs = f'a[href="{reverse("api:openapi-view")}"]'
-
-        for selector in ('[data-testid="sidebar-docs-link"]', '[data-testid="build-info"]', api_docs):
-            assert sidebar.select_one('[data-testid="nav-settings-panel"]').select_one(selector)
-            assert not sidebar.select_one('[data-testid="nav-main-panel"]').select_one(selector)
-
     def test_back_slides_settings_out_without_leaving_the_page(self, member_client):
         back = _sidebar(member_client, "sandbox_envs:list").select_one('[data-testid="nav-settings-back"]')
 
@@ -1573,15 +1599,22 @@ class TestSidebarSettingsMode:
         assert main.select_one('[data-testid="nav-scheduled-group"]')
 
     def test_every_page_stays_reachable(self, admin_client):
-        home = _soup(admin_client, "dashboard")
-        reachable = {
-            link["href"]
-            for scope in (home.select_one("#app-sidebar"), home.select_one("main"), _sidebar(admin_client, "user_list"))
-            for link in scope.select("a[href]")
-        }
-        pages = ["insights", "schedule_list", "artifact_list", "session_list", *MEMBER_SETTINGS, *ADMIN_SETTINGS]
+        reachable = {link["href"] for link in _sidebar(admin_client).select("a[href]")}
+        pages = [
+            "session_new_chat",
+            "notifications:list",
+            "artifact_list",
+            "session_list",
+            "schedule_list",
+            "api:openapi-view",
+            *MEMBER_SETTINGS,
+            *ADMIN_SETTINGS,
+        ]
 
         assert [url_name for url_name in pages if reverse(url_name) not in reachable] == []
+
+    def test_insights_stays_reachable_from_home(self, admin_client):
+        assert _soup(admin_client, "dashboard").select_one("main").select_one(f'a[href="{reverse("insights")}"]')
 
 
 @pytest.mark.django_db
@@ -1713,7 +1746,7 @@ class TestCollapseToggle:
     def test_every_rail_icon_keeps_a_name_and_tooltip(self, admin_client, url_name):
         """The rail hides each label, so the `title` is what names the icon and shows on hover."""
         sidebar = _soup(admin_client, url_name).select_one("#app-sidebar")
-        links = sidebar.select(".sidebar__nav-item, .sidebar__footer-link, .nav-cog")
+        links = sidebar.select(".sidebar__nav-item, .nav-cog")
         untitled = [str(link)[:80] for link in links if not link.get("title", "").strip()]
         assert len(links) >= 18
         assert not untitled
