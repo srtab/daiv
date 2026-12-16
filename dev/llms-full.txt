@@ -2888,6 +2888,24 @@ Unlike the description, the trailer is per commit and append-only. It survives a
 
 An admin turns both off for the whole instance under **Configuration** → **Agent** → **Link sessions from merge requests**, or for one repository with `session_link: false` in `.daiv.yml` ([Repository configuration](https://docs.daivagent.com/dev/customization/repository-config/index.md) lists it).
 
+## Link to a session from outside DAIV
+
+When the agent posts somewhere else, such as a comment on a Jira issue through an [MCP server](https://docs.daivagent.com/dev/customization/mcp-tools/index.md), the comment can link back to the session that wrote it:
+
+```
+https://daiv.example.com/dashboard/sessions/<thread_id>/
+```
+
+The agent knows this address in every session, but adds it only when you ask for it, in the prompt or in a [skill](https://docs.daivagent.com/dev/customization/agent-skills/index.md). For example, a skill that analyzes a ticket can end with this instruction:
+
+```
+Post a two-sentence summary as a comment on the ticket, and end it with a link to this session.
+```
+
+Opening the link needs a DAIV account that can see the session. A finished session opens at the answer of its last run, so after a follow-up message that is the newer answer, not the one the comment came from.
+
+**Link sessions from merge requests** and `session_link` are about the git platform, so turning them off does not stop the agent from linking the session in a ticket. It does tell the agent to keep the link out of commits, merge requests, issues and comments on GitLab or GitHub. That is an instruction to the model, and DAIV does not check what the agent posts.
+
 ## Related pages
 
 - **Sandbox environments**
