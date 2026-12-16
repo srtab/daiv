@@ -17,6 +17,17 @@ def actionable_item(item_id: str = "f1", **overrides) -> dict:
     return item
 
 
+LONGEST_REPO = "acme/" + "r" * 250
+
+
+@pytest.fixture
+def longest_named(service_account) -> User:
+    """RT under the longest name a service account can have."""
+    service_account.name = "a" * User._meta.get_field("name").max_length
+    service_account.save(update_fields=["name"])
+    return service_account
+
+
 @pytest.fixture
 def admins(admin_user):
     """The active admins, admin and dora; eli is an inactive admin."""

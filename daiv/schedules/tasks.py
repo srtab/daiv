@@ -133,6 +133,7 @@ def dispatch_scheduled_jobs_cron_task():
                                 *recovery_fields,
                             ]
                         )
+                        defaults.accepted()
             except RepoAccessError as err:
                 logger.warning(
                     "Scheduled job pk=%d (%s) skipped: owner lacks access to %s",

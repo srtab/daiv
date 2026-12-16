@@ -12,6 +12,7 @@ from sessions.models import EventKind, InboxEvent, Run, RunStatus
 
 from notifications.audience import reader_why, session_audience
 from notifications.channels.registry import enabled_channel_types
+from notifications.models import Notification
 from notifications.policy import notification_source_for_watch
 from notifications.run_notifiers import deliver_to_recipients
 
@@ -58,8 +59,11 @@ def _render_payload(
 ) -> tuple[str, str, dict]:
     names = ", ".join(failing_jobs) or _("the pipeline")
     if account is not None:
-        subject = _("CI still failing on {account}'s merge request {repo}!{iid}").format(
-            account=account.name, repo=ownership.repo_id, iid=ownership.merge_request_iid
+        subject = Notification.fit_subject(
+            _("CI still failing on {account}'s merge request {repo}!{iid}").format_map,
+            account=account.name,
+            repo=ownership.repo_id,
+            iid=ownership.merge_request_iid,
         )
     else:
         subject = _("CI still failing on {repo}!{iid}").format(repo=ownership.repo_id, iid=ownership.merge_request_iid)

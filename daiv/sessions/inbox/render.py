@@ -65,6 +65,7 @@ _QUIET_REASONS = {
     QuietReason.BUDGET_SPENT: "the CI fix attempts are spent",
     QuietReason.WATCH_OFF: "the CI watch is off",
     QuietReason.RUN_LIMIT: "too many runs in a row started without a person",
+    QuietReason.ACCOUNT_INACTIVE: "the service account is inactive",
 }
 _CI_STATUS: dict[str, str] = {
     EventKind.CI_FAILED: "FAILED",
@@ -271,8 +272,11 @@ class EventText:
         self.event = event
 
     def author_name(self) -> str:
+        """The sender's platform username or, for one with no platform account, their DAIV name."""
         event = self.event
-        return event.author_username or (event.author.username if event.author is not None else "someone")
+        if event.author_username or event.author is None:
+            return event.author_username or "someone"
+        return event.author.name or event.author.username
 
     def job_origin(self) -> str:
         """Where a merge request job came from, naming its sender only by their platform account, which the model may

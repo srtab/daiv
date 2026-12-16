@@ -58,7 +58,7 @@ import which.
 | `daiv/core/` | The sandbox client, Redis, shared constants, the site configuration's data (`SiteConfiguration`, `Provider`, `site_settings`), `base.html` and the app-agnostic partials |
 | `daiv/codebase/` | Git-platform access only: the GitLab and GitHub clients (`clients/`), `.daiv.yml`, repository authorization, the repository catalog |
 | `daiv/sandbox_envs/` | Sandbox environments: image, resources, egress policy, secrets |
-| `daiv/accounts/` | Identity only: users, sign-in (allauth adapters, OAuth), API keys, user admin, the avatar partial |
+| `daiv/accounts/` | Identity: users, sign-in (allauth adapters, OAuth), API keys, user admin, the avatar partial. `api/` also holds the admin endpoints for a service account's repository list and its subscribers |
 | `daiv/skills/` | Global custom skills and their usage |
 | `daiv/slash_commands/` | The composer's `/` commands: parser, registry, actions |
 | `daiv/automation/` | The agent. `agent/` is runtime only: middlewares, built-in skills (`agent/skills/`), deferred tools, a run's context (`agent/context.py`); the model picker is `picker/` |

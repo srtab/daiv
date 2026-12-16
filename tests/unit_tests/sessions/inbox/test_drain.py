@@ -34,7 +34,7 @@ from sessions.models import (
 from sessions.queue import ENQUEUE_FAILED_PREFIX, EnqueueFailure, amark_failed_and_advance
 from sessions.review_entries import ReviewEntries
 
-from accounts.models import APIKey
+from accounts.models import APIKey, User
 from codebase.authorization import RepositoryAccessDenied, assert_can_run
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
@@ -1014,6 +1014,49 @@ class TestStoppedWatch:
         stored = await _state(failure)
         assert (stored.state, stored.wake, stored.reason) == (EventState.PENDING, False, QuietReason.WATCH_OFF)
         assert not await Run.objects.filter(pk=next_run.pk).aexists()
+
+
+class TestInactiveServiceAccount:
+    @pytest.fixture
+    async def session(self, service_account) -> Session:
+        return await amake_session(user=service_account)
+
+    @staticmethod
+    async def _deactivate(account) -> None:
+        await User.objects.filter(pk=account.pk).aupdate(is_active=False)
+
+    async def test_a_ci_failure_posted_before_it_was_deactivated_only_is_remembered(
+        self, enqueue, session, service_account
+    ):
+        next_run = await _queued_next_run(session, user=service_account)
+        failure = await amake_event(session, run=next_run)
+        await self._deactivate(service_account)
+
+        assert await Drain(session.thread_id).astart() is None
+
+        stored = await _state(failure)
+        assert (stored.state, stored.wake, stored.reason) == (EventState.PENDING, False, QuietReason.ACCOUNT_INACTIVE)
+        assert not await Run.objects.filter(session=session).aexists()
+        enqueue.assert_not_awaited()
+
+    async def test_its_finished_batch_still_resumes_the_run_that_delegated_it(self, enqueue, session, service_account):
+        finished = await amake_event(session, EventKind.DELEGATION_FINISHED, author=service_account)
+        failure = await amake_event(session)
+        await self._deactivate(service_account)
+
+        run = await Drain(session.thread_id).astart()
+
+        assert (run.trigger_type, run.user_id) == (SessionOrigin.DELEGATION_RESUME, service_account.pk)
+        assert (await _state(finished)).state == EventState.TAKEN
+        assert (await _state(failure)).reason == QuietReason.ACCOUNT_INACTIVE
+
+    async def test_a_job_submitted_before_it_was_deactivated_still_runs(self, enqueue, session, service_account):
+        job = await _queued_next_run(session, trigger=SessionOrigin.API_JOB, user=service_account)
+        event = await amake_event(session, EventKind.FOLLOW_UP_JOB, run=job, author=service_account)
+        await self._deactivate(service_account)
+
+        assert (await Drain(session.thread_id).astart()).pk == job.pk
+        assert (await _state(event)).state == EventState.TAKEN
 
 
 class TestSiblingRepository:

@@ -28,6 +28,7 @@ from sessions.models import EventKind, EventState, Run, RunStatus, Session, Sess
 from accounts.models import Role, User
 from codebase.models import RepositoryAccess
 from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -933,6 +934,42 @@ class TestServiceAccountRuns:
 
         assert list(Notification.objects.values_list("subject", flat=True)) == [subject, subject]
 
+    def test_the_longest_names_are_cut_and_what_happened_kept(self, longest_named, admins):
+        run, envelope = _account_run(longest_named, status=EnvelopeStatus.NEEDS_INPUT, summary="")
+        run.repo_id = LONGEST_REPO
+
+        emit_run_notification(run, envelope)
+
+        subjects = Notification.objects.values_list("subject", flat=True)
+        assert len(subjects) == 2
+        for subject in subjects:
+            assert len(subject) <= 255
+            assert subject.startswith("aaa")
+            assert " needs input on acme/rrr" in subject
+
+    def test_the_longest_names_are_cut_for_a_persons_run_in_its_schedules_session(self, longest_named, member_user):
+        schedule = ScheduledJob.objects.create(
+            user=longest_named,
+            name="n" * ScheduledJob._meta.get_field("name").max_length,
+            prompt="p",
+            repos=[{"repo_id": LONGEST_REPO, "ref": ""}],
+        )
+        session = _session(
+            origin=SessionOrigin.SCHEDULE, repo_id=LONGEST_REPO, user=longest_named, scheduled_job=schedule
+        )
+
+        emit_run_notification(
+            *_classified_run(
+                session, status=EnvelopeStatus.NEEDS_INPUT, summary="", user=member_user, repo_id=LONGEST_REPO
+            )
+        )
+
+        subject = Notification.objects.get(recipient=member_user).subject
+        assert len(subject) <= 255
+        assert subject.startswith("'nnn")
+        assert " is waiting for an answer on acme/rrr" in subject
+        assert " — aaa" in subject
+
     def test_an_all_clear_a_ci_failure_woke_says_the_account_finished(self, service_account, admins):
         run, envelope = _account_run(service_account, status=EnvelopeStatus.ALL_CLEAR)
         make_event(run.session, EventKind.CI_FAILED, run=run, state=EventState.HANDLED, wake=True)
@@ -1079,6 +1116,43 @@ class TestServiceAccountRuns:
         rollups = Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED)
         assert {rollup.recipient.username for rollup in rollups} == {"admin", "dora"}
         assert set(rollups.values_list("subject", flat=True)) == {"'nightly' batch: 2/2 need a look — RT"}
+
+    @pytest.mark.parametrize("scheduled", [False, True], ids=["jobs", "schedule"])
+    def test_a_rollup_with_the_longest_names_keeps_its_counts(self, longest_named, admins, scheduled):
+        repos = [LONGEST_REPO, "acme/web"]
+        schedule = ScheduledJob.objects.create(
+            user=longest_named,
+            name="n" * ScheduledJob._meta.get_field("name").max_length,
+            prompt="p",
+            repos=[{"repo_id": repo, "ref": ""} for repo in repos],
+        )
+        runs = _make_run_batch(
+            longest_named,
+            statuses=[RunStatus.SUCCESSFUL] * 2,
+            repos=repos,
+            scheduled_job=schedule if scheduled else None,
+        )
+
+        self._classify_batch(runs)
+
+        subjects = Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED).values_list(
+            "subject", flat=True
+        )
+        assert len(subjects) == 2
+        for subject in subjects:
+            assert len(subject) <= 255
+            assert " batch: 2/2 need a look — " in subject
+            assert subject.startswith("'nnn" if scheduled else "aaa")
+
+    def test_a_batch_with_one_audience_stored_sums_up_both_its_runs(self, service_account, admins):
+        first, second = _make_run_batch(service_account, statuses=[RunStatus.SUCCESSFUL] * 2)
+        RunAudience.objects.bulk_create([RunAudience(run=first, user=admin, fallback=True) for admin in admins])
+
+        self._classify_batch([first, second])
+
+        rollups = Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED)
+        assert {rollup.recipient.username: rollup.context["total"] for rollup in rollups} == {"admin": 2, "dora": 2}
+        assert RunAudience.objects.filter(run=second).count() == 2
 
     def test_a_batch_rollup_reaches_everyone_who_hears_one_of_its_runs(self, service_account, admins, member_user):
         first, second = _make_run_batch(service_account, statuses=[RunStatus.SUCCESSFUL] * 2)

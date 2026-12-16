@@ -107,6 +107,22 @@ class TestRows:
 
         assert list(rows) == [earlier, later]
 
+    def test_a_row_names_a_person_by_username_and_a_service_account_by_name_in_one_query(
+        self, admin_user, member_user, service_account, django_assert_num_queries
+    ):
+        today = timezone.localdate()
+        for user in (member_user, service_account, service_account):
+            _spend(user=user)
+
+        with django_assert_num_queries(1):
+            rows = [SpendLedger.row(record) for record in SpendLedger.rows(admin_user, "all", today, today)]
+
+        assert sorted((row["person"], row["person_kind"]) for row in rows) == [
+            ("RT", "user"),
+            ("RT", "user"),
+            (member_user.username, "user"),
+        ]
+
     def test_the_mine_scope_keeps_only_what_the_user_started(self, admin_user, member_user):
         today = timezone.localdate()
         mine = _spend(user=admin_user)

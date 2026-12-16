@@ -4,6 +4,7 @@ import pytest
 from sessions.inbox_display import bubble, reason_text, run_bubble
 from sessions.models import EventKind, Run, RunStatus, Session, SessionOrigin
 
+from accounts.models import User
 from tests.unit_tests.sessions.inbox.conftest import (
     chat_payload,
     ci_payload,
@@ -28,6 +29,7 @@ def session(db) -> Session:
         ("ci_failed", "budget_spent", "not fixing: out of attempts"),
         ("ci_failed", "watch_off", "not fixing: CI fixing is off"),
         ("ci_failed", "run_limit", "not fixing: paused after 3 runs in a row"),
+        ("ci_failed", "account_inactive", "not fixing: the service account is inactive"),
         ("delegation_finished", "run_limit", "not acting: paused after 3 runs in a row"),
     ],
 )
@@ -154,6 +156,24 @@ def test_a_merge_request_job_bubble_names_its_sender_merge_request_and_trigger(s
     assert (result["kind"], result["text"], result["trigger_type"], result["received"]) == (
         EventKind.MERGE_REQUEST_JOB, "pusher on !7: /code-review", SessionOrigin.MCP_JOB, False
     )  # fmt: skip
+
+
+def test_a_merge_request_job_bubble_names_a_service_account_by_its_name(session, service_account):
+    event = make_event(
+        session, EventKind.MERGE_REQUEST_JOB, payload={"prompt": "Fix CI"}, merge_request_iid=7, author=service_account
+    )
+
+    assert bubble(event)["text"] == "RT on !7: Fix CI"
+
+
+@pytest.mark.parametrize(("name", "shown"), [("Ana", "Ana"), ("", "user_0a1b2c3d4e5f")], ids=["named", "no-name"])
+def test_a_merge_request_job_bubble_names_a_person_with_no_platform_account(session, name, shown):
+    ana = User.objects.create_user(username="user_0a1b2c3d4e5f", email="ana@test.com", name=name)
+    event = make_event(
+        session, EventKind.MERGE_REQUEST_JOB, payload={"prompt": "Fix CI"}, merge_request_iid=7, author=ana
+    )
+
+    assert bubble(event)["text"] == f"{shown} on !7: Fix CI"
 
 
 def test_a_bubble_whose_payload_has_no_trigger_has_none(session):

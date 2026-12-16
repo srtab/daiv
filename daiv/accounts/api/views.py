@@ -76,7 +76,6 @@ def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccoun
             raise HttpError(422, str(form.errors["name"][0]))
         account.name = form.cleaned_data["name"]
         fields.append("name")
-    was_active = account.is_active
     if payload.is_active is not None:
         account.is_active = payload.is_active
         fields.append("is_active")
@@ -84,8 +83,6 @@ def service_account_update(request: HttpRequest, pk: int, payload: ServiceAccoun
         try:
             with transaction.atomic():
                 account.save(update_fields=fields)
-                if account.is_active != was_active and account.lists_admin_alerts():
-                    account.poke_active_admins()
         except IntegrityError:
             message = ServiceAccountNameForm(account=account).taken_message(account.name)
             if message is None:

@@ -13,6 +13,7 @@ from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, Ses
 
 from accounts.models import User
 from codebase.models import RepositoryAccess
+from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
 
@@ -120,6 +121,22 @@ def test_a_service_accounts_session_tells_every_active_admin_why(service_account
         assert notification.subject == "DAIV paused RT's session on group/repo"
         assert notification.body == f"{PAUSED}\n\n{why}"
         assert notification.context["why"] == why
+
+
+def test_a_service_accounts_paused_session_with_the_longest_names_is_still_told(longest_named, admins):
+    session = _session(longest_named)
+    Session.objects.filter(pk=session.pk).update(repo_id=LONGEST_REPO)
+    session.refresh_from_db()
+    _block(session, minutes_ago=1)
+
+    WakePolicy(session).report_run_limit()
+
+    subjects = Notification.objects.values_list("subject", flat=True)
+    assert len(subjects) == 2
+    for subject in subjects:
+        assert len(subject) <= 255
+        assert subject.startswith("DAIV paused aaa")
+        assert "'s session on acme/rrr" in subject
 
 
 def test_subscribers_of_a_service_accounts_last_ended_run_are_told_why_and_no_admin_is(

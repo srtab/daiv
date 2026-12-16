@@ -1247,13 +1247,13 @@ def test_redrive_of_a_service_accounts_batch_expects_no_rollup_for_a_member_whos
 EXPIRES = datetime(2027, 3, 10, 12, 0, tzinfo=UTC)
 EXPIRING_SUBJECT = 'RT\'s API key "RT production" expires on Mar 10, 2027'
 EXPIRING_BODY = (
-    "RT's API key \"RT production\" expires on Mar 10, 2027. After that, DAIV rejects RT's calls that use it, and RT's "
-    "scrip doesn't show errors. Create a new key on RT's page, put it in the integration, then revoke this one."
+    "RT's API key \"RT production\" expires on Mar 10, 2027. After that, DAIV rejects RT's calls that use it, and RT "
+    "may not show an error. Create a new key on RT's page, put it in the integration, then revoke this one."
 )
 EXPIRED_SUBJECT = 'RT\'s API key "RT production" expired on Mar 10, 2027'
 EXPIRED_BODY = (
-    "RT's API key \"RT production\" expired on Mar 10, 2027. DAIV now rejects RT's calls that use it, and RT's scrip "
-    "doesn't show errors. If the integration still uses it, create a new key on RT's page and put it in the "
+    "RT's API key \"RT production\" expired on Mar 10, 2027. DAIV now rejects RT's calls that use it, and RT may "
+    "not show an error. If the integration still uses it, create a new key on RT's page and put it in the "
     "integration. Then revoke this key."
 )
 

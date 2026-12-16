@@ -746,6 +746,11 @@ class Run(models.Model):
         """The service account that started the run, or ``None`` when a person or nobody did."""
         return self.user if self.user is not None and self.user.is_service_account else None
 
+    def admins_hold_question(self) -> bool:
+        """Whether every active admin holds this waiting question of a service account's, as no member of its audience
+        hears it now (``notifications.RunAudienceQuerySet.hearing_now``). SYNC ONLY."""
+        return not self.audience.hearing_now().exists()
+
     @property
     def acting_user_id(self) -> int | None:
         """The DAIV user the run acts as: its ``user``, unless it is only attributed to them."""
@@ -1136,6 +1141,7 @@ class QuietReason(models.TextChoices):
     BUDGET_SPENT = "budget_spent", _("The CI attempts are spent")
     WATCH_OFF = "watch_off", _("The CI watch is off")
     RUN_LIMIT = "run_limit", _("Too many runs in a row without a person")
+    ACCOUNT_INACTIVE = "account_inactive", _("The service account is inactive")
 
 
 class EventFailure(models.TextChoices):

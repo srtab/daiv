@@ -9,6 +9,7 @@ from django.utils.translation import gettext as _
 
 from notifications.audience import reader_why, session_audience
 from notifications.channels.registry import enabled_channel_types
+from notifications.models import Notification
 from notifications.policy import notification_source_for_inbox_pause
 from notifications.run_notifiers import deliver_to_recipients
 
@@ -41,7 +42,9 @@ def emit_inbox_paused(*, session: Session, first_blocked_event_id: str, runs_in_
     }
     if (account := session.service_account) is not None:
         recipients, fallback = session_audience(session)
-        subject = _("DAIV paused {account}'s session on {repo}").format(account=account.name, repo=session.repo_id)
+        subject = Notification.fit_subject(
+            _("DAIV paused {account}'s session on {repo}").format_map, account=account.name, repo=session.repo_id
+        )
         why_for = partial(reader_why, account, session.repo_id, fallback=fallback)
     else:
         recipients, why_for = [session.user], None
