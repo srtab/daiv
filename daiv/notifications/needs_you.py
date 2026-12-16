@@ -1,6 +1,6 @@
 """Needs you: what is waiting on a user, derived from the state of their sessions and schedules.
 
-Home's panel, the sidebar badge and the notifications page all read it, so they show the same list and number.
+Home's panel, the sidebar's group and the notifications page all read it, so they show the same list and number.
 
 Who hears what: a person hears their own runs, paused sessions and failing schedules. A service account's runs and
 paused sessions reach the people stored as the run's audience (:mod:`notifications.audience`) while they can view the

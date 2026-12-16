@@ -92,6 +92,12 @@ msgstr "Todas as execuções"
 msgid "No schedules yet."
 msgstr "Ainda não há agendamentos."
 
+msgid "Couldn't load what needs you."
+msgstr "Não foi possível carregar o que precisa de si."
+
+msgid "As admin"
+msgstr "Como administrador"
+
 msgid "Couldn't load your sessions."
 msgstr "Não foi possível carregar as suas sessões."
 

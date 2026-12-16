@@ -304,7 +304,7 @@ class SkillUsageView(AdminRequiredMixin, SkillPageMixin, TemplateView):
 
 
 class SidebarListsView(LoginRequiredMixin, TemplateView):
-    """The sidebar's two lists alone, for the sidebar to swap in when runs start or finish."""
+    """What the sidebar lists, alone, for the sidebar to swap in when any of it may have changed."""
 
     template_name = "dashboard/_sidebar_lists.html"
 

@@ -900,8 +900,8 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
 
 - **Tiers.** `< md` sheet + slim top bar; `md–lg` icon rail; `>= lg` full sidebar, which the
   collapse toggle (`sidebar__toggle`, by the brand, `lg:` only; shortcut `[`) folds back to the
-  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New chat, the
-  badges and the account menu. The choice is per browser (`localStorage` key `daiv.sidebar`):
+  same icon rail — never to zero, since from `md:` up the sidebar is the only home of New chat,
+  Needs you and the account menu. The choice is per browser (`localStorage` key `daiv.sidebar`):
   an inline script in `base.html`'s `<head>` sets `data-sidebar="rail"` on `<html>` before
   first paint, and the `sidebar` store (`core/js/sidebar.js`) owns it from there. The `[`
   shortcut works only while its button is shown, and stands down while typing, with Ctrl or
@@ -920,23 +920,36 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   and the same head script restores it before first paint. Neither the rail nor the sheet resizes.
 - **Layout.** Top to bottom: brand and toggle, then the `<nav>`, then the account chip with
   the Settings cog beside it (`.sidebar__footer`; the rail stacks the cog above the chip). In the `<nav>`, fixed rows — Home (URL name `dashboard`), Notifications,
-  Artifacts — sit above a scroller holding two lists, `dashboard/_sidebar_lists.html` read from
-  `nav_sidebar` (`dashboard/sidebar.py`). Each list's heading carries icon actions
-  (`.nav-group-action`). **Sessions**: search (the sessions page's search box, `#search`;
+  Artifacts — sit above a scroller holding three groups, `dashboard/_sidebar_lists.html` read from
+  `nav_sidebar` (`dashboard/sidebar.py`). **Needs you** (below) comes first, and only while something
+  waits. The headings of the other two carry icon actions (`.nav-group-action`). **Sessions**: search
+  (the sessions page's search box, `#search`;
   shortcut `/`) and a teal `+` for New chat; the user's own sessions outside any
   schedule, newest activity first, 8 at a time with "Show more" (up to 80, then it links the
-  sessions page), each a session row (below). The session being viewed is appended when off the page. **Scheduled**: up to 10 schedules the user owns
+  sessions page), each a session row (below); those Needs you shows are left out. The session being
+  viewed is appended when off the page. **Scheduled**: up to 10 schedules the user owns
   or subscribes to that are enabled or fired in the last 14 days, each expanding to its 3
   newest firings (one row per dispatch, worst status of its sessions, a repository count
   past one) and "All runs". Its heading takes the `schedules` section's active state;
   its list icon links the schedules page. Headings are `.nav-group-title`, on the `label-caps` utility, and
   the rows' times and counts (`.nav-row__meta`, a firing's date) are Geist Mono. When the
   lists cannot be read (`SidebarLists.failed`), each says so in place of its empty state, whose
-  "No sessions yet" would be untrue. The queries run once per page, behind the lazy
+  "No sessions yet" would be untrue. Needs you fails apart from them (`NeedsYouGroup.failed`). The
+  queries run once per page, behind the lazy
   `nav_sidebar`. Order and contents are pinned by
   `dashboard/test_sidebar.py` and `dashboard/test_sidebar_lists.py`.
+- **Needs you group.** The first 3 items of `NeedsYou`, in its order, under a teal `.nav-badge` that counts them all,
+  then "N more" to the notifications page. No group when nothing waits; "Couldn't load what needs you." when it can't be read.
+  - *Row* (`dashboard/_nav_needs_you_link.html`): the outcome's icon in its colour (`.nav-row__lead--outcome`), the
+    title, then the `.outcome-label` and, in Geist Mono, a session's repository or the reason, with the service
+    account's glyph at the right edge. The tooltip adds the time and "As admin". A session's item is a session row
+    whose link this replaces, so it keeps that row's ⋯ menu and jobs fold; the others have neither.
+  - *Pinned* (`.nav-group--needs-you`): it sticks to the scroller's top from 640px of window height, on `surface-1`
+    across the scroller's width, so no row shows through or beside it. An open jobs fold in it lets go of it, and
+    `toggleJobs` scrolls that fold's button back into view. Rows under it have a `scroll-margin-top` of its height at 3
+    items, so keyboard focus never lands behind it: change that with the row's height.
 - **Session row.** `dashboard/_nav_session_row.html` is the one copy of the row, its menu and its
-  jobs fold; it takes `row`, `shows_repositories` and `nested`, and knows nothing of the list that holds it.
+  jobs fold; it takes `row`, `shows_repositories`, `nested` and `item`, the Needs you item that then draws its link.
   - *Title line* (`.nav-row__line`): the pulsing dot while running or the diamond while waiting, the
     title in `text` (`text-strong` when active, as schedule names), and a merge-request icon
     (`.nav-row__mr`) coloured by its MR's state as `.mr-pill` is (open `status-clear`, draft
@@ -973,15 +986,17 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**
   (`is_admin` only), then Help & docs, API documentation and the build line. The cog
   (`.nav-cog`, a disclosure button) slides Settings in and Back or Escape slides it out, with
-  no page load; focus moves to Back, then back to the cog, and the hidden menu is `inert`.
+  no page load; focus moves to Back, then back to the cog, and the hidden menu is `inert`. Back carries
+  Needs you's number, whose group it hides.
   Each sidebar copy keeps its own state in a `sidebarMenus` component (`core/js/sidebar.js`),
   started open on a page whose section is in `_SETTINGS_SECTION_URL_NAMES`
   (`dashboard/context_processors.py`), with the lists already behind it for Back. Schedules and Insights are not settings: their pages
   open on the lists, and Insights is reached from Home.
 - **Live lists.** The `nav` store announces `daiv:runs-changed` when a frame moves the
   running snapshot of the user's own sessions (`own_running_runs`, `own_latest_running_start`;
-  runs they merely see do not count) or the stream reopens; the `sidebarLists` store
-  (`core/js/sidebar-lists.js`) then refetches the `sidebar_lists` fragment, passing the
+  runs they merely see do not count) or the stream reopens, and `daiv:sidebar-changed` when one
+  changes `needs_you_count`; the `sidebarLists` store (`core/js/sidebar-lists.js`) then refetches the
+  `sidebar_lists` fragment, passing the
   page's section so the Scheduled heading keeps its highlight, into every
   `[data-testid="sidebar-lists"]`, both copies at once, and keeps the rows shown if the
   response is not the lists. Expand state is the store's, so a swap cannot close a list:
@@ -995,8 +1010,9 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   `:root[data-sidebar="rail"]`, which also sets `--app-sidebar-width` to 4rem so the sheet
   inset follows. Anything the rail must hide carries `sidebar__collapsible` — the lists'
   whole scroller does — and anything only the rail shows carries `sidebar__rail-only`: the
-  dot that stands in for the Notifications badge, and the New chat, Search, Sessions (dotted while
-  anything runs) and Scheduled icons that stand in for the lists and their headings. The elements it
+  dot over the Notifications bell, and the Needs you (with its number, only while something waits), New chat,
+  Search, Sessions (dotted while anything runs) and Scheduled icons that stand in for the lists and their
+  headings. A `.nav-badge` in a nav item sits over its icon there. The elements it
   re-centres carry `sidebar__brand` / `sidebar__nav-item` / `sidebar__footer-link` /
   `sidebar__account`, a group heading keeps its box via `sidebar__group-heading`, and the
   toggle stacks under the mark with its chevron (`sidebar__toggle-icon`) turned outward. A
@@ -1022,10 +1038,10 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   sign-out. It opens upward over the full sidebar and the sheet, and beside the rail
   (`sidebar__account-menu`). The chip takes the active state on any of those pages: they
   share the one `account` section in `SECTION_URL_NAMES`.
-- **Notifications.** A nav item whose teal badge counts what Needs you lists (`needsYou` in
-  the `nav` store). When nothing needs you but updates are unread, a `bg-text-muted` dot
-  labelled "Unread updates" takes the badge's place. The rail shows one dot instead, teal or
-  muted the same way, and the mobile top bar's menu button carries the same dot.
+- **Notifications.** A nav item with a `bg-text-muted` dot, labelled "Unread updates", while updates are
+  unread; the rail shows it over the bell. It carries no number: what needs the user is counted once, on the
+  Needs you group, and by `needsYou` in the `nav` store where the group is hidden (the rail's icon, Back). The
+  mobile top bar's menu button, which hides both, has one dot: teal while something needs the user, else muted.
 
 ### Session sidebar
 
@@ -1160,7 +1176,8 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   after its first render takes `chat-turn--enter` (`transcriptSettled` in `chat-stream.js`). A
   live sidebar refresh tints the rows that are new or changed state (`nav-row--changed`, from
   `data-row-state`) and glides them in a View Transition (`core/js/sidebar-lists.js`) that leaves
-  the page root out, so the rest of the page stays live, and that the next refresh waits for.
+  the page root out, so the rest of the page stays live, and that the next refresh waits for. Rows
+  under the pinned Needs you group stay out of it too, or they would be drawn over the group.
 - **Floating surfaces** carry `data-surface`: they rise in over `--motion-base` (`surface-rise`,
   travel `--surface-rise-from`) and fade out over `--motion-fast`. The exit is CSS:
   `transition-behavior: allow-discrete` holds the box while `x-show`'s `display: none` waits, so

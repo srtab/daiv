@@ -67,15 +67,24 @@ Each session carries the origin that created it:
 
 ## The app sidebar
 
-The sidebar lists your sessions, so any of them is one click away from every page:
+The sidebar lists what needs you and your sessions, so any of them is one click away from every page:
 
-- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut `/`) opens the sessions list with its search box focused, and **+** starts a chat. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
+- **Needs you**: the first 3 items of [Home's Needs you](#home), in the same order, under a number that counts them all. Past 3, the last row, such as **2 more**, opens the **Needs you** tab of the [notifications page](notifications.md#the-in-app-list). When nothing needs you, the group is not there. [What an item that needs you shows](#what-an-item-that-needs-you-shows) explains the rows.
+- **Sessions**: your own sessions, most recently active first, 8 at a time. **Show more** adds 8, up to 80; past that it opens the sessions list. The session you are viewing is always in the list, unless it shows under **Needs you**: a session there is not repeated here. Sessions a schedule started are listed under their schedule instead. The sessions a service account's jobs started are listed too when you can [answer](#who-can-answer-a-session) them as its subscriber; those its schedules started are not. Beside the heading, the search icon (shortcut `/`) opens the sessions list with its search box focused, and **+** starts a chat. [What a session's row shows](#what-a-sessions-row-shows) explains the rows.
 - **Scheduled**: up to 10 schedules you own or subscribe to that are enabled or ran in the last 14 days, each with its next run. Expand one for its 3 latest runs: one row per run of the schedule, with the worst status across its repositories and, past one, how many repositories it ran on. A run on one repository opens its session; a wider one opens the sessions it started. **All runs** lists every session of the schedule, and the list icon beside the heading opens the schedules page. A schedule whose latest run failed or is waiting for input starts expanded; otherwise this browser remembers whether you expanded it.
-- **Settings**, the cog beside your account, slides in the pages you set up once (**Sandbox environments**, **MCP servers** and **Memory**, under **Agent setup**, and for admins **Users**, **Configuration**, **Schedule templates** and **Skills**, under **Admin**) along with the documentation links. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in.
+- **Settings**, the cog beside your account, slides in the pages you set up once (**Sandbox environments**, **MCP servers** and **Memory**, under **Agent setup**, and for admins **Users**, **Configuration**, **Schedule templates** and **Skills**, under **Admin**) along with the documentation links. Nothing changes on the page until you pick one. **Back** (or Escape) slides your sessions back in, and shows the number of things that need you while they are hidden.
 
-The entry of the page, session or schedule run you are on is highlighted, with a violet bar at its left edge. The lists update as runs start and finish, without a reload. Where the sidebar narrows to icons, **+** starts a chat, the magnifier opens the session search, and **Sessions** and **Scheduled** open their pages.
+The entry of the page, session or schedule run you are on is highlighted, with a violet bar at its left edge. The lists update without a reload, as runs start and finish and as what needs you changes. **Needs you** stays in place while you scroll the lists under it, unless the window is short or you have opened a session's jobs in it. Where the sidebar narrows to icons, an exclamation mark with a number shows how many things need you and opens the **Needs you** tab, **+** starts a chat, the magnifier opens the session search, and **Sessions** and **Scheduled** open their pages.
 
 To see more of long titles, drag the sidebar's right edge to widen it, or focus the edge and use the arrow keys; double-click the edge to reset it. This browser remembers the width. The sidebar never takes so much room that the page beside it gets cramped, so on smaller windows it widens less.
+
+### What an item that needs you shows
+
+- **Title** of the session, or the name of the schedule or service account, after an icon for what happened.
+- **What happened**, such as **Needs input** or **Failed**, then the session's repository. An item about a schedule, a service account or an API key shows the details instead, such as why the schedule can't run.
+- **The service account's avatar**, at the right, when the item is about one or about a session it started.
+
+Hover a row for the full text and the time, with **As admin** when a service account's session or schedule reaches you only because you are an admin. A session's row has the same **⋯** menu and the same **Jobs** line as under **Sessions**.
 
 ### What a session's row shows
 
@@ -88,7 +97,7 @@ Hover a row for its full title, every repository it works on and when it was las
 
 ## Home
 
-**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**, **Key expired**), then **Found issues** and **Key expiring**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item, and the number next to **Notifications** in the sidebar counts them.
+**Home** (`/dashboard/`) opens with **Needs you**: what is waiting on you, up to 8 items. Questions come first, then failures (**Failed**, **CI still failing**, **Can't run**, **Paused**, **Key expired**), then **Found issues** and **Key expiring**, then **Needs attention**; newest first within each. The **Needs you** tab of the [notifications page](notifications.md#the-in-app-list) lists every item. The [sidebar](#the-app-sidebar) shows the first 3 on every page, and counts them all.
 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
@@ -373,7 +382,7 @@ A session with no saved transcript, such as one whose state expired before DAIV 
 
 When a request is ambiguous, or a decision is yours to make, the agent stops and asks instead of guessing. The run ends in the **Needs input** status, and the last turn shows a card with 1 to 4 questions. Each question offers option buttons and a free-text field. This also happens in webhook and job sessions: the same card shows wherever a run ended on a question.
 
-1. Open the session. A session that needs you also appears under **Needs you** on **Home**.
+1. Open the session. A session that needs you also appears under **Needs you**, in the sidebar and on **Home**.
 2. For each question, select an option. A question marked `Pick any that apply.` takes several, and selecting an option again clears it.
 3. If no option fits, or the question has none, type your own answer in the free-text field.
 4. Select **Answer**.

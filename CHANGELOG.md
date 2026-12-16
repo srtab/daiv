@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show a form as submitting, and ignore a second click while the server answers ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Keep an error toast until it is closed, pause other toasts while hovered or focused, and announce every toast to screen readers ([#1900](https://github.com/srtab/daiv/pull/1900))
 - Open a session page and start a run sooner, with fewer Redis round trips and a branch's merge request cached for an hour instead of a minute ([#1906](https://github.com/srtab/daiv/pull/1906))
-- Count what needs you on the sidebar's **Notifications** badge instead of unread notifications, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
+- Show what needs you in a **Needs you** group at the top of the sidebar, with a grey dot on **Notifications** for unread updates in place of the count, and open the notifications page on a **Needs you** tab, with the history under **Updates** ([#1903](https://github.com/srtab/daiv/pull/1903))
 - Show only images DAIV serves itself in agent messages, Markdown artifacts and repository memory, and only embedded media in HTML artifacts, so they can't make your browser send data to another site ([#1911](https://github.com/srtab/daiv/pull/1911))
 
 ### Added

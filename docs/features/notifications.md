@@ -40,7 +40,7 @@ DAIV reaches you through channels. In-app notifications are always on. Email, Ro
 
 | Channel | What you get | What it needs |
 |---------|--------------|---------------|
-| In-app | **Notifications** in the sidebar shows how many things need you and opens `/dashboard/notifications/`. | Nothing. |
+| In-app | **Notifications** in the sidebar opens `/dashboard/notifications/`, and a grey dot beside it marks unread updates. | Nothing. |
 | Email | A message to your account email address. | Nothing. DAIV keeps a verified email channel in sync with your account address, so there is nothing to connect. |
 | **Rocket Chat** | A direct message from the DAIV bot. | An administrator has enabled Rocket.Chat, and you have connected your `@username`. |
 | **Telegram** | A direct message from the DAIV bot. | An administrator has enabled Telegram, and you have connected your chat. |
@@ -73,7 +73,7 @@ Opening a notification marks it read, and so does opening the page it is about:
 
 Only your own notifications are marked read, never those of a teammate who opens the same page.
 
-The number next to **Notifications** in the sidebar is how many items **Needs you** lists. When nothing needs you but you have unread updates, a grey dot shows in its place. The badge and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
+The sidebar's [Needs you group](sessions.md#the-app-sidebar) shows the first 3 items of **Needs you** and how many there are. A grey dot beside **Notifications** means you have unread updates. The group, the dot and the session lists in the sidebar update live over a server-sent events stream (`GET /api/nav/events`), so a new notification or a run starting or finishing appears without a reload. The stream needs Redis. Without it, they show their values from when the page loaded.
 
 ## Connect a channel
 

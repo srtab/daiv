@@ -29,7 +29,7 @@ def unread_notification_count(request) -> dict[str, Any]:
     """Expose the authenticated user's unread notification and Needs-you counts to all templates.
 
     Provides ``unread_count`` and ``needs_you_count`` to seed the ``nav`` store in ``base_app.html``
-    (so the badge is right on first paint), and to the notifications page's tabs and Mark all as
+    (so the sidebar's counts are right on first paint), and to the notifications page's tabs and Mark all as
     read. Each is wrapped in ``SimpleLazyObject`` so its queries run only if the template
     references it — non-HTML responses (redirects, HTMX fragments, SSE) skip them entirely.
     Either is 0 when it can't be read; ``NeedsYou.of_request`` logs its own failure.
