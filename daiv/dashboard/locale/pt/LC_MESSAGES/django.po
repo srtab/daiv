@@ -428,6 +428,42 @@ msgstr "Arraste para redimensionar, faça duplo clique para repor"
 msgid "generating title…"
 msgstr "a gerar título…"
 
+#, python-format
+msgid "%(counter)s job"
+msgid_plural "%(counter)s jobs"
+msgstr[0] "%(counter)s tarefa"
+msgstr[1] "%(counter)s tarefas"
+
+#, python-format
+msgid "%(counter)s more"
+msgid_plural "%(counter)s more"
+msgstr[0] "Mais %(counter)s"
+msgstr[1] "Mais %(counter)s"
+
+#, python-format
+msgid "%(count)d failed"
+msgid_plural "%(count)d failed"
+msgstr[0] "%(count)d falhou"
+msgstr[1] "%(count)d falharam"
+
+#, python-format
+msgid "%(count)d needs input"
+msgid_plural "%(count)d need input"
+msgstr[0] "%(count)d aguarda resposta"
+msgstr[1] "%(count)d aguardam resposta"
+
+#, python-format
+msgid "%(count)d running"
+msgid_plural "%(count)d running"
+msgstr[0] "%(count)d em execução"
+msgstr[1] "%(count)d em execução"
+
+#, python-format
+msgid "%(count)d queued"
+msgid_plural "%(count)d queued"
+msgstr[0] "%(count)d em fila"
+msgstr[1] "%(count)d em fila"
+
 msgid "Start a chat"
 msgstr "Iniciar conversa"
 

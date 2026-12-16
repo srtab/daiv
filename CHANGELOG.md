@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session or schedule run you are on the same way everywhere
+- Open pages sooner for people with thousands of sessions, by turning off PostgreSQL's JIT compilation for DAIV's connections
 - Show a session you can see but not answer as read-only, saying who can answer it, instead of offering a message box the server refuses ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Match case-insensitively when the agent asks `grep` to ([#1960](https://github.com/srtab/daiv/pull/1960))
 - Move the deployment samples and the quickstart to daiv-sandbox 1.0, which by default limits a sandbox to 2 CPUs and 512 processes, gives it no Linux capabilities and runs it under gVisor when Docker has it ([#1945](https://github.com/srtab/daiv/pull/1945))
