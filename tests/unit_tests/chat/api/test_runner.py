@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from ag_ui.core.events import CustomEvent, EventType
+from asgiref.sync import sync_to_async
 from sessions.live import relay
 
 from chat.api import runner
@@ -157,11 +158,10 @@ async def test_spawned_run_ignores_broken_request_thread_executor(fake_redis):
     ``create_task`` copies that context, so the detached run inherited the binding;
     once the request unwound, asgiref marked that executor broken, and the run's next
     ORM ``a*`` call raised ``CurrentThreadExecutor already quit or is broken``. The
-    run must be spawned in a fresh context so its thread-sensitive work resolves to a
-    live, run-owned executor instead.
+    run's own ``DatabaseThread`` must take its thread-sensitive work instead.
     """
     from asgiref.current_thread_executor import CurrentThreadExecutor
-    from asgiref.sync import AsyncToSync, sync_to_async
+    from asgiref.sync import AsyncToSync
 
     # Stand in for the request's leaked-then-torn-down executor.
     broken = CurrentThreadExecutor(None)
@@ -200,6 +200,19 @@ async def test_run_to_relay_establishes_own_thread_sensitive_context(fake_redis)
 
     await runner.run_to_relay(_stub_streamer(_events))
     assert seen and seen[0] is not None
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_run_closes_the_connection_its_last_work_opened(fake_redis, thread_connection):
+    async def _events():
+        try:
+            yield CustomEvent(type=EventType.CUSTOM, name="ok", value=1)
+        finally:
+            await sync_to_async(thread_connection.open)()
+
+    await runner.supervisor.spawn(_stub_streamer(_events))
+
+    thread_connection.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize(("withdrawn", "code"), [(False, "run_cancelled"), (True, "run_withdrawn")])
