@@ -377,7 +377,8 @@ class _Take:
 
     def _apply_policy(self, survivors: list[InboxEvent]) -> None:
         """Turn the waking events the policy blocks into remembered ones, recording why. A CI failure whose merge
-        request was closed, or whose watch was turned off, since it was posted no longer wakes either."""
+        request was closed, or whose watch was turned off, or whose session's service account was deactivated, since
+        it was posted no longer wakes either."""
         reasons = WakePolicy(self.session).quiet_reasons_now(survivors)
         for event in survivors:
             if (reason := reasons.get(event.pk)) is not None:

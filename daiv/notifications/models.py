@@ -1,17 +1,23 @@
 import uuid
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models, transaction
 from django.utils import timezone
+from django.utils.text import Truncator
 from django.utils.translation import gettext_lazy as _
 
 from django_extensions.db.models import TimeStampedModel
 
+from codebase.models import ServiceAccountRepository
 from core import ui_events
 from notifications.choices import ChannelType, DeliveryStatus, EnvelopeStatus, EventType
 from notifications.classification.envelopes import validate_actionable
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def publish_unread_changed(user_id) -> None:
@@ -79,6 +85,17 @@ class Notification(TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.event_type} → {self.recipient_id}"
+
+    @classmethod
+    def fit_subject(cls, render: Callable[..., str], **names: str) -> str:
+        """The subject ``render(**names)`` gives, its longest names cut until the column holds it, so it still says
+        what happened."""
+        limit = cls._meta.get_field("subject").max_length
+        room = max(len(name) for name in names.values())
+        while len(subject := render(**names)) > limit and room > 1:
+            room -= 1
+            names = {key: Truncator(name).chars(room) for key, name in names.items()}
+        return subject[:limit]
 
     @property
     def is_read(self) -> bool:
@@ -196,11 +213,24 @@ class UserChannelBinding(TimeStampedModel):
         return f"{self.user_id}:{self.channel_type}:{self.address}"
 
 
+class RunAudienceQuerySet(models.QuerySet["RunAudience"]):
+    def still_subscribing(self) -> models.QuerySet[RunAudience]:
+        """The members who hold their run's waiting question now: stored as subscribers, active, and subscribed to the
+        session's main repository on the account's list. With none, every active admin holds it."""
+        listed = ServiceAccountRepository.objects.on_platform().filter(
+            service_account=models.OuterRef("run__user"),
+            repo_id=models.OuterRef("run__session__repo_id"),
+            subscribers=models.OuterRef("user"),
+        )
+        return self.filter(models.Exists(listed), fallback=False, user__is_active=True)
+
+
 class RunAudience(models.Model):
     """One person who hears a service account's run: its notifications and its Needs you item.
 
     Stored once, when the run ends, by :func:`notifications.audience.resolve_audience`, and never recomputed, so every
-    notifier and Needs you read the same people. ``fallback`` marks a member the admin fallback chose.
+    notifier and Needs you read the same people. A waiting question alone follows today's subscriptions
+    (:meth:`RunAudienceQuerySet.still_subscribing`). ``fallback`` marks a member the admin fallback chose.
     """
 
     run = models.ForeignKey(
@@ -211,6 +241,8 @@ class RunAudience(models.Model):
     )
     fallback = models.BooleanField(_("fallback"), default=False)
     created_at = models.DateTimeField(_("created at"), default=timezone.now, editable=False)
+
+    objects = RunAudienceQuerySet.as_manager()
 
     class Meta:
         verbose_name = _("Run audience member")

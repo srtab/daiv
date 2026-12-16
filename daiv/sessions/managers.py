@@ -132,8 +132,11 @@ class SessionQuerySet(models.QuerySet["Session"]):
         everything they may see. Beyond ``_owner_q``, a service account's session is owned by the
         subscribers of its main repository who write every repository of it and read every submodule
         it fetched (``_subscriber_q``); ``visible_to`` needs no such branch, since its readers see
-        those sessions already. Builds with no DB read.
+        those sessions already. A service account owns only the sessions whose row it owns, as in
+        ``visible_to``. Builds with no DB read.
         """
+        if user.is_service_account:
+            return self.filter(user=user)
         return self.filter(self._owner_q(user) | _subscriber_q(user))
 
     def by_owner(self, user: User) -> models.QuerySet[Session]:
@@ -141,8 +144,9 @@ class SessionQuerySet(models.QuerySet["Session"]):
 
         This is the boundary for continuing a session: chat, Stop, Retry and ``thread_id``
         jobs. A write subscriber of a service account's session passes it only while they write
-        every repository and read every fetched submodule of it. It builds with no DB read, so
-        it is safe to construct inside async query chains
+        every repository and read every fetched submodule of it. A service account passes it only
+        for its own sessions, never for a shared thread a merge request job of its ran in. It
+        builds with no DB read, so it is safe to construct inside async query chains
         (``await ...by_owner(user).aexists()``). Use :meth:`visible_to` for the broader
         "can view" surface that also includes repo-read access.
         """
@@ -341,6 +345,15 @@ class RunQuerySet(models.QuerySet["Run"]):
 
         follow_up = InboxEvent.objects.filter(kind=EventKind.LEG_FOLLOW_UP, run=models.OuterRef("pk"))
         return self.annotate(is_leg_follow_up=models.Exists(follow_up))
+
+    def service_account_questions(self) -> models.QuerySet[Run]:
+        """Service accounts' runs that wait for an answer, newest first."""
+        from accounts.models import User
+        from sessions.models import RunStatus
+
+        return self.filter(status=RunStatus.WAITING_INPUT, user__in=User.objects.service_accounts()).order_by(
+            *_NEWEST_FIRST
+        )
 
     def with_daiv_started(self) -> models.QuerySet[Run]:
         """Annotate ``daiv_started``: DAIV started the run itself, as a CI fix, a delegation resume or a coordinator's

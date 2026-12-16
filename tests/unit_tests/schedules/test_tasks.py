@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 from django.db import DatabaseError, connection
+from django.utils import timezone
 
 import pytest
 from django_tasks_db.models import DBTaskResult, get_date_max
@@ -686,6 +687,39 @@ def test_a_service_accounts_schedule_runs_on_its_defaults_where_it_names_none(se
     run = Run.objects.select_related("session").get(session__scheduled_job=schedule)
     assert (run.agent_model, run.agent_thinking_level) == expected
     assert (run.session.agent_model, run.session.agent_thinking_level) == expected
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+@pytest.mark.parametrize(("own", "ends"), [({}, True), ({"agent_model": HAIKU}, False)], ids=["default", "own-model"])
+def test_a_schedule_that_starts_on_the_default_model_ends_the_accounts_cant_run_state(service_account, own, ends):
+    User.objects.filter(pk=service_account.pk).update(
+        default_agent_model=SONNET, default_model_failing_since=timezone.now()
+    )
+    schedule = _due_daily(service_account, **own)
+
+    _dispatch()
+
+    assert Run.objects.filter(session__scheduled_job=schedule).exists()
+    assert (User.objects.get(pk=service_account.pk).default_model_failing_since is None) is ends
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("model_providers")
+@pytest.mark.parametrize(
+    "outcome",
+    [{"denied": RepositoryAccessDenied(["acme/repo"])}, {"aenqueue": RuntimeError("no queue")}],
+    ids=["denied", "every-enqueue-failed"],
+)
+def test_a_dispatch_that_starts_nothing_keeps_the_accounts_cant_run_state(service_account, outcome):
+    User.objects.filter(pk=service_account.pk).update(
+        default_agent_model=SONNET, default_model_failing_since=timezone.now()
+    )
+    _due_daily(service_account)
+
+    _dispatch(**outcome)
+
+    assert User.objects.get(pk=service_account.pk).default_model_failing_since is not None
 
 
 @pytest.mark.django_db(transaction=True)

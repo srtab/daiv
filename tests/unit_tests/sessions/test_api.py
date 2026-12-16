@@ -1207,4 +1207,4 @@ class TestServiceAccountKeySeesOnlyItsOwn:
 
         response = await client.get("/spend/records", query_params=_spend_range(), headers=_auth_headers(raw))
 
-        assert [item["person"] for item in response.json()["items"]] == [account.username]
+        assert [item["person"] for item in response.json()["items"]] == ["RT"]

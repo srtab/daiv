@@ -5,7 +5,7 @@ import logging
 from django.conf import settings
 from django.db import Error as DatabaseError
 from django.db import transaction
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
@@ -21,7 +21,8 @@ from sessions.signal_defs import (
 )
 
 from accounts.models import User
-from notifications.audience import resolve_audience
+from codebase.models import ServiceAccountRepository
+from notifications.audience import poke_question_holders, resolve_audience
 from notifications.choices import ChannelType
 from notifications.inbox_notifiers import emit_inbox_paused
 from notifications.models import Notification, RunAudience, UserChannelBinding, publish_unread_changed
@@ -159,6 +160,46 @@ def recount_needs_you_on_schedule_change(sender, instance, created=False, update
         User.poke_active_admins()
         return
     publish_unread_changed(instance.user_id)
+
+
+@receiver(
+    m2m_changed,
+    sender=ServiceAccountRepository.subscribers.through,
+    dispatch_uid="notifications.subscribers_changed_needs_you",
+)
+def recount_needs_you_on_subscription_change(sender, instance, action, reverse, **kwargs) -> None:
+    """A person subscribed to a repository on a service account's list, or taken off it, takes or leaves its waiting
+    questions there. ``instance`` is the person when the change was made from their side."""
+    if action not in ("post_add", "post_remove"):
+        return
+    if reverse:
+        poke_question_holders(user=instance)
+    else:
+        poke_question_holders(run__user=instance.service_account_id, run__session__repo_id=instance.repo_id)
+
+
+@receiver(post_delete, sender=ServiceAccountRepository, dispatch_uid="notifications.repository_unlisted_needs_you")
+def recount_needs_you_on_unlisting(sender, instance, **kwargs) -> None:
+    """A repository taken off a service account's list leaves its waiting questions there to the admins."""
+    poke_question_holders(run__user=instance.service_account_id, run__session__repo_id=instance.repo_id)
+
+
+@receiver(post_save, sender=settings.AUTH_USER_MODEL, dispatch_uid="notifications.user_activation_needs_you")
+def recount_needs_you_on_activation(sender, instance, created, update_fields=None, **kwargs) -> None:
+    """A subscriber switched off or on leaves or takes back their waiting questions; a service account's failing
+    schedules leave or enter every active admin's Needs you."""
+    if created or (update_fields is not None and "is_active" not in update_fields):
+        return
+    if not instance.is_service_account:
+        poke_question_holders(user=instance)
+    elif ScheduledJob.objects.filter(user=instance).failing().exists():
+        User.poke_active_admins()
+
+
+@receiver(pre_delete, sender=settings.AUTH_USER_MODEL, dispatch_uid="notifications.user_deleted_needs_you")
+def recount_needs_you_on_user_deletion(sender, instance, **kwargs) -> None:
+    """A deleted subscriber leaves their waiting questions; read before the deletion takes their audience rows."""
+    poke_question_holders(user=instance)
 
 
 def _read_on_visit(user, condition, what: str) -> None:

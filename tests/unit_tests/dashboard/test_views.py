@@ -1447,6 +1447,13 @@ class TestSpendExport:
         assert (rows[0]["person"], rows[0]["repo_id"]) == ('\'=HYPERLINK("http://x")', "'@acme/api")
         assert rows[0]["cost_usd"] == "1.000000"
 
+    def test_a_service_account_is_named_by_its_name(self, service_account, admin_client):
+        spend_record(spend_run(spend_session(service_account)))
+
+        _response, rows = self._csv(admin_client, scope="all")
+
+        assert [(row["person"], row["person_kind"]) for row in rows] == [("RT", "user")]
+
     def test_a_member_never_gets_a_row_from_a_private_repository(self, member_user, other_user, member_client):
         grant_read_access(member_user, "acme/api")
         spend_record(spend_run(spend_session(other_user, repo_id="acme/api")))

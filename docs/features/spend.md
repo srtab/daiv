@@ -94,7 +94,7 @@ DAIV keeps spend records with no end date and never prunes them. A record outliv
 | `kind` | `run` or `background` |
 | `task` | The background task, or empty |
 | `trigger_type` | The run's trigger type, or empty |
-| `person`, `person_kind` | The DAIV username, the external username, the deleted user's name or `DAIV`; and `user`, `external`, `deleted` or `daiv` |
+| `person`, `person_kind` | The DAIV username, the service account's name, the external username, the deleted user's name or `DAIV`; and `user`, `external`, `deleted` or `daiv` |
 | `repo_id`, `session_id`, `run_id`, `schedule_id` | What the spend served; `run_id` is the jobs API's `job_id` |
 | `model`, `provider`, `provider_name` | The model, and the slug and name of the provider that served it |
 | `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`, `reasoning_tokens`, `total_tokens` | Tokens by kind; cache reads and writes are part of the input, reasoning part of the output |

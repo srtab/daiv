@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, F, Max, Q, Subquery
+from django.db.models import Count, F, Max, Q
 from django.http import Http404, HttpResponse, HttpResponseBase
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -38,6 +38,7 @@ from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
 from core.ui_events import redis_connections
 from core.utils import is_htmx
+from sessions.admin_notice import AdminNotice
 from sessions.artifacts import ArtifactKind, guess_content_type, open_artifact_file
 from sessions.conf import settings as sessions_settings
 from sessions.delegation import LegRun
@@ -79,8 +80,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from django.db.models import QuerySet
-
-    from accounts.models import User
 
 
 POLL_INTERVAL = 2.0
@@ -656,19 +655,9 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["live_run_stoppable"] = bool(live and live.stoppable)
         non_terminal = [r for r in runs if r.status not in RunStatus.terminal()]
         ctx["in_flight_ids"] = ",".join(str(r.id) for r in non_terminal) if is_in_flight else ""
-        ctx["fallback_account"] = self._fallback_account(session)
+        ctx["admin_notice"] = AdminNotice.for_viewer(session, runs, self.request.user)
 
         return ctx
-
-    def _fallback_account(self, session: Session) -> User | None:
-        """The service account that owns ``session``, for an admin viewer while its audience is the admin fallback:
-        no audience run yet, or one whose stored audience is the fallback or missing."""
-        account = session.service_account
-        if not self.request.user.is_admin or account is None:
-            return None
-        audience_run = Run.objects.ended_by_session_owner(session.pk, account.pk).values("pk")[:1]
-        chosen = Run.objects.filter(pk=Subquery(audience_run), audience__fallback=False).exists()
-        return None if chosen else account
 
 
 class RunDownloadMarkdownView(LoginRequiredMixin, DetailView):

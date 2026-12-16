@@ -4,6 +4,10 @@ A service account's run is one whose ``user`` is a service account. Nobody reads
 each of its runs gets an audience when it ends: stored once as :class:`~notifications.models.RunAudience` rows and
 never recomputed, so every notifier and Needs you read the same people. The audience is the run's eligible
 subscribers; with none, it is the admin fallback: every active admin.
+
+In Needs you alone, a waiting question moves with its repository's subscribers: to every active admin while none of its
+stored subscribers still subscribes, and back once one does. Nothing is stored or sent when it moves, so each change
+that can move one has the people it leaves or reaches recount (:func:`poke_question_holders`).
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
-from sessions.models import Run
+from sessions.models import Run, RunStatus
 
 from accounts.models import User
 from codebase.authorization import get_access_level, viewable_repo_ids
@@ -58,6 +62,7 @@ def resolve_audience(run: Run) -> list[User]:
 
     The run's row lock makes the run-end receiver and a notifier that race for one run store one audience between
     them; the lock and the insert sit in a savepoint, so a failure inside an outer transaction rolls back only them.
+    Storing a question's subscribers has the admins recount too: until then Needs you listed it to them.
     """
     if stored := _stored(run):
         return stored
@@ -74,9 +79,25 @@ def resolve_audience(run: Run) -> list[User]:
         )
         if fallback:
             logger.warning("Run %s on %s has no eligible subscriber; every active admin hears it", run.pk, run.repo_id)
+        elif run.status == RunStatus.WAITING_INPUT:
+            User.poke_active_admins()
         for member in members:
             publish_unread_changed(member.pk)
     return members
+
+
+def poke_question_holders(**heard: object) -> None:
+    """Have everyone between whom a waiting question can move recount Needs you once the transaction commits: the stored
+    subscribers of the waiting runs whose ``RunAudience`` rows match ``heard``, and every active admin."""
+    waiting = RunAudience.objects.filter(fallback=False, run__status=RunStatus.WAITING_INPUT, **heard)
+    members = set(
+        RunAudience.objects.filter(run__in=waiting.values("run"), fallback=False).values_list("user_id", flat=True)
+    )
+    if not members:
+        return
+    for member_pk in members:
+        publish_unread_changed(member_pk)
+    User.poke_active_admins()
 
 
 def audience_ids(run: Run) -> set[int]:

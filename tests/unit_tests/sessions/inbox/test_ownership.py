@@ -141,6 +141,20 @@ class TestClaimRules:
         assert web_url.endswith(f"/sessions/{other.session_id}/")
         assert await _events(other.session_id) == []
 
+    async def test_both_notices_name_a_service_account_by_its_name(self, service_account):
+        ownerless, rts = await _publishing_run(None), await _publishing_run(service_account)
+        bobs = await _publishing_run(await _user("bob"))
+        await _claim(ownerless)
+        await _claim(rts)
+        [taken] = await _events(ownerless.session_id)
+        assert "a session of RT" in taken.payload["text"]
+        await MergeRequestOwnership.objects.aupdate(session_id=bobs.session_id, owner_id=bobs.user_id)
+
+        await _claim(rts, sha="0a1b2c3d")
+
+        [published] = await _events(bobs.session_id)
+        assert published.payload["owner_username"] == "RT"
+
     async def test_a_deleted_owners_session_counts_as_no_row_for_the_same_person(self):
         alice = await _user("alice")
         gone, current = await _publishing_run(alice), await _publishing_run(alice)

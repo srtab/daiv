@@ -18,6 +18,8 @@ Answering a session means sending it a message, answering its question, retrying
 
 A [service account's](../getting-started/accounts.md#service-accounts) session is also yours when you [subscribe](../getting-started/accounts.md#subscribe-people-to-a-service-accounts-repositories) to its main repository on the service account's list, write every repository of the session and read every submodule DAIV checked out in it. An admin who subscribes needs only the subscription. Your reply runs as you, not as the service account: the new run is yours, it counts against your spend and your rate limit, and it uses your own MCP servers. The page says so above the message box: `Your reply runs as you: your spend, your rate limit and your MCP servers.`
 
+A service account's API keys answer and stop only the sessions the service account owns. Its [jobs on a merge request](jobs-api.md#run-a-job-on-a-merge-request) still run in the session that owns the merge request, whoever owns that session.
+
 When you can see a session but not answer it, a bar with a lock takes the message box's place and says why, and the question card's options are disabled:
 
 | When | The bar says |
@@ -84,7 +86,7 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 - **Needs input**: your session's latest run asked you a question. The item leaves when you answer.
 - **Failed**: your session's latest run failed. The item leaves once a newer run starts in the session (**Retry** starts one), once you run the same prompt on the same repository again, or 14 days after the failure. The session stays in **Sessions**. A run you cancelled does not count.
 - **CI still failing**: DAIV's CI watch on a merge request gave up. The item shows for 7 days.
-- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](../getting-started/accounts.md#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model or a job of the account runs on its default model again.
+- **Can't run**: one of your schedules cannot start its runs. The item leaves when the schedule starts a run again or you pause it. An admin also gets one for an active service account whose [default model can't be used](../getting-started/accounts.md#a-service-account-that-cant-run), saying since when; it leaves when an admin saves the account's model, or when a job or a scheduled run of the account starts on its default model again.
 - **Paused**: DAIV stopped waking one of your sessions on its own after [runs in a row that nobody asked for](#the-session-inbox). The item leaves when you send a message or start a run in the session.
 - **Key expired**: for an admin, an active service account's API key [has expired](../getting-started/accounts.md#when-a-service-accounts-key-is-about-to-expire). The item says since when, and leaves when an admin revokes the key.
 - **Found issues** and **Needs attention**: the latest run of a job you started, here, through the API or from your editor, was classified that way. The item shows for 7 days, because a fix made outside DAIV leaves no trace DAIV can see. Findings of schedules, merge request and issue mentions, CI fixes and delegated jobs are not listed; they reach you as notifications.
@@ -92,7 +94,7 @@ To see more of long titles, drag the sidebar's right edge to widen it, or focus 
 
 A session counts once, as the first of these it matches: a question in a session whose CI watch gave up shows as **Needs input**. A session a coordinator delegated is not listed; the coordinator's session is. A session with no activity for 90 days leaves the list.
 
-A [service account's](../getting-started/accounts.md#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. Its failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's. Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
+A [service account's](../getting-started/accounts.md#service-accounts) sessions show in the **Needs you** of the people who hear its runs: its eligible subscribers, or every active admin when none is eligible. A question moves to every active admin once none of the subscribers who heard it is active and still subscribes ([When a waiting question moves to the admins](../getting-started/accounts.md#when-a-waiting-question-moves-to-the-admins)). An active service account's failing schedules, the account itself while it can't run, and each of its keys in its last 14 days or past its expiry show in every active admin's, and leave while the account is [inactive](../getting-started/accounts.md#deactivate-a-service-account). Their items show the service account's avatar and name beside the repository, and an item an admin got as an admin shows an **As admin** pill, except the account's own **Can't run**, **Key expiring** and **Key expired** items, which reach only admins. They leave as yours do: a newer run in the session, such as a subscriber's or an admin's answer, takes an item off, and so does the service account sending the same prompt on the same repository again in a new session.
 
 Below **Needs you**, Home shows **Your week**: what the runs in your own sessions came to over the last 7 days. A column per day is stacked by outcome (**Changed code**, **Done, no changes**, **Needed you**, **Failed**), and the section lists the merge requests those runs worked on and where you started work from. A day's column opens your sessions that ran that day. Your recent sessions are in the [app sidebar](#the-app-sidebar).
 
@@ -457,6 +459,8 @@ A run acts as the person whose request woke it:
 - A run that DAIV woke for a CI failure acts as the session's owner. A run that resumes a finished delegated batch acts as the user who delegated it, muted when their run was.
 
 DAIV stops waking a session on its own after 3 runs in a row that nobody asked for, and tells the owner, or the people who hear the session's runs when a [service account](../getting-started/accounts.md#service-accounts) owns it. It still remembers CI failures and finished delegated batches. Sending a message or mentioning DAIV picks the session up again.
+
+While a service account is inactive, a CI failure doesn't wake the sessions it owns: they only remember it, and **Up next** shows `not fixing: the service account is inactive`.
 
 ## Linking back to sessions
 

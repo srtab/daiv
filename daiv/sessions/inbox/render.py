@@ -65,6 +65,7 @@ _QUIET_REASONS = {
     QuietReason.BUDGET_SPENT: "the CI fix attempts are spent",
     QuietReason.WATCH_OFF: "the CI watch is off",
     QuietReason.RUN_LIMIT: "too many runs in a row started without a person",
+    QuietReason.ACCOUNT_INACTIVE: "the service account is inactive",
 }
 _CI_STATUS: dict[str, str] = {
     EventKind.CI_FAILED: "FAILED",

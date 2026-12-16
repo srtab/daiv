@@ -131,10 +131,13 @@ class AccountDefaults:
         await default_model_refused.asend_robust(sender=type(self.user), account=self.user, model=self.default_model)
         raise UnusableDefaultModelError(self.user, self.default_model)
 
-    async def aaccepted(self) -> None:
-        """A job that runs on the account's default model was accepted, so its failure streak, if any, ends."""
+    def accepted(self) -> None:
+        """A run on the account's default model was accepted, so its failure streak, if any, ends. SYNC ONLY."""
         if self.user is not None and self.default_model:
-            await sync_to_async(self.user.end_default_model_streak)()
+            self.user.end_default_model_streak()
+
+    async def aaccepted(self) -> None:
+        await sync_to_async(self.accepted)()
 
 
 def fill_account_defaults(

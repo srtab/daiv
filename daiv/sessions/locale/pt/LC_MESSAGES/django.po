@@ -973,6 +973,12 @@ msgstr "sem tentativas restantes"
 msgid "CI fixing is off"
 msgstr "a correção de CI está desligada"
 
+msgid "the service account is inactive"
+msgstr "a conta de serviço está inativa"
+
+msgid "The service account is inactive"
+msgstr "A conta de serviço está inativa"
+
 #, python-format
 msgid "paused after %(n)s runs in a row"
 msgstr "em pausa após %(n)s execuções seguidas"
@@ -1674,6 +1680,14 @@ msgstr "Auto · por repositório"
 
 msgid "You got this as an admin."
 msgstr "Recebeu isto como administrador."
+
+#, python-format
+msgid "%(repo)s is no longer on %(account)s's list, so every admin can see its question."
+msgstr "%(repo)s já não está na lista de %(account)s, por isso todos os administradores podem ver a sua pergunta."
+
+#, python-format
+msgid "Nobody who was asked this question is an active subscriber of %(repo)s now, so every admin can see it."
+msgstr "Ninguém a quem esta pergunta foi feita é agora um subscritor ativo de %(repo)s, por isso todos os administradores a podem ver."
 
 #, python-format
 msgid "No subscriber of %(repo)s can read it, so DAIV asked every admin. Add a subscriber on %(account)s's page so the right person hears next time."

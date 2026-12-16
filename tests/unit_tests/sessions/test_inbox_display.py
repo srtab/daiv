@@ -28,6 +28,7 @@ def session(db) -> Session:
         ("ci_failed", "budget_spent", "not fixing: out of attempts"),
         ("ci_failed", "watch_off", "not fixing: CI fixing is off"),
         ("ci_failed", "run_limit", "not fixing: paused after 3 runs in a row"),
+        ("ci_failed", "account_inactive", "not fixing: the service account is inactive"),
         ("delegation_finished", "run_limit", "not acting: paused after 3 runs in a row"),
     ],
 )

@@ -1,8 +1,11 @@
 import logging
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models.sql.compiler import SQLCompiler
 from django.utils import timezone
 
 import pytest
@@ -141,6 +144,52 @@ class TestResolveAudience:
         assert [u.username for u in members] == ["dora"]
         assert _members(run) == {"dora"}
         assert not caplog.records
+
+    def test_a_rival_that_stores_before_the_lock_is_granted_wins(self, people, service_account):
+        run = _run(service_account, status=RunStatus.WAITING_INPUT)
+        compile_sql = SQLCompiler.as_sql
+
+        def lock_granted_after_the_rival(compiler, *args, **kwargs):
+            if compiler.query.select_for_update:
+                RunAudience.objects.get_or_create(run=run, user=people["bob"])
+            return compile_sql(compiler, *args, **kwargs)
+
+        with patch.object(SQLCompiler, "as_sql", lock_granted_after_the_rival):
+            members = resolve_audience(run)
+
+        assert [u.username for u in members] == ["bob"]
+        assert _members(run) == {"bob"}
+
+
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite takes no row lock")
+@pytest.mark.django_db(transaction=True)
+def test_two_callers_at_once_store_one_audience(people, service_account):
+    run = _run(service_account, status=RunStatus.WAITING_INPUT)
+    both_found_none = threading.Barrier(2, timeout=10)
+    real_stored, read_before = audience._stored, threading.local()
+
+    def stored(r):
+        members = real_stored(r)
+        if not getattr(read_before, "lock", False):
+            read_before.lock = True
+            both_found_none.wait()
+        return members
+
+    def resolve():
+        try:
+            return [member.username for member in resolve_audience(run)]
+        finally:
+            connection.close()
+
+    with (
+        patch.object(audience, "_stored", side_effect=stored),
+        patch.object(audience, "eligible_subscribers", side_effect=[[people["bob"]], [people["dora"]]]),
+        ThreadPoolExecutor(2) as pool,
+    ):
+        first, second = (future.result() for future in [pool.submit(resolve) for _ in range(2)])
+
+    assert first == second
+    assert _members(run) == set(first)
 
 
 @pytest.mark.django_db

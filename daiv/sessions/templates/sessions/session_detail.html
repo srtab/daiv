@@ -203,14 +203,14 @@
           <a href="{% url 'session_new_chat' %}" class="btn-accent btn-sm">{% translate "New session" %}</a>
         </div>
       {% endif %}
-      {% if fallback_account %}
+      {% if admin_notice %}
         <div class="notice notice--attn mb-4" data-testid="admin-fallback-notice">
           {% icon "users" "notice__icon" %}
           <div>
             <p class="notice__title">{% translate "You got this as an admin." %}</p>
             <p class="notice__body">
-              {% blocktranslate with account=fallback_account.name repo=session.repo_id %}No subscriber of {{ repo }} can read it, so DAIV asked every admin. Add a subscriber on {{ account }}'s page so the right person hears next time.{% endblocktranslate %}
-              <a href="{% url 'service_account_detail' fallback_account.pk %}" class="link">{% blocktranslate with account=fallback_account.name %}Open {{ account }}'s page{% endblocktranslate %}</a>
+              {{ admin_notice.text }}
+              <a href="{% url 'service_account_detail' admin_notice.account.pk %}" class="link">{% blocktranslate with account=admin_notice.account.name %}Open {{ account }}'s page{% endblocktranslate %}</a>
             </p>
           </div>
         </div>

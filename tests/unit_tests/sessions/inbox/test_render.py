@@ -167,12 +167,17 @@ class TestContext:
             "merge request."
         ]
 
-    def test_a_quiet_ci_failure_says_why_the_agent_was_not_woken(self):
-        quiet = _event(EventKind.CI_FAILED, ci_payload(), wake=False, reason=QuietReason.ALREADY_EXAMINED)
+    @pytest.mark.parametrize(
+        ("reason", "text"),
+        [
+            (QuietReason.ALREADY_EXAMINED, "you already examined this commit"),
+            (QuietReason.ACCOUNT_INACTIVE, "the service account is inactive"),
+        ],
+    )
+    def test_a_quiet_ci_failure_says_why_the_agent_was_not_woken(self, reason, text):
+        quiet = _event(EventKind.CI_FAILED, ci_payload(), wake=False, reason=reason)
 
-        assert (
-            RunInput([quiet]).context().endswith("You were not asked to act on it: you already examined this commit.")
-        )
+        assert RunInput([quiet]).context().endswith(f"You were not asked to act on it: {text}.")
 
     def test_a_comment_quote_is_cut(self):
         text = RunInput([_comment("x" * (QUOTE_MAX_CHARS + 50))]).context()

@@ -181,6 +181,9 @@ class Ownerships:
 
     @staticmethod
     def _username(session: Session) -> str:
+        """Whom the notice names as ``session``'s: its person's username, or its service account's name."""
+        if (account := session.service_account) is not None:
+            return account.name
         return session.user.username if session.user is not None else session.external_username or "someone"
 
     def _merge_request(self, session: Session, iid: int) -> str:

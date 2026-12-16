@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import ast
+import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
+from django.apps import apps
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 
@@ -14,6 +18,7 @@ from notifications.service_account_notifiers import emit_default_model_refused, 
 from notifications.services import notify
 
 from accounts.models import APIKey, User
+from tests.unit_tests.translation_stub import catalog
 
 pytestmark = pytest.mark.django_db
 
@@ -121,6 +126,47 @@ def test_a_person_or_a_missing_account_tells_no_one(admins, member_user):
     emit_default_model_refused(999_999, "off:model-x")
 
     assert not Notification.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("now", "ending"),
+    [(FAILING_SINCE - timedelta(days=1), '…" expires on Dec 12, 2026'), (FAILING_SINCE, '…" expired on Dec 12, 2026')],
+    ids=["expiring", "expired"],
+)
+def test_a_key_alert_with_the_longest_names_keeps_what_happened_and_when(longest_named, admins, now, ending):
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    name = "k" * APIKey._meta.get_field("name").max_length
+    key = APIKey.objects.create(
+        user=longest_named, name=name, prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
+    )
+
+    emit_key_expiry(key, now)
+
+    notifications = Notification.objects.all()
+    assert len(notifications) == 2
+    for notification in notifications:
+        assert len(notification.subject) <= 255
+        assert "a…'s API key \"k" in notification.subject
+        assert notification.subject.endswith(ending)
+        assert longest_named.name in notification.body
+        assert name in notification.body
+
+
+@pytest.mark.parametrize("now", [FAILING_SINCE - timedelta(days=1), FAILING_SINCE], ids=["expiring", "expired"])
+def test_a_key_alert_in_portuguese_names_the_account_and_no_integration(service_account, admins, now):
+    po = Path(apps.get_app_config("notifications").path, "locale/pt/LC_MESSAGES/django.po")
+    pairs = re.findall(r'^msgid (".+")\nmsgstr (".+")$', po.read_text(encoding="utf-8"), re.MULTILINE)
+    _, prefix, hashed = APIKey.objects.key_generator.generate()
+    key = APIKey.objects.create(
+        user=service_account, name="RT production", prefix=prefix, hashed_key=hashed, expires_at=FAILING_SINCE
+    )
+
+    with catalog({ast.literal_eval(msgid): ast.literal_eval(msgstr) for msgid, msgstr in pairs}):
+        emit_key_expiry(key, now)
+
+    body = Notification.objects.filter(recipient=admins[0]).get().body
+    assert "RT pode não mostrar um erro." in body
+    assert "scrip" not in body
 
 
 @pytest.mark.parametrize(

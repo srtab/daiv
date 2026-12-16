@@ -16,6 +16,7 @@ from sessions.multi_repo import ais_multi_repo, aload_extra_repos
 from accounts.models import APIKey, User
 from codebase.authorization import assert_can_run
 from codebase.conf import settings as codebase_settings
+from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import amake_event
@@ -923,7 +924,6 @@ async def test_completion_as_a_service_account_on_an_unlisted_repo_returns_404_a
     from django.core.cache import cache
 
     from codebase.authorization import assert_can_run
-    from codebase.models import RepositoryCatalog, ServiceAccountRepository
 
     await cache.aclear()
     for slug in ("group/repo", "group/listed"):
@@ -2132,6 +2132,31 @@ async def test_who_can_t_answer_it_is_refused_without_a_run(
     assert response.status_code == status
     assert captured_runs == []
     assert await Run.objects.filter(session=session).acount() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_service_account_neither_answers_nor_stops_a_thread_it_only_ran_in(
+    client: TestAsyncClient, service_account, platform, real_run_access, fake_redis, captured_runs, patched_streamer
+):
+    from django.core.cache import cache
+
+    await cache.aclear()
+    await RepositoryCatalog.objects.acreate(provider=platform, slug=WEB_SHOP, synced_at=timezone.now())
+    await sync_to_async(subscribe)(service_account, WEB_SHOP)
+    _key, raw = await APIKey.objects.create_key(user=service_account, name="RT key")
+    session = await _rt_thread(service_account)
+    await Session.objects.filter(pk=session.pk).aupdate(user=None)
+
+    answered = await _answer(client, raw, session)
+    await Session.objects.filter(pk=session.pk).aupdate(active_run_id="r-9")
+    stopped = await client.post(
+        "/chat/cancel", json={"thread_id": session.thread_id, "run_id": "r-9"}, headers=_auth_headers(raw)
+    )
+
+    assert (answered.status_code, stopped.status_code) == (403, 404)
+    assert captured_runs == []
+    assert await Run.objects.filter(session=session).acount() == 1
+    assert (await Session.objects.aget(pk=session.pk)).active_run_id == "r-9"
 
 
 @pytest.mark.django_db(transaction=True)

@@ -858,6 +858,38 @@ def _owns(user: User, session: Session) -> tuple[bool, bool]:
 
 
 @pytest.mark.django_db
+class TestServiceAccountOwnership:
+    def test_it_owns_its_sessions_and_no_shared_thread_it_ran_in(self, service_account, member_user, platform):
+        subscribe(service_account, "acme/web-shop")
+        own, shared, persons = (
+            Session.objects.create(
+                thread_id=str(uuid.uuid4()), origin=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop", user=owner
+            )
+            for owner in (service_account, None, member_user)
+        )
+        for session in (own, shared, persons):
+            Run.objects.create(
+                session=session, trigger_type=SessionOrigin.API_JOB, repo_id="acme/web-shop", user=service_account
+            )
+
+        assert [_owns(service_account, session) for session in (own, shared, persons)] == [
+            (True, True),
+            (False, False),
+            (False, False),
+        ]
+
+    def test_a_person_still_owns_the_shared_thread_they_ran_in(self, member_user):
+        shared = Session.objects.create(
+            thread_id=str(uuid.uuid4()), origin=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop"
+        )
+        Run.objects.create(
+            session=shared, trigger_type=SessionOrigin.MR_WEBHOOK, repo_id="acme/web-shop", user=member_user
+        )
+
+        assert _owns(member_user, shared) == (True, True)
+
+
+@pytest.mark.django_db
 class TestSubscriberOwnership:
     @pytest.fixture
     def rt_session(self, service_account, platform) -> Session:
