@@ -144,7 +144,7 @@ class TestPublishTarget:
         assert pub_cls.call_args.args[1] is workspace
 
     async def test_it_hands_the_publisher_the_runs_session_links(self):
-        links = AsyncMock()
+        links = object()
 
         pub_cls = await _publish(checkpointed_mr=None, current_ref="master", session_links=links)
 
@@ -289,7 +289,7 @@ class TestExtraRepos:
         return draft, agent
 
     async def test_recover_draft_publishes_sibling_drafts(self):
-        workspace, links = FakeWorkspace(), AsyncMock()
+        workspace, links = FakeWorkspace(), object()
         sibling_publishes = AsyncMock(return_value=[_SIBLING_DRAFT])
 
         draft, agent = await self._recover(

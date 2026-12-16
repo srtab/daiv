@@ -14,6 +14,7 @@ from langsmith import testing as t
 from automation.agent.agent_settings import RunOverrides, resolve_agent_settings
 from automation.agent.deferred.conf import settings as deferred_settings
 from automation.agent.model_spec import _BARE_NAME_HEURISTICS
+from automation.agent.session_links import SessionLinks
 from automation.agent.usage_tracking import build_usage_summary, track_usage_metadata
 from core.constants import ModelName
 from core.site_settings import site_settings
@@ -119,9 +120,10 @@ def require_provider_for_model(model_spec: str) -> None:
         pytest.skip(f"{env_var} has no real key; cannot run against {model_spec!r}.")
 
 
-def agent_settings_on(model_name: str, ctx: RuntimeCtx) -> AgentSettings:
-    """A run's settings with ``model_name`` alone as its agent chain, at the site's thinking level."""
-    site = site_settings.snapshot()
+def agent_settings_on(model_name: str, ctx: RuntimeCtx, **site_overrides: Any) -> AgentSettings:
+    """A run's settings with ``model_name`` alone as its agent chain, at the site's thinking level, on a site that
+    sets ``site_overrides``."""
+    site = replace(site_settings.snapshot(), **site_overrides)
     run = RunOverrides(model_names=(model_name,), agent_thinking_level=site.agent_thinking_level)
     return resolve_agent_settings(site=site, repo=ctx.config, run=run)
 
@@ -274,10 +276,11 @@ async def run_agent_once(
     interrupt_on: dict[str, bool] | None = None,
     ask_user_enabled: bool = True,
     delegator: JobDelegator | None = None,
+    site_overrides: dict[str, Any] | None = None,
 ) -> dict:
     """One fresh agent run in an ``eval_sandbox``; returns the run's final state, with ``changed_paths``: the
     clone's ``git status --porcelain`` lines after the run. ``prompt`` is the user's message, or the run's whole
-    input; ``delegator`` binds the ``delegate_jobs`` tools."""
+    input; ``delegator`` binds the ``delegate_jobs`` tools, and ``site_overrides`` sets site settings for the run."""
     from langgraph.checkpoint.memory import InMemorySaver
 
     from automation.agent.constants import REPO_PATH
@@ -286,7 +289,7 @@ async def run_agent_once(
 
     async with eval_sandbox() as (ctx, session):
         agent = await create_daiv_agent(
-            settings=agent_settings_on(model_name, ctx),
+            settings=agent_settings_on(model_name, ctx, **(site_overrides or {})),
             ctx=ctx,
             auto_commit_changes=False,
             checkpointer=InMemorySaver(),
@@ -295,7 +298,7 @@ async def run_agent_once(
             mcp_tools=await default_mcp_tools(),
             ask_user_enabled=ask_user_enabled,
             delegator=delegator,
-            session_url=EVAL_SESSION_URL,
+            session_links=SessionLinks(detail=EVAL_SESSION_URL, merge_request=f"{EVAL_SESSION_URL}merge-request/"),
         )
         messages = [{"role": "user", "content": prompt}] if isinstance(prompt, str) else list(prompt)
         result = await agent.ainvoke({"messages": messages}, context=ctx, config={"configurable": {"thread_id": "1"}})

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
+from deepagents.middleware._utils import append_to_system_message
 from deepagents.middleware.memory import MemoryMiddleware
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
 
 from automation.agent.constants import AGENTS_MEMORY_PATH
 
@@ -13,21 +13,38 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from deepagents.backends import BackendProtocol
-    from langchain_core.messages.content import ContentBlock
 
 logger = logging.getLogger("daiv.agent")
 
 
 class AgentsMemoryMiddleware(MemoryMiddleware):
-    """deepagents' memory, with ``session_prompt`` as the last block of the system prompt.
+    """Load the repository's agent instruction files into the system prompt, wrapped in ``system_prompt``, and end it
+    with ``session_prompt``.
+
+    Sources are the configured context file (skipped when ``.daiv.yml`` sets it to ``null``) and
+    ``AGENTS_MEMORY_PATH``. It keeps deepagents' ``MemoryMiddleware`` name, so passing it to ``create_deep_agent``
+    alongside ``memory=`` replaces the default one in place.
 
     ``session_prompt`` is the text that differs in every session. Nothing appends to the system prompt after this
-    slot, so all that sessions on a repository share stays ahead of it, and it sits past the cache breakpoint the
-    base class puts on the instruction files. Takes deepagents' own slot by name.
+    slot, so all that sessions on a repository share stays ahead of it, and it sits past the cache breakpoint on the
+    instruction files.
     """
 
-    def __init__(self, *, session_prompt: str | None = None, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
+    def __init__(
+        self,
+        backend: BackendProtocol,
+        repo_root: str,
+        context_file_name: str | None,
+        system_prompt: str,
+        *,
+        session_prompt: str | None = None,
+    ) -> None:
+        super().__init__(
+            backend=backend,
+            sources=[f"{repo_root}/{name}" for name in (context_file_name, AGENTS_MEMORY_PATH) if name],
+            add_cache_control=True,
+            system_prompt=system_prompt,
+        )
         self._session_prompt = session_prompt
 
     @property
@@ -38,33 +55,7 @@ class AgentsMemoryMiddleware(MemoryMiddleware):
         request = super().modify_request(request)
         if self._session_prompt is None:
             return request
-        shared = request.system_message.content_blocks if request.system_message else []
-        block = cast("ContentBlock", {"type": "text", "text": f"\n\n{self._session_prompt}"})
-        return request.override(system_message=SystemMessage(content_blocks=[*shared, block]))
-
-
-def build_agents_memory_middleware(
-    backend: BackendProtocol,
-    repo_root: str,
-    context_file_name: str | None,
-    system_prompt: str,
-    *,
-    session_prompt: str | None = None,
-) -> AgentsMemoryMiddleware:
-    """Load the repository's agent instruction files into the system prompt, wrapped in ``system_prompt``, and end it
-    with ``session_prompt``.
-
-    Sources are the configured context file (skipped when ``.daiv.yml`` sets it to ``null``) and
-    ``AGENTS_MEMORY_PATH``. The instance keeps deepagents' ``MemoryMiddleware`` name, so passing it to
-    ``create_deep_agent`` alongside ``memory=`` replaces the default one in place.
-    """
-    return AgentsMemoryMiddleware(
-        backend=backend,
-        sources=[f"{repo_root}/{name}" for name in (context_file_name, AGENTS_MEMORY_PATH) if name],
-        add_cache_control=True,
-        system_prompt=system_prompt,
-        session_prompt=session_prompt,
-    )
+        return request.override(system_message=append_to_system_message(request.system_message, self._session_prompt))
 
 
 MEMORY_SECTION_HEADER = (

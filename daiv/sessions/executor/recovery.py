@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from automation.agent.context import RuntimeCtx
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
-    from automation.agent.session_links import SessionLinksResolver
+    from automation.agent.session_links import SessionLinks
     from automation.agent.workspace.base import Workspace
     from codebase.base import MergeRequest
 
@@ -28,7 +28,7 @@ async def recover_draft(
     thread_id: str,
     workspace: Workspace,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
     on_publish: Callable[[dict[str, Any]], None] | None = None,
 ) -> PublishOutcome | None:
     """Publish a draft merge request from the agent's checkpoint after the agent raised; return the main repository's
@@ -93,7 +93,7 @@ async def _recover_submodule_drafts(
     thread_id: str,
     workspace: Workspace,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
 ) -> tuple[list[RepoPublish], dict[str, str]]:
     """The main repository's submodules, published as drafts before it, and the commits it records for them."""
     from automation.agent.publishers import apublish_submodules
@@ -116,7 +116,7 @@ async def _recover_main_draft(
     thread_id: str,
     workspace: Workspace,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
     record: Mapping[str, str],
 ) -> PublishOutcome | None:
     """The main repository's outcome when its publish went through: its ``recorded`` says which submodule commits
@@ -152,7 +152,7 @@ async def _recover_extra_repo_drafts(
     thread_id: str,
     workspace: Workspace,
     settings: AgentSettings,
-    session_links: SessionLinksResolver | None,
+    session_links: SessionLinks | None,
 ) -> list[RepoPublish]:
     from automation.agent.publishers import apublish_extra_repos
 

@@ -10,8 +10,8 @@ from memory.models import RepositoryMemory
 from automation.agent.constants import AGENTS_MEMORY_PATH
 from automation.agent.middlewares.memory import (
     MEMORY_SECTION_HEADER,
+    AgentsMemoryMiddleware,
     RepositoryMemoryMiddleware,
-    build_agents_memory_middleware,
 )
 from codebase.repo_config import RepositoryConfig
 from core.models import SiteConfiguration
@@ -136,21 +136,21 @@ async def test_never_raises_on_lookup_failure():
 
 
 def test_agents_memory_loads_the_context_file_and_the_agents_directory_file():
-    memory = build_agents_memory_middleware(StateBackend(), "/repo", "CONTEXT.md", "<m>{agent_memory}</m>")
+    memory = AgentsMemoryMiddleware(StateBackend(), "/repo", "CONTEXT.md", "<m>{agent_memory}</m>")
 
     assert memory.sources == ["/repo/CONTEXT.md", f"/repo/{AGENTS_MEMORY_PATH}"]
     assert memory.system_prompt == "<m>{agent_memory}</m>"
 
 
 def test_agents_memory_skips_a_context_file_disabled_in_the_repo_config():
-    memory = build_agents_memory_middleware(StateBackend(), "/repo", None, "<m>{agent_memory}</m>")
+    memory = AgentsMemoryMiddleware(StateBackend(), "/repo", None, "<m>{agent_memory}</m>")
 
     assert memory.sources == [f"/repo/{AGENTS_MEMORY_PATH}"]
 
 
 def _system_blocks(session_prompt: str | None) -> list[dict]:
     """The system prompt's blocks as the instruction files' middleware hands them to an Anthropic model."""
-    memory = build_agents_memory_middleware(
+    memory = AgentsMemoryMiddleware(
         StateBackend(), "/repo", "AGENTS.md", "<m>{agent_memory}</m>", session_prompt=session_prompt
     )
     request = ModelRequest(

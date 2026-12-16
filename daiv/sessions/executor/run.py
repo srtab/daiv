@@ -65,7 +65,6 @@ if TYPE_CHECKING:
     from automation.agent.events import PublishResultRecorder
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
-    from automation.agent.session_links import SessionLinksResolver
     from automation.agent.usage_tracking import CostAwareUsageMetadataCallbackHandler
     from automation.agent.workspace.base import Workspace
     from automation.agent.workspace.browser import SandboxBrowser
@@ -249,10 +248,10 @@ class AgentRun:
     """The built agent and what it runs with. ``usage`` tallies the run's tokens and cost, subagents included.
     ``thread_id`` is the graph's thread: the session's, or a fresh one for a one-shot run. ``workspace`` is where the
     agent works; draft recovery publishes through it, and the executor releases its sandbox session. ``settings`` is
-    what the run resolved once, and ``session_links`` what builds the links they allow; draft recovery publishes with
-    both. ``publish`` holds the last publish result the run dispatched. ``fast_forward`` is what bringing a warm
-    sandbox's checkout up to the remote branch did before the agent started; ``None`` when nothing was tried (a fresh
-    checkout, or a one-shot run)."""
+    what the run resolved once, and ``session_links`` the links to its session; draft recovery publishes with both.
+    ``publish`` holds the last publish result the run dispatched. ``fast_forward`` is what bringing a warm sandbox's
+    checkout up to the remote branch did before the agent started; ``None`` when nothing was tried (a fresh checkout,
+    or a one-shot run)."""
 
     ctx: RuntimeCtx
     agent: CompiledStateGraph[Any, RuntimeCtx]
@@ -261,7 +260,7 @@ class AgentRun:
     thread_id: str
     workspace: Workspace
     settings: AgentSettings
-    session_links: SessionLinksResolver | None
+    session_links: SessionLinks | None
     publish: PublishResultRecorder | None = None
     fast_forward: FastForward | None = None
 
@@ -674,7 +673,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]
             await _persist_resolved_agent(spec, model=model, thinking_level=settings.agent.thinking_level or "")
-            session_links = _session_links(spec, settings)
+            session_links = await _abuild_session_links(spec.thread_id)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
             await workspace.aresolve_browser(site)
@@ -697,7 +696,6 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 tool_media_store=RunToolMediaStore(),
                 mcp_tools=await mcp_listing,
                 session_links=session_links,
-                session_url=await _asession_url(spec),
                 is_merged=_is_merged,
                 delegator=delegator,
                 **spec.agent_options,
@@ -823,26 +821,11 @@ def _build_workspace(ctx: RuntimeCtx) -> Workspace:
     )
 
 
-def _session_links(spec: RunSpec, settings: AgentSettings) -> SessionLinksResolver | None:
-    """What builds the session's links when the run publishes; ``None`` for a one-shot run, which has no session, or
-    when the settings turn them off."""
-    if spec.thread_id is None or not settings.features.session_link:
+async def _abuild_session_links(thread_id: str | None) -> SessionLinks | None:
+    """The session's absolute links; ``None`` for a one-shot run, which has no session, or when they can't be built: a
+    link is cosmetic, so it never fails the run."""
+    if thread_id is None:
         return None
-    return partial(_abuild_session_links, spec.thread_id)
-
-
-async def _asession_url(spec: RunSpec) -> str | None:
-    """The session's absolute URL for the agent's prompt, whatever the session-link switches say; ``None`` for a
-    one-shot run, or when it can't be built."""
-    if spec.thread_id is None:
-        return None
-    links = await _abuild_session_links(spec.thread_id)
-    return links.detail if links is not None else None
-
-
-async def _abuild_session_links(thread_id: str) -> SessionLinks | None:
-    """The session's absolute links; ``None`` when they can't be built: a link is cosmetic, so it never fails the run
-    or its publish."""
     kwargs = {"thread_id": thread_id}
     try:
         return await sync_to_async(

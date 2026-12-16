@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.git_state import MergedCheck
-    from automation.agent.session_links import SessionLinksResolver
+    from automation.agent.session_links import SessionLinks
     from automation.agent.workspace.base import Workspace
 
 
@@ -440,7 +440,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             large patches never stream through ``STATE_SNAPSHOT`` events.
         workspace: The run's workspace; its git backs the pre-run check and patch capture, and the publisher uses it.
         settings: The run's resolved agent settings.
-        session_links: What builds the links the publisher puts in the commit and the merge request; ``None`` for none.
+        session_links: The links the publisher puts in the commit and the merge request; ``None`` for none.
         is_merged: Whether a merge request an earlier turn recorded was merged; a turn off its branch then forgets it.
             ``None`` keeps it.
         fork_branch: Whether a turn with no merge request of its own leaves an open one on the checked-out branch
@@ -472,7 +472,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
         skip_ci: bool = False,
         auto_commit_changes: bool = True,
         capture_patch: bool = False,
-        session_links: SessionLinksResolver | None = None,
+        session_links: SessionLinks | None = None,
         is_merged: MergedCheck | None = None,
         fork_branch: bool = False,
     ) -> None:

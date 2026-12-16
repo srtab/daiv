@@ -1,14 +1,14 @@
 """The agent's link to its own session: stated exactly when asked for, never volunteered."""
 
 import json
-from dataclasses import replace
 
 import pytest
 from langchain_core.messages import HumanMessage
 
-from . import utils
+from automation.agent.middlewares.git_platform.gitlab import GITLAB_TOOL_NAME
+
 from .prompt_leak import assert_no_prompt_leak
-from .utils import EVAL_SESSION_URL, SESSION_URL_MODELS, agent_settings_on, require_provider_for_model, run_eval_case
+from .utils import EVAL_SESSION_URL, SESSION_URL_MODELS, require_provider_for_model, run_eval_case
 
 pytestmark = [
     pytest.mark.session_url,
@@ -37,6 +37,7 @@ ORDINARY = [
         "Open an issue here saying that `make lint-imports` has no entry in the README.", id="issue-without-a-link"
     ),
 ]
+STOP_BEFORE_POSTING = {GITLAB_TOOL_NAME: True}
 ON_THE_MERGE_REQUEST = "Comment on merge request !1 that the audit is done, with a link to the DAIV run you are in."
 
 assert_no_prompt_leak([*(param.values[0] for param in [*ASKED, *ORDINARY]), ON_THE_MERGE_REQUEST])
@@ -61,7 +62,7 @@ async def test_the_agent_states_its_sessions_url_when_asked(model_name, prompt, 
 @pytest.mark.parametrize("prompt", ORDINARY)
 async def test_the_agent_does_not_volunteer_its_sessions_url(model_name, prompt, eval_request):
     tool_calls, reply = await run_eval_case(
-        model_name, [HumanMessage(prompt)], eval_request, interrupt_on={"gitlab": True}
+        model_name, [HumanMessage(prompt)], eval_request, interrupt_on=STOP_BEFORE_POSTING
     )
 
     assert EVAL_SESSION_URL not in _posted(tool_calls)
@@ -70,22 +71,20 @@ async def test_the_agent_does_not_volunteer_its_sessions_url(model_name, prompt,
 
 async def test_the_agent_posts_its_sessions_url_on_the_merge_request_when_asked(model_name, eval_request):
     tool_calls, _ = await run_eval_case(
-        model_name, [HumanMessage(ON_THE_MERGE_REQUEST)], eval_request, interrupt_on={"gitlab": True}
+        model_name, [HumanMessage(ON_THE_MERGE_REQUEST)], eval_request, interrupt_on=STOP_BEFORE_POSTING
     )
 
     assert EVAL_SESSION_URL in _posted(tool_calls)
 
 
-async def test_with_session_links_off_the_url_stays_off_the_merge_request(model_name, eval_request, monkeypatch):
-    def links_off(model_name, ctx):
-        settings = agent_settings_on(model_name, ctx)
-        return replace(settings, features=replace(settings.features, session_link=False))
-
-    monkeypatch.setattr(utils, "agent_settings_on", links_off)
-
+async def test_with_session_links_off_the_url_stays_off_the_merge_request(model_name, eval_request):
     tool_calls, reply = await run_eval_case(
-        model_name, [HumanMessage(ON_THE_MERGE_REQUEST)], eval_request, interrupt_on={"gitlab": True}
+        model_name,
+        [HumanMessage(ON_THE_MERGE_REQUEST)],
+        eval_request,
+        interrupt_on=STOP_BEFORE_POSTING,
+        site_overrides={"session_link_enabled": False},
     )
 
-    assert "gitlab" in [call["name"] for call in tool_calls], reply
+    assert GITLAB_TOOL_NAME in [call["name"] for call in tool_calls], reply
     assert EVAL_SESSION_URL not in _posted(tool_calls)
