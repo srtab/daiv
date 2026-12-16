@@ -56,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
 - Fix a forged webhook being able to start a run as someone else or put words in another account's comment ([#1916](https://github.com/srtab/daiv/pull/1916))
-- Fix the web app hanging until a restart, after pages left while loading or requests sharing a connection had used up its pool of database connections
+- Fix the web app hanging until a restart, after pages left while loading or requests sharing a connection had used up its pool of database connections ([#1973](https://github.com/srtab/daiv/pull/1973))
 - Fix **Back to sign in** reloading the page that asks for an emailed sign-in code instead of leaving it ([#1968](https://github.com/srtab/daiv/pull/1968))
 - Fix being signed out 30 days after signing in even when you use DAIV every day: a session now lasts 30 days from your last visit ([#1955](https://github.com/srtab/daiv/pull/1955))
 - Fix a `SiteConfiguration not available` error in Sentry on each deploy that adds a site configuration field, and a changed jobs rate limit needing a restart ([#1948](https://github.com/srtab/daiv/pull/1948), [#1961](https://github.com/srtab/daiv/pull/1961))
