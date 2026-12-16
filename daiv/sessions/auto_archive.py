@@ -3,13 +3,12 @@ from __future__ import annotations
 import logging
 
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
 from asgiref.sync import sync_to_async
 
 from sessions.live.notify import session_changed
-from sessions.models import ArchivedMerge, MergeRequestOwnership, Session, SessionRepository
+from sessions.models import ArchivedMerge, Session
 
 logger = logging.getLogger("daiv.sessions")
 
@@ -26,7 +25,8 @@ class MergeArchive:
     someone has unarchived since.
 
     A session it archives is marked ``archived_by_merge``, which lets a job continue it (:meth:`reopen`); one a person
-    archived refuses the job.
+    archived refuses the job. One it leaves listed moves off the merged branch at once, an archived one when it is
+    unarchived.
     """
 
     def __init__(self, repo_id: str, merge_request_iid: int) -> None:
@@ -45,16 +45,19 @@ class MergeArchive:
     @transaction.atomic
     def _archive(self) -> list[str]:
         on_it = Session.objects.on_merge_request(self.merge_request_iid, repo_id=self.repo_id)
-        if not on_it.exists():
+        archived_ats = dict(on_it.values_list("pk", "archived_at"))
+        if not archived_ats:
             return []
         _, created = ArchivedMerge.objects.get_or_create(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
         if not created:
             return []
-        candidates = list(on_it.filter(archived_at__isnull=True).values_list("pk", flat=True))
+        candidates = [pk for pk, archived_at in archived_ats.items() if archived_at is None]
         archived = self._archive_idle(candidates)
-        Session.objects.filter(pk__in=candidates, archived_at__isnull=True).without_open_merge_request().update(
-            archive_pending=True
-        )
+        still_listed = Session.objects.filter(pk__in=candidates, archived_at__isnull=True)
+        still_listed.without_open_merge_request().update(archive_pending=True)
+        for session in still_listed.select_for_update().order_by("pk"):
+            if session.leave_merged_branches():
+                session_changed(session.pk)
         return archived
 
     @classmethod
@@ -72,29 +75,25 @@ class MergeArchive:
     def reopen(cls, session: Session) -> None:
         """Unarchive ``session`` for a job that continues it, when a merge archived it. SYNC ONLY, with the session row
         locked."""
-        if session.archived_by_merge and cls._unarchive(session):
+        if session.archived_by_merge:
+            cls._unarchive(session)
             session_changed(session.pk, needs_you=True)
 
     @classmethod
     @transaction.atomic
     def unarchive(cls, thread_id: str) -> bool:
         """Unarchive ``thread_id`` for a person, whoever archived it; returns whether it was archived. SYNC ONLY."""
-        return cls._unarchive(Session.objects.select_for_update().get(pk=thread_id))
-
-    @staticmethod
-    def _unarchive(session: Session) -> bool:
-        """Unarchive the locked ``session``, unless it is not archived. Each of its repositories left on a merged branch
-        goes back to its default one, so new changes open a merge request instead of reaching the merged one."""
+        session = Session.objects.select_for_update().get(pk=thread_id)
         if session.archived_at is None:
             return False
-        session.archived_at, session.archived_by_merge = None, False
-        if session.is_merged_branch(session.ref):
-            session.ref = ""
-        session.save(update_fields=["archived_at", "archived_by_merge", "ref"])
-        published = MergeRequestOwnership.objects.published_from(OuterRef("repo_id"), OuterRef("ref"))
-        on_branch = SessionRepository.objects.annotate(branch_merged=Subquery(published.values("merged")[:1]))
-        on_branch.filter(session=session, branch_merged=True).update(ref="")
+        cls._unarchive(session)
         return True
+
+    @staticmethod
+    def _unarchive(session: Session) -> None:
+        session.archived_at, session.archived_by_merge = None, False
+        session.save(update_fields=["archived_at", "archived_by_merge"])
+        session.leave_merged_branches()
 
     @staticmethod
     def _archive_idle(thread_ids: list[str]) -> list[str]:

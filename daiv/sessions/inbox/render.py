@@ -96,6 +96,13 @@ _FAST_FORWARDED = {
     "diverged": "Your working copy could not be fast-forwarded because you have unpublished commits.",
 }
 
+_MOVED_TO_DEFAULT_BRANCH = {
+    "advanced": "Your working copy was moved to the latest commit of the default branch.",
+    "replaced": "Your working copy was moved to the latest commit of the default branch.",
+    "diverged": "Your working copy could not be moved to the latest commit of the default branch because you have "
+    "unpublished commits.",
+}
+
 
 @dataclass
 class _Entry:
@@ -123,14 +130,15 @@ class RunInput:
     async def aof_run(cls, run: Run) -> RunInput:
         return await sync_to_async(cls.of_run)(run)
 
-    def render(self, run: Run, *, fast_forward: FastForward | None = None) -> RenderedInput:
-        """The input for ``run`` from its events, and what bringing its checkout up to the remote branch did."""
+    def render(self, run: Run, *, fast_forward: FastForward | None = None, branch: str | None = None) -> RenderedInput:
+        """The input for ``run`` from its events, and what bringing its checkout up to the remote ``branch`` did:
+        ``run.ref`` unless given, blank when the checkout left its branch for the default one."""
         # Deferred: ``sessions.signals`` imports this module at app load, and the agent stack must not load with it.
         from langchain_core.messages import HumanMessage
 
         from automation.agent.synthetic import synthetic_message
 
-        context = self.context(fast_forward=fast_forward, branch=run.ref)
+        context = self.context(fast_forward=fast_forward, branch=run.ref if branch is None else branch)
         return RenderedInput(
             context=synthetic_message(context, kind=INBOX_CONTEXT_KIND) if context else None,
             request=HumanMessage(content=self.request(), id=run.message_id or None),
@@ -189,9 +197,10 @@ class RunInput:
         )
 
     def context(self, *, fast_forward: FastForward | None = None, branch: str = "") -> str:
-        """The context message's text for the events, or ``""`` when no line is due."""
+        """The context message's text for the events, or ``""`` when no line is due. A blank ``branch`` is the default
+        one, which a warm checkout can reach from the merged branch its session left."""
         position = {event.pk: index for index, event in enumerate(self.events)}
-        moved = _FAST_FORWARDED.get(fast_forward or "")
+        moved = (_FAST_FORWARDED if branch else _MOVED_TO_DEFAULT_BRANCH).get(fast_forward or "")
         entries: list[_Entry] = []
         for chain in self._chains():
             newest = chain[-1]
@@ -218,14 +227,14 @@ class RunInput:
                     )
                 )
         pushes = [entry for entry in entries if entry.kind == EventKind.BRANCH_PUSHED]
-        if moved and pushes:
+        if moved and pushes and branch:
             pushes[-1].lines[-1] = f"{pushes[-1].lines[-1]} {moved}"
             pushes[-1].collapsible = False
         elif moved:
             entries.append(
                 _Entry(
                     position=len(self.events),
-                    lines=[f"- The branch {branch} moved on the remote. {moved}"],
+                    lines=[f"- The branch {branch} moved on the remote. {moved}" if branch else f"- {moved}"],
                     kind="",
                     collapsible=False,
                 )

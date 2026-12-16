@@ -7,7 +7,7 @@ import pytest
 from asgiref.sync import sync_to_async
 from sandbox_envs.models import SandboxEnvironment, Visibility
 from sessions.admission import AdmissionError, RepoAccessError
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
+from sessions.models import ArchivedMerge, Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
 from sessions.multi_repo import (
     THREAD_NOT_FOUND,
     FetchedSubmodule,
@@ -28,7 +28,7 @@ from sessions.services import RepoTarget
 from automation.agent.references import RefIn
 from codebase.authorization import RepositoryAccessDenied
 from codebase.base import MergeRequestDiffStats
-from tests.unit_tests.sessions.conftest import make_task_result
+from tests.unit_tests.sessions.conftest import amake_merged_ownership, make_task_result
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -450,6 +450,26 @@ async def test_persist_extra_repo_state_without_an_mr():
 
     refs = {row.repo_id: row.ref for row in await aload_extra_repos(session.thread_id)}
     assert refs == {"g/pushed": "", "g/local": "feat/local", "g/detached": ""}
+
+
+async def test_a_branch_that_merged_during_the_run_is_not_put_back_on_its_row():
+    session = await _session_with_rows("g/idle", "g/reviewed", "g/next")
+    for repo_id, branch in (("g/idle", "daiv/idle"), ("g/next", "daiv/next")):
+        await amake_merged_ownership(session, branch, repo_id=repo_id, merge_request_iid=3)
+    await ArchivedMerge.objects.acreate(repo_id="g/reviewed", merge_request_iid=3)
+    await SessionRepository.objects.filter(session=session).aupdate(merge_request_iid=3)
+
+    await apersist_extra_repo_state(
+        session.thread_id,
+        [
+            _publish("g/idle", current_ref="daiv/idle"),
+            _publish("g/reviewed", current_ref="feat/theirs"),
+            _publish("g/next", iid=4, branch="daiv/next-2", published=True),
+        ],
+    )
+
+    refs = {row.repo_id: row.ref for row in await aload_extra_repos(session.thread_id)}
+    assert refs == {"g/idle": "", "g/reviewed": "", "g/next": "daiv/next-2"}
 
 
 def _sub(repo_id: str, path: str = "libs/core", **publish):

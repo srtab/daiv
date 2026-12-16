@@ -36,7 +36,7 @@ from sessions.executor.lock import (
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
-from sessions.models import PublishStatus, Run, RunStatus, publish_field_updates
+from sessions.models import MergeRequestOwnership, PublishStatus, Run, RunStatus, publish_field_updates
 from sessions.multi_repo import (
     FetchedSubmodule,
     aload_extra_repos,
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from langgraph.types import StateSnapshot
 
     from automation.agent.agent_settings import AgentSettings
-    from automation.agent.context import RuntimeCtx
+    from automation.agent.context import RepoHandle, RuntimeCtx
     from automation.agent.events import PublishResultRecorder
     from automation.agent.git_state import RepoPublish
     from automation.agent.publishers import PublishOutcome
@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from automation.agent.workspace.browser import SandboxBrowser
     from automation.agent.workspace.git_manager import FastForward
     from automation.agent.workspace.session import SandboxSession
+    from codebase.base import MergeRequest
     from sessions.executor.spec import RunSpec
     from sessions.live.relay import RunRelay
 
@@ -635,6 +636,9 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
         run_contexts.push_async_callback(_discard, mcp_listing)
         checkpointer = await run_contexts.enter_async_context(checkpoints)
         checkpointed = await _checkpointed_values(checkpointer, thread_id) if sandbox_spec.enabled else {}
+        extra_repos = [
+            ExtraRepo(row.repo_id, "" if row.repo_id in hints.merged_parents else row.ref) for row in extra_rows
+        ]
         ctx = await run_contexts.enter_async_context(
             set_runtime_ctx(
                 repo_id=spec.repo_id,
@@ -643,9 +647,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 issue=spec.issue,
                 merge_request=None if main_merged else spec.merge_request,
                 fallback_ref_on_missing=spec.fallback_ref_on_missing,
-                extra_repos=[
-                    ExtraRepo(row.repo_id, "" if row.repo_id in hints.merged_parents else row.ref) for row in extra_rows
-                ],
+                extra_repos=extra_repos,
                 access=PersonRepoAccess(spec.run_id),
                 submodule_branches=hints.branches,
                 submodule_pins=hints.pins,
@@ -677,6 +679,9 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
             await workspace.aresolve_browser(site)
             fast_forward = await _fast_forward(spec, ctx, workspace)
+            await _move_to_default_branch(
+                spec, ctx, workspace, {extra.repo_id for extra in extra_repos if not extra.ref}
+            )
             delegator = (
                 await SessionJobDelegator.afor(spec.thread_id)
                 if spec.thread_id is not None and settings.features.orchestration
@@ -692,6 +697,7 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
                 tool_media_store=RunToolMediaStore(),
                 mcp_tools=await mcp_listing,
                 session_links=session_links,
+                is_merged=_is_merged,
                 delegator=delegator,
                 **spec.agent_options,
             )
@@ -755,22 +761,43 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
 
 
 async def _fast_forward(spec: RunSpec, ctx: RuntimeCtx, workspace: Workspace) -> FastForward | None:
-    """Bring a warm sandbox's checkout up to the remote branch, which someone may have pushed to since the session's
-    last run; a fresh checkout is already there. Best-effort: logged, and the run works from what it has."""
+    """Bring the main repository's checkout up to the remote branch, which someone may have pushed to since the
+    session's last run."""
+    if spec.thread_id is None or ctx.repo.head_detached or not ctx.repo.ref:
+        return None
+    return await _catch_up(spec, workspace, ctx.repo)
+
+
+async def _move_to_default_branch(spec: RunSpec, ctx: RuntimeCtx, workspace: Workspace, repo_ids: set[str]) -> None:
+    """Bring the checkouts of the extra repositories ``repo_ids`` to the default branch the run starts them from. One
+    left on the merged branch it had would publish the merged changes again."""
+    for handle in ctx.extra_repos:
+        if handle.repo_id in repo_ids:
+            await _catch_up(spec, workspace, handle)
+
+
+async def _catch_up(spec: RunSpec, workspace: Workspace, handle: RepoHandle) -> FastForward | None:
+    """Bring ``handle``'s checkout in a warm sandbox up to its remote branch; a fresh one is already there.
+    Best-effort: logged, and the run works from what it has."""
+    from automation.agent.workspace.git_manager import PublishScope
     from automation.agent.workspace.session import SandboxAcquisition
 
-    session = workspace.session
-    if spec.thread_id is None or session is None or session.acquisition is not SandboxAcquisition.WARM:
+    if workspace.session is None or workspace.session.acquisition is not SandboxAcquisition.WARM:
         return None
-    if ctx.repo.head_detached or not ctx.repo.ref:
-        return None
-    from automation.agent.workspace.git_manager import PublishScope
-
     try:
-        return await workspace.fast_forward(ctx.repo.ref, scope=PublishScope.from_config(ctx.config.checkout))
+        git = await workspace.for_repo(handle).authenticated_git()
+        return await git.fast_forward(handle.current_ref, scope=PublishScope.from_config(handle.config.checkout))
     except Exception:
-        logger.exception("executor: could not fast-forward the checkout for thread_id=%s", spec.thread_id)
+        logger.exception(
+            "executor: could not fast-forward the checkout of %s for thread_id=%s", handle.repo_id, spec.thread_id
+        )
         return None
+
+
+async def _is_merged(merge_request: MergeRequest) -> bool:
+    return await MergeRequestOwnership.objects.ais_merged_branch(
+        merge_request.repo_id, merge_request.source_branch, merge_request_iid=merge_request.merge_request_id
+    )
 
 
 def _build_workspace(ctx: RuntimeCtx) -> Workspace:

@@ -742,16 +742,17 @@ class TestSessionBranch:
         assert (run.pk, run.ref) == (next_run.pk, "daiv/new-branch")
         assert (await _state(chat)).run_id == run.pk
 
-    async def test_a_follow_up_keeps_its_job_id_when_it_follows_the_session_to_a_new_branch(self, enqueue):
+    @pytest.mark.parametrize("branch", ["daiv/new-branch", ""], ids=["published", "merged"])
+    async def test_a_follow_up_keeps_its_job_id_when_it_follows_the_session_to_a_new_branch(self, enqueue, branch):
         session = await amake_session(ref="chore/x")
         job = await _queued_next_run(session, trigger=SessionOrigin.API_JOB)
         payload = {"prompt": "Bump it", "trigger_type": SessionOrigin.API_JOB, "ref": ""}
         await amake_event(session, EventKind.FOLLOW_UP_JOB, payload=payload, run=job)
-        await Session.objects.filter(pk=session.pk).aupdate(ref="daiv/new-branch")
+        await Session.objects.filter(pk=session.pk).aupdate(ref=branch)
 
         run = await Drain(session.thread_id).astart()
 
-        assert (run.pk, run.ref) == (job.pk, "daiv/new-branch")
+        assert (run.pk, run.ref) == (job.pk, branch)
 
     async def test_a_next_run_another_request_holds_on_its_branch_stays_there(self, enqueue):
         session = await amake_session(ref="chore/x")

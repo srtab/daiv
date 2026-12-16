@@ -82,6 +82,7 @@ if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
     from automation.agent.artifacts import ArtifactStore
     from automation.agent.delegation import JobDelegator
+    from automation.agent.git_state import MergedCheck
     from automation.agent.session_links import SessionLinksResolver
     from automation.agent.tool_media import ToolMediaStore
     from automation.agent.workspace.base import Workspace
@@ -196,6 +197,7 @@ async def create_daiv_agent(
     middleware: list[AgentMiddleware] | None = None,
     ask_user_enabled: bool = True,
     session_links: SessionLinksResolver | None = None,
+    is_merged: MergedCheck | None = None,
     delegator: JobDelegator | None = None,
     fork_branch: bool = False,
 ):
@@ -222,6 +224,8 @@ async def create_daiv_agent(
         ask_user_enabled: Whether the agent may stop to ask the user; off when nobody can answer during the run.
         session_links: What builds the run's session links, from the run executor, for the publish to put in the commit
             and the merge request; ``None`` publishes without them.
+        is_merged: Whether a merge request an earlier turn recorded was merged, from the run executor, so a run that has
+            left its branch forgets it; ``None`` keeps it.
         delegator: What starts ``delegate_jobs`` sub-jobs, from the run executor unless the repository turns
             orchestration off; ``None`` binds no ``delegate_jobs`` tool.
         fork_branch: Whether the run publishes to a new branch and merge request even when the checked-out branch
@@ -358,6 +362,7 @@ async def create_daiv_agent(
             auto_commit_changes=auto_commit_changes,
             capture_patch=capture_patch,
             session_links=session_links,
+            is_merged=is_merged,
             fork_branch=fork_branch,
         ),
         GitPlatformMiddleware(git_platform=ctx.git_platform, backend=backend),

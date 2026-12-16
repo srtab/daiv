@@ -377,7 +377,9 @@ class ChatRunStreamer:
         the run."""
         try:
             run_input = await RunInput.aof_run(self.chat_run)
-            context = run_input.render(self.chat_run, fast_forward=run.fast_forward).context
+            # ``_on_context_ready`` moved ``chat_run.ref`` to the branch the clone landed on.
+            branch = self.ref if self.chat_run.ref == self.ref else ""
+            context = run_input.render(self.chat_run, fast_forward=run.fast_forward, branch=branch).context
             if context is not None:
                 turn.context_message_id = context.id
                 await run.agent.aupdate_state(run.config, {"messages": [context]}, as_node="model")

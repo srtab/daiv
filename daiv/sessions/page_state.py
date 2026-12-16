@@ -102,10 +102,8 @@ async def aload_session_state(session: Session, user: User, *, always_look_up_me
 
     def finish() -> SessionState:
         # The pill is the working branch, as the live stream's ``_applyRepoState`` couples it to the merge request;
-        # ``Session.ref`` lags it on any run that never synced back, until that branch is merged.
-        thread_ref = (merge_request or {}).get("working_branch") or session.ref
-        if thread_ref != session.ref and session.is_merged_branch(thread_ref):
-            thread_ref = session.ref
+        # ``Session.ref`` lags it on any run that never synced back.
+        thread_ref = session.branch_unless_left((merge_request or {}).get("working_branch") or session.ref)
         turns = interleave_inbox_events(
             annotated if hydrated.messages else annotated + expired_run_turns(runs, annotated),
             runs,

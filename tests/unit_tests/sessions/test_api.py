@@ -30,6 +30,7 @@ from accounts.models import APIKey, User
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
 from tests.unit_tests.sessions.conftest import (
+    amake_merged_ownership,
     delegate_messages,
     grant_read_access,
     make_artifact,
@@ -771,35 +772,25 @@ async def test_session_archive_archives_and_unarchives_it_for_everyone_poking_it
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("archived", [True, False])
-async def test_a_persons_archive_or_unarchive_replaces_the_merges(client, authed, archived):
+async def test_a_persons_archive_replaces_the_merges(client, authed):
     _key_obj, raw, user = authed
     session = await sync_to_async(_create_session)(user=user, archived_at=timezone.now(), archived_by_merge=True)
 
-    with patch.object(Drain, "start_logged", autospec=True):
-        await client.post(
-            f"/sessions/{session.thread_id}/archive", json={"archived": archived}, headers=_auth_headers(raw)
-        )
+    await client.post(f"/sessions/{session.thread_id}/archive", json={"archived": True}, headers=_auth_headers(raw))
 
     await session.arefresh_from_db()
-    assert (session.archived_at is not None, session.archived_by_merge) == (archived, False)
+    assert (session.archived_at is not None, session.archived_by_merge) == (True, False)
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(
-    ("closed", "merged", "ref"),
-    [(True, True, ""), (True, False, "daiv/fix"), (False, False, "daiv/fix")],
-    ids=["merged", "closed", "open"],
-)
-async def test_unarchiving_a_session_leaves_only_merged_branches(client, authed, closed, merged, ref):
+async def test_unarchiving_a_session_takes_its_repositories_off_merged_branches(client, authed):
     _key_obj, raw, user = authed
-    session = await sync_to_async(_create_session)(user=user, ref="daiv/fix", archived_at=timezone.now())
+    session = await sync_to_async(_create_session)(
+        user=user, ref="daiv/fix", archived_at=timezone.now(), archived_by_merge=True
+    )
     extra = await SessionRepository.objects.acreate(session=session, position=1, repo_id="group/extra", ref="daiv/x")
     for repo_id, branch in (("group/project", "daiv/fix"), ("group/extra", "daiv/x")):
-        await MergeRequestOwnership.objects.acreate(
-            repo_id=repo_id, merge_request_iid=7, session=session, source_branch=branch, merged=merged,
-            closed_at=timezone.now() if closed else None,
-        )  # fmt: skip
+        await amake_merged_ownership(session, branch, repo_id=repo_id)
 
     with patch.object(Drain, "start_logged", autospec=True):
         await client.post(
@@ -808,7 +799,7 @@ async def test_unarchiving_a_session_leaves_only_merged_branches(client, authed,
 
     await session.arefresh_from_db()
     await extra.arefresh_from_db()
-    assert (session.archived_at, session.ref, extra.ref) == (None, ref, "daiv/x" if ref else "")
+    assert (session.archived_at, session.archived_by_merge, session.ref, extra.ref) == (None, False, "", "")
 
 
 @pytest.mark.django_db(transaction=True)

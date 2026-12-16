@@ -18,7 +18,15 @@ from sessions.admission import AdmissionError, aadmit, aassert_repo_access
 from sessions.inbox import kinds
 from sessions.merge_request_runs.service import MergeRequestRuns
 from sessions.merge_request_runs.starter import Caller, Request
-from sessions.models import Run, RunStatus, Session, SessionOrigin, SessionRepository, SessionSubmodule
+from sessions.models import (
+    MergeRequestOwnership,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    SessionRepository,
+    SessionSubmodule,
+)
 from sessions.services import (
     BatchSubmitResult,
     RepoTarget,
@@ -139,27 +147,34 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
     """Keep each extra repository's working branch, MR (title, draft flag) and change size on its row, so the next
     turn continues there.
 
-    A failed publish leaves its row alone; a blank ref is never written, since it means the default branch. A
-    submodule's entry is left to :func:`apersist_submodule_state`.
+    A failed publish leaves its row alone; a blank ref is never written, since it means the default branch, and neither
+    is a branch that merged while the run worked on it. A submodule's entry is left to
+    :func:`apersist_submodule_state`.
     """
+    rows = {row.repo_id: row for row in await aload_extra_repos(thread_id)}
     for rp in publishes:
-        if rp.error or rp.submodule_path:
+        row = rows.get(rp.repo_id)
+        if rp.error or rp.submodule_path or row is None:
             continue
         fields: dict[str, Any] = {}
         if rp.merge_request is not None:
+            branch, iid = rp.merge_request.source_branch, rp.merge_request.merge_request_id
             fields.update(
-                ref=rp.merge_request.source_branch,
-                merge_request_iid=rp.merge_request.merge_request_id,
+                merge_request_iid=iid,
                 merge_request_web_url=rp.merge_request.web_url or "",
                 merge_request_title=rp.merge_request.title,
                 merge_request_draft=rp.merge_request.draft,
             )
-        elif not rp.published and rp.current_ref:
-            fields["ref"] = rp.current_ref
+        else:
+            branch, iid = "" if rp.published else rp.current_ref, row.merge_request_iid
+        if branch not in ("", row.ref) and not await MergeRequestOwnership.objects.ais_merged_branch(
+            rp.repo_id, branch, merge_request_iid=iid
+        ):
+            fields["ref"] = branch
         if rp.diff_stats is not None:
             fields["diff_stats"] = rp.diff_stats.model_dump()
         if fields:
-            await SessionRepository.objects.filter(session_id=thread_id, repo_id=rp.repo_id).aupdate(**fields)
+            await SessionRepository.objects.filter(pk=row.pk).aupdate(**fields)
 
 
 def max_session_repositories() -> int:

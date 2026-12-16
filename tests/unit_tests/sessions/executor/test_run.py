@@ -4,7 +4,7 @@ import json
 import uuid
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, Mock, call, patch
 
 from django.contrib.sites.models import Site
 from django.urls import reverse
@@ -54,6 +54,7 @@ from automation.agent.session_links import SessionLinks
 from automation.agent.validators import AgentConfigurationError
 from automation.agent.workspace.browser import SandboxBrowser
 from automation.agent.workspace.disk import DiskWorkspace
+from automation.agent.workspace.git_manager import GitManager
 from automation.agent.workspace.git_runners import LocalGitRunner
 from automation.agent.workspace.sandbox import SandboxWorkspace
 from automation.agent.workspace.session import SandboxSession
@@ -68,6 +69,7 @@ from tests.unit_tests.automation.agent.conftest import make_merge_request
 from tests.unit_tests.conftest import (
     SAMPLE_QUESTION_PAYLOAD,
     FakeSandboxClient,
+    FakeWorkspace,
     agent_settings,
     ask_user_question_messages,
     sandbox_spec,
@@ -146,6 +148,7 @@ async def test_it_builds_the_context_and_the_agent_from_the_spec():
         tool_media_store=ANY,
         mcp_tools=stack.list_tools.return_value,
         session_links=ANY,
+        is_merged=ANY,
         delegator=ANY,
     )
     stack.langsmith.assert_called_once_with(
@@ -1335,6 +1338,7 @@ async def test_it_hands_the_extra_options_to_the_clone_and_the_agent():
         tool_media_store=ANY,
         mcp_tools=[],
         session_links=ANY,
+        is_merged=ANY,
         delegator=ANY,
         capture_patch=True,
     )
@@ -2702,18 +2706,20 @@ class TestSessionArchive:
 
 
 class TestFastForward:
-    def _workspace(self, acquisition, result="advanced"):
+    def _workspace(self, acquisition, git=None):
         from automation.agent.workspace.session import SandboxAcquisition
 
         session = SimpleNamespace(acquisition=getattr(SandboxAcquisition, acquisition))
-        return SimpleNamespace(session=session, fast_forward=AsyncMock(return_value=result))
+        return FakeWorkspace(session=session, git=git or Mock(fast_forward=AsyncMock(return_value="advanced")))
 
     def _ctx(self, *, ref="chore/x", detached=False):
         from codebase.repo_config import Checkout
 
+        config = SimpleNamespace(checkout=Checkout(submodules=True, lfs=True))
         return SimpleNamespace(
-            repo=SimpleNamespace(ref=ref, head_detached=detached),
-            config=SimpleNamespace(checkout=Checkout(submodules=True, lfs=True)),
+            repo=SimpleNamespace(
+                repo_id="g/main", ref=ref, current_ref=ref, head_detached=detached, config=config, workspace_path="/w"
+            )
         )
 
     async def test_a_warm_sandbox_is_brought_up_to_the_remote_branch(self):
@@ -2724,7 +2730,7 @@ class TestFastForward:
         workspace = self._workspace("WARM")
 
         assert await _fast_forward(make_spec(), self._ctx(), workspace) == "advanced"
-        workspace.fast_forward.assert_awaited_once_with("chore/x", scope=PublishScope(submodules=True, lfs=True))
+        workspace.git.fast_forward.assert_awaited_once_with("chore/x", scope=PublishScope(submodules=True, lfs=True))
 
     @pytest.mark.parametrize(
         ("acquisition", "ctx", "thread_id"),
@@ -2735,28 +2741,69 @@ class TestFastForward:
         from sessions.executor.run import _fast_forward
 
         workspace = self._workspace(acquisition)
-        spec = make_spec(thread_id=thread_id) if thread_id else make_spec(thread_id=None)
 
-        assert await _fast_forward(spec, self._ctx(**ctx), workspace) is None
-        workspace.fast_forward.assert_not_awaited()
+        assert await _fast_forward(make_spec(thread_id=thread_id), self._ctx(**ctx), workspace) is None
+        workspace.git.fast_forward.assert_not_awaited()
 
     async def test_a_disk_checkout_is_fresh_already(self):
         from sessions.executor.run import _fast_forward
 
-        workspace = SimpleNamespace(session=None, fast_forward=AsyncMock())
+        workspace = FakeWorkspace()
 
         assert await _fast_forward(make_spec(), self._ctx(), workspace) is None
+        workspace.git.fast_forward.assert_not_awaited()
 
     async def test_a_failure_is_logged_and_the_run_goes_on(self, caplog):
         from sessions.executor.run import _fast_forward
 
         workspace = self._workspace("WARM")
-        workspace.fast_forward.side_effect = RuntimeError("container gone")
+        workspace.git.fast_forward.side_effect = RuntimeError("container gone")
 
         with caplog.at_level("ERROR", logger="daiv.sessions"):
             assert await _fast_forward(make_spec(), self._ctx(), workspace) is None
 
-        assert "could not fast-forward" in caplog.text
+        assert "could not fast-forward the checkout of g/main" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("acquisition", "repo_ids", "moves"),
+        [("WARM", {"g/mod"}, True), ("WARM", set(), False), ("NEW", {"g/mod"}, False)],
+        ids=["left-its-branch", "on-its-branch", "fresh-sandbox"],
+    )
+    async def test_a_warm_extra_checkout_follows_its_repository_off_a_merged_branch(
+        self, tmp_path, acquisition, repo_ids, moves
+    ):
+        from sessions.executor.run import _move_to_default_branch
+
+        from tests.unit_tests.submodule_repos import World
+
+        world = World(tmp_path)
+        world.create("g/mod", {"f": "1\n"})
+        world.commit("g/mod", {"f": "fixed\n"}, branch="daiv/mod")
+        checkout = world.clone("g/mod", branch="daiv/mod")
+        squashed = world.commit("g/mod", {"f": "fixed\n"}, message="squashed")
+        handle = SimpleNamespace(
+            repo_id="g/mod", current_ref="main", config=RepositoryConfig(), workspace_path="/workspace/repos/g/mod"
+        )
+        workspace = self._workspace(acquisition, GitManager(LocalGitRunner(checkout)))
+
+        await _move_to_default_branch(make_spec(), SimpleNamespace(extra_repos=(handle,)), workspace, repo_ids)
+
+        assert (checkout.head.commit.hexsha == squashed) is moves
+
+    async def test_only_the_extra_repositories_with_no_branch_are_moved(self):
+        rows = [
+            SimpleNamespace(repo_id="g/left", ref="", sandbox_environment_id=None),
+            SimpleNamespace(repo_id="g/mod", ref="fix-x", sandbox_environment_id=None),
+        ]
+
+        with (
+            agent_stack(_agent()) as stack,
+            patch("sessions.executor.run._move_to_default_branch", new=AsyncMock()) as move,
+        ):
+            stack.load_extra_repos.return_value = rows
+            await execute_run(make_spec())
+
+        assert move.await_args.args[3] == {"g/left"}
 
     async def test_the_input_is_built_from_what_the_fast_forward_did(self):
         built = HumanMessage(content="built late")

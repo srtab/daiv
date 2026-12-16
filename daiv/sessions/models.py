@@ -331,16 +331,28 @@ class Session(models.Model):
     async def arepo_ids(self) -> list[str]:
         return [self.repo_id, *[repo_id async for repo_id in self.extra_repositories.values_list("repo_id", flat=True)]]
 
-    def is_merged_branch(self, branch: str) -> bool:
-        """Whether ``branch`` of the session's main repository was merged: by the newest merge request DAIV published
-        from it, else by the one the session was opened for, which no session owns when DAIV only reviewed it. SYNC
-        ONLY."""
-        published = MergeRequestOwnership.objects.published_from(self.repo_id, branch)
-        merged = published.values_list("merged", flat=True).first()
-        if merged is not None or self.merge_request_iid is None:
-            return bool(merged)
-        own = ArchivedMerge.objects.filter(repo_id=self.repo_id, merge_request_iid=self.merge_request_iid)
-        return own.exists()
+    def branch_unless_left(self, branch: str) -> str:
+        """``branch``, or the session's own once ``branch`` was merged and the session left it. SYNC ONLY."""
+        if branch in ("", self.ref):
+            return branch
+        merged = MergeRequestOwnership.objects.is_merged_branch(
+            self.repo_id, branch, merge_request_iid=self.merge_request_iid
+        )
+        return self.ref if merged else branch
+
+    def leave_merged_branches(self) -> bool:
+        """Move each repository of the session that is on a merged branch to its default one, so new changes open a
+        merge request instead of reaching the merged one; returns whether any was. SYNC ONLY, with the session row
+        locked."""
+        left = False
+        for repository in (self, *self.extra_repositories.all()):
+            if repository.ref and MergeRequestOwnership.objects.is_merged_branch(
+                repository.repo_id, repository.ref, merge_request_iid=repository.merge_request_iid
+            ):
+                repository.ref = ""
+                repository.save(update_fields=["ref"])
+                left = True
+        return left
 
     def submodule_repo_ids(self) -> list[str]:
         """The repositories of the submodules DAIV fetched in the session (``SessionSubmodule``)."""

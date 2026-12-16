@@ -362,7 +362,7 @@ class TestInboxRun:
 
         context, _request = await spec.input_factory("advanced")
 
-        assert "Your working copy was fast-forwarded." in context.content
+        assert "Your working copy was moved to the latest commit of the default branch." in context.content
 
     @pytest.mark.parametrize(("ref", "falls_back"), [("main", True), ("feat/other", False)])
     async def test_a_run_on_the_sessions_branch_falls_back_when_the_branch_is_gone(self, member_user, ref, falls_back):

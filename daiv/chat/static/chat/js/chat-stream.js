@@ -2036,7 +2036,7 @@
           if (this._lastMrKey !== key) {
             this._lastMrKey = key;
             const mr = normalizeStateMr(raw);
-            this._applyRepoState({ merge_request: mr, ref: mr?.working_branch || undefined });
+            this._applyRepoState({ merge_request: mr, ref: mr?.working_branch });
           }
         }
       } else {
@@ -2048,11 +2048,8 @@
     },
 
     _applyRepoState(value) {
-      // Replace `thread` wholesale so Alpine reactivity propagates the new
-      // `ref` and `merge_request` to the composer pills. `merge_request` is
-      // applied only when the caller explicitly provided the key — an absent
-      // key preserves the current pill, an explicit null clears it. A blank
-      // `ref` is the default branch; an absent one keeps the current branch.
+      // Replace `thread` wholesale so Alpine updates the composer pills. An absent key keeps its
+      // value; a null `merge_request` clears the pill, and a blank `ref` is the default branch.
       if (this.thread) {
         const next = { ...this.thread, ref: value.ref ?? this.thread.ref };
         if ("merge_request" in value) next.merge_request = value.merge_request;
