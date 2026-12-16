@@ -364,16 +364,13 @@
   }
 
   .nav-group-title {
-    @apply label-caps relative -mx-1.5 rounded-md px-1.5 py-0.5 text-text-faint;
+    @apply label-caps relative -mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-text-faint
+           transition-colors hover:text-text;
   }
 
-  .nav-group-actions {
-    @apply -mr-1.5 flex items-center gap-0.5;
-  }
-
-  .nav-group-action {
-    @apply inline-flex h-6 w-6 items-center justify-center rounded-md text-text-faint transition-colors
-           hover:bg-surface-3 hover:text-text;
+  /* 24px to aim at, while the heading keeps the height the rows under the pinned group scroll clear of. */
+  .nav-group-title::after {
+    @apply absolute inset-x-0 -inset-y-0.5 content-[''];
   }
 
   .nav-row {

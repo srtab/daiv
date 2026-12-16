@@ -1317,7 +1317,7 @@ class TestSidebarListsView:
         response = member_client.get(reverse("sidebar_lists") + query)
 
         assert response.context["nav_active_section"] == section
-        heading = BeautifulSoup(response.content, "html.parser").select_one('[data-testid="nav-scheduled-group"] h2')
+        heading = BeautifulSoup(response.content, "html.parser").select_one('[data-testid="nav-scheduled-heading"]')
         assert ("sidebar__nav-item--active" in heading["class"]) is bool(section)
 
 

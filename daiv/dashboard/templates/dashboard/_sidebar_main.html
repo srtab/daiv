@@ -55,14 +55,6 @@
       <span x-text="$store.nav.needsYou" aria-hidden="true" class="nav-badge bg-accent font-semibold text-accent-ink"></span>
       <span class="sidebar__collapsible">{{ needs_you_label }}</span>
     </a>
-    <a href="{% url 'session_list' %}#search"
-       data-testid="nav-rail-search"
-       title="{% translate 'Search sessions' %} (/)"
-       aria-keyshortcuts="/"
-       class="sidebar__nav-item">
-      {% icon "magnifying-glass" "h-4 w-4 shrink-0" %}
-      <span class="sidebar__collapsible">{% translate "Search sessions" %}</span>
-    </a>
     <a href="{% url 'session_list' %}"
        data-testid="nav-rail-sessions"
        title="{% translate 'Sessions' %}"

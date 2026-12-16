@@ -22,8 +22,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const {
-  src, motion, initial, wide, legacy, storage, surfaces, actions, search, field, remembered, maxWidth, startsOnSettings,
-  composer, path,
+  src, motion, initial, wide, legacy, storage, surfaces, actions, heading, field, remembered, maxWidth,
+  startsOnSettings, composer, path,
 } = JSON.parse(readFileSync(0, "utf8"));
 const MIN_WIDTH = 272;
 const stores = {};
@@ -78,8 +78,8 @@ const sandbox = {
       if (selector === ".chat-composer__textarea") {
         return composer && { ...element({ visible: composer === "shown" }), focus: () => { composerFocused = true; } };
       }
-      if (!selector.includes("nav-sessions-search")) return element({ visible: wide });
-      return search ? { href: "/dashboard/sessions/#search" } : null;
+      if (!selector.includes("nav-sessions-heading")) return element({ visible: wide });
+      return heading ? { href: "/dashboard/sessions/" } : null;
     },
     getElementById: (id) => {
       if (id === "app-sidebar") return aside;
@@ -181,7 +181,7 @@ def drive(
     legacy=False,
     storage="ok",
     surfaces=(),
-    search=True,
+    heading=True,
     field=False,
     remembered=None,
     max_width=512,
@@ -189,8 +189,8 @@ def drive(
     composer=None,
     path="/dashboard/",
 ):
-    """``wide`` is whether the toggle button is on screen, which is what the shortcut follows. ``search`` is
-    whether the sidebar has its Search row, and ``field`` whether the page has the sessions search box.
+    """``wide`` is whether the toggle button is on screen, which is what the shortcut follows. ``heading`` is
+    whether the sidebar has its Sessions heading, and ``field`` whether the page has the sessions search box.
     ``composer`` is "shown" or "hidden" where the page at ``path`` has one.
     The sidebar shows 272px (17rem) clamped up to ``max_width``, or the width ``remembered`` holds."""
     payload = {
@@ -323,9 +323,14 @@ SLASH = {"key": {"key": "/"}}
 
 
 @requires_node
-def test_a_slash_opens_the_session_search():
-    state = drive([SLASH])
-    assert (state["assigned"], state["prevented"], state["rail"]) == ("/dashboard/sessions/#search", [True], False)
+@pytest.mark.parametrize("initial", [None, "rail"])
+def test_a_slash_opens_the_session_search(initial):
+    state = drive([SLASH], initial=initial)
+    assert (state["assigned"], state["prevented"], state["rail"]) == (
+        "/dashboard/sessions/#search",
+        [True],
+        initial == "rail",
+    )
 
 
 @requires_node
@@ -348,8 +353,8 @@ def test_a_slash_stands_down_like_the_bracket():
 
 
 @requires_node
-def test_a_slash_does_nothing_where_the_sidebar_has_no_search():
-    state = drive([SLASH], search=False)
+def test_a_slash_does_nothing_without_the_sessions_heading():
+    state = drive([SLASH], heading=False)
     assert (state["assigned"], state["prevented"]) == (None, [False])
 
 

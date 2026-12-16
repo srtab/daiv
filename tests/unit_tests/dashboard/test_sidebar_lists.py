@@ -898,6 +898,41 @@ class TestNeedsYouGroup:
                 Sidebar(member_user, viewing=viewed.thread_id, needs_you=items).lists()
 
 
+@pytest.mark.django_db
+class TestMarksARow:
+    """Whether a row stands for the viewed session, so that no heading has to."""
+
+    @pytest.mark.parametrize("viewed", ["session", "job", "waiting", "waiting_job", "firing"])
+    def test_wherever_the_viewed_session_is_listed(self, member_user, viewed):
+        session, waiting = make_session(member_user), _waiting(member_user)
+        _, (firing,) = make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
+        shown = {
+            "session": session,
+            "job": make_job(session),
+            "waiting": waiting,
+            "waiting_job": make_job(waiting),
+            "firing": firing,
+        }[viewed]
+
+        assert _with_needs_you(member_user, viewing=shown.thread_id).marks_a_row is True
+
+    def test_an_item_whose_row_could_not_be_read(self, member_user):
+        session = _waiting(member_user)
+
+        lists = Sidebar(member_user, viewing=session.thread_id, needs_you=NeedsYou(member_user).items())
+
+        assert lists.lists_unreadable().marks_a_row is True
+
+    def test_not_when_nothing_listed_is_viewed(self, member_user, admin_user):
+        make_job(make_session(member_user))
+        _waiting(member_user)
+        make_firing(make_schedule(member_user), RunStatus.SUCCESSFUL)
+        theirs = make_session(admin_user)
+
+        assert _with_needs_you(member_user).marks_a_row is False
+        assert _with_needs_you(member_user, viewing=theirs.thread_id).marks_a_row is False
+
+
 class TestNextLimit:
     @pytest.mark.parametrize(
         ("limit", "next_limit"),

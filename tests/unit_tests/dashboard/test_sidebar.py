@@ -845,8 +845,65 @@ class TestSidebarNeedsYouGroup:
 
 
 @pytest.mark.django_db
+class TestSidebarHeadings:
+    @pytest.mark.parametrize(
+        ("testid", "url_name", "name", "title"),
+        [
+            ("nav-needs-you-heading", "notifications:list", "Needs you", "Open Needs you"),
+            ("nav-sessions-heading", "session_list", "Sessions", "Open Sessions (/ to search)"),
+            ("nav-scheduled-heading", "schedule_list", "Scheduled", "Open Scheduled"),
+        ],
+    )
+    def test_each_opens_its_page_and_has_an_arrow_after_its_word(
+        self, member_user, member_client, testid, url_name, name, title
+    ):
+        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+
+        heading = _sidebar(member_client).select_one(f'[data-testid="{testid}"]')
+
+        assert heading.parent.name == "h2"
+        assert (heading.name, heading["href"], heading["title"]) == ("a", reverse(url_name), title)
+        word, arrow = (node for node in heading.contents if str(node).strip())
+        assert word.strip() == name
+        assert "icons/chevron-right.svg" in arrow["style"]
+        assert heading["data-row-key"] == testid
+        assert member_client.get(heading["href"]).status_code == 200
+
+    def test_only_the_sessions_heading_names_the_slash(self, member_user, member_client):
+        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+
+        keys = {
+            heading["data-testid"]: heading.get("aria-keyshortcuts")
+            for heading in _sidebar(member_client).select(".nav-group-title")
+        }
+
+        assert keys == {"nav-needs-you-heading": None, "nav-sessions-heading": "/", "nav-scheduled-heading": None}
+
+    def test_nothing_sits_beside_them_but_the_number_of_needs_you(self, member_user, member_client):
+        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+
+        beside = [
+            (row.select_one("h2 a")["data-testid"], [node.get("data-testid") for node in row.find_all(recursive=False)])
+            for row in _sidebar(member_client).select(".nav-group-heading")
+        ]
+
+        assert beside == [
+            ("nav-needs-you-heading", [None, "nav-needs-you-total"]),
+            ("nav-sessions-heading", [None]),
+            ("nav-scheduled-heading", [None]),
+        ]
+
+    def test_the_target_is_tall_enough_without_growing_the_heading(self):
+        """`::before` is the marker's bar, so the target reaches out with `::after`."""
+        css = (DAIV_DIR / "static_src" / "css" / "input.css").read_text()
+
+        assert re.search(r"\.nav-group-title::after \{\s*@apply absolute [^;]*-inset-y-0\.5", css)
+
+
+@pytest.mark.django_db
 class TestOneMarker:
-    """The full sidebar marks one place: the page with an entry, else the session, job or schedule run it shows."""
+    """The full sidebar marks one place: the page with an entry, else the session, job or schedule run it shows, else
+    the heading of the list that would hold it. The rail, which hides the lists, marks their icon."""
 
     def _marked(self, sidebar) -> list[str]:
         marked = sidebar.select(".sidebar__nav-item--active, .nav-row--active")
@@ -857,6 +914,54 @@ class TestOneMarker:
         make_job(make_session(member_user))
 
         assert self._marked(_sidebar(member_client, url_name)) == [reverse(url_name)]
+
+    def _marked_on_the_rail(self, sidebar) -> list[str]:
+        marked = sidebar.select(".sidebar__nav-item--active")
+        return [item["data-testid"] for item in marked if not item.find_parent(class_="sidebar__collapsible")]
+
+    @pytest.mark.parametrize(
+        ("url_name", "heading", "icon"),
+        [
+            ("session_list", "nav-sessions-heading", "nav-rail-sessions"),
+            ("schedule_list", "nav-scheduled-heading", "nav-rail-scheduled"),
+            ("schedule_create", "nav-scheduled-heading", "nav-rail-scheduled"),
+        ],
+    )
+    def test_a_lists_own_page_marks_its_heading(self, member_user, member_client, url_name, heading, icon):
+        make_session(member_user)
+        make_schedule(member_user)
+
+        sidebar = _sidebar(member_client, url_name)
+
+        marked = sidebar.select_one(f'[data-testid="{heading}"]')
+        assert self._marked(sidebar) == [marked["href"]]
+        assert {"sidebar__nav-item--active", "bg-surface-3", "text-text-strong"} <= set(marked["class"])
+        assert self._marked_on_the_rail(sidebar) == [icon]
+
+    def test_a_session_with_no_row_marks_the_sessions_heading(self, member_user, admin_user, admin_client):
+        """An admin may open anybody's session; the sidebar lists only their own."""
+        theirs = make_session(member_user)
+        make_session(admin_user)
+
+        sidebar = _session_page(admin_client, theirs)
+
+        assert self._marked(sidebar) == [reverse("session_list")]
+        assert self._marked_on_the_rail(sidebar) == ["nav-rail-sessions"]
+
+    def test_the_notifications_page_marks_notifications_and_not_the_needs_you_heading(self, member_user, member_client):
+        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+
+        sidebar = _sidebar(member_client, "notifications:list")
+
+        assert "sidebar__nav-item--active" not in sidebar.select_one('[data-testid="nav-needs-you-heading"]')["class"]
+        assert [item["data-testid"] for item in sidebar.select(".sidebar__nav-item--active")] == ["nav-notifications"]
+
+    def test_insights_marks_nothing(self, member_user, member_client):
+        make_run(make_session(member_user), RunStatus.WAITING_INPUT)
+
+        sidebar = _sidebar(member_client, "insights")
+
+        assert not sidebar.select(".sidebar__nav-item--active, .nav-row--active")
 
     @pytest.mark.parametrize("viewed", ["session", "job", "run", "waiting", "waiting_job"])
     def test_a_session_however_it_is_listed(self, member_user, member_client, viewed):
@@ -1077,16 +1182,6 @@ class TestSidebarScheduledGroup:
 
         assert all_runs["href"] == reverse("session_list") + f"?schedule={schedule.pk}"
 
-    def test_manage_links_schedules_and_heading_is_active_there(self, member_client):
-        on_home = _group(_sidebar(member_client), "nav-scheduled-group")
-        on_schedules = _group(_sidebar(member_client, "schedule_list"), "nav-scheduled-group")
-
-        manage = on_home.select_one('[data-testid="nav-scheduled-manage"]')
-        assert manage["href"] == reverse("schedule_list")
-        assert manage["aria-label"]
-        assert not on_home.select(".sidebar__nav-item--active")
-        assert on_schedules.select(".sidebar__nav-item--active")
-
     def test_empty_state_links_schedule_create(self, member_client):
         group = _group(_sidebar(member_client), "nav-scheduled-group")
 
@@ -1116,14 +1211,6 @@ class TestSidebarLiveLists:
         assert persistent["x-init"] == "$nextTick(() => $store.sidebarLists.restoreScroll($el))"
         assert not sheet.has_attr("x-init")
 
-    def test_sessions_search_links_the_sessions_page_search(self, member_client):
-        group = _group(_sidebar(member_client), "nav-sessions-group")
-        search = group.select_one('[data-testid="nav-sessions-search"]')
-
-        assert search["href"] == reverse("session_list") + "#search"
-        assert search["aria-keyshortcuts"] == "/"
-        assert search["aria-label"]
-
     def test_the_sessions_page_focuses_its_search_when_asked(self, member_client):
         field = _soup(member_client, "session_list").select_one("input#search")
 
@@ -1133,17 +1220,35 @@ class TestSidebarLiveLists:
 
 @pytest.mark.django_db
 class TestSidebarRail:
+    def test_the_folded_sidebar_runs_from_new_session_to_scheduled(self, member_client):
+        """Needs you is in the markup throughout and shown only while something waits."""
+        sidebar = _sidebar(member_client)
+
+        items = [
+            item["data-testid"]
+            for item in sidebar.select('[data-testid="nav-main-panel"] a.sidebar__nav-item')
+            if not item.find_parent(class_="sidebar__collapsible")
+        ]
+
+        assert items == [
+            "nav-new-session",
+            "nav-home",
+            "nav-notifications",
+            "nav-artifacts",
+            "nav-rail-needs-you",
+            "nav-rail-sessions",
+            "nav-rail-scheduled",
+        ]
+
     def test_lists_are_collapsible_and_rail_icons_are_rail_only(self, member_client):
         sidebar = _sidebar(member_client)
 
         assert sidebar.select_one('[data-testid="sidebar-lists"]').find_parent(class_="sidebar__collapsible")
         needs_you = sidebar.select_one('[data-testid="nav-rail-needs-you"]')
-        search = sidebar.select_one('[data-testid="nav-rail-search"]')
         sessions = sidebar.select_one('[data-testid="nav-rail-sessions"]')
         scheduled = sidebar.select_one('[data-testid="nav-rail-scheduled"]')
-        for item in (needs_you, search, sessions, scheduled):
+        for item in (needs_you, sessions, scheduled):
             assert item.find_parent(class_="sidebar__rail-only")
-        assert search["href"] == reverse("session_list") + "#search"
         assert sessions["href"] == reverse("session_list")
         assert scheduled["href"] == reverse("schedule_list")
         assert sessions.select_one('[x-show="$store.nav.running > 0"]')

@@ -1,0 +1,15 @@
+{% load icon_tags nav_tags %}
+{% comment %}
+A heading of the sidebar's lists, which opens its list's page.
+
+Parameters: `label`, `href`, `title`, `testid`, `shortcut` (a key that opens the page too) and `section` (whose pages
+mark the heading while no row of `lists` is marked; left out, nothing does).
+{% endcomment %}
+<h2>
+  <a href="{{ href }}"
+     data-testid="{{ testid }}"
+     data-row-key="{{ testid }}"
+     title="{{ title }}"
+     {% if shortcut %}aria-keyshortcuts="{{ shortcut }}"{% endif %}
+     class="nav-group-title{% if section and not lists.marks_a_row %} {% nav_active section %}{% endif %}">{{ label }}{% icon "chevron-right" "h-2.5 w-2.5 shrink-0" %}</a>
+</h2>

@@ -7,7 +7,7 @@
             <span class="filter-search__icon">
                 {% icon "magnifying-glass" "h-4 w-4" %}
             </span>
-            {# The sidebar's Sessions search icon and its `/` shortcut land here as #search. #}
+            {# The app shell's `/` shortcut lands here as #search. #}
             <input type="text" id="search" class="filter-search pr-9" x-model="q"
                    x-init="if (location.hash === '#search') $nextTick(() => $el.focus())"
                    @hashchange.window="location.hash === '#search' && $el.focus()"

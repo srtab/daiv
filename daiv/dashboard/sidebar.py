@@ -201,6 +201,14 @@ class SidebarLists:
         return len(repositories) > 1
 
     @property
+    def marks_a_row(self) -> bool:
+        """Whether a row stands for what the page shows; when none does, the heading of its list has to."""
+        sessions = (*self.sessions, *(row.session for row in self.needs_you.rows if row.session))
+        jobs = (job for row in sessions if row.jobs for job in row.jobs.rows)
+        firings = (firing for schedule in self.schedules for firing in schedule.firings)
+        return any(row.active for row in (*self.needs_you.rows, *self.sessions, *jobs, *firings))
+
+    @property
     def next_limit(self) -> int | None:
         """The depth "Show more" asks for next, or ``None`` at the cap, where it links to the sessions page instead."""
         return min(self.limit + SESSIONS_PAGE, SESSIONS_MAX) if self.limit < SESSIONS_MAX else None

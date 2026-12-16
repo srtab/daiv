@@ -385,6 +385,12 @@ class TestRefresh:
         assert state["focused"] == "persistent:jobs:b"
         assert state["scrollTops"] == [300, 300]
 
+    def test_a_refresh_keeps_focus_on_a_heading(self):
+        html = LISTS.replace("<a ", '<a data-row-key="nav-sessions-heading"></a><a ', 1)
+        state = drive([{"focus": "nav-sessions-heading"}, "refresh", "tick", "flush"], html=html, responses=[ok(html)])
+
+        assert state["focused"] == "persistent:nav-sessions-heading"
+
     @pytest.mark.parametrize("glide", [True, False])
     @pytest.mark.parametrize(
         ("grouped", "scrolled"),

@@ -12,7 +12,7 @@
  * (AltGr and Option still type `[` on many layouts), or while a dialog, sheet or menu is showing.
  *
  * `/` opens the session search under the same rules: it focuses the sessions page's search box
- * when that page is open, and otherwise follows the Sessions search icon, if the sidebar has one.
+ * when that page is open, and otherwise follows the Sessions heading to it, if the sidebar has one.
  *
  * `n` starts a session under the same rules, and leaves Alt alone too: it focuses the composer when the
  * new session page is open, and otherwise follows the sidebar's New session row.
@@ -186,11 +186,11 @@ document.addEventListener("alpine:init", () => {
     _search(event) {
       const field = document.getElementById("search");
       const box = field && shown(field) ? field : null;
-      const link = document.querySelector('[data-testid="nav-sessions-search"]');
+      const link = document.querySelector('[data-testid="nav-sessions-heading"]');
       if ((!box && !link) || surfaceOpen()) return;
       event.preventDefault();
       if (box) box.focus();
-      else window.location.assign(link.href);
+      else window.location.assign(`${link.href}#search`);
     },
 
     _newSession(event) {
