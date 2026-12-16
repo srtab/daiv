@@ -83,6 +83,9 @@ msgstr "Agendadas"
 msgid "No sessions yet."
 msgstr "Ainda não há sessões."
 
+msgid "No other sessions."
+msgstr "Não há outras sessões."
+
 msgid "Manage schedules"
 msgstr "Gerir agendamentos"
 

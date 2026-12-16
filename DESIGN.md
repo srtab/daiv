@@ -926,7 +926,7 @@ wordmark and a teal New chat `+`) that is the only nav entry point on a phone.
   (the sessions page's search box, `#search`;
   shortcut `/`) and a teal `+` for New chat; the user's own sessions outside any
   schedule, newest activity first, 8 at a time with "Show more" (up to 80, then it links the
-  sessions page), each a session row (below); those Needs you shows are left out. The session being
+  sessions page), each a session row (below); those Needs you shows are left out, and when none remain it says "No other sessions." The session being
   viewed is appended when off the page. **Scheduled**: up to 10 schedules the user owns
   or subscribes to that are enabled or fired in the last 14 days, each expanding to its 3
   newest firings (one row per dispatch, worst status of its sessions, a repository count

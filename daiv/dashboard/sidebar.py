@@ -152,6 +152,10 @@ class NeedsYouGroup:
     def more(self) -> int:
         return self.total - len(self.rows)
 
+    @property
+    def shows_sessions(self) -> bool:
+        return any(row.item.thread_id for row in self.rows)
+
 
 @dataclass(frozen=True, slots=True)
 class FiringRow:

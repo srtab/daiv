@@ -60,6 +60,8 @@ the whole response of the `sidebar_lists` endpoint, which the sidebar swaps in w
     <li class="nav-empty">
       {% if lists.failed %}
       {% translate "Couldn't load your sessions." %}
+      {% elif lists.needs_you.shows_sessions %}
+      {% translate "No other sessions." %}
       {% else %}
       {% translate "No sessions yet." %}
       <a href="{% url 'session_new_chat' %}" class="nav-empty__link">{% translate "Start a chat" %}</a>

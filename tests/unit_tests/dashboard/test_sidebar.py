@@ -815,6 +815,16 @@ class TestSidebarNeedsYouGroup:
             "Couldn't load your schedules.",
         ]
 
+    def test_sessions_denies_having_any_only_while_the_group_shows_none(self, member_user, member_client):
+        def empty_state():
+            return _group(_sidebar(member_client), "nav-sessions-group").select_one(".nav-empty")
+
+        self._failing_schedule(member_user)
+        assert empty_state().get_text(" ", strip=True) == "No sessions yet. Start a chat"
+
+        self._waiting(member_user)
+        assert empty_state().get_text(" ", strip=True) == "No other sessions."
+
     def test_the_fragment_carries_the_group(self, member_user, member_client):
         self._waiting(member_user)
 
