@@ -594,19 +594,6 @@ def test_picker_defaults_to_the_pill_and_popover():
 
 
 @pytest.mark.django_db
-def test_sheet_variant_expands_in_place_instead_of_floating():
-    """Inside the composer's options sheet a popover has nowhere to go — the sheet sits
-    flush with the viewport bottom — so the sheet variant uses the same disclosure +
-    contained-scroll list the Tools group does."""
-    html = _render_picker(variant="sheet")
-
-    assert "sheet-disclosure" in html
-    assert "sheet-panel__scroll" in html
-    assert "picker-popover__search" in html  # the search input's styling is still shared
-    assert not POPOVER_CONTAINER.search(html)  # ...but nothing floats
-
-
-@pytest.mark.django_db
 def test_field_variant_is_a_select_that_floats_its_list():
     """The Workspace card labels the env like a form field; its list floats like the pill's."""
     html = _render_picker(variant="field")
@@ -627,14 +614,14 @@ def test_field_variant_names_auto_from_the_callers_expression():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("selected_env", [None, SimpleNamespace(name="ci-heavy", scope="user")])
-def test_locked_sheet_variant_states_the_env_rather_than_offering_it(selected_env):
+def test_a_locked_env_is_stated_rather_than_offered(selected_env):
     """The lock reason rides an `sr-only` line rather than `title`, which the env name would
     otherwise overwrite — `aria-disabled` on a div and the greyed styling are weak on their own."""
-    html = _render_picker(variant="sheet", disabled=True, selected_env=selected_env)
+    html = _render_picker(disabled=True, selected_env=selected_env)
 
     assert "sheet-disclosure--locked" in html
     assert 'aria-disabled="true"' in html
-    assert "sheet-panel" not in html
+    assert "<button" not in html
     assert "Locked for this conversation" in html
     if selected_env is not None:
         assert "ci-heavy" in html

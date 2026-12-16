@@ -174,5 +174,6 @@ def test_form_mcp_sheet_context_uses_the_owner_pool(member_user, admin_user):
     context = form_mcp_sheet_context(ScheduledJobCreateForm(owner=member_user, user=admin_user))
 
     assert [row["name"] for row in context["mcp_server_rows"]] == ["owners"]
+    assert [row.server.name for group in context["mcp_server_groups"] for row in group.rows] == ["owners"]
     assert context["mcp_servers_selected"] == ["owners"]
     assert context["mcp_selected_json"] == '["owners"]'

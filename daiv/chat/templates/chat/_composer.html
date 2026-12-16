@@ -6,16 +6,16 @@ Anatomy, top to bottom inside the sticky dock:
 
 - **Progress drawer** — tucked behind the composer's top edge, naming the step the run is on;
   it opens upwards in place into todos and files changed (``_progress_drawer.html``).
-- **Composer** — one row: the options trigger (``+``), the textarea, then the context ring,
-  the model as plain text, and an icon-only Send / Stop. A viewer who can't continue the session
+- **Composer** — one row: the MCP servers trigger (a plug and a count), the textarea, then the
+  context ring, the model as plain text, and an icon-only Send / Stop. A viewer who can't continue the session
   gets the read-only bar in its place (``read_only_reason``).
 
 A new chat's repositories and environment are set in the Workspace card above the dock
 (``_workspace_card.html``). Everything else that isn't acted on lives one tap away, and
-nothing appears twice: MCP servers in the options sheet, todos and files changed in the
-drawer. The sheets are bottom sheets below 1100px and popovers anchored above their
-trigger at or above it — same markup, only the container differs (see ``.composer-sheet``
-in input.css).
+nothing appears twice: MCP servers in their menu, a new chat's usage and locked environment
+in the context ring's sheet, todos and files changed in the drawer. The menu and the sheet are
+bottom sheets below 1100px and popovers above the composer at or above it — same markup, only
+the container differs (see ``.composer-sheet`` in input.css).
 Typing ``/`` as the draft's first token opens the command autocomplete above the composer
 box (``_command_menu.html``).
 {% endcomment %}
@@ -58,7 +58,13 @@ box (``_command_menu.html``).
       {% include "chat/_command_menu.html" %}
 
       <div class="chat-composer__tools">
-        {% include "chat/_options_sheet.html" %}
+        {% translate "This session, from your next message" as chat_subtitle %}
+        {% if session %}
+        {% include "mcp_connectors/_mcp_menu.html" with subtitle=chat_subtitle %}
+        {% else %}
+        {% translate "Every session this hand-off starts" as handoff_subtitle %}
+        {% include "mcp_connectors/_mcp_menu.html" with subtitle=chat_subtitle alt_subtitle=handoff_subtitle alt_when="sendsHandOff" %}
+        {% endif %}
       </div>
 
       <label for="chat_prompt" class="sr-only">{% translate "Message DAIV" %}</label>

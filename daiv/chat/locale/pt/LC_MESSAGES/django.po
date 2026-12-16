@@ -48,14 +48,14 @@ msgstr "Enviar"
 msgid "DAIV can make mistakes. Verify important information."
 msgstr "O DAIV pode cometer erros. Verifique informações importantes."
 
-msgid "Session options"
-msgstr "Opções da sessão"
+msgid "This session, from your next message"
+msgstr "Esta sessão, a partir da sua próxima mensagem"
 
-msgid "MCP server selection differs from the default"
-msgstr "A seleção de servidores MCP difere da predefinição"
+msgid "Every session this hand-off starts"
+msgstr "Todas as sessões que esta delegação inicia"
 
-msgid "Options"
-msgstr "Opções"
+msgid "Session"
+msgstr "Sessão"
 
 msgid "Close"
 msgstr "Fechar"

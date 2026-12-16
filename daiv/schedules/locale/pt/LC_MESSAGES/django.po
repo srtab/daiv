@@ -452,14 +452,8 @@ msgstr "Explorar modelos"
 msgid "Task"
 msgstr "Tarefa"
 
-msgid "Schedule options"
-msgstr "Opções do agendamento"
-
-msgid "MCP server selection differs from the default"
-msgstr "A seleção de servidores MCP difere da predefinida"
-
-msgid "Options"
-msgstr "Opções"
+msgid "Every run of this schedule, once you save"
+msgstr "Todas as execuções deste agendamento, depois de guardar"
 
 msgid "Prompt"
 msgstr "Prompt"

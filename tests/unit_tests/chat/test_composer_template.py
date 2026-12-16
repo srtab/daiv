@@ -1,6 +1,6 @@
 """Markup-level guards for the redesigned chat composer.
 
-These assert the *anatomy* the composer is built around — one row of ``+``, text and
+These assert the *anatomy* the composer is built around — one row of plug, text and
 buttons, the progress drawer tucked behind it, everything else behind a sheet — and that
 the surfaces it replaced are really gone. They deliberately
 don't assert on the Alpine-only branches (both the locked and the live model label ship
@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from tests.unit_tests.chat.chat_pages import create_session, render_new_chat, render_thread
 from tests.unit_tests.chat.chat_stream_driver import CHAT_STREAM_JS
 from tests.unit_tests.htmltree import ElementStack
+from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
 from tests.unit_tests.test_picker_popovers import INPUT_CSS, SURFACE_CONTAINERS, X_SHOW
@@ -103,18 +104,39 @@ def test_the_prompt_keeps_its_vertical_spacing_out_of_its_padding():
 def test_progress_lives_in_a_drawer_not_a_sheet(member_client, member_user):
     html = render_thread(member_client, create_session(member_user))
 
-    assert "composer-sheet--options" in html
-    assert 'class="composer-trigger"' in html
     assert 'class="progress-drawer"' in html
     assert "composer-sheet--progress" not in html
     assert "composer-trigger--pill" not in html
 
 
 @pytest.mark.django_db
-def test_the_options_trigger_is_hidden_when_there_are_no_mcp_servers(member_client, member_user):
-    html = render_thread(member_client, create_session(member_user))
+def test_there_is_no_mcp_servers_trigger_when_there_are_no_servers(member_client):
+    only_servers()
 
-    assert 'class="composer-sheet-anchor" x-show="mcpCatalog.length"' in html
+    assert 'class="composer-trigger"' not in render_new_chat(member_client)
+
+
+@pytest.mark.django_db
+def test_the_mcp_servers_menu_opens_straight_onto_the_servers(member_client, member_user):
+    only_servers(("sentry", "active"), ("grafana", "on-demand"))
+
+    page = BeautifulSoup(render_thread(member_client, create_session(member_user)), "html.parser")
+
+    menu = page.select_one(".chat-composer__tools .mcp-menu")
+    assert [name.get_text(strip=True) for name in menu.select(".mcp-menu__name")] == ["sentry", "grafana"]
+    assert menu.select_one("#mcp-menu-subtitle").get_text(strip=True) == "This session, from your next message"
+
+
+@pytest.mark.django_db
+def test_a_hand_off_says_the_choice_is_for_every_session_it_starts(member_client):
+    only_servers(("sentry", "active"))
+
+    subtitle = BeautifulSoup(render_new_chat(member_client), "html.parser").select_one("#mcp-menu-subtitle")
+
+    assert {span["x-show"]: span.string for span in subtitle.select("span")} == {
+        "!(sendsHandOff)": "This session, from your next message",
+        "sendsHandOff": "Every session this hand-off starts",
+    }
 
 
 @pytest.mark.django_db
@@ -173,13 +195,14 @@ def test_the_open_drawer_lists_only_what_the_run_has(member_client, member_user,
 
 
 @pytest.mark.django_db
-def test_the_plus_and_the_buttons_flank_the_text(member_client, member_user):
+def test_the_plug_and_the_buttons_flank_the_text(member_client, member_user):
+    only_servers(("sentry", "active"))
     html = render_thread(member_client, create_session(member_user))
     composer = html[html.index('class="chat-composer"') :]
 
-    plus = composer.index('class="composer-trigger"')
+    plug = composer.index('class="composer-trigger"')
     text = composer.index('id="chat_prompt"')
-    assert plus < text < composer.index('class="chat-composer__buttons"')
+    assert plug < text < composer.index('class="chat-composer__buttons"')
 
 
 # Whole tag, so the assertion survives a reordering of the partial's attributes.
@@ -233,15 +256,14 @@ def test_progress_drawer_tints_the_line_counts(member_client, member_user):
 
 
 @pytest.mark.django_db
-def test_options_sheet_hosts_no_floating_popover(member_client, member_user):
-    """Tools expands in place and never escapes the sheet: a bottom sheet has nothing below
-    it for a popover to open into."""
-    html = render_thread(member_client, create_session(member_user))
+def test_the_composer_sheets_host_no_floating_popover(member_client):
+    """A bottom sheet clips what overflows it and has nothing below it for a popover to open into."""
+    only_servers(("sentry", "active"))
+    page = BeautifulSoup(render_new_chat(member_client), "html.parser")
 
-    sheet_start = html.index('class="composer-sheet composer-sheet--options')
-    sheet = html[sheet_start : html.index('id="chat_prompt"')]
-    assert 'class="sheet-disclosure"' in sheet
-    assert not POPOVER_CONTAINER.search(sheet)
+    sheets = page.select(".chat-composer .composer-sheet")
+    assert len(sheets) == 2
+    assert not any(POPOVER_CONTAINER.search(str(sheet)) for sheet in sheets)
 
 
 COMMAND_MENU = DAIV_DIR / "chat" / "templates" / "chat" / "_command_menu.html"
@@ -379,6 +401,7 @@ def test_every_composer_control_goes_inert_while_a_turn_is_in_flight(member_clie
     faded = {match.group(1) for match in SENDING.finditer(INPUT_CSS.read_text(encoding="utf-8"))}
     assert faded, "the composer no longer dims anything while sending — is this test still looking?"
 
+    only_servers(("sentry", "active"))
     parser = _ComposerControls()
     parser.feed(render_thread(member_client, create_session(member_user)))
     assert parser.controls, "no composer controls found — is this test still looking?"
@@ -391,7 +414,7 @@ def test_every_composer_control_goes_inert_while_a_turn_is_in_flight(member_clie
 
 @pytest.mark.django_db
 def test_context_meter_trigger_and_sheet_render(member_client):
-    """Before a thread exists the meter is the third composer sheet: ring trigger in the buttons
+    """Before a thread exists the meter opens a composer sheet: ring trigger in the buttons
     cluster, panel on the same ``sheet`` state, seeds in json_scripts."""
     html = render_new_chat(member_client)
 
@@ -439,28 +462,23 @@ def test_the_meter_strings_reach_the_page_translated(member_client, member_user)
     assert "Plenty of room" not in html
 
 
-def _options_sheet(html: str) -> str:
-    start = html.index("composer-sheet--options")
-    return html[start : html.index("</section>", html.index('composer-sheet__label">Tools', start)) + 10]
+@pytest.mark.django_db
+def test_a_session_page_leaves_the_environment_to_its_details(member_client, member_user):
+    page = BeautifulSoup(render_thread(member_client, create_session(member_user)), "html.parser")
+
+    assert "lockedEnvLabel" in str(page.select_one("[data-testid=session-details]"))
+    assert "lockedEnvLabel" not in str(page.select_one("form.chat-composer"))
 
 
 @pytest.mark.django_db
-def test_the_options_sheet_has_no_environment_on_a_session_page(member_client, member_user):
-    """The session sidebar shows the environment."""
-    sheet = _options_sheet(render_thread(member_client, create_session(member_user)))
+def test_a_new_chat_shows_its_locked_environment_with_its_usage(member_client):
+    """A new chat's page has no session sidebar, and its Workspace card goes with the first message, so the context
+    ring's sheet is then the only place the environment shows."""
+    only_servers()
+    sheet = BeautifulSoup(render_new_chat(member_client), "html.parser").select_one(".composer-sheet--context")
 
-    assert "lockedEnvLabel" not in sheet
-    assert "daiv:env-changed" not in sheet
-
-
-@pytest.mark.django_db
-def test_a_new_chat_keeps_the_locked_environment_once_it_has_a_thread(member_client):
-    """A new chat's page has no session sidebar, and its Workspace card goes with the first message, so the sheet
-    is then the only place the environment shows."""
-    html = render_new_chat(member_client)
-    sheet = _options_sheet(html)
-
-    assert 'class="composer-sheet-anchor" x-show="mcpCatalog.length || thread"' in html
-    assert '<section class="composer-sheet__group" x-show="thread" x-cloak>' in sheet
-    assert "lockedEnvLabel" in sheet
-    assert "daiv:env-changed" not in sheet
+    assert sheet["aria-label"] == "Session"
+    assert sheet.select_one(".composer-sheet__title").get_text(strip=True) == "Session"
+    environment = sheet.find("h3", string="Environment").find_parent(class_="composer-sheet__group")
+    assert "lockedEnvLabel" in environment.select_one(".sheet-disclosure--locked .sheet-disclosure__title")["x-text"]
+    assert "daiv:env-changed" not in str(sheet)

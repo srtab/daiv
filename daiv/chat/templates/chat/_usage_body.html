@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}
-Context and spend readout for the composer's usage sheet. Takes ``group_class`` and ``label_class`` from the surface,
+Context and spend readout for the context ring's sheet. Takes ``group_class`` and ``label_class`` from the surface,
 and ``context_id`` to make the context section a jump target.
 {% endcomment %}
 <section class="{{ group_class }}"{% if context_id %} id="{{ context_id }}"{% endif %} x-show="contextUsage" x-cloak>

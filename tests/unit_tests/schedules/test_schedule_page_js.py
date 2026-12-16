@@ -67,17 +67,17 @@ def test_a_re_rendered_form_starts_dirty():
     assert _run(body, dirty=True) is True
 
 
-def test_the_options_sheet_toggles_and_joins_the_surface_group():
+def test_the_mcp_servers_menu_toggles_and_joins_the_surface_group():
     body = """
-page.toggleSheet("options");
+page.toggleSheet("mcp");
 const opened = page.sheet;
-page.toggleSheet("options");
+page.toggleSheet("mcp");
 process.stdout.write(JSON.stringify({ opened, after: page.sheet, announced: closed.length }));
 """
-    assert _run(body) == {"opened": "options", "after": "", "announced": 1}
+    assert _run(body) == {"opened": "mcp", "after": "", "announced": 1}
 
 
-def test_the_tools_selection_is_merged_in():
+def test_the_mcp_servers_menu_is_merged_in():
     body = """
 page.selectNoMcp();
 process.stdout.write(JSON.stringify({ selected: page.mcpSelected, dirty: page.mcpDirty }));

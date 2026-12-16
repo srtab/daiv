@@ -66,7 +66,7 @@ def _subscriber_initial_json(schedule) -> str:
 
 
 class _SchedulePageMixin(ContextMixin):
-    """The schedule page's shared context: the pickers, the Tools sheet and the Next runs preview."""
+    """The schedule page's shared context: the pickers, the MCP servers menu and the Next runs preview."""
 
     object: ScheduledJob | None
 

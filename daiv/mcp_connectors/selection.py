@@ -138,28 +138,32 @@ def effective_selection(overrides: dict, pool: Sequence[PoolEntry], *, warn: boo
 
 
 def composer_mcp_context(user, overrides: dict | None = None) -> dict:
-    """Context for the chat composer's Tools group: one row per MCP server, plus the names
-    ``overrides`` currently resolve to. Both read the *viewer's* pool in a single query, which
-    is the pool ``create_chat_completion`` diffs their next turn against — resolving it twice
-    would let an admin's status flip land between the two and hand the sheet a catalog and a
-    selection computed against different pools."""
-    from mcp_connectors.services import composer_server_rows, deduped_pool_rows
+    """Context for the chat composer's MCP servers menu: its servers, plus the names ``overrides`` currently resolve
+    to. Both read the *viewer's* pool in a single query, which is the pool ``create_chat_completion`` diffs their next
+    turn against — resolving it twice would let an admin's status flip land between the two and hand the menu a catalog
+    and a selection computed against different pools."""
+    from mcp_connectors.composer import ComposerServers
+    from mcp_connectors.services import deduped_pool_rows
 
     rows = deduped_pool_rows(getattr(user, "pk", None))
+    servers = ComposerServers(rows, viewer=user)
     return {
-        "mcp_server_rows": composer_server_rows(rows, viewer=user),
+        "mcp_server_rows": servers.payload(),
+        "mcp_server_groups": servers.groups(),
         "mcp_servers_selected": sorted(effective_selection(overrides or {}, pool_from_rows(rows))),
     }
 
 
 def form_mcp_sheet_context(form) -> dict:
-    """Context for ``_mcp_sheet_tools.html`` on a schedule form: the owner's pool and its selection, which the
-    form's hidden ``mcp_servers`` input also carries as JSON."""
-    from mcp_connectors.services import composer_server_rows
+    """Context for ``_mcp_menu.html`` on a schedule form: the owner's pool and its selection, which the form's hidden
+    ``mcp_servers`` input also carries as JSON."""
+    from mcp_connectors.composer import ComposerServers
 
     selected = list(form["mcp_servers"].value() or [])
+    servers = ComposerServers(form.mcp_rows, viewer=form.user)
     return {
-        "mcp_server_rows": composer_server_rows(form.mcp_rows, viewer=form.user),
+        "mcp_server_rows": servers.payload(),
+        "mcp_server_groups": servers.groups(),
         "mcp_servers_selected": selected,
         "mcp_selected_json": json.dumps(selected),
     }

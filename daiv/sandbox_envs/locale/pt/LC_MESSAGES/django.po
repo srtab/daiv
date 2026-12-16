@@ -268,9 +268,6 @@ msgstr "Automático"
 msgid "Search environments…"
 msgstr "Procurar ambientes…"
 
-msgid "Search environments"
-msgstr "Procurar ambientes"
-
 msgid "Resolved at runtime from the selected repo."
 msgstr "Resolvido em tempo de execução a partir do repositório selecionado."
 
