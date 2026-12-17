@@ -25,7 +25,7 @@ from core.models import Provider, ProviderType
 from core.provider_failures import failure_message
 from core.site_settings import site_settings
 from daiv.api import api
-from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
+from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import (
     FakeRun,
@@ -122,12 +122,43 @@ async def test_submit_job_empty_repos(authenticated_client: TestAsyncClient):
     assert response.status_code == 422
 
 
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"o/r{i}", "ref": None} for i in range(count)]
+
+
 @pytest.mark.django_db(transaction=True)
-async def test_submit_job_oversized_repos(authenticated_client: TestAsyncClient):
-    response = await authenticated_client.post(
-        "/jobs", json={"repos": [{"repo_id": f"o/r{i}", "ref": None} for i in range(21)], "prompt": "p"}
-    )
+async def test_submit_job_over_the_ceiling_fails_the_body_check(authenticated_client: TestAsyncClient):
+    response = await authenticated_client.post("/jobs", json={"repos": _repos(101), "prompt": "p"})
     assert response.status_code == 422
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_over_the_hand_off_limit_is_refused_naming_it(authenticated_client, monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    with patch("sessions.multi_repo.aadmit") as admit:
+        response = await authenticated_client.post("/jobs", json={"repos": _repos(4), "prompt": "p"})
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "At most 3 repositories allowed per submission."}
+    admit.assert_not_called()
+    assert await Run.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_takes_more_than_twenty_under_a_raised_limit(authenticated_client, monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "50")
+
+    async def _aenq(**kwargs):
+        return await _make_task_row()
+
+    with patch("sessions.queue.run_job_task") as mock_task:
+        mock_task.aenqueue.side_effect = _aenq
+        mock_task.module_path = run_job_task.module_path
+        response = await authenticated_client.post("/jobs", json={"repos": _repos(50), "prompt": "p"})
+
+    assert response.status_code == 202
+    assert len(response.json()["jobs"]) == 50
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1903,9 +1934,8 @@ class TestServiceAccountDefaults:
         assert response.status_code == 202
         assert await _failing_since(service_account) is None
 
-    async def test_a_persons_job_takes_no_defaults_and_keeps_its_order(self, authenticated_client):
-        with patch.multiple(site_settings, agent_model_name=""), patch("sessions.admission.assert_can_run") as access:
+    async def test_a_persons_job_takes_no_defaults(self, authenticated_client):
+        with no_site_model():
             response = await authenticated_client.post("/jobs", json=_single_repo_body())
 
         assert response.status_code == 400
-        access.assert_not_called()

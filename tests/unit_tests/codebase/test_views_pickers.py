@@ -194,6 +194,16 @@ class TestRepoPickerFilters:
             "matching_selected": ["acme/b"],
         }
 
+    @patch("codebase.views.runnable_repository_matches", autospec=True)
+    @patch("codebase.views.search_runnable_repositories", autospec=True)
+    def test_select_all_offers_candidates_up_to_the_ceiling(self, mock_search, mock_matches, logged_in_client):
+        mock_search.return_value = []
+        mock_matches.return_value = RepositoryMatches(0, [], [])
+
+        logged_in_client.get(reverse("codebase:picker-repositories"), {"q": "a"})
+
+        assert mock_matches.call_args.kwargs["candidate_limit"] == MAX_REPOS_PER_BATCH == 100
+
     @pytest.mark.parametrize("query", ["", "?language=Python&after=acme/r09"], ids=["no-filter", "next-page"])
     @patch("codebase.views.runnable_repository_matches", autospec=True)
     @patch("codebase.views.search_runnable_repositories", autospec=True)
@@ -215,7 +225,7 @@ class TestRepoPickerFilters:
         url = reverse("codebase:picker-repositories")
 
         logged_in_client.get(url, {"q": "a", "selected": " a/1 ,,a/2,"})
-        logged_in_client.get(url, {"q": "a", "selected": ",".join(f"a/{i}" for i in range(100))})
+        logged_in_client.get(url, {"q": "a", "selected": ",".join(f"a/{i}" for i in range(MAX_REPOS_PER_BATCH + 5))})
 
         first, second = mock_matches.call_args_list
         assert first.kwargs["selected"] == ["a/1", "a/2"]

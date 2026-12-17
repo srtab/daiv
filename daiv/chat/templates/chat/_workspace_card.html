@@ -22,22 +22,23 @@ turn. The mode sets how many repositories the picker takes, through `daiv:worksp
                @change="setWorkspaceMode($event.target.value)">
         {% translate "Chat" %}
       </label>
-      <label class="segmented-nav__item">
+      <label class="segmented-nav__item" :title="handoffBlockedReason || null">
         <input type="radio" class="sr-only" name="workspace_mode" value="handoff"
-               :checked="workspaceMode === 'handoff'" @change="setWorkspaceMode($event.target.value)">
+               :checked="workspaceMode === 'handoff'" :disabled="!!handoffBlockedReason"
+               @change="setWorkspaceMode($event.target.value)">
         {% translate "Hand off" %}
       </label>
     </div>
     <p class="workspace-card__help"
-       :class="{ 'workspace-card__help--warn': workspaceMode === 'handoff' && chatBlockedReason }"
-       x-text="workspaceMode === 'chat' ? (draftRepos.length > 1 ? '{{ chat_together_help|escapejs }}' : '{{ chat_help|escapejs }}') : (chatBlockedReason || '{{ handoff_help|escapejs }}')">{{ chat_help }}</p>
+       :class="{ 'workspace-card__help--warn': otherModeBlockedReason }"
+       x-text="otherModeBlockedReason || (workspaceMode === 'chat' ? (draftRepos.length > 1 ? '{{ chat_together_help|escapejs }}' : '{{ chat_help|escapejs }}') : '{{ handoff_help|escapejs }}')">{{ chat_help }}</p>
     <p class="workspace-card__help workspace-card__help--warn" role="alert" x-show="handOffError" x-cloak x-text="handOffError"></p>
   </div>
   <div class="workspace-card__divider"></div>
 {% endblock mode %}
 
 {% block repositories %}
-  {% blocktranslate with max=max_chat_repos handoff=max_handoff_repos asvar chat_full %}A chat holds up to {{ max }} repositories. Hand off to work on up to {{ handoff }}, one session each.{% endblocktranslate %}
+  {% blocktranslate with max=max_chat_repos handoff=max_handoff_repos asvar chat_full %}A chat holds up to {{ max }} repositories. A hand-off takes up to {{ handoff }}, one session each.{% endblocktranslate %}
   {% blocktranslate with max=max_handoff_repos asvar handoff_full %}A hand-off takes up to {{ max }} repositories.{% endblocktranslate %}
   {% include "codebase/_repo_picker.html" with variant="card" max_repos=workspace_max_repos unique_repos=workspace_is_chat show_main=workspace_is_chat field_name="" required=False on_change_event="daiv:chat-repo-changed" limits_event="daiv:workspace-limits" %}
   <p class="workspace-card__note" x-show="draftRepos.length >= workspaceCap" x-cloak

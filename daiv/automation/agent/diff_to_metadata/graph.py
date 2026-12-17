@@ -9,7 +9,9 @@ from langchain.agents.middleware import ModelFallbackMiddleware, dynamic_prompt
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda, RunnableParallel
 
+from automation.agent.agent_settings import ModelChain
 from automation.agent.base import get_model
+from automation.agent.configured_models import ConfiguredModels
 from automation.agent.constants import REPO_PATH
 from automation.agent.context import RuntimeCtx
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware
@@ -66,7 +68,7 @@ def create_diff_to_metadata_graph(
     )
 
     model = get_model(model=model_names[0])
-    fallback_models = [get_model(model=model_name) for model_name in model_names[1:]]
+    fallback_models = ConfiguredModels("fallback", chain=ModelChain(names=tuple(model_names))).fallbacks()
 
     middleware = [
         AgentsMemoryMiddleware(backend, repo_path, ctx.config.context_file_name, memory_section),

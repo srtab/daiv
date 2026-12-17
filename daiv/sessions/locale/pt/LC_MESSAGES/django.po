@@ -1669,6 +1669,9 @@ msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."
 msgid "A chat holds up to {max} repositories. Remove {count} to chat."
 msgstr "Um chat aceita até {max} repositórios. Remova {count} para usar o chat."
 
+msgid "A hand-off takes up to {max} repositories. Remove {count} to hand off."
+msgstr "Uma delegação aceita até {max} repositórios. Remova {count} para delegar."
+
 msgid "{repo} is listed twice. A chat holds each repository once."
 msgstr "{repo} está listado duas vezes. Um chat aceita cada repositório uma só vez."
 

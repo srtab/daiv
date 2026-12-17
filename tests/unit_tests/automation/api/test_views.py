@@ -10,6 +10,7 @@ from django.urls import reverse
 import pytest
 
 from automation.picker.model_catalog.service import CatalogEntry
+from codebase.repo_config import RepositoryConfig
 from core.models import Provider, ProviderType
 
 
@@ -99,3 +100,54 @@ def test_empty_when_all_providers_disabled(client, providers, url, django_user_m
     payload = json.loads(response.content)
     assert payload["providers"] == []
     assert payload["catalog"] == {}
+
+
+DEFAULT_URL_NAME = "api:agent_default"
+CAN_VIEW = "automation.api.views.can_view"
+
+
+@pytest.fixture
+def repo_agent(model_providers):
+    def _set(**agent):
+        return patch.object(RepositoryConfig, "get_config", return_value=RepositoryConfig(models={"agent": agent}))
+
+    return _set
+
+
+def test_the_default_of_a_repository_names_its_source(member_client, repo_agent):
+    with repo_agent(model="off:z-ai/glm-5.2", thinking_level="high"), patch(CAN_VIEW, return_value=True):
+        response = member_client.get(reverse(DEFAULT_URL_NAME), {"repo": "acme/shop"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "source": "repository",
+        "model": "off:z-ai/glm-5.2",
+        "provider": "Off",
+        "thinking_level": "high",
+        "usable": False,
+    }
+
+
+def test_the_default_of_a_repository_the_person_cannot_see_is_a_404(member_client, repo_agent):
+    with repo_agent(model="openrouter:secret-model") as get_config, patch(CAN_VIEW, return_value=False):
+        response = member_client.get(reverse(DEFAULT_URL_NAME), {"repo": "acme/shop"})
+
+    assert response.status_code == 404
+    assert "secret-model" not in response.content.decode()
+    get_config.assert_not_called()
+
+
+def test_a_repository_that_cannot_be_read_says_so_without_the_reason(member_client, caplog):
+    with (
+        patch.object(RepositoryConfig, "get_config", side_effect=RuntimeError("token expired")),
+        patch(CAN_VIEW, return_value=True),
+    ):
+        response = member_client.get(reverse(DEFAULT_URL_NAME), {"repo": "acme/shop"})
+
+    assert response.status_code == 503
+    assert "token" not in response.content.decode()
+    assert "acme/shop" in caplog.text
+
+
+def test_the_default_needs_a_signed_in_person(client, db):
+    assert client.get(reverse(DEFAULT_URL_NAME), {"repo": "acme/shop"}).status_code == 401

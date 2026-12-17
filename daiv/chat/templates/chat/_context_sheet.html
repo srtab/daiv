@@ -1,7 +1,8 @@
 {% load i18n icon_tags %}
 {% comment %}
-Context meter trigger + usage sheet — the composer's third sheet ('context' on the shared
-``sheet`` state, so scrim, escape-to-close and surfaceGroup membership come free).
+Context meter trigger + session sheet: usage, and the environment a new chat locked with its first
+message ('context' on the shared ``sheet`` state, so scrim, escape-to-close and surfaceGroup
+membership come free).
 
 The trigger is suppressed until the first usage payload exists. Escalation is prominence,
 not colour alone: <75% ring only, ≥75% amber ring + percentage, ≥90% red + percentage +
@@ -9,7 +10,7 @@ warning glyph. A model with no resolvable window shows the token count alone —
 with no scale, not an error. The ring is a CSS conic-gradient (see ``.context-meter`` in
 input.css); icons here are masks and cannot be data-driven.
 
-On a session page the ring opens the session details panel's usage section instead of this sheet.
+On a session page the ring opens the session details panel instead, which lists both.
 {% endcomment %}
 <div class="composer-sheet-anchor" x-show="contextUsage" x-cloak>
   <button type="button"
@@ -44,11 +45,20 @@ On a session page the ring opens the session details panel's usage section inste
        x-cloak
        @click.outside="closeSheet()"
        role="dialog"
-       aria-label="{% translate 'Session usage' %}">
-    {% include "core/_sheet_head.html" with title=_("Usage") close_expr="closeSheet()" surface="composer-sheet" %}
+       aria-label="{% translate 'Session' %}">
+    {% include "core/_sheet_head.html" with title=_("Session") close_expr="closeSheet()" surface="composer-sheet" %}
 
     <div class="composer-sheet__body scrollbar-thin">
       {% include "chat/_usage_body.html" with group_class="composer-sheet__group" label_class="composer-sheet__label" %}
+      <section class="composer-sheet__group">
+        <h3 class="composer-sheet__label">{% translate "Environment" %}</h3>
+        <div class="composer-sheet__env" aria-disabled="true">
+          {% icon "sandbox" "h-3.5 w-3.5 shrink-0 opacity-70" %}
+          <span class="sr-only">{% translate "Locked for this conversation" %}</span>
+          <span class="truncate" x-text="lockedEnvLabel"></span>
+          {% icon "lock-closed" "ml-auto h-3 w-3 shrink-0 opacity-60" %}
+        </div>
+      </section>
     </div>
   </div>
   {% endif %}

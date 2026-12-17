@@ -1,6 +1,7 @@
 /**
- * The composer's Tools group (MCP servers): its state and actions, shared by the chat and the schedule page.
- * Each page merges it into its own Alpine component with `mergeAlpine`, which keeps its getters live.
+ * The composer's MCP servers menu (`_mcp_menu.html`): its state and actions, shared by the chat and the schedule page.
+ * Django renders the rows; this holds what is on, the filter and the counts. Each page merges it into its own Alpine
+ * component with `mergeAlpine`, which keeps its getters live, and brings `sheet`, `toggleSheet()` and `closeSheet()`.
  */
 (() => {
   window.mergeAlpine = (target, ...sources) => {
@@ -8,27 +9,18 @@
     return target;
   };
 
+  const MENU_GAP = 8;
+  const MENU_MIN_HEIGHT = 240;
+
   // `catalog`: every server the user could load, `is_default` on the `active` ones. `selected: null` means the defaults.
   window.mcpSelection = ({ catalog = [], selected = null } = {}) => {
     const rows = Array.isArray(catalog) ? catalog : [];
     const state = {
       mcpCatalog: rows,
       mcpSelected: [],
-      mcpExpanded: false,
       mcpQuery: "",
-      // Frozen while the list is open, so a row the user just toggled never slides out from under them.
-      mcpOrder: [],
       // Only a selection changed on this page is sent; an untouched one keeps tracking the defaults.
       _mcpTouched: false,
-
-      // Unavailable servers sort last and render inert, but stay listed: dropping them would drop them from the
-      // next selection this page posts.
-      get mcpVisible() {
-        const byName = new Map(this.mcpCatalog.map((s) => [s.name, s]));
-        const ordered = this.mcpOrder.map((n) => byName.get(n)).filter(Boolean);
-        const q = this.mcpQuery.trim().toLowerCase();
-        return q ? ordered.filter((s) => s.name.toLowerCase().includes(q)) : ordered;
-      },
 
       // The deviation from the pool defaults the server stores as `mcp_overrides`; drives the trigger's dot.
       get mcpDirty() {
@@ -53,8 +45,10 @@
         this._mcpTouched = true;
       },
 
+      // Keeps a server that can't load, which has no switch to turn it back on.
       selectNoMcp() {
-        this.mcpSelected = [];
+        const unavailable = this.mcpCatalog.filter((s) => !s.available).map((s) => s.name);
+        this.mcpSelected = this.mcpSelected.filter((name) => unavailable.includes(name));
         this._mcpTouched = true;
       },
 
@@ -64,26 +58,70 @@
         this._mcpTouched = true;
       },
 
-      toggleMcpList() {
-        this.mcpExpanded = !this.mcpExpanded;
-        if (this.mcpExpanded) this._freezeMcpOrder();
+      // A server that can't load stays selected, so it returns once it is fixed, but it never counts as on.
+      _countMcpOn(servers) {
+        return servers.filter((s) => s.available && this.isMcpOn(s.name)).length;
       },
 
-      _freezeMcpOrder() {
-        this.mcpOrder = [...this.mcpCatalog]
-          .sort((a, b) => {
-            const availDelta = Number(b.available) - Number(a.available);
-            const onDelta = Number(this.isMcpOn(b.name)) - Number(this.isMcpOn(a.name));
-            return availDelta || onDelta || a.name.localeCompare(b.name);
-          })
-          .map((s) => s.name);
+      get mcpOnCount() {
+        return this._countMcpOn(this.mcpCatalog);
+      },
+
+      mcpTriggerLabel({ on, changed }) {
+        return (this.mcpDirty ? changed : on).replace("{count}", this.mcpOnCount);
+      },
+
+      mcpGroupOnCount(isDefault) {
+        return this._countMcpOn(this.mcpCatalog.filter((s) => s.is_default === isDefault));
+      },
+
+      mcpMatches(name) {
+        return name.toLowerCase().includes(this.mcpQuery.trim().toLowerCase());
+      },
+
+      mcpGroupMatches(isDefault) {
+        return this.mcpCatalog.some((s) => s.is_default === isDefault && this.mcpMatches(s.name));
+      },
+
+      // Not while filtering: it would switch off servers the filter hides.
+      get mcpCanClear() {
+        return this.mcpOnCount > 0 && !this.mcpQuery.trim();
+      },
+
+      toggleMcpMenu() {
+        this.toggleSheet("mcp");
+        if (this.sheet !== "mcp") return;
+        this.mcpQuery = "";
+        this._fitMcpMenu();
+        this.$nextTick(() => {
+          const { mcpFilter, mcpMenu } = this.$refs;
+          // A touch keyboard would cover the list the person opened.
+          const typesAtOnce = mcpFilter && window.matchMedia("(pointer: fine)").matches;
+          (typesAtOnce ? mcpFilter : mcpMenu).focus();
+          mcpMenu.scrollIntoView({ block: "nearest" });
+        });
+      },
+
+      // The way out that hands focus back; a click outside keeps it where the person clicked.
+      closeMcpMenu() {
+        if (this.sheet !== "mcp") return;
+        this.closeSheet();
+        this.$refs.mcpTrigger.focus();
+      },
+
+      // The popover grows upwards from a composer that sits mid-page on the schedule page.
+      _fitMcpMenu() {
+        const { mcpTrigger, mcpMenu } = this.$refs;
+        const ceiling = mcpTrigger.closest("main").getBoundingClientRect().top;
+        const composer = mcpTrigger.closest(".chat-composer").getBoundingClientRect().top;
+        const room = Math.max(composer - ceiling - 2 * MENU_GAP, MENU_MIN_HEIGHT);
+        mcpMenu.style.setProperty("--mcp-menu-room", `${room}px`);
       },
     };
     // Intersected with the whole catalog, not only healthy servers, so an outage doesn't drop a server for good.
     state.mcpSelected = Array.isArray(selected)
       ? rows.filter((s) => selected.includes(s.name)).map((s) => s.name)
       : state._defaultMcpNames();
-    state._freezeMcpOrder();
     return state;
   };
 })();

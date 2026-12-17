@@ -179,6 +179,7 @@
     waiting: "Waiting in queue",
     autoResolved: "Auto · {name}",
     chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
+    handoffOver: "A hand-off takes up to {max} repositories. Remove {count} to hand off.",
     chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
     autoPerRepo: "Auto · per repository",
   };
@@ -374,11 +375,9 @@
     // The locked model and env labels, kept current by ``daiv:agent-changed`` / ``daiv:env-changed``: on a new chat
     // the server-rendered text is the empty-thread fallback, not what the user picked before the first turn.
     lockedAgentLabel: config.initialAgentLabel || "",
+    lockedAgentLevel: config.initialAgentLevel || "",
     lockedEnvLabel: config.initialEnvLabel || "",
-    // Current agent-picker selection, kept in sync via ``daiv:agent-changed``. Forwarded
-    // to the server on submit; empty when the user hasn't touched the picker yet (the
-    // first event fires only on actual change). Submit() then falls back to reading the
-    // picker's hidden inputs so a no-touch submit still carries the seeded spec.
+    // What the user picked in the model picker, forwarded on submit; empty while its default serves.
     _agentModel: "",
     _agentThinkingLevel: "",
     // Server-translated "Auto" so re-picking Auto after a real env reverts the
@@ -464,7 +463,7 @@
     now: 0,
     _nowTimer: null,
     _announceOpen: null,
-    // Which composer surface is open: "" | "options" | "context" | "progress" (the drawer). One at a time.
+    // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
     // Translated fragments the JS composes counts out of; the server owns the wording.
     _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
@@ -506,13 +505,23 @@
       return "";
     },
 
+    // Why the current list can't be handed off, or "": a chat may hold more repositories than a hand-off takes.
+    get handoffBlockedReason() {
+      const extra = this.draftRepos.length - config.maxHandoffRepos;
+      return extra > 0 ? formatBraces(this._labels.handoffOver, { max: config.maxHandoffRepos, count: extra }) : "";
+    },
+
+    get otherModeBlockedReason() {
+      return this.workspaceMode === "chat" ? this.handoffBlockedReason : this.chatBlockedReason;
+    },
+
     // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
     get workspaceAutoEnvLabel() {
       return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
     },
 
     setWorkspaceMode(mode) {
-      if (mode === this.workspaceMode || (mode === "chat" && this.chatBlockedReason)) return;
+      if (mode === this.workspaceMode || this.otherModeBlockedReason) return;
       this.workspaceMode = mode;
       const chat = mode === "chat";
       if (chat) this._resolveAutoEnv(this.draftRepoId);
@@ -537,22 +546,19 @@
     },
 
     applyAgentSelection(detail) {
-      // The agent picker is the single source of truth for the pill label and the spec
-      // submit() forwards — we just stamp whatever it dispatched.
       this._agentModel = detail?.model || "";
       this._agentThinkingLevel = detail?.thinking_level || "";
       this.lockedAgentLabel = detail?.label || "";
+      this.lockedAgentLevel = detail?.level || "";
+    },
+
+    // Whose default model the picker shows: a chat runs on its main repository's.
+    get agentRepos() {
+      return this.workspaceMode === "chat" ? this.draftRepos.slice(0, 1) : this.draftRepos;
     },
 
     get drawerDiffStats() {
       return config.diffInDetails ? null : this.diffStats;
-    },
-
-    // Effort word after the model name in the composer's label. Derived rather than a
-    // second stored copy of ``_agentThinkingLevel``, which drifts the moment one of the
-    // two assignments is missed; the seed covers the render before the picker dispatches.
-    get lockedAgentThinking() {
-      return this._agentThinkingLevel || config.initialAgentThinking || "";
     },
 
     // ---------- Composer sheets ---------------------------------------
@@ -620,7 +626,8 @@
         this._breakLine(e.target);
       } else if (!window.matchMedia?.("(pointer: coarse)").matches) {
         e.preventDefault();
-        this.submit();
+        // Through the form, where the model picker can hold back a message no model would answer.
+        if (this.canSend()) e.target.form.requestSubmit();
       }
     },
 
@@ -875,6 +882,9 @@
 
     // An attached stream owns this state while it runs.
     applySessionState(data) {
+      // A first run pins the model it resolved once it is under way.
+      if (data.agent_model) this.lockedAgentLabel = data.agent_model;
+      if (data.agent_thinking_level) this.lockedAgentLevel = data.agent_thinking_level;
       if (this.streaming || this.resuming) return;
       if ("active" in data) this.sessionLive = Boolean(data.active);
       if ("merge_request" in data) {
@@ -1512,21 +1522,7 @@
       if (!this.canSend(message)) return;
       if (this.streaming || this.resuming || this.waiting) return this._sendToNextRun(message, text === null);
 
-      // Read the picker's selection before creating the thread: the live picker is
-      // ``x-if``'d on ``!thread``, so assigning ``thread`` first schedules its removal
-      // and the hidden-input fallback below would race Alpine's DOM flush.
-      // ``_agentModel`` is normally already set (the picker dispatches on init); the
-      // inputs cover a submit that beats that first dispatch.
-      const agentModel = this._agentModel
-        || this.$root?.querySelector?.('input[name="agent_model"]')?.value
-        || "";
-      const agentThinkingLevel = this._agentThinkingLevel
-        || this.$root?.querySelector?.('input[name="agent_thinking_level"]')?.value
-        || "";
-
-      if (this.sendsHandOff) {
-        return this._handOff(message, { agentModel, agentThinkingLevel });
-      }
+      if (this.sendsHandOff) return this._handOff(message);
 
       if (!this.thread) {
         const threadId = uuid();
@@ -1562,8 +1558,8 @@
       // The server pins these to ``Session.agent_model`` / ``agent_thinking_level`` on
       // first sight of the thread and rejects a divergent value afterwards.
       const forwardedProps = {};
-      if (agentModel) forwardedProps.agent_model = agentModel;
-      if (agentThinkingLevel) forwardedProps.agent_thinking_level = agentThinkingLevel;
+      if (this._agentModel) forwardedProps.agent_model = this._agentModel;
+      if (this._agentThinkingLevel) forwardedProps.agent_thinking_level = this._agentThinkingLevel;
 
       const runId = uuid();
 
@@ -1613,14 +1609,14 @@
     },
 
     // The sessions list opens on the batch; until then the draft stays, so a refusal loses nothing.
-    async _handOff(message, { agentModel, agentThinkingLevel }) {
+    async _handOff(message) {
       this.handingOff = true;
       this.handOffError = "";
       const body = {
         prompt: message,
         repos: this.draftRepos,
-        agent_model: agentModel,
-        agent_thinking_level: agentThinkingLevel,
+        agent_model: this._agentModel,
+        agent_thinking_level: this._agentThinkingLevel,
       };
       if (this.selectedSandboxEnvId) body.sandbox_environment_id = this.selectedSandboxEnvId;
       if (this._mcpTouched) body.mcp_servers = [...this.mcpSelected];
@@ -1662,7 +1658,7 @@
     },
 
     _postRun({ runId = uuid(), messages, forwardedProps }) {
-      // Only sent once the user has actually touched the Tools sheet: an absent key tells
+      // Only sent once the user has actually touched the MCP servers menu: an absent key tells
       // the server to keep the thread's stored overrides. Sending an untouched selection
       // would be harmless but would re-diff it against a pool the admin may have changed.
       if (this._mcpTouched) forwardedProps = { ...forwardedProps, mcp_servers: [...this.mcpSelected] };

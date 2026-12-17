@@ -64,20 +64,6 @@ class ThinkingLevelChoices(models.TextChoices):
     HIGH = "high", _("High")
     XHIGH = "xhigh", _("Extra high")
 
-    @classmethod
-    def dots_for(cls, level: str) -> int:
-        """1-based position of ``level`` in the choices order; 0 for unknown.
-
-        Drives the locked agent pill's effort meter. The JS picker mirrors this via
-        ``EFFORT_LEVELS`` + ``dotsFor`` in ``automation/static/automation/js/agent-picker.js``;
-        if the levels here change order, the JS array must be updated to match. The
-        parity test in ``test_picker_context`` pins the contract.
-        """
-        try:
-            return cls.values.index(level) + 1
-        except ValueError:
-            return 0
-
 
 THINKING_OFF = "off"
 
@@ -615,6 +601,16 @@ class SiteConfiguration(models.Model):
         null=True,
         validators=[MinValueValidator(2), MaxValueValidator(20)],
         help_text=_("How many repositories one shared session can hold, the main one included."),
+    )
+    jobs_max_handoff_repositories = models.PositiveSmallIntegerField(
+        _("max repositories per hand-off"),
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text=_(
+            "How many repositories one hand-off, job submission, schedule or schedule template can take, one session "
+            "each. Lowering it never stops a saved schedule."
+        ),
     )
 
     # -- Rocket Chat --

@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Keep a run that posted its result as a comment on a ticket, issue or merge request, or as a message, out of notifications and **Needs you**, unless it found issues ([#1983](https://github.com/srtab/daiv/pull/1983))
 - Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
+- Pick a model from a short list that starts with the default and the models you used last, or search every provider's at once, with thinking levels named instead of shown as dots ([#1982](https://github.com/srtab/daiv/pull/1982))
+- Run a chat, a hand-off or a schedule left on the default on its repository's `models.agent` model and level instead of the site's, and accept a job or a schedule over the API and MCP when only `.daiv.yml` sets a model; a chat, a hand-off or a scheduled run keeps the model its first run used ([#1982](https://github.com/srtab/daiv/pull/1982))
+- Pick the MCP servers for a chat, a hand-off or a schedule from one menu in the composer, which groups them by whether they load by default and shows how many are on ([#1978](https://github.com/srtab/daiv/pull/1978))
 - Show each sidebar session's repository and age and say **Failed** in words, fold the jobs it delegated under it, and mark the page, session, schedule or schedule run you are on the same way everywhere ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Show a run that someone stopped, or that never ran, as **Stopped** instead of **Failed** on the session, sessions, schedules and skill usage pages, with a filter value and a group of its own in the session list ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Open pages sooner for people with thousands of sessions, by turning off PostgreSQL's JIT compilation for DAIV's connections ([#1974](https://github.com/srtab/daiv/pull/1974))
@@ -45,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Run the commands in `hooks.before_publish`, from `.daiv.yml` or the sandbox environment, before publishing, let the agent fix failures, and report the results in the merge request ([#1699](https://github.com/srtab/daiv/pull/1699))
+- Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
 - Add service accounts, so an integration's jobs run under an account of its own instead of a person's: admins choose the repositories it can work on and who hears and answers its runs ([#1967](https://github.com/srtab/daiv/pull/1967))
 - Let the agent link to its own session from what it posts outside DAIV, such as a tracker comment, when a prompt or a skill asks for the link ([#1976](https://github.com/srtab/daiv/pull/1976))
 - Link a session's merge requests in the email, Rocket.Chat and Telegram messages about it, and show no link preview in Telegram ([#1954](https://github.com/srtab/daiv/pull/1954))
@@ -62,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix `Enter` in the model picker's search selecting a model that does not exist ([#1982](https://github.com/srtab/daiv/pull/1982))
+- Fix a run failing because a fallback model's provider is switched off or has no API key, even when the run's own model works ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Fix **Insights** counting runs that someone stopped, or that never ran, as failed ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Fix a forged webhook being able to start a run as someone else or put words in another account's comment ([#1916](https://github.com/srtab/daiv/pull/1916))

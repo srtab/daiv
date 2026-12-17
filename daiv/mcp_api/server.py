@@ -25,16 +25,19 @@ from sandbox_envs.services import alist_visible_environments
 from sessions.admission import (
     AdmissionError,
     aassert_repo_access,
+    acheck_model_available,
     aresolve_environment,
     aresolve_mcp_overrides,
     check_agent_override,
+    fill_account_defaults,
 )
 from sessions.artifacts import aserialize_run_artifacts_for_status
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.merge_request_runs.schemas import MergeRequestTarget
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import THREAD_NOT_FOUND, asubmit_jobs
-from sessions.services import MAX_REPOS_PER_BATCH, RepoTarget, alist_user_runs
+from sessions.services import RepoTarget, alist_user_runs
+from sessions.validators import MAX_REPOS_PER_BATCH, TOO_MANY_REPOS, validate_repo_list
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn
 from codebase.authorization import asearch_viewable_repositories
@@ -151,7 +154,15 @@ class RepoSubmitSpec(MergeRequestTarget, RepoSpec):
 @mcp.tool()
 async def submit_job(
     repos: Annotated[
-        list[RepoSubmitSpec], Field(min_length=1, max_length=20, description="1-20 repositories to run against.")
+        list[RepoSubmitSpec],
+        Field(
+            min_length=1,
+            max_length=MAX_REPOS_PER_BATCH,
+            description=(
+                "Repositories to run against, up to the site's hand-off limit (20 by default, at most 100); with "
+                "`shared_session`, up to its session limit."
+            ),
+        ),
     ],
     prompt: Annotated[
         str,
@@ -174,8 +185,8 @@ async def submit_job(
                 "'openrouter:anthropic/claude-sonnet-4.6'). Provider slug must match "
                 "an enabled Provider row. Omit to use the repository's models.agent model, else the system "
                 "default; a service account's job that starts a new session uses the account's default model "
-                "first, when it has one. A call without agent_model is refused when neither that default model nor a "
-                "system default is set, and while the service account's default model can't be used."
+                "first, when it has one. A call without agent_model is refused when none of these sets a model for "
+                "every repository, and while the service account's default model can't be used."
             )
         ),
     ] = None,
@@ -272,7 +283,7 @@ async def submit_job(
     if not repos:
         return json.dumps({"error": "At least one repository is required."})
     if len(repos) > MAX_REPOS_PER_BATCH:
-        return json.dumps({"error": f"At most {MAX_REPOS_PER_BATCH} repositories allowed per submission."})
+        return json.dumps({"error": TOO_MANY_REPOS.format(limit=MAX_REPOS_PER_BATCH)})
 
     specs = [spec if isinstance(spec, RepoSubmitSpec) else RepoSubmitSpec(**spec) for spec in repos]
 
@@ -886,8 +897,11 @@ async def schedule_job(
         list[RepoScheduleSpec],
         Field(
             min_length=1,
-            max_length=20,
-            description="1-20 repositories the schedule runs against, each with the same `prompt`.",
+            max_length=MAX_REPOS_PER_BATCH,
+            description=(
+                "Repositories the schedule runs against, each with the same `prompt`, up to the site's hand-off limit "
+                "(20 by default, at most 100)."
+            ),
         ),
     ],
     frequency: Annotated[
@@ -919,7 +933,7 @@ async def schedule_job(
                 "Model override 'provider_slug:model_name'. "
                 "Omit for the repository's models.agent model, else the system default; a schedule a service "
                 "account owns takes the account's default model at each run, when it has one. "
-                "The call is refused when no system default is configured."
+                "The call is refused when none of these sets a model for every repository."
             )
         ),
     ] = None,
@@ -962,11 +976,16 @@ async def schedule_job(
         return auth_error
 
     specs = [spec if isinstance(spec, RepoScheduleSpec) else RepoScheduleSpec(**spec) for spec in repos]
-    repo_dicts = [{"repo_id": s.repo_id, "ref": s.ref or ""} for s in specs]
+    try:
+        repo_dicts = validate_repo_list([{"repo_id": s.repo_id, "ref": s.ref or ""} for s in specs])
+    except ValueError as err:
+        return {"error": str(err)}
 
     try:
         agent_model, agent_thinking_level = check_agent_override(agent_model, agent_thinking_level)
         await aassert_repo_access(mcp_user, [spec.repo_id for spec in specs])
+        defaults = fill_account_defaults(mcp_user, agent_model, agent_thinking_level)
+        await acheck_model_available(defaults.agent_model, [spec.repo_id for spec in specs])
     except AdmissionError as err:
         return {"error": str(err)}
 

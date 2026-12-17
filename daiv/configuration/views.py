@@ -1,4 +1,5 @@
 import logging
+from functools import cached_property
 from typing import Any
 
 from django.contrib import messages
@@ -12,6 +13,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from asgiref.sync import async_to_sync
+from sessions.models import Session
 from skills.pages import SkillPage, SkillPageMixin
 from skills.services import list_global_skills, skill_subagents
 
@@ -94,6 +96,7 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
             env_locked_fields=self._get_env_locked_fields(),
             field_defaults=field_defaults,
             group=self.group,
+            recent_models=self._recent_models,
         )
         return render(
             request,
@@ -121,6 +124,7 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
             cleared_secrets=cleared_secrets,
             field_defaults=field_defaults,
             group=self.group,
+            recent_models=self._recent_models,
         )
 
         headers_valid = headers_formset is None or headers_env_locked or headers_formset.is_valid()
@@ -173,6 +177,10 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
             return None, self._build_headers_formset(data=None if env_locked else data), env_locked
         return None, None, False
 
+    @cached_property
+    def _recent_models(self) -> list[str]:
+        return Session.objects.recent_agent_models(self.request.user)
+
     def _build_subagent_models_form(self, *, data, instance: SiteConfiguration) -> ModelEntriesForm | None:
         """The Agent group's models of the subagents every run can delegate to, and the entries no skill page has."""
         if self.group.key != "agent":
@@ -193,7 +201,9 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
             ),
             *_unlisted_entries(instance),
         ]
-        return ModelEntriesForm(entries, data, stored=instance, prefix=SUBAGENT_MODELS_PREFIX)
+        return ModelEntriesForm(
+            entries, data, stored=instance, recent_models=self._recent_models, prefix=SUBAGENT_MODELS_PREFIX
+        )
 
     def _build_context(
         self,
@@ -349,7 +359,12 @@ class SkillModelsView(AdminRequiredMixin, SkillPageMixin, TemplateView):
 
     def _build_form(self, *, data) -> ModelEntriesForm:
         entries = skill_model_entries(self.skill_page)
-        return ModelEntriesForm(entries, data, stored=SiteConfiguration.objects.get_instance())
+        return ModelEntriesForm(
+            entries,
+            data,
+            stored=SiteConfiguration.objects.get_instance(),
+            recent_models=Session.objects.recent_agent_models(self.request.user),
+        )
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)

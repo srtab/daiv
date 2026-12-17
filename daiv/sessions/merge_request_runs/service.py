@@ -19,7 +19,7 @@ from asgiref.sync import sync_to_async
 
 from codebase.base import GitPlatform, Scope
 from codebase.clients.base import PLATFORM_ERRORS, CommentThread, is_not_found
-from sessions.admission import check_agent_override, fill_account_defaults
+from sessions.admission import acheck_model_available, check_agent_override, fill_account_defaults
 from sessions.inbox import kinds
 from sessions.inbox.merge_request_jobs import ARCHIVED, MergeRequestJobRefused, MergeRequestJobs
 from sessions.inbox.ownership import Ownerships
@@ -128,6 +128,7 @@ class MergeRequestRuns:
             defaults = fill_account_defaults(caller.user, request.agent_model, request.agent_thinking_level)
             await defaults.arefuse_unusable()
             model, level = check_agent_override(defaults.agent_model, defaults.agent_thinking_level)
+            await acheck_model_available(model, [self.repo_id])
             request = replace(request, agent_model=model, agent_thinking_level=level)
         task = cast("DeduplicatingTask", address_merge_request_task)
         outcome = await self.starter.astart(

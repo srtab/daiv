@@ -144,6 +144,12 @@ class SessionOrigin(models.TextChoices):
         return frozenset({cls.CHAT, cls.API_JOB, cls.MCP_JOB, cls.UI_JOB, cls.SCHEDULE})
 
     @classmethod
+    def model_picked(cls) -> frozenset[str]:
+        """Triggers a person starts where the model picker shows: a session of one keeps the model its first run took
+        when they picked none."""
+        return frozenset({cls.CHAT, cls.UI_JOB, cls.SCHEDULE})
+
+    @classmethod
     def daiv_authored(cls) -> frozenset[str]:
         """Triggers whose run prompt DAIV writes rather than a person: a CI fix, a delegation resume and the update of a
         submodule's recorded commit after its merge request merged."""

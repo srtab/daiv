@@ -202,6 +202,7 @@ def _build_field_defaults() -> dict[str, Any]:
         # Jobs
         "jobs_throttle_rate": "20/hour",
         "jobs_max_session_repositories": 5,
+        "jobs_max_handoff_repositories": 20,
         # Pipeline watch
         "pipeline_watch_enabled": True,
         "pipeline_watch_max_attempts": 3,
@@ -287,6 +288,7 @@ class SiteSnapshot:
     sandbox_browser_cpus: float
     jobs_throttle_rate: str
     jobs_max_session_repositories: int
+    jobs_max_handoff_repositories: int
     pipeline_watch_enabled: bool
     pipeline_watch_max_attempts: int
     verification_enabled: bool

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from ninja import Schema
 
 
@@ -14,3 +16,11 @@ class ProviderCatalogEntry(Schema):
 class AgentModelsResponse(Schema):
     providers: list[ProviderInfo]
     catalog: dict[str, ProviderCatalogEntry]
+
+
+class AgentDefaultResponse(Schema):
+    source: Literal["repository", "site", ""]
+    model: str
+    provider: str
+    thinking_level: str
+    usable: bool

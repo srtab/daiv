@@ -259,17 +259,11 @@ msgstr "Combinar — ignorar nomes que já existem"
 msgid "Replace all current variables"
 msgstr "Substituir todas as variáveis atuais"
 
-msgid "Locked for this conversation"
-msgstr "Bloqueado para esta conversa"
-
 msgid "Auto"
 msgstr "Automático"
 
 msgid "Search environments…"
 msgstr "Procurar ambientes…"
-
-msgid "Search environments"
-msgstr "Procurar ambientes"
 
 msgid "Resolved at runtime from the selected repo."
 msgstr "Resolvido em tempo de execução a partir do repositório selecionado."

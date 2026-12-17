@@ -46,7 +46,7 @@ A column beside the transcript from 1100px, a bottom sheet below it. Must sit in
             <dt>{% translate "Sandbox" %}</dt>
             <dd class="truncate font-mono text-[12px]" :title="lockedEnvLabel" x-text="lockedEnvLabel"></dd>
             <dt>{% translate "Model" %}</dt>
-            <dd x-text="[lockedAgentLabel, lockedAgentThinking].filter(Boolean).join(' · ')"></dd>
+            <dd x-text="[lockedAgentLabel, lockedAgentLevel].filter(Boolean).join(' · ')"></dd>
           </dl>
         </div>
       </section>

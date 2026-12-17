@@ -50,10 +50,15 @@
     </div>
 
     <div class="mt-5 -mx-6 [&>div]:!rounded-none">
-        {% include "sessions/_agent_run_fields.html" with form=form repos_required=False %}
+        {% translate "Every schedule made from this template, once you save" as agent_subtitle %}
+        {% include "sessions/_agent_run_fields.html" with form=form repos_required=False agent_subtitle=agent_subtitle %}
     </div>
     <p class="field-help mt-2">
-        {% translate "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose." %}
+        {% blocktranslate count max=max_repos trimmed %}
+            Up to {{ max }} repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose.
+        {% plural %}
+            Up to {{ max }} repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose.
+        {% endblocktranslate %}
     </p>
 
     <div class="mt-6">

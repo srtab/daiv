@@ -1152,6 +1152,12 @@ msgstr "Modelo e nível de raciocínio predefinidos"
 msgid "Repository or site default"
 msgstr "Predefinição do repositório ou do site"
 
+msgid "Repository or site"
+msgstr "Repositório ou site"
+
+msgid "Saved when you close this menu"
+msgstr "Guardado quando fechar este menu"
+
 msgid "Use the default"
 msgstr "Usar a predefinição"
 

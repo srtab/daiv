@@ -162,8 +162,8 @@ msgstr "O que o agente deve fazer."
 msgid "repositories"
 msgstr "repositórios"
 
-msgid "List of {repo_id, ref} entries. 1-20 entries. Empty ref means the default branch."
-msgstr "Lista de entradas {repo_id, ref}. 1-20 entradas. Um ref vazio significa o ramo predefinido."
+msgid "List of {repo_id, ref} entries, up to the hand-off limit. Empty ref means the default branch."
+msgstr "Lista de entradas {repo_id, ref}, até ao limite de uma delegação. Um ref vazio significa o ramo predefinido."
 
 msgid "frequency"
 msgstr "frequência"
@@ -452,14 +452,11 @@ msgstr "Explorar modelos"
 msgid "Task"
 msgstr "Tarefa"
 
-msgid "Schedule options"
-msgstr "Opções do agendamento"
+msgid "Every run of this schedule, once you save"
+msgstr "Todas as execuções deste agendamento, depois de guardar"
 
-msgid "MCP server selection differs from the default"
-msgstr "A seleção de servidores MCP difere da predefinida"
-
-msgid "Options"
-msgstr "Opções"
+msgid "Every schedule made from this template, once you save"
+msgstr "Todos os agendamentos criados a partir deste modelo, depois de guardar"
 
 msgid "Prompt"
 msgstr "Prompt"
@@ -549,8 +546,11 @@ msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são 
 msgid "Delete template <strong>%(name)s</strong>?"
 msgstr "Eliminar o modelo <strong>%(name)s</strong>?"
 
-msgid "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
-msgstr "Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+#, python-format
+msgid "Up to %(max)s repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+msgid_plural "Up to %(max)s repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+msgstr[0] "Até %(max)s repositório. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+msgstr[1] "Até %(max)s repositórios. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
 msgid "Schedule templates"
 msgstr "Modelos de agendamento"
@@ -577,6 +577,10 @@ msgstr "Escolhido em"
 
 msgid "Switched off in"
 msgstr "Desativado em"
+
+#, python-format
+msgid "This schedule lists more repositories than the %(limit)s a schedule can take. Edit it to remove some, then pause or resume it."
+msgstr "Este agendamento lista mais repositórios do que os %(limit)s que um agendamento pode aceitar. Edite-o para remover alguns e depois pause-o ou retome-o."
 
 #~ msgid "notify on"
 #~ msgstr "notificar em"
@@ -625,6 +629,10 @@ msgstr "modelo do erro de despacho"
 #, python-brace-format
 msgid "{account}'s default model, {model}, is no longer available"
 msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
+
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a model on this schedule."
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível. Escolha outro na página de {account} ou defina um modelo neste agendamento."
 
 #, python-format
 msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."

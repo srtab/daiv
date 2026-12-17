@@ -1,16 +1,25 @@
 from codebase.base import MAX_REPOS_PER_BATCH, normalize_repo_id
+from core.site_settings import site_settings
+
+TOO_MANY_REPOS = "At most {limit} repositories allowed per submission."
+
+
+def max_handoff_repositories() -> int:
+    """How many repositories a person may submit or save in one hand-off or schedule today: the site setting, kept
+    within 1 and the batch ceiling, since an environment variable skips the form's bounds."""
+    return max(1, min(site_settings.jobs_max_handoff_repositories, MAX_REPOS_PER_BATCH))
 
 
 def validate_repo_list(raw) -> list[dict]:
     """Validate and normalize a list of ``{repo_id, ref}`` entries.
 
     Raises ``ValueError`` on any violation. Returns a fresh list of normalized dicts
-    (guaranteed string keys/values, no duplicates, 1-20 entries).
+    (guaranteed string keys/values, no duplicates, 1 to :func:`max_handoff_repositories` entries).
     """
     if not isinstance(raw, list) or not raw:
         raise ValueError("At least one repository is required.")
-    if len(raw) > MAX_REPOS_PER_BATCH:
-        raise ValueError(f"At most {MAX_REPOS_PER_BATCH} repositories allowed per submission.")
+    if len(raw) > (limit := max_handoff_repositories()):
+        raise ValueError(TOO_MANY_REPOS.format(limit=limit))
 
     seen: set[tuple[str, str]] = set()
     out: list[dict] = []

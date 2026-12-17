@@ -48,20 +48,26 @@ msgstr "Enviar"
 msgid "DAIV can make mistakes. Verify important information."
 msgstr "O DAIV pode cometer erros. Verifique informações importantes."
 
-msgid "Session options"
-msgstr "Opções da sessão"
+msgid "This session, from your next message"
+msgstr "Esta sessão, a partir da sua próxima mensagem"
 
-msgid "MCP server selection differs from the default"
-msgstr "A seleção de servidores MCP difere da predefinição"
+msgid "Every session this hand-off starts"
+msgstr "Todas as sessões que esta delegação inicia"
 
-msgid "Options"
-msgstr "Opções"
+msgid "Fixed for this session once you send"
+msgstr "Fixo para esta sessão assim que enviar"
+
+msgid "Session"
+msgstr "Sessão"
 
 msgid "Close"
 msgstr "Fechar"
 
 msgid "Environment"
 msgstr "Ambiente"
+
+msgid "Locked for this conversation"
+msgstr "Bloqueado para esta conversa"
 
 msgid "Tools"
 msgstr "Ferramentas"
@@ -136,8 +142,8 @@ msgid "One background session per repository, in parallel. You're notified when 
 msgstr "Uma sessão em segundo plano por repositório, em paralelo. É notificado quando cada uma terminar."
 
 #, python-format
-msgid "A chat holds up to %(max)s repositories. Hand off to work on up to %(handoff)s, one session each."
-msgstr "Um chat aceita até %(max)s repositórios. Delegue para trabalhar em até %(handoff)s, uma sessão cada."
+msgid "A chat holds up to %(max)s repositories. A hand-off takes up to %(handoff)s, one session each."
+msgstr "Um chat aceita até %(max)s repositórios. Uma delegação aceita até %(handoff)s, uma sessão cada."
 
 #, python-format
 msgid "A hand-off takes up to %(max)s repositories."

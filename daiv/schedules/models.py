@@ -110,6 +110,27 @@ def _coerce_repos(repos, *, allow_empty: bool) -> list[dict]:
         raise ValidationError({"repos": str(err)}) from err
 
 
+class _RepoListMixin:
+    """Checks ``repos`` in ``clean_fields``, so a form whose own field already refused the list, and so excludes it,
+    does not get the same message twice."""
+
+    repos_may_be_empty = False
+
+    def clean_fields(self, exclude=None) -> None:
+        errors = {}
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as err:
+            errors = err.update_error_dict(errors)
+        if "repos" not in (exclude or ()) and "repos" not in errors:
+            try:
+                self.repos = _coerce_repos(self.repos, allow_empty=self.repos_may_be_empty)
+            except ValidationError as err:
+                errors = err.update_error_dict(errors)
+        if errors:
+            raise ValidationError(errors)
+
+
 def _validate_frequency_fields(
     *,
     frequency: Frequency,
@@ -244,8 +265,8 @@ class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):
         return self.filter(user=user)
 
 
-class ScheduledJob(_SummaryMixin, TimeStampedModel):
-    """A user-defined schedule that runs the DAIV agent on 1-20 repositories.
+class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
+    """A user-defined schedule that runs the DAIV agent on its repositories, up to the hand-off limit when saved.
 
     Target repositories are stored in ``repos`` as ``[{"repo_id": str, "ref": str}, ...]``.
     Each dispatch fans out into one agent run per entry, correlated by ``last_run_batch_id``.
@@ -260,7 +281,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
     prompt = models.TextField(_("prompt"), help_text=_("What the agent should do."))
     repos = models.JSONField(
         _("repositories"),
-        help_text=_("List of {repo_id, ref} entries. 1-20 entries. Empty ref means the default branch."),
+        help_text=_("List of {repo_id, ref} entries, up to the hand-off limit. Empty ref means the default branch."),
     )
     frequency = models.CharField(_("frequency"), max_length=10, choices=Frequency.choices, default=Frequency.DAILY)
     cron_expression = models.CharField(
@@ -435,6 +456,13 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
             return str(_("The last run couldn't start because of an unexpected error"))
         return ""
 
+    def unusable_default_model_cause(self, model: str) -> str:
+        """Why the owner's default ``model`` keeps this schedule from running, and how to fix it."""
+        return _(
+            "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a "
+            "model on this schedule."
+        ).format(account=self.user.name, model=model)
+
     @property
     def dispatch_failure_outlook(self) -> str:
         """What happens next to a failing schedule, shared by the edit-page banner and the owner notice."""
@@ -454,7 +482,6 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
 
     def clean(self) -> None:
         super().clean()
-        self.repos = _coerce_repos(self.repos, allow_empty=False)
         _validate_frequency_fields(
             frequency=self.frequency,
             cron_expression=self.cron_expression,
@@ -518,7 +545,7 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
         self.next_run_at = next_local.astimezone(UTC)
 
 
-class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
+class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):
     """An admin-curated blueprint users can start a scheduled job from.
 
     Templates are decoupled from schedules: values are copied at create time,
@@ -526,6 +553,7 @@ class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
     """
 
     SCHEDULE_FIELDS = _TEMPLATE_SHARED_FIELDS
+    repos_may_be_empty = True
     # Coupled to ``to_picker_dict()``: every field read there must be in this
     # tuple or ``.only(*PICKER_FIELDS)`` queries will trigger a deferred-field
     # fetch per row. ``prompt`` is deliberately excluded.
@@ -599,7 +627,6 @@ class ScheduleTemplate(_SummaryMixin, TimeStampedModel):
 
     def clean(self) -> None:
         super().clean()
-        self.repos = _coerce_repos(self.repos, allow_empty=True)
         _validate_frequency_fields(
             frequency=self.frequency,
             cron_expression=self.cron_expression,

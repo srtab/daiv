@@ -37,6 +37,10 @@ class TestDefaults:
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=None)):
             assert ss.jobs_max_session_repositories == 5
 
+    def test_a_hand_off_takes_twenty_repositories_by_default(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_handoff_repositories=None)):
+            assert ss.jobs_max_handoff_repositories == 20
+
     def test_returns_default_for_string(self, ss):
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(web_search_engine=None)):
             assert ss.web_search_engine == "duckduckgo"
@@ -80,6 +84,11 @@ class TestEnvOverride:
         monkeypatch.setenv("DAIV_JOBS_MAX_SESSION_REPOSITORIES", "7")
         with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_session_repositories=3)):
             assert ss.jobs_max_session_repositories == 7
+
+    def test_env_override_hand_off_repository_limit(self, ss, monkeypatch):
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "30")
+        with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(jobs_max_handoff_repositories=3)):
+            assert ss.jobs_max_handoff_repositories == 30
 
     def test_env_override_small_int(self, ss, monkeypatch):
         monkeypatch.setenv("DAIV_PIPELINE_WATCH_MAX_ATTEMPTS", "2")

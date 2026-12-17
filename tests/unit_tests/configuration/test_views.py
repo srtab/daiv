@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -14,6 +15,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
+from tests.unit_tests.chat.chat_pages import create_session
 
 DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
 TEMPLATES_DIR = DAIV_DIR / "configuration" / "templates"
@@ -118,7 +120,6 @@ class TestGetContent:
         response = client.get(url)
         content = response.content.decode()
         assert 'placeholder="500"' in content  # agent_recursion_limit default
-        assert "Default (" in content
 
     def test_renders_jobs_placeholder(self, client, admin_user, group_url):
         client.force_login(admin_user)
@@ -1050,7 +1051,7 @@ class TestAgentPickerWidget:
       - one POST key per field, carrying the full ``provider:model`` spec
       - paired model+thinking fields submit *both* values from one popover
       - the partner thinking field is suppressed from the standard render loop
-      - the placeholder pill shows the env default as a hint
+      - an unset field's picker names the env default
     """
 
     def test_paired_model_field_submits_thinking_under_partner_name(self, client, admin_user, group_url):
@@ -1084,7 +1085,7 @@ class TestAgentPickerWidget:
 
     def test_paired_thinking_field_is_skipped_in_render_loop(self, client, admin_user, group_url):
         """The standalone Select for the paired thinking-level must not render —
-        the picker's effort dots are the sole UI. ``id_agent_thinking_level``
+        the picker's levels are the sole UI. ``id_agent_thinking_level``
         belongs to Django's auto-generated Select; if it appears in the rendered
         HTML, two inputs would submit the same POST key."""
         _enable_seed_provider("anthropic")
@@ -1096,10 +1097,7 @@ class TestAgentPickerWidget:
         # Sanity: the model field still renders.
         assert "agent_model_name" in content
 
-    def test_placeholder_shows_pydantic_default_short_name(self, db):
-        """``_apply_defaults`` plumbs the Pydantic / env default into the widget
-        so the unselected pill can render "Default (short-name)". This pins
-        ``short_model_name`` collapsing of provider + org/ prefixes."""
+    def test_an_unset_field_s_picker_names_its_default(self, db):
         from configuration.forms import SiteConfigurationForm
 
         form = SiteConfigurationForm(
@@ -1107,9 +1105,9 @@ class TestAgentPickerWidget:
             field_defaults={"agent_fallback_model_name": "openrouter:anthropic/claude-haiku-4.5"},
         )
         widget = form.fields["agent_fallback_model_name"].widget
-        assert widget.default_model == "openrouter:anthropic/claude-haiku-4.5"
-        ctx = widget.get_context("agent_fallback_model_name", None, {})
-        assert ctx["widget"]["picker"]["placeholder_label"] == "Default (claude-haiku-4.5)"
+        picker = widget.get_context("agent_fallback_model_name", None, {})["widget"]["picker"]
+        assert picker.is_unset
+        assert picker.name == "claude-haiku-4.5"
 
     @pytest.mark.parametrize(
         ("spec", "expected"),
@@ -1132,7 +1130,7 @@ class TestAgentPickerWidget:
 
     def test_paired_widget_receives_thinking_default_and_initial(self, db):
         """Paired pickers must also carry the thinking default + the form's
-        initial thinking value so the popover seeds the effort dots correctly."""
+        initial thinking value so the menu checks the right level."""
         from configuration.forms import SiteConfigurationForm
 
         config = SiteConfiguration.objects.get_instance()
@@ -1213,8 +1211,8 @@ class TestAgentPickerWidget:
 
     def test_env_locked_model_field_renders_locked_pill_with_correct_tooltip(self, db):
         """Env-locked model fields must render the static locked pill (no Alpine
-        popover) AND use the env-var tooltip — not the run-time "Locked for
-        this conversation" text. The latter is the default in the partial; if
+        menu) AND use the env-var tooltip — not the run-time "Fixed for this
+        session" text. The latter is the default in the partial; if
         the widget stops threading ``locked_title``, this regresses silently."""
         from configuration.forms import SiteConfigurationForm
 
@@ -1228,7 +1226,7 @@ class TestAgentPickerWidget:
         # value still wins server-side, but the UI would lie).
         assert "agentPicker(" not in html
         assert "Locked by environment variable" in html
-        assert "Locked for this conversation" not in html
+        assert "Fixed for this session" not in html
 
     def test_standalone_picker_does_not_carry_paired_thinking_state(self, db):
         """A non-paired field must not pick up a thinking-level partner. Pins
@@ -1240,16 +1238,13 @@ class TestAgentPickerWidget:
         widget = form.fields["web_fetch_model_name"].widget
         assert widget.paired_thinking_field is None
         ctx = widget.get_context("web_fetch_model_name", None, {})
-        # ``with_effort=False`` means the partial omits the thinking input AND
-        # the effort dots — a standalone picker can never accidentally write
-        # to a thinking_level POST key.
-        assert ctx["widget"]["picker"]["with_effort"] is False
-        assert ctx["widget"]["picker"]["field_name_thinking"] == ""
+        assert ctx["widget"]["picker"].with_effort is False
+        assert 'name="agent_thinking_level"' not in str(form["web_fetch_model_name"])
 
     def test_paired_widget_initial_thinking_reads_post_on_bound_form(self, db):
         """On a validation-failure re-render, ``initial_thinking`` must reflect
-        what the user submitted — not the DB-stored value. Otherwise the effort
-        dots silently revert to the pre-submit state and the user can't tell
+        what the user submitted — not the DB-stored value. Otherwise the level
+        silently reverts to the pre-submit state and the user can't tell
         why their pick keeps being lost."""
         from configuration.forms import SiteConfigurationForm
 
@@ -1312,8 +1307,22 @@ class TestAgentPickerWidget:
         response = client.get(group_url("agent"))
         assert response.status_code == 200
 
-        html = str(response.context["form"][model_field])
-        assert ("agent-popover__effort-off" in html) is has_off
+        field = BeautifulSoup(str(response.context["form"][model_field]), "html.parser")
+        levels = json.loads(field.select_one("[data-picker]")["data-picker"])["levels"]
+        assert (["off", "Off"] in levels) is has_off
+
+    def test_the_agent_page_offers_the_viewer_s_recent_models(self, client, admin_user, group_url):
+        _enable_seed_provider("openai")
+        create_session(admin_user, agent_model="openai:gpt-5.4")
+        client.force_login(admin_user)
+
+        response = client.get(group_url("agent"))
+
+        for form, name in (
+            (response.context["form"], "agent_model_name"),
+            (response.context["subagent_models_form"], "agent_subagent_models__explore"),
+        ):
+            assert form.fields[name].widget.recent_models == ["openai:gpt-5.4"]
 
 
 @pytest.mark.django_db
@@ -1561,14 +1570,14 @@ class TestAgentGroupSubagentModels:
         assert f'name="{GENERAL_PURPOSE_FIELD}"' in content
         assert reverse("skills:list") in content
 
-    def test_the_built_in_rows_render_effort_dots_and_post_their_level(self, admin_client):
+    def test_the_built_in_rows_offer_levels_and_post_theirs(self, admin_client):
         _enable_seed_provider("openai")
         form = admin_client.get(AGENT_GROUP_URL).context["subagent_models_form"]
 
         for name in ("explore", "general-purpose"):
             picker = form.fields[f"agent_subagent_models__{name}"].widget.get_context("x", "", {})["widget"]["picker"]
-            assert picker["with_effort"] is True
-            assert picker["allow_off"] is True
+            assert picker.with_effort is True
+            assert picker.allow_off is True
 
         admin_client.post(
             AGENT_GROUP_URL, {EXPLORE_FIELD: "", GENERAL_PURPOSE_FIELD: "", f"{GENERAL_PURPOSE_FIELD}__thinking": "low"}
@@ -1632,7 +1641,7 @@ class TestAgentGroupSubagentModels:
 
     def _explore_default(self, admin_client) -> str:
         form = admin_client.get(AGENT_GROUP_URL).context["subagent_models_form"]
-        return form.fields["agent_subagent_models__explore"].widget.placeholder
+        return form.fields["agent_subagent_models__explore"].widget.default_name
 
     def test_explore_s_default_is_its_own_model_when_a_provider_serves_it(self, admin_client):
         _enable_seed_provider("openrouter")

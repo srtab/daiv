@@ -15,7 +15,7 @@ You need access to the repositories you want to run against. A schedule runs wit
 1. In the sidebar, select **Scheduled** (`/dashboard/schedules/`).
 2. Select **Create schedule**.
 3. At the top of the page, where it reads **Name this schedule**, enter a name, for example `Weekly dep audit`.
-4. In the **Workspace** card, select **Add repository** and choose one to 20 repositories. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
+4. In the **Workspace** card, select **Add repository** and choose repositories, up to the [hand-off limit](../reference/env-variables.md#jobs-api), 20 by default. Narrow the list with **Language** (a repository counts when that language is at least 10% of its code) or **Topic**, then pick repositories one by one or use **Select all** to add the matches up to that limit; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.
 5. In the prompt box under it, describe what the agent does in each run.
 6. In the **Schedule** card, choose how it **Repeats**, then fill the field it shows (see [Frequency options](#frequency-options)). **Next runs** previews the next three times it will run.
 7. Optionally set the other fields in [Schedule fields](#schedule-fields).
@@ -29,9 +29,9 @@ The schedule is active as soon as you save it. To pause it, see [Manage schedule
 |-------|-------------|
 | **Name** | A short label for the schedule, edited in place at the top of its page. |
 | Prompt box | What the agent does. It has the same form as a [jobs API](jobs-api.md) prompt. Press Ctrl+Enter, or ⌘+Enter on a Mac, to save. |
-| Repositories | In the **Workspace** card: one to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository. |
-| Model | The model and thinking level the runs use, shown at the right of the prompt box. The picker starts on the instance's default model, and the schedule stores the model it shows. A run tries that model first, then the repository's `models.agent` model as a fallback. A schedule created over MCP without `agent_model` has no stored model and uses the repository's model, else the system default; see [`schedule_job` parameters](mcp-endpoint.md#schedule_job-parameters). A schedule a [service account](../getting-started/accounts.md#set-a-service-accounts-default-model-and-thinking-level) owns runs on the account's default model and thinking level at its scheduled times where it stores none; **Run now** doesn't use them. |
-| MCP servers | The [MCP servers](../customization/mcp-tools.md) the runs load, behind **+** in the prompt box. The selection starts on the **Active** servers, and a dot on **+** shows that it differs from them. |
+| Repositories | In the **Workspace** card: up to the [hand-off limit](../reference/env-variables.md#jobs-api), 20 by default, each with its own branch. A schedule saved before an admin lowered the limit keeps running with every repository it lists, but saving it with more than the limit, pausing it and resuming it are refused until you remove enough of them. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository. |
+| Model | The model and thinking level the runs use, shown at the right of the prompt box. Left alone, the schedule stores neither, and each run uses its repository's `models.agent` model and level, else the site's, as they are when it starts. A run on a model you [pick](sessions.md#pick-a-model-and-effort) tries it first, then the repository's `models.agent` model as a fallback. A schedule a [service account](../getting-started/accounts.md#set-a-service-accounts-default-model-and-thinking-level) owns runs on the account's default model and thinking level where it stores none. |
+| **MCP servers** | The [MCP servers](../customization/mcp-tools.md) the runs load, behind the plug in the prompt box. The number beside the plug is how many are on. The selection starts on the **Active** servers, and a dot on the plug shows that it differs from them. |
 | **Environment** | In the **Workspace** card: the named [sandbox](sandbox.md) environment the runs use. It defaults to **Auto**, which resolves an environment for each repository. |
 | **Repeats** | How often the schedule runs; see [Frequency options](#frequency-options). |
 | **At** | The time of day for **Daily**, **Weekdays** and **Weekly** schedules. |
@@ -208,7 +208,7 @@ Creating templates needs the admin role.
 
 1. In the sidebar, select **Settings** → **Schedule templates**.
 2. Select **New template**.
-3. Fill in the **Name** and an optional **Description**, then the same settings as a schedule. Repositories are optional: leave them empty to let people choose when they create the schedule.
+3. Fill in the **Name** and an optional **Description**, then the same settings as a schedule. Repositories are optional and take up to the [hand-off limit](../reference/env-variables.md#jobs-api): leave them empty to let people choose when they create the schedule.
 4. Select **Create template**.
 
 ### Delete a schedule template

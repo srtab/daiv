@@ -139,6 +139,34 @@ def test_dispatch_three_repos_creates_three_activities_sharing_batch(member_user
 
 
 @pytest.mark.django_db(transaction=True)
+def test_dispatch_runs_every_saved_repository_over_a_lowered_limit(member_user, monkeypatch):
+    schedule = ScheduledJob.objects.create(
+        user=member_user,
+        name="daily",
+        prompt="do stuff",
+        repos=[{"repo_id": f"o/r{i}", "ref": ""} for i in range(5)],
+        frequency="daily",
+        time="09:00",
+        is_enabled=True,
+        next_run_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+    )
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    with patch("sessions.queue.run_job_task") as mock_task:
+
+        async def _aenqueue(**kwargs):
+            return await _amake_task_result()
+
+        mock_task.aenqueue.side_effect = _aenqueue
+        dispatch_scheduled_jobs_cron_task.func()
+
+    assert Run.objects.filter(session__scheduled_job=schedule).count() == 5
+    schedule.refresh_from_db()
+    assert schedule.failing_since is None
+    assert schedule.next_run_at > datetime.now(tz=UTC)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_dispatch_advances_next_run_on_success(member_user):
     past = datetime.now(tz=UTC) - timedelta(minutes=1)
     schedule = ScheduledJob.objects.create(

@@ -15,6 +15,7 @@ from sessions.forms import AgentRunFieldsMixin, MCPSelectionField, RepoListField
 
 from automation.agent.validators import AgentOverrideError
 from codebase.authorization import RepositoryAccessDenied
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 pytestmark = pytest.mark.django_db
@@ -78,6 +79,9 @@ def test_mcp_selection_field_prepare_value_degrades_malformed_string_to_empty():
     assert field.prepare_value(None) == []
 
 
+_DENIED = RepositoryAccessDenied(["a/b"])
+
+
 class _RunFieldsForm(AgentRunFieldsMixin, forms.Form):
     pass
 
@@ -96,6 +100,30 @@ def test_clean_surfaces_agent_model_backstop_error(member_user):
         form = _RunFieldsForm(data=_form_data(), user=member_user)
         assert not form.is_valid()
         assert "agent_model" in form.errors
+
+
+def test_clean_accepts_a_model_only_the_repository_sets(member_user):
+    with no_site_model(**{"a/b": "openrouter:m"}):
+        form = _RunFieldsForm(data=_form_data(), user=member_user)
+        assert form.is_valid(), form.errors
+
+
+def test_clean_accepts_the_default_model_of_the_owning_service_account(member_user, service_account):
+    service_account.default_agent_model = "openrouter:m"
+    with no_site_model():
+        form = _RunFieldsForm(data=_form_data(), user=member_user, owner=service_account)
+        assert form.is_valid(), form.errors
+
+    assert form.cleaned_data["agent_model"] == ""
+
+
+def test_clean_says_nothing_of_the_model_a_denied_repository_sets(member_user):
+    with no_site_model() as get_config, patch("sessions.admission.assert_can_run", side_effect=_DENIED):
+        form = _RunFieldsForm(data=_form_data(), user=member_user)
+        assert not form.is_valid()
+
+    assert list(form.errors) == ["repos"]
+    get_config.assert_not_called()
 
 
 def test_clean_passes_when_agent_model_available(member_user):

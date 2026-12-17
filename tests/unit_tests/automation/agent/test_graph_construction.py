@@ -27,6 +27,7 @@ from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from codebase.repo_config import RepositoryConfig
 from core.model_choice import EMPTY_CHOICE, ModelChoice
+from tests.unit_tests.automation.agent.configured_model_fakes import FakeModels
 from tests.unit_tests.conftest import FakeWorkspace, agent_settings, site_snapshot
 
 # Matches a ``TodoListMiddleware(`` constructor call, rejecting any prefixed subclass. Catches both
@@ -290,13 +291,25 @@ async def _construct(
 async def test_fallback_models_take_the_sites_fallback_thinking_level_whatever_the_primary_runs_with(
     site_fallback, run, expected
 ):
-    built = await _construct(site={"agent_fallback_thinking_level": site_fallback}, run=run)
+    models = FakeModels("fb-1", "fb-2", "site-fallback", EXPLORE_MODEL_NAME)
 
-    assert built.models == expected
+    built = await _construct(
+        site={"agent_fallback_thinking_level": site_fallback}, run=run, configured_get_model=models
+    )
+
+    assert built.models + [c for c in models.calls if c[0] != EXPLORE_MODEL_NAME] == expected
+
+
+async def test_a_fallback_that_cannot_be_built_is_left_out():
+    models = FakeModels("fb-2", EXPLORE_MODEL_NAME)
+
+    built = await _construct(run={"model_names": ("primary", "broken", "fb-2")}, configured_get_model=models)
+
+    assert built.general_purpose.call_args.kwargs["fallback_models"] == [models.by_spec["fb-2"]]
 
 
 async def test_the_explore_subagent_runs_on_its_default_model_at_the_runs_thinking_level():
-    built = await _construct(run={"model_names": ("run-a", "run-b"), "agent_thinking_level": "high"})
+    built = await _construct(run={"model_names": ("run-a",), "agent_thinking_level": "high"})
 
     assert built.explore_model is built.configured.return_value
     built.configured.assert_called_once_with(model=EXPLORE_MODEL_NAME, thinking_level="high")

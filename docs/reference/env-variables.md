@@ -419,6 +419,7 @@ The [Jobs API](../features/jobs-api.md) runs the agent from your own code.
 |-------------------------------|----------------------------------------------|------------------------|
 | `DAIV_JOBS_THROTTLE_RATE` | Rate limit for job submissions per authenticated user. Format: `N/sec`, `N/min`, `N/hour`, or `N/day`, or the short forms `N/s`, `N/m`, `N/h` and `N/d` | `20/hour` |
 | `DAIV_JOBS_MAX_SESSION_REPOSITORIES` | How many repositories one shared session can hold, the main one included. `2` to `20` | `5` |
+| `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` | How many repositories one hand-off, job submission, schedule or schedule template can take, one session each. Lowering it never stops a saved [schedule](../features/scheduled-jobs.md#schedule-fields) from running. `1` to `100` | `20` |
 | `DAIV_JOBS_CI_IDENTITY_AUDIENCE` | The audience (`aud`) a [CI identity token](../features/jobs-api.md#ci-identity-tokens) must carry. *env-only* | `DAIV_EXTERNAL_URL` |
 
 ### Diff to metadata

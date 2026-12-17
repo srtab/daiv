@@ -30,10 +30,11 @@
 
 <div x-data="schedulePage({
          dirty: {{ form.is_bound|yesno:'true,false' }},
+         repos: {{ form.repos.value|default:'[]' }},
          catalog: JSON.parse(document.getElementById('schedule-mcp-servers').textContent),
          selected: JSON.parse(document.getElementById('schedule-mcp-selected').textContent),
      })"
-     @keydown.escape.window="closeSheet()">
+     @daiv:schedule-repos-changed.window="repos = $event.detail.repos">
 
     <div class="page-header schedule-head">
         <div class="page-header__title">
@@ -156,30 +157,8 @@
 
                     <div class="chat-composer mt-3">
                         <div class="chat-composer__tools">
-                            <div class="composer-sheet-anchor" x-show="mcpCatalog.length" x-cloak>
-                                <button type="button"
-                                        class="composer-trigger"
-                                        @click.stop="toggleSheet('options')"
-                                        :aria-expanded="sheet === 'options'"
-                                        aria-haspopup="dialog"
-                                        title="{% translate 'Schedule options' %}">
-                                    {% icon "plus" "h-4 w-4" %}
-                                    <span class="sr-only">{% translate "Schedule options" %}</span>
-                                    <span class="composer-trigger__dot" x-show="mcpDirty" x-cloak
-                                          title="{% translate 'MCP server selection differs from the default' %}"></span>
-                                </button>
-                                <div data-surface class="composer-sheet composer-sheet--options"
-                                     x-show="sheet === 'options'"
-                                     x-cloak
-                                     @click.outside="closeSheet()"
-                                     role="dialog"
-                                     aria-label="{% translate 'Schedule options' %}">
-                                    {% include "core/_sheet_head.html" with title=_("Options") close_expr="closeSheet()" surface="composer-sheet" %}
-                                    <div class="composer-sheet__body scrollbar-thin">
-                                        {% include "mcp_connectors/_mcp_sheet_tools.html" %}
-                                    </div>
-                                </div>
-                            </div>
+                            {% translate "Every run of this schedule, once you save" as menu_subtitle %}
+                            {% include "mcp_connectors/_mcp_menu.html" with subtitle=menu_subtitle %}
                         </div>
                         <label for="id_prompt" class="sr-only">{% translate "Prompt" %}</label>
                         <textarea name="prompt" id="id_prompt" rows="3" required
@@ -189,7 +168,7 @@
                                   class="chat-composer__textarea schedule-page__prompt scrollbar-thin">{{ form.prompt.value|default:'' }}</textarea>
                         <div class="chat-composer__buttons">
                             <span class="chat-composer__model">
-                                {% include "automation/_agent_picker.html" with variant="label" providers=agent_picker_providers initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model default_model=agent_picker_default_model default_thinking=agent_picker_default_thinking %}
+                                {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" subtitle=menu_subtitle repos_expr="repos" %}
                             </span>
                         </div>
                         {% comment %}Server-rendered `value` as well as `:value`: without Alpine an empty string would read as every server off.{% endcomment %}
@@ -364,15 +343,15 @@
         {% endif %}
     </div>
 
-    {% include "core/_sheet_backdrop.html" with show_expr="sheet === 'options'" %}
+    {% include "core/_sheet_backdrop.html" with show_expr="sheet === 'mcp'" %}
 </div>
 
 {% include "schedules/_template_gallery.html" %}
 {% include "sandbox_envs/_env_drawer.html" %}
 {% translate "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save." as toggle_error %}
 <script type="module">
-    document.body.addEventListener("schedule-toggle-error", () => {
-        showToast("{{ toggle_error|escapejs }}", "error");
+    document.body.addEventListener("schedule-toggle-error", (event) => {
+        showToast(event.detail?.message || "{{ toggle_error|escapejs }}", "error");
     });
 </script>
 {% endblock app_content %}

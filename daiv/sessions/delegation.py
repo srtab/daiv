@@ -79,7 +79,7 @@ from automation.agent.delegation import (
 )
 from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE
 from core.utils import build_absolute_url
-from sessions.admission import AdmissionError, RepoAccessError, aassert_repo_access, check_agent_override
+from sessions.admission import AdmissionError, RepoAccessError, aassert_repo_access, acheck_model_available
 from sessions.artifacts import aresolve_active_run
 from sessions.inbox import kinds
 from sessions.inbox.drain import Drain
@@ -214,7 +214,7 @@ class SessionJobDelegator:
 
         batch_id = uuid.uuid4()
         try:
-            check_agent_override(None, None)
+            await acheck_model_available("", [repo_of[index] for index in (*new_legs, *legs)])
             repos = (
                 await aresolve_repo_envs(
                     user=user,

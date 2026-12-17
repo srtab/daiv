@@ -6,16 +6,16 @@ Anatomy, top to bottom inside the sticky dock:
 
 - **Progress drawer** — tucked behind the composer's top edge, naming the step the run is on;
   it opens upwards in place into todos and files changed (``_progress_drawer.html``).
-- **Composer** — one row: the options trigger (``+``), the textarea, then the context ring,
-  the model as plain text, and an icon-only Send / Stop. A viewer who can't continue the session
+- **Composer** — one row: the MCP servers trigger (a plug and a count), the textarea, then the
+  context ring, the model as plain text, and an icon-only Send / Stop. A viewer who can't continue the session
   gets the read-only bar in its place (``read_only_reason``).
 
 A new chat's repositories and environment are set in the Workspace card above the dock
 (``_workspace_card.html``). Everything else that isn't acted on lives one tap away, and
-nothing appears twice: MCP servers in the options sheet, todos and files changed in the
-drawer. The sheets are bottom sheets below 1100px and popovers anchored above their
-trigger at or above it — same markup, only the container differs (see ``.composer-sheet``
-in input.css).
+nothing appears twice: MCP servers in their menu, a new chat's usage and locked environment
+in the context ring's sheet, todos and files changed in the drawer. The menu and the sheet are
+bottom sheets below 1100px and popovers above the composer at or above it — same markup, only
+the container differs (see ``.composer-sheet`` in input.css).
 Typing ``/`` as the draft's first token opens the command autocomplete above the composer
 box (``_command_menu.html``).
 {% endcomment %}
@@ -58,7 +58,9 @@ box (``_command_menu.html``).
       {% include "chat/_command_menu.html" %}
 
       <div class="chat-composer__tools">
-        {% include "chat/_options_sheet.html" %}
+        {% translate "This session, from your next message" as chat_subtitle %}
+        {% translate "Every session this hand-off starts" as handoff_subtitle %}
+        {% include "mcp_connectors/_mcp_menu.html" with subtitle=chat_subtitle alt_subtitle=handoff_subtitle alt_when="sendsHandOff" %}
       </div>
 
       <label for="chat_prompt" class="sr-only">{% translate "Message DAIV" %}</label>
@@ -79,21 +81,20 @@ box (``_command_menu.html``).
       <div class="chat-composer__buttons">
         {% include "chat/_context_sheet.html" %}
         {% comment %}
-        Model as plain text, immediately before Send — no pill chrome. Locked in a thread:
-        the backend rejects a changed ``agent_model`` after the first turn.
+        Model as plain text, immediately before Send. Locked in a thread: the backend rejects a changed
+        ``agent_model`` after the first turn.
         {% endcomment %}
         <span class="chat-composer__model" x-show="thread" x-cloak>
-          {% include "automation/_agent_picker.html" with variant="label" disabled=True initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model dynamic_label_expr="lockedAgentLabel" dynamic_thinking_expr="lockedAgentThinking" %}
+          {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" disabled=True name_expr="lockedAgentLabel" level_expr="lockedAgentLevel" %}
         </span>
-        {% comment %}
-        ``x-if``, not ``x-show``: the live picker seeds a hidden ``agent_model`` input and
-        dispatches its selection on init. Left mounted in a thread it would overwrite the
-        pinned label and make ``submit()`` forward the site default, which the API rejects
-        with a 409 (the model is pinned on the first turn).
-        {% endcomment %}
+        {% if not session %}
+        {% translate "Fixed for this session once you send" as model_chat_subtitle %}
+        {% translate "Every session this hand-off starts" as model_handoff_subtitle %}
+        {% comment %}``x-if``, not ``x-show``: a picker left in the form would still hold it back with no model picked.{% endcomment %}
         <template x-if="!thread">
-          {% include "automation/_agent_picker.html" with variant="label" required=False providers=agent_picker_providers initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model default_model=agent_picker_default_model default_thinking=agent_picker_default_thinking %}
+          {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" in_chat=True subtitle=model_chat_subtitle alt_subtitle=model_handoff_subtitle alt_when="sendsHandOff" repos_expr="agentRepos" %}
         </template>
+        {% endif %}
 
         <button type="button" x-show="(streaming || resuming) && runStoppable" x-cloak @click="stop()"
                 class="composer-send composer-send--stop"

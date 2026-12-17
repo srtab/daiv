@@ -162,8 +162,8 @@ def _user_server(name: str, owner) -> MCPServer:
 
 
 @pytest.mark.django_db
-def test_form_mcp_sheet_context_uses_the_owner_pool(member_user, admin_user):
-    from mcp_connectors.selection import form_mcp_sheet_context
+def test_form_context_uses_the_owner_pool(member_user, admin_user):
+    from mcp_connectors.composer import ComposerServers
 
     from schedules.forms import ScheduledJobCreateForm
 
@@ -171,8 +171,9 @@ def test_form_mcp_sheet_context_uses_the_owner_pool(member_user, admin_user):
     _user_server("owners", member_user)
     _user_server("viewers", admin_user)
 
-    context = form_mcp_sheet_context(ScheduledJobCreateForm(owner=member_user, user=admin_user))
+    context = ComposerServers.form_context(ScheduledJobCreateForm(owner=member_user, user=admin_user))
 
     assert [row["name"] for row in context["mcp_server_rows"]] == ["owners"]
+    assert [row.server.name for group in context["mcp_server_groups"] for row in group.rows] == ["owners"]
     assert context["mcp_servers_selected"] == ["owners"]
     assert context["mcp_selected_json"] == '["owners"]'

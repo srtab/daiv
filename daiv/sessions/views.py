@@ -18,8 +18,8 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.text import slugify
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
 from django.views import View
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.vary import vary_on_headers
@@ -28,11 +28,11 @@ from django.views.generic.detail import SingleObjectMixin
 
 from asgiref.sync import async_to_sync
 from django_filters.views import FilterView
-from mcp_connectors.selection import composer_mcp_context
+from mcp_connectors.composer import ComposerServers
 from sandbox_envs.models import SandboxEnvironment
 
-from automation.picker.context import agent_picker_context
-from codebase.base import MAX_REPOS_PER_BATCH
+from automation.picker.context import AgentPicker
+from automation.picker.defaults import AgentDefault
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
@@ -82,6 +82,7 @@ from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
 from sessions.templatetags.session_tags import attach_merge_request_states
 from sessions.titling import MAX_TITLE_LENGTH
 from sessions.transcript_labels import transcript_icons, transcript_labels
+from sessions.validators import max_handoff_repositories
 from slash_commands.composer import composer_command_rows
 
 logger = logging.getLogger("daiv.sessions")
@@ -580,6 +581,17 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             session_viewed.send_robust(sender=Session, session=self.object, user=request.user)
         return response
 
+    def _agent_picker(self, session: Session | None) -> AgentPicker:
+        if session is None:
+            user = self.request.user
+            return AgentPicker(recent_models=Session.objects.recent_agent_models(user), is_admin=user.is_admin)
+        return AgentPicker(
+            model=session.agent_model,
+            thinking_level=session.agent_thinking_level,
+            default=AgentDefault("", "", ""),
+            default_name=gettext("Auto"),
+        )
+
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
         session = ctx.setdefault("session", None)
@@ -592,20 +604,17 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         if session is None:
             chat = self.request.GET.get("mode") != "handoff"
             ctx["max_chat_repos"] = max_session_repositories()
-            ctx["max_handoff_repos"] = MAX_REPOS_PER_BATCH
+            ctx["max_handoff_repos"] = max_handoff_repositories()
             ctx["workspace_mode"] = "chat" if chat else "handoff"
             ctx["workspace_is_chat"] = chat
-            ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else MAX_REPOS_PER_BATCH
+            ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else ctx["max_handoff_repos"]
             ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
 
-        ctx.update(
-            agent_picker_context(
-                initial_model=session.agent_model if session is not None else "",
-                initial_thinking_level=session.agent_thinking_level if session is not None else "",
-            )
-        )
+        ctx["agent_picker"] = self._agent_picker(session)
 
-        ctx.update(composer_mcp_context(self.request.user, session.mcp_overrides if session is not None else {}))
+        ctx.update(
+            ComposerServers.chat_context(self.request.user, session.mcp_overrides if session is not None else {})
+        )
 
         ctx["slash_command_rows"] = composer_command_rows()
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA

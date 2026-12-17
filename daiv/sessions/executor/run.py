@@ -19,6 +19,7 @@ from redisvl.exceptions import RedisSearchError
 from automation.agent.git_state import checkpointed_repo_publishes
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.session_links import SessionLinks
+from automation.agent.validators import is_usable_default
 from core import worker_shutdown
 from core.constants import INTERRUPTED_MESSAGE
 from core.utils import build_absolute_url
@@ -36,7 +37,16 @@ from sessions.executor.lock import (
 from sessions.executor.recovery import recover_draft
 from sessions.executor.spec import RunHooks, RunOutcome
 from sessions.inbox.ownership import Ownerships
-from sessions.models import MergeRequestOwnership, PublishStatus, Run, RunStatus, publish_field_updates
+from sessions.live.notify import asession_changed
+from sessions.models import (
+    MergeRequestOwnership,
+    PublishStatus,
+    Run,
+    RunStatus,
+    Session,
+    SessionOrigin,
+    publish_field_updates,
+)
 from sessions.multi_repo import (
     FetchedSubmodule,
     aload_extra_repos,
@@ -673,7 +683,9 @@ async def _agent_run(spec: RunSpec, hooks: RunHooks, recovery: _Recovery) -> Asy
             site = site_settings.snapshot()
             settings = resolve_agent_settings(site=site, repo=ctx.config, run=spec.overrides())
             model = settings.agent.names[0]
-            await _persist_resolved_agent(spec, model=model, thinking_level=settings.agent.thinking_level or "")
+            thinking_level = settings.agent.thinking_level or ""
+            await _persist_resolved_agent(spec, model=model, thinking_level=thinking_level)
+            await _pin_first_agent(spec, model=model, thinking_level=thinking_level)
             session_links = await _abuild_session_links(spec.thread_id)
             if workspace.session is not None and not skips_sandbox(spec.input_messages, ctx, settings):
                 ctx = await acquire_sandbox(workspace.session, ctx, checkpointed)
@@ -1048,9 +1060,7 @@ async def _read_snapshot_after_recovery(run: AgentRun) -> StateSnapshot | None:
 
 async def _persist_resolved_agent(spec: RunSpec, *, model: str, thinking_level: str) -> None:
     """Overwrite the requested ``agent_model`` on the Run with the resolved one, so the detail view shows what ran
-    instead of the "Auto" pill. Never the Session: chat and CI fix runs read ``Session.agent_model`` as the thread's
-    pinned override, so writing the resolved model there would pin a model nobody chose.
-    Best-effort: a DB error is logged, never raised.
+    instead of the "Auto" pill. Best-effort: a DB error is logged, never raised.
     """
     if not spec.run_id:
         return
@@ -1058,6 +1068,30 @@ async def _persist_resolved_agent(spec: RunSpec, *, model: str, thinking_level: 
         await Run.objects.filter(pk=spec.run_id).aupdate(agent_model=model, agent_thinking_level=thinking_level)
     except Exception:
         logger.exception("executor: failed to persist resolved agent model for thread_id=%s", spec.thread_id)
+
+
+async def _pin_first_agent(spec: RunSpec, *, model: str, thinking_level: str) -> None:
+    """Pin what this run resolved on a session started where the model picker shows, for each of the two the person
+    left to the default, so a later change of default doesn't move the session. Not on any other session: chat and CI
+    fix runs read ``Session.agent_model`` as its pin, and there nobody chose one. Nor from a max-mode run or one with a
+    model of its own, nor when no run can use the model, which would lock the session on it.
+    Best-effort: a DB error is logged, never raised.
+    """
+    if not spec.run_id or spec.thread_id is None or spec.use_max or spec.model_names or not is_usable_default(model):
+        return
+    session = Session.objects.filter(pk=spec.thread_id, origin__in=SessionOrigin.model_picked())
+    pinned = 0
+    try:
+        if not spec.agent_model:
+            pinned += await session.filter(agent_model="").aupdate(agent_model=model)
+        if thinking_level and not spec.agent_thinking_level:
+            pinned += await session.filter(agent_model=model, agent_thinking_level="").aupdate(
+                agent_thinking_level=thinking_level
+            )
+    except Exception:
+        logger.exception("executor: failed to pin the first run's agent model for thread_id=%s", spec.thread_id)
+    if pinned:
+        await asession_changed(spec.thread_id)
 
 
 async def _record_measurements(run_id: str | None, ctx: RuntimeCtx, workspace: Workspace) -> None:

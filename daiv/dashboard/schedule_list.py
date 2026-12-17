@@ -12,8 +12,9 @@ from functools import cached_property, reduce
 from operator import attrgetter, itemgetter, or_
 from typing import TYPE_CHECKING, Any, cast
 
-from django.db.models import Case, Count, Exists, F, OuterRef, Q, QuerySet, Subquery, When
+from django.db.models import Case, Count, Exists, F, Func, IntegerField, OuterRef, Q, QuerySet, Subquery, When
 from django.db.models.functions import Coalesce
+from django.db.models.lookups import LessThanOrEqual
 from django.urls import reverse
 from django.utils import dateformat, timezone
 from django.utils.http import urlencode
@@ -37,11 +38,13 @@ if TYPE_CHECKING:
 
 
 STRIP_LENGTH = 14
+NARROW_WIDTH = 20
 RUNNING = Outcome("running", cast("str", gettext_lazy("Running")), "", "running")
 DONE = Outcome("done", cast("str", gettext_lazy("Done")), "", "done")
 STOPPED = Outcome("stopped", cast("str", gettext_lazy("Stopped")), "", "stopped")
 
-_NEWEST_SESSIONS = STRIP_LENGTH * MAX_REPOS_PER_BATCH
+_NEWEST_SESSIONS = STRIP_LENGTH * NARROW_WIDTH
+_NEWEST_WIDE_SESSIONS = STRIP_LENGTH * MAX_REPOS_PER_BATCH
 _ACTIVE_STATUSES = (RunStatus.QUEUED, RunStatus.READY, RunStatus.RUNNING)
 _STATUS_OUTCOMES = {
     RunStatus.WAITING_INPUT: ENVELOPE_OUTCOMES[EnvelopeStatus.NEEDS_INPUT],
@@ -88,6 +91,13 @@ def run_outcome(status: str, envelope_status: str | None) -> Outcome:
 
 def _worst_first(outcomes: Counter[str]) -> list[str]:
     return sorted(outcomes, key=_RANK.__getitem__)
+
+
+class _JSONArrayLength(Func):
+    function = "jsonb_array_length"
+
+    def as_sqlite(self, compiler, connection, **extra_context):
+        return super().as_sql(compiler, connection, function="json_array_length", **extra_context)
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +178,7 @@ class ScheduleBoard:
             .annotate(running=self._running())
             .annotate(
                 state_rank=_STATE_RANK,
-                strip_since=Subquery(newest.values("created_at")[_NEWEST_SESSIONS - 1 : _NEWEST_SESSIONS]),
+                strip_since=self.newest_sessions_since(newest, narrow=_NEWEST_SESSIONS, wide=_NEWEST_WIDE_SESSIONS),
             )
             .order_by("state_rank", F("next_run_at").asc(nulls_last=True), "-created")
             .select_related("user")
@@ -199,6 +209,25 @@ class ScheduleBoard:
         ).aggregate(count=Count(Coalesce("batch_id", "pk"), distinct=True))["count"]
 
     @staticmethod
+    def newest_sessions_since(newest: QuerySet[Session], *, narrow: int, wide: int) -> Case:
+        """When a schedule's last firings start among ``newest``, its sessions newest first: at its ``narrow``-th
+        session while it lists up to ``NARROW_WIDTH`` repositories, else at its ``wide``-th.
+
+        Sized by the schedule's saved width, not the hand-off limit, so a wide schedule's firings show whole and a
+        narrow one reads no more sessions than its firings hold. Postgres runs only the subquery the case picks.
+        """
+
+        def nth(position: int) -> Subquery:
+            return Subquery(newest.values("created_at")[position - 1 : position])
+
+        return Case(
+            When(
+                LessThanOrEqual(_JSONArrayLength("repos", output_field=IntegerField()), NARROW_WIDTH), then=nth(narrow)
+            ),
+            default=nth(wide),
+        )
+
+    @staticmethod
     def _running() -> Exists:
         return Exists(
             Run.objects.filter(
@@ -209,8 +238,9 @@ class ScheduleBoard:
     def _firings(self, schedules: Sequence[ScheduledJob]) -> dict[int, list[Firing]]:
         """Each schedule's newest ``STRIP_LENGTH`` firings, oldest first, from the sessions the viewer may see.
 
-        A firing starts one session per repository, so each schedule's ``_NEWEST_SESSIONS`` newest sessions reach its
-        newest firings; they are picked from those alone, so the cost stays flat as history grows, then read whole.
+        A firing starts one session per repository, so each schedule's newest sessions, as many as
+        :meth:`newest_sessions_since` sizes for its width, reach its newest firings; they are picked from those alone,
+        so the cost stays flat as history grows, then read whole.
         """
         visible = self._visible_sessions
         keys = self._newest_firings(schedules, visible)
@@ -257,8 +287,8 @@ class ScheduleBoard:
         }
 
     def _newest_firings(self, schedules: Sequence[ScheduledJob], visible: QuerySet[Session]) -> list[Any]:
-        """The keys of each schedule's newest ``STRIP_LENGTH`` firings among its ``_NEWEST_SESSIONS`` newest sessions:
-        a firing's ``batch_id``, or a legacy run's pk.
+        """The keys of each schedule's newest ``STRIP_LENGTH`` firings among its newest sessions, since its
+        ``strip_since``: a firing's ``batch_id``, or a legacy run's pk.
 
         Each session's first schedule run is a lookup of its own, not a join, which Postgres would serve by reading
         every run.

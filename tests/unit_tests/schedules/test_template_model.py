@@ -47,6 +47,15 @@ class TestScheduleTemplateClean:
         tpl = self._make(repos=[])
         tpl.full_clean()
 
+    def test_repos_over_the_hand_off_limit_are_refused_naming_it(self, monkeypatch):
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+        tpl = self._make(repos=[{"repo_id": f"owner/r{i}", "ref": ""} for i in range(4)])
+
+        with pytest.raises(ValidationError) as exc:
+            tpl.full_clean()
+
+        assert exc.value.message_dict["repos"] == ["At most 3 repositories allowed per submission."]
+
     def test_repos_rejects_malformed_shape(self):
         tpl = self._make(repos=[{"repo_id": ""}])
         with pytest.raises(ValidationError) as exc:

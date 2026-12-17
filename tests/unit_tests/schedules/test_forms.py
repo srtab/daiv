@@ -9,7 +9,7 @@ from mcp_connectors.models import MCPServer
 from accounts.models import User
 from core.models import Provider, ProviderType
 from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
-from schedules.models import DispatchError, Frequency, Intent, ScheduledJob
+from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 
@@ -421,3 +421,48 @@ class TestWeeklyDaysOfWeek:
         assert form.is_valid(), form.errors
 
         assert form.save().days_of_week == [2, 5]
+
+
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
+
+
+@pytest.mark.django_db
+class TestTheHandOffLimit:
+    @pytest.fixture(autouse=True)
+    def _limit_of_three(self, monkeypatch):
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    def test_a_new_schedule_over_the_limit_is_refused_naming_it(self, member_user):
+        form = ScheduledJobCreateForm(data=_valid_data(repos=json.dumps(_repos(4))), owner=member_user)
+
+        assert not form.is_valid()
+        assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]
+
+    def test_renaming_a_schedule_saved_over_a_lowered_limit_is_refused(self, member_user):
+        job = ScheduledJob.objects.create(
+            user=member_user, name="s", prompt="p", repos=_repos(5), frequency=Frequency.DAILY, time="12:00"
+        )
+        form = ScheduledJobUpdateForm(
+            data=_valid_data(name="renamed", repos=json.dumps(job.repos)), instance=job, owner=member_user
+        )
+
+        assert not form.is_valid()
+        assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]
+
+    def test_a_template_over_the_limit_is_refused_naming_it(self):
+        form = ScheduleTemplateForm(data=_valid_template_data(repos=json.dumps(_repos(4))))
+
+        assert not form.is_valid()
+        assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]
+
+    def test_renaming_a_template_saved_over_a_lowered_limit_is_refused_once(self):
+        template = ScheduleTemplate.objects.create(
+            name="t", prompt="p", repos=_repos(5), frequency=Frequency.DAILY, time="12:00"
+        )
+        form = ScheduleTemplateForm(
+            data=_valid_template_data(name="renamed", repos=json.dumps(template.repos)), instance=template
+        )
+
+        assert not form.is_valid()
+        assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]

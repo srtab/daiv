@@ -38,8 +38,9 @@ jobs_router = Router(auth=[CIIdentityBearer(), AuthBearer()], tags=["jobs"])
     "", response={202: JobSubmitResponse, 400: dict, 401: dict, 404: dict, 503: dict}, throttle=[JobsRateThrottle()]
 )
 async def submit_job(request: HttpRequest, payload: JobSubmitRequest):
-    """Submit a batch of 1-20 agent jobs. Each repository runs as an independent job, and a ``merge_request`` target
-    runs where a mention by the caller would on that merge request.
+    """Submit a batch of agent jobs, up to the site's hand-off limit (20 by default, at most 100). Each repository
+    runs as an independent job, and a ``merge_request`` target runs where a mention by the caller would on that merge
+    request.
 
     If ``thread_id`` is supplied, the new job continues an existing thread: exactly one
     repo must be provided (a multi-repository session also takes its full list) and the

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -135,31 +134,3 @@ def effective_selection(overrides: dict, pool: Sequence[PoolEntry], *, warn: boo
         elif warn:
             logger.warning("MCP override for '%s' has unrecognized value %r; ignoring", name, value)
     return selected
-
-
-def composer_mcp_context(user, overrides: dict | None = None) -> dict:
-    """Context for the chat composer's Tools group: one row per MCP server, plus the names
-    ``overrides`` currently resolve to. Both read the *viewer's* pool in a single query, which
-    is the pool ``create_chat_completion`` diffs their next turn against — resolving it twice
-    would let an admin's status flip land between the two and hand the sheet a catalog and a
-    selection computed against different pools."""
-    from mcp_connectors.services import composer_server_rows, deduped_pool_rows
-
-    rows = deduped_pool_rows(getattr(user, "pk", None))
-    return {
-        "mcp_server_rows": composer_server_rows(rows, viewer=user),
-        "mcp_servers_selected": sorted(effective_selection(overrides or {}, pool_from_rows(rows))),
-    }
-
-
-def form_mcp_sheet_context(form) -> dict:
-    """Context for ``_mcp_sheet_tools.html`` on a schedule form: the owner's pool and its selection, which the
-    form's hidden ``mcp_servers`` input also carries as JSON."""
-    from mcp_connectors.services import composer_server_rows
-
-    selected = list(form["mcp_servers"].value() or [])
-    return {
-        "mcp_server_rows": composer_server_rows(form.mcp_rows, viewer=form.user),
-        "mcp_servers_selected": selected,
-        "mcp_selected_json": json.dumps(selected),
-    }

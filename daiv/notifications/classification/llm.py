@@ -49,6 +49,14 @@ For each finding under "found-issues", emit one actionable item:
 - label: a concise human-readable one-line description of the finding.
 - ref: what to act on — a file path, symbol, URL, or identifier the reader can locate.
 
+Separately, say whether the run handed its result off ("handed_off"):
+- true: the report says the run posted its result where the people who act on it work — a comment on a \
+ticket, issue or merge request, or a message to them. A draft, decision or step it left there for them does not \
+change this.
+- false: the result is only in this report, the posting failed or the report does not say it happened, or the \
+report leaves something to do that it did not post there.
+"handed_off" never changes the status: decide the status as if it did not exist.
+
 Rules:
 - Choose exactly one status.
 - If and only if the status is "found-issues", the actionable list must be non-empty; otherwise it must be empty.
@@ -86,6 +94,10 @@ class RunClassification(BaseModel):
     actionable: list[ActionableDraft] = Field(
         default_factory=list,
         description="One item per finding. Non-empty only when status is 'found-issues'; empty otherwise.",
+    )
+    handed_off: bool = Field(
+        default=False,
+        description="Whether the run posted its result where the people who act on it work, as the rules define.",
     )
 
 

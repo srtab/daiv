@@ -1,0 +1,114 @@
+{% load i18n icon_tags %}
+{% comment %}
+The composer's MCP servers trigger and menu: a popover above the composer box from 1100px, a bottom sheet below.
+
+Reads `mcp_server_groups` and `mcp_server_rows` from the page's context, and `mcp-selection.js` merged into its
+Alpine component. It belongs inside `.chat-composer__tools`, and the page draws the scrim.
+
+Parameters:
+- subtitle (required)     — what a change affects. Translate at the call site.
+- alt_subtitle (optional) — shown instead of `subtitle` while the Alpine expression `alt_when` is true.
+{% endcomment %}
+{% if mcp_server_groups %}
+{% translate "MCP servers, {count} on" as on_label %}
+{% translate "MCP servers, {count} on, changed from the defaults" as changed_label %}
+<div class="composer-sheet-anchor mcp-menu-anchor" x-cloak @keydown.escape.window.capture="closeMcpMenu()">
+  <button type="button"
+          x-ref="mcpTrigger"
+          class="composer-trigger"
+          @click.stop="toggleMcpMenu()"
+          :aria-expanded="sheet === 'mcp'"
+          aria-haspopup="dialog"
+          data-on="{{ on_label }}"
+          data-changed="{{ changed_label }}"
+          :aria-label="mcpTriggerLabel($el.dataset)"
+          :title="mcpTriggerLabel($el.dataset)">
+    {% icon "plug" "h-3.5 w-3.5" %}
+    <span x-text="mcpOnCount"></span>
+    <span class="composer-trigger__dot" x-show="mcpDirty" x-cloak></span>
+  </button>
+
+  <div data-surface class="composer-sheet mcp-menu"
+       x-ref="mcpMenu"
+       x-show="sheet === 'mcp'"
+       x-cloak
+       @click.outside="closeSheet()"
+       role="dialog"
+       aria-labelledby="mcp-menu-title"
+       aria-describedby="mcp-menu-subtitle"
+       tabindex="-1">
+    <div class="mcp-menu__head">
+      <div class="mcp-menu__titles">
+        <h2 id="mcp-menu-title" class="mcp-menu__title">{% translate "MCP servers" %}</h2>
+        <p id="mcp-menu-subtitle" class="mcp-menu__subtitle">
+          <span{% if alt_subtitle %} x-show="!({{ alt_when }})"{% endif %}>{{ subtitle }}</span>
+          {% if alt_subtitle %}<span x-show="{{ alt_when }}" x-cloak>{{ alt_subtitle }}</span>{% endif %}
+        </p>
+      </div>
+      <a href="{% url 'mcp_connectors:list' %}" target="_blank" rel="noopener" class="mcp-menu__link"
+         title="{% translate 'Opens the MCP servers page in a new tab' %}">
+        {% translate "Manage" %}{% icon "arrow-top-right-on-square" "h-3 w-3" %}
+      </a>
+      <button type="button" class="composer-sheet__close mcp-menu__close" @click="closeMcpMenu()" aria-label="{% translate 'Close' %}">
+        {% icon "x-mark" "h-4 w-4" %}
+      </button>
+    </div>
+
+    {% if mcp_server_rows|length > 8 %}
+    <div class="mcp-menu__filter">
+      {% icon "magnifying-glass" "mcp-menu__filter-icon" %}
+      <input type="search"
+             x-ref="mcpFilter"
+             x-model="mcpQuery"
+             @keydown.enter.prevent
+             placeholder="{% translate 'Filter servers…' %}"
+             aria-label="{% translate 'Filter servers' %}">
+    </div>
+    {% endif %}
+
+    <div class="mcp-menu__list scrollbar-thin">
+      {% for group in mcp_server_groups %}
+      {% blocktranslate with total=group.rows|length asvar group_count %}{on} of {{ total }} on{% endblocktranslate %}
+      <section class="mcp-menu__group" aria-label="{{ group.label }}" x-show="mcpGroupMatches({{ group.is_default|yesno:'true,false' }})">
+        <h3 class="mcp-menu__label">
+          {{ group.label }}
+          <span class="mcp-menu__count" x-text="'{{ group_count|escapejs }}'.replace('{on}', mcpGroupOnCount({{ group.is_default|yesno:'true,false' }}))"></span>
+        </h3>
+        {% for row in group.rows %}
+        {% with server=row.server %}
+        {% if row.available %}
+        {% comment %}Enter on a checkbox submits its form, which would send the message.{% endcomment %}
+        <label class="mcp-menu__row" x-show="mcpMatches('{{ server.name|escapejs }}')">
+          {% include "mcp_connectors/_mcp_menu_server.html" %}
+          <span class="toggle-switch">
+            <input type="checkbox" role="switch" class="toggle-switch__input"
+                   :checked="isMcpOn('{{ server.name|escapejs }}')"
+                   @change="toggleMcp('{{ server.name|escapejs }}')"
+                   @keydown.enter.prevent>
+            <span class="toggle-switch__track"></span>
+          </span>
+        </label>
+        {% else %}
+        <div class="mcp-menu__row" x-show="mcpMatches('{{ server.name|escapejs }}')">
+          {% include "mcp_connectors/_mcp_menu_server.html" %}
+          {% if row.can_manage %}
+          <a href="{% url 'mcp_connectors:detail' server.pk %}" target="_blank" rel="noopener" class="mcp-menu__link"
+             aria-label="{% blocktranslate with name=server.name %}Fix {{ name }}{% endblocktranslate %}">{% translate "Fix" %}</a>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% endwith %}
+        {% endfor %}
+      </section>
+      {% endfor %}
+      <p class="mcp-menu__none" x-show="!mcpGroupMatches(true) && !mcpGroupMatches(false)" x-cloak>{% translate "No servers match" %}</p>
+    </div>
+
+    {% comment %}Both buttons hide themselves, so focus moves to the menu instead of dropping to the page.{% endcomment %}
+    <div class="mcp-menu__foot" x-show="mcpCanClear || mcpDirty">
+      <button type="button" class="mcp-menu__link" x-show="mcpCanClear" @click="selectNoMcp(); $refs.mcpMenu.focus()">{% translate "Turn all off" %}</button>
+      <button type="button" class="mcp-menu__link mcp-menu__link--end" x-show="mcpDirty" @click="resetMcp(); $refs.mcpMenu.focus()">{% translate "Back to defaults" %}</button>
+    </div>
+  </div>
+</div>
+{% endif %}

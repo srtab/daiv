@@ -10,6 +10,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from accounts.models import User
 from schedules.models import Frequency, Intent, ScheduledJob
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 
@@ -233,6 +234,29 @@ async def test_schedule_job_validation_error_is_mapped():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_schedule_job_over_the_hand_off_limit_is_refused_naming_it(monkeypatch):
+    from mcp_api.server import schedule_job
+
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+    user = await _user("sj_limit")
+    with (
+        patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)),
+        patch("mcp_api.server.aassert_repo_access", new=AsyncMock()) as access,
+    ):
+        data = await schedule_job(
+            name="x",
+            prompt="p",
+            repos=[{"repo_id": f"a/r{i}", "ref": ""} for i in range(4)],
+            frequency=Frequency.DAILY,
+            time="09:00",
+        )
+
+    assert data == {"error": "At most 3 repositories allowed per submission."}
+    access.assert_not_awaited()
+    assert not await ScheduledJob.objects.filter(user=user).aexists()
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_schedule_job_unknown_environment_returns_error():
     from mcp_api.server import schedule_job
 
@@ -417,6 +441,16 @@ async def test_schedule_job_denied_repo_returns_error():
 
     assert result["error"] == "Repository not found or not accessible."
     assert await ScheduledJob.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("repo_models", "error"), [({"a/b": "openrouter:m"}, ""), ({}, "no system default")])
+async def test_schedule_job_needs_a_model_from_the_site_or_the_repository(repo_models, error):
+    with no_site_model(**repo_models):
+        _user, data = await _schedule("sj_model", frequency="daily")
+
+    assert error in data.get("error", "")
+    assert ("error" in data) is bool(error)
 
 
 async def _schedule(username: str, **fields):

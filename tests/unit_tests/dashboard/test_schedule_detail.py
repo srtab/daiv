@@ -7,11 +7,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from mcp_connectors.models import MCPServer
 from sessions.models import RunStatus, SessionOrigin
 
 from accounts.models import User
 from schedules.models import Frequency, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
+from tests.unit_tests.mcp_connectors.helpers import make_server, only_servers
 
 pytestmark = pytest.mark.django_db
 
@@ -315,6 +317,18 @@ def test_page_has_the_composer_and_workspace(member_client, member_user):
     assert page.select_one(".workspace-tag") is None
 
 
+def test_the_composer_offers_the_owners_mcp_servers_for_every_run(member_client, member_user, admin_client):
+    only_servers(("sentry", "active"), ("grafana", "on-demand"))
+    make_server("notes", scope=MCPServer.Visibility.USER, user=member_user)
+
+    menu = _page(admin_client, _detail(make_schedule(member_user))).select_one(".chat-composer .mcp-menu")
+
+    names = [name.select_one(".truncate").string for name in menu.select(".mcp-menu__name")]
+    assert names == ["notes", "sentry", "grafana"]
+    subtitle = menu.select_one("#mcp-menu-subtitle").get_text(strip=True)
+    assert subtitle == "Every run of this schedule, once you save"
+
+
 def test_the_name_is_a_heading_input_of_the_form(member_client, member_user):
     page = _page(member_client, _detail(make_schedule(member_user, name="Nightly audit")))
 
@@ -506,11 +520,13 @@ def test_the_header_leaves_who_created_it_to_about(member_client, member_user):
 
 
 def test_a_fired_one_off_is_read_only(member_client, member_user):
+    only_servers(("sentry", "active"))
     fired = _fired(member_user)
 
     page = _page(member_client, _detail(fired))
 
     assert page.select_one("form#schedule-form > fieldset[disabled]") is not None
+    assert page.select_one("fieldset[disabled] button.composer-trigger") is not None
     assert page.select_one(".save-bar") is None
     assert page.select_one(f"form[action='{reverse('schedule_run_now', args=[fired.pk])}']") is None
     assert page.select_one(f".schedule-head form[action='{reverse('schedule_duplicate', args=[fired.pk])}']")

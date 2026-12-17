@@ -280,12 +280,38 @@ async def test_submit_job_empty_repos_returns_error_json():
     assert "At least one repository" in data["error"]
 
 
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"o/r{i}", "ref": None} for i in range(count)]
+
+
 @pytest.mark.django_db(transaction=True)
 async def test_submit_job_oversized_batch_returns_error_json():
-    repos = [{"repo_id": f"o/r{i}", "ref": None} for i in range(21)]
-    result = await submit_job(repos=repos, prompt="p")
+    result = await submit_job(repos=_repos(101), prompt="p")
     data = json.loads(result)
-    assert "error" in data
+    assert data == {"error": "At most 100 repositories allowed per submission."}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_over_the_hand_off_limit_returns_an_error_naming_it(monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    with patch("sessions.multi_repo.aadmit") as admit:
+        result = await submit_job(repos=_repos(4), prompt="p")
+
+    assert json.loads(result) == {"error": "At most 3 repositories allowed per submission."}
+    admit.assert_not_called()
+    assert await Run.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_takes_more_than_twenty_under_a_raised_limit(monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "50")
+
+    with patch("sessions.queue.run_job_task") as mock_task, _patch_acreate():
+        mock_task.aenqueue = AsyncMock(side_effect=lambda **kwargs: _mock_task())
+        result = await submit_job(repos=_repos(50), prompt="p")
+
+    assert len(json.loads(result)["jobs"]) == 50
 
 
 @pytest.mark.django_db(transaction=True)
