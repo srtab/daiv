@@ -367,6 +367,12 @@ msgstr "máximo de repositórios por sessão"
 msgid "How many repositories one shared session can hold, the main one included."
 msgstr "Quantos repositórios uma sessão partilhada pode conter, incluindo o principal."
 
+msgid "max repositories per hand-off"
+msgstr "máximo de repositórios por delegação"
+
+msgid "How many repositories one hand-off, job submission, schedule or schedule template can take, one session each. Lowering it never stops a saved schedule."
+msgstr "Quantos repositórios uma delegação, uma submissão de tarefas, um agendamento ou um modelo de agendamento pode aceitar, uma sessão cada. Baixá-lo nunca interrompe um agendamento guardado."
+
 msgid "enable Rocket Chat"
 msgstr "ativar Rocket Chat"
 

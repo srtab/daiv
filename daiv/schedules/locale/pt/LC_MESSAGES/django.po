@@ -546,8 +546,11 @@ msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são 
 msgid "Delete template <strong>%(name)s</strong>?"
 msgstr "Eliminar o modelo <strong>%(name)s</strong>?"
 
-msgid "Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
-msgstr "Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+#, python-format
+msgid "Up to %(max)s repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+msgid_plural "Up to %(max)s repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
+msgstr[0] "Até %(max)s repositório. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
+msgstr[1] "Até %(max)s repositórios. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
 msgid "Schedule templates"
 msgstr "Modelos de agendamento"
@@ -574,6 +577,10 @@ msgstr "Escolhido em"
 
 msgid "Switched off in"
 msgstr "Desativado em"
+
+#, python-format
+msgid "This schedule lists more repositories than the %(limit)s a schedule can take. Edit it to remove some, then pause or resume it."
+msgstr "Este agendamento lista mais repositórios do que os %(limit)s que um agendamento pode aceitar. Edite-o para remover alguns e depois pause-o ou retome-o."
 
 #~ msgid "notify on"
 #~ msgstr "notificar em"

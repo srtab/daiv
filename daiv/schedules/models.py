@@ -245,7 +245,7 @@ class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):
 
 
 class ScheduledJob(_SummaryMixin, TimeStampedModel):
-    """A user-defined schedule that runs the DAIV agent on 1-20 repositories.
+    """A user-defined schedule that runs the DAIV agent on its repositories, up to the hand-off limit when saved.
 
     Target repositories are stored in ``repos`` as ``[{"repo_id": str, "ref": str}, ...]``.
     Each dispatch fans out into one agent run per entry, correlated by ``last_run_batch_id``.
@@ -459,9 +459,28 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
     def __str__(self) -> str:
         return self.name
 
+    def validated_repos(self) -> list[dict]:
+        """The saved repositories, normalized; a ``ValidationError`` when they are malformed or no longer fit the
+        hand-off limit."""
+        return _coerce_repos(self.repos, allow_empty=False)
+
+    def clean_fields(self, exclude=None) -> None:
+        errors = {}
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as err:
+            errors = err.update_error_dict(errors)
+        # A form whose own repos field already refused the list excludes it; checking again would repeat the message.
+        if "repos" not in (exclude or ()) and "repos" not in errors:
+            try:
+                self.repos = self.validated_repos()
+            except ValidationError as err:
+                errors = err.update_error_dict(errors)
+        if errors:
+            raise ValidationError(errors)
+
     def clean(self) -> None:
         super().clean()
-        self.repos = _coerce_repos(self.repos, allow_empty=False)
         _validate_frequency_fields(
             frequency=self.frequency,
             cron_expression=self.cron_expression,

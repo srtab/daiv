@@ -215,7 +215,7 @@ class TestRepoPickerFilters:
         url = reverse("codebase:picker-repositories")
 
         logged_in_client.get(url, {"q": "a", "selected": " a/1 ,,a/2,"})
-        logged_in_client.get(url, {"q": "a", "selected": ",".join(f"a/{i}" for i in range(100))})
+        logged_in_client.get(url, {"q": "a", "selected": ",".join(f"a/{i}" for i in range(MAX_REPOS_PER_BATCH + 5))})
 
         first, second = mock_matches.call_args_list
         assert first.kwargs["selected"] == ["a/1", "a/2"]

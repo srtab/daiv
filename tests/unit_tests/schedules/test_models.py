@@ -126,6 +126,16 @@ class TestScheduledJobReposClean:
             s.full_clean()
         assert "repos" in exc.value.error_dict
 
+    def test_saved_repos_over_a_lowered_limit_no_longer_validate(self, member_user, monkeypatch):
+        s = self._build(member_user, repos=[{"repo_id": f"r/{i}", "ref": ""} for i in range(5)])
+        s.save()
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+        with pytest.raises(ValidationError) as exc:
+            s.validated_repos()
+
+        assert exc.value.message_dict["repos"] == ["At most 3 repositories allowed per submission."]
+
     def test_malformed_entry_rejected(self, member_user):
         from django.core.exceptions import ValidationError
 

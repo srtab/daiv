@@ -36,7 +36,8 @@ from sessions.inbox.merge_request_jobs import MergeRequestJobs
 from sessions.merge_request_runs.schemas import MergeRequestTarget
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import THREAD_NOT_FOUND, asubmit_jobs
-from sessions.services import MAX_REPOS_PER_BATCH, RepoTarget, alist_user_runs
+from sessions.services import RepoTarget, alist_user_runs
+from sessions.validators import MAX_REPOS_PER_BATCH, TOO_MANY_REPOS
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn
 from codebase.authorization import asearch_viewable_repositories
@@ -153,7 +154,15 @@ class RepoSubmitSpec(MergeRequestTarget, RepoSpec):
 @mcp.tool()
 async def submit_job(
     repos: Annotated[
-        list[RepoSubmitSpec], Field(min_length=1, max_length=20, description="1-20 repositories to run against.")
+        list[RepoSubmitSpec],
+        Field(
+            min_length=1,
+            max_length=MAX_REPOS_PER_BATCH,
+            description=(
+                "Repositories to run against, up to the site's hand-off limit (20 by default, at most 100); with "
+                "`shared_session`, up to its session limit."
+            ),
+        ),
     ],
     prompt: Annotated[
         str,
@@ -274,7 +283,7 @@ async def submit_job(
     if not repos:
         return json.dumps({"error": "At least one repository is required."})
     if len(repos) > MAX_REPOS_PER_BATCH:
-        return json.dumps({"error": f"At most {MAX_REPOS_PER_BATCH} repositories allowed per submission."})
+        return json.dumps({"error": TOO_MANY_REPOS.format(limit=MAX_REPOS_PER_BATCH)})
 
     specs = [spec if isinstance(spec, RepoSubmitSpec) else RepoSubmitSpec(**spec) for spec in repos]
 
@@ -888,8 +897,11 @@ async def schedule_job(
         list[RepoScheduleSpec],
         Field(
             min_length=1,
-            max_length=20,
-            description="1-20 repositories the schedule runs against, each with the same `prompt`.",
+            max_length=MAX_REPOS_PER_BATCH,
+            description=(
+                "Repositories the schedule runs against, each with the same `prompt`, up to the site's hand-off limit "
+                "(20 by default, at most 100)."
+            ),
         ),
     ],
     frequency: Annotated[

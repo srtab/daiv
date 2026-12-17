@@ -448,21 +448,21 @@ For job runs (a dashboard [hand-off](#hand-off-a-task), the [jobs API](jobs-api.
 A hand-off gives a task to the agent without a chat: you describe the task, DAIV runs it in one background session per repository, in parallel, and you are notified when each ends. You need access to at least one repository that DAIV serves.
 
 1. Open the new-session page, as in [Start a chat session](#start-a-chat-session).
-2. In the **Workspace** card, set **Mode** to **Hand off**. The hint now reads `up to 20 repositories`.
+2. In the **Workspace** card, set **Mode** to **Hand off**. The hint now shows the [hand-off limit](../reference/env-variables.md#jobs-api), `up to 20 repositories` by default.
 3. Select **Add repository** and pick one or more repositories. The ref defaults to the repository's default branch, and you can pick another with the branch button on its row. The same repository can be listed twice, on two branches.
 4. Optional: set the [hand-off fields](#hand-off-fields).
 5. Describe the task in the message box, and select **Hand off**, the bolt next to the model picker.
 
 You land on the **Sessions** list filtered to the hand-off's batch, where each repository's new session has its own row. If some repositories fail to submit, a warning there names them. If none can, you stay on the page with your message kept, and the **Workspace** card says why. Sessions started this way have the **Background Run** origin.
 
-Switching **Mode** never removes repositories. While the list holds more repositories than a chat takes, or one repository twice, **Chat** is disabled and the card says what to remove.
+Switching **Mode** never removes repositories. While the list holds more repositories than a chat takes, or one repository twice, **Chat** is disabled and the card says what to remove. In the same way, **Hand off** is disabled while the list holds more repositories than a hand-off takes.
 
 ### Hand-off fields
 
 | Field | What it does |
 |-------|--------------|
 | Prompt | What you want the agent to do |
-| Repositories | 1 to 20 repositories. Several form a [batch](#filter-the-list): each repository runs as an independent session |
+| Repositories | Up to the [hand-off limit](../reference/env-variables.md#jobs-api), 20 by default. Several form a [batch](#filter-the-list): each repository runs as an independent session |
 | Ref | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch |
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the run executes in. **Auto** lets DAIV choose for each repository |
 | Agent model and **Effort** | The model and thinking level for every run, from the [model picker](#pick-a-model-and-effort) in the message row. Left alone, each run uses its repository's defaults |

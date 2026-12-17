@@ -6,6 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from dashboard.schedule_list import NARROW_WIDTH
 from dashboard.sidebar import (
     FIRED_WITHIN,
     FIRINGS_PER_SCHEDULE,
@@ -31,7 +32,6 @@ from sessions.models import (
     SessionStatus,
     SessionSubmodule,
 )
-from sessions.validators import MAX_REPOS_PER_BATCH
 
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.dashboard.factories import (
@@ -795,7 +795,7 @@ class TestScheduleRows:
 
     def test_viewed_firing_past_the_newest_sessions_shows_whole(self, member_user, django_assert_max_num_queries):
         schedule = make_schedule(member_user)
-        statuses = [RunStatus.SUCCESSFUL] * MAX_REPOS_PER_BATCH
+        statuses = [RunStatus.SUCCESSFUL] * NARROW_WIDTH
         _, (viewed, *_) = make_firing(schedule, *statuses, minutes_ago=40)
         for minutes_ago in (30, 20, 10):
             make_firing(schedule, *statuses, minutes_ago=minutes_ago)
@@ -803,8 +803,46 @@ class TestScheduleRows:
         with django_assert_max_num_queries(4):
             (row,) = Sidebar(member_user, viewing=viewed.thread_id).schedule_rows()
 
-        assert [firing.repo_count for firing in row.firings] == [MAX_REPOS_PER_BATCH] * (FIRINGS_PER_SCHEDULE + 1)
+        assert [firing.repo_count for firing in row.firings] == [NARROW_WIDTH] * (FIRINGS_PER_SCHEDULE + 1)
         assert [firing.active for firing in row.firings] == [False, False, False, True]
+
+    def test_a_wide_schedule_shows_its_newest_firings_whole(self, member_user, mocker):
+        mocker.patch("dashboard.schedule_list.NARROW_WIDTH", 2)
+        mocker.patch("dashboard.sidebar.NEWEST_SESSIONS", FIRINGS_PER_SCHEDULE * 2)
+        mocker.patch("dashboard.sidebar.NEWEST_WIDE_SESSIONS", FIRINGS_PER_SCHEDULE * 5)
+        schedule = make_schedule(member_user, repos=_repos(5))
+        for minutes_ago in (40, 30, 20, 10):
+            make_firing(schedule, *[RunStatus.SUCCESSFUL] * 5, minutes_ago=minutes_ago)
+
+        (row,) = Sidebar(member_user).schedule_rows()
+
+        assert [firing.repo_count for firing in row.firings] == [5] * FIRINGS_PER_SCHEDULE
+
+    @pytest.mark.parametrize("limit", ["20", "100"])
+    def test_a_schedule_reads_as_many_sessions_as_its_width_takes_whatever_the_limit(
+        self, member_user, mocker, monkeypatch, limit
+    ):
+        mocker.patch("dashboard.sidebar.NEWEST_SESSIONS", 4)
+        mocker.patch("dashboard.sidebar.NEWEST_WIDE_SESSIONS", 6)
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", limit)
+        windows, cutoffs = {}, {}
+        for width, window in ((2, 4), (NARROW_WIDTH, 4), (NARROW_WIDTH + 1, 6)):
+            schedule = make_schedule(member_user, name=f"{width} repos", repos=_repos(width))
+            newest_first = [
+                make_session(
+                    member_user, minutes_ago=minutes_ago, scheduled_job=schedule, origin=SessionOrigin.SCHEDULE
+                )
+                for minutes_ago in range(1, 9)
+            ]
+            windows[schedule.pk], cutoffs[schedule.pk] = window, newest_first[window - 1].created_at
+
+        rows = {row["pk"]: row["newest_sessions_since"] for row in Sidebar(member_user)._schedules()}
+
+        assert rows == cutoffs
+        read = {
+            pk: Session.objects.filter(scheduled_job=pk, created_at__gte=since).count() for pk, since in rows.items()
+        }
+        assert read == windows
 
     @pytest.mark.parametrize("count", [3, SCHEDULES_LIMIT])
     def test_query_count_is_fixed(self, member_user, admin_user, django_assert_max_num_queries, count):
@@ -836,6 +874,10 @@ class TestScheduleRows:
     )
     def test_sidebar_lists_clamps_the_limit(self, member_user, asked, limit):
         assert Sidebar(member_user).lists(limit=asked).limit == limit
+
+
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"daiv/r{i}", "ref": ""} for i in range(count)]
 
 
 def _with_needs_you(user, **options) -> SidebarLists:

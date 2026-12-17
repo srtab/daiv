@@ -34,7 +34,7 @@ from sessions.validators import MAX_REPOS_PER_BATCH
 
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
-from dashboard.schedule_list import COUNT_PHRASES, RUNNING, ScheduleBoard
+from dashboard.schedule_list import COUNT_PHRASES, NARROW_WIDTH, RUNNING, ScheduleBoard
 from schedules.models import FAILING, FIRED_ONE_OFF, PAUSED, ScheduledJob
 
 if TYPE_CHECKING:
@@ -64,7 +64,8 @@ WORST_FIRST = (
     SessionStatus.SUCCESSFUL,
 )
 _OPENS_SCHEDULE = frozenset({RunStatus.FAILED, RunStatus.WAITING_INPUT})
-NEWEST_SESSIONS = FIRINGS_PER_SCHEDULE * MAX_REPOS_PER_BATCH
+NEWEST_SESSIONS = FIRINGS_PER_SCHEDULE * NARROW_WIDTH
+NEWEST_WIDE_SESSIONS = FIRINGS_PER_SCHEDULE * MAX_REPOS_PER_BATCH
 
 _SESSION_FIELDS = ("thread_id", "title", "last_active_at", "repo_id", "merge_request_iid", "parent_id")
 
@@ -511,13 +512,14 @@ class Sidebar:
 
     def _schedules(self) -> list[dict[str, Any]]:
         newest = Session.objects.filter(scheduled_job=OuterRef("pk"), archived_at__isnull=True).order_by("-created_at")
-        cutoff = newest.values("created_at")[NEWEST_SESSIONS - 1 : NEWEST_SESSIONS]
         schedules = (
             ScheduledJob.objects
             .followed_by(self.user)
             .current(since=self.now - FIRED_WITHIN)
             .annotate(
-                newest_sessions_since=Subquery(cutoff),
+                newest_sessions_since=ScheduleBoard.newest_sessions_since(
+                    newest, narrow=NEWEST_SESSIONS, wide=NEWEST_WIDE_SESSIONS
+                ),
                 state=_SCHEDULE_STATE,
                 opens_page=Exists(ScheduledJob.objects.by_owner(self.user).filter(pk=OuterRef("pk"))),
             )
@@ -540,8 +542,9 @@ class Sidebar:
     def _firings(self, schedules: list[dict[str, Any]]) -> dict[int, list[_Firing]]:
         """Each schedule's newest firings, newest first, then the one holding the viewed session wherever it falls.
 
-        A firing starts one session per repository, so each schedule's ``NEWEST_SESSIONS`` newest sessions reach its
-        newest firings; they are picked from those alone, so the cost stays flat as history grows, then read whole.
+        A firing starts one session per repository, so each schedule's newest sessions, as many as
+        :meth:`ScheduleBoard.newest_sessions_since` sizes for its width, reach its newest firings; they are picked from
+        those alone, so the cost stays flat as history grows, then read whole.
         """
         picked = self._newest_batches(schedules)
         newest = [batch_id for batch_ids in picked.values() for batch_id in batch_ids]
@@ -569,7 +572,7 @@ class Sidebar:
         return newest & Q(created_at__gte=since) if since is not None else newest
 
     def _newest_batches(self, schedules: list[dict[str, Any]]) -> dict[int, list[Any]]:
-        """The ``batch_id`` of each schedule's newest firings among its ``NEWEST_SESSIONS`` newest, newest first.
+        """The ``batch_id`` of each schedule's newest firings among its newest sessions, newest first.
 
         Each session's batch is a lookup of its own, not a join, which Postgres would serve by reading every run.
         """

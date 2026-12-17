@@ -3,7 +3,7 @@
 
 <div x-data='promptBox({
         initialRepos: {{ form.repos.value|default:"[]" }},
-        maxRepos: 20,
+        maxRepos: {{ max_repos }},
         repoPickerUrl: "{% url 'codebase:picker-repositories' %}",
         branchPickerTemplate: "{% url 'codebase:picker-branches' slug='__SLUG__' %}",
         conflictMessageTemplate: "{{ conflict_message_template|escapejs }}",
@@ -28,7 +28,7 @@
 
         <div class="flex flex-wrap items-center gap-1.5">
             {% include "automation/_agent_picker.html" with picker=agent_picker subtitle=agent_subtitle %}
-            {% include "codebase/_repo_picker.html" with with_x_data=False initial_repos=form.repos.value|default:"[]" max_repos=20 show_conflict_message=False required=repos_required %}
+            {% include "codebase/_repo_picker.html" with with_x_data=False initial_repos=form.repos.value|default:"[]" max_repos=max_repos show_conflict_message=False required=repos_required %}
         </div>
     </div>
 

@@ -201,6 +201,17 @@ def test_the_chat_cap_follows_the_setting(member_client):
 
 
 @pytest.mark.django_db
+def test_the_hand_off_cap_follows_the_setting(member_client, monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    page = member_client.get(reverse("session_new_chat") + "?mode=handoff").content.decode()
+
+    card = str(BeautifulSoup(page, "html.parser").select_one('[data-testid="workspace-card"]'))
+    assert "up to 3 repositories" in card and "maxRepos: 3," in card
+    assert "maxHandoffRepos: 3," in page
+
+
+@pytest.mark.django_db
 def test_a_session_page_has_no_mode_row(member_client, member_user):
     html = _get_detail(member_client, _create_session(user=member_user)).content.decode()
 

@@ -80,6 +80,32 @@ def test_a_list_that_fits_switches_back_to_chat():
     assert out == {"reason": "", "mode": "chat", "limits": 2}
 
 
+SWITCH_TO_HAND_OFF = (
+    SETUP
+    + """
+chat.applyRepoSelection(payload.repos);
+const reason = chat.handoffBlockedReason;
+chat.setWorkspaceMode("handoff");
+process.stdout.write(JSON.stringify({ reason, mode: chat.workspaceMode, limits: limits().length }));
+"""
+)
+
+
+def test_hand_off_is_refused_over_its_limit_with_how_many_to_remove():
+    repos = [{"repo_id": f"g/r{i}", "ref": "main"} for i in range(5)]
+
+    out = _run(SWITCH_TO_HAND_OFF, {"repos": repos, "config": {"maxHandoffRepos": 3}})
+
+    assert out["reason"] == "A hand-off takes up to 3 repositories. Remove 2 to hand off."
+    assert (out["mode"], out["limits"]) == ("chat", 0)
+
+
+def test_a_chat_list_within_the_hand_off_limit_switches_to_hand_off():
+    out = _run(SWITCH_TO_HAND_OFF, {"repos": TWO, "config": {"maxHandoffRepos": 3}})
+
+    assert out == {"reason": "", "mode": "handoff", "limits": 1}
+
+
 def test_a_hand_off_url_opens_the_composer_in_hand_off():
     out = _run(
         SETUP + "process.stdout.write(JSON.stringify({ mode: chat.workspaceMode, cap: chat.workspaceCap }));",

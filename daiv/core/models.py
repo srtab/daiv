@@ -593,6 +593,16 @@ class SiteConfiguration(models.Model):
         validators=[MinValueValidator(2), MaxValueValidator(20)],
         help_text=_("How many repositories one shared session can hold, the main one included."),
     )
+    jobs_max_handoff_repositories = models.PositiveSmallIntegerField(
+        _("max repositories per hand-off"),
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text=_(
+            "How many repositories one hand-off, job submission, schedule or schedule template can take, one session "
+            "each. Lowering it never stops a saved schedule."
+        ),
+    )
 
     # -- Rocket Chat --
     rocketchat_enabled = models.BooleanField(

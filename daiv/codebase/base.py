@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
-MAX_REPOS_PER_BATCH = 20
+MAX_REPOS_PER_BATCH = 100
 
 
 class GitPlatform(StrEnum):

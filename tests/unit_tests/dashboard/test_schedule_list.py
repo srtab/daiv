@@ -6,10 +6,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
-from dashboard.schedule_list import _RANK, COUNT_PHRASES, STRIP_LENGTH, ScheduleBoard, ScheduleCounts
+from dashboard.schedule_list import _RANK, COUNT_PHRASES, NARROW_WIDTH, STRIP_LENGTH, ScheduleBoard, ScheduleCounts
 from notifications.choices import EnvelopeStatus
 from notifications.models import RunEnvelope
-from sessions.models import RunStatus, SessionOrigin
+from sessions.models import RunStatus, Session, SessionOrigin
 
 from schedules.models import DispatchError, Frequency
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
@@ -164,6 +164,46 @@ class TestFirings:
 
         assert len(firing.runs) == 3
         assert firing.outcome.key == "failed"
+
+    def test_a_wide_schedule_shows_its_newest_firings_whole(self, member_user, monkeypatch):
+        monkeypatch.setattr("dashboard.schedule_list.NARROW_WIDTH", 2)
+        monkeypatch.setattr("dashboard.schedule_list._NEWEST_SESSIONS", STRIP_LENGTH * 2)
+        monkeypatch.setattr("dashboard.schedule_list._NEWEST_WIDE_SESSIONS", STRIP_LENGTH * 3)
+        repos = [{"repo_id": f"daiv/r{i}", "ref": ""} for i in range(3)]
+        schedule = make_schedule(member_user, repos=repos)
+        for minutes_ago in range(STRIP_LENGTH + 1, 0, -1):
+            make_firing(schedule, *[RunStatus.SUCCESSFUL] * 3, minutes_ago=minutes_ago)
+
+        firings = _firings(_row(member_user, schedule))
+
+        assert [len(firing.runs) for firing in firings] == [3] * STRIP_LENGTH
+
+    @pytest.mark.parametrize("limit", ["20", "100"])
+    def test_a_schedule_reads_as_many_sessions_as_its_width_takes_whatever_the_limit(
+        self, member_user, monkeypatch, limit
+    ):
+        monkeypatch.setattr("dashboard.schedule_list._NEWEST_SESSIONS", 4)
+        monkeypatch.setattr("dashboard.schedule_list._NEWEST_WIDE_SESSIONS", 6)
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", limit)
+        windows, cutoffs = {}, {}
+        for width, window in ((2, 4), (NARROW_WIDTH, 4), (NARROW_WIDTH + 1, 6)):
+            repos = [{"repo_id": f"daiv/r{i}", "ref": ""} for i in range(width)]
+            schedule = make_schedule(member_user, name=f"{width} repos", repos=repos)
+            newest_first = [
+                make_session(
+                    member_user, minutes_ago=minutes_ago, scheduled_job=schedule, origin=SessionOrigin.SCHEDULE
+                )
+                for minutes_ago in range(1, 9)
+            ]
+            windows[schedule.pk], cutoffs[schedule.pk] = window, newest_first[window - 1].created_at
+
+        rows = {schedule.pk: schedule.strip_since for schedule in ScheduleBoard(member_user).queryset()}
+
+        assert rows == cutoffs
+        read = {
+            pk: Session.objects.filter(scheduled_job=pk, created_at__gte=since).count() for pk, since in rows.items()
+        }
+        assert read == windows
 
     def test_legacy_runs_without_a_batch_are_their_own_firings(self, member_user):
         schedule = make_schedule(member_user)

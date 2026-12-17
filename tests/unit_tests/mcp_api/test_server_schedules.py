@@ -234,6 +234,25 @@ async def test_schedule_job_validation_error_is_mapped():
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_schedule_job_over_the_hand_off_limit_is_refused_naming_it(monkeypatch):
+    from mcp_api.server import schedule_job
+
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+    user = await _user("sj_limit")
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+        data = await schedule_job(
+            name="x",
+            prompt="p",
+            repos=[{"repo_id": f"a/r{i}", "ref": ""} for i in range(4)],
+            frequency=Frequency.DAILY,
+            time="09:00",
+        )
+
+    assert data == {"error": "At most 3 repositories allowed per submission."}
+    assert not await ScheduledJob.objects.filter(user=user).aexists()
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_schedule_job_unknown_environment_returns_error():
     from mcp_api.server import schedule_job
 

@@ -98,6 +98,7 @@
   {% translate "Waiting in queue" as waiting_word %}
   {% translate "Auto · {name}" as auto_resolved_label %}
   {% translate "A chat holds up to {max} repositories. Remove {count} to chat." as chat_over_label %}
+  {% translate "A hand-off takes up to {max} repositories. Remove {count} to hand off." as handoff_over_label %}
   {% translate "{repo} is listed twice. A chat holds each repository once." as chat_duplicate_label %}
   {% translate "Auto · per repository" as auto_per_repo_label %}
 
@@ -141,6 +142,7 @@
          labels: {
            {% if not session %}
            chatOver: "{{ chat_over_label|escapejs }}",
+           handoffOver: "{{ handoff_over_label|escapejs }}",
            chatDuplicate: "{{ chat_duplicate_label|escapejs }}",
            autoPerRepo: "{{ auto_per_repo_label|escapejs }}",
            {% endif %}

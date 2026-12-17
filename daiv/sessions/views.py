@@ -33,7 +33,6 @@ from sandbox_envs.models import SandboxEnvironment
 
 from automation.picker.context import AgentPicker
 from automation.picker.defaults import AgentDefault
-from codebase.base import MAX_REPOS_PER_BATCH
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
 from core.sse import STREAM_MAX_DURATION_S, data_frame, sse_response, stream_query
@@ -83,6 +82,7 @@ from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
 from sessions.templatetags.session_tags import attach_merge_request_states
 from sessions.titling import MAX_TITLE_LENGTH
 from sessions.transcript_labels import transcript_icons, transcript_labels
+from sessions.validators import max_handoff_repositories
 from slash_commands.composer import composer_command_rows
 
 logger = logging.getLogger("daiv.sessions")
@@ -604,10 +604,10 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         if session is None:
             chat = self.request.GET.get("mode") != "handoff"
             ctx["max_chat_repos"] = max_session_repositories()
-            ctx["max_handoff_repos"] = MAX_REPOS_PER_BATCH
+            ctx["max_handoff_repos"] = max_handoff_repositories()
             ctx["workspace_mode"] = "chat" if chat else "handoff"
             ctx["workspace_is_chat"] = chat
-            ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else MAX_REPOS_PER_BATCH
+            ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else ctx["max_handoff_repos"]
             ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
 
         ctx["agent_picker"] = self._agent_picker(session)

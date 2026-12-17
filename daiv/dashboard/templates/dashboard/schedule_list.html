@@ -95,8 +95,8 @@
 </div>
 {% include "schedules/_template_gallery.html" %}
 <script type="module">
-    document.body.addEventListener('schedule-toggle-error', () => {
-        showToast('Cannot resume schedule — the cron configuration may be invalid. Edit the schedule to fix it.', 'error');
+    document.body.addEventListener('schedule-toggle-error', (event) => {
+        showToast(event.detail?.message || 'Cannot resume schedule — the cron configuration may be invalid. Edit the schedule to fix it.', 'error');
     });
 </script>
 {% endblock app_content %}
