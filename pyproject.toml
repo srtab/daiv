@@ -68,7 +68,7 @@ dependencies = [
   "stagehand==4.5.0",
   "stagehand-middleware==0.1.2",
   "unidiff==1.0.1",
-  "uvicorn[standard]==0.56.0",
+  "uvicorn[standard]==0.57.0",
   "websockets==17.4",
   "whitenoise==6.12.0",
 ]
