@@ -154,7 +154,9 @@ async def classify_run_task(run_id: str) -> None:
     a tooling problem (``failed``, no LLM call); a WAITING_INPUT run is
     ``needs-input`` with its question lines (no LLM call); a ``report``-intent run never
     yields a finding (``actionable == []``); a ``found-issues`` draft with no items is coerced to
-    ``needs-attention``; and — the reverse direction — only a ``found-issues`` envelope ever carries
+    ``needs-attention``; a ``needs-attention`` run that handed its result off to where the people who act on it
+    work is ``all-clear``, as they already have it there; and — the reverse direction — only a ``found-issues``
+    envelope ever carries
     actionable items (any other status is emptied), so an off-contract draft can never persist an
     incoherent envelope. The classification *method*
     (:func:`notifications.classification.llm.classify_response_text`) only proposes a draft.
@@ -275,6 +277,8 @@ async def classify_run_task(run_id: str) -> None:
     status = EnvelopeStatus(draft.status)
     if status == EnvelopeStatus.FOUND_ISSUES and (intent not in Intent.finding_bearing() or not draft.actionable):
         status = EnvelopeStatus.NEEDS_ATTENTION
+    if status == EnvelopeStatus.NEEDS_ATTENTION and draft.handed_off:
+        status = EnvelopeStatus.ALL_CLEAR
 
     # Only ``found-issues`` carries items; every other status (incl. a coerced report, or an
     # off-contract draft that arrived with items) is emptied.

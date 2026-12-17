@@ -727,6 +727,29 @@ async def test_ac4_found_issues_with_empty_list_coerced_to_needs_attention():
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("draft_status", "actionable", "expected"),
+    [
+        ("needs-attention", [], EnvelopeStatus.ALL_CLEAR),
+        ("found-issues", [], EnvelopeStatus.ALL_CLEAR),
+        ("found-issues", [ActionableDraft(kind="bug", label="x", ref="y")], EnvelopeStatus.FOUND_ISSUES),
+    ],
+)
+async def test_a_handed_off_run_notifies_only_its_findings(draft_status, actionable, expected):
+    run = await _make_scheduled_run(intent=Intent.WATCH_FIND)
+    classification = RunClassification(
+        status=draft_status, summary="Posted a draft on the ticket.", actionable=actionable, handed_off=True
+    )
+
+    with patch("notifications.classification.llm._build_structured_llm", return_value=_llm_returning(classification)):
+        await classify_run_task.func(str(run.pk))
+
+    envelope = await RunEnvelope.objects.aget(run=run)
+    assert envelope.status == expected
+    assert envelope.count == len(actionable)
+
+
+@pytest.mark.django_db(transaction=True)
 async def test_ac5_failed_run_is_failed_status_no_llm_call():
     # Non-empty prose on purpose: proves the FAILED gate wins over the classification path even when
     # there *is* text to classify (not merely over the empty-prose short-circuit).
