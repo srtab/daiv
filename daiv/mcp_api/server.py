@@ -999,12 +999,15 @@ async def schedule_job(
             return {"error": "Invalid time format; expected 'HH:MM' (24-hour)."}
 
     parsed_run_at = None
+    run_at_zone = ""
     if run_at:
         parsed_run_at = parse_datetime(run_at)
         if parsed_run_at is None:
             return {"error": "Invalid run_at; expected an ISO-8601 datetime (e.g. '2026-07-01T09:00:00')."}
         if timezone.is_naive(parsed_run_at):
-            parsed_run_at = timezone.make_aware(parsed_run_at, site_settings.tzinfo)
+            zone = site_settings.tzinfo
+            parsed_run_at = timezone.make_aware(parsed_run_at, zone)
+            run_at_zone = zone.key
 
     try:
         env_row = await aresolve_environment(mcp_user, environment)
@@ -1023,6 +1026,7 @@ async def schedule_job(
             days_of_week=[1] if days_of_week is None else days_of_week,
             cron_expression=cron_expression or "",
             run_at=parsed_run_at,
+            time_zone=run_at_zone,
             agent_model=agent_model or "",
             agent_thinking_level=str(agent_thinking_level) if agent_thinking_level else "",
             sandbox_environment=env_row,

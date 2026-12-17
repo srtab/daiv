@@ -6,6 +6,7 @@ from zoneinfo import available_timezones
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
+from django.utils.deconstruct import deconstructible
 from django.utils.translation import gettext_lazy as _
 
 
@@ -37,16 +38,25 @@ def validate_searxng_url(value: str) -> None:
         raise ValidationError(message, code="invalid") from None
 
 
-@functools.cache
-def time_zone_names() -> frozenset[str]:
-    """Every IANA time zone name this system knows."""
-    return frozenset(available_timezones())
+@deconstructible
+class TimeZoneValidator:
+    """Accept only the IANA time zone names this system knows."""
+
+    message = _("“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon.")
+    code = "invalid"
+
+    @staticmethod
+    @functools.cache
+    def names() -> frozenset[str]:
+        """Every IANA time zone name this system knows."""
+        return frozenset(available_timezones())
+
+    def __call__(self, value: str) -> None:
+        if value not in self.names():
+            raise ValidationError(self.message, code=self.code, params={"value": value})
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, TimeZoneValidator)
 
 
-def validate_time_zone(value: str) -> None:
-    if value not in time_zone_names():
-        raise ValidationError(
-            _("“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon."),
-            code="invalid",
-            params={"value": value},
-        )
+validate_time_zone = TimeZoneValidator()

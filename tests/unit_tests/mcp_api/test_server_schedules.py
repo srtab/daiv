@@ -192,7 +192,26 @@ async def test_schedule_job_once_naive_datetime_is_read_in_the_instance_time_zon
         )
     assert "error" not in data
     job = await ScheduledJob.objects.aget(user=user, name="OneOffBerlin")
-    assert job.run_at == datetime(2099, 1, 10, 9, tzinfo=UTC)
+    assert (job.run_at, job.time_zone) == (datetime(2099, 1, 10, 9, tzinfo=UTC), "Europe/Berlin")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_once_with_an_offset_keeps_its_moment_across_zone_changes(monkeypatch):
+    from mcp_api.server import schedule_job
+
+    monkeypatch.setitem(site_settings.__dict__, "time_zone", "Europe/Berlin")
+    user = await _user("sj7c")
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+        data = await schedule_job(
+            name="OneOffUTC",
+            prompt="p",
+            repos=[{"repo_id": "a/b", "ref": ""}],
+            frequency=Frequency.ONCE,
+            run_at="2099-01-10T14:00:00+00:00",
+        )
+    assert "error" not in data
+    job = await ScheduledJob.objects.aget(user=user, name="OneOffUTC")
+    assert (job.run_at, job.time_zone) == (datetime(2099, 1, 10, 14, tzinfo=UTC), "")
 
 
 @pytest.mark.django_db(transaction=True)

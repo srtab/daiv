@@ -1851,6 +1851,7 @@ class TestGeneralGroup:
             frequency=Frequency.DAILY,
             time=time(9),
             next_run_at=datetime(2026, 12, 11, 9, tzinfo=UTC),
+            time_zone="Europe/Lisbon",
         )
         client.force_login(admin_user)
 

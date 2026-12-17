@@ -11,19 +11,14 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name="siteconfiguration",
-            name="_last_time_zone",
-            field=models.CharField(blank=True, editable=False, max_length=64, null=True),
-        ),
-        migrations.AddField(
-            model_name="siteconfiguration",
             name="time_zone",
             field=models.CharField(
                 blank=True,
                 help_text="The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries and the agent's date. Schedules keep their clock times in a new zone, and their next runs move.",
                 max_length=64,
                 null=True,
-                validators=[core.validators.validate_time_zone],
+                validators=[core.validators.TimeZoneValidator()],
                 verbose_name="time zone",
             ),
-        ),
+        )
     ]

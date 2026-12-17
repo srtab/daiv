@@ -621,9 +621,8 @@ def _utc(*args) -> datetime:
     return datetime(*args, tzinfo=UTC)
 
 
-def _record_zone(zone: str | None, *, time_zone: str | None = None) -> None:
-    """A site configuration whose schedules were last computed in ``zone``, set to ``time_zone``."""
-    SiteConfiguration.objects.update_or_create(pk=1, defaults={"_last_time_zone": zone, "time_zone": time_zone})
+def _set_zone(time_zone: str) -> None:
+    SiteConfiguration.objects.update_or_create(pk=1, defaults={"time_zone": time_zone})
 
 
 def _armed(user, **fields) -> ScheduledJob:
@@ -635,6 +634,7 @@ def _armed(user, **fields) -> ScheduledJob:
         "time": time(9),
         "is_enabled": True,
         "next_run_at": _utc(2026, 12, 11, 9),
+        "time_zone": "Europe/Lisbon",
     }
     return ScheduledJob.objects.create(user=user, **(defaults | fields))
 
@@ -650,56 +650,69 @@ def _once(user, **fields) -> ScheduledJob:
 class TestTimeZone:
     def test_a_recurring_schedule_computes_its_next_run_in_the_instance_time_zone(self, member_user, monkeypatch):
         monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
-        schedule = _armed(member_user, next_run_at=None)
+        schedule = _armed(member_user, next_run_at=None, time_zone="")
 
         schedule.compute_next_run(after=_utc(2026, 12, 10, 8))
 
-        assert schedule.next_run_at == _utc(2026, 12, 11, 8)
+        assert (schedule.next_run_at, schedule.time_zone) == (_utc(2026, 12, 11, 8), "Europe/Berlin")
 
-    def test_a_saved_time_zone_moves_an_armed_schedule_to_its_clock_time_there(self, member_user):
-        _record_zone(None, time_zone="Europe/Berlin")
+    @pytest.mark.parametrize("set_in", ["configuration", "environment"])
+    def test_a_new_zone_moves_an_armed_schedule_to_its_clock_time_there(self, member_user, monkeypatch, set_in):
+        if set_in == "configuration":
+            _set_zone("Europe/Berlin")
+        else:
+            monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
         schedule = _armed(member_user)
 
         ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
 
         schedule.refresh_from_db()
-        assert schedule.next_run_at == _utc(2026, 12, 11, 8)
-        assert SiteConfiguration.objects.get(pk=1)._last_time_zone == "Europe/Berlin"
+        assert (schedule.next_run_at, schedule.time_zone) == (_utc(2026, 12, 11, 8), "Europe/Berlin")
 
-    @pytest.mark.parametrize("record", ["no row", None, "Europe/Lisbon"])
-    def test_a_start_in_a_new_zone_moves_schedules_computed_in_the_default_one(self, member_user, monkeypatch, record):
-        monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
-        if record != "no row":
-            _record_zone(record)
-        schedule = _armed(member_user)
+    def test_a_schedule_saved_in_the_new_zone_is_not_moved_again(self, member_user):
+        _set_zone("Europe/Berlin")
+        saved_in_berlin = _once(member_user, name="berlin", run_at=_utc(2027, 1, 10, 9), time_zone="Europe/Berlin")
+        saved_in_lisbon = _once(member_user, name="lisbon")
 
-        ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
+        ScheduledJob.objects.follow_time_zone(_utc(2027, 1, 9, 12))
+        ScheduledJob.objects.follow_time_zone(_utc(2027, 1, 9, 12, 1))
 
-        schedule.refresh_from_db()
-        assert schedule.next_run_at == _utc(2026, 12, 11, 8)
-        assert SiteConfiguration.objects.get(pk=1)._last_time_zone == "Europe/Berlin"
+        saved_in_berlin.refresh_from_db()
+        saved_in_lisbon.refresh_from_db()
+        assert saved_in_berlin.run_at == saved_in_lisbon.run_at == _utc(2027, 1, 10, 9)
 
     def test_a_westward_change_does_not_run_a_schedule_twice_in_a_day(self, member_user):
-        _record_zone("Europe/Berlin")
-        schedule = _armed(member_user, last_run_at=_utc(2026, 12, 10, 8), next_run_at=_utc(2026, 12, 11, 8))
+        schedule = _armed(
+            member_user, last_run_at=_utc(2026, 12, 10, 8), next_run_at=_utc(2026, 12, 11, 8), time_zone="Europe/Berlin"
+        )
 
         ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 8, 30))
 
         schedule.refresh_from_db()
         assert schedule.next_run_at == _utc(2026, 12, 11, 9)
 
+    def test_two_changes_westward_do_not_run_a_schedule_twice_in_a_day(self, member_user):
+        schedule = _armed(member_user, last_run_at=_utc(2026, 12, 10, 9))
+
+        _set_zone("America/New_York")
+        ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 9, 10))
+        _set_zone("America/Los_Angeles")
+        ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 9, 40))
+
+        schedule.refresh_from_db()
+        assert schedule.next_run_at == _utc(2026, 12, 11, 17)
+
     def test_a_paused_recurring_schedule_is_left_to_compute_its_next_run_when_it_resumes(self, member_user):
-        _record_zone(None, time_zone="Europe/Berlin")
+        _set_zone("Europe/Berlin")
         schedule = _armed(member_user, is_enabled=False, next_run_at=None)
-        modified = schedule.modified
 
         ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
 
         schedule.refresh_from_db()
-        assert (schedule.next_run_at, schedule.modified) == (None, modified)
+        assert (schedule.next_run_at, schedule.time_zone) == (None, "Europe/Berlin")
 
     def test_a_paused_one_off_keeps_its_clock_time_and_stays_unarmed(self, member_user):
-        _record_zone(None, time_zone="Europe/Berlin")
+        _set_zone("Europe/Berlin")
         schedule = _once(member_user, is_enabled=False, next_run_at=None)
 
         ScheduledJob.objects.follow_time_zone(_utc(2027, 1, 9, 12))
@@ -717,14 +730,13 @@ class TestTimeZone:
         ScheduledJob.objects.follow_time_zone(now)
 
         schedule.refresh_from_db()
-        assert schedule.next_run_at == _utc(2026, 12, 11, 9)
-        assert schedule.move_time_zone(ZoneInfo("Europe/Lisbon"), BERLIN, now) == []
+        assert (schedule.next_run_at, schedule.time_zone) == (_utc(2026, 12, 11, 9), "Europe/Berlin")
         schedule.advance_after_dispatch(after=now)
         assert schedule.next_run_at == _utc(2026, 12, 12, 8)
 
     @pytest.mark.parametrize("now", [_utc(2027, 1, 10, 8), _utc(2027, 1, 10, 9, 30)])
     def test_a_one_off_keeps_its_clock_time_and_a_passed_one_is_due(self, member_user, now):
-        _record_zone(None, time_zone="Europe/Berlin")
+        _set_zone("Europe/Berlin")
         schedule = _once(member_user)
 
         ScheduledJob.objects.follow_time_zone(now)
@@ -733,7 +745,7 @@ class TestTimeZone:
         assert schedule.run_at == schedule.next_run_at == _utc(2027, 1, 10, 9)
 
     def test_a_one_off_that_ran_is_left_alone(self, member_user):
-        _record_zone(None, time_zone="Europe/Berlin")
+        _set_zone("Europe/Berlin")
         schedule = _once(member_user, is_enabled=False, next_run_at=None, run_count=1)
 
         ScheduledJob.objects.follow_time_zone(_utc(2027, 1, 9, 12))
@@ -741,17 +753,27 @@ class TestTimeZone:
         schedule.refresh_from_db()
         assert schedule.run_at == _utc(2027, 1, 10, 10)
 
-    @pytest.mark.parametrize(("record", "time_zone"), [("Europe/Berlin", "Europe/Berlin"), (None, None)])
-    def test_an_unchanged_zone_moves_nothing(self, member_user, record, time_zone):
-        _record_zone(record, time_zone=time_zone)
-        schedule = _armed(member_user)
+    def test_a_one_off_set_to_an_exact_moment_keeps_it(self, member_user):
+        _set_zone("Europe/Berlin")
+        schedule = _once(member_user, time_zone="")
+
+        ScheduledJob.objects.follow_time_zone(_utc(2027, 1, 9, 12))
+
+        schedule.refresh_from_db()
+        assert schedule.run_at == schedule.next_run_at == _utc(2027, 1, 10, 10)
+
+    @pytest.mark.parametrize("zone", ["Europe/Berlin", None])
+    def test_an_unchanged_zone_reads_two_rows_and_moves_nothing(self, member_user, django_assert_num_queries, zone):
+        if zone:
+            _set_zone(zone)
+        schedule = _armed(member_user, time_zone=zone or "Europe/Lisbon")
         modified = schedule.modified
 
-        ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
+        with django_assert_num_queries(2):
+            ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
 
         schedule.refresh_from_db()
         assert (schedule.next_run_at, schedule.modified) == (_utc(2026, 12, 11, 9), modified)
-        assert SiteConfiguration.objects.get(pk=1)._last_time_zone == record
 
     def test_without_a_row_the_default_zone_creates_none(self, member_user):
         _armed(member_user)
@@ -760,16 +782,21 @@ class TestTimeZone:
 
         assert not SiteConfiguration.objects.exists()
 
-    def test_a_schedule_that_cannot_move_keeps_its_next_run_and_the_others_still_move(self, member_user, caplog):
-        _record_zone(None, time_zone="Europe/Berlin")
-        broken = _armed(member_user, name="broken", frequency=Frequency.CUSTOM, time=None, cron_expression="61 * * * *")
+    @pytest.mark.parametrize(
+        "fields",
+        [{"frequency": Frequency.CUSTOM, "time": None, "cron_expression": "61 * * * *"}, {"time_zone": "Mars/Olympus"}],
+    )
+    def test_a_schedule_that_cannot_move_keeps_its_next_run_once_and_the_others_still_move(
+        self, member_user, caplog, fields
+    ):
+        _set_zone("Europe/Berlin")
+        broken = _armed(member_user, name="broken", **fields)
         schedule = _armed(member_user)
 
         ScheduledJob.objects.follow_time_zone(_utc(2026, 12, 10, 12))
 
         broken.refresh_from_db()
         schedule.refresh_from_db()
-        assert broken.next_run_at == _utc(2026, 12, 11, 9)
+        assert (broken.next_run_at, broken.time_zone) == (_utc(2026, 12, 11, 9), "Europe/Berlin")
         assert schedule.next_run_at == _utc(2026, 12, 11, 8)
         assert f"Could not move scheduled job pk={broken.pk}" in caplog.text
-        assert SiteConfiguration.objects.get(pk=1)._last_time_zone == "Europe/Berlin"

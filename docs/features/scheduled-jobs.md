@@ -77,8 +77,8 @@ DAIV reads schedule times in the instance's time zone, `Europe/Lisbon` unless an
 
 When the zone changes, schedules keep their clock times and DAIV moves their next runs, when the configuration is saved or, for `DAIV_TIME_ZONE`, when DAIV starts:
 
-- An active schedule next runs at its first time in the new zone after now. On the day of a change to a zone further west, a schedule that already ran today does not run again that day. A schedule that runs more than once a day, such as an hourly one, can skip the runs that fall in the hours between the two zones, once.
-- A **Once** schedule that has not run keeps its date and time, read in the new zone. If that time has passed in the new zone, it runs at the next check. A paused one keeps its date and time too, and has no next run until you resume it.
+- An active schedule keeps the date and time of its next run, read in the new zone. If that time has passed in the new zone, it next runs at its first time after now. So after a change to a zone further west, a time of day that already came round does not run again that day, however many times the zone changes. A schedule that runs more than once a day, such as an hourly one, can skip the runs that fall in the hours between the two zones, once.
+- A **Once** schedule that has not run keeps its date and time, read in the new zone. If that time has passed in the new zone, it runs at the next check. A paused one keeps its date and time too, and has no next run until you resume it. A **Once** schedule made with the MCP `schedule_job` tool and a `run_at` with an offset keeps that moment instead; see [`schedule_job` parameters](mcp-endpoint.md#schedule_job-parameters).
 - A schedule whose next run had already passed when the zone changed runs once, then runs at its times in the new zone.
 - A paused schedule works out its next run in the new zone when you resume it.
 

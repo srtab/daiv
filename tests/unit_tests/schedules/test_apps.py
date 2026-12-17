@@ -5,7 +5,6 @@ from django.db.utils import OperationalError, ProgrammingError
 
 import pytest
 
-from core.models import SiteConfiguration
 from schedules.apps import _on_post_migrate
 from schedules.models import Frequency, ScheduledJob
 
@@ -22,13 +21,13 @@ def test_a_migrate_in_a_new_time_zone_moves_the_schedules(member_user, monkeypat
         frequency=Frequency.DAILY,
         time=time(9),
         next_run_at=datetime(2026, 12, 11, 9, tzinfo=UTC),
+        time_zone="Europe/Lisbon",
     )
 
     emit_post_migrate_signal(verbosity=0, interactive=False, db="default")
 
     schedule.refresh_from_db()
-    assert schedule.next_run_at == datetime(2026, 12, 11, 8, tzinfo=UTC)
-    assert SiteConfiguration.objects.get(pk=1)._last_time_zone == "Europe/Berlin"
+    assert (schedule.next_run_at, schedule.time_zone) == (datetime(2026, 12, 11, 8, tzinfo=UTC), "Europe/Berlin")
 
 
 @pytest.mark.parametrize("error", [OperationalError, ProgrammingError])

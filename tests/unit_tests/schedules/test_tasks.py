@@ -804,8 +804,9 @@ def test_a_pass_moves_the_schedules_to_a_new_time_zone_before_it_picks_the_due_o
         frequency=Frequency.ONCE,
         run_at=run_at,
         next_run_at=run_at,
+        time_zone="Europe/Lisbon",
     )
-    daily = _due_daily(member_user)
+    daily = _due_daily(member_user, time_zone="Europe/Lisbon")
     ScheduledJob.objects.filter(pk=daily.pk).update(next_run_at=datetime(2027, 1, 11, 9, tzinfo=UTC))
 
     passes = [
@@ -820,3 +821,17 @@ def test_a_pass_moves_the_schedules_to_a_new_time_zone_before_it_picks_the_due_o
     assert passes == [[once], [daily], []]
     daily.refresh_from_db()
     assert daily.next_run_at == datetime(2027, 1, 12, 8, tzinfo=UTC)
+
+
+@pytest.mark.django_db
+def test_a_pass_whose_schedules_cannot_follow_the_time_zone_still_dispatches_the_due_ones(
+    member_user, monkeypatch, caplog
+):
+    def _fails(now):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ScheduledJob.objects, "follow_time_zone", _fails)
+    daily = _due_daily(member_user)
+
+    assert _dispatch_at(monkeypatch, datetime.now(tz=UTC)) == [daily]
+    assert "Could not move the schedules to the instance's time zone" in caplog.text

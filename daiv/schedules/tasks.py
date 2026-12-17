@@ -64,7 +64,8 @@ def dispatch_scheduled_jobs_cron_task():
     overlaps (takes >1 minute), the same schedule is not double-dispatched.
     Each schedule is processed in its own savepoint so that one failure
     does not roll back updates for other schedules. The schedules first follow
-    a changed time zone, so none fires at a moment computed in the old one.
+    a changed time zone, so none fires at a moment computed in the old one; if
+    they cannot, the due ones are still dispatched.
     """
     from sandbox_envs.selection import resolve_repo_envs
     from sessions.admission import RepoAccessError, UnusableDefaultModelError, fill_account_defaults
@@ -77,7 +78,10 @@ def dispatch_scheduled_jobs_cron_task():
     dispatched = 0
     failed = 0
 
-    ScheduledJob.objects.follow_time_zone(now)
+    try:
+        ScheduledJob.objects.follow_time_zone(now)
+    except Exception:
+        logger.exception("Could not move the schedules to the instance's time zone; dispatching the due ones anyway")
 
     with transaction.atomic():
         due_schedules = list(

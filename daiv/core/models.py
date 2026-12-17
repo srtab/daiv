@@ -215,8 +215,6 @@ class SiteConfiguration(models.Model):
             "and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
         ),
     )
-    # The zone schedules' next runs were last computed in; ``NULL`` is the default zone.
-    _last_time_zone = models.CharField(max_length=64, blank=True, null=True, editable=False)
 
     # -- Agent Models --
     agent_model_name = models.CharField(

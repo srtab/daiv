@@ -1221,7 +1221,8 @@ def test_a_once_date_and_time_is_read_in_the_instance_time_zone(member_client, m
     response = member_client.post(reverse("schedule_create"), data=payload)
 
     assert response.status_code == 302, response.content.decode()[:400]
-    assert ScheduledJob.objects.get(name="Once in Berlin").run_at == datetime(2099, 1, 10, 9, tzinfo=UTC)
+    schedule = ScheduledJob.objects.get(name="Once in Berlin")
+    assert (schedule.run_at, schedule.time_zone) == (datetime(2099, 1, 10, 9, tzinfo=UTC), "Europe/Berlin")
 
 
 @pytest.mark.django_db
