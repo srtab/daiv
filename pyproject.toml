@@ -22,7 +22,7 @@ dependencies = [
   "copilotkit==0.1.97",
   "croniter==7.0.0",
   "ddgs==9.16.1",
-  "deepagents==0.7.49",
+  "deepagents==0.7.52",
   "django==6.1.4",
   "django-allauth[mfa,socialaccount]==65.23.1",
   "django-crontask==2.3.0",

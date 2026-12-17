@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -598,6 +598,7 @@ wheels = [
 name = "daiv"
 version = "3.0.0"
 source = { virtual = "." }
+default-groups = ["dev", "docs"]
 dependencies = [
     { name = "ag-ui-langgraph" },
     { name = "ag-ui-protocol" },
@@ -696,7 +697,7 @@ requires-dist = [
     { name = "copilotkit", specifier = "==0.1.97" },
     { name = "croniter", specifier = "==7.0.0" },
     { name = "ddgs", specifier = "==9.16.1" },
-    { name = "deepagents", specifier = "==0.7.49" },
+    { name = "deepagents", specifier = "==0.7.52" },
     { name = "django", specifier = "==6.1.4" },
     { name = "django-allauth", extras = ["mfa", "socialaccount"], specifier = "==65.23.1" },
     { name = "django-crontask", specifier = "==2.3.0" },
@@ -818,7 +819,7 @@ wheels = [
 
 [[package]]
 name = "deepagents"
-version = "0.7.49"
+version = "0.7.52"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "langchain" },
@@ -830,9 +831,9 @@ dependencies = [
     { name = "packaging" },
     { name = "wcmatch" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/b7/609493bd81f371fea62180b55de8d4efaba4ca071c1c509791b11edb9881/deepagents-0.7.49.tar.gz", hash = "sha256:c72959880674859a5ca0b3a7f6c721021c5c641aecb457857a2768bd7834f2fe", size = 362296, upload-time = "2026-12-10T20:29:16.784Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/72/9615c98d66054f5e9c93cece53761d9560817af9b9e26416b9910718601d/deepagents-0.7.52.tar.gz", hash = "sha256:cfe14b43c049eeaf01aaeed869007325ecb527c84f1587696976e140b7118141", size = 365773, upload-time = "2026-12-14T23:02:41.878Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/83/0baece4bef7d81afb899567ac6e84725c5665b0614112a145885b2aa990d/deepagents-0.7.49-py3-none-any.whl", hash = "sha256:f98fc31fcba7ddedbe26a297793a7226e29f313d1e00630555ecf81c3762b9fb", size = 395706, upload-time = "2026-12-10T20:29:15.423Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/9f/2adf18690272d7a824a36c830d87a071d7c172373763e9f2f336dffeb35b/deepagents-0.7.52-py3-none-any.whl", hash = "sha256:ac1eb2fc111accbff6f013ab87ca72b809928c73d90fff3c3c90f5ab0568da3b", size = 399220, upload-time = "2026-12-14T23:02:40.784Z" },
 ]
 
 [[package]]
