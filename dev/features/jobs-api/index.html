@@ -2586,7 +2586,7 @@
 <td><code>repos</code></td>
 <td>array of objects</td>
 <td>yes</td>
-<td>1–20 repositories to run against. Each item is <code>{ "repo_id": "group/project", "ref": "branch", "prompt": "..." }</code>. <code>ref</code> is optional, must be a branch that exists on the remote, and defaults to the repository's default branch. <code>prompt</code> is optional, must not be blank, and replaces the batch <code>prompt</code> for that repository only. A new merge or pull request targets <code>ref</code>, and DAIV assigns it to the API key's owner when their DAIV account is OAuth-linked to the git platform. An item can name <code>merge_request</code>, a merge request number, in place of <code>ref</code>; see <a href="#run-a-job-on-a-merge-request">Run a job on a merge request</a>.</td>
+<td>The repositories to run against, up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>, 20 by default. Each item is <code>{ "repo_id": "group/project", "ref": "branch", "prompt": "..." }</code>. <code>ref</code> is optional, must be a branch that exists on the remote, and defaults to the repository's default branch. <code>prompt</code> is optional, must not be blank, and replaces the batch <code>prompt</code> for that repository only. A new merge or pull request targets <code>ref</code>, and DAIV assigns it to the API key's owner when their DAIV account is OAuth-linked to the git platform. An item can name <code>merge_request</code>, a merge request number, in place of <code>ref</code>; see <a href="#run-a-job-on-a-merge-request">Run a job on a merge request</a>.</td>
 </tr>
 <tr>
 <td><code>prompt</code></td>
@@ -2711,7 +2711,7 @@
 <tbody>
 <tr>
 <td><code>400</code></td>
-<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given, no system default model configured, and a repository whose <code>.daiv.yml</code> sets none either (for a <code>shared_session</code>, only the main repository counts); no <code>agent_model</code> given for a service account's new session while the account's <a href="../../getting-started/accounts/#a-service-account-that-cant-run">default model can't be used</a>; an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more entries than the <a href="../../reference/env-variables/#jobs-api">session limit</a>, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, a session a person archived, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; or a CI identity token's request for more than one job on its own repository.</td>
+<td>The request is invalid: a bad <code>agent_model</code> or <code>agent_thinking_level</code>; no <code>agent_model</code> given, no system default model configured, and a repository whose <code>.daiv.yml</code> sets none either (for a <code>shared_session</code>, only the main repository counts); no <code>agent_model</code> given for a service account's new session while the account's <a href="../../getting-started/accounts/#a-service-account-that-cant-run">default model can't be used</a>; an unresolvable <code>environment</code>; an unknown MCP server in <code>mcp_overrides</code>; an invalid <code>shared_session</code> list (more entries than the <a href="../../reference/env-variables/#jobs-api">session limit</a>, a repository listed twice, or a per-repository <code>prompt</code>); an invalid <code>thread_id</code> continuation (an unknown or unowned thread, a session a person archived, more than one repository for a single-repository session, a <code>ref</code> on a multi-repository session, or anything but the main repository alone or the full list in order); a <code>merge_request</code> with <code>shared_session</code>, <code>thread_id</code> or another <code>repos</code> entry; a CI identity token's request for more than one job on its own repository; or more entries in <code>repos</code> than the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>.</td>
 </tr>
 <tr>
 <td><code>401</code></td>
@@ -2723,7 +2723,7 @@
 </tr>
 <tr>
 <td><code>422</code></td>
-<td>The body is malformed or has unknown fields, for example <code>use_max</code> or <code>notify_on</code>, a <code>references</code> entry is invalid, or a <code>merge_request</code> entry also sets <code>ref</code> or <code>prompt</code>.</td>
+<td>The body is malformed or has unknown fields, for example <code>use_max</code> or <code>notify_on</code>, <code>repos</code> holds more than 100 entries, a <code>references</code> entry is invalid, or a <code>merge_request</code> entry also sets <code>ref</code> or <code>prompt</code>.</td>
 </tr>
 <tr>
 <td><code>429</code></td>
@@ -3029,7 +3029,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 01:44:59 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 15:40:10 UTC">December 17, 2026</span>
   </span>
 
     

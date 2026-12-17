@@ -2011,7 +2011,7 @@
 <li>In the sidebar, select <strong>Scheduled</strong> (<code>/dashboard/schedules/</code>).</li>
 <li>Select <strong>Create schedule</strong>.</li>
 <li>At the top of the page, where it reads <strong>Name this schedule</strong>, enter a name, for example <code>Weekly dep audit</code>.</li>
-<li>In the <strong>Workspace</strong> card, select <strong>Add repository</strong> and choose one to 20 repositories. Narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) or <strong>Topic</strong>, then pick repositories one by one or use <strong>Select all</strong> to add the matches up to 20; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.</li>
+<li>In the <strong>Workspace</strong> card, select <strong>Add repository</strong> and choose repositories, up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>, 20 by default. Narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) or <strong>Topic</strong>, then pick repositories one by one or use <strong>Select all</strong> to add the matches up to that limit; select a picked repository again to remove it. Each entry has its own branch; leave it on the default to start from the repository's default branch.</li>
 <li>In the prompt box under it, describe what the agent does in each run.</li>
 <li>In the <strong>Schedule</strong> card, choose how it <strong>Repeats</strong>, then fill the field it shows (see <a href="#frequency-options">Frequency options</a>). <strong>Next runs</strong> previews the next three times it will run.</li>
 <li>Optionally set the other fields in <a href="#schedule-fields">Schedule fields</a>.</li>
@@ -2037,7 +2037,7 @@
 </tr>
 <tr>
 <td>Repositories</td>
-<td>In the <strong>Workspace</strong> card: one to 20 repositories, each with its own branch. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository.</td>
+<td>In the <strong>Workspace</strong> card: up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>, 20 by default, each with its own branch. A schedule saved before an admin lowered the limit keeps running with every repository it lists, but saving it with more than the limit, pausing it and resuming it are refused until you remove enough of them. A merge or pull request a run opens targets that branch, and DAIV assigns it to the schedule's owner when their DAIV account is OAuth-linked to the git platform. Each run fans out into one agent run per repository.</td>
 </tr>
 <tr>
 <td>Model</td>
@@ -2292,7 +2292,7 @@
 <ol>
 <li>In the sidebar, select <strong>Settings</strong> → <strong>Schedule templates</strong>.</li>
 <li>Select <strong>New template</strong>.</li>
-<li>Fill in the <strong>Name</strong> and an optional <strong>Description</strong>, then the same settings as a schedule. Repositories are optional: leave them empty to let people choose when they create the schedule.</li>
+<li>Fill in the <strong>Name</strong> and an optional <strong>Description</strong>, then the same settings as a schedule. Repositories are optional and take up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>: leave them empty to let people choose when they create the schedule.</li>
 <li>Select <strong>Create template</strong>.</li>
 </ol>
 <h3 id="delete-a-schedule-template">Delete a schedule template</h3>
@@ -2323,7 +2323,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 02:41:50 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 16:00:11 UTC">December 17, 2026</span>
   </span>
 
     
