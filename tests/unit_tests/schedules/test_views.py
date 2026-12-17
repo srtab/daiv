@@ -1203,3 +1203,33 @@ class TestScheduleModelPicker:
         assert 'repos: [{"repo_id": "owner/repo", "ref": ""}]' in root["x-data"]
         assert root.select_one("[data-picker]")["x-effect"] == "follow(repos)"
         assert escapejs("daiv:schedule-repos-changed") in root.select_one("[data-testid=workspace-card]").decode()
+
+
+@pytest.mark.django_db
+def test_a_once_date_and_time_is_read_in_the_instance_time_zone(member_client, monkeypatch):
+    monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
+    payload = {
+        "name": "Once in Berlin",
+        "prompt": "p",
+        "repos": json.dumps([{"repo_id": "x/y", "ref": ""}]),
+        "frequency": "once",
+        "cron_expression": "",
+        "run_at": "2099-01-10T10:00",
+        "intent": "watch-find",
+    }
+
+    response = member_client.post(reverse("schedule_create"), data=payload)
+
+    assert response.status_code == 302, response.content.decode()[:400]
+    schedule = ScheduledJob.objects.get(name="Once in Berlin")
+    assert (schedule.run_at, schedule.time_zone) == (datetime(2099, 1, 10, 9, tzinfo=UTC), "Europe/Berlin")
+
+
+@pytest.mark.django_db
+def test_the_schedule_form_names_the_instance_time_zone(member_client, monkeypatch):
+    monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
+
+    response = member_client.get(reverse("schedule_create"))
+
+    assert response.status_code == 200
+    assert "Times are in the instance’s time zone, Europe/Berlin." in response.content.decode()

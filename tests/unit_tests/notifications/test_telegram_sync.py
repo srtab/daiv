@@ -155,7 +155,8 @@ class TestSyncWhenDisabled:
         assert httpx_mock.get_requests() == []
 
 
-@pytest.mark.django_db
+# The save must commit: the hook reads site settings the request cached before the save, until the commit clears them.
+@pytest.mark.django_db(transaction=True)
 class TestConfigurationSaveHook:
     URL = "/dashboard/configuration/telegram/"
 

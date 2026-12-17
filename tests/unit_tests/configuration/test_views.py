@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import UTC, datetime, time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -15,6 +16,7 @@ from configuration.forms import WEB_FETCH_AUTH_HEADERS_FORMSET_PREFIX as PREFIX
 from accounts.models import Role, User
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
+from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
 
 DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
@@ -777,7 +779,7 @@ class TestRoutingAndAccess:
         client.force_login(admin_user)
         response = client.get(index_url)
         assert response.status_code == 302
-        assert response.url == group_url("agent")
+        assert response.url == group_url("general")
 
     def test_unknown_group_key_returns_404(self, client, admin_user, group_url):
         client.force_login(admin_user)
@@ -1834,3 +1836,30 @@ class TestSandboxServiceStatus:
         assert "daiv-sandbox 1.0 or later" not in content
         assert "Sandbox runtime" not in content
         assert self.CLOCK_PREFIX not in content
+
+
+class TestGeneralGroup:
+    def test_saving_a_time_zone_moves_the_schedules_to_their_clock_time_there(
+        self, client, admin_user, group_url, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        monkeypatch.setattr("django.utils.timezone.now", lambda: datetime(2026, 12, 10, 12, tzinfo=UTC))
+        schedule = ScheduledJob.objects.create(
+            user=admin_user,
+            name="Nightly audit",
+            prompt="p",
+            repos=[{"repo_id": "daiv/test", "ref": ""}],
+            frequency=Frequency.DAILY,
+            time=time(9),
+            next_run_at=datetime(2026, 12, 11, 9, tzinfo=UTC),
+            time_zone="Europe/Lisbon",
+        )
+        client.force_login(admin_user)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.post(group_url("general"), {"time_zone": "Europe/Berlin"})
+
+        assert response.status_code == 302
+        assert SiteConfiguration.objects.get(pk=1).time_zone == "Europe/Berlin"
+        schedule.refresh_from_db()
+        assert schedule.next_run_at == datetime(2026, 12, 11, 8, tzinfo=UTC)
+        assert "Next run Fri, Dec 11, 09:00" in client.get(reverse("schedule_list")).content.decode()

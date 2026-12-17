@@ -148,7 +148,7 @@ async def dynamic_daiv_system_prompt(request: ModelRequest) -> str:
 
     tool_names = {tool.name for tool in request.tools}
     daiv_system_prompt = await DAIV_SYSTEM_PROMPT.aformat(
-        current_date=timezone.now().strftime("%d %B, %Y"),
+        current_date=timezone.localdate().strftime("%d %B, %Y"),
         bot_name=BOT_NAME,
         bot_username=context.bot_username,
         repository_url=context.repository.html_url,

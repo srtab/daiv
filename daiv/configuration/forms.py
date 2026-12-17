@@ -30,6 +30,7 @@ from core.models import (
 )
 from core.site_settings import MODEL_MAP_FIELDS, site_settings
 from core.ssrf import parse_network
+from core.validators import time_zone_names
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -87,6 +88,19 @@ class _NetworkListField(forms.CharField):
                     params={"value": entry},
                 ) from None
         return "\n".join(networks) or None
+
+
+class _TimeZoneInput(forms.TextInput):
+    """A text input that suggests every IANA time zone name as the admin types, from a ``<datalist>``."""
+
+    template_name = "configuration/fields/time_zone_widget.html"
+
+    def get_context(self, name: str, value: Any, attrs: dict | None) -> dict[str, Any]:
+        context = super().get_context(name, value, attrs)
+        widget = context["widget"]
+        widget["attrs"]["list"] = f"{widget['attrs'].get('id') or name}_options"
+        widget["zones"] = sorted(time_zone_names())
+        return context
 
 
 # Model-name fields whose picker also sets a separate thinking_level
@@ -194,6 +208,7 @@ class SiteConfigurationForm(forms.ModelForm):
     class Meta:
         model = SiteConfiguration
         fields = [
+            "time_zone",
             "agent_model_name",
             "agent_thinking_level",
             "agent_fallback_model_name",
@@ -251,6 +266,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_gitlab_server_url",
         ]
         field_classes: ClassVar[dict[str, type[forms.Field]]] = {"allowed_internal_networks": _NetworkListField}
+        widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput}
 
     def __init__(
         self,

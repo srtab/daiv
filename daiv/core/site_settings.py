@@ -6,14 +6,16 @@ import logging
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
+from zoneinfo import ZoneInfo
 
 from get_docker_secret import get_docker_secret
 from pydantic import SecretStr
 
-from core.constants import ModelName
+from core.constants import DEFAULT_TIME_ZONE, ModelName
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from datetime import tzinfo
     from ipaddress import IPv4Network, IPv6Network
 
     from core.model_choice import ModelChoice
@@ -143,6 +145,8 @@ def _build_field_defaults() -> dict[str, Any]:
     from core.models import ThinkingLevelChoices, WebSearchEngineChoices
 
     return {
+        # General
+        "time_zone": DEFAULT_TIME_ZONE,
         # Agent
         "agent_model_name": ModelName.CLAUDE_SONNET_5_5,
         "agent_fallback_model_name": ModelName.GPT_6_1_SOL,
@@ -241,6 +245,7 @@ class SiteSnapshot:
     not parse raises its ``ValueError`` when read, as attribute access on ``site_settings`` does, and only then.
     """
 
+    time_zone: str
     agent_model_name: str
     agent_fallback_model_name: str
     agent_thinking_level: str
@@ -348,6 +353,22 @@ class SiteSettings:
             return _parse_auth_headers_json(raw)
         return WebFetchAuthHeader.get_cached()
 
+    @property
+    def tzinfo(self) -> ZoneInfo:
+        """The instance's time zone, ``time_zone``, which schedules are computed in."""
+        return ZoneInfo(self.time_zone)
+
+    def activation_tzinfo(self) -> tzinfo:
+        """The zone pages, tasks and chat runs activate: :attr:`tzinfo`, or the process's default zone when it cannot
+        be read, so an unreachable cache or database does not stop them."""
+        from django.utils import timezone
+
+        try:
+            return self.tzinfo
+        except Exception:
+            logger.exception("Could not read the instance's time zone; using the default zone")
+            return timezone.get_default_timezone()
+
     def __getattr__(self, name: str) -> Any:
         from core.models import SiteConfiguration
 
@@ -355,7 +376,7 @@ class SiteSettings:
         if name not in _get_field_defaults() and name not in SiteConfiguration.ENCRYPTED_FIELDS:
             raise AttributeError(f"SiteSettings has no field '{name}'")
 
-        return self._resolve(name, SiteConfiguration.get_cached)
+        return self.resolve(name, SiteConfiguration.get_cached)
 
     def snapshot(self) -> SiteSnapshot:
         """Every field in ``FIELD_DEFAULTS``, resolved from one ``SiteConfiguration.get_cached()``.
@@ -368,13 +389,14 @@ class SiteSettings:
         values: dict[str, Any] = {}
         for name in _get_field_defaults():
             try:
-                values[name] = self._resolve(name, lambda: config)
+                values[name] = self.resolve(name, lambda: config)
             except ValueError as error:
                 values[name] = _Unresolved(error)
         return SiteSnapshot(**values)
 
-    def _resolve(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
-        """Resolve one field; ``get_config`` is called only when no env var or Docker secret sets it."""
+    def resolve(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
+        """Resolve one field; ``get_config`` returns the row to read, such as one the caller locks, instead of the
+        cached one, and is called only when no env var or Docker secret sets the field."""
         value = self._resolve_value(name, get_config)
         if name == "agent_subagent_models":
             value = _with_legacy_explore_model(value)

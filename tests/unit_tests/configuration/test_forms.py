@@ -767,3 +767,27 @@ def test_site_form_shows_networks_the_environment_locks_one_per_line(monkeypatch
 
     assert form.fields["allowed_internal_networks"].disabled
     assert form["allowed_internal_networks"].value() == "10.20.0.0/16\nfd00::/8"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("value", "valid"), [("Europe/Berlin", True), ("", True), ("Mars/Olympus", False)])
+def test_site_form_takes_an_iana_time_zone(value, valid):
+    cfg = SiteConfiguration.objects.get_instance()
+    form = SiteConfigurationForm(instance=cfg, env_locked_fields=set(), field_defaults={}, data={"time_zone": value})
+    form.is_valid()
+    assert ("time_zone" not in form.errors) is valid
+
+
+@pytest.mark.django_db
+def test_site_form_suggests_every_time_zone_and_shows_the_default():
+    cfg = SiteConfiguration.objects.get_instance()
+    form = SiteConfigurationForm(
+        instance=cfg, env_locked_fields=set(), field_defaults={"time_zone": "Europe/Lisbon"}, data=None
+    )
+
+    rendered = str(form["time_zone"])
+
+    assert 'list="id_time_zone_options"' in rendered
+    assert 'placeholder="Europe/Lisbon"' in rendered
+    assert '<datalist id="id_time_zone_options">' in rendered
+    assert '<option value="Europe/Berlin"></option>' in rendered
