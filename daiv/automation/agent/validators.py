@@ -66,8 +66,8 @@ def validate_agent_override(agent_model: str | None, agent_thinking_level: str |
 
 
 def is_usable_default(agent_model: str) -> bool:
-    """Whether a service account's or a repository's default model can serve a run now: it passes the check a job's
-    own ``agent_model`` passes, and its provider has an API key. Provider runtime faults are not judged here."""
+    """Whether a default model, whoever sets it, can serve a run now: it passes the check a job's own
+    ``agent_model`` passes, and its provider has an API key. Provider runtime faults are not judged here."""
     try:
         model, _level = validate_agent_override(agent_model, None)
     except AgentOverrideError:

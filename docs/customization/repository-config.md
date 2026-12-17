@@ -210,7 +210,7 @@ The model for a run comes from the first source in this list that sets one, high
 4. **The `models` section of `.daiv.yml`.**
 5. **Site settings**: environment variables or the Site Configuration page.
 
-DAIV tries the model from the highest source that sets one first. The `models.agent` model and fallback follow it, or the site's models where the file sets none.
+DAIV tries the model from the highest source that sets one first. The `models.agent` model and fallback follow it, or the site's models where the file sets none. DAIV skips one of those that it can't use, for example because its provider is switched off.
 
 ### Agent
 

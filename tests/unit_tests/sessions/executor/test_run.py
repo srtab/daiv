@@ -981,9 +981,10 @@ async def test_open_pages_hear_of_a_pinned_model(model_providers, origin, told):
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_model_no_run_can_use_is_not_pinned(model_providers):
-    session, run = await _job_run()
-    resolve = MagicMock(return_value=resolved_to("off:model-x", thinking_level="medium"))
+@pytest.mark.parametrize("model", ["off:model-x", "nokey:model-x"], ids=["provider-off", "no-api-key"])
+async def test_a_model_no_run_can_use_is_not_pinned(model_providers, model):
+    session, run = await _job_run(origin=SessionOrigin.CHAT)
+    resolve = MagicMock(return_value=resolved_to(model, thinking_level="medium"))
 
     with agent_stack(_agent(), resolve=resolve):
         await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))

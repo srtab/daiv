@@ -418,7 +418,7 @@ Each session pins three choices, set before your first message and fixed afterwa
 | Thinking level | Reasoning effort, from minimal to extra high, set under **Effort** in the [model picker](#pick-a-model-and-effort) | The main repository's, else the site's, if any |
 | Sandbox environment | The [sandbox environment](sandbox-environments.md) the agent's commands run in | **Auto**, resolved for the main repository |
 
-A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. A session that a webhook, the [jobs API](jobs-api.md) or [MCP](mcp-endpoint.md) started without a model follows the default at each run.
+A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. If that run used no thinking level, only the model is kept, and the level follows the default until a run uses one. A session that a webhook, the [jobs API](jobs-api.md) or [MCP](mcp-endpoint.md) started without a model follows the default at each run.
 
 ## Expired sessions
 

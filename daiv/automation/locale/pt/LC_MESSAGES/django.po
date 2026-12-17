@@ -114,6 +114,10 @@ msgstr "{model} já não está disponível. Escolha outro."
 msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
 msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
 
+#, python-brace-format
+msgid "{repo} uses {model}, which is not available. Pick another."
+msgstr "{repo} usa {model}, que não está disponível. Escolha outro."
+
 msgid "Pick a model first. This site has no default."
 msgstr "Escolha primeiro um modelo. Este site não tem predefinição."
 

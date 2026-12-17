@@ -39,10 +39,7 @@ def _render_payload(schedule: ScheduledJob) -> tuple[str, str, dict]:
     if schedule.is_access_denied and account is not None:
         cause = _account_unreachable_cause(account, repo_ids)
     elif schedule.is_default_model_unusable:
-        cause = _(
-            "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a "
-            "model on this schedule."
-        ).format(account=schedule.user.name, model=schedule.dispatch_error_model)
+        cause = schedule.unusable_default_model_cause(schedule.dispatch_error_model)
     elif schedule.is_access_denied:
         cause = _(
             "A scheduled run was skipped because DAIV couldn't confirm that you have write access to {repos}. "

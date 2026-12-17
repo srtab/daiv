@@ -24,6 +24,7 @@ const components = {};
 const fetched = [];
 const announced = [];
 const sandbox = {
+  AbortController,
   console: { error: () => {} },
   CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
   dispatchEvent: (event) => announced.push(event.detail),
@@ -53,7 +54,9 @@ const build = () => {
   picker.$dispatch = (name, detail) => picker.dispatched.push([name, detail]);
   picker.$nextTick = (cb) => cb();
   picker.$refs = { trigger: element("trigger"), menu: element("menu"), search: element("search") };
-  picker.form = { addEventListener: (type, handler) => (picker.form.submit = handler) };
+  picker.form = {
+    addEventListener: (type, handler, { signal }) => (picker.form.submit = (event) => signal.aborted || handler(event)),
+  };
   picker.$root = { closest: () => picker.form };
   picker.init();
   return picker;
@@ -307,6 +310,27 @@ def test_a_repository_s_model_no_run_can_use_is_amber_until_another_is_picked():
     )
 
     assert out == [[True, "acme/shop uses glm-5.4 on OpenRouter, which is not available. Pick another."], False]
+
+
+@pytest.mark.parametrize(
+    ("model", "notice"),
+    [
+        ("opnrouter:z-ai/glm-5.4", "acme/shop uses glm-5.4 on opnrouter, which is not available. Pick another."),
+        ("glm-5.4", "acme/shop uses glm-5.4, which is not available. Pick another."),
+    ],
+    ids=["an-unknown-provider", "no-provider"],
+)
+def test_the_notice_names_the_provider_the_repository_wrote_or_none(model, notice):
+    out = drive(
+        "picker.follow([{ repo_id: 'acme/shop' }]); await settled(); return picker.notice",
+        defaults={"acme/shop": {**SHOP, "model": model, "provider": "", "usable": False}},
+    )
+
+    assert out == notice
+
+
+def test_a_picker_taken_off_the_page_no_longer_holds_its_form_back():
+    assert drive("picker.destroy(); return [picker.needsPick, submit()]", default=NONE) == [True, False]
 
 
 def test_sending_with_no_model_opens_the_menu_and_is_held_back():

@@ -189,5 +189,6 @@ class AgentPicker:
             "unavailable": _("{model} on {provider} is no longer available. Pick another."),
             "unavailableModel": _("{model} is no longer available. Pick another."),
             "repositoryUnavailable": _("{repo} uses {model} on {provider}, which is not available. Pick another."),
+            "repositoryUnavailableModel": _("{repo} uses {model}, which is not available. Pick another."),
             "pickFirst": _("Pick a model first. This site has no default."),
         }

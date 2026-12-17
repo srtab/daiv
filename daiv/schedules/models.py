@@ -435,6 +435,13 @@ class ScheduledJob(_SummaryMixin, TimeStampedModel):
             return str(_("The last run couldn't start because of an unexpected error"))
         return ""
 
+    def unusable_default_model_cause(self, model: str) -> str:
+        """Why the owner's default ``model`` keeps this schedule from running, and how to fix it."""
+        return _(
+            "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a "
+            "model on this schedule."
+        ).format(account=self.user.name, model=model)
+
     @property
     def dispatch_failure_outlook(self) -> str:
         """What happens next to a failing schedule, shared by the edit-page banner and the owner notice."""

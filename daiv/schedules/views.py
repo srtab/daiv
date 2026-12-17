@@ -20,7 +20,7 @@ from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
-from sessions.admission import RepoAccessError
+from sessions.admission import RepoAccessError, fill_account_defaults
 from sessions.models import Session, SessionOrigin
 from sessions.services import RepoTarget, submit_batch_runs
 from sessions.validators import MAX_REPOS_PER_BATCH
@@ -266,13 +266,18 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
             repos=repos,
             explicit_env_id=str(schedule.sandbox_environment_id) if schedule.sandbox_environment_id else None,
         )
+        defaults = fill_account_defaults(schedule.user, schedule.agent_model, schedule.agent_thinking_level)
+        if defaults.default_unusable:
+            cause = schedule.unusable_default_model_cause(defaults.default_model)
+            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {cause}")
+            return redirect(back)
         try:
             result = submit_batch_runs(
                 user=request.user,
                 prompt=schedule.prompt,
                 repos=repos,
-                agent_model=schedule.agent_model,
-                agent_thinking_level=schedule.agent_thinking_level,
+                agent_model=defaults.agent_model,
+                agent_thinking_level=defaults.agent_thinking_level,
                 trigger_type=SessionOrigin.SCHEDULE,
                 scheduled_job=schedule,
                 mcp_overrides=schedule.mcp_overrides,
@@ -285,6 +290,8 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
             messages.error(request, f"Failed to trigger schedule '{schedule.name}'. Please try again.")
             return redirect(back)
 
+        if result.runs:
+            defaults.accepted()
         if result.failed:
             failed_ids = ", ".join(f.repo_id for f in result.failed)
             messages.warning(request, f"Schedule '{schedule.name}' triggered with failures: {failed_ids}.")

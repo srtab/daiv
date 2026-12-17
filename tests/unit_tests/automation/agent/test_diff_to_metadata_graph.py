@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.memory import MemoryMiddleware
+from langchain.agents.middleware import ModelFallbackMiddleware
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.runnables import RunnableLambda
 
@@ -11,6 +12,7 @@ from automation.agent.diff_to_metadata.graph import create_diff_to_metadata_grap
 from automation.agent.diff_to_metadata.prompts import memory_section
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.workspace.backends import build_disk_workspace_backend
+from tests.unit_tests.automation.agent.configured_model_fakes import FakeModels
 from tests.unit_tests.conftest import OPENROUTER_CACHE_SETTINGS, model_attempts_with_failing_primary
 
 
@@ -81,13 +83,30 @@ def test_a_sibling_repositorys_memory_files_are_read_from_its_own_path():
     assert build_memory.call_args.args[1:] == ("/workspace/repos/g/mod", "AGENTS.md", memory_section)
 
 
+def test_a_fallback_that_cannot_be_built_is_left_out():
+    models = FakeModels("primary", "fb-2")
+
+    with (
+        patch("automation.agent.diff_to_metadata.graph.get_model", models),
+        patch("automation.agent.configured_models.get_model", models),
+        patch("automation.agent.diff_to_metadata.graph.create_agent") as create_agent,
+    ):
+        create_diff_to_metadata_graph(
+            ["primary", "broken", "fb-2"], ctx=Mock(), backend=Mock(spec=BackendProtocol), include_commit_message=False
+        )
+
+    middleware = create_agent.call_args.kwargs["middleware"]
+    [fallback] = [m for m in middleware if isinstance(m, ModelFallbackMiddleware)]
+    assert fallback.models == [models.by_spec["fb-2"]]
+
+
 async def test_fallback_attempt_carries_no_openrouter_cache_control():
     primary = ChatOpenRouter(model="anthropic/claude-haiku-4.5", api_key="x")
     fallback = ChatOpenRouter(model="openai/gpt-5.4", api_key="x")
-    built = {"primary": primary, "fallback": fallback}
 
     with (
-        patch("automation.agent.diff_to_metadata.graph.get_model", side_effect=lambda *, model: built[model]),
+        patch("automation.agent.diff_to_metadata.graph.get_model", return_value=primary),
+        patch("automation.agent.configured_models.get_model", return_value=fallback),
         patch("automation.agent.diff_to_metadata.graph.create_agent") as create_agent,
     ):
         create_diff_to_metadata_graph(

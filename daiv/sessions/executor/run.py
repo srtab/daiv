@@ -19,7 +19,7 @@ from redisvl.exceptions import RedisSearchError
 from automation.agent.git_state import checkpointed_repo_publishes
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.session_links import SessionLinks
-from automation.agent.validators import AgentOverrideError, validate_agent_override
+from automation.agent.validators import is_usable_default
 from core import worker_shutdown
 from core.constants import INTERRUPTED_MESSAGE
 from core.utils import build_absolute_url
@@ -1058,11 +1058,7 @@ async def _pin_first_agent(spec: RunSpec, *, model: str, thinking_level: str) ->
     model of its own, nor when no run can use the model, which would lock the session on it.
     Best-effort: a DB error is logged, never raised.
     """
-    if not spec.run_id or spec.thread_id is None or spec.use_max or spec.model_names:
-        return
-    try:
-        validate_agent_override(model, thinking_level)
-    except AgentOverrideError:
+    if not spec.run_id or spec.thread_id is None or spec.use_max or spec.model_names or not is_usable_default(model):
         return
     session = Session.objects.filter(pk=spec.thread_id, origin__in=SessionOrigin.model_picked())
     pinned = 0

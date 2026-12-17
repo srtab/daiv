@@ -404,6 +404,44 @@ class TestScheduleRunNowView:
         run = Run.objects.get(session__scheduled_job=schedule)
         assert run.sandbox_environment_id == owner_env.id
 
+    @pytest.mark.usefixtures("model_providers")
+    @pytest.mark.parametrize(
+        ("own", "expected", "ends"),
+        [
+            ({}, ("openrouter:z-ai/glm-5.4", "high"), True),
+            ({"agent_model": "openrouter:z-ai/glm-5.2"}, ("openrouter:z-ai/glm-5.2", "high"), False),
+        ],
+        ids=["names-nothing", "names-a-model"],
+    )
+    def test_a_service_accounts_schedule_runs_on_its_defaults_where_it_names_none(
+        self, admin_client, service_account, rt_schedule, own, expected, ends
+    ):
+        User.objects.filter(pk=service_account.pk).update(
+            default_agent_model="openrouter:z-ai/glm-5.4",
+            default_agent_thinking_level="high",
+            default_model_failing_since=datetime.now(tz=UTC),
+        )
+        ScheduledJob.objects.filter(pk=rt_schedule.pk).update(**own)
+
+        with mock.patch("sessions.queue.run_job_task") as m_task:
+            m_task.aenqueue = mock.AsyncMock(return_value=self._make_task_row())
+            admin_client.post(reverse("schedule_run_now", args=[rt_schedule.pk]))
+
+        run = Run.objects.get(session__scheduled_job=rt_schedule)
+        assert (run.agent_model, run.agent_thinking_level) == expected
+        assert (User.objects.get(pk=service_account.pk).default_model_failing_since is None) is ends
+
+    @pytest.mark.usefixtures("model_providers")
+    def test_an_unusable_account_default_starts_nothing_and_says_why(self, admin_client, service_account, rt_schedule):
+        User.objects.filter(pk=service_account.pk).update(default_agent_model="off:model-x")
+
+        response = admin_client.post(reverse("schedule_run_now", args=[rt_schedule.pk]), follow=True)
+
+        assert not Run.objects.exists()
+        [message] = response.context["messages"]
+        assert message.level_tag == "error"
+        assert "RT's default model, off:model-x, is no longer available" in message.message
+
 
 @pytest.mark.django_db
 class TestScheduleCreateViewSubscribers:

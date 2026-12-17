@@ -1952,6 +1952,7 @@ async def test_the_diff_to_metadata_chain_and_trace_label_are_the_repos():
 
     with (
         patch("automation.agent.diff_to_metadata.graph.get_model") as get_model,
+        patch("automation.agent.configured_models.get_model", get_model),
         patch("automation.agent.diff_to_metadata.graph.create_agent", return_value=RunnableLambda(fake_agent)),
     ):
         await publisher._diff_to_metadata(commit_message_diff="diff")

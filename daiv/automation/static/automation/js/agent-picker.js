@@ -96,13 +96,22 @@
       loading: false,
       failed: false,
       _announceOpen: null,
+      _gate: null,
 
       init() {
         this._announceOpen = surfaceGroup.join(() => this.close());
         if (config.required) {
-          // Capturing, so it runs ahead of the page's own submit handler.
-          this.$root.closest("form")?.addEventListener("submit", (event) => this.gateSubmit(event), { capture: true });
+          this._gate = new AbortController();
+          this.$root.closest("form")?.addEventListener("submit", (event) => this.gateSubmit(event), {
+            // Ahead of the page's own submit handler.
+            capture: true,
+            signal: this._gate.signal,
+          });
         }
+      },
+
+      destroy() {
+        this._gate?.abort();
       },
 
       get stale() {
@@ -185,13 +194,13 @@
       get notice() {
         if (this.asked && this.needsPick) return this.labels.pickFirst;
         if (!this.isUnavailable) return "";
-        if (this.stale || this.default.source !== "repository") {
-          const model = this.spec || this.default.model;
-          const provider = this.spec ? this._provider(model) : this.default.provider;
-          return fill(provider ? this.labels.unavailable : this.labels.unavailableModel, { model: shortName(model), provider });
-        }
-        const { model, provider } = this.default;
-        return fill(this.labels.repositoryUnavailable, { repo: this.repo, model: shortName(model), provider });
+        const { labels } = this;
+        const shown = this.spec ? { model: this.spec } : this.default;
+        const provider = shown.provider || this._provider(shown.model);
+        const [named, unnamed] = shown.source === "repository"
+          ? [labels.repositoryUnavailable, labels.repositoryUnavailableModel]
+          : [labels.unavailable, labels.unavailableModel];
+        return fill(provider ? named : unnamed, { repo: this.repo, model: shortName(shown.model), provider });
       },
 
       // Not while the repository is being checked: the server has the last word then.

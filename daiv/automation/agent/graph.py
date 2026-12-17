@@ -248,9 +248,7 @@ async def create_daiv_agent(
     """
     chain = settings.agent
     model = get_model(model=chain.names[0], thinking_level=chain.thinking_level)
-    fallback_models = [
-        get_model(model=model_name, thinking_level=chain.fallback_thinking_level) for model_name in chain.names[1:]
-    ]
+    fallback_models = ConfiguredModels("fallback", chain=chain).fallbacks()
 
     bash_tool_enabled = workspace.bash is not None
 

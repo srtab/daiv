@@ -623,6 +623,10 @@ msgstr "modelo do erro de despacho"
 msgid "{account}'s default model, {model}, is no longer available"
 msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
 
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a model on this schedule."
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível. Escolha outro na página de {account} ou defina um modelo neste agendamento."
+
 #, python-format
 msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."
 msgstr "O modelo predefinido de %(account)s, %(model)s, já não está disponível. Escolha outro na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou defina um modelo neste agendamento."
