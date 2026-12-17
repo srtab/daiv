@@ -16,6 +16,7 @@ def _common_patches():
         # middlewares.deferred_tools (used by both the main agent and subagents), so patch it there.
         patch("automation.agent.middlewares.deferred_tools.deferred_settings"),
         patch("automation.agent.graph.get_model"),
+        patch("automation.agent.configured_models.get_model"),
         patch("automation.agent.graph.adeclared_skill_choice", AsyncMock(return_value=EMPTY_CHOICE)),
         # Middleware constructors that validate input — replaced with no-op mocks
         patch("automation.agent.graph.SkillsMiddleware"),

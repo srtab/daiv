@@ -2075,7 +2075,10 @@ class TestServiceAccountDetailView:
         assert notice["x-show"] == "cantRun && active"
         assert ("x-cloak" not in notice.attrs) is banner
         assert response.context["page_init"]["cantRun"] is failing
-        assert "agent-pill--stale': cantRun && active }" in section.select_one("button.agent-pill")[":class"]
+        assert (
+            "cantRun && active ? savedModel : ''"
+            in section.select_one("input[type=hidden][x-effect*=stale]")["x-effect"]
+        )
         assert section.select_one('.field-error[x-show="!modelError && cantRun && active"]') is not None
 
     @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
@@ -2129,16 +2132,17 @@ class TestServiceAccountDetailView:
 
         soup = BeautifulSoup(response.content, "html.parser")
         section = soup.select_one('[data-testid="service-account-model"]')
-        picker = section.select_one("[x-data^=agentPicker]")["x-data"]
+        picker = section.select_one("[x-data^=agentPicker]")
+        seeded = json.loads(picker["data-picker"])
         init = response.context["page_init"]
         assert section["@agent-picker-closed"] == "saveModel($event.detail)"
         assert section.select_one("fieldset")[":disabled"] == "saving === 'model'"
-        assert f'initialAgentModel: "{escapejs(sonnet)}"' in picker
-        assert 'initialThinkingLevel: "high"' in picker
-        assert f'closedEvent: "{escapejs("agent-picker-closed")}"' in picker
-        assert f'placeholderLabel: "{escapejs("Repository or site default")}"' in picker
-        assert "seedDefault: false" in picker
-        assert section.select_one("button.agent-pill")[":class"] == "{ 'agent-pill--stale': cantRun && active }"
+        assert (seeded["model"], seeded["thinkingLevel"], seeded["required"]) == (sonnet, "high", False)
+        assert (seeded["default"]["name"], seeded["default"]["label"]) == (
+            "Repository or site",
+            "Repository or site default",
+        )
+        assert f"closedEvent: '{escapejs('agent-picker-closed')}'" in picker["x-data"]
         assert "x-cloak" not in section.select_one('[data-testid="model-use-default"]').attrs
         assert init["modelUrl"] == reverse("api:service_account_model_update", args=[service_account.pk])
         assert (init["model"], init["thinkingLevel"], init["cantRun"]) == (sonnet, "high", False)

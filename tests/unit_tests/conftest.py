@@ -70,7 +70,7 @@ from core.ssrf import parse_network
 from tests.unit_tests.fake_network import FakeDNS, FakeNetwork
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
 
 SPENT_MODEL = "claude-haiku-4-5"
@@ -110,6 +110,21 @@ def aspending(result: Any):
 def site_snapshot(**overrides: Any) -> SiteSnapshot:
     """The site at its field defaults with ``overrides`` on top, for code that takes a ``SiteSnapshot``."""
     return SiteSnapshot(**site_settings.FIELD_DEFAULTS | overrides)
+
+
+@contextmanager
+def no_site_model(**repo_models: str) -> Generator[Mock]:
+    """A site with no default agent model, where each repository's ``.daiv.yml`` sets what ``repo_models`` gives it
+    (``{"a/b": model}``). Yields the mock that reads those files."""
+
+    def read(repo_id: str, **_: Any) -> RepositoryConfig:
+        return RepositoryConfig(models={"agent": {"model": repo_models.get(repo_id)}})
+
+    with (
+        patch.multiple(site_settings, agent_model_name=""),
+        patch.object(RepositoryConfig, "get_config", side_effect=read) as get_config,
+    ):
+        yield get_config
 
 
 def agent_settings(

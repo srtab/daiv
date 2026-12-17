@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from automation.agent.validators import (
@@ -6,8 +8,10 @@ from automation.agent.validators import (
     is_usable_default,
     validate_agent_override,
 )
+from codebase.repo_config import RepositoryConfig
 from core.models import Provider, ProviderType, ThinkingLevelChoices
 from core.site_settings import site_settings
+from tests.unit_tests.conftest import no_site_model
 
 
 @pytest.fixture
@@ -86,17 +90,32 @@ class TestEnsureAgentModelAvailable:
 
     def test_passes_when_override_supplied(self):
         # No system default needed when the caller is explicit.
-        ensure_agent_model_available("openrouter:anthropic/claude-haiku-4.5")
+        ensure_agent_model_available("openrouter:anthropic/claude-haiku-4.5", [])
 
     def test_passes_when_system_default_configured(self, monkeypatch):
         monkeypatch.setattr(site_settings, "agent_model_name", "openrouter:anthropic/claude-sonnet-4.6")
-        ensure_agent_model_available("")
+        with patch.object(RepositoryConfig, "get_config") as get_config:
+            ensure_agent_model_available("", ["a/b"])
+        get_config.assert_not_called()
 
-    def test_raises_when_both_unset(self, monkeypatch):
-        monkeypatch.setattr(site_settings, "agent_model_name", "")
-        with pytest.raises(AgentOverrideError) as err:
-            ensure_agent_model_available("")
-        assert "system default" in str(err.value).lower()
+    def test_raises_when_both_unset(self):
+        with no_site_model(), pytest.raises(AgentOverrideError, match="no system default is configured"):
+            ensure_agent_model_available("", [])
+
+    def test_passes_when_every_repository_sets_a_model(self):
+        with no_site_model(**{"a/b": "openrouter:m", "c/d": "openrouter:n"}):
+            ensure_agent_model_available("", ["a/b", "c/d"])
+
+    def test_names_only_the_repositories_that_set_none(self):
+        with no_site_model(**{"a/b": "openrouter:m"}), pytest.raises(AgentOverrideError) as err:
+            ensure_agent_model_available("", ["a/b", "c/d"])
+        assert "set none in .daiv.yml: c/d." in str(err.value)
+
+    def test_leaves_a_repository_it_cannot_read_to_the_run(self, caplog):
+        with no_site_model() as get_config:
+            get_config.side_effect = RuntimeError("platform down")
+            ensure_agent_model_available("", ["a/b"])
+        assert "a/b" in caplog.text
 
 
 @pytest.mark.parametrize(

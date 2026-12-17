@@ -103,6 +103,21 @@ process.stdout.write(JSON.stringify({ chat: chatLabel, handoff: chat.workspaceAu
     assert out == {"chat": "Auto · python", "handoff": "Auto · per repository"}
 
 
+def test_the_model_picker_follows_the_main_repository_in_a_chat_and_every_one_in_a_hand_off():
+    out = _run(
+        SETUP
+        + """
+chat.applyRepoSelection(payload.repos);
+const chatRepos = chat.agentRepos;
+chat.setWorkspaceMode("handoff");
+process.stdout.write(JSON.stringify([chatRepos, chat.agentRepos]));
+""",
+        {"repos": TWO},
+    )
+
+    assert out == [TWO[:1], TWO]
+
+
 HAND_OFF = (
     SETUP
     + """

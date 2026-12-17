@@ -290,13 +290,10 @@ async def create_chat_completion(request: HttpRequest, input_data: RunAgentInput
             400, f"The model pinned to this thread is no longer available: {err}. Start a new thread to pick another."
         ) from err
 
-    # Submit-time gate: refuse the call when no model can be resolved at runtime.
-    # On a freshly created session this catches "client omitted the override + admin
-    # never set a system default"; on resume it catches sessions pinned to "" back
-    # when the now-removed Auto fallback supplied the model. Either way, surface
-    # the configuration gap here instead of letting it explode mid-stream.
+    # Submit-time gate: refuse the call when no model can be resolved at runtime, so the
+    # configuration gap surfaces here instead of exploding mid-stream.
     try:
-        ensure_agent_model_available(session.agent_model)
+        await sync_to_async(ensure_agent_model_available)(session.agent_model, [repo_id])
     except AgentOverrideError as err:
         raise HttpError(400, str(err)) from err
 

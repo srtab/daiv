@@ -54,6 +54,9 @@ msgstr "Esta sessão, a partir da sua próxima mensagem"
 msgid "Every session this hand-off starts"
 msgstr "Todas as sessões que esta delegação inicia"
 
+msgid "Fixed for this session once you send"
+msgstr "Fixo para esta sessão assim que enviar"
+
 msgid "Session"
 msgstr "Sessão"
 

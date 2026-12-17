@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
 
+from automation.picker.display import display_model_name, display_thinking_level
 from codebase.authorization import runnable_repo_ids
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog
@@ -47,7 +48,16 @@ if TYPE_CHECKING:
     from sessions.models import Session, SessionRepository, SessionSubmodule
 
 _HEADER_KEYS = ("latest_run", "run_count", "delegations", "ci", "watch", "up_next", "repositories", "references")
-_ROW_FIELDS = ["active_run_id", "last_active_at", "title", "ref", "external_refs", "archived_at"]
+_ROW_FIELDS = [
+    "active_run_id",
+    "last_active_at",
+    "title",
+    "ref",
+    "external_refs",
+    "archived_at",
+    "agent_model",
+    "agent_thinking_level",
+]
 
 
 @dataclass(frozen=True)
@@ -266,6 +276,8 @@ def turns_payload(state: SessionState, session: Session) -> dict[str, Any]:
         "context_usage": state.hydrated.context_usage,
         "thread_ref": state.thread_ref,
         "title": session_title(session),
+        "agent_model": display_model_name(session.agent_model),
+        "agent_thinking_level": display_thinking_level(session.agent_thinking_level),
         "archived": session.archived_at is not None,
     }
     if state.merge_request_known:

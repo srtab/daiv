@@ -28,6 +28,7 @@ from codebase.authorization import assert_can_run
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from daiv.api import api
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.sessions.conftest import active_holder, grant_access, subscribe
 from tests.unit_tests.sessions.inbox.conftest import amake_event
 
@@ -1132,6 +1133,22 @@ async def test_repos_on_a_continuation_are_ignored(
     assert response.status_code == 200
     await asyncio.gather(*captured_runs)
     assert not await ais_multi_repo("t-1")
+    await user.adelete()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_first_turn_runs_on_the_model_only_its_main_repository_sets(
+    client: TestAsyncClient, authed, fake_redis, captured_runs, patched_streamer
+):
+    _, raw, user = authed
+
+    with no_site_model(**{"a/b": "openrouter:m"}):
+        accepted = await _post_first_turn(client, raw, REPOS)
+    with no_site_model(**{"a/theme": "openrouter:m"}):
+        refused = await _post_first_turn(client, raw, REPOS, thread_id="t-other")
+
+    assert (accepted.status_code, refused.status_code) == (200, 400)
+    await asyncio.gather(*captured_runs)
     await user.adelete()
 
 

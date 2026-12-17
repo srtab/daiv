@@ -6,6 +6,7 @@ from django.urls import reverse
 import pytest
 
 from schedules.models import Frequency, ScheduledJob, ScheduleTemplate
+from tests.unit_tests.chat.chat_pages import create_session
 
 
 @pytest.fixture
@@ -236,19 +237,14 @@ class TestTemplateFormDayChips:
 
 
 @pytest.mark.django_db
-class TestTemplateFormAgentPickerContext:
-    """Regression for the empty-providers Alpine crash on the template form.
+class TestTemplateFormAgentPicker:
+    def test_a_new_template_starts_on_each_repository_s_default(self, admin_client, admin_user):
+        create_session(admin_user, agent_model="openrouter:z-ai/glm-5.4")
 
-    Without ``agent_picker_context`` in ``get_context_data``, the picker partial
-    rendered ``x-data="agentPicker({ providers: , ... })"`` and the whole Alpine
-    scope errored out. These tests pin the wiring on both Create and Update.
-    """
+        picker = admin_client.get(reverse("schedule_template_create")).context["agent_picker"]
 
-    def test_create_exposes_providers_payload(self, admin_client):
-        response = admin_client.get(reverse("schedule_template_create"))
-        assert response.status_code == 200
-        payload = response.context["agent_picker_providers"]
-        assert isinstance(json.loads(payload), list)
+        assert picker.name == "Per repository"
+        assert picker.recent_models == ["openrouter:z-ai/glm-5.4"]
 
     def test_update_reflects_saved_model_in_initial_display(self, admin_client, admin_user):
         tpl = ScheduleTemplate.objects.create(
@@ -262,9 +258,8 @@ class TestTemplateFormAgentPickerContext:
         )
         response = admin_client.get(reverse("schedule_template_update", kwargs={"pk": tpl.pk}))
         assert response.status_code == 200
-        assert response.context["agent_picker_initial_model"] == "openrouter:anthropic/claude-opus-4.6"
-        assert response.context["agent_picker_initial_model_display"] == "claude-opus-4.6"
-        assert response.context["agent_picker_initial_thinking"] == "high"
+        picker = response.context["agent_picker"]
+        assert (picker.name, picker.level_name) == ("claude-opus-4.6", "High")
 
 
 @pytest.mark.django_db

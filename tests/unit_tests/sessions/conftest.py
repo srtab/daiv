@@ -295,7 +295,9 @@ async def amake_merged_ownership(
 async def amake_job_session(thread_id: str | None = None, **fields) -> str:
     """Create a job ``Session`` row and return its thread id."""
     thread_id = thread_id or str(uuid.uuid4())
-    await Session.objects.acreate(thread_id=thread_id, origin=SessionOrigin.UI_JOB, repo_id="owner/repo", **fields)
+    await Session.objects.acreate(
+        **{"thread_id": thread_id, "origin": SessionOrigin.UI_JOB, "repo_id": "owner/repo"} | fields
+    )
     return thread_id
 
 

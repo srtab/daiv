@@ -10,10 +10,12 @@
   const TRANSIENT = new Set(["csrfmiddlewaretoken", "q", "exclude", "__repo_required_guard"]);
 
   document.addEventListener("alpine:init", () => {
-    Alpine.data("schedulePage", ({ dirty = false, catalog = [], selected = null } = {}) =>
+    Alpine.data("schedulePage", ({ dirty = false, repos = [], catalog = [], selected = null } = {}) =>
       window.mergeAlpine(
         {
           dirty,
+          // The model picker shows their default.
+          repos,
           sheet: "",
           _baseline: undefined,
 

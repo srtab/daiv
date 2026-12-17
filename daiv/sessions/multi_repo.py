@@ -295,6 +295,7 @@ async def asubmit_jobs(
         environment=environment,
         mcp_overrides=mcp_overrides,
         thread_id=thread_id,
+        shared=shared,
     )
     if on_merge_request:
         return await _asubmit_merge_request_job(

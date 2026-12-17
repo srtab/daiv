@@ -18,8 +18,8 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.text import slugify
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
 from django.views import View
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.vary import vary_on_headers
@@ -31,7 +31,8 @@ from django_filters.views import FilterView
 from mcp_connectors.composer import ComposerServers
 from sandbox_envs.models import SandboxEnvironment
 
-from automation.picker.context import agent_picker_context
+from automation.picker.context import AgentPicker
+from automation.picker.defaults import AgentDefault
 from codebase.base import MAX_REPOS_PER_BATCH
 from core.mixins import Breadcrumb, BreadcrumbMixin
 from core.responses import ThreadedFileResponse
@@ -580,6 +581,17 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             session_viewed.send_robust(sender=Session, session=self.object, user=request.user)
         return response
 
+    def _agent_picker(self, session: Session | None) -> AgentPicker:
+        if session is None:
+            user = self.request.user
+            return AgentPicker(recent_models=Session.objects.recent_agent_models(user), is_admin=user.is_admin)
+        return AgentPicker(
+            model=session.agent_model,
+            thinking_level=session.agent_thinking_level,
+            default=AgentDefault("", "", ""),
+            default_name=gettext("Auto"),
+        )
+
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
         session = ctx.setdefault("session", None)
@@ -598,12 +610,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             ctx["workspace_max_repos"] = ctx["max_chat_repos"] if chat else MAX_REPOS_PER_BATCH
             ctx["sandbox_envs"] = list(SandboxEnvironment.objects.visible_to(self.request.user))
 
-        ctx.update(
-            agent_picker_context(
-                initial_model=session.agent_model if session is not None else "",
-                initial_thinking_level=session.agent_thinking_level if session is not None else "",
-            )
-        )
+        ctx["agent_picker"] = self._agent_picker(session)
 
         ctx.update(
             ComposerServers.chat_context(self.request.user, session.mcp_overrides if session is not None else {})

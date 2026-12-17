@@ -1,4 +1,5 @@
-"""A run's configured skill or subagent models (``AgentSettings.skill_models`` / ``subagent_models``)."""
+"""A run's configured skill and subagent models (``AgentSettings.skill_models`` / ``subagent_models``), and the
+fallback models of its chain."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ _reported: set[tuple[str, str]] = set()
 
 def _log_unusable(target: str, spec: str, name: str) -> None:
     """Log the active exception at ERROR the first time this process sees ``target``'s ``spec`` fail to build, then
-    at DEBUG: subagent models are built on every run, dispatched or not."""
+    at DEBUG: subagent and fallback models are built on every run, used or not."""
     level = logging.DEBUG if (target, spec) in _reported else logging.ERROR
     _reported.add((target, spec))
     logger.log(level, "Configured %s model '%s' for %s cannot be used", target, spec, name, exc_info=True)
@@ -42,7 +43,7 @@ class ConfiguredModels:
     ``builds``, so a spec and level both use is built once.
     """
 
-    target: Literal["skill", "subagent"]
+    target: Literal["skill", "subagent", "fallback"]
     entries: Mapping[str, ModelChoice] = field(default_factory=dict)
     chain: ModelChain | None = None
     builds: dict[tuple[str, ThinkingLevel | None], BaseChatModel | None] = field(default_factory=dict, repr=False)
@@ -68,6 +69,14 @@ class ConfiguredModels:
                 _log_unusable(self.target, spec, name)
                 self.builds[key] = None
         return self.builds[key]
+
+    def fallbacks(self) -> list[BaseChatModel]:
+        """``chain``'s fallback models at its fallback level, without those that cannot be built."""
+        if self.chain is None:
+            return []
+        level = self.chain.fallback_thinking_level or THINKING_OFF
+        built = [self.build(spec, level, "the run") for spec in self.chain.names[1:]]
+        return [model for model in built if model is not None]
 
     def call_failed(self, spec: str, thinking_level: str, error: Exception) -> None:
         """Stop using ``spec`` at ``thinking_level`` for the rest of the run after ``error`` failed a call."""

@@ -9,6 +9,7 @@ in the HTML; which one shows is a client-side decision).
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -223,15 +224,25 @@ def test_the_composer_sheets_dim_the_transcript_behind_them(member_client):
 
 
 @pytest.mark.django_db
-def test_model_label_is_locked_for_an_existing_thread(member_client, member_user):
-    """The API rejects a changed ``agent_model`` after the first turn, so the label has to
-    read as pinned. The live picker is ``x-if``'d out for the same reason: mounted, it
-    would seed a hidden input with the site default and get the next turn 409'd."""
+def test_model_label_is_locked_for_an_existing_thread(member_client, member_user, model_providers):
+    """The API rejects a changed ``agent_model`` after the first turn."""
     session = create_session(member_user, agent_model="openrouter:z-ai/glm-5.2", agent_thinking_level="high")
-    html = render_thread(member_client, session)
+    composer = BeautifulSoup(render_thread(member_client, session), "html.parser").select_one("form.chat-composer")
 
-    assert "model-label--locked" in html
-    assert 'x-if="!thread"' in html
+    (trigger,) = composer.select(".chat-composer__model [aria-disabled=true]")
+    assert trigger.select_one(".model-label__name").get_text() == "glm-5.2"
+    assert trigger["title"] == "Fixed for this session"
+    assert composer.find_all(attrs={"data-picker": True}) == []
+
+
+@pytest.mark.django_db
+def test_a_new_session_s_picker_offers_the_viewer_s_recent_models(member_client, member_user, model_providers):
+    create_session(member_user, agent_model="openrouter:z-ai/glm-5.2")
+    composer = BeautifulSoup(render_new_chat(member_client), "html.parser").select_one("form.chat-composer")
+
+    (picker,) = composer.find_all(attrs={"data-picker": True})
+    assert json.loads(picker["data-picker"])["recent"] == ["openrouter:z-ai/glm-5.2"]
+    assert picker["x-effect"] == "follow(agentRepos)"
 
 
 @pytest.mark.django_db

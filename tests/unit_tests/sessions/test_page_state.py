@@ -267,6 +267,23 @@ async def test_a_row_change_that_lands_with_the_revision_is_in_the_state(member_
 
 
 @pytest.mark.django_db(transaction=True)
+async def test_the_payload_names_the_model_a_first_run_pinned_meanwhile(member_user):
+    session = await _session(member_user, in_flight=True)
+    await Session.objects.filter(pk=session.pk).aupdate(
+        agent_model="openrouter:z-ai/glm-5.4", agent_thinking_level="xhigh"
+    )
+
+    with (
+        patch("sessions.page_state.ahydrate_thread", _hydration()),
+        patch("sessions.repo_state.aget_existing_mr_payload", AsyncMock(return_value=None)),
+    ):
+        state = await aload_session_state(session, member_user, always_look_up_merge_request=False)
+
+    payload = turns_payload(state, session)
+    assert (payload["agent_model"], payload["agent_thinking_level"]) == ("glm-5.4", "Extra high")
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(("in_flight", "banner"), [(False, True), (True, False)])
 async def test_the_payload_says_whether_a_render_would_show_the_expired_banner(member_user, in_flight, banner):
     """A run going on an expired session leaves the banner while the checkpoint is still missing."""

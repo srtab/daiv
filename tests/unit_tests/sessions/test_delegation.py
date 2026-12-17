@@ -39,6 +39,7 @@ from sessions.models import (
 from automation.agent.delegation import MAX_DELEGATED_TARGETS, Checkout, DelegatedTarget, DelegationError, StartedLeg
 from automation.agent.references import RefIn
 from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.sessions.conftest import make_coordinator, make_delegating_run, make_leg, make_task_result
 from tests.unit_tests.sessions.inbox.conftest import make_event, post_leg_follow_up
 
@@ -257,6 +258,18 @@ class TestSessionJobDelegator:
 
         assert [leg.repo_id for leg in result.started] == ["acme/api"]
         assert [(f.repo_id, f.error) for f in result.failed] == [("acme/secret", REPO_ACCESS_DENIED_MESSAGE)]
+
+    async def test_legs_start_on_a_model_only_their_repositories_set(self, admin_user, create_db_task_result):
+        coordinator = await sync_to_async(make_coordinator)(admin_user)
+        run = await sync_to_async(make_delegating_run)(coordinator, admin_user)
+        task = await sync_to_async(create_db_task_result)(status="READY")
+        with no_site_model(**{"acme/api": "openrouter:m"}), patch("sessions.queue.run_job_task") as mock_task:
+            _mock_enqueue(mock_task, [task])
+            result = await _delegate(run, [_target()])
+            with pytest.raises(DelegationError, match="acme/web"):
+                await _delegate(run, [_target(), _target("acme/web")])
+
+        assert [leg.repo_id for leg in result.started] == ["acme/api"]
 
     async def test_when_every_target_is_denied_no_batch_is_made(self, member_user):
         coordinator = await sync_to_async(make_coordinator)(member_user)

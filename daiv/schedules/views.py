@@ -20,13 +20,14 @@ from mcp_connectors.models import MCPServer
 from mcp_connectors.selection import override_against_default
 from sandbox_envs.selection import resolve_repo_envs
 from sandbox_envs.services import env_picker_context
-from sessions.admission import RepoAccessError
-from sessions.models import SessionOrigin
+from sessions.admission import RepoAccessError, fill_account_defaults
+from sessions.models import Session, SessionOrigin
 from sessions.services import RepoTarget, submit_batch_runs
 from sessions.validators import MAX_REPOS_PER_BATCH
 
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
-from automation.picker.context import agent_picker_context
+from automation.picker.context import AgentPicker
+from automation.picker.defaults import AgentDefault
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
 from core.utils import safe_next
 from schedules.cadence import cadence_preview, countdown_formats
@@ -75,13 +76,22 @@ class _SchedulePageMixin(ContextMixin):
         context = super().get_context_data(**kwargs)
         form = context["form"]
         context.update(env_picker_context(form))
-        context.update(agent_picker_context(form))
+        context["agent_picker"] = self._agent_picker(form)
         context.update(ComposerServers.form_context(form))
         context.update(self._cadence_preview(form))
         context["countdown_formats"] = countdown_formats()
         context["max_repos"] = MAX_REPOS_PER_BATCH
         context["paused"] = self.object is not None and self.object.is_paused
         return context
+
+    def _agent_picker(self, form) -> AgentPicker:
+        owner = form.owner
+        return AgentPicker.for_form(
+            form,
+            account=AgentDefault.for_account(owner) if owner.is_service_account else None,
+            recent_models=Session.objects.recent_agent_models(self.request.user),
+            is_admin=self.request.user.is_admin,
+        )
 
     def _cadence_preview(self, form) -> dict:
         """A stored schedule previews itself; ``CadenceForm`` checks only what the user is entering."""
@@ -256,13 +266,18 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
             repos=repos,
             explicit_env_id=str(schedule.sandbox_environment_id) if schedule.sandbox_environment_id else None,
         )
+        defaults = fill_account_defaults(schedule.user, schedule.agent_model, schedule.agent_thinking_level)
+        if defaults.default_unusable:
+            cause = schedule.unusable_default_model_cause(defaults.default_model)
+            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {cause}")
+            return redirect(back)
         try:
             result = submit_batch_runs(
                 user=request.user,
                 prompt=schedule.prompt,
                 repos=repos,
-                agent_model=schedule.agent_model,
-                agent_thinking_level=schedule.agent_thinking_level,
+                agent_model=defaults.agent_model,
+                agent_thinking_level=defaults.agent_thinking_level,
                 trigger_type=SessionOrigin.SCHEDULE,
                 scheduled_job=schedule,
                 mcp_overrides=schedule.mcp_overrides,
@@ -275,6 +290,8 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
             messages.error(request, f"Failed to trigger schedule '{schedule.name}'. Please try again.")
             return redirect(back)
 
+        if result.runs:
+            defaults.accepted()
         if result.failed:
             failed_ids = ", ".join(f.repo_id for f in result.failed)
             messages.warning(request, f"Schedule '{schedule.name}' triggered with failures: {failed_ids}.")
@@ -362,7 +379,24 @@ class ScheduleTemplateListView(BreadcrumbMixin, AdminRequiredMixin, ListView):
         return ScheduleTemplate.objects.only(*ScheduleTemplate.PICKER_FIELDS)
 
 
-class ScheduleTemplateCreateView(BreadcrumbMixin, AdminRequiredMixin, SuccessMessageMixin, CreateView):
+class _TemplateFormMixin(ContextMixin):
+    """The template form's model picker. A template's schedules pick their repositories later, each with its own
+    default."""
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["agent_picker"] = AgentPicker.for_form(
+            context["form"],
+            default=AgentDefault("each", "", ""),
+            recent_models=Session.objects.recent_agent_models(self.request.user),
+            is_admin=self.request.user.is_admin,
+        )
+        return context
+
+
+class ScheduleTemplateCreateView(
+    BreadcrumbMixin, AdminRequiredMixin, _TemplateFormMixin, SuccessMessageMixin, CreateView
+):
     model = ScheduleTemplate
     form_class = ScheduleTemplateForm
     template_name = "schedules/template_form.html"
@@ -374,27 +408,19 @@ class ScheduleTemplateCreateView(BreadcrumbMixin, AdminRequiredMixin, SuccessMes
         {"label": "New template", "url": None},
     ]
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context.update(agent_picker_context(context["form"]))
-        return context
-
     def form_valid(self, form):
         form.instance.created_by = self.request.user
         return super().form_valid(form)
 
 
-class ScheduleTemplateUpdateView(BreadcrumbMixin, AdminRequiredMixin, SuccessMessageMixin, UpdateView):
+class ScheduleTemplateUpdateView(
+    BreadcrumbMixin, AdminRequiredMixin, _TemplateFormMixin, SuccessMessageMixin, UpdateView
+):
     model = ScheduleTemplate
     form_class = ScheduleTemplateForm
     template_name = "schedules/template_form.html"
     success_url = reverse_lazy("schedule_template_list")
     success_message = "Template '%(name)s' updated."
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context.update(agent_picker_context(context["form"]))
-        return context
 
     def get_breadcrumbs(self):
         return [

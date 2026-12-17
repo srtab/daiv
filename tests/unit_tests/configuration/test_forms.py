@@ -593,21 +593,13 @@ class TestModelEntriesForm:
         assert not form.is_submitted({"agent_recursion_limit": "100"})
         assert form.is_submitted({f"subagent_models-{DETECTOR_FIELD}": ""})
 
-    def test_the_unset_pill_names_the_default_beside_a_hint(self, db):
+    def test_an_unset_entry_s_picker_names_the_default(self, db):
         entry = ModelEntry("agent_subagent_models", "explore", "explore", "", default_label="claude-haiku-5-5")
         form = ModelEntriesForm([entry], stored=_stored())
 
         picker = form.fields["agent_subagent_models__explore"].widget.get_context("x", "", {})["widget"]["picker"]
-        assert picker["placeholder_label"] == "claude-haiku-5-5"
-        assert picker["default_hint"] is True
-
-    def test_a_model_stored_without_its_provider_seeds_the_picker_with_it(self, db):
-        """The picker selects nothing for a bare name, and would post the field back empty."""
-        from configuration.forms import _AgentPickerWidget
-
-        picker = _AgentPickerWidget().get_context("agent_model_name", "gpt-5.4", {})["widget"]["picker"]
-
-        assert picker["initial_agent_model"] == "openai:gpt-5.4"
+        assert picker.is_unset
+        assert picker.name == "claude-haiku-5-5"
 
 
 @pytest.mark.django_db

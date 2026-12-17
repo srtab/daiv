@@ -37,6 +37,36 @@ def _skill_choice(models: FakeModels, *, configured: dict, declared: ModelChoice
         return configured_models.skill_choice("code-review", declared)
 
 
+class TestFallbacks:
+    @pytest.mark.parametrize("level", ["low", None], ids=["a-level", "no-thinking"])
+    def test_each_is_built_at_the_chains_fallback_level(self, level):
+        models = FakeModels("fake:one", "fake:two")
+        chain = ModelChain(
+            names=("fake:run", "fake:one", "fake:two"), thinking_level="high", fallback_thinking_level=level
+        )
+
+        with patch("automation.agent.configured_models.get_model", models):
+            built = ConfiguredModels("fallback", chain=chain).fallbacks()
+
+        assert built == [models.by_spec["fake:one"], models.by_spec["fake:two"]]
+        assert models.calls == [("fake:one", level), ("fake:two", level)]
+
+    def test_one_that_cannot_be_built_is_left_out_and_logged_at_error(self, caplog):
+        models = FakeModels("fake:two")
+        chain = ModelChain(names=("fake:run", "nosuch:one", "fake:two"))
+
+        with (
+            patch("automation.agent.configured_models.get_model", models),
+            caplog.at_level(logging.ERROR, logger="daiv.agent"),
+        ):
+            built = ConfiguredModels("fallback", chain=chain).fallbacks()
+
+        assert built == [models.by_spec["fake:two"]]
+        [record] = caplog.records
+        assert "nosuch:one" in record.getMessage()
+        assert record.exc_info
+
+
 class TestForSubagent:
     def test_an_entry_beats_the_files_model_and_runs_with_the_runs_thinking_level(self):
         models = FakeModels("fake:file", "fake:configured")

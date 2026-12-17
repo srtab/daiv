@@ -896,8 +896,8 @@ async def test_a_claimed_merge_request_has_its_ci_judged_at_once():
     evaluate.aenqueue.assert_awaited_once_with(repo_id="owner/repo", ref="daiv/fix")
 
 
-async def _job_run() -> tuple[Session, Run]:
-    session = await Session.objects.aget(thread_id=await amake_job_session())
+async def _job_run(**fields) -> tuple[Session, Run]:
+    session = await Session.objects.aget(thread_id=await amake_job_session(**fields))
     run = await Run.objects.acreate(
         session=session, trigger_type=SessionOrigin.API_JOB, status=RunStatus.RUNNING, repo_id="owner/repo"
     )
@@ -906,8 +906,7 @@ async def _job_run() -> tuple[Session, Run]:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("error", [None, RuntimeError("agent blew up")], ids=["succeeds", "fails"])
-async def test_a_run_records_the_model_it_resolved_on_the_run_only(error):
-    """``Session.agent_model`` is the thread's pin, which chat and CI fix runs reuse; an Auto run must not set it."""
+async def test_a_run_records_the_model_it_resolved(error):
     session, run = await _job_run()
     agent = _agent()
     agent.ainvoke.side_effect = error
@@ -915,10 +914,83 @@ async def test_a_run_records_the_model_it_resolved_on_the_run_only(error):
     with agent_stack(agent), pytest.raises(RuntimeError, match="agent blew up") if error else nullcontext():
         await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))
 
-    await session.arefresh_from_db()
     await run.arefresh_from_db()
-    assert (session.agent_model, session.agent_thinking_level) == ("", "")
     assert (run.agent_model, run.agent_thinking_level) == ("claude-4-7-opus", "medium")
+
+
+RESOLVED = "openrouter:anthropic/claude-opus-5-5"
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("stored", "spec", "pinned"),
+    [
+        ({"origin": SessionOrigin.CHAT}, {}, (RESOLVED, "medium")),
+        ({"origin": SessionOrigin.UI_JOB}, {}, (RESOLVED, "medium")),
+        ({"origin": SessionOrigin.SCHEDULE}, {}, (RESOLVED, "medium")),
+        ({"origin": SessionOrigin.API_JOB}, {}, ("", "")),
+        ({"origin": SessionOrigin.ISSUE_WEBHOOK}, {}, ("", "")),
+        ({"origin": SessionOrigin.CHAT}, {"use_max": True}, ("", "")),
+        ({"origin": SessionOrigin.CHAT}, {"agent_model": RESOLVED}, ("", "")),
+        (
+            {"origin": SessionOrigin.CHAT, "agent_thinking_level": "high"},
+            {"agent_thinking_level": "high"},
+            (RESOLVED, "high"),
+        ),
+        ({"origin": SessionOrigin.CHAT, "agent_model": RESOLVED}, {"agent_model": RESOLVED}, (RESOLVED, "medium")),
+        (
+            {"origin": SessionOrigin.CHAT, "agent_model": "claude-earlier", "agent_thinking_level": "low"},
+            {"agent_model": RESOLVED},
+            ("claude-earlier", "low"),
+        ),
+    ],
+    ids=[
+        "a-chat",
+        "a-hand-off",
+        "a-scheduled-run",
+        "an-api-job",
+        "a-webhook",
+        "max-mode",
+        "a-run-with-its-own-model",
+        "a-picked-level-stays",
+        "a-picked-model-takes-the-level",
+        "what-is-pinned-stays",
+    ],
+)
+async def test_the_first_run_pins_what_the_person_left_to_the_default(model_providers, stored, spec, pinned):
+    session, run = await _job_run(**stored)
+    resolve = MagicMock(return_value=resolved_to(RESOLVED, thinking_level="medium"))
+
+    with agent_stack(_agent(), resolve=resolve):
+        await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk), **spec))
+
+    await session.arefresh_from_db()
+    assert (session.agent_model, session.agent_thinking_level) == pinned
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("origin", "told"), [(SessionOrigin.CHAT, True), (SessionOrigin.API_JOB, False)])
+async def test_open_pages_hear_of_a_pinned_model(model_providers, origin, told):
+    session, run = await _job_run(origin=origin)
+    resolve = MagicMock(return_value=resolved_to(RESOLVED, thinking_level="medium"))
+
+    with agent_stack(_agent(), resolve=resolve), patch("sessions.executor.run.asession_changed") as changed:
+        await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))
+
+    assert changed.await_args_list == ([call(session.thread_id)] if told else [])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("model", ["off:model-x", "nokey:model-x"], ids=["provider-off", "no-api-key"])
+async def test_a_model_no_run_can_use_is_not_pinned(model_providers, model):
+    session, run = await _job_run(origin=SessionOrigin.CHAT)
+    resolve = MagicMock(return_value=resolved_to(model, thinking_level="medium"))
+
+    with agent_stack(_agent(), resolve=resolve):
+        await execute_run(make_spec(thread_id=session.thread_id, run_id=str(run.pk)))
+
+    await session.arefresh_from_db()
+    assert (session.agent_model, session.agent_thinking_level) == ("", "")
 
 
 def _tagged(kind: str = "out_of_credits", provider: str = "openrouter") -> RuntimeError:

@@ -118,7 +118,7 @@ def test_an_unknown_level_is_rejected(admin_client):
 
 
 @pytest.mark.django_db
-def test_a_stored_level_seeds_the_row_s_effort_dots(admin_client):
+def test_a_stored_level_seeds_the_row_s_picker(admin_client):
     config = SiteConfiguration.objects.get_instance()
     config.agent_subagent_models = {"cr-security": {"thinking_level": "high"}}
     config.save()
@@ -126,8 +126,8 @@ def test_a_stored_level_seeds_the_row_s_effort_dots(admin_client):
     form = admin_client.get(MODELS_URL).context["form"]
 
     picker = form.fields["agent_subagent_models__cr-security"].widget.get_context("x", "", {})["widget"]["picker"]
-    assert picker["with_effort"] and picker["allow_off"]
-    assert picker["initial_thinking_level"] == "high"
+    assert picker.with_effort and picker.allow_off
+    assert picker.thinking_level == "high"
     assert form.fields["agent_subagent_models__cr-security__thinking"].initial == "high"
 
 
@@ -211,7 +211,7 @@ def test_a_locked_row_keeps_its_level_when_the_form_comes_back_with_errors(admin
 
     assert form.errors
     picker = form.fields[SECURITY_FIELD].widget.get_context("x", "", {})["widget"]["picker"]
-    assert picker["initial_thinking_level"] == "high"
+    assert picker.thinking_level == "high"
 
 
 def _skill_zip(skill_md: str) -> bytes:
@@ -231,7 +231,7 @@ def test_a_skill_without_detectors_names_the_model_its_skill_md_declares(admin_c
     content = response.content.decode()
     assert "Detectors" not in content
     assert "zai:glm-5.2" in content
-    assert response.context["form"].fields["agent_skill_models__notes"].widget.placeholder == "glm-5.2"
+    assert response.context["form"].fields["agent_skill_models__notes"].widget.default_name == "glm-5.2"
 
 
 @pytest.mark.django_db

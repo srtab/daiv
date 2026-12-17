@@ -1,328 +1,206 @@
 {% load i18n icon_tags %}
 {% comment %}
-Reusable agent model + thinking-effort pill + popover.
+The model picker: its trigger and menu, or a locked trigger that opens nothing. The menu is a popover from 1100px and a
+bottom sheet below. The page loads `automation/js/agent-picker.js`.
 
 Parameters:
-- providers (required)               — JSON string of [{slug, label}] for enabled providers
-                                       (the model catalog itself is fetched dynamically
-                                       on first popover open via ``api:agent_models``)
-- field_name_model (default          — name of the model input mirroring the selected
-  "agent_model")                       ``provider:model`` spec. Rendered sr-only when
-                                       ``required=True`` (so HTML5 validation fires on
-                                       empty submit), otherwise ``type=hidden``. In
-                                       ``seed_default=True`` mode the picker pre-selects
-                                       ``default_model`` so the value is usually a
-                                       concrete spec at submit time; in ``seed_default=False``
-                                       (settings) an empty submission is a meaningful
-                                       "use the configured default" save.
-- field_name_thinking (default       — name of the hidden input mirroring the chosen
-  "agent_thinking_level")              effort level; empty string = unset. Only rendered
-                                       when ``with_effort=True``; passing ``False``
-                                       suppresses the input entirely.
-- initial_agent_model (default "")   — pre-selected spec, e.g. ``openrouter:anthropic/claude-haiku-4.5``
-- initial_thinking_level (default "") — pre-selected effort: ``minimal|low|medium|high|xhigh``, or ``off`` with ``allow_off``
-- initial_model_display (default "")  — display-only form of ``initial_agent_model`` used in
-                                       the locked pill (provider prefix and ``org/`` stripped).
-- default_model (default "")          — full ``provider:model`` spec the picker pre-selects
-                                       when no value is stored. In ``seed_default=True`` mode
-                                       (the run-time pickers) the default also becomes the
-                                       submitted value when the user doesn't pick. In
-                                       ``seed_default=False`` mode (settings) it is shown as
-                                       a hint only — the input stays empty so save persists
-                                       "use the configured default".
-- default_thinking (default "")       — effort level analogue of ``default_model``.
-- placeholder_label (default "")     — pill label when the picker is unselected. Empty
-                                       string falls through to JS-derived labels: a
-                                       ``Default (…)`` form derived from ``default_model``,
-                                       or ``Pick a model`` if no default is configured.
-                                       Settings pass a pre-computed ``Default (env-value)``
-                                       hint when an env / Pydantic default exists.
-- with_effort (default True)         — render the thinking-effort row inside the popover.
-                                       Standalone model_name fields in settings pass False.
-- allow_off (default False)          — settings only: an "Off" choice in the effort row,
-                                       submitted as "off".
-- required (default True)            — when True, the sr-only model input is ``required``
-                                       while empty, so HTML5 validation refuses submission
-                                       with no model. Settings pass False because an empty
-                                       value is a meaningful "use configured default" save.
-- seed_default (default True)        — when True (run-time pickers), seed the picker with
-                                       ``default_model`` / ``default_thinking`` so the
-                                       submitted value is non-empty at first turn. When False
-                                       (settings), don't seed — keep the input empty so the
-                                       form can persist NULL ("use default").
-- stale (default False)              — when True, the pre-selected model references a
-                                       provider that is no longer enabled. Renders a
-                                       muted hint so users notice the value is dead.
-- disabled (default False)           — render a static, locked pill (no popover) when the value
-                                       cannot be changed (e.g. mid-conversation, where the backend
-                                       ignores agent overrides after the first turn).
-- locked_title (default              — tooltip used on the locked pill when ``disabled=True``
-  "Locked for this conversation")     and the pill is not ``stale``. Run-time callers (chat,
-                                       activity) leave the default; settings env-locked fields
-                                       pass "Locked by environment variable" so the tooltip
-                                       reflects the actual reason the field is read-only.
-- dynamic_label_expr (default "")    — Alpine expression read via ``x-text`` to override the locked
-                                       pill's name. Set by callers whose surrounding scope tracks the
-                                       just-committed selection (e.g. the chat composer, where the
-                                       partial first renders before the thread exists, so the static
-                                       initial value is empty until a page refresh). The expression
-                                       must resolve to a non-empty string in the parent Alpine scope;
-                                       contributing a fallback there is the caller's job.
-- initial_effort_dots                — Number of lit dots in the locked pill's effort meter when
-  (default 0)                          rendering statically. Computed by ``agent_picker_context`` from
-                                       ``initial_thinking_level``; the partial accepts the raw int so
-                                       callers without the context helper can still drive the meter.
-- variant (default "pill")           — "label" swaps the pill chrome (border, background, icon, effort
-                                       dots) for plain text: model name plus the effort word, as used
-                                       in the chat composer next to Send. The popover, the hidden
-                                       inputs and every other behaviour are unchanged. Any other value
-                                       renders the pill.
-- dynamic_thinking_expr (default "") — "label" variant only: Alpine expression resolving to the effort
-                                       level word shown after the locked model name, for callers whose
-                                       scope tracks a just-committed selection. Falls back to the
-                                       server-rendered ``initial_thinking_level``.
-- default_hint (default False)       — settings only: while nothing is picked, a "default" word beside
-                                       the pill and a muted name, so the placeholder reads as what
-                                       serves instead rather than as a picked model.
-- closed_event (default "")          — DOM event the picker dispatches, bubbling, each time its popover
-                                       closes, with ``{model, thinking_level}``: for a page that saves
-                                       the pick itself.
-- stale_expr (default "")            — Alpine expression in the caller's scope that marks the pill stale
-                                       in place of ``stale``, for a page whose stale state changes live.
-
-The caller is responsible for loading ``automation/js/agent-picker.js`` (deferred).
+- picker (required)           — an `AgentPicker` (automation/picker/context.py).
+- subtitle                    — what a change affects; required unless `disabled`. Translate at the call site.
+- alt_subtitle (optional)     — shown instead of `subtitle` while the Alpine expression `alt_when` is true.
+- variant (default "pill")    — "label" makes the trigger plain text.
+- in_chat (default False)     — the menu opens above the composer, with the levels beside their label.
+- repos_expr (optional)       — Alpine expression in the page's scope for its repositories ([{repo_id}]), whose default
+                                the picker then shows.
+- stale_spec_expr (optional)  — Alpine expression for the stored model no run can use any more, where that changes live.
+- closed_event (optional)     — DOM event sent, bubbling, when the menu closes, with {model, thinking_level}.
+- disabled (default False)    — the locked trigger.
+- locked_title (optional)     — its tooltip, when it isn't locked by its session.
+- name_expr, level_expr (optional) — Alpine expressions for the locked trigger's name and level.
 {% endcomment %}
-
-{% if disabled and variant == "label" %}
-<span class="model-label model-label--locked{% if stale %} model-label--stale{% endif %}"
-      title="{% if stale %}{% translate 'This model is no longer available — start a new thread to pick another.' %}{% elif locked_title %}{{ locked_title }}{% else %}{% translate 'Locked for this conversation' %}{% endif %}"
+{% if disabled %}
+<span class="{% if variant == 'label' %}model-label{% else %}agent-pill{% if not picker.is_stale %} agent-pill--locked{% endif %}{% endif %}{% if picker.is_stale %} {% if variant == 'label' %}model-label--stale{% else %}agent-pill--stale{% endif %}{% endif %}"
+      title="{% if locked_title %}{{ locked_title }}{% elif picker.is_stale %}{% translate 'This model is no longer available. Start a new session to pick another.' %}{% else %}{% translate 'Fixed for this session' %}{% endif %}"
       aria-disabled="true">
-    <span class="model-label__name"{% if dynamic_label_expr %} x-text="{{ dynamic_label_expr }}"{% endif %}>{% if initial_model_display %}{{ initial_model_display }}{% elif initial_agent_model %}{{ initial_agent_model }}{% else %}{% translate "Pick a model" %}{% endif %}</span>
-    {% if dynamic_thinking_expr %}
-        <span class="model-label__effort" x-show="{{ dynamic_thinking_expr }}" x-cloak x-text="{{ dynamic_thinking_expr }}"></span>
-    {% elif initial_thinking_level %}
-        <span class="model-label__effort">{{ initial_thinking_level }}</span>
+    {% if variant != "label" %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
+    <span class="{% if variant == 'label' %}model-label__name{% else %}agent-pill__name{% if picker.is_unset %} agent-pill__name--default{% endif %}{% endif %}"{% if name_expr %} x-text="{{ name_expr }}"{% endif %}>{{ picker.name }}</span>
+    {% if level_expr %}
+    <span class="model-label__effort" x-show="{{ level_expr }}" x-cloak x-text="{{ level_expr }}"></span>
+    {% elif picker.level_name %}
+    <span class="model-label__effort">{{ picker.level_name }}</span>
     {% endif %}
-    {% if stale %}
-        <span class="agent-pill__stale-marker" aria-hidden="true">!</span>
+    {% if picker.is_stale %}
+    <span class="agent-pill__stale-marker" aria-hidden="true">!</span>
     {% else %}
-        {% icon "lock-closed" "model-label__lock" %}
-    {% endif %}
-</span>
-{% elif disabled %}
-<span class="agent-pill{% if stale %} agent-pill--stale{% else %} agent-pill--locked{% endif %}"
-      title="{% if stale %}{% translate 'This model is no longer available — start a new thread to pick another.' %}{% elif locked_title %}{{ locked_title }}{% else %}{% translate 'Locked for this conversation' %}{% endif %}"
-      aria-disabled="true">
-    {% if not stale %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
-    <span class="agent-pill__name{% if default_hint and not initial_agent_model %} agent-pill__name--default{% endif %}"{% if dynamic_label_expr %} x-text="{{ dynamic_label_expr }}"{% endif %}>{% if initial_model_display %}{{ initial_model_display }}{% elif initial_agent_model %}{{ initial_agent_model }}{% elif placeholder_label %}{{ placeholder_label }}{% else %}{% translate "Pick a model" %}{% endif %}</span>
-    {% if initial_effort_dots %}
-        {# The ``"12345"`` literal is the standard Django idiom for a fixed-count loop whose value isn't read. #}
-        <span class="agent-pill__effort">
-            {% icon "bolt" "agent-pill__effort-icon" %}
-            {% for _ in "12345" %}
-                <span class="agent-pill__effort-dot{% if forloop.counter <= initial_effort_dots %} agent-pill__effort-dot--on{% endif %}"></span>
-            {% endfor %}
-        </span>
-    {% endif %}
-    {% if stale %}
-        <span class="agent-pill__stale-marker" aria-hidden="true">!</span>
-    {% else %}
-        {% icon "lock-closed" "agent-pill__lock" %}
+    {% icon "lock-closed" "model-label__lock" %}
     {% endif %}
 </span>
 {% else %}
-<div x-data='agentPicker({
-        providers: {{ providers }},
-        catalogUrl: "{% url 'api:agent_models' %}",
-        initialAgentModel: "{{ initial_agent_model|default:''|escapejs }}",
-        initialThinkingLevel: "{{ initial_thinking_level|default:''|escapejs }}",
-        defaultAgentModel: "{{ default_model|default:''|escapejs }}",
-        defaultThinkingLevel: "{{ default_thinking|default:''|escapejs }}",
-        placeholderLabel: "{{ placeholder_label|default:''|escapejs }}",
-        seedDefault: {% if seed_default|default_if_none:True %}true{% else %}false{% endif %},
-        required: {% if required|default_if_none:True %}true{% else %}false{% endif %},
-        closedEvent: "{{ closed_event|default:''|escapejs }}"
-     })'
-     class="relative inline-flex{% if default_hint %} items-center gap-2{% endif %}">
+<div x-data="agentPicker(JSON.parse($el.dataset.picker), { inChat: {{ in_chat|yesno:'true,false' }}, closedEvent: '{{ closed_event|default:''|escapejs }}' })"
+     data-picker="{{ picker.config }}"
+     x-id="['agent-picker']"
+     {% if repos_expr %}x-effect="follow({{ repos_expr }})"{% endif %}
+     @keydown.escape.window="hide()"
+     class="composer-sheet-anchor{% if in_chat %} model-menu-anchor{% endif %}">
 
-    {% if default_hint %}
-    <span class="agent-picker__default-hint" x-show="!agentModelValue">{% translate "default" %}</span>
-    {% endif %}
-    {# One trigger; ``variant`` selects only its chrome, so the toggle wiring, aria contract and stale tooltip cannot drift. #}
     <button type="button"
+            x-ref="trigger"
             @click.stop="toggle()"
+            aria-haspopup="dialog"
             :aria-expanded="open"
-            {% if stale_expr %}
-            :title="({{ stale_expr }}) ? '{% translate "This model is no longer available — pick another."|escapejs %}' : pillLabel.name"
-            :class="{ '{% if variant == 'label' %}model-label--stale{% else %}agent-pill--stale{% endif %}': {{ stale_expr }} }"
-            {% else %}
-            :title="{% if stale %}'{% translate "This model is no longer available — pick another."|escapejs %}'{% else %}pillLabel.name{% endif %}"
-            {% endif %}
-            class="{% if variant == 'label' %}model-label model-label--button{% if stale and not stale_expr %} model-label--stale{% endif %}{% else %}agent-pill{% if stale and not stale_expr %} agent-pill--stale{% endif %}{% endif %}">
-        {% if variant == "label" %}
-        <span class="model-label__name" x-text="pillLabel.name"></span>
-        <span class="model-label__effort" x-show="thinkingLevel" x-cloak x-text="thinkingLevel"></span>
-        {% if stale_expr %}<span class="agent-pill__stale-marker" aria-hidden="true" x-show="{{ stale_expr }}" x-cloak>!</span>
-        {% elif stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
-        {% else %}
-        {% if stale_expr %}<span class="contents" x-show="!({{ stale_expr }})">{% icon "cpu-chip" "agent-pill__icon" %}</span>
-        {% elif not stale %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
-        <span class="agent-pill__name" x-text="pillLabel.name"{% if default_hint %} :class="{ 'agent-pill__name--default': !agentModelValue }"{% endif %}></span>
-        {% if stale_expr %}<span class="agent-pill__stale-marker" aria-hidden="true" x-show="{{ stale_expr }}" x-cloak>!</span>
-        {% elif stale %}<span class="agent-pill__stale-marker" aria-hidden="true">!</span>{% endif %}
-        <span class="agent-pill__effort" x-show="pillLabel.effortDots > 0" x-cloak>
-            {% icon "bolt" "agent-pill__effort-icon" %}
-            <template x-for="i in 5" :key="i">
-                <span class="agent-pill__effort-dot"
-                      :class="i <= pillLabel.effortDots ? 'agent-pill__effort-dot--on' : ''"></span>
-            </template>
-        </span>
-        {% icon "chevron-down" "agent-pill__caret" %}
-        {% endif %}
+            :aria-label="triggerLabel"
+            :title="spec"
+            class="{% if variant == 'label' %}model-label model-label--button{% else %}agent-pill{% endif %}"
+            :class="{ '{% if variant == 'label' %}model-label--stale{% else %}agent-pill--stale{% endif %}': isUnavailable }">
+        {% if variant != "label" %}{% icon "cpu-chip" "agent-pill__icon" %}{% endif %}
+        <span class="{% if variant == 'label' %}model-label__name{% else %}agent-pill__name{% endif %}"
+              :class="{ 'model-menu__checking': checking && !spec{% if picker.is_optional and variant != 'label' %}, 'agent-pill__name--default': !spec{% endif %} }"
+              x-text="name">{{ picker.name }}</span>
+        {% if picker.with_effort %}<span class="model-label__effort" :class="{ 'model-menu__checking': checking && !effort }" x-show="levelName(level)" x-cloak x-text="levelName(level)"></span>{% endif %}
+        <span class="agent-pill__stale-marker" aria-hidden="true" x-show="isUnavailable" x-cloak>!</span>
+        {% icon "chevron-down" "model-label__caret" %}
     </button>
 
     {% include "core/_sheet_backdrop.html" with show_expr="open" %}
-    <div x-show="open" x-cloak
+    <div data-surface class="composer-sheet model-menu{% if not in_chat %} model-menu--below{% endif %}"
+         x-ref="menu"
+         x-show="open"
+         x-cloak
          @click.outside="close()"
-         @keydown.escape.window="close()"
-         data-surface
-         class="picker-popover">
+         role="dialog"
+         :aria-labelledby="$id('agent-picker', 'title')"
+         :aria-describedby="$id('agent-picker', 'subtitle')"
+         tabindex="-1">
+        <div class="model-menu__head">
+            <div class="model-menu__titles">
+                <h2 class="model-menu__title" :id="$id('agent-picker', 'title')">{% translate "Model" %}</h2>
+                <p class="model-menu__subtitle" :id="$id('agent-picker', 'subtitle')">
+                    <span{% if alt_subtitle %} x-show="!({{ alt_when }})"{% endif %}>{{ subtitle }}</span>
+                    {% if alt_subtitle %}<span x-show="{{ alt_when }}" x-cloak>{{ alt_subtitle }}</span>{% endif %}
+                </p>
+            </div>
+            <button type="button" class="composer-sheet__close model-menu__close" @click="hide()" aria-label="{% translate 'Close' %}">
+                {% icon "x-mark" "h-4 w-4" %}
+            </button>
+        </div>
 
-        {% include "core/_sheet_head.html" with title=_("Model") close_expr="close()" %}
+        {% if not picker.providers %}
+        <p class="model-menu__empty">
+            {% if picker.is_admin %}
+            {% translate "No model provider is enabled." %}
+            <a href="{% url 'site_configuration' 'providers' %}" class="model-menu__link">{% translate "Open providers" %}</a>
+            {% else %}
+            {% translate "No model provider is enabled. Ask an admin to enable one." %}
+            {% endif %}
+        </p>
+        {% else %}
+        <p class="model-menu__warning model-menu__warning--top" role="status" x-show="notice" x-cloak x-text="notice"></p>
 
-        <div class="agent-popover__section">
-            <div class="mb-1 label-caps text-text-faint">{% translate "Provider" %}</div>
-            <template x-for="p in providers" :key="p.slug">
-                <button type="button" @click="selectProvider(p.slug)"
-                        class="env-popover__row"
-                        :class="{ 'env-popover__row--selected': selectedProvider === p.slug }">
-                    <div class="env-popover__row-body">
-                        <div class="env-popover__row-head">
-                            <span class="env-popover__row-name" x-text="p.label"></span>
-                        </div>
-                    </div>
+        <div class="model-menu__search">
+            {% icon "magnifying-glass" "model-menu__search-icon" %}
+            <input type="search"
+                   x-ref="search"
+                   x-model="query"
+                   @input="search()"
+                   @keydown.arrow-down.prevent="move(1)"
+                   @keydown.arrow-up.prevent="move(-1)"
+                   @keydown.enter.prevent="pickActive()"
+                   :placeholder="searchPlaceholder"
+                   aria-label="{% translate 'Search models' %}"
+                   role="combobox"
+                   aria-autocomplete="list"
+                   :aria-expanded="open"
+                   :aria-controls="$id('agent-picker', 'list')"
+                   :aria-activedescendant="active < 0 ? null : $id('agent-picker', active)"
+                   autocomplete="off">
+        </div>
+
+        <div class="model-menu__providers" x-show="showsAll && !typed && catalog?.length > 1" x-cloak>
+            <template x-for="provider in catalog || []" :key="provider.slug">
+                <button type="button" @click="jump(provider.slug)">
+                    <span x-text="provider.label"></span>
+                    <span class="model-menu__count" x-text="provider.rows.length || ''"></span>
                 </button>
             </template>
-            {# Fresh installs, an all-disabled provider table, or a DB outage that drained #}
-            {# the cached snapshot all surface here. Without this hint the popover looks #}
-            {# broken (provider list empty, no model picker, no diagnostic). #}
-            <div x-show="providers.length === 0" class="env-popover__empty" x-cloak>
-                {% translate "No enabled providers — configure one in the Providers section." %}
-            </div>
         </div>
 
-        <div class="agent-popover__section" x-show="selectedProvider" x-cloak>
-            <div x-show="providerHint" role="note"
-                 class="text-xs text-text-faint mb-1"
-                 x-text="providerHint" x-cloak></div>
-
-            <input type="search" x-ref="search" x-model="query"
-                   @keydown.enter.prevent="submitFreeText()"
-                   placeholder="{% translate 'Model name…' %}"
-                   class="picker-popover__search mb-1">
-
-            <div x-show="catalog.status === 'loading'" aria-live="polite"
-                 class="env-popover__empty" x-cloak>
-                {% translate "Loading models…" %}
-            </div>
-
-            <div class="max-h-48 overflow-auto scrollbar-thin"
-                 x-show="catalog.status !== 'loading'" x-cloak>
-                <template x-for="m in filteredModels" :key="m">
-                    <button type="button" @click="selectModel(m)"
-                            class="env-popover__row"
-                            :class="{ 'env-popover__row--selected': modelName === m }">
-                        <div class="env-popover__row-body">
-                            <div class="env-popover__row-head">
-                                <span class="env-popover__row-name" x-text="m"></span>
-                            </div>
-                        </div>
-                    </button>
-                </template>
-                <div x-show="filteredModels.length === 0 && !query.trim() && !providerHint" class="env-popover__empty">
-                    {% translate "No models match" %}
-                </div>
-                <button type="button" x-show="query.trim()" x-cloak
-                        @click="submitFreeText()"
-                        class="env-popover__row env-popover__row--auto">
-                    <div class="env-popover__row-body">
-                        <div class="env-popover__row-head">
-                            <span class="env-popover__row-name">
-                                {% translate "Use exact name:" %}
-                                <span class="font-mono" x-text="query"></span>
-                            </span>
-                        </div>
-                    </div>
-                </button>
-            </div>
+        <div class="model-menu__list scrollbar-thin" x-ref="list" role="listbox" tabindex="-1" :id="$id('agent-picker', 'list')" aria-label="{% translate 'Models' %}">
+            <template x-for="group in groups" :key="group.key">
+                <section role="group" :aria-label="group.label" :data-group="group.key">
+                    <template x-if="group.label">
+                        <h3 class="model-menu__label"><span x-text="group.label"></span><span class="model-menu__count" x-text="group.count"></span></h3>
+                    </template>
+                    <template x-if="group.note"><p class="model-menu__none" x-text="group.note"></p></template>
+                    <template x-if="group.warning">
+                        <p class="model-menu__warning"><span x-text="group.warning"></span> <button type="button" class="model-menu__link" @click="load({ again: true })">{% translate "Try again" %}</button></p>
+                    </template>
+                    <template x-if="group.loading">
+                        <div class="model-menu__skeleton" role="status" aria-label="{% translate 'Loading models…' %}"><i></i><i></i><i></i><i></i><i></i></div>
+                    </template>
+                    <template x-for="row in group.rows" :key="row.key">
+                        <button type="button"
+                                role="option"
+                                class="model-menu__row"
+                                :class="{ 'model-menu__row--active': row.index === active, 'model-menu__row--picked': row.picked, 'model-menu__row--quiet': row.quiet }"
+                                :id="$id('agent-picker', row.index)"
+                                :aria-selected="Boolean(row.picked)"
+                                :data-index="row.index"
+                                :title="row.title"
+                                tabindex="-1"
+                                @mousemove="active = row.index"
+                                @click="pick(row)">
+                            <span class="model-menu__name" :class="{ 'model-menu__checking': checking && !row.spec }"><span class="model-menu__org" x-text="row.org"></span><span x-text="row.name"></span></span>
+                            <span class="model-menu__tag" x-show="row.isDefault">{% translate "Default" %}</span>
+                            <span class="model-menu__aside" :class="{ 'model-menu__checking': checking && !row.spec }" x-show="row.aside" x-text="row.aside"></span>
+                            {% icon "check" "model-menu__check" %}
+                        </button>
+                    </template>
+                </section>
+            </template>
         </div>
 
-        {% if with_effort|default_if_none:True %}
-        <div class="agent-popover__section agent-popover__effort">
-            <span class="agent-popover__effort-label text-text-muted">
-                {% icon "bolt" "agent-pill__effort-icon" %}
-                {% translate "Effort" %}
-            </span>
-            <div class="agent-popover__effort-dots">
-                <template x-for="(lvl, idx) in LEVELS" :key="lvl">
-                    <button type="button" @click="selectEffort(lvl)"
-                            :title="lvl"
-                            :aria-label="lvl"
-                            class="agent-pill__effort-dot h-2.5 w-2.5"
-                            :class="{ 'agent-pill__effort-dot--on': LEVELS.indexOf(thinkingLevel) >= idx }"></button>
-                </template>
-                {% if allow_off %}
-                <button type="button" @click="selectEffort('off')"
-                        class="agent-popover__effort-off"
-                        :class="{ 'agent-popover__effort-off--on': thinkingLevel === 'off' }">
-                    {% translate "Off" %}
-                </button>
+        <div class="model-menu__switch" x-show="canShorten && !typed">
+            <button type="button" class="model-menu__row model-menu__row--quiet" @click="toggleAll()">
+                <span class="model-menu__chevron model-menu__chevron--back" x-show="browse" x-cloak>{% icon "chevron-right" "h-full w-full" %}</span>
+                <span class="model-menu__name" x-show="!browse">{% translate "All models" %}</span>
+                <span class="model-menu__name" x-show="browse" x-cloak>{% translate "Back to recent" %}</span>
+                <span class="model-menu__count" x-show="catalog && !browse" x-text="models.length"></span>
+                <span class="model-menu__chevron" x-show="!browse">{% icon "chevron-right" "h-full w-full" %}</span>
+            </button>
+        </div>
+
+        {% if picker.with_effort %}
+        <div class="model-menu__effort{% if not in_chat %} model-menu__effort--stacked{% endif %}">
+            <div class="model-menu__effort-head">
+                <span :id="$id('agent-picker', 'effort')">{% translate "Effort" %}</span>
+                {% if not in_chat %}
+                <span x-show="!effort" x-text="defaultLevelText"></span>
+                <button type="button" class="model-menu__link" x-show="effort" x-cloak @click="effort = ''; $refs.menu.focus()">{% translate "Use default" %}</button>
                 {% endif %}
+            </div>
+            <div class="model-menu__levels"
+                 role="radiogroup"
+                 :aria-labelledby="$id('agent-picker', 'effort')"
+                 @keydown.arrow-right.prevent="moveLevel(1, $event)"
+                 @keydown.arrow-down.prevent="moveLevel(1, $event)"
+                 @keydown.arrow-left.prevent="moveLevel(-1, $event)"
+                 @keydown.arrow-up.prevent="moveLevel(-1, $event)">
+                <template x-for="[value, name] in levels" :key="value">
+                    <button type="button"
+                            role="radio"
+                            :aria-checked="value === checkedLevel"
+                            :tabindex="isLevelTabStop(value) ? 0 : -1"
+                            @click="effort = value"
+                            x-text="name"></button>
+                </template>
             </div>
         </div>
         {% endif %}
-
-        {# "Use default" reverts to the empty (= configured default) state. Only rendered #}
-        {# in settings (``seed_default=False``); run-time pickers always submit a concrete #}
-        {# value, so an "unset" affordance there would silently break the form. #}
-        {% if not seed_default|default_if_none:True %}
-        <div class="agent-popover__section">
-            <button type="button"
-                    @click="clearSelection()"
-                    x-show="agentModelValue || thinkingLevel"
-                    x-cloak
-                    class="text-xs text-text-muted hover:text-text">
-                {% translate "Use default" %}
-            </button>
-        </div>
         {% endif %}
     </div>
 
-    {% comment %}
-    The model input is sr-only rather than ``type="hidden"`` because the HTML5
-    constraint-validation spec bars hidden inputs from validation — ``required``
-    on a hidden input is silently ignored. The sr-only pattern keeps the field
-    out of the visual layout while leaving it in the validation flow so the
-    browser refuses to submit an empty selection. Settings pickers pass
-    ``required=False`` because an empty submission is a meaningful save state
-    ("use the configured default"), so the input is rendered ``type="hidden"``
-    instead — keeping it out of the validation flow entirely.
-    {% endcomment %}
-    <template x-if="required">
-        <input type="text" class="sr-only" tabindex="-1" aria-hidden="true"
-               x-ref="modelInput"
-               name="{{ field_name_model|default:'agent_model' }}"
-               :value="agentModelValue"
-               :required="!agentModelValue"
-               @invalid="handleInvalidModel($event)">
-    </template>
-    <template x-if="!required">
-        <input type="hidden"
-               name="{{ field_name_model|default:'agent_model' }}"
-               :value="agentModelValue">
-    </template>
-    {% if with_effort|default_if_none:True %}
-    <input type="hidden" name="{{ field_name_thinking|default:'agent_thinking_level' }}" :value="thinkingLevel">
+    <input type="hidden" name="{{ picker.field_name_model }}" value="{{ picker.spec }}" :value="spec" x-effect="announce()">
+    {% if picker.with_effort %}
+    <input type="hidden" name="{{ picker.field_name_thinking }}" value="{{ picker.thinking_level }}" :value="effort"{% if stale_spec_expr %} x-effect="staleSpec = {{ stale_spec_expr }}"{% endif %}>
     {% endif %}
 </div>
 {% endif %}

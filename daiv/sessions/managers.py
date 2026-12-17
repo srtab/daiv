@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from accounts.models import User
     from sessions.models import MergeRequestOwnership, Run, RunArtifact, Session, ToolResultMedia
 
+RECENT_MODELS_SESSIONS = 200
+
 
 def _viewable_repo_ids(user: User) -> models.QuerySet:
     """The repositories ``user`` can read, as a subquery; resolving their platform identity reads the DB once."""
@@ -155,6 +157,12 @@ class SessionQuerySet(models.QuerySet["Session"]):
         if user.is_admin:
             return self.all()
         return self.owned_by(user)
+
+    def recent_agent_models(self, user: User) -> list[str]:
+        """The models of the newest sessions ``user`` started, newest first, each once. Reads a bounded number of
+        sessions, and takes the models from them in Python, so it stays on ``session_user_active_idx``."""
+        newest = self.filter(user=user).order_by("-last_active_at").values_list("agent_model", flat=True)
+        return list(dict.fromkeys(filter(None, newest[:RECENT_MODELS_SESSIONS])))
 
     def visible_to(self, user: User) -> models.QuerySet[Session]:
         """Sessions the user may view: ownership OR a repository they can currently read, and never one that fetched a

@@ -16,7 +16,14 @@ from mcp_connectors.services import deduped_pool_rows
 from sandbox_envs.models import SandboxEnvironment
 
 from core.models import ThinkingLevelChoices
-from sessions.admission import AdmissionError, RepoAccessError, assert_repo_access, check_agent_override
+from sessions.admission import (
+    AdmissionError,
+    RepoAccessError,
+    assert_repo_access,
+    check_agent_override,
+    check_model_available,
+    fill_account_defaults,
+)
 from sessions.validators import validate_repo_list
 
 
@@ -131,12 +138,19 @@ class AgentRunFieldsMixin(forms.Form):
         except AdmissionError as err:
             self.add_error("agent_model", str(err))
 
-        repos = cleaned.get("repos") or []
-        if self.user is not None and repos:
+        repo_ids = [entry["repo_id"] for entry in cleaned.get("repos") or []]
+        if self.user is not None and repo_ids:
             try:
-                assert_repo_access(self.user, [entry["repo_id"] for entry in repos])
+                assert_repo_access(self.user, repo_ids)
             except RepoAccessError as err:
                 self.add_error("repos", err.named())
+        # A refused repository leaves ``repos`` in error: say nothing of the model it sets.
+        if not self.has_error("repos") and not self.has_error("agent_model"):
+            defaults = fill_account_defaults(self.mcp_owner, cleaned["agent_model"], cleaned["agent_thinking_level"])
+            try:
+                check_model_available(defaults.agent_model, repo_ids)
+            except AdmissionError as err:
+                self.add_error("agent_model", str(err))
 
         # Absent leaves the stored selection alone, matching the chat endpoint
         # (``chat/api/views.py``); an empty list is a real answer and still diffs.

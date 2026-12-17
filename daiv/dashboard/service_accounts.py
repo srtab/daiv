@@ -4,15 +4,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from mcp_connectors.listing import ServerList
 from mcp_connectors.models import MCPServer
+from sessions.models import Session
 
 from accounts.managers import EXPIRES_SOON_DAYS
 from accounts.models import APIKey
 from accounts.subscribers import RepositorySubscribers
 from automation.agent.model_spec import canonical_model_spec
-from automation.picker.context import agent_picker_context
+from automation.picker.context import AgentPicker
+from automation.picker.defaults import AgentDefault
 from codebase.authorization import runnable_repo_ids
 from codebase.models import ServiceAccountRepository
 
@@ -66,10 +69,20 @@ class ServiceAccountPage:
         """The account's default model as the picker seeds it, ``provider:model``."""
         return canonical_model_spec(self.account.default_agent_model)
 
-    def model_picker(self) -> dict:
-        """The Model section's picker, seeded with the account's defaults."""
-        return agent_picker_context(
-            initial_model=self.default_model, initial_thinking_level=self.account.default_agent_thinking_level
+    def model_picker(self) -> AgentPicker:
+        """The Model section's picker. Unset, each repository decides, then the site, so it names no model."""
+        return AgentPicker(
+            model=self.default_model,
+            thinking_level=self.account.default_agent_thinking_level,
+            default=AgentDefault("use", "", ""),
+            default_name=_("Repository or site"),
+            default_label=_("Repository or site default"),
+            level_varies=True,
+            recent_models=Session.objects.recent_agent_models(self.viewer),
+            is_admin=self.viewer.is_admin,
+            stale=self.account.cant_run,
+            field_name_model="default_agent_model",
+            field_name_thinking="default_agent_thinking_level",
         )
 
     def repository_rows(self) -> list[RepositoryRow]:

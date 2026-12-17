@@ -204,13 +204,13 @@ A repository can use different models from the site's, for example smaller model
 
 The model for a run comes from the first source in this list that sets one, highest priority first:
 
-1. **A model picked for the run**, in the agent picker or as `agent_model` through the API and MCP.
+1. **A model picked for the run**, in the [model picker](../features/sessions.md#pick-a-model-and-effort) or as `agent_model` through the API and MCP. A picker left on its default picks none.
 2. **A service account's default model**, for a job of that account that starts a new session and names no model, set in the **Model** section of the account's page (see [Service accounts](../getting-started/accounts.md#service-accounts)).
 3. **The `daiv-max` issue label**, described in [Issue addressing](../features/issue-addressing.md#max-mode). Max mode uses the site's max thinking level, not `thinking_level`.
 4. **The `models` section of `.daiv.yml`.**
 5. **Site settings**: environment variables or the Site Configuration page.
 
-DAIV tries the model from the highest source that sets one first. The `models.agent` model and fallback follow it, or the site's models where the file sets none.
+DAIV tries the model from the highest source that sets one first. The `models.agent` model and fallback follow it, or the site's models where the file sets none. DAIV skips one of those that it can't use, for example because its provider is switched off.
 
 ### Agent
 
@@ -235,7 +235,7 @@ The diff to metadata agent generates pull request titles, descriptions and commi
 
 ### Skill and subagent models
 
-Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the **Models** tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker and effort dots, including **Off**, and an empty row shows what it inherits.
+Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the **Models** tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under **Configuration** → **Agent** → **Subagent models**. Each of those rows has a model picker with an **Effort**, including **Off**, and a row left on its default shows what it inherits.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
