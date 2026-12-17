@@ -37,7 +37,7 @@ from sessions.merge_request_runs.schemas import MergeRequestTarget
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import THREAD_NOT_FOUND, asubmit_jobs
 from sessions.services import RepoTarget, alist_user_runs
-from sessions.validators import MAX_REPOS_PER_BATCH, TOO_MANY_REPOS
+from sessions.validators import MAX_REPOS_PER_BATCH, TOO_MANY_REPOS, max_handoff_repositories
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn
 from codebase.authorization import asearch_viewable_repositories
@@ -977,6 +977,8 @@ async def schedule_job(
 
     specs = [spec if isinstance(spec, RepoScheduleSpec) else RepoScheduleSpec(**spec) for spec in repos]
     repo_dicts = [{"repo_id": s.repo_id, "ref": s.ref or ""} for s in specs]
+    if len(repo_dicts) > (limit := max_handoff_repositories()):
+        return {"error": TOO_MANY_REPOS.format(limit=limit)}
 
     try:
         agent_model, agent_thinking_level = check_agent_override(agent_model, agent_thinking_level)

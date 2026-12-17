@@ -239,7 +239,10 @@ async def test_schedule_job_over_the_hand_off_limit_is_refused_naming_it(monkeyp
 
     monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
     user = await _user("sj_limit")
-    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+    with (
+        patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)),
+        patch("mcp_api.server.aassert_repo_access", new=AsyncMock()) as access,
+    ):
         data = await schedule_job(
             name="x",
             prompt="p",
@@ -249,6 +252,7 @@ async def test_schedule_job_over_the_hand_off_limit_is_refused_naming_it(monkeyp
         )
 
     assert data == {"error": "At most 3 repositories allowed per submission."}
+    access.assert_not_awaited()
     assert not await ScheduledJob.objects.filter(user=user).aexists()
 
 
