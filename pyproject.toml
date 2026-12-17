@@ -85,7 +85,7 @@ dev = [
   "import-linter==2.17",
   "openevals==0.2.6",
   "prek==0.6.1",
-  "pyproject-fmt==2.31.4",
+  "pyproject-fmt==2.31.5",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",
