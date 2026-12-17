@@ -770,3 +770,53 @@ def test_an_unusable_default_model_fails_the_schedule_alone(service_account, adm
     assert notice.recipient_id == admin_user.pk
     assert "RT's default model, off:model-x, is no longer available. Pick another on RT's page" in notice.body
     assert not Notification.objects.filter(event_type=EventType.SERVICE_ACCOUNT_MODEL_REFUSED).exists()
+
+
+def _dispatch_at(monkeypatch, now: datetime) -> list[ScheduledJob]:
+    """Run one dispatcher pass at ``now``, returning the schedules it started."""
+
+    class _At(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    started = []
+
+    def _submit(**kwargs):
+        started.append(kwargs["scheduled_job"])
+        return MagicMock(runs=[MagicMock()], batch_id=uuid.uuid4())
+
+    monkeypatch.setattr("schedules.tasks.datetime", _At)
+    with patch("sessions.services.submit_batch_runs", side_effect=_submit):
+        dispatch_scheduled_jobs_cron_task.func()
+    return started
+
+
+@pytest.mark.django_db
+def test_a_pass_moves_the_schedules_to_a_new_time_zone_before_it_picks_the_due_ones(member_user, monkeypatch):
+    monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
+    run_at = datetime(2027, 1, 10, 10, tzinfo=UTC)
+    once = ScheduledJob.objects.create(
+        user=member_user,
+        name="once",
+        prompt="do stuff",
+        repos=[{"repo_id": "acme/repo", "ref": ""}],
+        frequency=Frequency.ONCE,
+        run_at=run_at,
+        next_run_at=run_at,
+    )
+    daily = _due_daily(member_user)
+    ScheduledJob.objects.filter(pk=daily.pk).update(next_run_at=datetime(2027, 1, 11, 9, tzinfo=UTC))
+
+    passes = [
+        _dispatch_at(monkeypatch, moment)
+        for moment in (
+            datetime(2027, 1, 10, 9, 0, 30, tzinfo=UTC),
+            datetime(2027, 1, 11, 8, 0, 30, tzinfo=UTC),
+            datetime(2027, 1, 11, 9, 0, 30, tzinfo=UTC),
+        )
+    ]
+
+    assert passes == [[once], [daily], []]
+    daily.refresh_from_db()
+    assert daily.next_run_at == datetime(2027, 1, 12, 8, tzinfo=UTC)

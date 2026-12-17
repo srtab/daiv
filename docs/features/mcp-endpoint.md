@@ -147,7 +147,7 @@ DAIV writes the merge or pull request description only when it first creates the
 | `daily`, `weekdays` | `time`, as `HH:MM` in 24-hour form. |
 | `weekly` | `time`, plus `days_of_week`, a list of days from 0 (Sunday) to 6 (Saturday). It defaults to Monday. |
 | `custom` | `cron_expression`, a five-field cron expression. |
-| `once` | `run_at`, an ISO 8601 date and time in the future. DAIV tolerates about 60 seconds in the past. A value without an offset is read in the server's [time zone](../reference/env-variables.md#time-zone). |
+| `once` | `run_at`, an ISO 8601 date and time in the future. DAIV tolerates about 60 seconds in the past. A value without an offset is read in the instance's [time zone](../reference/env-variables.md#time-zone). |
 | `hourly` | None. |
 
 New schedules are always enabled. The response includes the schedule `id` and the computed `next_run_at`. To edit, disable or delete a schedule, use the dashboard.

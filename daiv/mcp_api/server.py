@@ -45,6 +45,7 @@ from codebase.base import RepoId  # noqa: TC001 - runtime type for MCPServer
 from codebase.models import LANGUAGE_MATCH_MIN_SHARE
 from core.conf import settings as core_settings
 from core.models import ThinkingLevelChoices  # noqa: TC001 - runtime literal for MCPServer
+from core.site_settings import site_settings
 from daiv import __version__
 from mcp_api.auth import DjangoTokenVerifier, get_current_user
 from schedules.models import Frequency, Intent, ScheduledJob  # noqa: TC001 - runtime literal for MCPServer
@@ -921,8 +922,8 @@ async def schedule_job(
         str | None,
         Field(
             description=(
-                "ISO-8601 datetime for a one-off 'once' schedule. Naive values use the server"
-                " timezone; offsets are honored. Must be a future time (up to ~60s in the past is tolerated)."
+                "ISO-8601 datetime for a one-off 'once' schedule. Naive values use the instance's"
+                " time zone; offsets are honored. Must be a future time (up to ~60s in the past is tolerated)."
             )
         ),
     ] = None,
@@ -1003,7 +1004,7 @@ async def schedule_job(
         if parsed_run_at is None:
             return {"error": "Invalid run_at; expected an ISO-8601 datetime (e.g. '2026-07-01T09:00:00')."}
         if timezone.is_naive(parsed_run_at):
-            parsed_run_at = timezone.make_aware(parsed_run_at)
+            parsed_run_at = timezone.make_aware(parsed_run_at, site_settings.tzinfo)
 
     try:
         env_row = await aresolve_environment(mcp_user, environment)

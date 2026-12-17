@@ -1,14 +1,18 @@
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, Mock, patch
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
 
 from deepagents.backends.protocol import BackendProtocol
 from deepagents.middleware.memory import MemoryMiddleware
-from langchain.agents.middleware import ModelFallbackMiddleware
+from langchain.agents.middleware import ModelFallbackMiddleware, ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.runnables import RunnableLambda
 
 from automation.agent.chat_models import ChatOpenRouter
 from automation.agent.constants import REPO_PATH
-from automation.agent.diff_to_metadata.graph import create_diff_to_metadata_graph
+from automation.agent.diff_to_metadata.graph import create_diff_to_metadata_graph, dynamic_system_prompt
 from automation.agent.diff_to_metadata.prompts import memory_section
 from automation.agent.middlewares.memory import AgentsMemoryMiddleware
 from automation.agent.workspace.backends import build_disk_workspace_backend
@@ -117,3 +121,16 @@ async def test_fallback_attempt_carries_no_openrouter_cache_control():
         (primary, OPENROUTER_CACHE_SETTINGS),
         (fallback, {}),
     ]
+
+
+def test_the_prompt_gives_the_date_of_the_active_time_zone(monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.now", lambda: datetime(2026, 12, 31, 23, 30, tzinfo=UTC))
+    request = ModelRequest(
+        model=MagicMock(), messages=[], system_prompt=None, tools=[], state=MagicMock(), runtime=MagicMock()
+    )
+    seen = []
+
+    with timezone.override(ZoneInfo("Europe/Berlin")):
+        dynamic_system_prompt.wrap_model_call(request, lambda req: seen.append(req.system_prompt))
+
+    assert "Current date: 01 January, 2027." in seen[0]

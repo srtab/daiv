@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from django.utils import timezone
@@ -9,6 +9,7 @@ from mcp_connectors.models import MCPServer
 from pydantic import ValidationError as PydanticValidationError
 
 from accounts.models import User
+from core.site_settings import site_settings
 from schedules.models import Frequency, Intent, ScheduledJob
 from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
@@ -173,6 +174,25 @@ async def test_schedule_job_once_naive_datetime_is_coerced_to_aware():
     assert data["next_run_at"] is not None
     job = await ScheduledJob.objects.aget(user=user, name="OneOffNaive")
     assert timezone.is_aware(job.run_at)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_schedule_job_once_naive_datetime_is_read_in_the_instance_time_zone(monkeypatch):
+    from mcp_api.server import schedule_job
+
+    monkeypatch.setitem(site_settings.__dict__, "time_zone", "Europe/Berlin")
+    user = await _user("sj7b")
+    with patch("mcp_api.server.get_current_user", new=AsyncMock(return_value=user)):
+        data = await schedule_job(
+            name="OneOffBerlin",
+            prompt="p",
+            repos=[{"repo_id": "a/b", "ref": ""}],
+            frequency=Frequency.ONCE,
+            run_at="2099-01-10T10:00:00",
+        )
+    assert "error" not in data
+    job = await ScheduledJob.objects.aget(user=user, name="OneOffBerlin")
+    assert job.run_at == datetime(2099, 1, 10, 9, tzinfo=UTC)
 
 
 @pytest.mark.django_db(transaction=True)

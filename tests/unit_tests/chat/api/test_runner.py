@@ -6,6 +6,9 @@ import json
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
 
 import pytest
 from ag_ui.core.events import CustomEvent, EventType
@@ -200,6 +203,20 @@ async def test_run_to_relay_establishes_own_thread_sensitive_context(fake_redis)
 
     await runner.run_to_relay(_stub_streamer(_events))
     assert seen and seen[0] is not None
+
+
+async def test_a_run_reads_and_shows_times_in_the_instance_time_zone(fake_redis, monkeypatch):
+    monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
+    seen = []
+
+    async def _events():
+        seen.append(timezone.get_current_timezone())
+        seen.append(await sync_to_async(timezone.get_current_timezone)())
+        yield CustomEvent(type=EventType.CUSTOM, name="ok", value=1)
+
+    await runner.run_to_relay(_stub_streamer(_events))
+
+    assert seen == [ZoneInfo("Europe/Berlin")] * 2
 
 
 @pytest.mark.django_db(transaction=True)

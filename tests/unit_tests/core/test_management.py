@@ -1,6 +1,7 @@
 import signal
 from io import StringIO
 from unittest.mock import Mock, patch
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.sites.models import Site
@@ -56,6 +57,50 @@ class TestDbWorker:
 
         start.assert_called_once_with("w")
         upstream_run.assert_called_once()
+
+    @pytest.mark.django_db
+    def test_its_worker_runs_each_task_in_the_time_zone_saved_by_then(
+        self, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        from django.utils import timezone
+
+        from django_tasks_db.management.commands import db_worker as upstream
+
+        from core.models import SiteConfiguration
+
+        zones = []
+        monkeypatch.setattr(
+            upstream.Worker, "run_task", lambda worker, result: zones.append(timezone.get_current_timezone())
+        )
+        worker = self._worker()
+        config = SiteConfiguration.objects.get_instance()
+
+        for zone in ("Europe/Berlin", "Asia/Tokyo"):
+            config.time_zone = zone
+            with django_capture_on_commit_callbacks(execute=True):
+                config.save()
+            worker.run_task(Mock())
+
+        assert zones == [ZoneInfo("Europe/Berlin"), ZoneInfo("Asia/Tokyo")]
+        assert timezone.get_current_timezone() == ZoneInfo("Europe/Lisbon")
+
+    def test_its_worker_runs_a_task_in_the_default_zone_when_the_cache_is_down(self, monkeypatch, caplog):
+        from django.utils import timezone
+
+        from django_tasks_db.management.commands import db_worker as upstream
+
+        from core.models import SiteConfiguration
+
+        zones = []
+        monkeypatch.setattr(
+            upstream.Worker, "run_task", lambda worker, result: zones.append(timezone.get_current_timezone())
+        )
+
+        with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", side_effect=ConnectionError("cache down")):
+            self._worker().run_task(Mock())
+
+        assert zones == [timezone.get_default_timezone()]
+        assert "Could not read the instance's time zone" in caplog.text
 
     def test_the_command_runs_that_worker(self, monkeypatch):
         from django_tasks_db.management.commands import db_worker as upstream

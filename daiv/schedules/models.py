@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from datetime import time as dt_time
 from typing import TYPE_CHECKING, Self
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.utils import dateformat, timezone
 from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
 from django.utils.translation import gettext_lazy as _
@@ -16,12 +18,17 @@ from django_extensions.db.models import TimeStampedModel
 from sessions.validators import validate_repo_list
 
 from automation.picker.display import MODEL_NAME_MAX_LEN, display_model_name, display_thinking_level
-from core.models import ThinkingLevelChoices
+from core.constants import DEFAULT_TIME_ZONE
+from core.models import SiteConfiguration, ThinkingLevelChoices
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import tzinfo
 
     from accounts.models import User
+
+logger = logging.getLogger("daiv.schedules")
 
 
 class Frequency(models.TextChoices):
@@ -252,6 +259,46 @@ class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
     def current(self, *, since: datetime) -> Self:
         """Enabled schedules, and disabled ones that last ran at or after ``since``."""
         return self.filter(models.Q(is_enabled=True) | models.Q(last_run_at__gte=since))
+
+    def follow_time_zone(self, now: datetime | None = None) -> None:
+        """Move the schedules to the instance's time zone when it is not the one their next runs were computed in, and
+        record it on the site configuration (:meth:`ScheduledJob.move_time_zone`).
+
+        The site configuration's row stays locked while they move, so a configuration save, a ``migrate`` and a
+        dispatcher pass move them once. With no row and the default zone, it creates none.
+        """
+        now = now or timezone.now()
+        with transaction.atomic():
+            config = SiteConfiguration.objects.select_for_update().filter(pk=1).first()
+            if config is None:
+                if site_settings.resolve("time_zone", None) == DEFAULT_TIME_ZONE:
+                    return
+                SiteConfiguration.objects.get_or_create(pk=1)
+                config = SiteConfiguration.objects.select_for_update().get(pk=1)
+            previous = config._last_time_zone or DEFAULT_TIME_ZONE
+            current = site_settings.resolve("time_zone", config)
+            if current == previous:
+                return
+            moving = self.select_for_update().filter(
+                models.Q(frequency=Frequency.ONCE, run_count=0, run_at__isnull=False)
+                | (~models.Q(frequency=Frequency.ONCE) & models.Q(is_enabled=True, next_run_at__gt=now))
+            )
+            for schedule in moving:
+                try:
+                    fields = schedule.move_time_zone(ZoneInfo(previous), ZoneInfo(current), now)
+                except ValueError:
+                    # Its cron no longer parses; the dispatcher records the failure when it comes due.
+                    logger.exception(
+                        "Could not move scheduled job pk=%d (%s) to %s; its next run stays",
+                        schedule.pk,
+                        schedule.name,
+                        current,
+                    )
+                    continue
+                if fields:
+                    schedule.save(update_fields=[*fields, "modified"])
+            SiteConfiguration.objects.filter(pk=1).update(_last_time_zone=current)
+        logger.info("Moved the schedules from %s to %s", previous, current)
 
 
 class ScheduledJobManager(models.Manager.from_queryset(ScheduledJobQuerySet)):
@@ -519,11 +566,12 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
 
         raise ValueError(f"Unknown frequency: {self.frequency}")
 
-    def compute_next_run(self, after: datetime | None = None) -> None:
+    def compute_next_run(self, after: datetime | None = None, zone: tzinfo | None = None) -> None:
         """Compute and set ``next_run_at`` based on the cron expression and timezone.
 
-        The next fire time is calculated in the project's local timezone so
-        that DST transitions are handled correctly, then stored as UTC.
+        The next fire time is calculated in ``zone``, the instance's time zone unless given, so that DST transitions
+        are handled correctly, then stored as UTC. It reads the setting rather than the active zone, which an MCP
+        handler does not have.
 
         Raises:
             ValueError: If the frequency/cron configuration is invalid.
@@ -539,10 +587,37 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
         if after is None:
             after = timezone.now()
 
-        local_now = timezone.localtime(after)
+        local_now = timezone.localtime(after, zone or site_settings.tzinfo)
         cron_iter = croniter(self.get_effective_cron(), local_now)
         next_local = cron_iter.get_next(datetime)
         self.next_run_at = next_local.astimezone(UTC)
+
+    def move_time_zone(self, previous: tzinfo, current: tzinfo, now: datetime) -> list[str]:
+        """Keep the clock times this schedule was computed for in ``previous`` in ``current``, returning the mutated
+        field names.
+
+        A one-off that has not run keeps its clock time, paused or not, and only an enabled one is armed; a moment that
+        has passed fires at the dispatcher's next pass. An armed recurring schedule gets its first tick in ``current``
+        after the later of ``now`` and its last run's clock time there, so nothing runs twice on the day of a westward
+        change. An overdue one keeps its catch-up run, and a paused one computes its next run when it resumes.
+        """
+
+        def same_clock(moment: datetime) -> datetime:
+            return timezone.make_aware(timezone.localtime(moment, previous).replace(tzinfo=None), current)
+
+        if self.frequency == Frequency.ONCE:
+            if self.run_at is None or self.is_fired_one_off:
+                return []
+            self.run_at = same_clock(self.run_at)
+            if not self.is_enabled:
+                return ["run_at"]
+            self.next_run_at = self.run_at
+            return ["run_at", "next_run_at"]
+        if not self.is_enabled or self.next_run_at is None or self.next_run_at <= now:
+            return []
+        after = max(now, same_clock(self.last_run_at)) if self.last_run_at else now
+        self.compute_next_run(after=after, zone=current)
+        return ["next_run_at"]
 
 
 class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):

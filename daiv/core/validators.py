@@ -1,6 +1,8 @@
-"""Validation shared by configured search endpoints and their runtime clients."""
+"""Validation of site settings shared by their forms, their models and the clients that read them."""
 
+import functools
 from urllib.parse import urlsplit
+from zoneinfo import available_timezones
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
@@ -33,3 +35,18 @@ def validate_searxng_url(value: str) -> None:
         URLValidator(schemes=["http", "https"])(validation_url)
     except ValueError, ValidationError:
         raise ValidationError(message, code="invalid") from None
+
+
+@functools.cache
+def time_zone_names() -> frozenset[str]:
+    """Every IANA time zone name this system knows."""
+    return frozenset(available_timezones())
+
+
+def validate_time_zone(value: str) -> None:
+    if value not in time_zone_names():
+        raise ValidationError(
+            _("“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon."),
+            code="invalid",
+            params={"value": value},
+        )

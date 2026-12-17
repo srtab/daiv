@@ -25,12 +25,15 @@ import contextvars
 import logging
 from typing import TYPE_CHECKING
 
+from django.utils import timezone
+
 from ag_ui.core.events import EventType, RunErrorEvent
 from sessions.live import relay
 from sessions.live.publisher import end_stream, publish_event
 
 from core.constants import CANCELLED_BY_USER_MESSAGE
 from core.database_thread import DatabaseThread
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from .streaming import ChatRunStreamer
@@ -55,13 +58,17 @@ async def run_to_relay(streamer: ChatRunStreamer) -> None:
     The run's ORM calls (``events()`` alone hits ``set_runtime_ctx``, the heartbeat, ``finalize_chat_run`` and the
     lock release) use a ``DatabaseThread`` of the run's own, not the process-global one every detached run would
     share, and its connection goes back to the pool once the streamer has ended the turn.
+
+    The run starts in a context of its own, which the request's time zone does not reach, so it activates the
+    instance's time zone itself: the agent's date is the instance's.
     """
     thread_id, run_id = streamer.thread_id, streamer.run_id
     run_relay = relay.RunRelay(thread_id, run_id)
     try:
-        async with DatabaseThread(), contextlib.aclosing(streamer.events()) as events:
-            async for event in events:
-                await publish_event(run_relay, event)
+        with timezone.override(site_settings.activation_tzinfo()):
+            async with DatabaseThread(), contextlib.aclosing(streamer.events()) as events:
+                async for event in events:
+                    await publish_event(run_relay, event)
     except asyncio.CancelledError:
         # The cancelled streamer can't yield its own RUN_ERROR(run_cancelled); publish it
         # here so the live client marks the turn stopped. Gate on the cancel flag so a

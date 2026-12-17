@@ -276,6 +276,7 @@ class TestFieldGroupsCategories:
 
     def test_known_categorisation(self):
         by_key = {g.key: g.category for g in SiteConfiguration.FIELD_GROUPS}
+        assert by_key["general"] == "General"
         assert by_key["agent"] == "AI tasks"
         assert by_key["diff_to_metadata"] == "AI tasks"
         assert by_key["titling"] == "AI tasks"
@@ -287,6 +288,10 @@ class TestFieldGroupsCategories:
         assert by_key["rocketchat"] == "Integrations"
         assert by_key["authentication"] == "Integrations"
         assert by_key["memory"] == "AI tasks"
+
+    def test_general_is_the_first_group(self):
+        first = SiteConfiguration.FIELD_GROUPS[0]
+        assert (first.key, first.match) == ("general", ("time_zone",))
 
     def test_groups_are_ordered_by_category_then_existing_order(self):
         # Category headers in the rail are emitted by walking FIELD_GROUPS in

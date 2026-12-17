@@ -54,6 +54,12 @@ msgstr "Google Gemini"
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
+msgid "time zone"
+msgstr "fuso horário"
+
+msgid "The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
+msgstr "O fuso horário IANA em que o DAIV lê e mostra as horas, como Europe/Berlin: as horas dos agendamentos, os limites dos dias e a data do agente. Os agendamentos mantêm as suas horas num novo fuso, e as suas próximas execuções mudam."
+
 msgid "model"
 msgstr "modelo"
 
@@ -243,6 +249,10 @@ msgstr "Tempo limite dos pedidos ao SearXNG, em segundos (1–120; predefiniçã
 msgid "Use a complete http or https SearXNG URL without credentials, query parameters or a fragment."
 msgstr "Utilize um URL completo http ou https do SearXNG sem credenciais, parâmetros de consulta ou fragmento."
 
+#, python-format
+msgid "“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon."
+msgstr "“%(value)s” não é um fuso horário. Use um nome IANA, como Europe/Lisbon."
+
 msgid "web fetch enabled"
 msgstr "obtenção web ativada"
 
@@ -391,6 +401,9 @@ msgstr "ID da conta Rocket.Chat"
 
 msgid "The Rocket.Chat account's _id, sent as the X-User-Id header."
 msgstr "O _id da conta Rocket.Chat, enviado como cabeçalho X-User-Id."
+
+msgid "General"
+msgstr "Geral"
 
 msgid "Agent"
 msgstr "Agente"

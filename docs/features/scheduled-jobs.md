@@ -42,7 +42,7 @@ The schedule is active as soon as you save it. To pause it, see [Manage schedule
 | **Mute notifications** | Silences all notifications for this schedule's runs, in-app and external. Off by default. The [Schedule can't run](#when-a-schedule-cant-run) notice still goes out. |
 | **Subscribers** | Other DAIV users who get the finish notifications; see [Subscribers](#subscribers). |
 
-Schedule times are read in the instance's fixed time zone, and a schedule has no time zone of its own; see [Time zone](#time-zone).
+Schedule times are read in the instance's time zone, and a schedule has no time zone of its own; see [Time zone](#time-zone).
 
 ## Frequency options
 
@@ -73,7 +73,14 @@ A scheduled run cannot ask you a question, because nobody is there to answer. Th
 
 ## Time zone
 
-DAIV reads schedule times in the `Europe/Lisbon` time zone, and a schedule has no time zone of its own. A daily schedule set to 09:00 fires at 09:00 `Europe/Lisbon` all year, across daylight saving changes. The zone is fixed in the settings; see [Time zone](../reference/env-variables.md#time-zone).
+DAIV reads schedule times in the instance's time zone, `Europe/Lisbon` unless an admin sets another in **Configuration** → **General** or with `DAIV_TIME_ZONE` (see [Time zone](../reference/env-variables.md#time-zone)). A schedule has no time zone of its own. A daily schedule set to 09:00 fires at 09:00 in that zone all year, across daylight saving changes.
+
+When the zone changes, schedules keep their clock times and DAIV moves their next runs, when the configuration is saved or, for `DAIV_TIME_ZONE`, when DAIV starts:
+
+- An active schedule next runs at its first time in the new zone after now. On the day of a change to a zone further west, a schedule that already ran today does not run again that day. A schedule that runs more than once a day, such as an hourly one, can skip the runs that fall in the hours between the two zones, once.
+- A **Once** schedule that has not run keeps its date and time, read in the new zone. If that time has passed in the new zone, it runs at the next check. A paused one keeps its date and time too, and has no next run until you resume it.
+- A schedule whose next run had already passed when the zone changed runs once, then runs at its times in the new zone.
+- A paused schedule works out its next run in the new zone when you resume it.
 
 ## Manage schedules
 
