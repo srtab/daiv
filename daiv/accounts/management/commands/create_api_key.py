@@ -21,6 +21,8 @@ class Command(BaseCommand):
 
         from django.utils import timezone
 
+        from core.site_settings import site_settings
+
         try:
             user = User.objects.get(username=options["username"])
         except User.DoesNotExist as err:
@@ -31,7 +33,7 @@ class Command(BaseCommand):
             try:
                 expires_at = datetime.fromisoformat(options["expires_at"])
                 if timezone.is_naive(expires_at):
-                    expires_at = timezone.make_aware(expires_at)
+                    expires_at = timezone.make_aware(expires_at, site_settings.tzinfo)
             except ValueError as err:
                 raise CommandError(f"Invalid date format: '{options['expires_at']}'. Use ISO 8601 format.") from err
 

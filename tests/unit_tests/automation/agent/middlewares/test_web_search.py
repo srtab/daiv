@@ -1,7 +1,10 @@
 import inspect
 import json
-from datetime import datetime
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
 
 import httpx
 import pytest
@@ -543,7 +546,7 @@ class TestWebSearchTool:
 class TestWebSearchMiddleware:
     @patch("automation.agent.middlewares.web_search.timezone")
     async def test_system_prompt_contains_current_year(self, mock_timezone):
-        mock_timezone.now.return_value = datetime(2026, 3, 14)
+        mock_timezone.localdate.return_value = date(2026, 3, 14)
 
         middleware = WebSearchMiddleware()
         request = MagicMock()
@@ -561,7 +564,7 @@ class TestWebSearchMiddleware:
 
     @patch("automation.agent.middlewares.web_search.timezone")
     async def test_system_prompt_does_not_contain_hardcoded_year(self, mock_timezone):
-        mock_timezone.now.return_value = datetime(2030, 1, 1)
+        mock_timezone.localdate.return_value = date(2030, 1, 1)
 
         middleware = WebSearchMiddleware()
         request = MagicMock()
@@ -581,7 +584,7 @@ class TestWebSearchMiddleware:
 
     @patch("automation.agent.middlewares.web_search.timezone")
     async def test_system_prompt_appended_to_base_prompt(self, mock_timezone):
-        mock_timezone.now.return_value = datetime(2026, 6, 15)
+        mock_timezone.localdate.return_value = date(2026, 6, 15)
 
         middleware = WebSearchMiddleware()
         request = MagicMock()
@@ -596,9 +599,20 @@ class TestWebSearchMiddleware:
         assert system_prompt.startswith("Base prompt\n\n")
         assert "## Web Search tool" in system_prompt
 
+    async def test_the_year_is_the_one_of_the_active_time_zone(self, monkeypatch):
+        monkeypatch.setattr("django.utils.timezone.now", lambda: datetime(2026, 12, 31, 23, 30, tzinfo=UTC))
+        request = MagicMock()
+        request.system_prompt = "Base prompt"
+        request.override.return_value = request
+
+        with timezone.override(ZoneInfo("Europe/Berlin")):
+            await WebSearchMiddleware().awrap_model_call(request, AsyncMock())
+
+        assert "Use the current year (2027) in queries" in request.override.call_args.kwargs["system_prompt"]
+
     @patch("automation.agent.middlewares.web_search.timezone")
     async def test_handler_called_with_overridden_request(self, mock_timezone):
-        mock_timezone.now.return_value = datetime(2026, 3, 14)
+        mock_timezone.localdate.return_value = date(2026, 3, 14)
 
         middleware = WebSearchMiddleware()
         request = MagicMock()

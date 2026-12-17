@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
@@ -30,6 +32,13 @@ class TestCreateApiKey:
         assert api_key.expires_at.year == 2030
         assert api_key.expires_at.month == 6
         assert api_key.expires_at.day == 15
+
+    def test_a_naive_expiry_is_read_in_the_instance_time_zone(self, user, monkeypatch):
+        monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
+
+        call_command("create_api_key", user.username, name="expiring", expires_at="2027-01-10T10:00:00")
+
+        assert APIKey.objects.get().expires_at == datetime(2027, 1, 10, 9, tzinfo=UTC)
 
     def test_creates_api_key_with_empty_name(self, user):
         call_command("create_api_key", user.username)

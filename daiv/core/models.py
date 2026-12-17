@@ -16,7 +16,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import connections, models, transaction
 from django.utils.translation import gettext_lazy as _
 
-from core.validators import validate_searxng_url
+from core.validators import validate_searxng_url, validate_time_zone
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -202,6 +202,19 @@ class SiteConfiguration(models.Model):
 
     All fields are nullable — ``NULL`` means "use the environment variable or Pydantic default".
     """
+
+    # -- General --
+    time_zone = models.CharField(
+        _("time zone"),
+        max_length=64,
+        blank=True,
+        null=True,
+        validators=[validate_time_zone],
+        help_text=_(
+            "The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries "
+            "and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
+        ),
+    )
 
     # -- Agent Models --
     agent_model_name = models.CharField(
@@ -689,6 +702,7 @@ class SiteConfiguration(models.Model):
     THINKING_LEVEL_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"agent_fallback_thinking_level"}
 
     FIELD_GROUPS: ClassVar[tuple[FieldGroup, ...]] = (
+        FieldGroup(key="general", title=_("General"), match=("time_zone",), icon="clock", category="General"),
         FieldGroup(
             key="agent",
             title=_("Agent"),

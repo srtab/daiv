@@ -252,7 +252,7 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                     return self._signal("schedule-toggle-error")
             else:
                 schedule.next_run_at = None
-            schedule.save(update_fields=["is_enabled", "next_run_at", "modified"])
+            schedule.save(update_fields=["is_enabled", "next_run_at", "time_zone", "modified"])
         return self._signal("schedules-changed")
 
 

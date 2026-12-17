@@ -2,6 +2,7 @@ import json
 import logging
 from ipaddress import ip_network
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from django.db import models
 
@@ -142,6 +143,29 @@ def test_an_environment_thinking_level_ignores_case_and_off_disables_thinking(ss
 def test_an_empty_fallback_thinking_level_still_uses_the_default(ss):
     with patch.object(SiteConfiguration, "get_cached", return_value=MagicMock(agent_fallback_thinking_level="")):
         assert ss.agent_fallback_thinking_level == ss.FIELD_DEFAULTS["agent_fallback_thinking_level"]
+
+
+class TestTimeZone:
+    def test_the_default_is_lisbon(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
+            assert ss.time_zone == "Europe/Lisbon"
+            assert ss.tzinfo == ZoneInfo("Europe/Lisbon")
+
+    def test_a_saved_zone_is_the_instance_zone(self, ss):
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(time_zone="Europe/Berlin")):
+            assert ss.tzinfo == ZoneInfo("Europe/Berlin")
+
+    def test_the_environment_wins_and_locks_the_field(self, ss, monkeypatch):
+        monkeypatch.setenv("DAIV_TIME_ZONE", "America/New_York")
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(time_zone="Europe/Berlin")):
+            assert ss.tzinfo == ZoneInfo("America/New_York")
+        assert ss.is_env_locked("time_zone")
+
+    def test_resolve_reads_the_given_row_instead_of_the_cached_one(self, ss):
+        with patch.object(SiteConfiguration, "get_cached") as get_cached:
+            assert ss.resolve("time_zone", lambda: SiteConfiguration(time_zone="Asia/Tokyo")) == "Asia/Tokyo"
+            assert ss.resolve("time_zone", lambda: None) == "Europe/Lisbon"
+        get_cached.assert_not_called()
 
 
 class TestEnvLocked:

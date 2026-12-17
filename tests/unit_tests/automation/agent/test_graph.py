@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
 
 import pytest
 from deepagents import create_deep_agent
@@ -316,6 +320,15 @@ async def _rendered_daiv_system_prompt(tools: list) -> str:
 
     await dynamic_daiv_system_prompt.awrap_model_call(request, handler)
     return seen[0]
+
+
+async def test_system_prompt_gives_the_date_of_the_active_time_zone(monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.now", lambda: datetime(2026, 12, 31, 23, 30, tzinfo=UTC))
+
+    with timezone.override(ZoneInfo("Europe/Berlin")):
+        prompt = await _rendered_daiv_system_prompt([])
+
+    assert "Today's date: 01 January, 2027" in prompt
 
 
 async def test_system_prompt_names_the_ref_recorded_on_the_repo_handle():

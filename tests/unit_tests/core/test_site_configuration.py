@@ -276,6 +276,7 @@ class TestFieldGroupsCategories:
 
     def test_known_categorisation(self):
         by_key = {g.key: g.category for g in SiteConfiguration.FIELD_GROUPS}
+        assert by_key["general"] == "General"
         assert by_key["agent"] == "AI tasks"
         assert by_key["diff_to_metadata"] == "AI tasks"
         assert by_key["titling"] == "AI tasks"

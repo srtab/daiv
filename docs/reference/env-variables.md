@@ -98,7 +98,15 @@ The LangSmith variables also accept the `LANGCHAIN_` prefix, for example `LANGCH
 
 ### Time zone
 
-DAIV runs in the `Europe/Lisbon` time zone. It is fixed in the settings and is not a variable. A time you give without an offset, such as a schedule's run time or the value of `create_api_key --expires-at`, is read in that zone. Add an offset, for example `+00:00`, to give a time in another zone.
+| Variable                | Description                        | Default        | Example         |
+|-------------------------|------------------------------------|:--------------:|-----------------|
+| `DAIV_TIME_ZONE`        | The IANA time zone DAIV reads and shows times in: schedule times, day boundaries such as **Today**, and the date the agent is given | `Europe/Lisbon` | `Europe/Berlin` |
+
+The zone can also be set in **Configuration** → **General**, and `DAIV_TIME_ZONE` locks that field. A value that is not an IANA time zone name, such as `Mars/Olympus`, stops DAIV from starting, and the error names the value.
+
+A time you give without an offset, such as a schedule's run time, the `run_at` of the MCP `schedule_job` tool or the value of `create_api_key --expires-at`, is read in that zone. Add an offset, for example `+00:00`, to give a time in another zone.
+
+When the zone changes, schedules keep their clock times and their next runs move: a daily schedule at 09:00 runs at 09:00 in the new zone. [Time zone](../features/scheduled-jobs.md#time-zone) says how a change moves each kind of schedule.
 
 ### Sandbox (client-side)
 

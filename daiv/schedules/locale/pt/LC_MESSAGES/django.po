@@ -192,6 +192,12 @@ msgstr "executar em"
 msgid "Specific date and time for one-off schedules."
 msgstr "Data e hora específicas para agendamentos únicos."
 
+msgid "time zone"
+msgstr "fuso horário"
+
+msgid "The IANA time zone whose clock this schedule's times keep when the instance's time zone changes; empty for a one-off set to an exact moment, which keeps that moment."
+msgstr "O fuso horário IANA cujo relógio as horas deste agendamento mantêm quando o fuso horário da instância muda; vazio para um agendamento único marcado para um momento exato, que mantém esse momento."
+
 msgid "agent model"
 msgstr "modelo do agente"
 

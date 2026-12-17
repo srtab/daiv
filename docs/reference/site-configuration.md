@@ -11,7 +11,7 @@ Site Configuration is the admin-only page where you change DAIV's runtime behavi
 You need an account with the **admin** role. Members do not see Site Configuration, and a member who opens its address is denied access.
 
 1. Sign in as an admin.
-2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **Agent**, at `/dashboard/configuration/agent/`.
+2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
 3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404.
 4. Change the fields, then select **Save configuration**. DAIV shows "Configuration saved."
 
@@ -23,6 +23,7 @@ The configuration has the following groups, organized by category.
 
 | Group | Category | What it configures |
 |-------|----------|--------------------|
+| **General** | General | The time zone DAIV reads and shows times in, an IANA name such as `Europe/Berlin` (default `Europe/Lisbon`, variable `DAIV_TIME_ZONE`). A saved zone applies from the next page, task and run. Schedules keep their clock times in the new zone and their next runs move; see [Time zone](../features/scheduled-jobs.md#time-zone). |
 | **Agent** | AI tasks | Primary, fallback and `daiv-max` models; their thinking levels; the agent recursion limit; the per-request LLM timeout and retry count (applied to every provider and model-backed task); whether to suggest a context file (e.g. `AGENTS.md`) on new merge requests; whether to link sessions from merge requests; whether to run a repository's checks before publishing (see [Verification hooks](../customization/repository-config.md#verification-hooks)); and **Subagent models**, the model and thinking level the general-purpose and explore subagents run on in every repository (see [Subagents](../features/subagents.md#subagent-model-precedence)). An entry already stored for a skill or subagent that only repositories define is listed there too, so it can be changed or cleared. A skill's model and thinking level, and those of the code-review detectors, are set on the skill's page in **Skills** (see [Agent skills](../customization/agent-skills.md#run-a-skill-on-another-model)). |
 | **Commit & PR Writer** | AI tasks | Primary and fallback models that generate commit messages and pull/merge request descriptions from diffs. |
 | **Titling** | AI tasks | Primary and fallback models that generate session and run titles from prompts. |

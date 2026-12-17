@@ -35,6 +35,7 @@ from core.models import FieldGroup, Provider, SiteConfiguration, WebFetchAuthHea
 from core.sandbox.capabilities import SandboxCapabilityProbe, SandboxStatus
 from core.site_settings import legacy_explore_model, site_settings
 from core.utils import short_model_name
+from schedules.models import ScheduledJob
 
 logger = logging.getLogger("daiv.configuration")
 
@@ -141,6 +142,7 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
                 form.save()
                 if headers_formset is not None and not headers_env_locked:
                     headers_formset.save()
+                transaction.on_commit(ScheduledJob.objects.follow_time_zone, robust=True)
             messages.success(request, "Configuration saved.")
             if providers_formset is not None:
                 for warning in self._collect_provider_warnings(providers_formset):

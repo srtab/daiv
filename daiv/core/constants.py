@@ -10,6 +10,7 @@ BOT_MAX_LABEL = "daiv-max"
 BOT_AUTO_LABEL = "daiv-auto"
 BOT_LABELS = (BOT_LABEL, BOT_AUTO_LABEL, BOT_MAX_LABEL)
 REVIEW_CHECK_NAME = "daiv/code-review"
+DEFAULT_TIME_ZONE = "Europe/Lisbon"
 
 
 def has_bot_label(label_names: Iterable[str], among: Collection[str] = BOT_LABELS) -> bool:

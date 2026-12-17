@@ -2,21 +2,31 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from django.utils import timezone
+
 from django_tasks_db.management.commands import db_worker as upstream
 
 from core import worker_liveness, worker_shutdown
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from types import FrameType
 
+    from django_tasks_db.models import DBTaskResult
+
 
 class Worker(upstream.Worker):
     """django_tasks_db's worker, which also tells the task it is running that the worker is shutting down
-    (:mod:`core.worker_shutdown`) and keeps saying it is alive (:mod:`core.worker_liveness`)."""
+    (:mod:`core.worker_shutdown`), keeps saying it is alive (:mod:`core.worker_liveness`) and runs each task in the
+    instance's time zone, read for each task so a saved one applies at the next."""
 
     def run(self) -> None:
         worker_liveness.start(self.worker_id)
         super().run()
+
+    def run_task(self, db_task_result: DBTaskResult) -> None:
+        with timezone.override(site_settings.activation_tzinfo()):
+            super().run_task(db_task_result)
 
     def shutdown(self, signum: int, frame: FrameType | None) -> None:
         worker_shutdown.request()
