@@ -1905,7 +1905,7 @@
 <li>A DAIV deployment that the RT host can reach, with the <a href="../../features/jobs-api/">jobs API</a>.</li>
 <li>A DAIV admin account: only admins manage <a href="../../getting-started/accounts/#service-accounts">service accounts</a>.</li>
 <li>An RT MCP server that authenticates as an RT user with rights to <strong>comment</strong> on the target queues. A dedicated <code>daiv-bot</code> RT user keeps the comments clearly attributed. When the server runs on an internal network, an admin first opens that network to personal servers, as <a href="../../customization/mcp-tools/#personal-servers">Personal servers</a> describes.</li>
-<li>A model for RT's jobs: a default model on RT's service account, a system default model in DAIV, or an <code>agent_model</code> in the scrip's request. The scrip sends no <code>agent_model</code>, and DAIV refuses a job with <code>400</code> when no model is available (see <a href="../../features/jobs-api/#error-responses">Error responses</a>).</li>
+<li>A model for RT's jobs: a default model on RT's service account, a system default model in DAIV, a <code>models.agent</code> model in the repository's <code>.daiv.yml</code>, or an <code>agent_model</code> in the scrip's request. The scrip sends no <code>agent_model</code>, and DAIV refuses a job with <code>400</code> when no model is available (see <a href="../../features/jobs-api/#error-responses">Error responses</a>).</li>
 </ul>
 <h2 id="set-up-rts-service-account">Set up RT's service account</h2>
 <p>RT runs on a DAIV <a href="../../getting-started/accounts/#service-accounts">service account</a>: the scrip submits its jobs with the service account's API key, so they keep working when the person who set them up leaves. RT's runs show under the service account's name, with its own rate limit, and load the RT MCP server as one of its personal servers rather than a global one, so no person's run can comment on tickets through it. When one of RT's runs asks a question or fails, the eligible people subscribed to its repository hear it, or every active admin when none is eligible, as <a href="../../getting-started/accounts/#service-accounts">Service accounts</a> describes.</p>
@@ -2046,8 +2046,8 @@
 </tr>
 <tr>
 <td><code>failed to submit job … 400</code></td>
-<td>The request names no <code>agent_model</code>, and RT's service account and DAIV have no default model; or RT's default model can't be used now, for example because its provider is switched off</td>
-<td>Set a model in the <strong>Model</strong> section of RT's service account's page, set a system default model, or add <code>agent_model</code> to the scrip's request. A model set only in <code>.daiv.yml</code> does not count. While RT's default model can't be used, every active admin gets a notification and a <strong>Can't run</strong> item, as <a href="../../getting-started/accounts/#a-service-account-that-cant-run">A service account that can't run</a> describes</td>
+<td>The request names no <code>agent_model</code>, and RT's service account, the repository's <code>.daiv.yml</code> and DAIV set no default model; or RT's default model can't be used now, for example because its provider is switched off</td>
+<td>Set a model in the <strong>Model</strong> section of RT's service account's page, set a system default model, or add <code>agent_model</code> to the scrip's request. While RT's default model can't be used, every active admin gets a notification and a <strong>Can't run</strong> item, as <a href="../../getting-started/accounts/#a-service-account-that-cant-run">A service account that can't run</a> describes</td>
 </tr>
 <tr>
 <td><code>rate-limited for ticket … 429</code> (warning)</td>
@@ -2109,7 +2109,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 01:44:59 UTC">December 17, 2026</span>
   </span>
 
     

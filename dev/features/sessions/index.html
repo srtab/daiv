@@ -1006,6 +1006,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#pick-a-model-and-effort" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pick a model and effort
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2303,6 +2314,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#pick-a-model-and-effort" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pick a model and effort
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2920,7 +2942,7 @@
 <li>In the <strong>Workspace</strong> card, leave <strong>Mode</strong> on <strong>Chat</strong>, then select <strong>Add repository</strong>, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with <strong>Language</strong> (a repository counts when that language is at least 10% of its code) and <strong>Topic</strong>. The ref defaults to the repository's default branch.</li>
 <li>To work from another branch, select the branch button on the repository's row, and pick the branch.</li>
 <li>Optional: in <strong>Environment</strong>, pick the <a href="../sandbox-environments/">sandbox environment</a> the agent's commands run in. It stays on <strong>Auto</strong>, resolved for the main repository, until you pick one.</li>
-<li>Optional: pick the agent model and thinking effort with the model picker in the message row, next to <strong>Send</strong>.</li>
+<li>Optional: in the message row, next to <strong>Send</strong>, <a href="#pick-a-model-and-effort">pick a model and effort</a>. Left alone, the session runs on the model shown there, the main repository's default.</li>
 <li>Type your first message and send it. The send button stays disabled until a repository is selected.</li>
 </ol>
 <p>The session now has its own URL (<code>/dashboard/sessions/&lt;thread_id&gt;/</code>), which you can bookmark or share with teammates who have access. The repositories, their refs, the model, the thinking level and the sandbox environment are fixed from your first message for the life of the session. For what the workspace shows as the agent works, see <a href="#chat-workspace">Chat workspace</a>. To use a different repository, branch, model or environment, start a new session.</p>
@@ -2937,6 +2959,16 @@
 </ol>
 <p>Once there is more than one repository, the main one is tagged <strong>Main</strong>. Its <code>.daiv.yml</code>, sandbox environment, skills and memory drive the session. In <strong>Environment</strong>, <code>Auto · &lt;environment&gt;</code> shows the environment resolved for the main repository while the field is on <strong>Auto</strong>.</p>
 <p>The list is fixed after your first message: later turns reuse it, as in the <a href="../jobs-api/#multi-repository-sessions">jobs API</a>. Every repository the agent changes gets its own merge request, as <a href="../jobs-api/#merge-requests">Merge requests</a> describes.</p>
+<h3 id="pick-a-model-and-effort">Pick a model and effort</h3>
+<p>The model picker is the model's name in the message row. Until you pick a model, it names the one your work runs on and follows the repositories you add: <code>claude-sonnet-5.5 · Medium</code>, or <strong>Per repository</strong> for a hand-off to several repositories, where each uses its own default. A schedule's page, a schedule template and the settings pages use the same picker.</p>
+<ol>
+<li>Select the model's name.</li>
+<li>Select one of the models you used last. For every other model, select <strong>All models</strong>, or type part of a name or a provider in the search field.</li>
+<li>Optional: under <strong>Effort</strong>, select a level.</li>
+</ol>
+<p>To go back to the default model, select the first row. It says where the default comes from: <strong>Repository default</strong>, when the repository's <a href="../../customization/repository-config/#model-overrides"><code>.daiv.yml</code></a> sets a model, or <strong>Site default</strong>.</p>
+<p>A provider can serve a model that it doesn't list. To use one, type its exact name in the search field, then select <strong>Use “<code>&lt;name&gt;</code>” as an exact name</strong> and the provider.</p>
+<p>When the repository's own model can't be used, for example because an admin switched its provider off, the name turns amber. Pick another model for your message to run.</p>
 <h2 id="chat-workspace">Chat workspace</h2>
 <p>As the agent works, the workspace shows:</p>
 <ul>
@@ -2962,12 +2994,12 @@
 <tr>
 <td>Agent model</td>
 <td>Which configured model the agent runs on</td>
-<td>The default an admin configured for the site</td>
+<td>The main repository's <a href="../../customization/repository-config/#agent"><code>models.agent</code></a> model, else the site's</td>
 </tr>
 <tr>
 <td>Thinking level</td>
-<td>Reasoning effort, from minimal to extra high, set with the <strong>Effort</strong> control in the model picker</td>
-<td>The default an admin configured, if any</td>
+<td>Reasoning effort, from minimal to extra high, set under <strong>Effort</strong> in the <a href="#pick-a-model-and-effort">model picker</a></td>
+<td>The main repository's, else the site's, if any</td>
 </tr>
 <tr>
 <td>Sandbox environment</td>
@@ -2976,6 +3008,7 @@
 </tr>
 </tbody>
 </table>
+<p>A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. If that run used no thinking level, only the model is kept, and the level follows the default until a run uses one. A session that a webhook, the <a href="../jobs-api/">jobs API</a> or <a href="../mcp-endpoint/">MCP</a> started without a model follows the default at each run.</p>
 <h2 id="expired-sessions">Expired sessions</h2>
 <p>The agent's working state expires after the time set by <code>DJANGO_REDIS_CHECKPOINT_TTL_MINUTES</code> (<a href="../../reference/env-variables/#redis">Redis</a> lists its default). DAIV saves a copy of each session's conversation when a run ends, so an expired session keeps its transcript and your next message picks up where it left off: DAIV restores the conversation from that copy before the run. If DAIV cannot restore the saved conversation, the run fails instead of starting without it. DAIV keeps saved conversations for as long as their session exists, and nothing prunes them automatically.</p>
 <p>A session with no saved transcript, such as one whose state expired before DAIV saved it, shows <code>This session's state has expired. Start a new session to continue.</code> Select <strong>New session</strong> to start a fresh one.</p>
@@ -3029,7 +3062,7 @@
 </tr>
 <tr>
 <td>Agent model and <strong>Effort</strong></td>
-<td>The model and thinking level for every run, from the model picker in the message row. Left alone, each run uses its repository's defaults</td>
+<td>The model and thinking level for every run, from the <a href="#pick-a-model-and-effort">model picker</a> in the message row. Left alone, each run uses its repository's defaults</td>
 </tr>
 <tr>
 <td><strong>MCP servers</strong></td>
@@ -3155,7 +3188,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:15:34 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 02:41:50 UTC">December 17, 2026</span>
   </span>
 
     

@@ -2323,13 +2323,13 @@
 <p>A repository can use different models from the site's, for example smaller models on simple projects and larger ones on complex projects. A model is written as a model spec such as <code>openrouter:anthropic/claude-sonnet-5.5</code>; see <a href="../../getting-started/llm-providers/">LLM providers</a>.</p>
 <p>The model for a run comes from the first source in this list that sets one, highest priority first:</p>
 <ol>
-<li><strong>A model picked for the run</strong>, in the agent picker or as <code>agent_model</code> through the API and MCP.</li>
+<li><strong>A model picked for the run</strong>, in the <a href="../../features/sessions/#pick-a-model-and-effort">model picker</a> or as <code>agent_model</code> through the API and MCP. A picker left on its default picks none.</li>
 <li><strong>A service account's default model</strong>, for a job of that account that starts a new session and names no model, set in the <strong>Model</strong> section of the account's page (see <a href="../../getting-started/accounts/#service-accounts">Service accounts</a>).</li>
 <li><strong>The <code>daiv-max</code> issue label</strong>, described in <a href="../../features/issue-addressing/#max-mode">Issue addressing</a>. Max mode uses the site's max thinking level, not <code>thinking_level</code>.</li>
 <li><strong>The <code>models</code> section of <code>.daiv.yml</code>.</strong></li>
 <li><strong>Site settings</strong>: environment variables or the Site Configuration page.</li>
 </ol>
-<p>DAIV tries the model from the highest source that sets one first. The <code>models.agent</code> model and fallback follow it, or the site's models where the file sets none.</p>
+<p>DAIV tries the model from the highest source that sets one first. The <code>models.agent</code> model and fallback follow it, or the site's models where the file sets none. DAIV skips one of those that it can't use, for example because its provider is switched off.</p>
 <h3 id="agent">Agent</h3>
 <p>The main DAIV agent handles issue addressing, pull request assistance and all interactive tasks.</p>
 <table>
@@ -2390,7 +2390,7 @@
 </tbody>
 </table>
 <h3 id="skill-and-subagent-models">Skill and subagent models</h3>
-<p>Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the <strong>Models</strong> tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under <strong>Configuration</strong> → <strong>Agent</strong> → <strong>Subagent models</strong>. Each of those rows has a model picker and effort dots, including <strong>Off</strong>, and an empty row shows what it inherits.</p>
+<p>Run a skill or a subagent on a chosen model, at a chosen thinking level, in this repository, by name. An entry overrides the site's entry for the same name field by field: an entry that sets only a model keeps the site entry's level, and the other way round. Every other site entry still applies. Site entries are set in the dashboard: a skill's on the <strong>Models</strong> tab of its page, which also holds the code-review detectors', and the general-purpose and explore subagents' under <strong>Configuration</strong> → <strong>Agent</strong> → <strong>Subagent models</strong>. Each of those rows has a model picker with an <strong>Effort</strong>, including <strong>Off</strong>, and a row left on its default shows what it inherits.</p>
 <table>
 <thead>
 <tr>
@@ -2496,7 +2496,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 03:22:09 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 02:41:50 UTC">December 17, 2026</span>
   </span>
 
     

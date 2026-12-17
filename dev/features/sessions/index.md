@@ -354,7 +354,7 @@ A chat is the interactive workspace where you work with the agent turn by turn. 
 1. In the **Workspace** card, leave **Mode** on **Chat**, then select **Add repository**, and pick the repository the session works on. The picker lists the repositories you can run on. Type to search by name, or narrow the list with **Language** (a repository counts when that language is at least 10% of its code) and **Topic**. The ref defaults to the repository's default branch.
 1. To work from another branch, select the branch button on the repository's row, and pick the branch.
 1. Optional: in **Environment**, pick the [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the agent's commands run in. It stays on **Auto**, resolved for the main repository, until you pick one.
-1. Optional: pick the agent model and thinking effort with the model picker in the message row, next to **Send**.
+1. Optional: in the message row, next to **Send**, [pick a model and effort](#pick-a-model-and-effort). Left alone, the session runs on the model shown there, the main repository's default.
 1. Type your first message and send it. The send button stays disabled until a repository is selected.
 
 The session now has its own URL (`/dashboard/sessions/<thread_id>/`), which you can bookmark or share with teammates who have access. The repositories, their refs, the model, the thinking level and the sandbox environment are fixed from your first message for the life of the session. For what the workspace shows as the agent works, see [Chat workspace](#chat-workspace). To use a different repository, branch, model or environment, start a new session.
@@ -376,6 +376,20 @@ Once there is more than one repository, the main one is tagged **Main**. Its `.d
 
 The list is fixed after your first message: later turns reuse it, as in the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/#multi-repository-sessions). Every repository the agent changes gets its own merge request, as [Merge requests](https://docs.daivagent.com/dev/features/jobs-api/#merge-requests) describes.
 
+### Pick a model and effort
+
+The model picker is the model's name in the message row. Until you pick a model, it names the one your work runs on and follows the repositories you add: `claude-sonnet-5.5 · Medium`, or **Per repository** for a hand-off to several repositories, where each uses its own default. A schedule's page, a schedule template and the settings pages use the same picker.
+
+1. Select the model's name.
+1. Select one of the models you used last. For every other model, select **All models**, or type part of a name or a provider in the search field.
+1. Optional: under **Effort**, select a level.
+
+To go back to the default model, select the first row. It says where the default comes from: **Repository default**, when the repository's [`.daiv.yml`](https://docs.daivagent.com/dev/customization/repository-config/#model-overrides) sets a model, or **Site default**.
+
+A provider can serve a model that it doesn't list. To use one, type its exact name in the search field, then select **Use “`<name>`” as an exact name** and the provider.
+
+When the repository's own model can't be used, for example because an admin switched its provider off, the name turns amber. Pick another model for your message to run.
+
 ## Chat workspace
 
 As the agent works, the workspace shows:
@@ -394,11 +408,13 @@ A message you send while the session is busy is not refused. It shows as **Pendi
 
 Each session pins three choices, set before your first message and fixed afterwards:
 
-| Choice              | What it controls                                                                                                             | Default                                      |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Agent model         | Which configured model the agent runs on                                                                                     | The default an admin configured for the site |
-| Thinking level      | Reasoning effort, from minimal to extra high, set with the **Effort** control in the model picker                            | The default an admin configured, if any      |
-| Sandbox environment | The [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the agent's commands run in | **Auto**, resolved for the main repository   |
+| Choice              | What it controls                                                                                                             | Default                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Agent model         | Which configured model the agent runs on                                                                                     | The main repository's [`models.agent`](https://docs.daivagent.com/dev/customization/repository-config/#agent) model, else the site's |
+| Thinking level      | Reasoning effort, from minimal to extra high, set under **Effort** in the [model picker](#pick-a-model-and-effort)           | The main repository's, else the site's, if any                                                                                       |
+| Sandbox environment | The [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the agent's commands run in | **Auto**, resolved for the main repository                                                                                           |
+
+A chat, a hand-off or a scheduled run that you left on the default keeps the model and thinking level of its first run, even when the repository or the site changes its default later. If that run used no thinking level, only the model is kept, and the level follows the default until a run uses one. A session that a webhook, the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or [MCP](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md) started without a model follows the default at each run.
 
 ## Expired sessions
 
@@ -445,7 +461,7 @@ Switching **Mode** never removes repositories. While the list holds more reposit
 | Repositories               | 1 to 20 repositories. Several form a [batch](#filter-the-list): each repository runs as an independent session                                                                         |
 | Ref                        | The branch each run reads from, and the target of any merge request it opens. Defaults to the repository's default branch                                                              |
 | Sandbox environment        | The [sandbox environment](https://docs.daivagent.com/dev/features/sandbox-environments/index.md) the run executes in. **Auto** lets DAIV choose for each repository                    |
-| Agent model and **Effort** | The model and thinking level for every run, from the model picker in the message row. Left alone, each run uses its repository's defaults                                              |
+| Agent model and **Effort** | The model and thinking level for every run, from the [model picker](#pick-a-model-and-effort) in the message row. Left alone, each run uses its repository's defaults                  |
 | **MCP servers**            | The [MCP servers](https://docs.daivagent.com/dev/customization/mcp-tools/index.md) the runs can use, behind the plug in the message row. The number beside the plug is how many are on |
 
 DAIV notifies you on outcomes that need you: found issues, needs attention, needs input and failed. To silence a run, pass `muted` through the [jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) or the [MCP endpoint](https://docs.daivagent.com/dev/features/mcp-endpoint/index.md). For a scheduled run, use the schedule's **Mute notifications** setting.
