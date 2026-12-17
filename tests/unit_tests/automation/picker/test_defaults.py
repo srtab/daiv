@@ -54,7 +54,7 @@ def test_a_repositorys_default_names_who_sets_the_model(site, repo_agent, expect
     assert for_repository(**repo_agent) == expected
 
 
-@pytest.mark.parametrize("model", ["", "off:some-model", "unknown:some-model"])
+@pytest.mark.parametrize("model", ["", "off:some-model", "nokey:some-model", "unknown:some-model"])
 def test_a_site_model_no_run_can_use_is_no_default(site, model):
     site(model=model)
 

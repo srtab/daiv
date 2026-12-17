@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from automation.agent.agent_settings import resolve_agent_default
 from automation.agent.model_spec import canonical_model_spec
-from automation.agent.validators import AgentOverrideError, is_usable_default, validate_agent_override
+from automation.agent.validators import is_usable_default
 from codebase.repo_config import RepositoryConfig
 from core.site_settings import site_settings
 
@@ -24,8 +24,8 @@ type DefaultSource = Literal["repository", "site", "account", "each", "use", ""]
 class AgentDefault:
     """``source`` says who sets the model, empty when no one does: ``each`` stands for repositories whose defaults can
     differ, ``use`` for a setting left unset. ``thinking_level`` stands on its own: it runs with a picked model too.
-    ``usable`` is ``False`` when the repository or the account names a model no run can use now; a site model on a
-    disabled provider counts as none."""
+    ``usable`` is ``False`` when the repository or the account names a model no run can use now; a site model no run
+    can use counts as none."""
 
     source: DefaultSource
     model: str
@@ -61,9 +61,9 @@ class AgentDefault:
             return cls("", "", thinking_level)
         if repo.models.agent.model:
             return cls("repository", model, thinking_level, usable=is_usable_default(model))
-        try:
-            validate_agent_override(model, None)
-        except AgentOverrideError as err:
-            logger.warning("The site's default model %r can't be used, so the picker offers none: %s", model, err)
+        if not is_usable_default(model):
+            logger.warning(
+                "The site's default model %r can't be used: its provider is unknown, off or has no API key", model
+            )
             return cls("", "", thinking_level)
         return cls("site", model, thinking_level)
