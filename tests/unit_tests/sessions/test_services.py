@@ -25,7 +25,7 @@ from sessions.services import (
     get_or_create_session,
     submit_batch_runs,
 )
-from sessions.validators import validate_repo_list
+from sessions.validators import MAX_REPOS_PER_BATCH, validate_repo_list
 
 from automation.agent.references import RefIn
 from codebase.base import MergeRequest
@@ -283,7 +283,7 @@ class TestSubmitBatchRunsSync:
         assert set(task_thread_ids) == set(run_session_ids)
 
     def test_oversized_repos_raises_value_error(self, member_user):
-        repos = [RepoTarget(repo_id=f"o/r{i}", ref="") for i in range(21)]
+        repos = [RepoTarget(repo_id=f"o/r{i}", ref="") for i in range(MAX_REPOS_PER_BATCH + 1)]
         with pytest.raises(ValueError):
             submit_batch_runs(user=member_user, prompt="p", repos=repos, trigger_type=SessionOrigin.UI_JOB)
 

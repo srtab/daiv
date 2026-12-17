@@ -142,8 +142,8 @@ msgid "One background session per repository, in parallel. You're notified when 
 msgstr "Uma sessão em segundo plano por repositório, em paralelo. É notificado quando cada uma terminar."
 
 #, python-format
-msgid "A chat holds up to %(max)s repositories. Hand off to work on up to %(handoff)s, one session each."
-msgstr "Um chat aceita até %(max)s repositórios. Delegue para trabalhar em até %(handoff)s, uma sessão cada."
+msgid "A chat holds up to %(max)s repositories. A hand-off takes up to %(handoff)s, one session each."
+msgstr "Um chat aceita até %(max)s repositórios. Uma delegação aceita até %(handoff)s, uma sessão cada."
 
 #, python-format
 msgid "A hand-off takes up to %(max)s repositories."

@@ -263,6 +263,16 @@ class TestTemplateFormAgentPicker:
 
 
 @pytest.mark.django_db
+def test_the_template_picker_names_and_caps_at_the_hand_off_limit(admin_client, monkeypatch):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    page = " ".join(admin_client.get(reverse("schedule_template_create")).content.decode().split())
+
+    assert "maxRepos: 3," in page and 'x-text="maxRepos">3<' in page
+    assert "Up to 3 repositories. Repositories selected here pre-fill the schedule picker." in page
+
+
+@pytest.mark.django_db
 class TestScheduleCreateViewTemplateContext:
     """`ScheduleCreateView` serializes templates via `to_picker_dict`."""
 

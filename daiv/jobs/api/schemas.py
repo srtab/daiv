@@ -9,7 +9,7 @@ from sessions.artifacts import ArtifactPayload  # noqa: TC002 - required at runt
 from sessions.merge_request_runs.schemas import MergeRequestTarget
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn  # noqa: TC001 - required at runtime by Ninja
-from codebase.base import RepoId  # noqa: TC001 - required at runtime by Ninja
+from codebase.base import MAX_REPOS_PER_BATCH, RepoId  # noqa: TC001 - required at runtime by Ninja
 from core.models import ThinkingLevelChoices  # noqa: TC001 - required at runtime by Ninja
 
 
@@ -32,7 +32,11 @@ class JobSubmitRequest(Schema):
     # 202 that runs on the default model.
     model_config = ConfigDict(extra="forbid")
 
-    repos: list[RepoSubmitItem] = Field(min_length=1, max_length=20)
+    repos: list[RepoSubmitItem] = Field(
+        min_length=1,
+        max_length=MAX_REPOS_PER_BATCH,
+        description="Up to the site's hand-off limit, 20 by default and at most 100.",
+    )
     prompt: str = Field(min_length=1)
     agent_model: str | None = None
     agent_thinking_level: ThinkingLevelChoices | None = None

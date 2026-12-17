@@ -138,11 +138,15 @@ User-facing changes update the pages under `docs/` that describe them, and are r
 - **What:** notable changes for operators, users and integrators only: behaviour,
   configuration, the APIs and webhooks, the dashboard, defaults, deployment and security.
   Refactors, tests, CI, evals, internal docs and dependency bumps with no visible effect stay
-  out.
+  out. A line names what its reader notices and can act on; how the change behaves at its
+  edges, and the status codes and messages it returns, belong on its page under `docs/` unless
+  they are the change itself.
 - **How:** one line under `Unreleased`, in Changed, Added, Removed or Fixed, in that order. It
-  starts with a present-tense verb, states the change against the last release, and links its
-  pull request; an outside contributor's change names them after the link. A change to
-  something added since the last release amends that entry, and a fix to it adds none.
+  states one change in one sentence: it starts with a present-tense verb, states the change
+  against the last release, adds only what a reader needs to use or keep it, such as a
+  default, a setting or a command, and links its pull request; an outside contributor's change
+  names them after the link. A change to something added since the last release amends that
+  entry, and a fix to it adds none.
 - **Breaking changes:** start with **Breaking:** and come first in their group. What
   operators must do to upgrade goes in `UPGRADING.md` under the release, which the release's
   notice links; the changelog line carries no upgrade steps.
@@ -150,7 +154,8 @@ User-facing changes update the pages under `docs/` that describe them, and are r
   release renames to its version.
 
 _Prevents_: release notes that list internal work, entries that describe states no release
-had, and upgrade steps buried in prose an operator skims.
+had, a change lost among details its reader can't act on, and upgrade steps buried in prose an
+operator skims.
 
 ## Governance
 

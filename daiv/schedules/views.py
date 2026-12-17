@@ -23,7 +23,7 @@ from sandbox_envs.services import env_picker_context
 from sessions.admission import RepoAccessError, fill_account_defaults
 from sessions.models import Session, SessionOrigin
 from sessions.services import RepoTarget, submit_batch_runs
-from sessions.validators import MAX_REPOS_PER_BATCH
+from sessions.validators import max_handoff_repositories
 
 from accounts.templatetags.avatar_tags import user_color_index, user_initials
 from automation.picker.context import AgentPicker
@@ -80,7 +80,7 @@ class _SchedulePageMixin(ContextMixin):
         context.update(ComposerServers.form_context(form))
         context.update(self._cadence_preview(form))
         context["countdown_formats"] = countdown_formats()
-        context["max_repos"] = MAX_REPOS_PER_BATCH
+        context["max_repos"] = max_handoff_repositories()
         context["paused"] = self.object is not None and self.object.is_paused
         return context
 
@@ -223,8 +223,15 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
         return response
 
     def post(self, request, pk):
+        limit = max_handoff_repositories()
         with transaction.atomic():
             schedule = get_object_or_404(self.get_queryset().select_related("user").select_for_update(), pk=pk)
+            if len(schedule.repos) > limit:
+                message = _(
+                    "This schedule lists more repositories than the %(limit)s a schedule can take. Edit it to remove "
+                    "some, then pause or resume it."
+                ) % {"limit": limit}
+                return self._signal(json.dumps({"schedule-toggle-error": {"message": message}}))
             schedule.is_enabled = not schedule.is_enabled
             if schedule.is_enabled:
                 if schedule.is_fired_one_off:
@@ -391,6 +398,7 @@ class _TemplateFormMixin(ContextMixin):
             recent_models=Session.objects.recent_agent_models(self.request.user),
             is_admin=self.request.user.is_admin,
         )
+        context["max_repos"] = max_handoff_repositories()
         return context
 
 

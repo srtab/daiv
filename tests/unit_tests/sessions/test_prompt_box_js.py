@@ -521,6 +521,14 @@ def test_select_all_adds_candidates_with_one_change_event_and_reports_leftovers(
     assert state["selectAllRow"] == {"label": "Limit reached", "disabled": True}
 
 
+def test_select_all_under_a_raised_limit_adds_up_to_it():
+    slugs = [f"p/{i:02d}" for i in range(1, 71)]
+    state = drive([["openRepoPicker"], ["applySelectAll", _select_all(70, slugs)], ["selectAllMatching"]], maxRepos=50)
+
+    assert state["repos"] == [{"slug": slug, "ref": "main"} for slug in slugs[:50]]
+    assert state["selectAllNote"] == "20 matching didn't fit"
+
+
 def test_unselecting_a_matching_repo_reopens_select_all():
     slugs = [f"p/{i:02d}" for i in range(1, 15)]
     state = drive(

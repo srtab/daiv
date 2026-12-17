@@ -179,6 +179,7 @@
     waiting: "Waiting in queue",
     autoResolved: "Auto · {name}",
     chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
+    handoffOver: "A hand-off takes up to {max} repositories. Remove {count} to hand off.",
     chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
     autoPerRepo: "Auto · per repository",
   };
@@ -504,13 +505,23 @@
       return "";
     },
 
+    // Why the current list can't be handed off, or "": a chat may hold more repositories than a hand-off takes.
+    get handoffBlockedReason() {
+      const extra = this.draftRepos.length - config.maxHandoffRepos;
+      return extra > 0 ? formatBraces(this._labels.handoffOver, { max: config.maxHandoffRepos, count: extra }) : "";
+    },
+
+    get otherModeBlockedReason() {
+      return this.workspaceMode === "chat" ? this.handoffBlockedReason : this.chatBlockedReason;
+    },
+
     // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
     get workspaceAutoEnvLabel() {
       return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
     },
 
     setWorkspaceMode(mode) {
-      if (mode === this.workspaceMode || (mode === "chat" && this.chatBlockedReason)) return;
+      if (mode === this.workspaceMode || this.otherModeBlockedReason) return;
       this.workspaceMode = mode;
       const chat = mode === "chat";
       if (chat) this._resolveAutoEnv(this.draftRepoId);

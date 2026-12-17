@@ -350,8 +350,8 @@
 {% include "sandbox_envs/_env_drawer.html" %}
 {% translate "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save." as toggle_error %}
 <script type="module">
-    document.body.addEventListener("schedule-toggle-error", () => {
-        showToast("{{ toggle_error|escapejs }}", "error");
+    document.body.addEventListener("schedule-toggle-error", (event) => {
+        showToast(event.detail?.message || "{{ toggle_error|escapejs }}", "error");
     });
 </script>
 {% endblock app_content %}

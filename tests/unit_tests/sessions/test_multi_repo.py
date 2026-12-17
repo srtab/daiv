@@ -122,6 +122,14 @@ def test_a_continuation_over_a_lowered_limit_is_accepted():
         validate_shared_repos([RepoTarget(f"g/r{i}") for i in range(4)], continuation=True)
 
 
+@pytest.mark.parametrize(("handoff", "chat", "expected"), [("100", "50", 20), ("1", "5", 5)])
+def test_the_chat_limit_ignores_the_hand_off_limit(monkeypatch, handoff, chat, expected):
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", handoff)
+    monkeypatch.setenv("DAIV_JOBS_MAX_SESSION_REPOSITORIES", chat)
+
+    assert max_session_repositories() == expected
+
+
 async def test_every_repositorys_references_join_the_session(member_user, enqueue):
     result = await _submit(
         member_user,
@@ -255,6 +263,30 @@ async def test_access_checked_for_every_repo(member_user, enqueue):
 
     assert list(check.call_args.args[1]) == ["g/app", "g/mod"]
     assert await Run.objects.acount() == 0
+
+
+async def test_a_hand_off_over_the_limit_is_refused_before_admission(member_user, enqueue):
+    with (
+        patch("sessions.validators.site_settings", MagicMock(jobs_max_handoff_repositories=3)),
+        patch("sessions.multi_repo.aadmit") as admit,
+        pytest.raises(AdmissionError, match="At most 3 repositories"),
+    ):
+        await _submit_jobs(member_user, [RepoTarget(f"g/r{i}") for i in range(4)], shared=False, thread_id=None)
+
+    admit.assert_not_called()
+    assert await Run.objects.acount() == 0
+
+
+async def test_a_shared_session_is_held_to_the_session_limit_not_the_hand_off_one(member_user, enqueue):
+    admission = MagicMock(targets=[RepoTarget("g/r0")], agent_model="", agent_thinking_level="", mcp_overrides=None)
+    with (
+        patch("sessions.validators.site_settings", MagicMock(jobs_max_handoff_repositories=1)),
+        patch("sessions.multi_repo.aadmit", AsyncMock(return_value=admission)) as admit,
+        patch("sessions.multi_repo._asubmit_shared_session_run", AsyncMock()),
+    ):
+        await _submit_jobs(member_user, [RepoTarget(f"g/r{i}") for i in range(3)], shared=True, thread_id=None)
+
+    admit.assert_awaited_once()
 
 
 async def test_a_jobs_continuation_keeps_its_full_list_after_the_limit_is_lowered(member_user, enqueue):

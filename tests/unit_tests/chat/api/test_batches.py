@@ -121,6 +121,10 @@ async def test_a_touched_tools_selection_reaches_admission_as_switches(client, a
     assert await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"]) == stored
 
 
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
+
+
 @pytest.mark.parametrize(
     "repos",
     [
@@ -128,7 +132,7 @@ async def test_a_touched_tools_selection_reaches_admission_as_switches(client, a
         pytest.param("a/b", id="not-a-list"),
         pytest.param([{"repo_id": "a/b"}], id="no-ref"),
         pytest.param([TWO[0], TWO[0]], id="same-repository-and-ref-twice"),
-        pytest.param([{"repo_id": f"a/r{i}", "ref": ""} for i in range(21)], id="more-than-twenty"),
+        pytest.param(_repos(21), id="more-than-the-default-limit"),
     ],
 )
 @pytest.mark.django_db(transaction=True)
@@ -139,6 +143,29 @@ async def test_malformed_repos_are_refused(client, authed, submit, repos):
 
     assert response.status_code in (400, 422)
     submit.assert_not_awaited()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_hand_off_over_the_limit_is_refused_naming_it(client, authed, submit, monkeypatch):
+    _, raw, _ = authed
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+    response = await _post(client, raw, repos=_repos(4))
+
+    assert response.status_code == 400
+    assert "At most 3 repositories" in response.json()["detail"]
+    submit.assert_not_awaited()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_raised_limit_hands_off_to_more_than_twenty(client, authed, submit, monkeypatch):
+    _, raw, _ = authed
+    monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "50")
+
+    response = await _post(client, raw, repos=_repos(50))
+
+    assert response.status_code == 202
+    assert len(submit.await_args.kwargs["repos"]) == 50
 
 
 @pytest.mark.parametrize(

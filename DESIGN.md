@@ -509,9 +509,9 @@ divider, an **Environment** field (`sandbox_envs/_env_picker.html`, `variant="fi
 opens with a **Mode** field above the list: a `.segmented-nav` of **Chat** and **Hand off** radios, then a
 `.workspace-card__help` line saying what the mode does. The mode sets the list's cap, shown in the hint
 ("up to N repositories"), and whether order means anything: Chat takes up to the site's shared-session
-limit, each repository once, with a **Main** tag; Hand off takes up to 20 and drops the tag. Switching
-never trims the list: Chat is disabled while the list doesn't fit, and the help line, in the
-`--warn` colour, says what to remove. At the cap, a `.workspace-card__note` under **Add repository**
+limit, each repository once, with a **Main** tag; Hand off takes up to the site's hand-off limit, 20 by
+default, and drops the tag. Switching never trims the list: a mode the list doesn't fit is disabled, its
+radio's title says why, and in the other mode the help line, in the `--warn` colour, says what to remove. At the cap, a `.workspace-card__note` under **Add repository**
 says so. The send button shows a bolt while Send hands off. It is static markup
 in the hero, not inserted by Alpine, so HTMX processes the pickers at load. It carries no shadow, opacity or
 transform, so the popovers it hosts are not trapped in a stacking context. On phones a row's branch button

@@ -10,7 +10,7 @@ from asgiref.sync import sync_to_async
 
 from accounts.utils import aget_platform_identity
 from automation.agent.references import MAX_REFS_PER_SUBMISSION
-from codebase.base import MAX_REPOS_PER_BATCH, GitPlatform
+from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.conf import settings as codebase_settings
 from core.site_settings import site_settings
@@ -37,6 +37,7 @@ from sessions.services import (
     asubmit_batch_runs,
     create_run,
 )
+from sessions.validators import TOO_MANY_REPOS, max_handoff_repositories
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from automation.agent.references import RefIn
     from sessions.admission import Admission
 
+MAX_SESSION_REPOSITORIES = 20
 THREAD_NOT_FOUND = "thread_id not found"
 THREAD_ARCHIVED = "thread_id is archived; unarchive the session to continue it"
 MERGE_REQUEST_NOT_SHARED = "A merge request target can't be combined with shared_session or thread_id."
@@ -178,9 +180,9 @@ async def apersist_extra_repo_state(thread_id: str, publishes: Sequence[RepoPubl
 
 
 def max_session_repositories() -> int:
-    """How many repositories a new shared session can hold: the site setting, kept within 2 and the batch cap, since an
+    """How many repositories a new shared session can hold: the site setting, kept within 2 and 20, since an
     environment variable skips the form's bounds."""
-    return max(2, min(site_settings.jobs_max_session_repositories, MAX_REPOS_PER_BATCH))
+    return max(2, min(site_settings.jobs_max_session_repositories, MAX_SESSION_REPOSITORIES))
 
 
 def validate_shared_repos(repos: Sequence[RepoTarget], *, continuation: bool) -> None:
@@ -287,6 +289,8 @@ async def asubmit_jobs(
             raise AdmissionError(THREAD_ARCHIVED)
     if shared:
         validate_shared_repos(repos, continuation=thread_id is not None)
+    elif len(repos) > (limit := max_handoff_repositories()):
+        raise AdmissionError(TOO_MANY_REPOS.format(limit=limit))
     admission = await aadmit(
         user=user,
         repos=repos,

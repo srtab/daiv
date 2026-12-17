@@ -79,9 +79,43 @@ class TestScheduleCreateView:
         assert page.select_one(".save-bar button[type=submit]").get_text(strip=True) == "Create schedule"
         assert not page.select_one(".save-bar").has_attr("x-show")
 
+    def test_the_workspace_card_names_and_caps_at_the_hand_off_limit(self, member_client, monkeypatch):
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+        card = str(
+            BeautifulSoup(member_client.get(reverse("schedule_create")).content, "html.parser").select_one(
+                '[data-testid="workspace-card"]'
+            )
+        )
+
+        assert "up to 3" in card and "maxRepos: 3," in card
+
+
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
+
 
 @pytest.mark.django_db
 class TestScheduleToggleView:
+    @pytest.mark.parametrize("is_enabled", [True, False], ids=["pause", "resume"])
+    def test_a_schedule_saved_over_a_lowered_limit_is_not_toggled(
+        self, member_client, schedule, monkeypatch, is_enabled
+    ):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(repos=_repos(5), is_enabled=is_enabled)
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+        response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
+
+        assert response.status_code == 200
+        assert json.loads(response["HX-Trigger"]) == {
+            "schedule-toggle-error": {
+                "message": "This schedule lists more repositories than the 3 a schedule can take. Edit it to remove "
+                "some, then pause or resume it."
+            }
+        }
+        schedule.refresh_from_db()
+        assert schedule.is_enabled is is_enabled
+
     def test_pause_enabled_schedule(self, member_client, schedule):
         assert schedule.is_enabled is True
         response = member_client.post(reverse("schedule_toggle", args=[schedule.pk]))
@@ -293,6 +327,20 @@ class TestScheduleRunNowView:
         runs = list(Run.objects.filter(session__scheduled_job=schedule))
         assert len(runs) == 2
         assert len({r.batch_id for r in runs}) == 1
+
+    def test_runs_every_saved_repository_over_a_lowered_limit(self, member_client, schedule, monkeypatch):
+        ScheduledJob.objects.filter(pk=schedule.pk).update(repos=_repos(5))
+        monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
+
+        async def _aenq(**kwargs):
+            return await self._amake_task_row()
+
+        with mock.patch("sessions.queue.run_job_task") as m_task:
+            m_task.aenqueue.side_effect = _aenq
+            response = member_client.post(reverse("schedule_run_now", args=[schedule.pk]))
+
+        assert response.status_code == 302
+        assert Run.objects.filter(session__scheduled_job=schedule).count() == 5
 
     def test_refuses_a_fired_one_off(self, member_client, schedule):
         ScheduledJob.objects.filter(pk=schedule.pk).update(frequency=Frequency.ONCE, is_enabled=False, run_count=1)
