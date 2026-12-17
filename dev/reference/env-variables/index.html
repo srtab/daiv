@@ -2938,7 +2938,27 @@
 </table>
 <p>The LangSmith variables also accept the <code>LANGCHAIN_</code> prefix, for example <code>LANGCHAIN_TRACING_V2</code> and <code>LANGCHAIN_API_KEY</code>. <code>LANGSMITH_API_KEY</code> also accepts a Docker secret through the <code>_FILE</code> suffix. For setup, see <a href="../monitoring/">Monitoring</a>.</p>
 <h3 id="time-zone">Time zone</h3>
-<p>DAIV runs in the <code>Europe/Lisbon</code> time zone. It is fixed in the settings and is not a variable. A time you give without an offset, such as a schedule's run time or the value of <code>create_api_key --expires-at</code>, is read in that zone. Add an offset, for example <code>+00:00</code>, to give a time in another zone.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+<th style="text-align: center;">Default</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DAIV_TIME_ZONE</code></td>
+<td>The IANA time zone DAIV reads and shows times in: schedule times, day boundaries such as <strong>Today</strong>, and the date the agent is given</td>
+<td style="text-align: center;"><code>Europe/Lisbon</code></td>
+<td><code>Europe/Berlin</code></td>
+</tr>
+</tbody>
+</table>
+<p>The zone can also be set in <strong>Configuration</strong> → <strong>General</strong>, and <code>DAIV_TIME_ZONE</code> locks that field. A value that is not an IANA time zone name, such as <code>Mars/Olympus</code>, stops DAIV from starting, and the error names the value.</p>
+<p>A time you give without an offset, such as a schedule's run time, the <code>run_at</code> of the MCP <code>schedule_job</code> tool or the value of <code>create_api_key --expires-at</code>, is read in that zone. Add an offset, for example <code>+00:00</code>, to give a time in another zone.</p>
+<p>When the zone changes, schedules keep their clock times and their next runs move: a daily schedule at 09:00 runs at 09:00 in the new zone. <a href="../../features/scheduled-jobs/#time-zone">Time zone</a> says how a change moves each kind of schedule.</p>
 <h3 id="sandbox-client-side">Sandbox (client-side)</h3>
 <table>
 <thead>
@@ -4107,7 +4127,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 15:40:10 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 20:12:08 UTC">December 17, 2026</span>
   </span>
 
     

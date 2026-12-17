@@ -76,7 +76,7 @@ docker compose exec app django-admin consolidate_memory --repo-id group/project
 
 Creates an API key for a user, for the [Jobs API](https://docs.daivagent.com/dev/features/jobs-api/index.md) and other API clients. The key is printed once, on creation. It does not run on its own.
 
-A time in `--expires-at` without an offset is read in `Europe/Lisbon`, not in the zone of your server or shell; see [Time zone](https://docs.daivagent.com/dev/reference/env-variables/#time-zone). Give an explicit offset to avoid the ambiguity.
+A time in `--expires-at` without an offset is read in the instance's time zone, `Europe/Lisbon` unless an admin sets another, not in the zone of your server or shell; see [Time zone](https://docs.daivagent.com/dev/reference/env-variables/#time-zone). Give an explicit offset to avoid the ambiguity.
 
 | Argument / option | Description                                                                                           |
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
