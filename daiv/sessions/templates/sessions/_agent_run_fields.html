@@ -27,7 +27,7 @@
     <div class="flex items-center justify-between gap-3 px-3 py-2">
 
         <div class="flex flex-wrap items-center gap-1.5">
-            {% include "automation/_agent_picker.html" with providers=agent_picker_providers initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model default_model=agent_picker_default_model default_thinking=agent_picker_default_thinking %}
+            {% include "automation/_agent_picker.html" with picker=agent_picker subtitle=agent_subtitle %}
             {% include "codebase/_repo_picker.html" with with_x_data=False initial_repos=form.repos.value|default:"[]" max_repos=20 show_conflict_message=False required=repos_required %}
         </div>
     </div>

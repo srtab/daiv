@@ -7,6 +7,7 @@ from unittest import mock
 from django.template.loader import render_to_string
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import escapejs
 
 import pytest
 from bs4 import BeautifulSoup
@@ -15,6 +16,7 @@ from sessions.models import Run, RunStatus, SessionOrigin
 
 from accounts.models import User
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
+from tests.unit_tests.chat.chat_pages import create_session
 
 
 @pytest.fixture
@@ -1078,3 +1080,40 @@ def test_the_tools_sheet_names_a_global_servers_switched_off_tools_to_admins_onl
     body = request.getfixturevalue(client_fixture).get(reverse("schedule_create")).content.decode()
     assert "loaded_tool" in body
     assert ("switched_off_tool" in body) is shown
+
+
+@pytest.mark.django_db
+class TestScheduleModelPicker:
+    @staticmethod
+    def _picker(client, schedule):
+        return client.get(reverse("schedule_detail", args=[schedule.pk])).context["agent_picker"]
+
+    def test_it_holds_the_schedule_s_model_and_the_viewer_s_recent_ones(self, member_client, member_user, schedule):
+        create_session(member_user, agent_model="openrouter:z-ai/glm-5.2")
+        ScheduledJob.objects.filter(pk=schedule.pk).update(
+            agent_model="openrouter:z-ai/glm-5.4", agent_thinking_level="high"
+        )
+
+        picker = self._picker(member_client, schedule)
+
+        assert (picker.model, picker.thinking_level) == ("openrouter:z-ai/glm-5.4", "high")
+        assert picker.recent_models == ["openrouter:z-ai/glm-5.2"]
+        assert picker.account is None
+
+    def test_a_service_account_s_schedule_starts_on_the_account_s_model(
+        self, admin_client, service_account, rt_schedule, model_providers
+    ):
+        User.objects.filter(pk=service_account.pk).update(default_agent_model="openrouter:z-ai/glm-5.4")
+
+        picker = self._picker(admin_client, rt_schedule)
+
+        assert (picker.account.source, picker.account.model) == ("account", "openrouter:z-ai/glm-5.4")
+
+    def test_it_follows_the_repositories_picked_on_the_page(self, member_client, schedule):
+        page = BeautifulSoup(member_client.get(reverse("schedule_detail", args=[schedule.pk])).content, "html.parser")
+
+        root = page.select_one("[x-data^=schedulePage]")
+        assert root["@daiv:schedule-repos-changed.window"] == "repos = $event.detail.repos"
+        assert 'repos: [{"repo_id": "owner/repo", "ref": ""}]' in root["x-data"]
+        assert root.select_one("[data-picker]")["x-effect"] == "follow(repos)"
+        assert escapejs("daiv:schedule-repos-changed") in root.select_one("[data-testid=workspace-card]").decode()

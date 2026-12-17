@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-17 01:24+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -20,20 +20,108 @@ msgstr ""
 msgid "Automation"
 msgstr "Automação"
 
-msgid ""
-"This model is no longer available — start a new thread to pick another."
-msgstr ""
-"Este modelo já não está disponível — inicie um novo tópico para escolher "
-"outro."
-
-msgid "Locked for this conversation"
-msgstr "Bloqueado para esta conversa"
+msgid "Per repository"
+msgstr "Por repositório"
 
 msgid "Pick a model"
 msgstr "Selecionar um modelo"
 
-msgid "This model is no longer available — pick another."
-msgstr "Este modelo já não está disponível — escolha outro."
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Repository default"
+msgstr "Predefinição do repositório"
+
+msgid "Site default"
+msgstr "Predefinição do site"
+
+msgid "Each repository’s default"
+msgstr "Predefinição de cada repositório"
+
+msgid "Account default"
+msgstr "Predefinição da conta"
+
+msgid "Use default"
+msgstr "Usar predefinição"
+
+#, python-brace-format
+msgid "Set in {repo}’s .daiv.yml"
+msgstr "Definido no .daiv.yml de {repo}"
+
+msgid "Set by your admin"
+msgstr "Definido pelo seu administrador"
+
+#, python-brace-format
+msgid "Model, {name}"
+msgstr "Modelo, {name}"
+
+#, python-brace-format
+msgid "Model, {name}, {level} effort"
+msgstr "Modelo, {name}, esforço {level}"
+
+#, python-brace-format
+msgid "Search {count} models…"
+msgstr "Pesquisar {count} modelos…"
+
+msgid "Search models…"
+msgstr "Pesquisar modelos…"
+
+msgid "Recent"
+msgstr "Recentes"
+
+#, python-brace-format
+msgid "Default: {level}"
+msgstr "Predefinição: {level}"
+
+msgid "Default: per repository"
+msgstr "Predefinição: por repositório"
+
+#, python-brace-format
+msgid "Use “{text}” as an exact name"
+msgstr "Usar “{text}” como nome exato"
+
+#, python-brace-format
+msgid "Use “{text}” on:"
+msgstr "Usar “{text}” em:"
+
+#, python-brace-format
+msgid "No model matches “{text}”."
+msgstr "Nenhum modelo corresponde a “{text}”."
+
+#, python-brace-format
+msgid "No model matches “{text}”. Use it as an exact name on:"
+msgstr "Nenhum modelo corresponde a “{text}”. Usar como nome exato em:"
+
+msgid "Couldn’t load the models."
+msgstr "Não foi possível carregar os modelos."
+
+#, python-brace-format
+msgid "Couldn’t load {provider}’s models."
+msgstr "Não foi possível carregar os modelos de {provider}."
+
+msgid "No models reported"
+msgstr "Nenhum modelo indicado"
+
+#, python-brace-format
+msgid "{model} on {provider} is no longer available. Pick another."
+msgstr "{model} em {provider} já não está disponível. Escolha outro."
+
+#, python-brace-format
+msgid "{model} is no longer available. Pick another."
+msgstr "{model} já não está disponível. Escolha outro."
+
+#, python-brace-format
+msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
+msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
+
+msgid "Pick a model first. This site has no default."
+msgstr "Escolha primeiro um modelo. Este site não tem predefinição."
+
+msgid "This model is no longer available. Start a new session to pick another."
+msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."
+
+msgid "Fixed for this session"
+msgstr "Fixo para esta sessão"
 
 msgid "Model"
 msgstr "Modelo"
@@ -41,29 +129,35 @@ msgstr "Modelo"
 msgid "Close"
 msgstr "Fechar"
 
-msgid "Provider"
-msgstr "Fornecedor"
+msgid "No model provider is enabled."
+msgstr "Nenhum fornecedor de modelos está ativado."
 
-msgid "No enabled providers — configure one in the Providers section."
-msgstr "Nenhum fornecedor ativado — configure um na secção Fornecedores."
+msgid "Open providers"
+msgstr "Abrir fornecedores"
 
-msgid "Model name…"
-msgstr "Nome do modelo…"
+msgid "No model provider is enabled. Ask an admin to enable one."
+msgstr "Nenhum fornecedor de modelos está ativado. Peça a um administrador para ativar um."
+
+msgid "Search models"
+msgstr "Pesquisar modelos"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Try again"
+msgstr "Tentar novamente"
 
 msgid "Loading models…"
 msgstr "A carregar modelos…"
 
-msgid "No models match"
-msgstr "Nenhum modelo corresponde"
+msgid "Default"
+msgstr "Predefinição"
 
-msgid "Use exact name:"
-msgstr "Usar o nome exato:"
+msgid "All models"
+msgstr "Todos os modelos"
+
+msgid "Back to recent"
+msgstr "Voltar aos recentes"
 
 msgid "Effort"
 msgstr "Esforço"
-
-msgid "Off"
-msgstr "Desligado"
-
-msgid "Use default"
-msgstr "Usar predefinição"

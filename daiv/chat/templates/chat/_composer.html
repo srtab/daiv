@@ -81,21 +81,20 @@ box (``_command_menu.html``).
       <div class="chat-composer__buttons">
         {% include "chat/_context_sheet.html" %}
         {% comment %}
-        Model as plain text, immediately before Send — no pill chrome. Locked in a thread:
-        the backend rejects a changed ``agent_model`` after the first turn.
+        Model as plain text, immediately before Send. Locked in a thread: the backend rejects a changed
+        ``agent_model`` after the first turn.
         {% endcomment %}
         <span class="chat-composer__model" x-show="thread" x-cloak>
-          {% include "automation/_agent_picker.html" with variant="label" disabled=True initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model dynamic_label_expr="lockedAgentLabel" dynamic_thinking_expr="lockedAgentThinking" %}
+          {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" disabled=True name_expr="lockedAgentLabel" level_expr="lockedAgentLevel" %}
         </span>
-        {% comment %}
-        ``x-if``, not ``x-show``: the live picker seeds a hidden ``agent_model`` input and
-        dispatches its selection on init. Left mounted in a thread it would overwrite the
-        pinned label and make ``submit()`` forward the site default, which the API rejects
-        with a 409 (the model is pinned on the first turn).
-        {% endcomment %}
+        {% if not session %}
+        {% translate "Fixed for this session once you send" as model_chat_subtitle %}
+        {% translate "Every session this hand-off starts" as model_handoff_subtitle %}
+        {% comment %}``x-if``, not ``x-show``: a picker left in the form would still hold it back with no model picked.{% endcomment %}
         <template x-if="!thread">
-          {% include "automation/_agent_picker.html" with variant="label" required=False providers=agent_picker_providers initial_agent_model=agent_picker_initial_model initial_model_display=agent_picker_initial_model_display initial_thinking_level=agent_picker_initial_thinking stale=agent_picker_stale_model default_model=agent_picker_default_model default_thinking=agent_picker_default_thinking %}
+          {% include "automation/_agent_picker.html" with picker=agent_picker variant="label" in_chat=True subtitle=model_chat_subtitle alt_subtitle=model_handoff_subtitle alt_when="sendsHandOff" repos_expr="agentRepos" %}
         </template>
+        {% endif %}
 
         <button type="button" x-show="(streaming || resuming) && runStoppable" x-cloak @click="stop()"
                 class="composer-send composer-send--stop"

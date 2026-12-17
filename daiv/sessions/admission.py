@@ -167,13 +167,23 @@ class Admission:
 
 
 def check_agent_override(agent_model: str | None, agent_thinking_level: str | None) -> tuple[str, str]:
-    """Return the normalised ``(agent_model, agent_thinking_level)``, refusing a request no model can serve."""
+    """Return the normalised ``(agent_model, agent_thinking_level)``, refusing a value that names nothing usable."""
     try:
-        model, level = validators.validate_agent_override(agent_model, agent_thinking_level)
-        validators.ensure_agent_model_available(model)
+        return validators.validate_agent_override(agent_model, agent_thinking_level)
     except validators.AgentOverrideError as err:
         raise RejectedOverrideError(str(err)) from err
-    return model, level
+
+
+def check_model_available(agent_model: str, repo_ids: Iterable[str]) -> None:
+    """Refuse work no model can serve: none is named, and neither the site nor each of ``repo_ids`` sets one. The
+    refusal tells what a repository sets, so it comes after the access check."""
+    try:
+        validators.ensure_agent_model_available(agent_model, repo_ids)
+    except validators.AgentOverrideError as err:
+        raise RejectedOverrideError(str(err)) from err
+
+
+acheck_model_available = sync_to_async(check_model_available)
 
 
 def assert_repo_access(user: User, repo_ids: Iterable[str]) -> None:
@@ -232,10 +242,11 @@ async def aadmit(
     environment: str | None,
     mcp_overrides: dict[str, bool] | None = None,
     thread_id: str | None = None,
+    shared: bool = False,
     access_proven: bool = False,
 ) -> Admission:
     """Run every admission check for a batch submitted now, acting as ``user``; ``environment`` names one env for all
-    of ``repos``.
+    of ``repos``. ``shared``: they run as one session, on its first repository's defaults.
 
     ``user=None`` resolves environments and MCP servers as no one's, so only global ones apply. ``access_proven``: the
     platform proved the caller may run on ``repos``, so only the catalog is checked; without it ``user`` must be
@@ -255,6 +266,7 @@ async def aadmit(
     else:
         model, level = check_agent_override(defaults.agent_model, defaults.agent_thinking_level)
         await _aassert_access(user, repo_ids, access_proven=access_proven)
+        await acheck_model_available(model, repo_ids[:1] if shared else repo_ids)
     env = await aresolve_environment(user, environment)
     targets = await aresolve_repo_envs(user=user, repos=repos, explicit_env_id=str(env.id) if env else None)
     mcp = await aresolve_mcp_overrides(user, mcp_overrides, thread_id)

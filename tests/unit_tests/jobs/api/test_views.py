@@ -25,7 +25,7 @@ from core.models import Provider, ProviderType
 from core.provider_failures import failure_message
 from core.site_settings import site_settings
 from daiv.api import api
-from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD
+from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import (
     FakeRun,
@@ -1903,9 +1903,8 @@ class TestServiceAccountDefaults:
         assert response.status_code == 202
         assert await _failing_since(service_account) is None
 
-    async def test_a_persons_job_takes_no_defaults_and_keeps_its_order(self, authenticated_client):
-        with patch.multiple(site_settings, agent_model_name=""), patch("sessions.admission.assert_can_run") as access:
+    async def test_a_persons_job_takes_no_defaults(self, authenticated_client):
+        with no_site_model():
             response = await authenticated_client.post("/jobs", json=_single_repo_body())
 
         assert response.status_code == 400
-        access.assert_not_called()

@@ -5,7 +5,7 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import cache, cached_property
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
 
 from django import forms
@@ -17,6 +17,8 @@ from django.utils.translation import gettext_lazy as _
 from accounts.models import User
 from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_model_spec, parse_model_spec
 from automation.agent.validators import is_usable_default
+from automation.picker.context import AgentPicker
+from automation.picker.defaults import AgentDefault
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
@@ -28,7 +30,6 @@ from core.models import (
 )
 from core.site_settings import MODEL_MAP_FIELDS, site_settings
 from core.ssrf import parse_network
-from core.utils import short_model_name
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -88,7 +89,7 @@ class _NetworkListField(forms.CharField):
         return "\n".join(networks) or None
 
 
-# Model-name fields whose paired effort dots drive a separate thinking_level
+# Model-name fields whose picker also sets a separate thinking_level
 # field. The picker partial submits both inputs from one popover; the form must
 # then hide the paired thinking-level field from the standard render loop so it
 # doesn't double up as a Select dropdown.
@@ -103,47 +104,10 @@ assert set(_PAIRED_THINKING_FIELDS).issubset(SiteConfiguration.MODEL_NAME_FIELDS
 )
 
 
-class _PickerContext(TypedDict):
-    """Shape of the per-widget context blob the settings widget passes into
-    ``automation/_agent_picker.html``. Defined here so renaming a key trips
-    the type checker rather than silently leaving the template fallback path."""
-
-    providers: str  # JSON-serialised list of {slug, label}
-    field_name_model: str
-    field_name_thinking: str
-    initial_agent_model: str
-    initial_model_display: str
-    initial_thinking_level: str
-    initial_effort_dots: int
-    default_model: str
-    default_thinking: str
-    placeholder_label: str
-    with_effort: bool
-    allow_off: bool
-    disabled: bool
-    locked_title: str
-    seed_default: bool
-    required: bool
-    default_hint: bool
-    stale: bool
-
-
 class _AgentPickerWidget(forms.Widget):
-    """
-    Renders the shared ``automation/_agent_picker.html`` partial in settings
-    mode (no seed-from-default, optional submission, "Use default" affordance).
-
-    Settings always hardcode ``required=False``, so the partial renders the
-    model field as a plain ``<input type="hidden">`` — never the sr-only
-    variant used at run time. The widget produces a ``provider:model`` spec
-    on the bound field. For paired (model, thinking) fields where the
-    picker's effort dots should drive the thinking field, set
-    ``paired_thinking_field`` and the partial will additionally render a
-    hidden input under that field's name — populating ``cleaned_data`` for
-    the thinking field on the same submit. The form is responsible for
-    hiding the paired thinking field from the render loop so it doesn't
-    double up as a standalone Select.
-    """
+    """The model picker as a settings field, which can be left unset. It posts a ``provider:model`` spec under the
+    field's name and, with ``paired_thinking_field``, the level under that one, so the form keeps the paired field out
+    of its render loop."""
 
     template_name = "configuration/fields/agent_picker_widget.html"
 
@@ -151,79 +115,34 @@ class _AgentPickerWidget(forms.Widget):
         super().__init__(attrs)
         self.paired_thinking_field = paired_thinking_field
         self.allow_off = allow_off
-        # Set by ``SiteConfigurationForm._apply_defaults`` so the placeholder
-        # pill can render "Default (env-value)". Empty when no default is
-        # configured for this field.
+        # What serves while the field is unset: a model, or a name where no one model does.
         self.default_model: str = ""
-        # For paired widgets only — env default for the thinking level, used to
-        # light the effort dots in the unselected ("Default (…)") state.
+        self.default_name: str = ""
         self.default_thinking: str = ""
-        # Populated by the form so the partial can seed the effort dots from
-        # the paired field's stored value. Standalone widgets leave it empty.
         self.initial_thinking: str = ""
-        # Model entries set these: the unselected pill names what serves instead, beside a "default" hint, and a
-        # stored spec no provider serves any more renders stale.
-        self.placeholder: str = ""
-        self.stale: bool = False
+        self.recent_models: Sequence[str] = ()
+        # ``None`` asks whether an enabled provider still serves the stored model.
+        self.stale: bool | None = None
 
     def get_context(self, name: str, value: Any, attrs: dict | None) -> dict[str, Any]:
         context = super().get_context(name, value, attrs)
         widget_ctx = context["widget"]
-        # The picker cannot seed a bare model name, and would post the field back empty.
-        value = canonical_model_spec(value or "")
-
-        # Use the cached snapshot so the agent settings group (10 model fields)
-        # doesn't re-run the same provider query 10x per GET. ``get_cached_rows``
-        # also wraps the DB query in a try/except + empty-list fallback so a
-        # transient DB hiccup renders an empty popover (with the hint below)
-        # rather than 500ing the settings page.
-        providers = [
-            {"slug": row.slug, "label": row.display_name or row.slug.replace("_", " ").title()}
-            for row in Provider.get_cached_rows()
-            if row.is_enabled
-        ]
-
-        with_effort = self.paired_thinking_field is not None
-        if self.placeholder:
-            placeholder = self.placeholder
-        elif self.default_model:
-            placeholder = _("Default (%(name)s)") % {"name": short_model_name(self.default_model)}
-        else:
-            placeholder = _("Pick a model")
-
-        # ``attrs`` here is the per-render arg from ``BoundField`` (carries
-        # ``disabled`` for env-locked fields). ``self.attrs`` is the widget's
-        # own dict (carries ``title`` set by ``_apply_env_locks``). The merged
-        # view is in ``widget_ctx["attrs"]`` via the parent's ``build_attrs``.
         merged_attrs = widget_ctx.get("attrs") or {}
-        is_disabled = bool(merged_attrs.get("disabled"))
-        picker: _PickerContext = {
-            "providers": json.dumps(providers),
-            "field_name_model": name,
-            "field_name_thinking": self.paired_thinking_field or "",
-            "initial_agent_model": value or "",
-            "initial_model_display": short_model_name(value) if value else "",
-            "initial_thinking_level": self.initial_thinking,
-            "initial_effort_dots": ThinkingLevelChoices.dots_for(self.initial_thinking),
-            "default_model": self.default_model,
-            "default_thinking": self.default_thinking,
-            "placeholder_label": placeholder,
-            "with_effort": with_effort,
-            "allow_off": self.allow_off,
-            "disabled": is_disabled,
-            # ``_apply_env_locks`` is the only path that sets ``title`` in the
-            # settings flow, so we surface its value as the locked-pill tooltip
-            # — making env-locked fields show "Locked by environment variable"
-            # instead of the run-time default "Locked for this conversation".
-            "locked_title": merged_attrs.get("title", "") if is_disabled else "",
-            # Settings never seed the picker with the env default — an empty
-            # save is a meaningful "use the configured default" state.
-            "seed_default": False,
-            "required": False,
-            "default_hint": bool(self.placeholder),
-            "stale": self.stale,
-        }
-        widget_ctx["picker"] = picker
+        widget_ctx["picker"] = AgentPicker(
+            model=value or "",
+            thinking_level=self.initial_thinking,
+            default=AgentDefault("use", canonical_model_spec(self.default_model), self.default_thinking),
+            default_name=self.default_name,
+            recent_models=self.recent_models,
+            is_admin=True,
+            stale=self.stale,
+            field_name_model=name,
+            field_name_thinking=self.paired_thinking_field or "",
+            with_effort=self.paired_thinking_field is not None,
+            allow_off=self.allow_off,
+        )
+        widget_ctx["locked"] = bool(merged_attrs.get("disabled"))
+        widget_ctx["locked_title"] = merged_attrs.get("title", "")
         return context
 
     def value_from_datadict(self, data: dict[str, Any], files: dict[str, Any], name: str) -> str:
@@ -339,9 +258,11 @@ class SiteConfigurationForm(forms.ModelForm):
         cleared_secrets: set[str] | None = None,
         field_defaults: dict[str, str] | None = None,
         group: FieldGroup | None = None,
+        recent_models: Sequence[str] = (),
         **kwargs: Any,
     ):
         super().__init__(*args, **kwargs)
+        self._recent_models = recent_models
         self.env_locked_fields = env_locked_fields or set()
         self.cleared_secrets = cleared_secrets or set()
         self.group = group
@@ -407,6 +328,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 field_obj.widget = _AgentPickerWidget(
                     paired_thinking_field=paired, allow_off=paired in SiteConfiguration.THINKING_OFF_FIELDS
                 )
+                field_obj.widget.recent_models = self._recent_models
             elif isinstance(widget, forms.NumberInput):
                 for validator in model_field.validators if model_field else ():
                     if isinstance(validator, MinValueValidator):
@@ -465,10 +387,6 @@ class SiteConfigurationForm(forms.ModelForm):
             if isinstance(widget, _AgentPickerWidget):
                 widget.default_model = default_str
                 if widget.paired_thinking_field:
-                    # The placeholder pill lights the effort dots from the
-                    # default; ``initial_thinking`` is seeded separately in
-                    # ``_seed_paired_thinking_initials`` so it runs even when
-                    # the model field has no entry in ``field_defaults``.
                     widget.default_thinking = field_defaults.get(widget.paired_thinking_field, "")
             elif isinstance(widget, (forms.TextInput, forms.NumberInput)):
                 widget.attrs.setdefault("placeholder", default_str)
@@ -487,10 +405,10 @@ class SiteConfigurationForm(forms.ModelForm):
         """Populate each paired picker's ``initial_thinking`` from the right source.
 
         On a bound form (POST) we MUST read from ``self.data`` so a validation-
-        failure re-render shows the just-submitted effort dot — not the stored
-        DB value. The model-name field already flows through ``BoundField.value()``
-        which has the same bound-prefers-data semantics; the effort dots would
-        silently revert without this mirror.
+        failure re-render shows the level just submitted, not the stored one.
+        The model-name field already flows through ``BoundField.value()``, which
+        has the same bound-prefers-data semantics; the level would silently
+        revert without this mirror.
 
         Decoupled from ``_apply_defaults`` because the seed must run for *every*
         paired widget, not only the ones that happen to have an entry in
@@ -705,14 +623,21 @@ class ModelEntry:
 
 
 class ModelEntriesForm(forms.Form):
-    """A model picker with effort dots per ``ModelEntry``, saved into the site's model maps without touching their
+    """A model picker per ``ModelEntry``, saved into the site's model maps without touching their
     other entries.
 
     A map set by its environment variable shows its value locked. Only a changed entry must name a usable model, so an
     entry whose provider went away is kept, flagged ``stale``, until someone picks another.
     """
 
-    def __init__(self, entries: Sequence[ModelEntry], *args: Any, stored: SiteConfiguration, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        entries: Sequence[ModelEntry],
+        *args: Any,
+        stored: SiteConfiguration,
+        recent_models: Sequence[str] = (),
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.entries = {entry.field_name: entry for entry in entries}
         self.stale_reasons: dict[str, str] = {}
@@ -732,7 +657,8 @@ class ModelEntriesForm(forms.Form):
             value = canonical_model_spec(choice.model)
             thinking_name = self.add_prefix(entry.thinking_field_name)
             widget = _AgentPickerWidget(paired_thinking_field=thinking_name, allow_off=True)
-            widget.placeholder = str(entry.default_label)
+            widget.default_name = str(entry.default_label)
+            widget.recent_models = recent_models
             widget.default_thinking = entry.default_thinking
             if value and (reason := spec_error(value)):
                 widget.stale = True

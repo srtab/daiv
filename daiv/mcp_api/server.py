@@ -25,9 +25,11 @@ from sandbox_envs.services import alist_visible_environments
 from sessions.admission import (
     AdmissionError,
     aassert_repo_access,
+    acheck_model_available,
     aresolve_environment,
     aresolve_mcp_overrides,
     check_agent_override,
+    fill_account_defaults,
 )
 from sessions.artifacts import aserialize_run_artifacts_for_status
 from sessions.inbox.merge_request_jobs import MergeRequestJobs
@@ -174,8 +176,8 @@ async def submit_job(
                 "'openrouter:anthropic/claude-sonnet-4.6'). Provider slug must match "
                 "an enabled Provider row. Omit to use the repository's models.agent model, else the system "
                 "default; a service account's job that starts a new session uses the account's default model "
-                "first, when it has one. A call without agent_model is refused when neither that default model nor a "
-                "system default is set, and while the service account's default model can't be used."
+                "first, when it has one. A call without agent_model is refused when none of these sets a model for "
+                "every repository, and while the service account's default model can't be used."
             )
         ),
     ] = None,
@@ -919,7 +921,7 @@ async def schedule_job(
                 "Model override 'provider_slug:model_name'. "
                 "Omit for the repository's models.agent model, else the system default; a schedule a service "
                 "account owns takes the account's default model at each run, when it has one. "
-                "The call is refused when no system default is configured."
+                "The call is refused when none of these sets a model for every repository."
             )
         ),
     ] = None,
@@ -967,6 +969,8 @@ async def schedule_job(
     try:
         agent_model, agent_thinking_level = check_agent_override(agent_model, agent_thinking_level)
         await aassert_repo_access(mcp_user, [spec.repo_id for spec in specs])
+        defaults = fill_account_defaults(mcp_user, agent_model, agent_thinking_level)
+        await acheck_model_available(defaults.agent_model, [spec.repo_id for spec in specs])
     except AdmissionError as err:
         return {"error": str(err)}
 

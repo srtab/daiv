@@ -18,18 +18,14 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#, python-format
-msgid "Default (%(name)s)"
-msgstr "Predefinição (%(name)s)"
-
-msgid "Pick a model"
-msgstr "Selecionar um modelo"
-
 msgid "Off"
 msgstr "Desligado"
 
 msgid "Locked by environment variable"
 msgstr "Bloqueado por variável de ambiente"
+
+msgid "Saved with the rest of this page"
+msgstr "Guardado com o resto desta página"
 
 #, python-format
 msgid "Unsupported model: %(m)s."

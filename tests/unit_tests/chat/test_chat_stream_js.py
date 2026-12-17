@@ -1208,14 +1208,14 @@ KEYDOWN_BODY = """
 if (payload.coarse) sandbox.window.matchMedia = (query) => ({ matches: query === "(pointer: coarse)" });
 const chat = registry.chat({ endpoint: "/api/chat", thread: { thread_id: "t1", repo_id: "r", ref: "main" } });
 const submitted = [];
-chat.submit = () => submitted.push(chat.draftMessage);
+const form = { requestSubmit: () => submitted.push(chat.draftMessage) };
 chat.autosize = () => {};
 chat.$nextTick = (cb) => cb && cb();
 chat.$refs = {};
 chat.draftMessage = payload.draft;
 const at = payload.caret ?? payload.draft.length;
 const prompt = {
-  value: payload.draft, selectionStart: at, selectionEnd: at,
+  form, value: payload.draft, selectionStart: at, selectionEnd: at,
   setRangeText(text, start, end) {
     this.value = this.value.slice(0, start) + text + this.value.slice(end);
     this.selectionStart = this.selectionEnd = start + text.length;
@@ -1232,8 +1232,13 @@ def _press_enter(keys: dict, *, draft: str = "fix it", caret: int | None = None,
     return run_chat_stream(KEYDOWN_BODY, {"keys": keys, "draft": draft, "caret": caret, "coarse": coarse})
 
 
-def test_enter_sends_the_message():
+def test_enter_sends_the_message_through_the_form():
+    """As the Send button does, so the model picker can hold back a chat with no model."""
     assert _press_enter({}) == {"prevented": True, "submitted": ["fix it"], "draft": "fix it"}
+
+
+def test_enter_with_nothing_to_send_submits_nothing():
+    assert _press_enter({}, draft="  ") == {"prevented": True, "submitted": [], "draft": "  "}
 
 
 @pytest.mark.parametrize("modifier", ["ctrlKey", "metaKey"])
@@ -1592,6 +1597,7 @@ process.stdout.write(JSON.stringify({
   contextUsage: chat.contextUsage,
   waitingSince: chat.waitingSince,
   sessionLive: chat.sessionLive,
+  agent: [chat.lockedAgentLabel, chat.lockedAgentLevel],
 }));
 """
 
@@ -1609,7 +1615,22 @@ def test_served_state_updates_the_merge_request_diff_and_context_when_idle():
         "contextUsage": {"usedTokens": 5000, "outputTokens": 40, "cachedTokens": 100, "windowTokens": 200000},
         "waitingSince": "",
         "sessionLive": False,
+        "agent": ["", ""],
     }
+
+
+@pytest.mark.parametrize(
+    ("served", "shown"),
+    [
+        ({"agent_model": "glm-5.4", "agent_thinking_level": "High"}, ["glm-5.4", "High"]),
+        ({"agent_model": "", "agent_thinking_level": ""}, ["Repository default", ""]),
+    ],
+    ids=["pinned", "not-yet"],
+)
+def test_the_locked_label_names_the_model_the_first_run_pins_while_it_streams(served, shown):
+    out = _apply_served_state(served, {"streaming": True, "lockedAgentLabel": "Repository default"})
+
+    assert out["agent"] == shown
 
 
 @pytest.mark.parametrize("active", [True, False])

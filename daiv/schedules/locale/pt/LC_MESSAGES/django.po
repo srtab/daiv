@@ -455,6 +455,9 @@ msgstr "Tarefa"
 msgid "Every run of this schedule, once you save"
 msgstr "Todas as execuções deste agendamento, depois de guardar"
 
+msgid "Every schedule made from this template, once you save"
+msgstr "Todos os agendamentos criados a partir deste modelo, depois de guardar"
+
 msgid "Prompt"
 msgstr "Prompt"
 

@@ -1,338 +1,514 @@
 /**
- * Alpine component: agent model + thinking-effort pill + popover.
+ * The model picker (`_agent_picker.html`): its trigger, its menu and the two hidden inputs it fills.
  *
- * The model catalog is no longer rendered server-side — we fetch it on first
- * popover open via ``catalogUrl`` and hold the result for the page lifetime.
- * The search input doubles as a free-text submit field (Enter or click the
- * "Use exact name" affordance) so users can always type a model even when
- * the catalog is empty or the endpoint failed.
+ * `AgentPicker.config` (automation/picker/context.py) is the first argument; the template adds `inChat` and
+ * `closedEvent`. `spec` and `effort` are the person's own picks and stay empty while the default serves, so an
+ * untouched picker submits nothing. `follow()` keeps the default in step with the page's repositories.
  *
- * Selection changes fire ``daiv:agent-changed`` on ``window`` so listeners
- * (e.g. the chat composer's locked pill) can mirror the picker's current state
- * without re-deriving labels or effort dots from the raw spec. Payload:
- * ``{model, thinking_level, label, effort_dots}`` — ``label`` matches
- * ``pillLabel.name`` and ``effort_dots`` matches ``pillLabel.effortDots`` so
- * the picker remains the single source of truth client-side.
- *
- * Constructor args (passed via x-data):
- *   providers:            Array<{slug, label}> — enabled providers.
- *   catalogUrl:           string — fetched lazily on first popover open.
- *   initialAgentModel:    string — stored ``provider:model`` spec; ``""`` when no value
- *                                  was stored.
- *   initialThinkingLevel: string — ``"minimal" | "low" | "medium" | "high"``; ``""`` = unset.
- *   defaultAgentModel:    string — system default ``provider:model`` spec. In
- *                                  ``seedDefault=true`` mode it acts as a seed value for
- *                                  the picker (so submission is always concrete). In
- *                                  ``seedDefault=false`` mode (settings) it is only used
- *                                  to render the placeholder pill label ("Default (…)")
- *                                  when nothing is selected — the input value stays empty.
- *   defaultThinkingLevel: string — effort analogue of ``defaultAgentModel``.
- *   placeholderLabel:     string — pill label when the picker is unselected. ``""`` falls
- *                                  back to "Default (…)" if a default is configured, else
- *                                  to "Pick a model".
- *   seedDefault:          bool   — see ``defaultAgentModel``. Defaults to ``true`` so
- *                                  existing run-time callers behave identically; settings
- *                                  pass ``false``.
- *   required:             bool   — when ``true`` Alpine renders an sr-only required
- *                                  input that gates form submission on an empty
- *                                  selection. Defaults to ``true``; settings pass ``false``
- *                                  because an empty save is meaningful ("use default").
- *   changeEvent:          string — window event name fired on selection change.
- *                                  Defaults to ``"daiv:agent-changed"``; pass ``""`` to
- *                                  disable (settings form has no consumer).
- *   closedEvent:          string — DOM event dispatched from the picker, bubbling, each time
- *                                  its popover closes, with ``{model, thinking_level}``.
- *                                  ``""`` (the default) dispatches none.
+ * It tells its page what it shows with `daiv:agent-changed` on `window` ({model, thinking_level, label, level}), once
+ * at the start and on every change, and with `closedEvent`, bubbling, each time the menu closes.
  */
-const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
+(() => {
+  const SHORT_LIST = 4;
+  const SMALL_CATALOG = 8;
+  const MENU_GAP = 8;
+  const MENU_MIN_HEIGHT = 240;
 
-function shortenModel(spec) {
-    // Strip the ``provider:`` prefix and any ``org/`` path so the placeholder pill
-    // stays compact ("Default (claude-haiku-4.5)" rather than
-    // "Default (openrouter:anthropic/claude-haiku-4.5)"). Mirrors the run-time
-    // pillLabel rendering for consistency.
-    const afterProvider = spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : spec;
-    return afterProvider.split("/").pop() || afterProvider;
-}
+  // Shared by every picker on the page.
+  let catalogRequest = null;
+  const repositoryDefaults = new Map();
 
-document.addEventListener("alpine:init", () => {
-    Alpine.data("agentPicker", ({
-        providers = [],
-        catalogUrl = "",
-        initialAgentModel = "",
-        initialThinkingLevel = "",
-        defaultAgentModel = "",
-        defaultThinkingLevel = "",
-        placeholderLabel = "",
-        seedDefault = true,
-        required = true,
-        changeEvent = "daiv:agent-changed",
-        closedEvent = "",
-    } = {}) => ({
-        providers: [...providers],
-        catalogUrl,
-        catalog: {byProvider: {}, status: "idle", error: null},
-        selectedProvider: "",
-        modelName: "",
-        thinkingLevel: "",
-        query: "",
-        open: false,
-        required,
-        defaultAgentModel,
-        defaultThinkingLevel,
-        placeholderLabel,
-        changeEvent,
-        closedEvent,
-        LEVELS: EFFORT_LEVELS,
-        _announceOpen: null,
+  const fetchJson = async (url) => {
+    const response = await fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  };
 
-        init() {
-            this._announceOpen = surfaceGroup.join(() => this.close());
+  const loadCatalog = (url) => {
+    catalogRequest ??= fetchJson(url).then(({ catalog }) => catalog).catch((err) => {
+      catalogRequest = null;
+      throw err;
+    });
+    return catalogRequest;
+  };
 
-            // Stored spec always wins. The system default is only seeded into the
-            // picker state when ``seedDefault`` is true (run-time pickers) — in
-            // settings we leave the input empty so an unchanged form persists
-            // NULL ("use the configured default"). Split on the FIRST colon so
-            // model names containing ``:`` (rare but valid) survive.
-            this.setSelection(
-                initialAgentModel || (seedDefault ? defaultAgentModel : ""),
-                initialThinkingLevel || (seedDefault ? defaultThinkingLevel : ""),
-            );
+  const loadRepositoryDefault = (url, repo) => {
+    if (!repositoryDefaults.has(repo)) {
+      const request = fetchJson(`${url}?repo=${encodeURIComponent(repo)}`).catch((err) => {
+        repositoryDefaults.delete(repo);
+        throw err;
+      });
+      repositoryDefaults.set(repo, request);
+    }
+    return repositoryDefaults.get(repo);
+  };
 
-            // ``setCustomValidity`` is sticky — once set, it persists until cleared even
-            // after ``agentModelValue`` flips to a valid spec. Watch the computed and
-            // clear the message on transition to non-empty so the form submits cleanly
-            // once the user picks something. Only relevant when the required input
-            // template is rendered (i.e. ``required`` is true).
-            this.$watch("agentModelValue", (val) => {
-                if (val) this.$refs.modelInput?.setCustomValidity("");
-                this._dispatchChange();
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+  const normalize = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const shortName = (spec) => spec.slice(spec.indexOf(":") + 1).split("/").pop();
+
+  // A size ("27b") or a date ("20251001", "2025-10-01") is no version.
+  const version = (name) => {
+    const found = name.replace(/\d+(\.\d+)?[bmt]\b|\d{4,}(-\d\d)*/g, "").match(/\d+(?:[.-]\d+)*/)?.[0] || "0";
+    return found.split(/[.-]/).map(Number).filter((part) => part < 1000);
+  };
+
+  const compareModels = (a, b) => {
+    const left = version(a.name);
+    const right = version(b.name);
+    const byVersion = Array.from({ length: Math.max(left.length, right.length) }, (_, i) => (right[i] ?? -1) - (left[i] ?? -1));
+    return a.org.localeCompare(b.org) || byVersion.find(Boolean) || a.name.length - b.name.length || a.name.localeCompare(b.name);
+  };
+
+  // Frozen, so Alpine doesn't wrap hundreds of rows in proxies.
+  const modelRow = (slug, provider, id) => {
+    const cut = id.lastIndexOf("/") + 1;
+    return Object.freeze({
+      spec: `${slug}:${id}`,
+      provider,
+      org: id.slice(0, cut),
+      name: id.slice(cut),
+      title: `${provider} · ${id}`,
+      words: normalize(`${provider} ${slug} ${id}`),
+    });
+  };
+
+  document.addEventListener("alpine:init", () => {
+    Alpine.data("agentPicker", (config, { inChat = false, closedEvent = "" } = {}) => ({
+      providers: config.providers,
+      labels: config.labels,
+      levels: config.levels,
+      spec: config.model,
+      effort: config.thinkingLevel,
+      // The pick no run can use any more; another one, or the default, is fine.
+      staleSpec: config.stale ? config.model : "",
+      base: config.default,
+      checking: false,
+      repo: "",
+      open: false,
+      query: "",
+      browse: false,
+      exact: false,
+      asked: false,
+      active: -1,
+      // One group of rows per provider, or null until the catalog arrives.
+      catalog: null,
+      loading: false,
+      failed: false,
+      _announceOpen: null,
+
+      init() {
+        this._announceOpen = surfaceGroup.join(() => this.close());
+        if (config.required) {
+          // Capturing, so it runs ahead of the page's own submit handler.
+          this.$root.closest("form")?.addEventListener("submit", (event) => this.gateSubmit(event), { capture: true });
+        }
+      },
+
+      get stale() {
+        return Boolean(this.spec) && this.spec === this.staleSpec;
+      },
+
+      // ---------- The default ----------
+
+      // `repos` are the page's repositories: one is asked for its own default, several can differ.
+      async follow(repos) {
+        const ids = [...new Set(repos.map(({ repo_id: id }) => id).filter(Boolean))];
+        const repo = ids.length === 1 ? ids[0] : "";
+        this.repo = repo;
+        this.checking = Boolean(repo);
+        if (!repo) {
+          this.base = ids.length ? { source: "each", model: "", provider: "", thinking_level: "", usable: true } : config.default;
+          return;
+        }
+        let found;
+        try {
+          found = await loadRepositoryDefault(config.defaultUrl, repo);
+        } catch (err) {
+          console.error("agent picker: couldn't read the default of", repo, err);
+          found = { source: "repository", model: "", provider: "", thinking_level: "", usable: true };
+        }
+        if (this.repo !== repo) return;
+        this.base = found;
+        this.checking = false;
+      },
+
+      // A service account's own model and level each come ahead of the repository's.
+      get default() {
+        const { account } = config;
+        if (!account) return this.base;
+        return { ...(account.model ? account : this.base), thinking_level: account.thinking_level || this.base.thinking_level };
+      },
+
+      get defaultRow() {
+        const { source, model, name } = this.default;
+        if (!source) return null;
+        const titles = { repository: model && fill(this.labels.setInRepository, { repo: this.repo }), site: this.labels.setByAdmin };
+        return {
+          key: "default",
+          spec: "",
+          name: this.labels.sources[source],
+          title: titles[source] || "",
+          aside: name || (model ? shortName(model) : ""),
+          picked: !this.spec,
+        };
+      },
+
+      // ---------- The trigger ----------
+
+      get name() {
+        if (this.spec) return shortName(this.spec);
+        const { source, model, name, label } = this.default;
+        if (label || name) return label || name;
+        if (model) return shortName(model);
+        if (source === "each") return this.labels.perRepository;
+        return source === "repository" ? this.labels.sources.repository : this.labels.pick;
+      },
+
+      get level() {
+        return this.effort || this.default.thinking_level;
+      },
+
+      levelName(level) {
+        return this.levels.find(([value]) => value === level)?.[1] || "";
+      },
+
+      get triggerLabel() {
+        const level = this.levelName(this.level);
+        return fill(level ? this.labels.triggerWithLevel : this.labels.trigger, { name: this.name, level });
+      },
+
+      get isUnavailable() {
+        return this.stale || (!this.spec && !this.default.usable);
+      },
+
+      get notice() {
+        if (this.asked && this.needsPick) return this.labels.pickFirst;
+        if (!this.isUnavailable) return "";
+        if (this.stale || this.default.source !== "repository") {
+          const model = this.spec || this.default.model;
+          const provider = this.spec ? this._provider(model) : this.default.provider;
+          return fill(provider ? this.labels.unavailable : this.labels.unavailableModel, { model: shortName(model), provider });
+        }
+        const { model, provider } = this.default;
+        return fill(this.labels.repositoryUnavailable, { repo: this.repo, model: shortName(model), provider });
+      },
+
+      // Not while the repository is being checked: the server has the last word then.
+      get needsPick() {
+        return !this.spec && !this.default.source && !this.checking;
+      },
+
+      gateSubmit(event) {
+        if (!this.needsPick) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.asked = true;
+        if (!this.open) this.show();
+      },
+
+      announce() {
+        const detail = { model: this.spec, thinking_level: this.effort, label: this.name, level: this.levelName(this.level) };
+        this.$nextTick(() => window.dispatchEvent(new CustomEvent("daiv:agent-changed", { detail })));
+      },
+
+      // ---------- The catalog ----------
+
+      async load({ again = false } = {}) {
+        if (this.loading || (this.catalog && !again)) return;
+        if (again) catalogRequest = null;
+        this.loading = true;
+        this.failed = false;
+        try {
+          const catalog = await loadCatalog(config.catalogUrl);
+          this.catalog = this.providers.map(({ slug, label }) => {
+            const { models = [], error = null } = catalog[slug] || {};
+            return Object.freeze({
+              slug,
+              label,
+              failed: Boolean(error),
+              rows: models.map((id) => modelRow(slug, label, id)).sort(compareModels),
             });
-            this.$watch("thinkingLevel", () => this._dispatchChange());
-            if (this.closedEvent) {
-                this.$watch("open", (isOpen, wasOpen) => {
-                    if (wasOpen && !isOpen) {
-                        this.$dispatch(this.closedEvent, {model: this.agentModelValue, thinking_level: this.thinkingLevel});
-                    }
-                });
-            }
+          });
+        } catch (err) {
+          this.failed = true;
+          console.error("agent picker: couldn't load the models", err);
+        }
+        this.loading = false;
+        if (this.open && (this.typed || this.showsAll)) this.settle();
+      },
 
-            // Propagate the seeded default to listeners. Alpine ``$watch`` does not fire
-            // on init, so a user who submits without touching the picker would otherwise
-            // leave consumers (chat composer's locked pill) stuck on the empty-thread
-            // fallback ("Pick a model") while submit() forwards the seeded default spec
-            // from the hidden inputs. ``$nextTick`` defers until window listeners on
-            // ``daiv:agent-changed`` are wired.
-            this.$nextTick(() => this._dispatchChange());
-        },
+      get models() {
+        return (this.catalog || []).flatMap(({ rows }) => rows);
+      },
 
-        _dispatchChange() {
-            // Surface the picker's current pill state so listeners stay in sync without
-            // re-deriving labels from the raw spec. Fires on every selection change
-            // and once on init (via ``$nextTick``) so the seeded default reaches
-            // consumers — Alpine ``$watch`` does not fire on initial assignments.
-            // Empty ``changeEvent`` opts out (settings form has no consumer).
-            // The try/catch isolates a misbehaving listener: ``dispatchEvent`` is
-            // synchronous, so a listener that throws would otherwise abort the
-            // ``$watch`` callback mid-tick and could leave the hidden inputs updated
-            // without the locked pill catching up.
-            if (!this.changeEvent) return;
-            try {
-                const pill = this.pillLabel;
-                window.dispatchEvent(new CustomEvent(this.changeEvent, {detail: {
-                    model: this.agentModelValue,
-                    thinking_level: this.thinkingLevel,
-                    label: pill.name,
-                    effort_dots: pill.effortDots,
-                }}));
-            } catch (err) {
-                console.error("agent picker: listener for", this.changeEvent, "threw", err);
-            }
-        },
+      _provider(spec) {
+        const [slug, model] = spec.split(":", 2);
+        if (model === undefined) return "";
+        if (spec === config.model && config.modelProvider) return config.modelProvider;
+        return this.providers.find((provider) => provider.slug === slug)?.label || slug;
+      },
 
-        toggle() {
-            this.open = !this.open;
-            if (this.open) {
-                this._announceOpen();
-                this.query = "";
-                this.$nextTick(() => this.$refs.search?.focus());
-                this.ensureCatalogLoaded();
-            }
-        },
+      _row(spec) {
+        return modelRow(spec.slice(0, spec.indexOf(":")), this._provider(spec), spec.slice(spec.indexOf(":") + 1));
+      },
 
-        close() {
-            this.open = false;
-        },
+      // ---------- The list ----------
 
-        async ensureCatalogLoaded() {
-            // Re-fetch on subsequent opens after an error so transient failures
-            // (brief network glitch, server restart) self-heal next time the user
-            // opens the popover. "loading" and "loaded" still short-circuit.
-            if (this.catalog.status === "loading" || this.catalog.status === "loaded") return;
-            if (!this.catalogUrl) {
-                this.catalog.status = "error";
-                this.catalog.error = "No catalog URL configured";
-                return;
-            }
-            this.catalog.status = "loading";
-            this.catalog.error = null;
-            try {
-                const res = await fetch(this.catalogUrl, {credentials: "same-origin"});
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
-                if (!data || typeof data.catalog !== "object" || data.catalog === null) {
-                    throw new Error("Unexpected catalog response shape");
-                }
-                this.catalog.byProvider = data.catalog;
-                this.catalog.status = "loaded";
-            } catch (err) {
-                this.catalog.status = "error";
-                this.catalog.error = (err && err.message) || "Network error";
-                // Surface in devtools — the in-UI hint is dismissable and easy to miss.
-                console.error("agent picker: catalog fetch failed", err);
-            }
-        },
+      get typed() {
+        return this.query.trim();
+      },
 
-        setSelection(spec, level) {
-            // A spec without a ``provider:`` prefix can't be seeded and leaves the picker unselected.
-            const idx = spec ? spec.indexOf(":") : -1;
-            this.selectedProvider = idx > 0 ? spec.slice(0, idx) : "";
-            this.modelName = idx > 0 ? spec.slice(idx + 1) : "";
-            this.thinkingLevel = level || "";
-        },
+      get recent() {
+        const gone = this.stale ? this.spec : "";
+        return config.recent.filter((spec) => spec !== gone && spec !== this.default.model).slice(0, SHORT_LIST);
+      },
 
-        selectProvider(slug) {
-            // Keep the previously selected ``modelName`` so the pill doesn't fall
-            // back to the "Pick a model" prompt mid-edit; the new provider's list
-            // simply won't highlight a row until the user picks one explicitly.
-            this.selectedProvider = slug;
-            this.query = "";
-        },
+      get canShorten() {
+        return this.recent.length > 0 && (!this.catalog || this.models.length > SMALL_CATALOG);
+      },
 
-        selectModel(name) {
-            this.modelName = name;
-            this.query = "";
-        },
+      get showsAll() {
+        return this.browse || !this.canShorten;
+      },
 
-        selectEffort(level) {
-            this.thinkingLevel = level;
-        },
+      get shortRows() {
+        const picked = this.spec && !this.stale && !this.recent.includes(this.spec) ? [this.spec] : [];
+        return [...picked, ...this.recent].map((spec) => this._row(spec));
+      },
 
-        clearSelection() {
-            // Revert to the "no explicit pick" state. The pill then renders
-            // ``placeholderLabel`` (typically "Default (…)" in settings) and the
-            // hidden input goes empty so save persists NULL — i.e. "use the
-            // configured default" rather than "no model". Close the popover too:
-            // the "Use default" button hides itself once the picker is empty,
-            // leaving the open popover otherwise actionless.
-            this.selectedProvider = "";
-            this.modelName = "";
-            this.thinkingLevel = "";
-            this.query = "";
-            this.open = false;
-        },
+      get groups() {
+        if (this.typed) return this._number(this._searchGroups());
+        const { defaultRow } = this;
+        if (!this.showsAll) {
+          const rows = this.shortRows.map((row) => this._option(row, { aside: row.provider }));
+          return this._number([{ key: ":short", rows: [...(defaultRow ? [defaultRow] : []), ...rows] }]);
+        }
+        const groups = defaultRow ? [{ key: ":default", rows: [defaultRow] }] : [];
+        if (!this.catalog) return this._number([...groups, this._catalogGroup()]);
+        return this._number([
+          ...groups,
+          ...this.catalog.map((provider) =>
+            provider.failed
+              ? this._failedGroup(provider)
+              : {
+                  key: provider.slug,
+                  label: provider.label,
+                  count: provider.rows.length || "",
+                  note: provider.rows.length ? "" : this.labels.noneReported,
+                  rows: provider.rows.map((row) => this._option(row)),
+                },
+          ),
+        ]);
+      },
 
-        handleInvalidModel(event) {
-            // Browser refused to submit because the sr-only model input is required+empty.
-            // Set a friendly validity message and open the popover so the user can act —
-            // the browser's default "Please fill out this field" is meaningless when the
-            // field itself is invisible. The ``$watch`` set up in ``init()`` clears the
-            // validity message as soon as ``agentModelValue`` flips to a non-empty spec.
-            event.target.setCustomValidity(
-                "Pick a model — no system default is configured, so a model must be selected explicitly."
-            );
-            this.open = true;
-            this._announceOpen();
-            this.$nextTick(() => this.$refs.search?.focus());
-        },
+      _option(row, { aside = "" } = {}) {
+        const isDefault = !aside && this.default.source !== "use" && row.spec === this.default.model;
+        return { ...row, key: row.spec, aside, isDefault, picked: row.spec === this.spec };
+      },
 
-        submitFreeText() {
-            const raw = this.query.trim();
-            if (!raw) return;
-            // ``slug:model`` overrides the selected provider; otherwise we treat
-            // the value as a bare model name under the currently selected provider.
-            if (raw.includes(":")) {
-                const idx = raw.indexOf(":");
-                this.selectedProvider = raw.slice(0, idx);
-                this.modelName = raw.slice(idx + 1);
-            } else if (this.selectedProvider) {
-                this.modelName = raw;
-            } else {
-                // Defensive: the search input and "Use exact name" button both
-                // live inside ``x-show="selectedProvider"`` in the template, so
-                // this branch is unreachable from the current UI. Kept as a
-                // no-op guard against future template restructuring that would
-                // expose those controls before a provider is picked.
-                return;
-            }
-            this.query = "";
-        },
+      _number(groups) {
+        let index = 0;
+        return groups.map((group) => ({ ...group, rows: (group.rows || []).map((row) => ({ ...row, index: index++ })) }));
+      },
 
-        get filteredModels() {
-            const entry = this.catalog.byProvider[this.selectedProvider];
-            const list = (entry && entry.models) || [];
-            const q = this.query.trim().toLowerCase();
-            if (!q) return list;
-            return list.filter(m => m.toLowerCase().includes(q));
-        },
+      _catalogGroup() {
+        return this.failed ? { key: ":catalog", warning: this.labels.catalogFailed } : { key: ":catalog", loading: true };
+      },
 
-        get providerHint() {
-            // Free-text-only state messages — surfaced above the search input when
-            // the catalog can't deliver suggestions for the current provider.
-            if (this.catalog.status === "error") {
-                return `Couldn't load model list — ${this.catalog.error}. Type a model name and press Enter.`;
-            }
-            if (this.catalog.status !== "loaded") return "";
-            const entry = this.catalog.byProvider[this.selectedProvider];
-            if (entry && entry.error) {
-                return `Couldn't load ${this.selectedProvider} models — ${entry.error}. Type a model name and press Enter.`;
-            }
-            if (entry && entry.models.length === 0) {
-                return `No chat-capable models reported by ${this.selectedProvider}.`;
-            }
-            return "";
-        },
+      _failedGroup({ slug, label }) {
+        const state = this.loading ? { loading: true } : { warning: fill(this.labels.providerFailed, { provider: label }) };
+        return { key: slug, label, count: "", ...state };
+      },
 
-        get agentModelValue() {
-            // Submitted input value. In ``seedDefault=true`` mode (run-time pickers)
-            // the picker is seeded with the system default at init when one is
-            // configured, so this is usually a concrete ``provider:model`` spec.
-            // In ``seedDefault=false`` mode (settings), an empty value is a
-            // meaningful "use the configured default" save — the picker is
-            // deliberately not seeded with the default. Empty also occurs at
-            // run time when no usable default reached the client AND the user
-            // hasn't picked one; the form's ``required`` validation refuses
-            // submission in that state (server-side ``ensure_agent_model_available``
-            // is the backstop).
-            return this.selectedProvider && this.modelName
-                ? `${this.selectedProvider}:${this.modelName}`
-                : "";
-        },
+      _searchGroups() {
+        const { typed, labels } = this;
+        if (this.exact) return [this._exactGroup(labels.exactOn)];
+        if (!this.catalog && !this.failed) return [this._catalogGroup()];
 
-        get pillLabel() {
-            // No model picked: the default model runs at the picked effort (Off lights none), else the default effort.
-            if (!this.selectedProvider || !this.modelName) {
-                const name = this.placeholderLabel
-                    || (this.defaultAgentModel && `Default (${shortenModel(this.defaultAgentModel)})`);
-                if (!name) {
-                    return {name: "Pick a model", effortDots: 0};
-                }
-                return {name, effortDots: this.dotsFor(this.thinkingLevel || this.defaultThinkingLevel)};
-            }
-            // Strip any ``org/`` path segment from the model name (e.g.
-            // ``anthropic/claude-haiku-4.5`` → ``claude-haiku-4.5``) so the pill
-            // stays compact next to the env pill. The ``provider:`` prefix was
-            // already split off into ``selectedProvider`` at init time.
-            const display = this.modelName.split("/").pop() || this.modelName;
-            return {
-                name: display,
-                effortDots: this.dotsFor(this.thinkingLevel),
-            };
-        },
+        const terms = typed.split(/\s+/).map(normalize).filter(Boolean);
+        const phrase = terms.join("-");
+        const matches = ({ words }) => terms.every((term) => words.includes(term));
+        const recent = this.shortRows.filter(matches);
+        const shown = new Set(recent.map(({ spec }) => spec));
+        const results = [];
+        if (recent.length) {
+          const rows = recent.map((row) => this._option(row, { aside: row.provider }));
+          results.push({ key: ":recent", label: labels.recent, count: "", results: true, rows });
+        }
+        for (const { slug, label, rows } of this.catalog || []) {
+          const found = rows
+            .filter((row) => matches(row) && !shown.has(row.spec))
+            .sort((a, b) => b.words.includes(phrase) - a.words.includes(phrase));
+          if (found.length) {
+            results.push({ key: slug, label, count: found.length, results: true, rows: found.map((row) => this._option(row)) });
+          }
+        }
+        const failures = this.catalog
+          ? this.catalog.filter(({ failed }) => failed).map((provider) => ({ ...this._failedGroup(provider), key: `:failed-${provider.slug}` }))
+          : [this._catalogGroup()];
+        return [...results, ...this._exactNameGroups(results.length > 0), ...failures];
+      },
 
-        dotsFor(level) {
-            const idx = EFFORT_LEVELS.indexOf(level);
-            return idx >= 0 ? idx + 1 : 0;
-        },
+      // Text no model is named exactly can still be one, on the provider the person types or picks.
+      _exactNameGroups(found) {
+        const { typed, labels } = this;
+        const noMatch = fill(labels.noMatch, { text: typed });
+        if (/\s/.test(typed)) return found ? [] : [{ key: ":none", note: noMatch }];
+        if (this.models.some(({ spec, org, name }) => [name, org + name, spec].includes(typed))) return [];
+        const named = this.providers.find(({ slug }) => typed.startsWith(`${slug}:`) && typed.length > slug.length + 1);
+        const only = this.providers.length === 1 ? this.providers[0] : null;
+        const spec = named ? typed : only && `${only.slug}:${typed}`;
+        if (!found && !spec) return [this._exactGroup(labels.noMatchExactOn)];
+        const row = { key: "exact", spec, name: fill(labels.exact, { text: typed }), quiet: true, asksProvider: !spec };
+        return [{ key: ":exact", note: found ? "" : noMatch, rows: [row] }];
+      },
+
+      _exactGroup(note) {
+        const rows = this.providers.map(({ slug, label }) => ({ key: slug, spec: `${slug}:${this.typed}`, name: label, title: `${slug}:${this.typed}` }));
+        return { key: ":exact", note: fill(note, { text: this.typed }), rows };
+      },
+
+      get searchPlaceholder() {
+        return this.catalog ? fill(this.labels.search, { count: this.models.length }) : this.labels.searchLoading;
+      },
+
+      // ---------- Moving and picking ----------
+
+      get rows() {
+        return this.groups.flatMap(({ rows }) => rows);
+      },
+
+      search() {
+        this.exact = false;
+        this.settle();
+      },
+
+      // The highlight goes to the first result, or to the picked row, which the full list also scrolls to.
+      settle() {
+        const { groups } = this;
+        if (this.typed) this.active = groups[0]?.results ? 0 : -1;
+        else this.active = groups.flatMap(({ rows }) => rows).findIndex(({ picked }) => picked);
+        this.$nextTick(() => {
+          const { list } = this.$refs;
+          if (!list) return;
+          const row = this.showsAll && !this.typed ? this._rowElement() : null;
+          list.scrollTop = row ? row.offsetTop - (list.clientHeight - row.offsetHeight) / 2 : 0;
+        });
+      },
+
+      _rowElement() {
+        return this.$refs.list?.querySelector(`[data-index="${this.active}"]`);
+      },
+
+      move(step) {
+        const { length } = this.rows;
+        if (!length) return;
+        const from = this.active < 0 && step < 0 ? 0 : this.active;
+        this.active = (from + step + length) % length;
+        this.$nextTick(() => this._rowElement()?.scrollIntoView({ block: "nearest" }));
+      },
+
+      pickActive() {
+        const row = this.rows[this.active];
+        if (row) this.pick(row);
+      },
+
+      pick(row) {
+        if (row.asksProvider) {
+          this.exact = true;
+          this.settle();
+          return;
+        }
+        this.setSelection(row.spec, this.effort);
+        this.hide();
+      },
+
+      setSelection(spec, effort) {
+        this.spec = spec;
+        this.effort = effort;
+      },
+
+      jump(slug) {
+        const { list } = this.$refs;
+        list.scrollTop = list.querySelector(`[data-group="${CSS.escape(slug)}"]`).offsetTop;
+      },
+
+      toggleAll() {
+        this.browse = !this.browse;
+        this.settle();
+      },
+
+      // ---------- The thinking level ----------
+
+      // In the chat the level that will run is the checked one; elsewhere only a picked one is.
+      get checkedLevel() {
+        return inChat ? this.level : this.effort;
+      },
+
+      get defaultLevelText() {
+        const { source, thinking_level: level } = this.default;
+        if (level) return fill(this.labels.defaultLevel, { level: this.levelName(level) });
+        return source === "each" || config.levelVaries ? this.labels.defaultLevelPerRepository : "";
+      },
+
+      isLevelTabStop(level) {
+        return level === (this.checkedLevel || this.levels[0][0]);
+      },
+
+      moveLevel(step, { currentTarget: group }) {
+        const at = this.levels.findIndex(([level]) => level === this.checkedLevel);
+        const next = at < 0 ? 0 : (at + step + this.levels.length) % this.levels.length;
+        this.effort = this.levels[next][0];
+        group.querySelectorAll("[role=radio]")[next]?.focus();
+      },
+
+      // ---------- Opening and closing ----------
+
+      toggle() {
+        if (this.open) this.hide();
+        else this.show();
+      },
+
+      show() {
+        this.query = "";
+        this.browse = false;
+        this.exact = false;
+        this.open = true;
+        this._announceOpen();
+        this.load();
+        this.settle();
+        if (inChat) this._fit();
+        this.$nextTick(() => {
+          const { search, menu } = this.$refs;
+          // A touch keyboard would cover the list the person opened.
+          const typesAtOnce = search && window.matchMedia("(pointer: fine)").matches;
+          (typesAtOnce ? search : menu).focus({ preventScroll: true });
+          menu.scrollIntoView({ block: "nearest" });
+        });
+      },
+
+      close() {
+        if (!this.open) return;
+        this.open = false;
+        this.asked = false;
+        if (closedEvent) this.$dispatch(closedEvent, { model: this.spec, thinking_level: this.effort });
+      },
+
+      // The way out that hands focus back; a click outside keeps it where the person clicked.
+      hide() {
+        if (!this.open) return;
+        this.close();
+        this.$refs.trigger.focus();
+      },
+
+      // In the chat the popover grows upwards, so only the room above the composer is free.
+      _fit() {
+        const { trigger, menu } = this.$refs;
+        const ceiling = trigger.closest("main").getBoundingClientRect().top;
+        const composer = trigger.closest(".chat-composer").getBoundingClientRect().top;
+        menu.style.setProperty("--model-menu-room", `${Math.max(composer - ceiling - 2 * MENU_GAP, MENU_MIN_HEIGHT)}px`);
+      },
     }));
-});
+  });
+})();

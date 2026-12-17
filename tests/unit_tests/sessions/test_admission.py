@@ -22,7 +22,7 @@ from sessions.models import Session, SessionOrigin
 from sessions.services import RepoTarget
 
 from codebase.authorization import REPO_ACCESS_DENIED_MESSAGE, RepositoryAccessDenied
-from core.site_settings import site_settings
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import make_server, only_servers
 
 _DENIED = RepositoryAccessDenied(["a/b"])
@@ -63,15 +63,6 @@ def test_check_agent_override_rejects_an_invalid_model_with_the_validator_messag
         check_agent_override("nopesuch:model-x", "")
 
 
-@pytest.mark.django_db
-def test_check_agent_override_rejects_a_request_no_model_can_serve():
-    with (
-        patch.multiple(site_settings, agent_model_name=""),
-        pytest.raises(RejectedOverrideError, match="no system default"),
-    ):
-        check_agent_override("", "")
-
-
 def test_assert_repo_access_hides_which_repository_was_denied():
     with (
         patch("sessions.admission.assert_can_run", new=Mock(side_effect=_DENIED)),
@@ -104,6 +95,48 @@ async def test_aadmit_checks_the_override_before_repository_access(member_user):
             environment=None,
         )
     can_run.assert_not_called()
+
+
+def _aadmit_untouched(user, *repo_ids: str, **kwargs):
+    return aadmit(
+        user=user,
+        repos=[RepoTarget(repo_id=repo_id) for repo_id in repo_ids],
+        agent_model="",
+        agent_thinking_level="",
+        environment=None,
+        **kwargs,
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("repo_ids", "shared"),
+    [(["a/b"], False), (["a/b", "c/d"], True)],
+    ids=["the-only-repository", "a-shared-sessions-first-repository"],
+)
+async def test_aadmit_accepts_a_model_only_the_repository_sets(member_user, repo_ids, shared):
+    with no_site_model(**{"a/b": "openrouter:m"}):
+        admission = await _aadmit_untouched(member_user, *repo_ids, shared=shared)
+
+    assert admission.agent_model == ""
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_aadmit_refuses_a_batch_when_one_repository_sets_no_model(member_user):
+    with no_site_model(**{"a/b": "openrouter:m"}), pytest.raises(RejectedOverrideError, match="c/d"):
+        await _aadmit_untouched(member_user, "a/b", "c/d")
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_aadmit_reads_no_repository_the_caller_cannot_run_on(member_user):
+    with (
+        no_site_model(**{"a/b": "openrouter:m"}) as get_config,
+        patch("sessions.admission.assert_can_run", new=Mock(side_effect=_DENIED)),
+        pytest.raises(RepoAccessError),
+    ):
+        await _aadmit_untouched(member_user, "a/b")
+
+    get_config.assert_not_called()
 
 
 @pytest.mark.django_db(transaction=True)

@@ -10,6 +10,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from accounts.models import User
 from schedules.models import Frequency, Intent, ScheduledJob
+from tests.unit_tests.conftest import no_site_model
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 
@@ -417,6 +418,16 @@ async def test_schedule_job_denied_repo_returns_error():
 
     assert result["error"] == "Repository not found or not accessible."
     assert await ScheduledJob.objects.acount() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(("repo_models", "error"), [({"a/b": "openrouter:m"}, ""), ({}, "no system default")])
+async def test_schedule_job_needs_a_model_from_the_site_or_the_repository(repo_models, error):
+    with no_site_model(**repo_models):
+        _user, data = await _schedule("sj_model", frequency="daily")
+
+    assert error in data.get("error", "")
+    assert ("error" in data) is bool(error)
 
 
 async def _schedule(username: str, **fields):

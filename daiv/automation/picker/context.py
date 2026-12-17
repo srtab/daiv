@@ -1,24 +1,24 @@
-"""Context helper for the ``_agent_picker.html`` partial.
-
-Views that render a form with ``agent_model`` / ``agent_thinking_level`` fields call
-:func:`agent_picker_context` and unpack the returned dict into the template context.
-The partial expects the values keyed as ``agent_picker_*`` so multiple pickers per
-page (or pickers alongside other widgets) don't collide on the bare ``providers``
-/ ``models`` keys.
-"""
+"""What the model picker (``automation/_agent_picker.html``) renders from."""
 
 from __future__ import annotations
 
 import json
-import logging
-from typing import Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
-from automation.agent.model_spec import parse_model_spec
-from automation.picker.display import display_model_name
-from core.models import Provider, ThinkingLevelChoices
-from core.site_settings import site_settings
+from django.urls import reverse
+from django.utils.translation import gettext as _
 
-logger = logging.getLogger("daiv.automation")
+from automation.agent.model_spec import canonical_model_spec, parse_model_spec
+from automation.picker.defaults import AgentDefault
+from automation.picker.display import display_model_name, display_thinking_level
+from core.models import THINKING_OFF, Provider, ThinkingLevelChoices
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+# The short list shows four, and leaves out the default's own model.
+MAX_RECENT_MODELS = 5
 
 
 def enabled_providers() -> list[Provider.Cached]:
@@ -30,102 +30,164 @@ def provider_label(row: Provider.Cached) -> str:
     return row.display_name or row.slug.replace("_", " ").title()
 
 
-def agent_picker_context(
-    form: Any = None, *, initial_model: str = "", initial_thinking_level: str = ""
-) -> dict[str, Any]:
-    """Build context vars for the ``_agent_picker.html`` partial.
+def provider_label_for(spec: str) -> str:
+    """The label of the provider that serves ``spec``; empty when none does."""
+    try:
+        return provider_label(parse_model_spec(spec).row)
+    except ValueError:
+        return ""
 
-    Providers come from :func:`enabled_providers`. The model
-    catalog itself is no longer rendered server-side: the Alpine component
-    fetches it from ``api:agent_models`` on first popover open. We still
-    ship the enabled providers (label + slug) and the stale-model flag — both
-    are cheap to compute synchronously.
 
-    ``form`` (optional) is a bound Django form. When provided, initial values for
-    ``agent_model`` and ``agent_thinking_level`` are read via ``form[field].value()``
-    when those fields exist; missing fields fall back to the explicit ``initial_*``
-    kwargs. Surfaces without a Django form (e.g. the chat composer) pass the initials
-    directly, leaving ``form`` as ``None``.
+@dataclass(frozen=True)
+class AgentPicker:
+    """One picker: the stored pick, the default it starts on and the models the person used last.
 
-    When ``initial_model`` references a provider that is no longer enabled (or that
-    has no enabled Provider row at all), ``agent_picker_stale_model`` is ``True`` so
-    the partial can render a "no longer available" hint instead of showing a
-    silently-unselectable value.
+    ``model`` and ``thinking_level`` are empty while the person left them to the default. ``account`` is what the
+    service account that owns a schedule sets, ahead of any repository's default. ``default_name`` names what serves
+    where no one model does ("Run's model"), and ``default_label`` is its wording on the trigger when that differs.
+    ``level_varies`` says that the level an unset field gets can differ from one repository to the next.
     """
-    providers = [{"slug": row.slug, "label": provider_label(row)} for row in enabled_providers()]
 
-    resolved_model = initial_model
-    resolved_thinking = initial_thinking_level
-    if form is not None:
-        if "agent_model" in form.fields:
-            resolved_model = str(form["agent_model"].value() or "") or resolved_model
-        if "agent_thinking_level" in form.fields:
-            resolved_thinking = str(form["agent_thinking_level"].value() or "") or resolved_thinking
+    model: str = ""
+    thinking_level: str = ""
+    default: AgentDefault = field(default_factory=AgentDefault.for_site)
+    account: AgentDefault | None = None
+    default_name: str = ""
+    default_label: str = ""
+    level_varies: bool = False
+    recent_models: Sequence[str] = ()
+    is_admin: bool = False
+    stale: bool | None = None
+    field_name_model: str = "agent_model"
+    field_name_thinking: str = "agent_thinking_level"
+    with_effort: bool = True
+    allow_off: bool = False
 
-    # Route through ``parse_model_spec`` so bare-name specs (``claude-opus-4-5``
-    # via ``_BARE_NAME_HEURISTICS``) are flagged identically to colon-prefixed
-    # ones, and so a row that resolves but is disabled also counts as stale.
-    stale_model = False
-    if resolved_model:
-        try:
-            resolved = parse_model_spec(resolved_model)
-        except ValueError:
-            stale_model = True
-        else:
-            stale_model = not resolved.row.is_enabled
-
-    # The system default seeds the picker pre-selection; gate it through the same
-    # parse-and-enabled check so an admin-misconfigured default (provider disabled
-    # or row removed) doesn't render a normal-looking pill pinned to an
-    # unselectable spec. Empty seed leaves the picker unselected, matching the
-    # "no default configured" branch in the JS. Log when we drop — this is admin
-    # misconfiguration, not user input, and would otherwise be invisible (the
-    # user-stored equivalent surfaces via the stale-pill UI; the default has no
-    # equivalent affordance, so the log is the only operator signal).
-    default_model = site_settings.agent_model_name or ""
-    if default_model:
-        try:
-            resolved_default = parse_model_spec(default_model)
-        # ``ValueError`` is the narrow, parse-only failure mode. Don't broaden:
-        # DB errors on the ``.row.is_enabled`` access below should propagate
-        # rather than be silenced as "picker unselected".
-        except ValueError:
-            logger.warning("DAIV_AGENT_MODEL_NAME=%r is unparseable; picker will render unselected.", default_model)
-            default_model = ""
-        else:
-            if not resolved_default.row.is_enabled:
-                logger.warning(
-                    "DAIV_AGENT_MODEL_NAME=%r points to disabled provider %r; picker will render unselected.",
-                    default_model,
-                    resolved_default.row.slug,
-                )
-                default_model = ""
-
-    # Mirror of the model branch for thinking effort: an env-locked admin can
-    # set ``DAIV_AGENT_THINKING_LEVEL`` to anything string-y (``_parse_env_value``
-    # doesn't validate enum membership), so gate the seed against the enum and
-    # log on drop. No "stale" affordance for effort — it's a free-floating
-    # selector, not pinned to provider state.
-    default_thinking = site_settings.agent_thinking_level or ""
-    if default_thinking and default_thinking not in ThinkingLevelChoices.values:
-        logger.warning(
-            "DAIV_AGENT_THINKING_LEVEL=%r is not a valid effort level; picker will render unselected.", default_thinking
+    @classmethod
+    def for_form(cls, form: Any, **kwargs: Any) -> AgentPicker:
+        """The pick ``form`` holds: what was posted, else its initial values."""
+        return cls(
+            model=str(form["agent_model"].value() or ""),
+            thinking_level=str(form["agent_thinking_level"].value() or ""),
+            **kwargs,
         )
-        default_thinking = ""
 
-    return {
-        "agent_picker_providers": json.dumps(providers),
-        "agent_picker_initial_model": resolved_model,
-        "agent_picker_initial_model_display": display_model_name(resolved_model),
-        "agent_picker_initial_thinking": resolved_thinking,
-        "agent_picker_stale_model": stale_model,
-        # Full ``provider:model`` spec the picker pre-selects when nothing is
-        # stored. Empty when no admin default is configured OR the configured
-        # default was gated above as unparseable / disabled — the JS then renders
-        # the unselected "Pick a model" pill and the form refuses to submit until
-        # the user chooses one.
-        "agent_picker_default_model": default_model,
-        # Effort level the picker pre-selects when nothing is stored. Empty
-        # when unset or gated out — the JS leaves the effort dots blank.
-        "agent_picker_default_thinking": default_thinking,
-    }
+    @property
+    def spec(self) -> str:
+        return canonical_model_spec(self.model)
+
+    @property
+    def is_stale(self) -> bool:
+        """Whether the stored model can no longer be used: ``stale`` when the page knows, else no enabled provider
+        serves it."""
+        if self.stale is not None:
+            return self.stale
+        if not self.model:
+            return False
+        try:
+            return not parse_model_spec(self.model).row.is_enabled
+        except ValueError:
+            return True
+
+    @property
+    def is_optional(self) -> bool:
+        """Whether the field can be saved unset; a run needs a model from somewhere."""
+        return self.default.source == "use"
+
+    @property
+    def is_unset(self) -> bool:
+        return self.is_optional and not self.model
+
+    @property
+    def name(self) -> str:
+        """The name on the trigger; the component keeps it current from there."""
+        name = display_model_name(self.model or self.default.model)
+        if self.model:
+            return name
+        unset = self.default_label or self.default_name or name
+        return unset or (_("Per repository") if self.default.source == "each" else _("Pick a model"))
+
+    @property
+    def level_name(self) -> str:
+        """The level on a locked trigger: the stored one, else the default's."""
+        return self.level_names.get(self.thinking_level or self.default.thinking_level, "")
+
+    @property
+    def level_names(self) -> dict[str, str]:
+        names = {level: display_thinking_level(level) for level in ThinkingLevelChoices.values}
+        return {THINKING_OFF: _("Off"), **names}
+
+    @property
+    def providers(self) -> list[dict[str, str]]:
+        return [{"slug": row.slug, "label": provider_label(row)} for row in enabled_providers()]
+
+    @property
+    def config(self) -> str:
+        """The component's arguments as JSON, for an attribute Django escapes."""
+        providers = self.providers
+        return json.dumps({
+            "catalogUrl": reverse("api:agent_models"),
+            "defaultUrl": reverse("api:agent_default"),
+            "providers": providers,
+            "model": self.spec,
+            "modelProvider": provider_label_for(self.model) if self.model else "",
+            "thinkingLevel": self.thinking_level,
+            "stale": self.is_stale,
+            "default": self._default_config(self.default) | {"name": self.default_name, "label": self.default_label},
+            "account": self._default_config(self.account) if self.account else None,
+            "levelVaries": self.level_varies,
+            "required": not self.is_optional,
+            "recent": self._usable_recent({provider["slug"] for provider in providers}),
+            "levels": [
+                [level, name] for level, name in self.level_names.items() if self.allow_off or level != THINKING_OFF
+            ],
+            "labels": self._labels(),
+        })
+
+    @staticmethod
+    def _default_config(default: AgentDefault) -> dict[str, Any]:
+        return {
+            "source": default.source,
+            "model": default.model,
+            "provider": provider_label_for(default.model) if default.model else "",
+            "thinking_level": default.thinking_level,
+            "usable": default.usable,
+        }
+
+    def _usable_recent(self, enabled: set[str]) -> list[str]:
+        specs = dict.fromkeys(map(canonical_model_spec, self.recent_models))
+        return [spec for spec in specs if spec.partition(":")[0] in enabled][:MAX_RECENT_MODELS]
+
+    @staticmethod
+    def _labels() -> dict[str, Any]:
+        return {
+            "sources": {
+                "repository": _("Repository default"),
+                "site": _("Site default"),
+                "each": _("Each repository’s default"),
+                "account": _("Account default"),
+                "use": _("Use default"),
+            },
+            "setInRepository": _("Set in {repo}’s .daiv.yml"),
+            "setByAdmin": _("Set by your admin"),
+            "pick": _("Pick a model"),
+            "perRepository": _("Per repository"),
+            "trigger": _("Model, {name}"),
+            "triggerWithLevel": _("Model, {name}, {level} effort"),
+            "search": _("Search {count} models…"),
+            "searchLoading": _("Search models…"),
+            "recent": _("Recent"),
+            "defaultLevel": _("Default: {level}"),
+            "defaultLevelPerRepository": _("Default: per repository"),
+            "exact": _("Use “{text}” as an exact name"),
+            "exactOn": _("Use “{text}” on:"),
+            "noMatch": _("No model matches “{text}”."),
+            "noMatchExactOn": _("No model matches “{text}”. Use it as an exact name on:"),
+            "catalogFailed": _("Couldn’t load the models."),
+            "providerFailed": _("Couldn’t load {provider}’s models."),
+            "noneReported": _("No models reported"),
+            "unavailable": _("{model} on {provider} is no longer available. Pick another."),
+            "unavailableModel": _("{model} is no longer available. Pick another."),
+            "repositoryUnavailable": _("{repo} uses {model} on {provider}, which is not available. Pick another."),
+            "pickFirst": _("Pick a model first. This site has no default."),
+        }

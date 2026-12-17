@@ -125,6 +125,12 @@ def resolve_features(*, site: SiteSnapshot, repo: RepositoryConfig) -> Features:
     )
 
 
+def resolve_agent_default(*, site: SiteSnapshot, repo: RepositoryConfig) -> tuple[str, ThinkingLevel | None]:
+    """The model and thinking level of a run that names neither: rows 1 and 2's default branch. Unlike
+    ``resolve_agent_settings`` it never raises: the model is empty when neither the repo nor the site sets one."""
+    return _repo_agent_chain(site, repo.models.agent)[0], _inherited_thinking_level(site, repo.models.agent)
+
+
 def resolve_consolidation_chain(*, site: SiteSnapshot, repo: RepositoryConfig) -> ModelChain:
     """Row 8. Unlike ``resolve_agent_settings`` it never raises, so a site consolidation model still consolidates
     when no agent model is set anywhere."""

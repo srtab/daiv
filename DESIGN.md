@@ -1107,6 +1107,9 @@ above the composer: 12px in `text-faint`.
   server's icon, the name, what it loads in 12px `text-muted`, and a `.toggle-switch`. A server that can't load
   says so in `status-found`, with no switch, and offers **Fix** to whoever may manage it. The subtitle says what
   a change affects.
+- **Model label.** The model picker (see Existing Reusable Components) as plain text before Send: the name in
+  `text-strong`, then the effort in `text-muted`. A started session shows it locked, with a lock in place of the
+  caret. Its menu opens above the composer box, the right edges aligned.
 - **Context ring's sheet.** Only on a new chat, where no details panel exists: **Session**, with the usage and
   the locked environment.
 
@@ -1283,6 +1286,25 @@ The environment picker (`sandbox_envs/_env_picker.html`) takes `variant="field"`
 used in the Workspace card; `auto_label_expr` is an Alpine expression whose value names what **Auto**
 resolves to (`Auto · <env>`).
 
+**Model picker** — include `automation/_agent_picker.html` (documented parameters in its own
+`{% comment %}` block) with an `AgentPicker` from `automation/picker/context.py`; the Alpine state lives in
+`automation/static/automation/js/agent-picker.js`. The trigger is a pill, or plain text with `variant="label"`,
+and always names what will run, the default included. It opens `.model-menu` on the `.composer-sheet` container:
+a 380px popover from 1100px, at most 500px tall, and a bottom sheet below, with 48px rows.
+
+- **Short list first.** The default, the picked model when the list lacks it, and up to four models the person
+  used last, then **All models** with the count. The full list groups by provider under sticky headings, with a
+  row of buttons that jump to each. Search looks through every provider at once, whatever the punctuation, and
+  ranks recent models first. Typed text becomes a model only through its own last row, never with `Enter` alone.
+- **Rows.** The name in 14px `text`, its organisation before it in `text-faint` (hidden on phones), the provider
+  at the right in 12px `text-muted`, and a check on the picked one. The highlight is a `surface-3` fill, and
+  focus stays in the search field.
+- **Effort.** A segmented radio group of named levels under the list. It never closes the menu; picking a model
+  does. Outside the chat the default level is named beside the label and left unchecked.
+- **States.** `status-found` marks a model no run can use, on the trigger and in a line over the search, and a
+  provider whose list failed, with **Try again** in its group. The short list never waits for the catalog.
+- **The subtitle says what a change affects**, as in the MCP servers menu.
+
 **Picker error row** — `window.pickerError` (`core/js/picker-error.js`, loaded in `base.html`) renders
 the failure row for every HTMX picker popover, reading its message from the nearest
 `data-error-message` so the string stays translatable in the template.
@@ -1346,6 +1368,7 @@ site) extend `base.html` directly.
 | Icon SVGs               | `daiv/core/static/core/img/icons/`            |
 | Icon template tag       | `daiv/core/templatetags/icon_tags.py`         |
 | Repo + branch picker    | `daiv/codebase/templates/codebase/_repo_picker.html` |
+| Model picker            | `daiv/automation/templates/automation/_agent_picker.html` |
 | Front matter ↔ `@theme` check, motion tokens | `tests/unit_tests/test_design_md.py` |
 | Animation guards        | `tests/unit_tests/test_css_animations.py`     |
 | Token contrast check    | `tests/unit_tests/test_surface_contrast.py`   |

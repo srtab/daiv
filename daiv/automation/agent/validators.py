@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import logging
+from typing import TYPE_CHECKING
+
 from automation.agent.model_spec import parse_model_spec
+from codebase.repo_config import RepositoryConfig
 from core.models import ThinkingLevelChoices
 from core.site_settings import site_settings
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+logger = logging.getLogger("daiv.automation")
 
 
 class AgentOverrideError(ValueError):
@@ -57,8 +66,8 @@ def validate_agent_override(agent_model: str | None, agent_thinking_level: str |
 
 
 def is_usable_default(agent_model: str) -> bool:
-    """Whether a service account's default model can serve a run now: it passes the check a job's own
-    ``agent_model`` passes, and its provider has an API key. Provider runtime faults are not judged here."""
+    """Whether a service account's or a repository's default model can serve a run now: it passes the check a job's
+    own ``agent_model`` passes, and its provider has an API key. Provider runtime faults are not judged here."""
     try:
         model, _level = validate_agent_override(agent_model, None)
     except AgentOverrideError:
@@ -67,24 +76,37 @@ def is_usable_default(agent_model: str) -> bool:
 
 
 _NO_MODEL_AVAILABLE_MSG = (
-    "No agent model specified and no system default is configured. "
+    "No agent model specified and no system default is configured{unset}. "
     "Pass `agent_model` explicitly, or ask an administrator to set the system default."
 )
 
 
-def ensure_agent_model_available(agent_model: str) -> None:
+def ensure_agent_model_available(agent_model: str, repo_ids: Iterable[str]) -> None:
     """Submit-time check: refuse to enqueue work when no model can be resolved.
 
     The override layer (:func:`validate_agent_override`) only validates that a
     *provided* value is well-formed. This helper enforces that a model is *available*
-    at all — i.e. the caller supplied one OR the admin configured a system default.
-    It never reads the repository, although
-    :func:`automation.agent.agent_settings.resolve_agent_settings` also accepts a model set in
-    ``.daiv.yml`` ``models.agent``: without a system default, a call that omits ``agent_model`` is
-    refused here even for a repository that sets one. Raising at submit time gives MCP / API callers
+    at all — i.e. the caller supplied one, the admin configured a system default, OR each of ``repo_ids``, the
+    repositories whose defaults the work runs on, sets one in its ``.daiv.yml``. The refusal names those that don't,
+    so check the caller's access to them first. Raising at submit time gives MCP / API callers
     a clear 4xx-style refusal instead of a deferred failure inside the async agent kickoff.
+
+    SYNC ONLY: reading a ``.daiv.yml`` that isn't cached calls the git platform.
     """
-    if agent_model:
+    if agent_model or site_settings.agent_model_name:
         return
-    if not site_settings.agent_model_name:
-        raise AgentOverrideError(_NO_MODEL_AVAILABLE_MSG)
+    repo_ids = list(repo_ids)
+    unset = [repo_id for repo_id in repo_ids if not _may_set_agent_model(repo_id)]
+    if unset or not repo_ids:
+        named = f", and these repositories set none in .daiv.yml: {', '.join(unset)}" if unset else ""
+        raise AgentOverrideError(_NO_MODEL_AVAILABLE_MSG.format(unset=named))
+
+
+def _may_set_agent_model(repo_id: str) -> bool:
+    """Whether ``repo_id``'s ``.daiv.yml`` sets a model. ``True`` too when it can't be read: the run reads it again
+    and fails with the reason if it must."""
+    try:
+        return bool(RepositoryConfig.get_config(repo_id).models.agent.model)
+    except Exception:
+        logger.exception("Couldn't read the agent model of repository %s; leaving it to the run", repo_id)
+        return True

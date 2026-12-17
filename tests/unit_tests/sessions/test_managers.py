@@ -536,6 +536,28 @@ def _session(user, origin=SessionOrigin.UI_JOB, **fields) -> Session:
 
 
 @pytest.mark.django_db
+class TestRecentAgentModels:
+    def test_newest_first_each_once_and_only_the_persons_own(self, member_user, other_user):
+        for user, model in [
+            (member_user, "openrouter:old"),
+            (member_user, "openrouter:kimi"),
+            (member_user, ""),
+            (other_user, "openrouter:theirs"),
+            (member_user, "openrouter:old"),
+        ]:
+            _session(user, agent_model=model)
+
+        assert Session.objects.recent_agent_models(member_user) == ["openrouter:old", "openrouter:kimi"]
+
+    def test_reads_only_the_newest_sessions(self, member_user):
+        for model in ("openrouter:old", "openrouter:new"):
+            _session(member_user, agent_model=model)
+
+        with patch("sessions.managers.RECENT_MODELS_SESSIONS", 1):
+            assert Session.objects.recent_agent_models(member_user) == ["openrouter:new"]
+
+
+@pytest.mark.django_db
 class TestStartedBy:
     def test_matches_the_user_or_their_linked_account_never_the_platform_username(self, member_user, other_user):
         SocialAccount.objects.create(user=member_user, provider="gitlab", uid="77")
