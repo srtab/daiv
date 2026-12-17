@@ -132,7 +132,7 @@ class TestScheduledJobReposClean:
         monkeypatch.setenv("DAIV_JOBS_MAX_HANDOFF_REPOSITORIES", "3")
 
         with pytest.raises(ValidationError) as exc:
-            s.validated_repos()
+            s.full_clean()
 
         assert exc.value.message_dict["repos"] == ["At most 3 repositories allowed per submission."]
 

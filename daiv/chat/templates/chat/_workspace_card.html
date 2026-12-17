@@ -30,8 +30,8 @@ turn. The mode sets how many repositories the picker takes, through `daiv:worksp
       </label>
     </div>
     <p class="workspace-card__help"
-       :class="{ 'workspace-card__help--warn': workspaceMode === 'handoff' ? chatBlockedReason : handoffBlockedReason }"
-       x-text="workspaceMode === 'chat' ? (handoffBlockedReason || (draftRepos.length > 1 ? '{{ chat_together_help|escapejs }}' : '{{ chat_help|escapejs }}')) : (chatBlockedReason || '{{ handoff_help|escapejs }}')">{{ chat_help }}</p>
+       :class="{ 'workspace-card__help--warn': otherModeBlockedReason }"
+       x-text="otherModeBlockedReason || (workspaceMode === 'chat' ? (draftRepos.length > 1 ? '{{ chat_together_help|escapejs }}' : '{{ chat_help|escapejs }}') : '{{ handoff_help|escapejs }}')">{{ chat_help }}</p>
     <p class="workspace-card__help workspace-card__help--warn" role="alert" x-show="handOffError" x-cloak x-text="handOffError"></p>
   </div>
   <div class="workspace-card__divider"></div>

@@ -162,8 +162,8 @@ msgstr "O que o agente deve fazer."
 msgid "repositories"
 msgstr "repositórios"
 
-msgid "List of {repo_id, ref} entries. 1-20 entries. Empty ref means the default branch."
-msgstr "Lista de entradas {repo_id, ref}. 1-20 entradas. Um ref vazio significa o ramo predefinido."
+msgid "List of {repo_id, ref} entries, up to the hand-off limit. Empty ref means the default branch."
+msgstr "Lista de entradas {repo_id, ref}, até ao limite de uma delegação. Um ref vazio significa o ramo predefinido."
 
 msgid "frequency"
 msgstr "frequência"

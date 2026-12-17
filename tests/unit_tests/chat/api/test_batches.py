@@ -121,6 +121,10 @@ async def test_a_touched_tools_selection_reaches_admission_as_switches(client, a
     assert await aresolve_mcp_overrides(user, submit.await_args.kwargs["mcp_overrides"]) == stored
 
 
+def _repos(count: int) -> list[dict]:
+    return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
+
+
 @pytest.mark.parametrize(
     "repos",
     [
@@ -128,7 +132,7 @@ async def test_a_touched_tools_selection_reaches_admission_as_switches(client, a
         pytest.param("a/b", id="not-a-list"),
         pytest.param([{"repo_id": "a/b"}], id="no-ref"),
         pytest.param([TWO[0], TWO[0]], id="same-repository-and-ref-twice"),
-        pytest.param([{"repo_id": f"a/r{i}", "ref": ""} for i in range(21)], id="more-than-the-default-limit"),
+        pytest.param(_repos(21), id="more-than-the-default-limit"),
     ],
 )
 @pytest.mark.django_db(transaction=True)
@@ -139,10 +143,6 @@ async def test_malformed_repos_are_refused(client, authed, submit, repos):
 
     assert response.status_code in (400, 422)
     submit.assert_not_awaited()
-
-
-def _repos(count: int) -> list[dict]:
-    return [{"repo_id": f"a/r{i}", "ref": ""} for i in range(count)]
 
 
 @pytest.mark.django_db(transaction=True)

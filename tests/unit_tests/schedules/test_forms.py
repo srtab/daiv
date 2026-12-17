@@ -9,7 +9,7 @@ from mcp_connectors.models import MCPServer
 from accounts.models import User
 from core.models import Provider, ProviderType
 from schedules.forms import ScheduledJobCreateForm, ScheduledJobUpdateForm, ScheduleTemplateForm
-from schedules.models import DispatchError, Frequency, Intent, ScheduledJob
+from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 
 
@@ -452,6 +452,17 @@ class TestTheHandOffLimit:
 
     def test_a_template_over_the_limit_is_refused_naming_it(self):
         form = ScheduleTemplateForm(data=_valid_template_data(repos=json.dumps(_repos(4))))
+
+        assert not form.is_valid()
+        assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]
+
+    def test_renaming_a_template_saved_over_a_lowered_limit_is_refused_once(self):
+        template = ScheduleTemplate.objects.create(
+            name="t", prompt="p", repos=_repos(5), frequency=Frequency.DAILY, time="12:00"
+        )
+        form = ScheduleTemplateForm(
+            data=_valid_template_data(name="renamed", repos=json.dumps(template.repos)), instance=template
+        )
 
         assert not form.is_valid()
         assert form.errors["repos"] == ["At most 3 repositories allowed per submission."]

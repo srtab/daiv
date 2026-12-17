@@ -223,9 +223,10 @@ class ScheduleToggleView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
         return response
 
     def post(self, request, pk):
+        limit = max_handoff_repositories()
         with transaction.atomic():
             schedule = get_object_or_404(self.get_queryset().select_related("user").select_for_update(), pk=pk)
-            if len(schedule.repos) > (limit := max_handoff_repositories()):
+            if len(schedule.repos) > limit:
                 message = _(
                     "This schedule lists more repositories than the %(limit)s a schedule can take. Edit it to remove "
                     "some, then pause or resume it."

@@ -511,14 +511,17 @@
       return extra > 0 ? formatBraces(this._labels.handoffOver, { max: config.maxHandoffRepos, count: extra }) : "";
     },
 
+    get otherModeBlockedReason() {
+      return this.workspaceMode === "chat" ? this.handoffBlockedReason : this.chatBlockedReason;
+    },
+
     // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
     get workspaceAutoEnvLabel() {
       return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
     },
 
     setWorkspaceMode(mode) {
-      if (mode === this.workspaceMode) return;
-      if (mode === "chat" ? this.chatBlockedReason : this.handoffBlockedReason) return;
+      if (mode === this.workspaceMode || this.otherModeBlockedReason) return;
       this.workspaceMode = mode;
       const chat = mode === "chat";
       if (chat) this._resolveAutoEnv(this.draftRepoId);
