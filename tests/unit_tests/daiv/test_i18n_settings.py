@@ -1,13 +1,12 @@
 import re
 import runpy
+from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
 import pytest
 
-from tests.unit_tests.test_template_comments import DAIV_DIR
-
-I18N_SETTINGS = DAIV_DIR / "daiv" / "settings" / "components" / "i18n.py"
+I18N_SETTINGS = Path(__file__).resolve().parents[3] / "daiv" / "daiv" / "settings" / "components" / "i18n.py"
 
 
 def test_the_time_zone_defaults_to_lisbon(monkeypatch):

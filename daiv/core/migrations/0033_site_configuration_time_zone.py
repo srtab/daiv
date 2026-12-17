@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
                 help_text="The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries and the agent's date. Schedules keep their clock times in a new zone, and their next runs move.",
                 max_length=64,
                 null=True,
-                validators=[core.validators.TimeZoneValidator()],
+                validators=[core.validators.validate_time_zone],
                 verbose_name="time zone",
             ),
         )

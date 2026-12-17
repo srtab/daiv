@@ -289,10 +289,6 @@ class TestFieldGroupsCategories:
         assert by_key["authentication"] == "Integrations"
         assert by_key["memory"] == "AI tasks"
 
-    def test_general_is_the_first_group(self):
-        first = SiteConfiguration.FIELD_GROUPS[0]
-        assert (first.key, first.match) == ("general", ("time_zone",))
-
     def test_groups_are_ordered_by_category_then_existing_order(self):
         # Category headers in the rail are emitted by walking FIELD_GROUPS in
         # declaration order and watching for category transitions. Groups

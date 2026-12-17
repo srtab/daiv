@@ -30,7 +30,7 @@ from core.models import (
 )
 from core.site_settings import MODEL_MAP_FIELDS, site_settings
 from core.ssrf import parse_network
-from core.validators import TimeZoneValidator
+from core.validators import time_zone_names
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -99,7 +99,7 @@ class _TimeZoneInput(forms.TextInput):
         context = super().get_context(name, value, attrs)
         widget = context["widget"]
         widget["attrs"]["list"] = f"{widget['attrs'].get('id') or name}_options"
-        widget["zones"] = sorted(TimeZoneValidator.names())
+        widget["zones"] = sorted(time_zone_names())
         return context
 
 

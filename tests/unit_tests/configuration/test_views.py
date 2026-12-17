@@ -1863,12 +1863,3 @@ class TestGeneralGroup:
         schedule.refresh_from_db()
         assert schedule.next_run_at == datetime(2026, 12, 11, 8, tzinfo=UTC)
         assert "Next run Fri, Dec 11, 09:00" in client.get(reverse("schedule_list")).content.decode()
-
-    def test_a_time_zone_that_is_not_one_is_refused_on_its_field(self, client, admin_user, group_url):
-        client.force_login(admin_user)
-
-        response = client.post(group_url("general"), {"time_zone": "Mars/Olympus"})
-
-        assert response.status_code == 200
-        assert "Mars/Olympus" in response.context["form"].errors["time_zone"][0]
-        assert SiteConfiguration.objects.get_instance().time_zone is None

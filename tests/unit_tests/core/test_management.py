@@ -58,20 +58,27 @@ class TestDbWorker:
         start.assert_called_once_with("w")
         upstream_run.assert_called_once()
 
-    @pytest.mark.django_db
-    def test_its_worker_runs_each_task_in_the_time_zone_saved_by_then(
-        self, monkeypatch, django_capture_on_commit_callbacks
-    ):
+    @pytest.fixture
+    def task_zones(self, monkeypatch):
+        """The zone each task the worker runs sees."""
         from django.utils import timezone
 
         from django_tasks_db.management.commands import db_worker as upstream
-
-        from core.models import SiteConfiguration
 
         zones = []
         monkeypatch.setattr(
             upstream.Worker, "run_task", lambda worker, result: zones.append(timezone.get_current_timezone())
         )
+        return zones
+
+    @pytest.mark.django_db
+    def test_its_worker_runs_each_task_in_the_time_zone_saved_by_then(
+        self, task_zones, django_capture_on_commit_callbacks
+    ):
+        from django.utils import timezone
+
+        from core.models import SiteConfiguration
+
         worker = self._worker()
         config = SiteConfiguration.objects.get_instance()
 
@@ -81,25 +88,18 @@ class TestDbWorker:
                 config.save()
             worker.run_task(Mock())
 
-        assert zones == [ZoneInfo("Europe/Berlin"), ZoneInfo("Asia/Tokyo")]
+        assert task_zones == [ZoneInfo("Europe/Berlin"), ZoneInfo("Asia/Tokyo")]
         assert timezone.get_current_timezone() == ZoneInfo("Europe/Lisbon")
 
-    def test_its_worker_runs_a_task_in_the_default_zone_when_the_cache_is_down(self, monkeypatch, caplog):
+    def test_its_worker_runs_a_task_in_the_default_zone_when_the_cache_is_down(self, task_zones, caplog):
         from django.utils import timezone
 
-        from django_tasks_db.management.commands import db_worker as upstream
-
         from core.models import SiteConfiguration
-
-        zones = []
-        monkeypatch.setattr(
-            upstream.Worker, "run_task", lambda worker, result: zones.append(timezone.get_current_timezone())
-        )
 
         with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", side_effect=ConnectionError("cache down")):
             self._worker().run_task(Mock())
 
-        assert zones == [timezone.get_default_timezone()]
+        assert task_zones == [timezone.get_default_timezone()]
         assert "Could not read the instance's time zone" in caplog.text
 
     def test_the_command_runs_that_worker(self, monkeypatch):

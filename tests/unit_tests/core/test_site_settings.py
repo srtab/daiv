@@ -159,8 +159,8 @@ class TestTimeZone:
 
     def test_resolve_reads_the_given_row_instead_of_the_cached_one(self, ss):
         with patch.object(SiteConfiguration, "get_cached") as get_cached:
-            assert ss.resolve("time_zone", SiteConfiguration(time_zone="Asia/Tokyo")) == "Asia/Tokyo"
-            assert ss.resolve("time_zone", None) == "Europe/Lisbon"
+            assert ss.resolve("time_zone", lambda: SiteConfiguration(time_zone="Asia/Tokyo")) == "Asia/Tokyo"
+            assert ss.resolve("time_zone", lambda: None) == "Europe/Lisbon"
         get_cached.assert_not_called()
 
 

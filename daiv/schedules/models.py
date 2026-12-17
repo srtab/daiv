@@ -267,12 +267,12 @@ class ScheduledJobQuerySet(models.QuerySet["ScheduledJob"]):
         first and no schedule moves to the zone it is leaving.
         """
         now = now or timezone.now()
-        current = site_settings.resolve("time_zone", SiteConfiguration.objects.filter(pk=1).first())
+        config = SiteConfiguration.objects.filter(pk=1)
+        current = site_settings.resolve("time_zone", config.first)
         if not self.exclude(time_zone__in=(current, "")).exists():
             return
         with transaction.atomic():
-            config = SiteConfiguration.objects.select_for_update().filter(pk=1).first()
-            current = site_settings.resolve("time_zone", config)
+            current = site_settings.resolve("time_zone", config.select_for_update().first)
             zone = ZoneInfo(current)
             moved = 0
             for schedule in self.select_for_update().exclude(time_zone__in=(current, "")):
@@ -453,8 +453,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             self.is_enabled = False
             self.next_run_at = None
             return ["is_enabled", "next_run_at"]
-        self.compute_next_run(after=after)
-        return ["next_run_at", "time_zone"]
+        return self.compute_next_run(after=after)
 
     def record_dispatch_failure(
         self, error: DispatchError, *, at: datetime, repo_ids: Sequence[str] = (), model: str = ""
@@ -567,8 +566,8 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
 
         raise ValueError(f"Unknown frequency: {self.frequency}")
 
-    def compute_next_run(self, after: datetime | None = None, zone: ZoneInfo | None = None) -> None:
-        """Compute and set ``next_run_at`` based on the cron expression and timezone.
+    def compute_next_run(self, after: datetime | None = None, zone: ZoneInfo | None = None) -> list[str]:
+        """Set ``next_run_at`` from the cron expression and time zone, returning the mutated field names.
 
         A recurring schedule's next fire time is calculated in ``zone``, the instance's time zone unless given, so
         that DST transitions are handled correctly, then stored as UTC, and ``zone`` is recorded in ``time_zone``. It
@@ -584,7 +583,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             if self.run_at <= timezone.now() - RUN_AT_GRACE:
                 raise ValueError("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)")
             self.next_run_at = self.run_at
-            return
+            return ["next_run_at"]
 
         if after is None:
             after = timezone.now()
@@ -595,6 +594,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
         next_local = cron_iter.get_next(datetime)
         self.next_run_at = next_local.astimezone(UTC)
         self.time_zone = zone.key
+        return ["next_run_at", "time_zone"]
 
     def move_time_zone(self, current: ZoneInfo, now: datetime) -> list[str]:
         """Keep the clock times this schedule keeps in the zone it records in ``current``, and record ``current``;
@@ -626,8 +626,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
         if not self.is_enabled or self.next_run_at is None or self.next_run_at <= now:
             return ["time_zone"]
         # croniter's next tick is strictly after its start, so start just before the moved tick to keep it.
-        self.compute_next_run(after=max(now, same_clock(self.next_run_at) - timedelta(seconds=1)), zone=current)
-        return ["time_zone", "next_run_at"]
+        return self.compute_next_run(after=max(now, same_clock(self.next_run_at) - timedelta(seconds=1)), zone=current)
 
 
 class ScheduleTemplate(_SummaryMixin, _RepoListMixin, TimeStampedModel):

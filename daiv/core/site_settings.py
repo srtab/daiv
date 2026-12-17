@@ -376,7 +376,7 @@ class SiteSettings:
         if name not in _get_field_defaults() and name not in SiteConfiguration.ENCRYPTED_FIELDS:
             raise AttributeError(f"SiteSettings has no field '{name}'")
 
-        return self._resolve(name, SiteConfiguration.get_cached)
+        return self.resolve(name, SiteConfiguration.get_cached)
 
     def snapshot(self) -> SiteSnapshot:
         """Every field in ``FIELD_DEFAULTS``, resolved from one ``SiteConfiguration.get_cached()``.
@@ -389,18 +389,14 @@ class SiteSettings:
         values: dict[str, Any] = {}
         for name in _get_field_defaults():
             try:
-                values[name] = self.resolve(name, config)
+                values[name] = self.resolve(name, lambda: config)
             except ValueError as error:
                 values[name] = _Unresolved(error)
         return SiteSnapshot(**values)
 
-    def resolve(self, name: str, config: SiteConfiguration | None) -> Any:
-        """Resolve one field against ``config``, a row the caller already holds, such as one it locked, instead of the
-        cached one; ``None`` is no row."""
-        return self._resolve(name, lambda: config)
-
-    def _resolve(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
-        """Resolve one field; ``get_config`` is called only when no env var or Docker secret sets it."""
+    def resolve(self, name: str, get_config: Callable[[], SiteConfiguration | None]) -> Any:
+        """Resolve one field; ``get_config`` returns the row to read, such as one the caller locks, instead of the
+        cached one, and is called only when no env var or Docker secret sets the field."""
         value = self._resolve_value(name, get_config)
         if name == "agent_subagent_models":
             value = _with_legacy_explore_model(value)

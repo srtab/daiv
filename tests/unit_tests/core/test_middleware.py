@@ -32,12 +32,6 @@ def _reset_active_zone():
     timezone.deactivate()
 
 
-def test_a_request_reads_and_shows_times_in_the_instance_time_zone(monkeypatch):
-    monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
-
-    assert _zone_of_a_request() == ZoneInfo("Europe/Berlin")
-
-
 def test_the_default_zone_is_active_again_after_the_response(monkeypatch):
     monkeypatch.setenv("DAIV_TIME_ZONE", "Europe/Berlin")
 

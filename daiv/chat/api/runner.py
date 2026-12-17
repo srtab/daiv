@@ -33,7 +33,6 @@ from sessions.live.publisher import end_stream, publish_event
 
 from core.constants import CANCELLED_BY_USER_MESSAGE
 from core.database_thread import DatabaseThread
-from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from .streaming import ChatRunStreamer
@@ -58,17 +57,13 @@ async def run_to_relay(streamer: ChatRunStreamer) -> None:
     The run's ORM calls (``events()`` alone hits ``set_runtime_ctx``, the heartbeat, ``finalize_chat_run`` and the
     lock release) use a ``DatabaseThread`` of the run's own, not the process-global one every detached run would
     share, and its connection goes back to the pool once the streamer has ended the turn.
-
-    The run starts in a context of its own, which the request's time zone does not reach, so it activates the
-    instance's time zone itself: the agent's date is the instance's.
     """
     thread_id, run_id = streamer.thread_id, streamer.run_id
     run_relay = relay.RunRelay(thread_id, run_id)
     try:
-        with timezone.override(site_settings.activation_tzinfo()):
-            async with DatabaseThread(), contextlib.aclosing(streamer.events()) as events:
-                async for event in events:
-                    await publish_event(run_relay, event)
+        async with DatabaseThread(), contextlib.aclosing(streamer.events()) as events:
+            async for event in events:
+                await publish_event(run_relay, event)
     except asyncio.CancelledError:
         # The cancelled streamer can't yield its own RUN_ERROR(run_cancelled); publish it
         # here so the live client marks the turn stopped. Gate on the cancel flag so a
@@ -118,11 +113,13 @@ class RunSupervisor:
         if existing is not None and not existing.done():
             raise RuntimeError(f"chat: a run task is already live for run_id={streamer.run_id}")
         # A fresh context, not a copy of the request's: the run outlives the request, and ``events()`` sets up the
-        # runtime, usage and tracing context it needs.
+        # runtime, usage and tracing context it needs. Only the request's time zone carries over, for the agent's date.
         # Eager, so the turn's own ``finally`` owns the recorded Run before any cancel can land: a task cancelled
         # before its first step never runs a line of its body.
+        context = contextvars.Context()
+        context.run(timezone.activate, timezone.get_current_timezone())
         task = asyncio.get_running_loop().create_task(
-            run_to_relay(streamer), name=f"chat-run-{streamer.run_id}", context=contextvars.Context(), eager_start=True
+            run_to_relay(streamer), name=f"chat-run-{streamer.run_id}", context=context, eager_start=True
         )
         self._tasks[streamer.run_id] = task
         task.add_done_callback(lambda _t, run_id=streamer.run_id: self._tasks.pop(run_id, None))
