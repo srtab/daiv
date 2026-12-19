@@ -53,6 +53,8 @@ def _footer_context() -> dict:
 
 
 class LandingPageView(TemplateView):
+    page_language = "en"
+
     def get_context_data(self, **kwargs):
         return super().get_context_data(
             canonical_url=CANONICAL_ORIGIN + self.request.path,

@@ -49,6 +49,13 @@ sets up once, and for admins the instance's own.
       {% icon "lock-closed" "h-4 w-4 shrink-0" %}
       <span class="sidebar__collapsible">{% translate "Passkeys" %}</span>
     </a>
+
+    <a href="{% url 'preferences' %}"
+       title="{% translate 'Preferences' %}"
+       class="sidebar__nav-item {% nav_active 'preferences' %}">
+      {% icon "adjustments-horizontal" "h-4 w-4 shrink-0" %}
+      <span class="sidebar__collapsible">{% translate "Preferences" %}</span>
+    </a>
   </div>
 
   {% comment %}

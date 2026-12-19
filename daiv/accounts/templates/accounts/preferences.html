@@ -1,0 +1,37 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags %}
+
+{% block title %}{% translate "Preferences" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-3xl{% endblock %}
+
+{% block app_content %}
+<h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Preferences" %}</h1>
+<p class="page-lede">{% translate "Settings that apply only to you." %}</p>
+
+<form method="post" class="mt-8">
+    {% csrf_token %}
+    {% with field=form.language %}
+    <section class="panel">
+        <div class="flex items-center gap-2.5 pb-5">
+            <div class="icon-tile icon-tile--sm">
+                {% icon "language" "h-3.5 w-3.5 text-text-muted" %}
+            </div>
+            <h2 class="text-base font-semibold text-text-strong">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            </h2>
+        </div>
+        <div>
+            {{ field }}
+            {% if field.errors %}
+            <p class="field-error" id="{{ field.auto_id }}_error">{{ field.errors.0 }}</p>
+            {% endif %}
+            <p class="field-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>
+        </div>
+    </section>
+    {% endwith %}
+    <div class="mt-6 flex items-center gap-3">
+        <button type="submit" class="btn-accent">{% translate "Save preferences" %}</button>
+    </div>
+</form>
+{% endblock app_content %}

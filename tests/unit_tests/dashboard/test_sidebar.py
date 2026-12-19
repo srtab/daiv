@@ -8,7 +8,7 @@ from django.db import Error as DatabaseError
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.formats import date_format
 from django.utils.html import escapejs
 
@@ -35,6 +35,7 @@ from accounts.models import APIKey, User
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from schedules.models import ScheduledJob
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.dashboard.factories import (
     make_failing_schedule,
     make_firing,
@@ -80,8 +81,9 @@ class TestSidebarDocsLink:
         assert (link["target"], link["rel"]) == ("_blank", ["noopener"])
         assert link.get_text(strip=True) == "Help & docs"
 
-    def test_label_is_translated(self, member_client):
-        with catalog({"Help & docs": "Ajuda"}):
+    def test_label_is_translated(self, member_client, member_user):
+        choose_language(member_user, "pt")
+        with catalog({"Help & docs": "Ajuda"}, code="pt"):
             link = _sidebar(member_client).select_one('[data-testid="sidebar-docs-link"]')
 
         assert link.get_text(strip=True) == "Ajuda"
@@ -227,6 +229,7 @@ class TestNavActiveState:
             ("user_channels", "channels"),
             ("api_keys", "api_keys"),
             ("mfa_list_webauthn", "passkeys"),
+            ("preferences", "preferences"),
             ("artifact_list", "artifacts"),
             ("notifications:list", "notifications"),
         ],
@@ -398,6 +401,17 @@ class TestSidebarSessionsGroup:
         assert datetime.fromisoformat(age["datetime"]) == session.last_active_at
         moment = date_format(timezone.localtime(session.last_active_at), "DATETIME_FORMAT")
         assert rows[0]["title"] == f"Fix the tests · acme/api, acme/web, acme/docs · {moment}"
+
+    def test_a_portuguese_reader_reads_the_moment_by_portuguese_conventions(self, member_user, member_client):
+        choose_language(member_user, "pt")
+        session = make_session(member_user, title="Fix the tests", repo_id="acme/web")
+
+        row = _sidebar(member_client).select_one('[data-testid="nav-session-row"]')
+
+        with translation.override("pt"):
+            moment = _moment(session.last_active_at)
+        assert " às " in moment
+        assert row["title"].endswith(f" · {moment}")
 
     def test_ages_stand_still_while_a_run_keeps_them_current(self, member_user, member_client):
         """The run moves the activity without a refresh of the list, so a ticking age would count from a stale one."""
@@ -921,7 +935,9 @@ class TestOneMarker:
         marked = sidebar.select(".sidebar__nav-item--active, .nav-row--active")
         return [item["href"] for item in marked if not item.find_parent(class_="sidebar__rail-only")]
 
-    @pytest.mark.parametrize("url_name", ["session_new_chat", "dashboard", "notifications:list", "artifact_list"])
+    @pytest.mark.parametrize(
+        "url_name", ["session_new_chat", "dashboard", "notifications:list", "artifact_list", "preferences"]
+    )
     def test_a_page(self, member_user, member_client, url_name):
         make_job(make_session(member_user))
 
@@ -1436,7 +1452,7 @@ def _item_label(item) -> str:
     return (label.find("span") or label).get_text(strip=True)
 
 
-YOUR_SETTINGS = ["user_channels", "api_keys", "mfa_list_webauthn"]
+YOUR_SETTINGS = ["user_channels", "api_keys", "mfa_list_webauthn", "preferences"]
 MEMBER_SETTINGS = [*YOUR_SETTINGS, "sandbox_envs:list", "mcp_connectors:list", "memory:list"]
 ADMIN_SETTINGS = ["user_list", "site_configuration_index", "schedule_template_list", "skills:list"]
 NORMAL_PAGES = ["dashboard", "session_list", "schedule_list", "insights", "artifact_list", "notifications:list"]
@@ -1481,15 +1497,16 @@ class TestSidebarSettingsMode:
 
         assert _testids(_sidebar(member_client, "user_channels"), SETTINGS_ORDER) == groups
 
-    def test_you_lists_your_three_pages(self, member_client):
+    def test_you_lists_your_pages_preferences_last(self, member_client):
         group = _sidebar(member_client).select_one('[data-testid="nav-you-group"]')
         links = group.select("a.sidebar__nav-item")
 
         assert group.select_one(".sidebar__group-heading").get_text(strip=True) == "You"
         assert [link["href"] for link in links] == [reverse(url_name) for url_name in YOUR_SETTINGS]
         assert [(_item_label(link), link["title"]) for link in links] == [
-            (label, label) for label in ("Notification channels", "API keys", "Passkeys")
+            (label, label) for label in ("Notification channels", "API keys", "Passkeys", "Preferences")
         ]
+        assert "icons/adjustments-horizontal.svg" in links[-1].select_one("span")["style"]
 
     @pytest.mark.parametrize("who", ["member", "admin"])
     @pytest.mark.parametrize(
@@ -1712,8 +1729,11 @@ class TestCollapseToggle:
         classes = _soup(member_client).select_one('[data-testid="sidebar-toggle"]')["class"]
         assert {"hidden", "lg:inline-flex"} <= set(classes)
 
-    def test_label_is_translated(self, member_client):
-        with catalog({"Collapse sidebar": "Recolher barra lateral", "Expand sidebar": "Expandir barra lateral"}):
+    def test_label_is_translated(self, member_client, member_user):
+        choose_language(member_user, "pt")
+        with catalog(
+            {"Collapse sidebar": "Recolher barra lateral", "Expand sidebar": "Expandir barra lateral"}, code="pt"
+        ):
             toggle = _soup(member_client, "dashboard").select_one('[data-testid="sidebar-toggle"]')
         assert toggle.select_one(".sidebar__collapsible").get_text() == "Recolher barra lateral"
         assert "Expandir barra lateral" in toggle[":title"]

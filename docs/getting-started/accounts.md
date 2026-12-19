@@ -353,8 +353,19 @@ Every signed-in user, member or admin, has these pages. All but **Home** are und
 | **API keys** | `/accounts/api-keys/` | Create and revoke personal API keys for programmatic access. |
 | **Notification channels** | `/accounts/channels/` | Choose how DAIV notifies you about your agent runs. [Notifications](../features/notifications.md) lists the channels. |
 | **Passkeys** | `/accounts/mfa/` | Add and remove the passkeys you sign in with. |
+| **Preferences** | `/accounts/preferences/` | Choose the language DAIV's pages are in for you. See [Choose your language](#choose-your-language). |
 
 API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [MCP endpoint](../features/mcp-endpoint.md). A member sees only their own keys, and an admin sees every user's keys in the list.
+
+### Choose your language
+
+DAIV's pages are in English or Portuguese (Portugal), and each person chooses theirs. A text DAIV has no Portuguese for shows in English.
+
+1. In the sidebar, open **Settings** and select **Preferences**.
+2. In **Language**, select a language, or **Instance default** to follow the instance default.
+3. Select **Save preferences**. The page reloads in the language you chose.
+
+Until you choose one, you see the instance default, which an admin sets in **Configuration** → **General** or with [`DAIV_LANGUAGE`](../reference/env-variables.md#language). The sign-in pages are in the instance default too. Your choice does not change the language the agent replies in, and the public pages and the blog stay in English.
 
 ## Related pages
 

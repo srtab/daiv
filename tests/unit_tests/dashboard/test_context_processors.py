@@ -204,6 +204,7 @@ class TestNavSidebar:
             ("api_key_revoke", True),
             ("mfa_index", True),
             ("mfa_reauthenticate_webauthn", True),
+            ("preferences", True),
         ],
     )
     def test_settings_mode_is_on_for_settings_sections(self, member_user, view_name, settings_mode):

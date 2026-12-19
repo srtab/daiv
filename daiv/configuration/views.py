@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils import translation
 from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -143,7 +144,8 @@ class SiteConfigurationGroupView(AdminRequiredMixin, View):
                 if headers_formset is not None and not headers_env_locked:
                     headers_formset.save()
                 transaction.on_commit(ScheduledJob.objects.follow_time_zone, robust=True)
-            messages.success(request, "Configuration saved.")
+            with translation.override(request.user.reader_language):
+                messages.success(request, gettext("Configuration saved."))
             if providers_formset is not None:
                 for warning in self._collect_provider_warnings(providers_formset):
                     messages.warning(request, warning)

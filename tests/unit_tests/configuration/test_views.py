@@ -4,9 +4,12 @@ from datetime import UTC, datetime, time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from django.contrib.messages import get_messages
 from django.contrib.staticfiles import finders
+from django.db import transaction
 from django.template import TemplateDoesNotExist
 from django.template.loader import get_template
+from django.test import Client
 from django.urls import reverse
 
 import pytest
@@ -18,6 +21,7 @@ from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthH
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
+from tests.unit_tests.translation_stub import catalog
 
 DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
 TEMPLATES_DIR = DAIV_DIR / "configuration" / "templates"
@@ -1863,3 +1867,48 @@ class TestGeneralGroup:
         schedule.refresh_from_db()
         assert schedule.next_run_at == datetime(2026, 12, 11, 8, tzinfo=UTC)
         assert "Next run Fri, Dec 11, 09:00" in client.get(reverse("schedule_list")).content.decode()
+
+    def _language_select(self, response):
+        return BeautifulSoup(response.content, "html.parser").select_one('select[name="language"]')
+
+    def test_the_language_offers_each_shipped_language_and_shows_english_while_none_is_saved(
+        self, admin_client, group_url
+    ):
+        select = self._language_select(admin_client.get(group_url("general")))
+
+        assert [(option["value"], option.get_text(strip=True)) for option in select("option")] == [
+            ("en", "English"),
+            ("pt", "Português (Portugal)"),
+        ]
+        assert select.select_one("option[selected]")["value"] == "en"
+
+    def test_saving_a_language_builds_the_message_in_it_and_teammates_follow(
+        self, admin_client, member_client, group_url, monkeypatch
+    ):
+        # The view's atomic block is the outermost one in production, so its callbacks run as it exits.
+        monkeypatch.setattr(transaction, "on_commit", lambda func, using=None, robust=False: func())
+
+        with catalog({"Configuration saved.": "Configuração guardada."}, code="pt"):
+            response = admin_client.post(group_url("general"), {"time_zone": "UTC", "language": "pt"})
+            teammate_page = member_client.get(reverse("dashboard"))
+            sign_in_page = Client().get(reverse("account_login"))
+
+        assert response.status_code == 302
+        assert SiteConfiguration.objects.get(pk=1).language == "pt"
+        assert [message.message for message in get_messages(response.wsgi_request)] == ["Configuração guardada."]
+        assert teammate_page["Content-Language"] == "pt"
+        assert sign_in_page["Content-Language"] == "pt"
+
+    def test_a_language_daiv_does_not_ship_is_refused(self, admin_client, group_url):
+        response = admin_client.post(group_url("general"), {"time_zone": "UTC", "language": "fr"})
+
+        assert response.status_code == 200
+        assert SiteConfiguration.objects.get(pk=1).language is None
+        assert self._language_select(response).find_next("p")["class"] == ["field-error"]
+
+    def test_the_environment_locks_the_language(self, admin_client, group_url, portuguese_default):
+        select = self._language_select(admin_client.get(group_url("general")))
+
+        assert select.has_attr("disabled")
+        assert select.select_one("option[selected]")["value"] == "pt"
+        assert "Set by environment variable" in select.find_previous("label").get_text()

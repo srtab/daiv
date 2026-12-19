@@ -54,7 +54,7 @@ from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
-from tests.unit_tests.conftest import json_ld
+from tests.unit_tests.conftest import choose_language, json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import grant_read_access
@@ -83,6 +83,13 @@ class TestHomepage:
         response = Client().get(reverse("homepage"))
         assert response.status_code == 200
         assert "dashboard/homepage.html" in [t.name for t in response.templates]
+
+    def test_stays_in_english_when_the_instance_default_is_portuguese(self, portuguese_default):
+
+        response = Client().get(reverse("homepage"))
+
+        assert response["Content-Language"] == "en"
+        assert '<html lang="en"' in response.content.decode()
 
     def test_signed_in_user_is_sent_to_the_dashboard(self, member_client):
         response = member_client.get(reverse("homepage"))
@@ -1582,6 +1589,17 @@ class TestErrorPages:
 
         assert response.status_code == 500
         assert "Something went wrong</h1>" in response.content.decode()
+
+    def test_the_500_page_is_tagged_with_its_readers_language(self, member_user):
+        choose_language(member_user, "pt")
+        client = Client(raise_request_exception=False)
+        client.force_login(member_user)
+
+        with patch.object(dashboard_views.DashboardView, "get_context_data", side_effect=RuntimeError):
+            response = client.get(reverse("dashboard"))
+
+        assert response.status_code == 500
+        assert '<html lang="pt">' in response.content.decode()
 
 
 @pytest.mark.django_db
