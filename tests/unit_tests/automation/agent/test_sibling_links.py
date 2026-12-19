@@ -9,6 +9,7 @@ from automation.agent.sibling_links import (
     with_related_block,
 )
 from codebase.base import GitPlatform, MergeRequest, User
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 def rel(
@@ -183,3 +184,13 @@ def test_rerendering_replaces_the_block_instead_of_adding_one():
 
     assert with_related_block(once, render_related_block(app, [lib])) == once
     assert once.count(RELATED_START) == 1
+
+
+def test_the_related_heading_is_in_the_instance_default(platform, portuguese_default):
+    entries = shipped("automation")
+
+    with catalog(entries, code="pt"):
+        block = render_related_block(rel("g/app", platform=platform), [rel("g/mod", iid=3, platform=platform)])
+
+    noun = "merge requests" if platform == GitPlatform.GITLAB else "pull requests"
+    assert entries[f"**Related {noun}** (same DAIV session):"] in block

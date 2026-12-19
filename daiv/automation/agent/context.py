@@ -11,6 +11,8 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
+from django.conf import settings
+
 from asgiref.sync import sync_to_async
 from git import Repo
 from sandbox_envs.spec import SandboxSpec  # noqa: TC002
@@ -34,6 +36,7 @@ from codebase.exceptions import CloneRefNotFoundError
 from codebase.repo_config import RepositoryConfig
 from codebase.utils import get_repo_ref
 from core.sandbox.client import DAIVSandboxClient
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -226,6 +229,9 @@ class RuntimeCtx:
     acting_user_id: int | None = None
     """The DAIV user who triggered this run, when known; outside issue-scoped runs, the new merge request's
     assignee. ``None`` for webhook-triggered runs (issue/MR labels)."""
+    replies_on_platform: bool = False
+    """Whether DAIV posts this run's reply on GitLab or GitHub though its scope is not an issue or a merge request: a
+    session-inbox run that took a mention, a merge request job, or the CI failure of a session with no DAIV user."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.repos, tuple):
@@ -280,6 +286,14 @@ class RuntimeCtx:
 
 
 runtime_ctx: ContextVar[RuntimeCtx | None] = ContextVar[RuntimeCtx | None]("runtime_ctx", default=None)
+
+
+def message_language(ctx: RuntimeCtx) -> str:
+    """The language of the fixed text the agent posts as its own message in the run ``ctx``: the instance default
+    when the reply is posted on GitLab or GitHub, English when it only shows in web chat."""
+    if ctx.scope in (Scope.ISSUE, Scope.MERGE_REQUEST) or ctx.replies_on_platform:
+        return site_settings.reader_language()
+    return settings.LANGUAGE_CODE
 
 
 @contextmanager
@@ -565,6 +579,7 @@ async def set_runtime_ctx(
     submodule_branches: Mapping[str, Mapping[str, str]] | None = None,
     submodule_pins: Mapping[str, Mapping[str, tuple[str, str]]] | None = None,
     defer_clone: bool = False,
+    replies_on_platform: bool = False,
 ) -> AsyncGenerator[RuntimeCtx]:
     """Set the runtime context and load repository files to a temporary directory.
 
@@ -589,6 +604,7 @@ async def set_runtime_ctx(
         defer_clone: With a sandbox, clone a repository whose ref is a branch the platform confirms only when a fresh
             container is seeded from it (see :class:`WorkerClone`). For a run that may reuse a warm container: any other
             run seeds one, so the check would only add to its clone.
+        replies_on_platform: DAIV posts the run's reply on GitLab or GitHub (:attr:`RuntimeCtx.replies_on_platform`).
 
     Yields:
         RuntimeCtx: The runtime context
@@ -654,6 +670,7 @@ async def set_runtime_ctx(
                     references, scope=scope, issue=issue, git_platform=repo_client.git_platform
                 ),
                 acting_user_id=acting_user_id,
+                replies_on_platform=replies_on_platform,
             )
             token = runtime_ctx.set(ctx)
             try:

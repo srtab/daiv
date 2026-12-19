@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-04-04 22:34+0100\n"
+"POT-Creation-Date: 2026-12-19 17:43+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -17,5 +17,56 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Shows the list of available sub-agents with their names and descriptions."
+msgstr "Mostra a lista de subagentes disponíveis, com os nomes e as descrições."
+
+msgid "No sub-agents available."
+msgstr "Não há subagentes disponíveis."
+
+msgid "Clear the conversation context and start fresh."
+msgstr "Limpa o contexto da conversa e recomeça do zero."
+
+#, python-format
+msgid "The %(command)s command is only available for issues and merge requests."
+msgstr "O comando %(command)s só está disponível em issues e merge requests."
+
+msgid "✅ Conversation context cleared successfully. You can start a fresh conversation now."
+msgstr "✅ Contexto da conversa limpo com sucesso. Já pode começar uma conversa nova."
+
+#, python-format
+msgid "❌ Failed to clear conversation context: %(error)s"
+msgstr "❌ Não foi possível limpar o contexto da conversa: %(error)s"
+
+msgid "Shows the help message with the available slash commands."
+msgstr "Mostra a mensagem de ajuda com os comandos rápidos disponíveis."
+
+msgid "No slash commands available."
+msgstr "Não há comandos rápidos disponíveis."
+
 msgid "Slash Commands"
 msgstr "Comandos Rápidos"
+
+msgid "Available Sub-Agents"
+msgstr "Subagentes disponíveis"
+
+#, python-format
+msgid "%(bot_name)s Slash Commands"
+msgstr "Comandos rápidos do %(bot_name)s"
+
+msgid "Command"
+msgstr "Comando"
+
+msgid "Description"
+msgstr "Descrição"
+
+msgid "You can **invoke slash commands**, either by:"
+msgstr "Pode **invocar comandos rápidos** de duas formas:"
+
+msgid "Using the slash command:"
+msgstr "Usando o comando rápido:"
+
+msgid "/command-name [arguments]"
+msgstr "/nome-do-comando [argumentos]"
+
+msgid "Asking me to perform a task that matches the command's description (I'll automatically invoke the appropriate command)"
+msgstr "Pedindo-me uma tarefa que corresponda à descrição do comando (invoco automaticamente o comando adequado)"

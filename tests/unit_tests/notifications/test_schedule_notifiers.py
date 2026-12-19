@@ -17,6 +17,8 @@ from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 
 from accounts.models import Role, User
 from schedules.models import DispatchError, Frequency, ScheduledJob
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db
 
@@ -246,3 +248,15 @@ class TestServiceAccountSchedule:
 
         assert deliver.call_args.args[0] == [newcomer]
         assert sorted(Notification.objects.values_list("recipient__username", flat=True)) == ["admin", "fay"]
+
+
+def test_a_portuguese_owner_is_told_in_portuguese(failing_schedule, member_user):
+    choose_language(member_user, "pt")
+    entries = shipped("notifications")
+
+    with catalog(entries, code="pt"):
+        emit_schedule_dispatch_failed(failing_schedule.pk)
+
+    notification = Notification.objects.get()
+    assert notification.language == "pt"
+    assert notification.subject == entries['Schedule "{name}" can\'t run'].format(name="RT Daily Report")

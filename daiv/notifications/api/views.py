@@ -23,6 +23,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from django.http import HttpRequest  # noqa: TC002 - required at runtime by Django Ninja
+from django.utils import translation
 
 from ninja import Router
 from ninja.security import django_auth
@@ -134,7 +135,9 @@ def _dispatch(update: TGUpdate) -> None:
 
     # Resolved after the registry lookup so an unknown command in a group stays silent.
     if not is_private_chat(message.chat):
-        _reply(message.chat.id, str(MSG_PRIVATE_ONLY))
+        with translation.override(site_settings.reader_language()):
+            text = str(MSG_PRIVATE_ONLY)
+        _reply(message.chat.id, text)
         return
 
     if reply := command.handle(message.chat, argument):

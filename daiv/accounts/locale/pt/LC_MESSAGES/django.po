@@ -324,3 +324,90 @@ msgstr "Guardar preferências"
 
 msgid "Preferences saved."
 msgstr "Preferências guardadas."
+
+msgid "You've been invited"
+msgstr "Recebeu um convite"
+
+msgid "A new passkey was added"
+msgstr "Foi adicionada uma nova chave de acesso"
+
+#, python-format
+msgid "Hi %(name)s, a new passkey was added to your DAIV account."
+msgstr "Olá %(name)s, foi adicionada uma nova chave de acesso à sua conta DAIV."
+
+msgid "Hi, a new passkey was added to your DAIV account."
+msgstr "Olá, foi adicionada uma nova chave de acesso à sua conta DAIV."
+
+msgid "You can now sign in to DAIV using this passkey with Touch ID, Windows Hello, or a security key."
+msgstr "Já pode iniciar sessão no DAIV com esta chave de acesso, através do Touch ID, do Windows Hello ou de uma chave de segurança."
+
+msgid "Details of the change"
+msgstr "Detalhes da alteração"
+
+#, python-format
+msgid "Date: %(ts)s"
+msgstr "Data: %(ts)s"
+
+#, python-format
+msgid "IP address: %(ip)s"
+msgstr "Endereço IP: %(ip)s"
+
+#, python-format
+msgid "Browser: %(user_agent)s"
+msgstr "Navegador: %(user_agent)s"
+
+msgid "If you do not recognize this change, remove the passkey from Passkeys in DAIV's settings and change any passwords you use elsewhere."
+msgstr "Se não reconhece esta alteração, remova a chave de acesso em Chaves de acesso, nas definições do DAIV, e altere as palavras-passe que usa noutros sítios."
+
+msgid "A new passkey was added to your DAIV account. You can now sign in using this passkey with Touch ID, Windows Hello, or a security key."
+msgstr "Foi adicionada uma nova chave de acesso à sua conta DAIV. Já pode iniciar sessão com esta chave de acesso, através do Touch ID, do Windows Hello ou de uma chave de segurança."
+
+msgid "A passkey was removed"
+msgstr "Foi removida uma chave de acesso"
+
+#, python-format
+msgid "Hi %(name)s, a passkey was removed from your DAIV account."
+msgstr "Olá %(name)s, foi removida uma chave de acesso da sua conta DAIV."
+
+msgid "Hi, a passkey was removed from your DAIV account."
+msgstr "Olá, foi removida uma chave de acesso da sua conta DAIV."
+
+#, python-format
+msgid "Removed passkey: \"%(key)s\""
+msgstr "Chave de acesso removida: \"%(key)s\""
+
+msgid "If you did not remove this passkey yourself, you can still sign in with a one-time code sent to your email and review your passkeys under Passkeys in DAIV's settings."
+msgstr "Se não removeu esta chave de acesso, pode continuar a iniciar sessão com um código único enviado para o seu email e rever as suas chaves de acesso em Chaves de acesso, nas definições do DAIV."
+
+#, python-format
+msgid "The passkey \"%(key)s\" was removed from your DAIV account."
+msgstr "A chave de acesso \"%(key)s\" foi removida da sua conta DAIV."
+
+msgid "A passkey was removed from your DAIV account."
+msgstr "Foi removida uma chave de acesso da sua conta DAIV."
+
+msgid "A third-party account was connected"
+msgstr "Foi ligada uma conta de terceiros"
+
+#, python-format
+msgid "Hi %(name)s, a third-party account was connected to your DAIV account."
+msgstr "Olá %(name)s, foi ligada uma conta de terceiros à sua conta DAIV."
+
+msgid "Hi, a third-party account was connected to your DAIV account."
+msgstr "Olá, foi ligada uma conta de terceiros à sua conta DAIV."
+
+msgid "If you do not recognize this change, review the connected accounts on your profile and change any passwords you use elsewhere."
+msgstr "Se não reconhece esta alteração, reveja as contas ligadas no seu perfil e altere as palavras-passe que usa noutros sítios."
+
+msgid "A third-party account was disconnected"
+msgstr "Foi desligada uma conta de terceiros"
+
+#, python-format
+msgid "Hi %(name)s, a third-party account was disconnected from your DAIV account."
+msgstr "Olá %(name)s, foi desligada uma conta de terceiros da sua conta DAIV."
+
+msgid "Hi, a third-party account was disconnected from your DAIV account."
+msgstr "Olá, foi desligada uma conta de terceiros da sua conta DAIV."
+
+msgid "If you did not disconnect this account yourself, review the connected accounts on your profile and change any passwords you use elsewhere."
+msgstr "Se não desligou esta conta, reveja as contas ligadas no seu perfil e altere as palavras-passe que usa noutros sítios."

@@ -51,6 +51,7 @@ from core.sandbox.egress import PLATFORM_EGRESS_SECRET_NAME, with_platform_crede
 from core.sandbox.schemas import EgressConfigRequest, EgressPolicy, EgressRule, EgressSecret, StartSessionRequest
 from tests.unit_tests.automation.agent.conftest import make_merge_request, make_repo_handle
 from tests.unit_tests.conftest import FakeSandboxClient, FakeWorkspace, acquired_session, agent_settings, site_snapshot
+from tests.unit_tests.translation_stub import catalog, shipped
 
 if TYPE_CHECKING:
     from automation.agent.agent_settings import AgentSettings
@@ -1468,7 +1469,7 @@ class TestTriggerBotUserPipeline:
         with caplog.at_level("ERROR"):
             await publisher._trigger_bot_user_pipeline(mr, "abc123")
 
-        [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+        [record] = [r for r in caplog.records if r.levelno == logging.ERROR and r.name == "daiv.tools"]
         assert record.getMessage() == "Could not trigger the CI pipeline for MR !42 as the bot user; posting a note"
         publisher.client.trigger_branch_pipeline.assert_not_called()
         publisher.client.create_merge_request_comment.assert_called_once()
@@ -2762,3 +2763,71 @@ def test_a_submodule_with_no_merge_request_bases_its_publish_on_its_target_branc
     )
 
     assert run_base_branch(RuntimeCtx(bot_username="daiv", repos=(handle,))) == "stable"
+
+
+@pytest.mark.usefixtures("portuguese_default")
+class TestPostsInTheInstanceDefault:
+    """What the publisher writes on a merge request is in the instance default; closing keywords stay English."""
+
+    PT = shipped("automation")
+
+    async def test_the_merge_request_description_footer(self, platform):
+        publisher = _publisher_no_issue(git_platform=platform)
+        issues = "gitlab-issue" if platform == GitPlatform.GITLAB else "github-issue"
+        publisher.ctx.references = (
+            ExternalRef(key="12", provider=issues, relation="closes"),
+            ExternalRef(key="13", provider=issues),
+            ExternalRef(key="DAIV-1V", provider="sentry", relation="closes"),
+        )
+
+        with catalog(self.PT, code="pt"):
+            await publisher._create_merge_request("feature", "Title", "Body", target_branch="main")
+
+        description = publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
+        shorthand = "MR" if platform == GitPlatform.GITLAB else "PR"
+        mistakes = (
+            f"%(bot_name)s can make mistakes. Please review the changes and merge the {shorthand} if everything looks "
+            "good."
+        )
+        reply = self.PT["Reply mentioning @%(bot_username)s and %(bot_name)s will address it."]
+        assert self.PT[mistakes] % {"bot_name": BOT_NAME} in description
+        assert reply % {"bot_username": "daiv", "bot_name": BOT_NAME} in description
+        assert self.PT["Related to %(issue)s"] % {"issue": "owner/repo#13"} in description
+        assert self.PT["**References:**"] in description
+        assert "Closes: owner/repo#12" in description
+        assert "- Fixes DAIV-1V" in description
+
+    async def test_the_ci_note_when_no_pipeline_starts(self):
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(side_effect=RuntimeError("boom"))
+
+        with catalog(self.PT, code="pt"):
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "abc123")
+
+        body = publisher.client.create_merge_request_comment.call_args.args[2]
+        assert body == self.PT["⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."]
+
+    async def test_the_ci_note_when_the_pipeline_is_not_on_the_latest_commit(self):
+        publisher = _make_publisher()
+        publisher.client.trigger_merge_request_pipeline = Mock(return_value=_triggered(head_synced=False))
+
+        with catalog(self.PT, code="pt"):
+            await publisher._trigger_bot_user_pipeline(make_merge_request(), "f" * 40)
+
+        unconfirmed = (
+            "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). Please "
+            "check it and re-run the pipeline manually if it does not."
+        )
+        body = publisher.client.create_merge_request_comment.call_args.args[2]
+        assert body == self.PT[unconfirmed] % {"sha": "f" * 8}
+
+    async def test_the_context_file_tip(self):
+        publisher = _make_publisher()
+        publisher.client.get_repository_file.return_value = None
+
+        with catalog(self.PT, code="pt"):
+            await publisher._suggest_context_file(make_merge_request())
+
+        body = publisher.client.create_merge_request_comment.call_args.args[2]
+        assert self.PT["Tip: Add an `%(context_file_name)s` file"] % {"context_file_name": "AGENTS.md"} in body
+        assert self.PT["Create an issue to track this"] in body

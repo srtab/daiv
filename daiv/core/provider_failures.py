@@ -45,6 +45,13 @@ def failure_message(kind: str, provider_slug: str) -> str:
     return template % {"provider": provider}
 
 
+def stored_failure_message(kind: str, provider_slug: str) -> str | None:
+    """:func:`failure_message` for a failure a run stored, in the active language; ``None`` when ``kind`` is none."""
+    if kind not in ProviderFailureKind.values:
+        return None
+    return failure_message(kind, provider_slug)
+
+
 @dataclass(frozen=True)
 class ProviderFailure:
     kind: str

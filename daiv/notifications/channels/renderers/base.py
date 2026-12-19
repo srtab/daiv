@@ -10,6 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from core.utils import build_absolute_url
 
 if TYPE_CHECKING:
@@ -69,27 +72,35 @@ def fmt_duration(seconds: float | None) -> str:
     return f"{total // 3600}h {(total % 3600) // 60:02d}m"
 
 
-def usage_rows(ctx: dict, *, cost_label: str = "Cost") -> list[Row]:
+def usage_rows(ctx: dict, *, cost_label: str | None = None) -> list[Row]:
     """Usage and cost rows — zero, one, or two, depending on what the context carries."""
     rows: list[Row] = []
     in_tokens = fmt_tokens(ctx.get("input_tokens"))
     out_tokens = fmt_tokens(ctx.get("output_tokens"))
     if in_tokens is not None or out_tokens is not None:
-        rows.append(Row("Usage", f"{in_tokens or '—'} in · {out_tokens or '—'} out"))
+        usage = _("{input} in · {output} out").format(input=in_tokens or "—", output=out_tokens or "—")
+        rows.append(Row(_("Usage"), usage))
     if (cost := fmt_cost(ctx.get("cost_usd"))) is not None:
-        rows.append(Row(cost_label, cost))
+        rows.append(Row(cost_label or _("Cost"), cost))
     return rows
 
 
 def breakdown_value(ctx: dict) -> str:
     """The batch rollup's per-status counts; the question count only when some run is waiting."""
-    breakdown = (
-        f"found {ctx.get('found_count', 0)} · needs {ctx.get('needs_attention_count', 0)}"
-        f" · failed {ctx.get('failed_count', 0)}"
-    )
-    if needs_input := ctx.get("needs_input_count", 0):
-        breakdown += f" · input {needs_input}"
-    return breakdown
+    counts = {
+        "found": ctx.get("found_count", 0),
+        "needs": ctx.get("needs_attention_count", 0),
+        "failed": ctx.get("failed_count", 0),
+        "input": ctx.get("needs_input_count", 0),
+    }
+    if counts["input"]:
+        return _("found {found} · needs {needs} · failed {failed} · input {input}").format(**counts)
+    return _("found {found} · needs {needs} · failed {failed}").format(**counts)
+
+
+def more_line(overflow: int) -> str:
+    """The line that stands for the ``overflow`` items a list leaves out."""
+    return _("… and %(remaining)s more") % {"remaining": overflow}
 
 
 def repo_list(repo_ids: list[str]) -> str:
@@ -100,7 +111,7 @@ def repo_list(repo_ids: list[str]) -> str:
     overflow = len(repo_ids) - len(head)
     parts = list(head)
     if overflow > 0:
-        parts.append(f"… and {overflow} more")
+        parts.append(more_line(overflow))
     return " · ".join(parts)
 
 
@@ -111,8 +122,8 @@ def merge_request_rows(ctx: dict) -> list[Row]:
         return []
     lines = list(urls)
     if (overflow := ctx.get("merge_request_urls_overflow") or 0) > 0:
-        lines.append(f"… and {overflow} more")
-    label = "Merge request" if len(urls) == 1 else "Merge requests"
+        lines.append(more_line(overflow))
+    label = ngettext("Merge request", "Merge requests", len(urls))
     return [Row(label, "\n".join(lines), wide=True, whole_lines=True)]
 
 

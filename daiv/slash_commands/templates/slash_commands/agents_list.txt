@@ -1,4 +1,4 @@
-{% autoescape off %}### 🤖 Available Sub-Agents
+{% load i18n %}{% autoescape off %}### 🤖 {% translate "Available Sub-Agents" %}
 
 {% for agent in agents %} * **{{ agent.name }}** - {{ agent.description }}
 {% endfor %}{% endautoescape %}

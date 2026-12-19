@@ -24,8 +24,10 @@ from sessions.models import (
 )
 
 from codebase.models import RepositoryAccess
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access, make_task_result
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db
 
@@ -339,3 +341,32 @@ class TestServiceAccountSession:
         assert notification.recipient == member_user
         assert notification.body == f"{STOPPED}\n\n{subscribed}"
         assert notification.context["why"] == subscribed
+
+
+def test_a_portuguese_owner_is_told_in_portuguese(watch_ownership, member_user):
+    choose_language(member_user, "pt")
+    entries = shipped("notifications")
+
+    with catalog(entries, code="pt"):
+        _emit(watch_ownership)
+
+    notification = Notification.objects.get()
+    assert notification.language == "pt"
+    assert notification.subject == entries["CI still failing on {repo}!{iid}"].format(repo="group/repo", iid=7)
+    assert notification.context["status_label"] == entries["CI still failing"]
+
+
+def test_an_ownerless_merge_requests_comment_is_in_the_instance_default(watch_ownership, portuguese_default):
+    MergeRequestOwnership.objects.filter(pk=watch_ownership.pk).update(owner=None)
+    watch_ownership.refresh_from_db()
+    entries = shipped("notifications")
+
+    with (
+        patch("sessions.pipeline_watch.platform.WatchPlatform.apost_note", new=AsyncMock()) as note,
+        catalog(entries, code="pt"),
+    ):
+        _emit(watch_ownership)
+
+    stopped = entries["I stopped after {attempts} attempts and CI is still failing: {names}."]
+    pipeline = entries["Pipeline: {url}"].format(url="https://ci.example.com/p/100")
+    assert note.await_args.kwargs["body"] == f"{stopped.format(attempts=3, names='tests, lint')} {pipeline}"

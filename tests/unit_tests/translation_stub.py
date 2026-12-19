@@ -8,9 +8,13 @@ shipped code, such as ``pt``, that its reader reads in. That hides Django's own 
 for the code, month names included.
 """
 
+import ast
 import contextlib
 import gettext as gettext_module
+import re
+from pathlib import Path
 
+from django.apps import apps
 from django.utils import translation
 from django.utils.translation import trans_real
 
@@ -37,3 +41,13 @@ def catalog(entries, code="xx"):
             yield
     finally:
         trans_real._translations.pop(code, None)
+
+
+def shipped(*app_labels, code="pt"):
+    """The single-line entries of the ``code`` catalogs ``app_labels`` ship, for :func:`catalog`."""
+    entries = {}
+    for label in app_labels:
+        po = Path(apps.get_app_config(label).path, f"locale/{code}/LC_MESSAGES/django.po").read_text(encoding="utf-8")
+        pairs = re.findall(r'^msgid (".+")\nmsgstr (".+")$', po, re.MULTILINE)
+        entries |= {ast.literal_eval(msgid): ast.literal_eval(msgstr) for msgid, msgstr in pairs}
+    return entries

@@ -10,6 +10,9 @@ from __future__ import annotations
 import html
 from typing import TYPE_CHECKING
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+
 from notifications.channels.renderers.base import TONE_EMOJI, Row, link_of, summary_of, tone_of
 from notifications.channels.renderers.events import event_rows
 
@@ -17,7 +20,7 @@ if TYPE_CHECKING:
     from notifications.models import Notification
 
 TG_MAX_CHARS = 4096
-VIEW_LABEL = "View in DAIV"
+VIEW_LABEL = gettext_lazy("View in DAIV")
 
 _ELLIPSIS = "…"
 # Notification.subject is a 255-char CharField; the budget is a little above that so a normal
@@ -72,7 +75,7 @@ def _keyboard(notification: Notification) -> dict:
     link = link_of(notification)
     if not link:
         return {}
-    return {"inline_keyboard": [[{"text": VIEW_LABEL, "url": link}]]}
+    return {"inline_keyboard": [[{"text": str(VIEW_LABEL), "url": link}]]}
 
 
 def render(notification: Notification) -> tuple[str, dict] | None:
@@ -97,7 +100,7 @@ def render(notification: Notification) -> tuple[str, dict] | None:
 
     extra = [row for row in rows if row.wide]
     if summary := summary_of(ctx):
-        extra.append(Row("Summary", summary))
+        extra.append(Row(_("Summary"), summary))
     for row in extra:
         prefix = f"{text}\n<b>{esc(row.label)}:</b> "
         if len(prefix) >= TG_MAX_CHARS:

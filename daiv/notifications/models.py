@@ -55,6 +55,13 @@ class Notification(TimeStampedModel):
     # gettext_lazy proxies, datetimes, Decimals, and UUIDs in the context without each
     # call site remembering to coerce — the alternative was a silent save failure.
     context = models.JSONField(_("context"), default=dict, blank=True, encoder=DjangoJSONEncoder)
+    language = models.CharField(
+        _("language"),
+        max_length=16,
+        blank=True,
+        default="",
+        help_text=_("The language the subject, body and context are written in; empty for English."),
+    )
     read_at = models.DateTimeField(_("read at"), null=True, blank=True)
 
     class Meta:

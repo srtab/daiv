@@ -112,11 +112,11 @@ When the zone changes, schedules keep their clock times and their next runs move
 
 | Variable                | Description                        | Default        | Example         |
 |-------------------------|------------------------------------|:--------------:|-----------------|
-| `DAIV_LANGUAGE`         | The instance default: the language of DAIV's pages for everyone who has not chosen one in **Preferences**, and of the sign-in pages. `en` is English and `pt` is Portuguese (Portugal) | `en` | `pt` |
+| `DAIV_LANGUAGE`         | The instance default: the language of DAIV's pages, emails and notifications for everyone who has not chosen one in **Preferences**, of the sign-in pages, and of what DAIV posts on GitLab and GitHub. `en` is English and `pt` is Portuguese (Portugal) | `en` | `pt` |
 
 The language can also be set in **Configuration** → **General**, and `DAIV_LANGUAGE` locks that field. A value other than `en` or `pt`, such as `fr`, stops DAIV from starting, and the error names the value.
 
-Each person can choose their own language on **Preferences**; see [Choose your language](../getting-started/accounts.md#choose-your-language). Neither changes the language the agent replies in. The public pages, the blog, the Jobs API and the MCP endpoint stay in English.
+Each person can choose their own language on **Preferences**; see [Choose your language](../getting-started/accounts.md#choose-your-language). Neither changes the language the agent writes its own replies in. The public pages, the blog, the Jobs API and the MCP endpoint stay in English.
 
 ### Sandbox (client-side)
 

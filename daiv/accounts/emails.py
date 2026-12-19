@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
+from django.utils import translation
+from django.utils.translation import gettext as _
 
 if TYPE_CHECKING:
     from accounts.models import User
@@ -15,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def send_welcome_email(user: User, login_url: str) -> bool:
     """
-    Send a welcome email to a newly created user with a link to sign in.
+    Send a welcome email to a newly created user with a link to sign in, in their reader's language.
 
     Failures are logged but not raised, so callers should check the return value
     to determine whether the email was delivered.
@@ -31,9 +33,10 @@ def send_welcome_email(user: User, login_url: str) -> bool:
 
     try:
         context = {"user": user, "login_url": login_url}
-        subject = prefixed_email_subject("You've been invited")
-        text_body = render_to_string("accounts/emails/welcome.txt", context)
-        html_body = render_to_string("accounts/emails/welcome.html", context)
+        with translation.override(user.reader_language):
+            subject = prefixed_email_subject(_("You've been invited"))
+            text_body = render_to_string("accounts/emails/welcome.txt", context)
+            html_body = render_to_string("accounts/emails/welcome.html", context)
         send_mail(
             subject=subject,
             message=text_body,

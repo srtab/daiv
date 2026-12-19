@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-19 18:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,11 +18,153 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "That link has expired. Start again from your DAIV notification channels page."
+msgstr "Esse link expirou. Comece de novo na página de canais de notificação do DAIV."
+
+msgid "Open your DAIV notification channels page and select Connect to link this chat."
+msgstr "Abra a página de canais de notificação do DAIV e selecione Ligar para associar esta conversa."
+
+msgid "Message me directly — DAIV notifications are per-account and cannot go to a group."
+msgstr "Fale comigo em privado — as notificações do DAIV são por conta e não podem ir para um grupo."
+
+msgid "Connected. DAIV will send your notifications here."
+msgstr "Ligado. O DAIV vai enviar as suas notificações para aqui."
+
+msgid "Disconnected. DAIV will stop sending notifications here."
+msgstr "Desligado. O DAIV vai parar de enviar notificações para aqui."
+
+msgid "This chat is not connected to a DAIV account."
+msgstr "Esta conversa não está ligada a nenhuma conta DAIV."
+
+msgid "That DAIV account is no longer active. Contact an administrator."
+msgstr "Essa conta DAIV já não está ativa. Contacte um administrador."
+
 msgid "Notifications"
 msgstr "Notificações"
 
+msgid "You can read this session; answering needs write access."
+msgstr "Pode ler esta sessão; responder exige acesso de escrita."
+
+#, python-brace-format
+msgid "You get {account}'s runs on {repos} because an admin subscribed you."
+msgstr "Recebe as execuções de {account} em {repos} porque um administrador o subscreveu."
+
+#, python-brace-format
+msgid "No subscriber of {repos} can read them, so every admin got this. Add a subscriber on {account}'s page."
+msgstr "Nenhum subscritor de {repos} os consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
+
+#, python-brace-format
+msgid "No subscriber of {repos} can read it, so every admin got this. Add a subscriber on {account}'s page."
+msgstr "Nenhum subscritor de {repos} o consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
+
 msgid "Email"
 msgstr "Email"
+
+#, python-brace-format
+msgid "{input} in · {output} out"
+msgstr "{input} de entrada · {output} de saída"
+
+msgid "Usage"
+msgstr "Utilização"
+
+msgid "Cost"
+msgstr "Custo"
+
+#, python-brace-format
+msgid "found {found} · needs {needs} · failed {failed} · input {input}"
+msgstr "{found} com problemas · {needs} requerem atenção · {failed} falharam · {input} aguardam resposta"
+
+#, python-brace-format
+msgid "found {found} · needs {needs} · failed {failed}"
+msgstr "{found} com problemas · {needs} requerem atenção · {failed} falharam"
+
+#, python-format
+msgid "… and %(remaining)s more"
+msgstr "… e mais %(remaining)s"
+
+msgid "Merge request"
+msgid_plural "Merge requests"
+msgstr[0] "Merge request"
+msgstr[1] "Merge requests"
+
+msgid "Trigger"
+msgstr "Acionador"
+
+msgid "Duration"
+msgstr "Duração"
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+#, python-brace-format
+msgid "⚑ {notable} · ✓ {clear} of {total}"
+msgstr "⚑ {notable} · ✓ {clear} de {total}"
+
+msgid "Results"
+msgstr "Resultados"
+
+msgid "Breakdown"
+msgstr "Detalhe"
+
+msgid "Total cost"
+msgstr "Custo total"
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+msgid "Attempts"
+msgstr "Tentativas"
+
+msgid "Failing jobs"
+msgstr "Jobs com falhas"
+
+msgid "Pipeline"
+msgstr "Pipeline"
+
+msgid "Last run"
+msgstr "Última execução"
+
+msgid "Reason"
+msgstr "Motivo"
+
+msgid "Session"
+msgstr "Sessão"
+
+msgid "Runs in a row"
+msgstr "Execuções seguidas"
+
+msgid "Account"
+msgstr "Conta"
+
+msgid "Default model"
+msgstr "Modelo predefinido"
+
+msgid "Expires"
+msgstr "Expira"
+
+msgid "Expired"
+msgstr "Expirada"
+
+msgid "API key"
+msgstr "Chave API"
+
+msgid "Why"
+msgstr "Porquê"
+
+msgid "Findings"
+msgstr "Problemas encontrados"
+
+msgid "Needs a look"
+msgstr "Requer revisão"
+
+msgid "View in DAIV"
+msgstr "Ver no DAIV"
+
+msgid "Summary"
+msgstr "Resumo"
 
 msgid "Rocket Chat is not configured."
 msgstr "O Rocket Chat não está configurado."
@@ -39,17 +181,11 @@ msgstr "Utilizador do Rocket Chat não encontrado."
 msgid "Rocket Chat"
 msgstr "Rocket Chat"
 
-msgid "Never"
-msgstr "Nunca"
+msgid "Telegram"
+msgstr "Telegram"
 
-msgid "Always"
-msgstr "Sempre"
-
-msgid "On success only"
-msgstr "Apenas em caso de sucesso"
-
-msgid "On failure only"
-msgstr "Apenas em caso de falha"
+msgid "Not ready — ask an administrator to finish the Telegram setup."
+msgstr "Indisponível — peça a um administrador para terminar a configuração do Telegram."
 
 msgid "Pending"
 msgstr "Pendente"
@@ -72,6 +208,24 @@ msgstr "Agendamento terminado"
 msgid "Job batch finished"
 msgstr "Lote de tarefas terminado"
 
+msgid "Pipeline watch gave up"
+msgstr "Acompanhamento da pipeline abandonado"
+
+msgid "Schedule can't run"
+msgstr "Agendamento não pode ser executado"
+
+msgid "Session paused after runs in a row"
+msgstr "Sessão em pausa após execuções seguidas"
+
+msgid "Service account can't run"
+msgstr "A conta de serviço não pode executar"
+
+msgid "Service account key expiring"
+msgstr "Chave da conta de serviço a expirar"
+
+msgid "Service account key expired"
+msgstr "Chave da conta de serviço expirada"
+
 msgid "All clear"
 msgstr "Tudo em ordem"
 
@@ -81,35 +235,26 @@ msgstr "Problemas encontrados"
 msgid "Needs attention"
 msgstr "Requer atenção"
 
-msgid "run"
-msgstr "execução"
-
-msgid "count"
-msgstr "contagem"
-
-msgid "summary"
-msgstr "resumo"
-
-msgid "actionable"
-msgstr "itens acionáveis"
-
-msgid "created at"
-msgstr "criado em"
-
-msgid "Run Envelope"
-msgstr "Envelope de execução"
-
-msgid "Run Envelopes"
-msgstr "Envelopes de execução"
-
-msgid "Run failed."
-msgstr "A execução falhou."
-
-msgid "Waiting for your answer."
-msgstr "À espera da sua resposta."
+msgid "Needs input"
+msgstr "Aguarda resposta"
 
 msgid "Username is required."
 msgstr "O nome de utilizador é obrigatório."
+
+#, python-brace-format
+msgid "DAIV ran {runs} times in a row on this session without anyone asking, so it stopped acting on CI failures and delegated jobs there. They're still remembered. Send a message or mention DAIV to pick it up again."
+msgstr "O DAIV executou {runs} vezes seguidas nesta sessão sem que ninguém o pedisse, por isso deixou de agir sobre as falhas de CI e as tarefas delegadas aí. Continuam registadas. Envie uma mensagem ou mencione o DAIV para retomar."
+
+msgid "Paused"
+msgstr "Em pausa"
+
+#, python-brace-format
+msgid "DAIV paused {account}'s session on {repo}"
+msgstr "O DAIV pausou a sessão de {account} em {repo}"
+
+#, python-brace-format
+msgid "DAIV paused on {name}"
+msgstr "O DAIV pausou em {name}"
 
 msgid "recipient"
 msgstr "destinatário"
@@ -134,6 +279,12 @@ msgstr "URL da ligação"
 
 msgid "context"
 msgstr "contexto"
+
+msgid "language"
+msgstr "idioma"
+
+msgid "The language the subject, body and context are written in; empty for English."
+msgstr "O idioma em que o assunto, o corpo e o contexto estão escritos; vazio para inglês."
 
 msgid "read at"
 msgstr "lida em"
@@ -174,269 +325,14 @@ msgstr "verificado"
 msgid "verified at"
 msgstr "verificado em"
 
-#, python-format
-msgid "%(repos)s and %(remaining)d more"
-msgstr "%(repos)s e mais %(remaining)d"
-
-#, python-format
-msgid "'%(name)s' succeeded on %(repo)s — %(owner)s"
-msgstr "'%(name)s' teve sucesso em %(repo)s — %(owner)s"
-
-#, python-format
-msgid "Scheduled run '%(name)s' by %(owner)s finished on %(repo)s."
-msgstr "A execução agendada '%(name)s' de %(owner)s terminou em %(repo)s."
-
-#, python-format
-msgid "'%(name)s' failed on %(repo)s — %(owner)s"
-msgstr "'%(name)s' falhou em %(repo)s — %(owner)s"
-
-#, python-format
-msgid "Scheduled run '%(name)s' by %(owner)s failed on %(repo)s."
-msgstr "A execução agendada '%(name)s' de %(owner)s falhou em %(repo)s."
-
-#, python-format
-msgid "Agent run on %(repo)s succeeded"
-msgstr "A execução do agente em %(repo)s teve sucesso"
-
-#, python-format
-msgid "Agent run on %(repo)s finished successfully."
-msgstr "A execução do agente em %(repo)s terminou com sucesso."
-
-#, python-format
-msgid "Agent run on %(repo)s failed"
-msgstr "A execução do agente em %(repo)s falhou"
-
-#, python-format
-msgid "Agent run on %(repo)s failed."
-msgstr "A execução do agente em %(repo)s falhou."
-
-#, python-format
-msgid "'%(name)s' batch succeeded (%(total)d runs) — %(owner)s"
-msgstr "O lote '%(name)s' teve sucesso (%(total)d execuções) — %(owner)s"
-
-#, python-format
-msgid "All %(total)d runs of '%(name)s' by %(owner)s finished successfully."
-msgstr ""
-"Todas as %(total)d execuções de '%(name)s' de %(owner)s terminaram com "
-"sucesso."
-
-#, python-format
-msgid "'%(name)s' batch failed (%(total)d runs) — %(owner)s"
-msgstr "O lote '%(name)s' falhou (%(total)d execuções) — %(owner)s"
-
-#, python-format
-msgid "All %(total)d runs of '%(name)s' by %(owner)s failed."
-msgstr "Todas as %(total)d execuções de '%(name)s' de %(owner)s falharam."
-
-#, python-format
-msgid "'%(name)s' batch: %(ok)d/%(total)d succeeded — %(owner)s"
-msgstr "Lote '%(name)s': %(ok)d/%(total)d com sucesso — %(owner)s"
-
-#, python-format
-msgid ""
-"%(ok)d of %(total)d runs of '%(name)s' by %(owner)s succeeded; %(failed)d "
-"failed."
-msgstr ""
-"%(ok)d de %(total)d execuções de '%(name)s' de %(owner)s tiveram sucesso; "
-"%(failed)d falharam."
-
-#, python-format
-msgid "Agent run batch succeeded (%(total)d runs)"
-msgstr "O lote de execuções do agente teve sucesso (%(total)d execuções)"
-
-#, python-format
-msgid "All %(total)d runs on %(repos)s finished successfully."
-msgstr "Todas as %(total)d execuções em %(repos)s terminaram com sucesso."
-
-#, python-format
-msgid "Agent run batch failed (%(total)d runs)"
-msgstr "O lote de execuções do agente falhou (%(total)d execuções)"
-
-#, python-format
-msgid "All %(total)d runs on %(repos)s failed."
-msgstr "Todas as %(total)d execuções em %(repos)s falharam."
-
-#, python-format
-msgid "Agent run batch finished: %(ok)d/%(total)d succeeded"
-msgstr "Lote de execuções do agente terminado: %(ok)d/%(total)d com sucesso"
-
-#, python-format
-msgid "%(ok)d of %(total)d runs on %(repos)s succeeded; %(failed)d failed."
-msgstr ""
-"%(ok)d de %(total)d execuções em %(repos)s tiveram sucesso; %(failed)d "
-"falharam."
-
-msgid "No notifications yet."
-msgstr "Ainda não há notificações."
-
-msgid "ago"
-msgstr "atrás"
-
-msgid "Notification channels"
-msgstr "Canais de notificação"
-
-msgid ""
-"Configure how DAIV reaches you. More channels will appear here as they are "
-"added."
-msgstr ""
-"Configure como o DAIV o contacta. Mais canais aparecerão aqui à medida que "
-"forem adicionados."
-
-msgid "Not configured"
-msgstr "Não configurado"
-
-msgid "Verified"
-msgstr "Verificado"
-
-msgid "Unverified"
-msgstr "Não verificado"
-
-msgid "Disconnect"
-msgstr "Desligar"
-
-msgid "Connect"
-msgstr "Ligar"
-
-msgid "Findings"
-msgstr "Problemas encontrados"
-
-msgid "Needs a look"
-msgstr "Requer revisão"
-
-#, python-format
-msgid "… and %(remaining)s more"
-msgstr "… e mais %(remaining)s"
-
-msgid "Status"
-msgstr "Estado"
-
-msgid "Trigger"
-msgstr "Acionador"
-
-msgid "Repository"
-msgstr "Repositório"
-
-msgid "Merge request"
-msgid_plural "Merge requests"
-msgstr[0] "Merge request"
-msgstr[1] "Merge requests"
-
-msgid "Duration"
-msgstr "Duração"
-
-msgid "View full result"
-msgstr "Ver resultado completo"
-
-msgid "Mark all as read"
-msgstr "Marcar tudo como lido"
-
-msgid "Settings"
-msgstr "Definições"
-
-msgid "All"
-msgstr "Tudo"
-
-msgid "Unread"
-msgstr "Não lidas"
-
-msgid "Telegram"
-msgstr "Telegram"
-
-msgid "That link has expired. Start again from your DAIV notification channels page."
-msgstr "Esse link expirou. Comece de novo na página de canais de notificação do DAIV."
-
-msgid "Open your DAIV notification channels page and select Connect to link this chat."
-msgstr "Abra a página de canais de notificação do DAIV e selecione Ligar para associar esta conversa."
-
-msgid "Message me directly — DAIV notifications are per-account and cannot go to a group."
-msgstr "Fale comigo em privado — as notificações do DAIV são por conta e não podem ir para um grupo."
-
-msgid "Connected. DAIV will send your notifications here."
-msgstr "Ligado. O DAIV vai enviar as suas notificações para aqui."
-
-msgid "Disconnected. DAIV will stop sending notifications here."
-msgstr "Desligado. O DAIV vai parar de enviar notificações para aqui."
-
-msgid "This chat is not connected to a DAIV account."
-msgstr "Esta conversa não está ligada a nenhuma conta DAIV."
-
-msgid "That DAIV account is no longer active. Contact an administrator."
-msgstr "Essa conta DAIV já não está ativa. Contacte um administrador."
-
-msgid "Telegram is not fully set up yet. Ask an administrator to finish the configuration."
-msgstr "O Telegram ainda não está totalmente configurado. Peça a um administrador para terminar a configuração."
-
-msgid "Not ready — ask an administrator to finish the Telegram setup."
-msgstr "Indisponível — peça a um administrador para terminar a configuração do Telegram."
-
-msgid "Telegram is enabled but no bot token is configured."
-msgstr "O Telegram está ativo mas não há nenhum token de bot configurado."
-
-msgid "The bot token was removed while the channel is disabled. The Telegram webhook could not be deregistered. Remove it in BotFather, or restore the token and disable the channel again."
-msgstr "O token do bot foi removido enquanto o canal estava desativado. Não foi possível remover o webhook do Telegram. Remova-o no BotFather, ou restaure o token e desative o canal novamente."
-
-#, python-format
-msgid "Could not remove the Telegram webhook: %(err)s"
-msgstr "Não foi possível remover o webhook do Telegram: %(err)s"
-
-#, python-format
-msgid "Could not read the Telegram bot username: %(err)s"
-msgstr "Não foi possível ler o nome de utilizador do bot do Telegram: %(err)s"
-
-#, python-format
-msgid "Could not register the Telegram webhook: %(err)s"
-msgstr "Não foi possível registar o webhook do Telegram: %(err)s"
-
-msgid "Schedule can't run"
-msgstr "Agendamento não pode ser executado"
-
-#, python-brace-format
-msgid "Schedule \"{name}\" can't run"
-msgstr "O agendamento \"{name}\" não pode ser executado"
-
-#, python-brace-format
-msgid "A scheduled run was skipped because DAIV couldn't confirm that you have write access to {repos}. If you do, ask a DAIV administrator to check that your account is linked and your repository access is up to date."
-msgstr "Uma execução agendada foi ignorada porque o DAIV não conseguiu confirmar que tem acesso de escrita a {repos}. Se tiver, peça a um administrador do DAIV que verifique se a sua conta está associada e se o seu acesso aos repositórios está atualizado."
-
-msgid "A scheduled run couldn't start because of an unexpected error. The error was logged for the DAIV operators."
-msgstr "Uma execução agendada não arrancou devido a um erro inesperado. O erro foi registado para os operadores do DAIV."
-
-msgid "You won't get this message again unless the schedule recovers and then fails again."
-msgstr "Não voltará a receber esta mensagem, a menos que o agendamento recupere e volte a falhar."
-
-msgid "Can't run"
-msgstr "Não pode ser executado"
-
-msgid "Paused"
-msgstr "Em pausa"
-
-msgid "Needs you"
-msgstr "Precisa de si"
-
-msgid "Updates"
-msgstr "Atualizações"
-
-msgid "Unread updates"
-msgstr "Atualizações por ler"
-
-msgid "Nothing needs you right now"
-msgstr "Nada precisa de si neste momento"
-
-msgid "See unread updates"
-msgstr "Ver atualizações por ler"
-
-msgid "No unread updates."
-msgstr "Não há atualizações por ler."
-
-#, python-format
-msgid "%(since)s ago"
-msgstr "há %(since)s"
-
-msgid "Mark unread"
-msgstr "Marcar como não lida"
+msgid "run"
+msgstr "execução"
 
 msgid "fallback"
 msgstr "alternativa"
+
+msgid "created at"
+msgstr "criado em"
 
 msgid "Run audience member"
 msgstr "Membro da audiência da execução"
@@ -444,9 +340,58 @@ msgstr "Membro da audiência da execução"
 msgid "Run audience members"
 msgstr "Membros da audiência da execução"
 
-#, python-brace-format
-msgid "You get {account}'s runs on {repos} because an admin subscribed you."
-msgstr "Recebe as execuções de {account} em {repos} porque um administrador o subscreveu."
+msgid "count"
+msgstr "contagem"
+
+msgid "summary"
+msgstr "resumo"
+
+msgid "actionable"
+msgstr "itens acionáveis"
+
+msgid "Run Envelope"
+msgstr "Envelope de execução"
+
+msgid "Run Envelopes"
+msgstr "Envelopes de execução"
+
+#, python-format
+msgid "Default model %(model)s is no longer available"
+msgstr "O modelo predefinido %(model)s já não está disponível"
+
+#, python-format
+msgid "since %(date)s"
+msgstr "desde %(date)s"
+
+#, python-format
+msgid "API key \"%(key)s\" expired %(date)s"
+msgstr "Chave API \"%(key)s\" expirou a %(date)s"
+
+#, python-format
+msgid "API key \"%(key)s\" expires %(date)s"
+msgstr "Chave API \"%(key)s\" expira a %(date)s"
+
+#, python-format
+msgid "in %(days)d day"
+msgid_plural "in %(days)d days"
+msgstr[0] "daqui a %(days)d dia"
+msgstr[1] "daqui a %(days)d dias"
+
+msgid "CI still failing"
+msgstr "A CI continua a falhar"
+
+msgid "Can't run"
+msgstr "Não pode ser executado"
+
+msgid "Key expiring"
+msgstr "Chave a expirar"
+
+msgid "Key expired"
+msgstr "Chave expirada"
+
+#, python-format
+msgid "%(repos)s and %(remaining)d more"
+msgstr "%(repos)s e mais %(remaining)d"
 
 #, python-format
 msgid "%(account)s found %(count)d issue(s) on %(repo)s"
@@ -468,13 +413,69 @@ msgstr "%(account)s falhou em %(repo)s"
 msgid "%(account)s finished on %(repo)s"
 msgstr "%(account)s terminou em %(repo)s"
 
-#, python-brace-format
-msgid "CI still failing on {account}'s merge request {repo}!{iid}"
-msgstr "A CI continua a falhar no merge request de {account} {repo}!{iid}"
+#, python-format
+msgid "'%(name)s' found %(count)d issue(s) on %(repo)s — %(owner)s"
+msgstr "'%(name)s' encontrou %(count)d problema(s) em %(repo)s — %(owner)s"
 
-#, python-brace-format
-msgid "DAIV paused {account}'s session on {repo}"
-msgstr "O DAIV pausou a sessão de {account} em {repo}"
+#, python-format
+msgid "'%(name)s' needs attention on %(repo)s — %(owner)s"
+msgstr "'%(name)s' requer atenção em %(repo)s — %(owner)s"
+
+#, python-format
+msgid "'%(name)s' is waiting for an answer on %(repo)s — %(owner)s"
+msgstr "'%(name)s' aguarda uma resposta em %(repo)s — %(owner)s"
+
+#, python-format
+msgid "'%(name)s' failed on %(repo)s — %(owner)s"
+msgstr "'%(name)s' falhou em %(repo)s — %(owner)s"
+
+#, python-format
+msgid "'%(name)s' finished on %(repo)s — %(owner)s"
+msgstr "'%(name)s' terminou em %(repo)s — %(owner)s"
+
+#, python-format
+msgid "Agent run on %(repo)s found %(count)d issue(s)"
+msgstr "A execução do agente em %(repo)s encontrou %(count)d problema(s)"
+
+#, python-format
+msgid "Agent run on %(repo)s needs attention"
+msgstr "A execução do agente em %(repo)s requer atenção"
+
+#, python-format
+msgid "Agent run on %(repo)s is waiting for your answer"
+msgstr "A execução do agente em %(repo)s aguarda a sua resposta"
+
+#, python-format
+msgid "Agent run on %(repo)s failed"
+msgstr "A execução do agente em %(repo)s falhou"
+
+#, python-format
+msgid "Agent run on %(repo)s finished"
+msgstr "A execução do agente em %(repo)s terminou"
+
+#, python-format
+msgid "'%(name)s' batch: %(notable)d/%(total)d need a look — %(owner)s"
+msgstr "Lote de '%(name)s': %(notable)d/%(total)d precisam de atenção — %(owner)s"
+
+#, python-format
+msgid "%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s"
+msgstr "Lote de %(account)s: %(notable)d/%(total)d precisam de atenção — %(repos)s"
+
+#, python-format
+msgid "Agent run batch: %(notable)d/%(total)d need a look — %(repos)s"
+msgstr "Lote de execuções do agente: %(notable)d/%(total)d precisam de atenção — %(repos)s"
+
+#, python-format
+msgid "Agent run batch: %(notable)d/%(total)d need a look"
+msgstr "Lote de execuções do agente: %(notable)d/%(total)d precisam de atenção"
+
+#, python-format
+msgid "%(total)d of %(account)s's runs on your repositories: %(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear."
+msgstr "%(total)d execuções de %(account)s nos seus repositórios: %(found)d encontraram problemas, %(needs_input)d à espera de resposta, %(needs)d precisam de atenção, %(failed)d falharam, %(clear)d sem problemas."
+
+#, python-format
+msgid "%(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear (of %(total)d runs)."
+msgstr "%(found)d encontraram problemas, %(needs_input)d à espera de resposta, %(needs)d precisam de atenção, %(failed)d falharam, %(clear)d sem problemas (de %(total)d execuções)."
 
 #, python-brace-format
 msgid "A scheduled run was skipped because {account} can't reach {repos}: a service account reaches only the repositories on its list that DAIV can reach. Add them on {account}'s page, or remove them from this schedule."
@@ -485,37 +486,25 @@ msgid "A scheduled run was skipped because {account} can't reach {repos}: a serv
 msgstr "Uma execução agendada foi ignorada porque {account} não consegue aceder a {repos}: uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na página de {account} ou remova-o deste agendamento."
 
 #, python-brace-format
+msgid "Schedule \"{name}\" can't run"
+msgstr "O agendamento \"{name}\" não pode ser executado"
+
+#, python-brace-format
+msgid "A scheduled run was skipped because DAIV couldn't confirm that you have write access to {repos}. If you do, ask a DAIV administrator to check that your account is linked and your repository access is up to date."
+msgstr "Uma execução agendada foi ignorada porque o DAIV não conseguiu confirmar que tem acesso de escrita a {repos}. Se tiver, peça a um administrador do DAIV que verifique se a sua conta está associada e se o seu acesso aos repositórios está atualizado."
+
+msgid "A scheduled run couldn't start because of an unexpected error. The error was logged for the DAIV operators."
+msgstr "Uma execução agendada não arrancou devido a um erro inesperado. O erro foi registado para os operadores do DAIV."
+
+msgid "You won't get this message again unless the schedule recovers and then fails again."
+msgstr "Não voltará a receber esta mensagem, a menos que o agendamento recupere e volte a falhar."
+
+#, python-brace-format
 msgid "{account} owns this schedule, so every admin hears when it can't run."
 msgstr "{account} é o proprietário deste agendamento, por isso todos os administradores são avisados quando não pode ser executado."
 
-msgid "As admin"
-msgstr "Como administrador"
-
-msgid "You can read this session; answering needs write access."
-msgstr "Pode ler esta sessão; responder exige acesso de escrita."
-
-#, python-brace-format
-msgid "No subscriber of {repos} can read them, so every admin got this. Add a subscriber on {account}'s page."
-msgstr "Nenhum subscritor de {repos} os consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
-
-#, python-brace-format
-msgid "No subscriber of {repos} can read it, so every admin got this. Add a subscriber on {account}'s page."
-msgstr "Nenhum subscritor de {repos} o consegue ler, por isso todos os administradores receberam isto. Adicione um subscritor na página de {account}."
-
-#, python-format
-msgid "%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s"
-msgstr "Lote de %(account)s: %(notable)d/%(total)d precisam de atenção — %(repos)s"
-
-#, python-format
-msgid "%(total)d of %(account)s's runs on your repositories: %(found)d found issues, %(needs_input)d waiting for input, %(needs)d need attention, %(failed)d failed, %(clear)d all-clear."
-msgstr "%(total)d execuções de %(account)s nos seus repositórios: %(found)d encontraram problemas, %(needs_input)d à espera de resposta, %(needs)d precisam de atenção, %(failed)d falharam, %(clear)d sem problemas."
-
-msgid "Service account can't run"
-msgstr "A conta de serviço não pode executar"
-
-#, python-format
-msgid "Default model %(model)s is no longer available"
-msgstr "O modelo predefinido %(model)s já não está disponível"
+msgid "Never"
+msgstr "Nunca"
 
 #, python-format
 msgid "%(account)s can't run: its default model is unavailable"
@@ -524,18 +513,6 @@ msgstr "%(account)s não pode executar: o seu modelo predefinido está indispon�
 #, python-format
 msgid "DAIV refused a new job from %(account)s: its default model, %(model)s, is no longer available, and the job named none. %(account)s's new jobs that name no model fail until you pick another model or go back to the default."
 msgstr "O DAIV recusou uma nova tarefa de %(account)s: o seu modelo predefinido, %(model)s, já não está disponível, e a tarefa não indicava nenhum. As novas tarefas de %(account)s que não indiquem um modelo falham até escolher outro modelo ou voltar à predefinição."
-
-msgid "Service account key expiring"
-msgstr "Chave da conta de serviço a expirar"
-
-msgid "Service account key expired"
-msgstr "Chave da conta de serviço expirada"
-
-msgid "Key expiring"
-msgstr "Chave a expirar"
-
-msgid "Key expired"
-msgstr "Chave expirada"
 
 #, python-format
 msgid "%(account)s's API key \"%(key)s\" expired on %(date)s"
@@ -553,20 +530,202 @@ msgstr "A chave API \"%(key)s\" de %(account)s expira a %(date)s"
 msgid "%(account)s's API key \"%(key)s\" expires on %(date)s. After that, DAIV rejects %(account)s's calls that use it, and %(account)s may not show an error. Create a new key on %(account)s's page, put it in the integration, then revoke this one."
 msgstr "A chave API \"%(key)s\" de %(account)s expira a %(date)s. Depois disso, o DAIV rejeita as chamadas de %(account)s que a usam, e %(account)s pode não mostrar um erro. Crie uma nova chave na página de %(account)s, coloque-a na integração e depois revogue esta."
 
-#, python-format
-msgid "API key \"%(key)s\" expired %(date)s"
-msgstr "Chave API \"%(key)s\" expirou a %(date)s"
+msgid "Run failed."
+msgstr "A execução falhou."
+
+msgid "Waiting for your answer."
+msgstr "À espera da sua resposta."
+
+msgid "Telegram is enabled but no bot token is configured."
+msgstr "O Telegram está ativo mas não há nenhum token de bot configurado."
+
+msgid "The bot token was removed while the channel is disabled. The Telegram webhook could not be deregistered. Remove it in BotFather, or restore the token and disable the channel again."
+msgstr "O token do bot foi removido enquanto o canal estava desativado. Não foi possível remover o webhook do Telegram. Remova-o no BotFather, ou restaure o token e desative o canal novamente."
 
 #, python-format
-msgid "since %(date)s"
-msgstr "desde %(date)s"
+msgid "Could not remove the Telegram webhook: %(err)s"
+msgstr "Não foi possível remover o webhook do Telegram: %(err)s"
 
 #, python-format
-msgid "API key \"%(key)s\" expires %(date)s"
-msgstr "Chave API \"%(key)s\" expira a %(date)s"
+msgid "Could not read the Telegram bot username: %(err)s"
+msgstr "Não foi possível ler o nome de utilizador do bot do Telegram: %(err)s"
 
 #, python-format
-msgid "in %(days)d day"
-msgid_plural "in %(days)d days"
-msgstr[0] "daqui a %(days)d dia"
-msgstr[1] "daqui a %(days)d dias"
+msgid "Could not register the Telegram webhook: %(err)s"
+msgstr "Não foi possível registar o webhook do Telegram: %(err)s"
+
+msgid "Connect"
+msgstr "Ligar"
+
+#, python-format
+msgid "%(channel)s username"
+msgstr "Nome de utilizador do %(channel)s"
+
+msgid "As admin"
+msgstr "Como administrador"
+
+#, python-format
+msgid "%(since)s ago"
+msgstr "há %(since)s"
+
+msgid "Unread"
+msgstr "Não lidas"
+
+msgid "ago"
+msgstr "atrás"
+
+#, python-format
+msgid "%(channel)s not delivered"
+msgstr "%(channel)s: não entregue"
+
+msgid "Mark unread"
+msgstr "Marcar como não lida"
+
+msgid "Notification channels"
+msgstr "Canais de notificação"
+
+msgid "Configure how DAIV reaches you. More channels will appear here as they are added."
+msgstr "Configure como o DAIV o contacta. Mais canais aparecerão aqui à medida que forem adicionados."
+
+msgid "Not configured"
+msgstr "Não configurado"
+
+msgid "Verified"
+msgstr "Verificado"
+
+msgid "Unverified"
+msgstr "Não verificado"
+
+msgid "Disconnect"
+msgstr "Desligar"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "View full result"
+msgstr "Ver resultado completo"
+
+msgid "Mark all as read"
+msgstr "Marcar tudo como lido"
+
+msgid "Settings"
+msgstr "Definições"
+
+msgid "Needs you"
+msgstr "Precisa de si"
+
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "Unread updates"
+msgstr "Atualizações por ler"
+
+msgid "Nothing needs you right now"
+msgstr "Nada precisa de si neste momento"
+
+msgid "See unread updates"
+msgstr "Ver atualizações por ler"
+
+msgid "All"
+msgstr "Tudo"
+
+msgid "No unread updates."
+msgstr "Não há atualizações por ler."
+
+msgid "No notifications yet."
+msgstr "Ainda não há notificações."
+
+msgid "Telegram is not fully set up yet. Ask an administrator to finish the configuration."
+msgstr "O Telegram ainda não está totalmente configurado. Peça a um administrador para terminar a configuração."
+
+msgid "the pipeline"
+msgstr "a pipeline"
+
+#, python-brace-format
+msgid "CI still failing on {account}'s merge request {repo}!{iid}"
+msgstr "A CI continua a falhar no merge request de {account} {repo}!{iid}"
+
+#, python-brace-format
+msgid "CI still failing on {repo}!{iid}"
+msgstr "A CI continua a falhar em {repo}!{iid}"
+
+#, python-brace-format
+msgid "I stopped after {attempts} attempts and CI is still failing: {names}."
+msgstr "Parei após {attempts} tentativas e a CI continua a falhar: {names}."
+
+#, python-brace-format
+msgid "Pipeline: {url}"
+msgstr "Pipeline: {url}"
+
+#~ msgid "Always"
+#~ msgstr "Sempre"
+
+#~ msgid "On success only"
+#~ msgstr "Apenas em caso de sucesso"
+
+#~ msgid "On failure only"
+#~ msgstr "Apenas em caso de falha"
+
+#, python-format
+#~ msgid "Scheduled run '%(name)s' by %(owner)s finished on %(repo)s."
+#~ msgstr "A execução agendada '%(name)s' de %(owner)s terminou em %(repo)s."
+
+#, python-format
+#~ msgid "Scheduled run '%(name)s' by %(owner)s failed on %(repo)s."
+#~ msgstr "A execução agendada '%(name)s' de %(owner)s falhou em %(repo)s."
+
+#, python-format
+#~ msgid "Agent run on %(repo)s finished successfully."
+#~ msgstr "A execução do agente em %(repo)s terminou com sucesso."
+
+#, python-format
+#~ msgid "Agent run on %(repo)s failed."
+#~ msgstr "A execução do agente em %(repo)s falhou."
+
+#, python-format
+#~ msgid "'%(name)s' batch succeeded (%(total)d runs) — %(owner)s"
+#~ msgstr "O lote '%(name)s' teve sucesso (%(total)d execuções) — %(owner)s"
+
+#, python-format
+#~ msgid "All %(total)d runs of '%(name)s' by %(owner)s finished successfully."
+#~ msgstr "Todas as %(total)d execuções de '%(name)s' de %(owner)s terminaram com sucesso."
+
+#, python-format
+#~ msgid "'%(name)s' batch failed (%(total)d runs) — %(owner)s"
+#~ msgstr "O lote '%(name)s' falhou (%(total)d execuções) — %(owner)s"
+
+#, python-format
+#~ msgid "All %(total)d runs of '%(name)s' by %(owner)s failed."
+#~ msgstr "Todas as %(total)d execuções de '%(name)s' de %(owner)s falharam."
+
+#, python-format
+#~ msgid "'%(name)s' batch: %(ok)d/%(total)d succeeded — %(owner)s"
+#~ msgstr "Lote '%(name)s': %(ok)d/%(total)d com sucesso — %(owner)s"
+
+#, python-format
+#~ msgid "%(ok)d of %(total)d runs of '%(name)s' by %(owner)s succeeded; %(failed)d failed."
+#~ msgstr "%(ok)d de %(total)d execuções de '%(name)s' de %(owner)s tiveram sucesso; %(failed)d falharam."
+
+#, python-format
+#~ msgid "Agent run batch succeeded (%(total)d runs)"
+#~ msgstr "O lote de execuções do agente teve sucesso (%(total)d execuções)"
+
+#, python-format
+#~ msgid "All %(total)d runs on %(repos)s finished successfully."
+#~ msgstr "Todas as %(total)d execuções em %(repos)s terminaram com sucesso."
+
+#, python-format
+#~ msgid "Agent run batch failed (%(total)d runs)"
+#~ msgstr "O lote de execuções do agente falhou (%(total)d execuções)"
+
+#, python-format
+#~ msgid "All %(total)d runs on %(repos)s failed."
+#~ msgstr "Todas as %(total)d execuções em %(repos)s falharam."
+
+#, python-format
+#~ msgid "Agent run batch finished: %(ok)d/%(total)d succeeded"
+#~ msgstr "Lote de execuções do agente terminado: %(ok)d/%(total)d com sucesso"
+
+#, python-format
+#~ msgid "%(ok)d of %(total)d runs on %(repos)s succeeded; %(failed)d failed."
+#~ msgstr "%(ok)d de %(total)d execuções em %(repos)s tiveram sucesso; %(failed)d falharam."

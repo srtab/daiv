@@ -3,16 +3,20 @@ from __future__ import annotations
 import logging
 from collections import Counter, defaultdict
 from functools import partial
+from itertools import groupby
+from operator import itemgetter
 from typing import TYPE_CHECKING, NamedTuple
 
 from django.db import IntegrityError
 from django.urls import reverse
+from django.utils import translation
 from django.utils.translation import gettext as _
 
 from codebase.authorization import viewable_repo_ids
+from core.provider_failures import stored_failure_message
 from notifications.audience import fallback_line, is_fallback, reader_why, resolve_audience, subscriber_line
 from notifications.channels.registry import enabled_channel_types
-from notifications.choices import EnvelopeStatus
+from notifications.choices import EnvelopeStatus, EventType
 from notifications.models import Notification, RunAudience
 from notifications.policy import (
     batch_status_tone,
@@ -49,6 +53,8 @@ class BatchRow(NamedTuple):
     output_tokens: int | None
     total_tokens: int | None
     cost_usd: Decimal | None
+    failure_kind: str
+    failure_provider: str
 
     COLUMNS = (
         "repo_id",
@@ -60,6 +66,8 @@ class BatchRow(NamedTuple):
         "output_tokens",
         "total_tokens",
         "cost_usd",
+        "failure_kind",
+        "failure_provider",
     )
 
     @classmethod
@@ -76,6 +84,14 @@ class BatchRow(NamedTuple):
             output_tokens=row["output_tokens"],
             total_tokens=row["total_tokens"],
             cost_usd=row["cost_usd"],
+            failure_kind=row["failure_kind"],
+            failure_provider=row["failure_provider"],
+        )
+
+    def summary_text(self) -> str:
+        """The sibling's summary in the active language, as :func:`_summary_text` says it."""
+        return _summary_text(
+            self.status, self.summary, stored_failure_message(self.failure_kind, self.failure_provider)
         )
 
 
@@ -149,7 +165,7 @@ def _notable_runs_context(rows: list[BatchRow]) -> tuple[list[dict], int]:
         (row for row in rows if notify_worthy(row.status)), key=lambda r: (status_severity(r.status), r.repo)
     )
     head = [
-        {"kind": str(EnvelopeStatus(row.status).label), "label": row.repo, "ref": " ".join(row.summary.split())}
+        {"kind": str(EnvelopeStatus(row.status).label), "label": row.repo, "ref": " ".join(row.summary_text().split())}
         for row in notable[:NOTABLE_RUNS_CONTEXT_LIMIT]
     ]
     return head, len(notable) - len(head)
@@ -256,6 +272,18 @@ def _account_subject(account: User, repo: str, status: str, count: int) -> str:
     return Notification.fit_subject(template.__mod__, account=account.name, repo=repo, count=count)
 
 
+def _summary_text(status: str, summary: str, provider_failure: str | None) -> str:
+    """An envelope's summary in the active language: a provider's failure said again, a fixed summary the classifier
+    stored as its English text translated, and the model's own words as they are."""
+    if status == EnvelopeStatus.FAILED and provider_failure:
+        return provider_failure
+    return _(summary)
+
+
+def _envelope_summary(run, envelope) -> str:
+    return _summary_text(envelope.status, envelope.summary, run.provider_failure_message())
+
+
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
     from sessions.models import RunStatus
 
@@ -299,7 +327,8 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
         else:
             raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
 
-    body = envelope.summary or subject
+    summary = _envelope_summary(run, envelope)
+    body = summary or subject
     findings, findings_overflow = _actionable_context(envelope)
 
     context = {
@@ -312,7 +341,7 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
         "envelope_status": status,
         # The classifier's own words, keyed separately from ``body`` (which falls back to the subject)
         # so a channel can tell "no summary" from "a summary that happens to repeat the subject".
-        "summary": envelope.summary,
+        "summary": summary,
         "actionable": findings,
         "actionable_overflow": findings_overflow,
         "is_successful": run.status == RunStatus.SUCCESSFUL,
@@ -417,15 +446,18 @@ def deliver_to_recipients(
     source_type: str,
     source_id: str,
     event_type,
-    subject,
-    body,
+    render: Callable[[], tuple[str, str, dict]],
     link_url,
     channels,
-    context,
     session=None,
     why_for: Callable[[User], str] | None = None,
 ) -> None:
-    """Create one notification per recipient, keyed on (source_type, source_id, event_type).
+    """Create one notification per recipient, keyed on (source_type, source_id, event_type), in the recipient's
+    reader's language.
+
+    ``render`` gives the ``(subject, body, context)`` of the event; it runs once for each language among the
+    recipients, with that language active, so what it reads once for every recipient belongs outside it. Each row
+    records its language, which its delivery renders the channels in.
 
     At-least-once-then-deduped: the unique constraint makes a repeat insert raise IntegrityError. A row
     already present under the same key is the benign dedup (raced or re-driven); its absence is a real
@@ -434,36 +466,69 @@ def deliver_to_recipients(
 
     ``session``, the one the notification is about, adds to each recipient's context the URLs of its merge requests
     (:meth:`~sessions.models.Session.merge_request_links`) on repositories that recipient can read; ``None`` leaves
-    the context as given. ``why_for`` gives the line each recipient's body ends with, which their context carries as
-    ``why``.
+    the context as given. ``why_for`` gives the line each recipient's body ends with, in their language, which their
+    context carries as ``why``.
     """
     merge_request_links = _session_merge_request_links(session) if session is not None else []
+    readers = []
     for recipient in recipients:
-        pk = getattr(recipient, "pk", None)
         if getattr(recipient, "is_service_account", False):
-            logger.warning("Skipped a notification for %s=%s to service account pk=%s", source_type, source_id, pk)
-            continue
-        try:
-            why = {"why": why_for(recipient)} if why_for is not None else {}
-            notify(
-                recipient=recipient,
-                event_type=event_type,
-                source_type=source_type,
-                source_id=source_id,
-                subject=subject,
-                body="\n\n".join([body, *why.values()]),
-                link_url=link_url,
-                channels=channels,
-                context={**context, **why, **_merge_request_urls_context(recipient, merge_request_links)},
+            logger.warning(
+                "Skipped a notification for %s=%s to service account pk=%s", source_type, source_id, recipient.pk
             )
-        except IntegrityError:
-            key = f"{source_type}={source_id}"
-            if notification_exists(recipient, source_type, source_id, event_type):
-                logger.debug("Notification already exists for %s recipient_pk=%s (raced/re-driven)", key, pk)
-            else:
-                logger.exception("Unexpected IntegrityError creating notification for %s recipient pk=%s", key, pk)
-        except Exception:
-            logger.exception("Failed to create notification for %s=%s recipient pk=%s", source_type, source_id, pk)
+            continue
+        readers.append((recipient.reader_language, recipient))
+    for language, group in groupby(sorted(readers, key=itemgetter(0)), key=itemgetter(0)):
+        with translation.override(language):
+            subject, body, context = render()
+            for _language, recipient in group:
+                _notify_one(
+                    recipient,
+                    source_type=source_type,
+                    source_id=source_id,
+                    event_type=event_type,
+                    subject=subject,
+                    body=body,
+                    link_url=link_url,
+                    channels=channels,
+                    context={**context, **_merge_request_urls_context(recipient, merge_request_links)},
+                    why_for=why_for,
+                    language=language,
+                )
+
+
+def _notify_one(
+    recipient: User,
+    *,
+    source_type: str,
+    source_id: str,
+    event_type: EventType,
+    body: str,
+    context: dict,
+    why_for: Callable[[User], str] | None,
+    **kwargs,
+) -> None:
+    """Create ``recipient``'s notification, ending its body with their ``why_for`` line; a failure is logged."""
+    pk = recipient.pk
+    try:
+        why = {"why": why_for(recipient)} if why_for is not None else {}
+        notify(
+            recipient=recipient,
+            event_type=event_type,
+            source_type=source_type,
+            source_id=source_id,
+            body="\n\n".join([body, *why.values()]),
+            context={**context, **why},
+            **kwargs,
+        )
+    except IntegrityError:
+        key = f"{source_type}={source_id}"
+        if notification_exists(recipient, source_type, source_id, event_type):
+            logger.debug("Notification already exists for %s recipient_pk=%s (raced/re-driven)", key, pk)
+        else:
+            logger.exception("Unexpected IntegrityError creating notification for %s recipient pk=%s", key, pk)
+    except Exception:
+        logger.exception("Failed to create notification for %s=%s recipient pk=%s", source_type, source_id, pk)
 
 
 def _handle_batch_completion(run, siblings, total: int) -> None:
@@ -496,12 +561,10 @@ def _handle_batch_completion(run, siblings, total: int) -> None:
         channels=enabled_channel_types(),
     )
     if batch is None:
-        subject, body, context = _render_batch_payload(run, rows)
-        deliver(recipients.values(), subject=subject, body=body, context=context)
+        deliver(recipients.values(), render=partial(_render_batch_payload, run, rows))
         return
     for pk, member in recipients.items():
-        subject, body, context = _render_batch_payload(run, batch.rows(pk))
-        deliver([member], subject=subject, body=body, context=context, why_for=batch.why)
+        deliver([member], render=partial(_render_batch_payload, run, batch.rows(pk)), why_for=batch.why)
 
 
 def emit_run_notification(run, envelope) -> None:
@@ -540,7 +603,6 @@ def emit_run_notification(run, envelope) -> None:
         )
         return
 
-    subject, body, context = _render_payload(run, envelope)
     source_type, source_id, event_type = notification_source_for_run(run, total=1)
     account = run.service_account
     deliver_to_recipients(
@@ -548,11 +610,9 @@ def emit_run_notification(run, envelope) -> None:
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body=body,
+        render=partial(_render_payload, run, envelope),
         link_url=reverse("session_detail", kwargs={"thread_id": run.session_id}),
         channels=enabled_channel_types(),
-        context=context,
         session=run.session,
         why_for=partial(reader_why, account, run.repo_id, fallback=is_fallback(run)) if account is not None else None,
     )

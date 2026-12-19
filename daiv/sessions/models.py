@@ -20,7 +20,7 @@ from django_extensions.db.models import TimeStampedModel
 from automation.agent.references import ExternalRef, refs_from_stored  # noqa: TC001
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind, ThinkingLevelChoices
-from core.provider_failures import failure_message
+from core.provider_failures import stored_failure_message
 from sessions.artifacts import ArtifactKind, artifact_kind
 from sessions.executor.result import parse_agent_result
 from sessions.managers import (
@@ -767,9 +767,7 @@ class Run(models.Model):
         return f"{self.get_trigger_type_display()} on {self.repo_id} ({self.status})"
 
     def provider_failure_message(self) -> str | None:
-        if self.failure_kind not in ProviderFailureKind.values:
-            return None
-        return failure_message(self.failure_kind, self.failure_provider)
+        return stored_failure_message(self.failure_kind, self.failure_provider)
 
     def primary_merge_request_url(self) -> str | None:
         """The main repository's merge request URL, else the first one the run opened in another repository."""

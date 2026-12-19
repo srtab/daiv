@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from django.template.loader import render_to_string
+from django.utils import translation
+from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
 from git import GitCommandError
@@ -29,6 +31,7 @@ from codebase.clients.base import aget_open_merge_request
 from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.utils import diff_line_stats, redact_diff_content
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_NAME
+from core.site_settings import site_settings
 
 from .diff_to_metadata.graph import create_diff_to_metadata_graph
 from .diff_to_metadata.prompts import sanitize_agent_report
@@ -569,11 +572,12 @@ class GitChangePublisher:
                     merge_request.merge_request_id,
                     pushed_sha,
                 )
-                await self._note_pipeline_problem(
-                    merge_request,
-                    f"⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit "
-                    f"(`{pushed_sha[:8]}`). Please check it and re-run the pipeline manually if it does not.",
-                )
+                with translation.override(site_settings.reader_language()):
+                    note = _(
+                        "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). "
+                        "Please check it and re-run the pipeline manually if it does not."
+                    ) % {"sha": pushed_sha[:8]}
+                await self._note_pipeline_problem(merge_request, note)
             else:
                 logger.info(
                     "Triggered CI pipeline %s for MR !%s as the bot user, on the pushed commit %s",
@@ -586,9 +590,9 @@ class GitChangePublisher:
                 "Could not trigger the CI pipeline for MR !%s as the bot user; posting a note",
                 merge_request.merge_request_id,
             )
-            await self._note_pipeline_problem(
-                merge_request, "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
-            )
+            with translation.override(site_settings.reader_language()):
+                note = _("⚠️ DAIV could not start the CI pipeline automatically. Please run it manually.")
+            await self._note_pipeline_problem(merge_request, note)
 
     async def _create_bot_user_pipeline(
         self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool
@@ -724,16 +728,8 @@ class GitChangePublisher:
             The merge request.
         """
         assignee_id = await self._resolve_assignee_id()
-
-        return await sync_to_async(self.client.update_or_create_merge_request)(
-            repo_id=self.ctx.repository.slug,
-            source_branch=branch_name,
-            target_branch=target_branch,
-            labels=[BOT_LABEL],
-            title=repo_relative_text(title, repo_path=self.workspace.repo_path),
-            assignee_id=assignee_id,
-            as_draft=as_draft,
-            description=render_to_string(
+        with translation.override(site_settings.reader_language()):
+            full_description = render_to_string(
                 "automation/issue_merge_request.txt",
                 {
                     "description": repo_relative_text(description, repo_path=self.workspace.repo_path),
@@ -746,7 +742,17 @@ class GitChangePublisher:
                     "fallback_from_mr": fallback_from_mr,
                     "session_url": session_links.merge_request if session_links else None,
                 },
-            ),
+            )
+
+        return await sync_to_async(self.client.update_or_create_merge_request)(
+            repo_id=self.ctx.repository.slug,
+            source_branch=branch_name,
+            target_branch=target_branch,
+            labels=[BOT_LABEL],
+            title=repo_relative_text(title, repo_path=self.workspace.repo_path),
+            assignee_id=assignee_id,
+            as_draft=as_draft,
+            description=full_description,
         )
 
     async def _resolve_assignee_id(self) -> str | int | None:
@@ -815,11 +821,13 @@ class GitChangePublisher:
             if existing is not None:
                 return
 
-            issue_url = self._build_issue_creation_url(context_file_name)
-            comment_body = render_to_string(
-                "automation/suggest_context_file.txt",
-                {"context_file_name": context_file_name, "bot_name": BOT_NAME, "issue_url": issue_url},
-            )
+            context = {
+                "context_file_name": context_file_name,
+                "bot_name": BOT_NAME,
+                "issue_url": self._build_issue_creation_url(context_file_name),
+            }
+            with translation.override(site_settings.reader_language()):
+                comment_body = render_to_string("automation/suggest_context_file.txt", context)
             await sync_to_async(self.client.create_merge_request_comment)(
                 self.ctx.repository.slug, merge_request.merge_request_id, comment_body
             )

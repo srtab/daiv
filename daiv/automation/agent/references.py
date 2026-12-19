@@ -5,6 +5,8 @@ import re
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
+from django.utils.translation import gettext
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -201,12 +203,13 @@ def assemble_run_references(
 def _issue_line(ref: ExternalRef, repo_slug: str, *, gitlab: bool) -> str:
     if ref.relation == "closes":
         return f"Closes: {repo_slug}#{ref.key}{'+' if gitlab else ''}"
-    return f"Related to {repo_slug}#{ref.key}"
+    return gettext("Related to %(issue)s") % {"issue": f"{repo_slug}#{ref.key}"}
 
 
 def render_references_block(refs: Sequence[ExternalRef], *, repo_slug: str) -> str:
-    """MR-description footer for ``refs``; platform-issue refs stay standalone to keep the legacy
-    issue footer byte-identical, everything else groups under one References heading."""
+    """MR-description footer for ``refs``, its fixed words in the active language but for the closing keywords the
+    platform reads; platform-issue refs stay standalone to keep the legacy issue footer byte-identical, everything
+    else groups under one References heading."""
     standalone: list[str] = []
     bullets: list[str] = []
     for ref in refs:
@@ -218,7 +221,7 @@ def render_references_block(refs: Sequence[ExternalRef], *, repo_slug: str) -> s
             bullets.append(f"- [{ref.key}]({ref.url})" if ref.url else f"- {ref.key}")
     parts = standalone
     if bullets:
-        parts = [*standalone, "**References:**", *bullets]
+        parts = [*standalone, gettext("**References:**"), *bullets]
     return "\n".join(parts)
 
 

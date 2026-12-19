@@ -5,11 +5,13 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
+from django.utils import translation
 from django.utils.translation import gettext as _
 
 from asgiref.sync import async_to_sync
 from sessions.models import EventKind, InboxEvent, Run, RunStatus
 
+from core.site_settings import site_settings
 from notifications.audience import reader_why, session_audience
 from notifications.channels.registry import enabled_channel_types
 from notifications.models import Notification
@@ -67,9 +69,10 @@ def _render_payload(
         )
     else:
         subject = _("CI still failing on {repo}!{iid}").format(repo=ownership.repo_id, iid=ownership.merge_request_iid)
-    body = _("I stopped after {attempts} attempts and CI is still failing: {names}.").format(
+    stopped = _("I stopped after {attempts} attempts and CI is still failing: {names}.").format(
         attempts=ownership.attempts, names=names
     )
+    body = "\n\n".join(part for part in (stopped, explanation) if part)
     context = {
         "status_tone": "failure",
         "status_label": _("CI still failing"),
@@ -107,9 +110,12 @@ def emit_watch_exhausted(
     else:
         recipients = [ownership.owner] if ownership.owner is not None else []
     explanation = _explanation(ownership) if recipients else ""
-    subject, body, context = _render_payload(ownership, failing_jobs, pipeline_url, explanation, account=account)
+    render = partial(_render_payload, ownership, failing_jobs, pipeline_url, explanation, account=account)
     if account is None and not recipients:
-        note = f"{body} {_('Pipeline: {url}').format(url=pipeline_url)}"
+        with translation.override(site_settings.reader_language()):
+            _subject, body, _context = render()
+            pipeline = _("Pipeline: {url}").format(url=pipeline_url)
+        note = f"{body} {pipeline}"
         async_to_sync(WatchPlatform(ownership.repo_id).apost_note)(
             merge_request_iid=ownership.merge_request_iid, body=note
         )
@@ -121,11 +127,9 @@ def emit_watch_exhausted(
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body="\n\n".join(part for part in (body, explanation) if part),
+        render=render,
         link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
         channels=enabled_channel_types(),
-        context=context,
         session=session,
         why_for=why_for,
     )

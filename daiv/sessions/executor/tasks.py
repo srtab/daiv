@@ -66,6 +66,7 @@ async def run_job_task(
     from langchain_core.messages import HumanMessage
 
     from sessions.executor.run import execute_run
+    from sessions.inbox.complete import RunEnd
     from sessions.inbox.merge_request_jobs import MergeRequestJobs, RunOptions
     from sessions.inbox.render import RunInput
     from sessions.multi_repo import acontinues_multi_repo_session
@@ -83,16 +84,21 @@ async def run_job_task(
     )
 
     # Every enqueue goes through ``sessions.queue.aenqueue_run``, whose ``Run`` holds this row.
-    session_row = await Session.objects.only("thread_id", "ref", "mcp_overrides", "external_refs").aget(pk=thread_id)
+    session_row = await Session.objects.only("thread_id", "ref", "mcp_overrides", "external_refs", "user_id").aget(
+        pk=thread_id
+    )
     input_factory = None
+    replies_on_platform = False
     if inbox:
         if not run_id:
             raise ValueError("an inbox run_job_task needs the run_id the drain claimed the slot for")
         inbox_run = await Run.objects.aget(pk=run_id)
         run_input = await RunInput.aof_run(inbox_run)
         events = run_input.events
-        if not any(event.wake and event.state == EventState.TAKEN for event in events):
+        taken = [event for event in events if event.state == EventState.TAKEN]
+        if not any(event.wake for event in taken):
             raise ValueError(f"inbox run {run_id} holds no event to act on; they were settled before its task started")
+        replies_on_platform = RunEnd.replies_on_merge_requests(taken, ownerless=session_row.user_id is None)
         input_messages = run_input.render(inbox_run).messages
         input_factory = partial(_ainbox_input, inbox_run, run_input)
         lock, acting_user_id = Claimed(holder_id=run_id), inbox_run.acting_user_id
@@ -136,6 +142,7 @@ async def run_job_task(
             persist_ref=True,
             arm_watch=True,
             ask_user_enabled=ask_user_enabled,
+            context_options={"replies_on_platform": replies_on_platform},
             agent_options={"fork_branch": fork_branch},
             extra_metadata={"ref": ref, "override_source": "explicit" if agent_model else None},
         ),

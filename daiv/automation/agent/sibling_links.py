@@ -5,9 +5,13 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils import translation
+from django.utils.translation import gettext as _
+
 from asgiref.sync import sync_to_async
 
 from codebase.base import GitPlatform
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,19 +41,32 @@ def _reference(entry: RelatedMergeRequest) -> str:
     return f"{entry.repo_slug}{separator}{entry.merge_request.merge_request_id}"
 
 
+def _headings(git_platform: GitPlatform) -> tuple[str, str, str]:
+    """The headings of the merge-first, recorded-by and related groups, in the active language."""
+    if git_platform == GitPlatform.GITLAB:
+        return (
+            _("**Merge first** (submodules this merge request points at):"),
+            _("**Recorded by**:"),
+            _("**Related merge requests** (same DAIV session):"),
+        )
+    return (
+        _("**Merge first** (submodules this pull request points at):"),
+        _("**Recorded by**:"),
+        _("**Related pull requests** (same DAIV session):"),
+    )
+
+
 def render_related_block(viewer: RelatedMergeRequest, others: Sequence[RelatedMergeRequest]) -> str:
     """The block listing ``others`` on ``viewer``'s merge request as the platform's own cross-references, which it links
     and titles only for a reader who can see the referenced repository: a title written out here would reach every
     reader of this one. Submodules ``viewer`` records are listed to merge first, and the merge request that records
-    ``viewer`` apart; only the groups present render."""
+    ``viewer`` apart; only the groups present render, headed in the instance default."""
     merge_first = [entry for entry in others if entry.parent_repo_id and entry.parent_repo_id == viewer.repo_slug]
     recorded_by = [entry for entry in others if viewer.parent_repo_id and entry.repo_slug == viewer.parent_repo_id]
     related = [entry for entry in others if entry not in merge_first and entry not in recorded_by]
-    groups = [
-        ("**Merge first** (submodules this merge request points at):", merge_first),
-        ("**Recorded by**:", recorded_by),
-        ("**Related merge requests** (same DAIV session):", related),
-    ]
+    with translation.override(site_settings.reader_language()):
+        headings = _headings(viewer.client.git_platform)
+    groups = list(zip(headings, (merge_first, recorded_by, related), strict=True))
     lines = [RELATED_START]
     for heading, entries in groups:
         if entries:

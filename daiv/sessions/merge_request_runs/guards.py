@@ -12,11 +12,15 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
 
 from asgiref.sync import sync_to_async
 
+from codebase.base import GitPlatform
 from codebase.clients.base import PLATFORM_ERRORS
+from core.site_settings import site_settings
 from sessions.inbox.merge_request_jobs import NOT_STARTED_BRANCH_GONE, NOT_STARTED_TARGET_BRANCH_GONE, MergeRequestJobs
 from sessions.legs import NOT_RUN_ARCHIVED
 from sessions.models import Run, RunStatus, Session
@@ -50,11 +54,13 @@ class MergeRequestGuard:
     merge_request: MergeRequest
     reply_to: CommentThread | None = None
 
-    async def _aanswer(self, body: str) -> AgentResult:
+    async def _aanswer(self, body: str, *, response: str) -> AgentResult:
+        """Post ``body`` on the merge request; the run's response is ``response``, its English text, as web chat and
+        the review check show it."""
         await sync_to_async(self.client.create_merge_request_comment)(
             self.merge_request.repo_id, self.merge_request.merge_request_id, body=body, reply_to=self.reply_to
         )
-        return self._result(body)
+        return self._result(response)
 
     def _result(self, response: str) -> AgentResult:
         from sessions.executor.result import AgentResult
@@ -84,11 +90,17 @@ class MentionGuard(MergeRequestGuard):
             self.merge_request.repo_id,
             self.merge_request.merge_request_id,
         )
-        return await self._aanswer(
-            f"This merge request has already been merged, so I can't act on comments left against "
-            f"its branch (`{self.merge_request.source_branch}`). Please open a new issue or merge request "
-            f"for any follow-up changes."
-        )
+        if self.client.git_platform == GitPlatform.GITLAB:
+            message = gettext_noop(
+                "This merge request has already been merged, so I can't act on comments left against its branch "
+                "(`%(branch)s`). Please open a new issue or merge request for any follow-up changes."
+            )
+        else:
+            message = gettext_noop(
+                "This pull request has already been merged, so I can't act on comments left against its branch "
+                "(`%(branch)s`). Please open a new issue or pull request for any follow-up changes."
+            )
+        return await self._atell(message, {"branch": self.merge_request.source_branch})
 
     async def abranch_gone(self) -> AgentResult:
         """Answer a mention whose working branch no longer exists: its source branch, a fork's target."""
@@ -101,15 +113,38 @@ class MentionGuard(MergeRequestGuard):
             which,
             branch,
         )
-        answer = (
-            f"The {which} branch `{branch}` for this merge request no longer exists, so I can't check it out to "
-            "address this comment."
-        )
-        if not self.merge_request.from_fork:
-            answer += (
-                " If it was merged and deleted, please open a new issue or merge request for any follow-up changes."
+        return await self._atell(self._branch_gone_message(), {"branch": branch})
+
+    async def _atell(self, message: str, params: dict[str, str]) -> AgentResult:
+        """Post the English ``message`` in the instance default; the run's response stays English."""
+        with translation.override(site_settings.reader_language()):
+            posted = _(message) % params
+        return await self._aanswer(posted, response=message % params)
+
+    def _branch_gone_message(self) -> str:
+        """Why a mention whose working branch is gone goes unanswered, in English."""
+        on_gitlab = self.client.git_platform == GitPlatform.GITLAB
+        if self.merge_request.from_fork:
+            if on_gitlab:
+                return gettext_noop(
+                    "The target branch `%(branch)s` for this merge request no longer exists, so I can't check it out "
+                    "to address this comment."
+                )
+            return gettext_noop(
+                "The target branch `%(branch)s` for this pull request no longer exists, so I can't check it out to "
+                "address this comment."
             )
-        return await self._aanswer(answer)
+        if on_gitlab:
+            return gettext_noop(
+                "The source branch `%(branch)s` for this merge request no longer exists, so I can't check it out to "
+                "address this comment. If it was merged and deleted, please open a new issue or merge request for any "
+                "follow-up changes."
+            )
+        return gettext_noop(
+            "The source branch `%(branch)s` for this pull request no longer exists, so I can't check it out to address "
+            "this comment. If it was merged and deleted, please open a new issue or pull request for any follow-up "
+            "changes."
+        )
 
 
 @dataclass(kw_only=True)
@@ -171,4 +206,4 @@ class JobGuard(MergeRequestGuard):
         )
         if note is None:
             return self._result("")
-        return await self._aanswer(note)
+        return await self._aanswer(MergeRequestJobs.posted_note(note, self.client.git_platform), response=note)

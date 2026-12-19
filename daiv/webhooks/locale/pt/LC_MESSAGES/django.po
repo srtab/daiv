@@ -1,0 +1,33 @@
+# Portuguese translations for DAIV webhooks.
+# Copyright (C) 2026 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-19 17:43+0000\n"
+"PO-Revision-Date: 2026-12-19 17:43+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "An unexpected error occurred while working on this issue."
+msgstr "Ocorreu um erro inesperado ao trabalhar nesta issue."
+
+#, python-format
+msgid "To avoid losing progress, %(bot_name)s created a draft merge request."
+msgstr "Para não perder o progresso, o %(bot_name)s criou um merge request em rascunho."
+
+#, python-format
+msgid "To avoid losing progress, %(bot_name)s created a draft pull request."
+msgstr "Para não perder o progresso, o %(bot_name)s criou um pull request em rascunho."
+
+#, python-format
+msgid "To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."
+msgstr "Para o %(bot_name)s retomar, deixe um novo comentário a mencionar @%(bot_username)s."

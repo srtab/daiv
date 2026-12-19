@@ -1,1 +1,1 @@
-{% autoescape off %}{% if asker %}@{{ asker }}, reply{% else %}Reply{% endif %} mentioning @{{ bot_username }} with your answer.{% endautoescape %}
+{% load i18n %}{% autoescape off %}{% if asker %}{% blocktranslate %}@{{ asker }}, reply mentioning @{{ bot_username }} with your answer.{% endblocktranslate %}{% else %}{% blocktranslate %}Reply mentioning @{{ bot_username }} with your answer.{% endblocktranslate %}{% endif %}{% endautoescape %}

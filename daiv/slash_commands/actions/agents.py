@@ -1,6 +1,8 @@
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from codebase.base import Scope
 from slash_commands.base import SlashCommand
@@ -19,7 +21,7 @@ class AgentsSlashCommand(SlashCommand):
     Shows the list of available sub-agents.
     """
 
-    description: str = "Shows the list of available sub-agents with their names and descriptions."
+    description = gettext_lazy("Shows the list of available sub-agents with their names and descriptions.")
     reads_repository = True
 
     async def execute_for_agent(
@@ -36,7 +38,7 @@ class AgentsSlashCommand(SlashCommand):
             The list of available sub-agents.
         """
         if not available_subagents:
-            return "No sub-agents available."
+            return _("No sub-agents available.")
 
         agents_list = [
             {"name": subagent["name"], "description": subagent["description"]} for subagent in available_subagents

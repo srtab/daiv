@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from notifications.channels.renderers.base import TONE_EMOJI, link_of, summary_of, tone_of
+from django.utils.translation import gettext as _
+
+from notifications.channels.renderers.base import TONE_EMOJI, link_of, more_line, summary_of, tone_of
 from notifications.channels.renderers.events import event_rows
 
 if TYPE_CHECKING:
@@ -38,7 +40,7 @@ def _list_field(title: str, items: list[dict] | None, overflow: int, *, mono: bo
         tail = (f" — `{ref}`" if mono else f" — {ref}") if ref else ""
         lines.append(f"• {prefix}{item.get('label', '')}{tail}")
     if overflow > 0:
-        lines.append(f"… and {overflow} more")
+        lines.append(more_line(overflow))
     return {"title": title, "value": "\n".join(lines), "short": False}
 
 
@@ -52,8 +54,8 @@ def render(notification: Notification) -> tuple[str, list[dict]] | None:
         return None
     ctx = notification.context
     extra = (
-        _list_field("Findings", ctx.get("actionable"), ctx.get("actionable_overflow") or 0),
-        _list_field("Needs a look", ctx.get("notable_runs"), ctx.get("notable_runs_overflow") or 0, mono=False),
+        _list_field(_("Findings"), ctx.get("actionable"), ctx.get("actionable_overflow") or 0),
+        _list_field(_("Needs a look"), ctx.get("notable_runs"), ctx.get("notable_runs_overflow") or 0, mono=False),
     )
     tone = tone_of(ctx)
     attachment = {

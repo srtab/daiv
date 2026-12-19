@@ -7,6 +7,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
+from django.utils import translation
 
 from langchain_core.messages import HumanMessage
 from sessions.executor.run import execute_run
@@ -17,6 +18,7 @@ from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from automation.agent.utils import repo_relative_text
 from codebase.base import GitPlatform, Scope
 from core.constants import BOT_NAME, has_auto_label
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -233,20 +235,16 @@ class IssueAddressorManager(BaseManager):
         """
         if not self._claim_unable_note():
             return
-        self._leave_comment(
-            render_to_string(
-                "webhooks/unable_address_issue.txt",
-                {
-                    "bot_name": BOT_NAME,
-                    "bot_username": self.client.current_user.username,
-                    "draft_published": draft_published,
-                    "failure_message": failure_message,
-                    "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
-                    "is_github": self.client.git_platform == GitPlatform.GITHUB,
-                },
-            ),
-            reply_to_id=self.reply_to_id,
-        )
+        context = {
+            "bot_name": BOT_NAME,
+            "bot_username": self.client.current_user.username,
+            "draft_published": draft_published,
+            "failure_message": failure_message,
+            "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
+        }
+        with translation.override(site_settings.reader_language()):
+            body = render_to_string("webhooks/unable_address_issue.txt", context)
+        self._leave_comment(body, reply_to_id=self.reply_to_id)
 
     def _leave_comment(self, body: str, reply_to_id: str | None = None):
         """

@@ -5,6 +5,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
+from django.utils import translation
 
 from langchain_core.messages import HumanMessage
 
@@ -15,6 +16,7 @@ from codebase.base import GitPlatform, MergeRequest, Scope
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneRefNotFoundError
 from core.constants import BOT_NAME
+from core.site_settings import site_settings
 from sessions.executor.run import execute_run
 from sessions.executor.spec import RunHooks, RunSpec
 from sessions.merge_request_runs.base import BaseManager
@@ -304,15 +306,14 @@ class CommentsAddressorManager(BaseManager):
             )
             return None
 
-        return render_to_string(
-            "automation/protected_branch_fallback.txt",
-            {
-                "source_branch": source_branch,
-                "new_merge_request_url": new_mr.web_url,
-                "new_merge_request_id": new_mr.merge_request_id,
-                "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
-            },
-        )
+        context = {
+            "source_branch": source_branch,
+            "new_merge_request_url": new_mr.web_url,
+            "new_merge_request_id": new_mr.merge_request_id,
+            "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
+        }
+        with translation.override(site_settings.reader_language()):
+            return render_to_string("automation/protected_branch_fallback.txt", context)
 
     def _add_unable_to_address_review_note(
         self, *, draft_published: bool = False, fallback_footer: str | None = None, failure_message: str | None = None
@@ -328,16 +329,15 @@ class CommentsAddressorManager(BaseManager):
         """
         if not self._claim_unable_note():
             return
-        body = render_to_string(
-            "core/unable_address_review.txt",
-            {
-                "bot_name": BOT_NAME,
-                "bot_username": self.client.current_user.username,
-                "draft_published": draft_published,
-                "failure_message": failure_message,
-                "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
-            },
-        )
+        context = {
+            "bot_name": BOT_NAME,
+            "bot_username": self.client.current_user.username,
+            "draft_published": draft_published,
+            "failure_message": failure_message,
+            "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
+        }
+        with translation.override(site_settings.reader_language()):
+            body = render_to_string("core/unable_address_review.txt", context)
         self._leave_comment(self._append_footer(body, fallback_footer), reply_to_id=self.reply_to_id)
 
     def _leave_comment(self, body: str, reply_to_id: str | None = None):

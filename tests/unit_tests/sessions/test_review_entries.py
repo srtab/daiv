@@ -21,6 +21,7 @@ from sessions.review_entries import ReviewEntries
 
 from codebase.base import MergeRequest, ReviewCheckState, User
 from codebase.exceptions import ReviewCheckRefused
+from tests.unit_tests.translation_stub import catalog
 
 REPO = "group/repo"
 
@@ -88,6 +89,17 @@ def _sync(run: Run) -> None:
 
 def _shown(platform) -> list[tuple[str, str, str, int | None]]:
     return [(item.check.state, item.check.description, item.check.sha, item.id) for item in platform.sent]
+
+
+@pytest.mark.django_db
+def test_a_check_stays_english_whatever_the_instance_default(platform, portuguese_default):
+    run = _run(RunStatus.RUNNING)
+    _entry(run, sha="head1")
+
+    with catalog({"Review in progress": "Revisão em curso"}, code="pt"):
+        _sync(run)
+
+    assert _shown(platform)[0][1] == "Review in progress"
 
 
 @pytest.mark.django_db

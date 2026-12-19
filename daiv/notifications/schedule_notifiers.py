@@ -1,3 +1,4 @@
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
@@ -102,16 +103,12 @@ def emit_schedule_dispatch_failed(schedule_pk: int) -> None:
     else:
         recipients = [schedule.user]
 
-    subject, body, context = _render_payload(schedule)
-
     deliver_to_recipients(
         recipients,
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body=body,
+        render=partial(_render_payload, schedule),
         link_url=reverse("schedule_detail", args=[schedule.pk]),
         channels=enabled_channel_types(),
-        context=context,
     )
