@@ -2,7 +2,7 @@ TESTING = True
 
 # I18N
 
-LANGUAGES = (("en", "English"),)
+LANGUAGES = (("pt", "Portuguese"), ("en", "English"))
 LANGUAGE_CODE = "en"
 
 # WAGTAIL

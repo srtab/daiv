@@ -142,11 +142,14 @@ def legacy_explore_model() -> str:
 
 def _build_field_defaults() -> dict[str, Any]:
     """Build the defaults dict at first access, so importing this module never loads ``core.models``."""
+    from django.conf import settings
+
     from core.models import ThinkingLevelChoices, WebSearchEngineChoices
 
     return {
         # General
         "time_zone": DEFAULT_TIME_ZONE,
+        "language": settings.LANGUAGE_CODE,
         # Agent
         "agent_model_name": ModelName.CLAUDE_SONNET_5_5,
         "agent_fallback_model_name": ModelName.GPT_6_1_SOL,
@@ -246,6 +249,7 @@ class SiteSnapshot:
     """
 
     time_zone: str
+    language: str
     agent_model_name: str
     agent_fallback_model_name: str
     agent_thinking_level: str
@@ -368,6 +372,23 @@ class SiteSettings:
         except Exception:
             logger.exception("Could not read the instance's time zone; using the default zone")
             return timezone.get_default_timezone()
+
+    def reader_language(self, account_language: str = "") -> str:
+        """The language a reader's text is written in: ``account_language`` if DAIV ships it, else the instance's
+        ``language`` if DAIV ships it, else ``LANGUAGE_CODE``. Never raises, so a reader with no account language
+        still gets a page while the configuration cannot be read."""
+        from django.conf import settings
+
+        from core.languages import is_shipped
+
+        if is_shipped(account_language):
+            return account_language
+        try:
+            instance_default = self.language
+        except Exception:
+            logger.exception("Could not read the instance default; using %s", settings.LANGUAGE_CODE)
+            return settings.LANGUAGE_CODE
+        return instance_default if is_shipped(instance_default) else settings.LANGUAGE_CODE
 
     def __getattr__(self, name: str) -> Any:
         from core.models import SiteConfiguration

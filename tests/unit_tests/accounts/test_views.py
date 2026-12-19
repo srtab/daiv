@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import timedelta
 from unittest.mock import patch
@@ -23,6 +24,7 @@ from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
+from tests.unit_tests.translation_stub import catalog
 
 
 @pytest.fixture
@@ -1145,3 +1147,134 @@ class TestServiceAccountKeyAlertsClear:
 
         assert response.status_code == 302
         assert poked == set()
+
+
+def _choose(user, language):
+    user.language = language
+    user.save(update_fields=["language"])
+
+
+def _language_select(response):
+    return BeautifulSoup(response.content, "html.parser").select_one('select[name="language"]')
+
+
+def _options(select):
+    return [(option["value"], option.get_text(strip=True), option.has_attr("selected")) for option in select("option")]
+
+
+@pytest.mark.django_db
+class TestPreferencesView:
+    def test_nothing_saved_selects_the_instance_default_then_lists_each_language(self, member_client):
+        select = _language_select(member_client.get(reverse("preferences")))
+
+        assert _options(select) == [
+            ("", "Instance default — English", True),
+            ("en", "English", False),
+            ("pt", "Português (Portugal)", False),
+        ]
+        assert [option.get("lang") for option in select("option")] == [None, None, "pt"]
+
+    def test_the_default_option_names_the_instance_default_by_its_own_name(
+        self, member_client, member_user, monkeypatch
+    ):
+        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+        _choose(member_user, "en")
+
+        select = _language_select(member_client.get(reverse("preferences")))
+
+        assert _options(select)[0] == ("", "Instance default — Português (Portugal)", False)
+        assert _options(select)[1] == ("en", "English", True)
+
+    def test_a_retired_language_shows_the_instance_default_option_and_pages_follow_it(
+        self, member_client, member_user, monkeypatch, caplog
+    ):
+        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+        _choose(member_user, "xx")
+
+        response = member_client.get(reverse("preferences"))
+
+        assert [value for value, _label, selected in _options(_language_select(response)) if selected] == [""]
+        assert response["Content-Language"] == "pt"
+        assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+
+    def test_the_label_is_the_interface_language_not_a_repositorys(self, member_client, member_user):
+        _choose(member_user, "pt")
+        entries = {"interface language\x04Language": "Idioma", "Language": "Linguagem"}
+
+        with catalog(entries, code="pt"):
+            response = member_client.get(reverse("preferences"))
+
+        label = BeautifulSoup(response.content, "html.parser").select_one('label[for="id_language"]')
+        assert label.get_text(strip=True) == "Idioma"
+        assert label.find_parent("h2") is not None
+
+    def test_the_help_line_says_the_agent_keeps_its_language(self, member_client):
+        soup = BeautifulSoup(member_client.get(reverse("preferences")).content, "html.parser")
+
+        assert "doesn't change the language the agent replies in" in soup.select_one("#id_language_helptext").text
+
+    def test_saving_portuguese_reloads_the_page_and_its_message_in_portuguese(self, member_client, member_user):
+        with catalog({"Preferences saved.": "Preferências guardadas."}, code="pt"):
+            response = member_client.post(reverse("preferences"), {"language": "pt"})
+            page = member_client.get(response.url)
+
+        member_user.refresh_from_db()
+        assert member_user.language == "pt"
+        assert response.url == reverse("preferences")
+        assert [message.message for message in get_messages(response.wsgi_request)] == ["Preferências guardadas."]
+        assert page["Content-Language"] == "pt"
+        assert '<html lang="pt"' in page.content.decode()
+
+    def test_saving_the_instance_default_option_clears_the_account_language(self, member_client, member_user):
+        _choose(member_user, "pt")
+
+        member_client.post(reverse("preferences"), {"language": ""})
+
+        member_user.refresh_from_db()
+        assert member_user.language == ""
+
+    def test_a_language_daiv_does_not_ship_is_refused_under_the_select(self, member_client, member_user):
+        _choose(member_user, "en")
+
+        response = member_client.post(reverse("preferences"), {"language": "fr"})
+
+        member_user.refresh_from_db()
+        assert response.status_code == 200
+        assert member_user.language == "en"
+        select = _language_select(response)
+        assert select["aria-invalid"] == "true"
+        assert "field-error" in select.find_next_sibling("p")["class"]
+
+    def test_a_string_without_a_portuguese_entry_shows_its_english_text(self, member_client, member_user):
+        _choose(member_user, "pt")
+
+        with catalog({"Preferences": "Preferências"}, code="pt"):
+            soup = BeautifulSoup(member_client.get(reverse("preferences")).content, "html.parser")
+
+        assert soup.select_one("h1.text-2xl").get_text(strip=True) == "Preferências"
+        assert soup.select_one(".page-lede").get_text(strip=True) == "Settings that apply only to you."
+
+
+@pytest.mark.django_db
+class TestPreferencesSignIn:
+    def test_a_signed_out_visitor_signs_in_by_email_and_lands_back_on_preferences(self, member_user, settings):
+        from allauth.account.models import EmailAddress
+
+        # Other tests in this process request codes for the same address, past allauth's 3 a minute.
+        settings.ACCOUNT_RATE_LIMITS = False
+        EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
+        client = Client()
+
+        sent_to_sign_in = client.get(reverse("preferences"))
+        assert sent_to_sign_in.url == f"{reverse('account_login')}?next={reverse('preferences')}"
+        login_page = BeautifulSoup(client.get(sent_to_sign_in.url).content, "html.parser")
+        email_form = login_page.select_one('form[data-login-method="email"]')
+        data = {field["name"]: field.get("value", "") for field in email_form.select("input[name]")}
+        requested = client.post(email_form["action"], {**data, "email": member_user.email})
+        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
+        confirmed = client.post(requested.url, {"code": code})
+
+        assert data["next"] == reverse("preferences")
+        assert requested.status_code == 302
+        assert confirmed.status_code == 302
+        assert confirmed.url == reverse("preferences")

@@ -121,8 +121,10 @@ class TestNotificationListView:
     def test_updates_pages_with_the_shared_pagination(self, member_client, member_user):
         for n in range(21):
             _notification(member_user, f"n{n}")
+        member_user.language = "pt"
+        member_user.save(update_fields=["language"])
 
-        with catalog({"Next": "Seguinte", "Page %(number)s of %(total)s": "Página %(number)s de %(total)s"}):
+        with catalog({"Next": "Seguinte", "Page %(number)s of %(total)s": "Página %(number)s de %(total)s"}, code="pt"):
             soup = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
 
         assert "Página 1 de 2" in soup.get_text()

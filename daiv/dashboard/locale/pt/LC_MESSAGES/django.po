@@ -1164,3 +1164,6 @@ msgstr "Usar a predefinição"
 #, python-format
 msgid "%(model)s is no longer available. DAIV refuses every new job from %(name)s that names no model until you pick another or go back to the default."
 msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas tarefas de %(name)s que não indiquem um modelo até escolher outro ou voltar à predefinição."
+
+msgid "Preferences"
+msgstr "Preferências"

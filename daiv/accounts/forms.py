@@ -6,10 +6,12 @@ from django.db.models import Value
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.html import format_html
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext_lazy
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import APIKey, Role, User
+from core.languages import LanguageSelect, is_shipped, language_choices, own_name
+from core.site_settings import site_settings
 
 ENTER_A_NAME = _("Enter a name.")
 
@@ -114,3 +116,34 @@ class UserUpdateForm(forms.ModelForm):
             self.add_error("role", _("This is the last admin. Promote another user before demoting this one."))
 
         return cleaned_data
+
+
+class PreferencesForm(forms.ModelForm):
+    """A person's own settings. The language select offers the instance default first, saved as ``""``."""
+
+    class Meta:
+        model = User
+        fields = ["language"]
+        widgets = {"language": LanguageSelect}
+        labels = {"language": pgettext_lazy("interface language", "Language")}
+        help_texts = {
+            "language": _(
+                "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't "
+                "change the language the agent replies in."
+            )
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        instance_default = gettext("Instance default — %(language)s") % {
+            "language": own_name(site_settings.reader_language())
+        }
+        self.fields["language"].choices = [("", instance_default), *language_choices()]
+        if not is_shipped(self.initial.get("language")):
+            self.initial["language"] = ""
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if commit:
+            user.save(update_fields=["language"])
+        return user

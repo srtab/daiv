@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
 
 from django import forms
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import transaction
 from django.forms.models import BaseModelFormSet, modelformset_factory
@@ -19,6 +20,7 @@ from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_m
 from automation.agent.validators import is_usable_default
 from automation.picker.context import AgentPicker
 from automation.picker.defaults import AgentDefault
+from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
@@ -209,6 +211,7 @@ class SiteConfigurationForm(forms.ModelForm):
         model = SiteConfiguration
         fields = [
             "time_zone",
+            "language",
             "agent_model_name",
             "agent_thinking_level",
             "agent_fallback_model_name",
@@ -266,7 +269,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_gitlab_server_url",
         ]
         field_classes: ClassVar[dict[str, type[forms.Field]]] = {"allowed_internal_networks": _NetworkListField}
-        widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput}
+        widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput, "language": LanguageSelect}
 
     def __init__(
         self,
@@ -289,6 +292,7 @@ class SiteConfigurationForm(forms.ModelForm):
         # Order matters: _apply_env_locks sets checkbox initial values for
         # env-locked fields; _apply_defaults must run after and skip them.
         self._apply_env_locks()
+        self._offer_shipped_languages()
         self._show_stored_thinking_off()
         self._apply_defaults(field_defaults or {})
         self._seed_paired_thinking_initials()
@@ -387,6 +391,14 @@ class SiteConfigurationForm(forms.ModelForm):
             if name in self.SECRET_FIELDS and effective is not None and not getattr(field_obj, "secret_hint", None):
                 raw = effective.get_secret_value() if hasattr(effective, "get_secret_value") else str(effective)
                 field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]
+
+    def _offer_shipped_languages(self) -> None:
+        """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
+        if "language" not in self.fields:
+            return
+        self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
+        if not is_shipped(self.initial.get("language")):
+            self.initial["language"] = settings.LANGUAGE_CODE
 
     def _show_stored_thinking_off(self) -> None:
         """Show a stored or env-locked ``""`` thinking level as Off; ``None`` stays the unset default."""

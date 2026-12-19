@@ -84,6 +84,14 @@ class TestHomepage:
         assert response.status_code == 200
         assert "dashboard/homepage.html" in [t.name for t in response.templates]
 
+    def test_stays_in_english_when_the_instance_default_is_portuguese(self, monkeypatch):
+        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+
+        response = Client().get(reverse("homepage"))
+
+        assert response["Content-Language"] == "en"
+        assert '<html lang="en"' in response.content.decode()
+
     def test_signed_in_user_is_sent_to_the_dashboard(self, member_client):
         response = member_client.get(reverse("homepage"))
         assert response.status_code == 302
@@ -1582,6 +1590,18 @@ class TestErrorPages:
 
         assert response.status_code == 500
         assert "Something went wrong</h1>" in response.content.decode()
+
+    def test_the_500_page_is_tagged_with_its_readers_language(self, member_user):
+        member_user.language = "pt"
+        member_user.save(update_fields=["language"])
+        client = Client(raise_request_exception=False)
+        client.force_login(member_user)
+
+        with patch.object(dashboard_views.DashboardView, "get_context_data", side_effect=RuntimeError):
+            response = client.get(reverse("dashboard"))
+
+        assert response.status_code == 500
+        assert '<html lang="pt">' in response.content.decode()
 
 
 @pytest.mark.django_db

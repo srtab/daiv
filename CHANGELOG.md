@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let each person choose English or Portuguese (Portugal) for DAIV's pages in **Settings** → **Preferences**, and let admins set the language of everyone else and of the sign-in pages in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`)
 - Let admins set the time zone DAIV reads and shows times in, in **Configuration** → **General** or with `DAIV_TIME_ZONE` (default `Europe/Lisbon`) ([#1985](https://github.com/srtab/daiv/pull/1985))
 - Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
 - Add service accounts, so an integration's jobs run under an account of its own instead of a person's: admins choose the repositories it can work on and who hears and answers its runs ([#1967](https://github.com/srtab/daiv/pull/1967))

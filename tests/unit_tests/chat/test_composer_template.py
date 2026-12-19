@@ -465,7 +465,9 @@ def test_the_meter_strings_reach_the_page_translated(member_client, member_user)
         "Context: {percent} of {window} used": "Contexto: {percent} de {window} usados",
         "Plenty of room": "Espaço de sobra",
     }
-    with catalog(entries):
+    member_user.language = "pt"
+    member_user.save(update_fields=["language"])
+    with catalog(entries, code="pt"):
         html = render_thread(member_client, create_session(member_user))
 
     assert "Contexto: {percent} de {window} usados" in html

@@ -147,3 +147,15 @@ def test_index_json_ld_lists_the_posts(write_post):
 def test_signed_in_user_can_read_a_post(write_post, member_client):
     write_post()
     assert member_client.get("/blog/egress/").status_code == 200
+
+
+def test_a_post_stays_in_english_for_a_portuguese_reader(write_post, member_client, member_user, monkeypatch):
+    monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+    member_user.language = "pt"
+    member_user.save(update_fields=["language"])
+    write_post()
+
+    response = member_client.get("/blog/egress/")
+
+    assert response["Content-Language"] == "en"
+    assert '<html lang="en"' in response.content.decode()

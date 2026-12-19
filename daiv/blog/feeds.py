@@ -8,6 +8,7 @@ from daiv import CANONICAL_ORIGIN
 
 
 class BlogFeed(Feed):
+    page_language = "en"
     title = "DAIV blog"
     link = f"{CANONICAL_ORIGIN}/blog/"
     description = "Open-source, self-hosted SWE agents for GitLab & GitHub"

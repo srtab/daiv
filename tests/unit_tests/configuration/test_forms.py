@@ -791,3 +791,14 @@ def test_site_form_suggests_every_time_zone_and_shows_the_default():
     assert 'placeholder="Europe/Lisbon"' in rendered
     assert '<datalist id="id_time_zone_options">' in rendered
     assert '<option value="Europe/Berlin"></option>' in rendered
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("stored", [None, "xx"])
+def test_site_form_shows_english_while_no_shipped_language_is_saved(stored):
+    cfg = SiteConfiguration.objects.get_instance()
+    cfg.language = stored
+    form = SiteConfigurationForm(instance=cfg, env_locked_fields=set(), field_defaults={}, data=None)
+
+    assert form["language"].value() == "en"
+    assert [value for value, _label in form.fields["language"].choices] == ["en", "pt"]

@@ -26,6 +26,13 @@ def test_feed_carries_full_bodies_with_absolute_urls(write_post):
     assert item.findtext("pubDate").startswith("Mon, 14 Dec 2026")
 
 
+def test_feed_is_in_english_when_the_instance_default_is_portuguese(write_post, monkeypatch):
+    monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+    write_post()
+
+    assert _get_feed().findtext("channel/language") == "en"
+
+
 def test_feed_leaves_out_hidden_posts_even_in_debug(write_post, settings):
     settings.DEBUG = True
     write_post(slug="live")
