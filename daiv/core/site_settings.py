@@ -362,29 +362,34 @@ class SiteSettings:
         """The instance's time zone, ``time_zone``, which schedules are computed in."""
         return ZoneInfo(self.time_zone)
 
-    def activation_tzinfo(self) -> tzinfo:
+    def activation_tzinfo(self, get_config: Callable[[], SiteConfiguration | None] | None = None) -> tzinfo:
         """The zone pages, tasks and chat runs activate: :attr:`tzinfo`, or the process's default zone when it cannot
-        be read, so an unreachable cache or database does not stop them."""
+        be read, so an unreachable cache or database does not stop them. ``get_config`` is as :meth:`resolve` takes
+        it, the cached row by default."""
         from django.utils import timezone
 
+        from core.models import SiteConfiguration
+
         try:
-            return self.tzinfo
+            return ZoneInfo(self.resolve("time_zone", get_config or SiteConfiguration.get_cached))
         except Exception:
             logger.exception("Could not read the instance's time zone; using the default zone")
             return timezone.get_default_timezone()
 
-    def reader_language(self, account_language: str = "") -> str:
-        """The language a reader's text is written in: ``account_language`` if DAIV ships it, else the instance's
-        ``language`` if DAIV ships it, else ``LANGUAGE_CODE``. Never raises, so a reader with no account language
-        still gets a page while the configuration cannot be read."""
+    def reader_language(
+        self, account_language: str = "", get_config: Callable[[], SiteConfiguration | None] | None = None
+    ) -> str:
+        """The language a reader's text is written in. Never raises, so a reader with no account language still gets a
+        page while the configuration cannot be read. ``get_config`` is as for :meth:`activation_tzinfo`."""
         from django.conf import settings
 
         from core.languages import is_shipped
+        from core.models import SiteConfiguration
 
         if is_shipped(account_language):
             return account_language
         try:
-            instance_default = self.language
+            instance_default = self.resolve("language", get_config or SiteConfiguration.get_cached)
         except Exception:
             logger.exception("Could not read the instance default; using %s", settings.LANGUAGE_CODE)
             return settings.LANGUAGE_CODE

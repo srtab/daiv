@@ -459,14 +459,14 @@ def test_the_meter_strings_reach_the_page_translated(member_client, member_user)
     """Guards the placeholder style, not just the wiring: ``{% translate %}`` doubles every
     ``%`` before the catalog lookup, so a percent-style (or %-containing) msgid misses and
     renders untranslated English — invisible in the default locale."""
+    from tests.unit_tests.conftest import choose_language
     from tests.unit_tests.translation_stub import catalog
 
     entries = {
         "Context: {percent} of {window} used": "Contexto: {percent} de {window} usados",
         "Plenty of room": "Espaço de sobra",
     }
-    member_user.language = "pt"
-    member_user.save(update_fields=["language"])
+    choose_language(member_user, "pt")
     with catalog(entries, code="pt"):
         html = render_thread(member_client, create_session(member_user))
 

@@ -165,26 +165,22 @@ class TestTimeZone:
 
 
 class TestReaderLanguage:
-    def test_nothing_chosen_reads_english(self, ss):
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration()):
-            assert ss.reader_language() == "en"
-            assert ss.reader_language("") == "en"
-
-    def test_an_account_language_wins_over_the_instance_default(self, ss):
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(language="en")):
-            assert ss.reader_language("pt") == "pt"
-
-    def test_a_reader_without_an_account_language_reads_the_instance_default(self, ss):
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(language="pt")):
-            assert ss.reader_language() == "pt"
-
-    def test_a_retired_account_language_reads_the_instance_default(self, ss):
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(language="pt")):
-            assert ss.reader_language("xx") == "pt"
-
-    def test_a_retired_instance_default_reads_english_without_a_log(self, ss, caplog):
-        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(language="xx")):
-            assert ss.reader_language() == "en"
+    @pytest.mark.parametrize(
+        ("instance_default", "account_language", "expected"),
+        [
+            pytest.param(None, "", "en", id="nothing-chosen"),
+            pytest.param("en", "pt", "pt", id="account-wins"),
+            pytest.param("pt", "", "pt", id="instance-default"),
+            pytest.param("pt", "xx", "pt", id="retired-account-language"),
+            pytest.param("xx", "", "en", id="retired-instance-default"),
+        ],
+    )
+    def test_reads_the_first_shipped_of_account_then_instance_then_english(
+        self, ss, caplog, instance_default, account_language, expected
+    ):
+        config = SiteConfiguration(language=instance_default)
+        with patch.object(SiteConfiguration, "get_cached", return_value=config):
+            assert ss.reader_language(account_language) == expected
 
         assert not caplog.records
 

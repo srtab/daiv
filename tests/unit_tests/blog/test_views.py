@@ -6,7 +6,7 @@ import pytest
 from bs4 import BeautifulSoup
 from dashboard import landing
 
-from tests.unit_tests.conftest import json_ld
+from tests.unit_tests.conftest import choose_language, json_ld
 
 pytestmark = pytest.mark.django_db
 
@@ -149,10 +149,8 @@ def test_signed_in_user_can_read_a_post(write_post, member_client):
     assert member_client.get("/blog/egress/").status_code == 200
 
 
-def test_a_post_stays_in_english_for_a_portuguese_reader(write_post, member_client, member_user, monkeypatch):
-    monkeypatch.setenv("DAIV_LANGUAGE", "pt")
-    member_user.language = "pt"
-    member_user.save(update_fields=["language"])
+def test_a_post_stays_in_english_for_a_portuguese_reader(write_post, member_client, member_user, portuguese_default):
+    choose_language(member_user, "pt")
     write_post()
 
     response = member_client.get("/blog/egress/")

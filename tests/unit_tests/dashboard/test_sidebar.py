@@ -35,6 +35,7 @@ from accounts.models import APIKey, User
 from codebase.authorization import runnable_repo_ids
 from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from schedules.models import ScheduledJob
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.dashboard.factories import (
     make_failing_schedule,
     make_firing,
@@ -81,7 +82,7 @@ class TestSidebarDocsLink:
         assert link.get_text(strip=True) == "Help & docs"
 
     def test_label_is_translated(self, member_client, member_user):
-        _reads_portuguese(member_user)
+        choose_language(member_user, "pt")
         with catalog({"Help & docs": "Ajuda"}, code="pt"):
             link = _sidebar(member_client).select_one('[data-testid="sidebar-docs-link"]')
 
@@ -245,11 +246,6 @@ class TestNavActiveState:
         assert config_response.context["nav_active_section"] == "configuration"
 
 
-def _reads_portuguese(user):
-    user.language = "pt"
-    user.save(update_fields=["language"])
-
-
 def _soup(client, url_name="session_list", **kwargs):
     response = client.get(reverse(url_name, kwargs=kwargs or None), follow=True)
     return BeautifulSoup(response.content.decode(), "html.parser")
@@ -407,7 +403,7 @@ class TestSidebarSessionsGroup:
         assert rows[0]["title"] == f"Fix the tests · acme/api, acme/web, acme/docs · {moment}"
 
     def test_a_portuguese_reader_reads_the_moment_by_portuguese_conventions(self, member_user, member_client):
-        _reads_portuguese(member_user)
+        choose_language(member_user, "pt")
         session = make_session(member_user, title="Fix the tests", repo_id="acme/web")
 
         row = _sidebar(member_client).select_one('[data-testid="nav-session-row"]')
@@ -1734,7 +1730,7 @@ class TestCollapseToggle:
         assert {"hidden", "lg:inline-flex"} <= set(classes)
 
     def test_label_is_translated(self, member_client, member_user):
-        _reads_portuguese(member_user)
+        choose_language(member_user, "pt")
         with catalog(
             {"Collapse sidebar": "Recolher barra lateral", "Expand sidebar": "Expandir barra lateral"}, code="pt"
         ):

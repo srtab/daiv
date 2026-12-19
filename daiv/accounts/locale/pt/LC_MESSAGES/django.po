@@ -302,10 +302,6 @@ msgstr "modelo predefinido a falhar desde"
 msgid "Can't run"
 msgstr "Não pode executar"
 
-msgctxt "interface language"
-msgid "Language"
-msgstr "Idioma"
-
 msgid "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't change the language the agent replies in."
 msgstr "Usado nas páginas do DAIV, nas datas e números, e nos emails e notificações que lhe envia. Não altera o idioma em que o agente responde."
 

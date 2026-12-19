@@ -1872,11 +1872,9 @@ class TestGeneralGroup:
         return BeautifulSoup(response.content, "html.parser").select_one('select[name="language"]')
 
     def test_the_language_offers_each_shipped_language_and_shows_english_while_none_is_saved(
-        self, client, admin_user, group_url
+        self, admin_client, group_url
     ):
-        client.force_login(admin_user)
-
-        select = self._language_select(client.get(group_url("general")))
+        select = self._language_select(admin_client.get(group_url("general")))
 
         assert [(option["value"], option.get_text(strip=True)) for option in select("option")] == [
             ("en", "English"),
@@ -1885,17 +1883,14 @@ class TestGeneralGroup:
         assert select.select_one("option[selected]")["value"] == "en"
 
     def test_saving_a_language_builds_the_message_in_it_and_teammates_follow(
-        self, client, admin_user, member_user, group_url, monkeypatch
+        self, admin_client, member_client, group_url, monkeypatch
     ):
         # The view's atomic block is the outermost one in production, so its callbacks run as it exits.
         monkeypatch.setattr(transaction, "on_commit", lambda func, using=None, robust=False: func())
-        client.force_login(admin_user)
-        teammate = Client()
-        teammate.force_login(member_user)
 
         with catalog({"Configuration saved.": "Configuração guardada."}, code="pt"):
-            response = client.post(group_url("general"), {"time_zone": "UTC", "language": "pt"})
-            teammate_page = teammate.get(reverse("dashboard"))
+            response = admin_client.post(group_url("general"), {"time_zone": "UTC", "language": "pt"})
+            teammate_page = member_client.get(reverse("dashboard"))
             sign_in_page = Client().get(reverse("account_login"))
 
         assert response.status_code == 302
@@ -1904,20 +1899,15 @@ class TestGeneralGroup:
         assert teammate_page["Content-Language"] == "pt"
         assert sign_in_page["Content-Language"] == "pt"
 
-    def test_a_language_daiv_does_not_ship_is_refused(self, client, admin_user, group_url):
-        client.force_login(admin_user)
-
-        response = client.post(group_url("general"), {"time_zone": "UTC", "language": "fr"})
+    def test_a_language_daiv_does_not_ship_is_refused(self, admin_client, group_url):
+        response = admin_client.post(group_url("general"), {"time_zone": "UTC", "language": "fr"})
 
         assert response.status_code == 200
         assert SiteConfiguration.objects.get(pk=1).language is None
         assert self._language_select(response).find_next("p")["class"] == ["field-error"]
 
-    def test_the_environment_locks_the_language(self, client, admin_user, group_url, monkeypatch):
-        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
-        client.force_login(admin_user)
-
-        select = self._language_select(client.get(group_url("general")))
+    def test_the_environment_locks_the_language(self, admin_client, group_url, portuguese_default):
+        select = self._language_select(admin_client.get(group_url("general")))
 
         assert select.has_attr("disabled")
         assert select.select_one("option[selected]")["value"] == "pt"

@@ -54,7 +54,7 @@ from codebase.models import RepositoryCatalog, ServiceAccountRepository
 from core.conf import settings as core_settings
 from daiv import DOCS_URL, __version__
 from schedules.models import DispatchError, Frequency, ScheduledJob, ScheduleTemplate
-from tests.unit_tests.conftest import json_ld
+from tests.unit_tests.conftest import choose_language, json_ld
 from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spend_record, spend_run, spend_session
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import grant_read_access
@@ -84,8 +84,7 @@ class TestHomepage:
         assert response.status_code == 200
         assert "dashboard/homepage.html" in [t.name for t in response.templates]
 
-    def test_stays_in_english_when_the_instance_default_is_portuguese(self, monkeypatch):
-        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+    def test_stays_in_english_when_the_instance_default_is_portuguese(self, portuguese_default):
 
         response = Client().get(reverse("homepage"))
 
@@ -1592,8 +1591,7 @@ class TestErrorPages:
         assert "Something went wrong</h1>" in response.content.decode()
 
     def test_the_500_page_is_tagged_with_its_readers_language(self, member_user):
-        member_user.language = "pt"
-        member_user.save(update_fields=["language"])
+        choose_language(member_user, "pt")
         client = Client(raise_request_exception=False)
         client.force_login(member_user)
 

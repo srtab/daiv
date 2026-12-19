@@ -6,7 +6,7 @@ from django.db.models import Value
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.html import format_html
-from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import APIKey, Role, User
@@ -119,13 +119,10 @@ class UserUpdateForm(forms.ModelForm):
 
 
 class PreferencesForm(forms.ModelForm):
-    """A person's own settings. The language select offers the instance default first, saved as ``""``."""
-
     class Meta:
         model = User
         fields = ["language"]
         widgets = {"language": LanguageSelect}
-        labels = {"language": pgettext_lazy("interface language", "Language")}
         help_texts = {
             "language": _(
                 "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't "

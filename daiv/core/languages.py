@@ -13,7 +13,7 @@ from django import forms
 from django.conf import settings
 from django.utils.translation import get_language, get_language_info
 
-OWN_NAMES: dict[str, str] = {"en": "English", "pt": "Português (Portugal)"}
+OWN_NAMES: dict[str, str] = {"pt": "Português (Portugal)"}
 
 
 def shipped_codes() -> list[str]:
@@ -21,16 +21,14 @@ def shipped_codes() -> list[str]:
 
 
 def is_shipped(code: str | None) -> bool:
-    return bool(code) and code in shipped_codes()
+    return code in shipped_codes()
 
 
 def own_name(code: str) -> str:
-    """``code``'s name in its own language, from DAIV's list, else Django's."""
     return OWN_NAMES.get(code) or get_language_info(code)["name_local"]
 
 
 def language_choices() -> list[tuple[str, str]]:
-    """``(code, own name)`` for each shipped language: English first, then by own name."""
     return sorted(
         ((code, own_name(code)) for code in shipped_codes()),
         key=lambda choice: (choice[0] != settings.LANGUAGE_CODE, choice[1].casefold()),

@@ -394,8 +394,6 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def _offer_shipped_languages(self) -> None:
         """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
-        if "language" not in self.fields:
-            return
         self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
         if not is_shipped(self.initial.get("language")):
             self.initial["language"] = settings.LANGUAGE_CODE

@@ -22,6 +22,7 @@ from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
 from tests.unit_tests.translation_stub import catalog
@@ -1149,11 +1150,6 @@ class TestServiceAccountKeyAlertsClear:
         assert poked == set()
 
 
-def _choose(user, language):
-    user.language = language
-    user.save(update_fields=["language"])
-
-
 def _language_select(response):
     return BeautifulSoup(response.content, "html.parser").select_one('select[name="language"]')
 
@@ -1175,10 +1171,9 @@ class TestPreferencesView:
         assert [option.get("lang") for option in select("option")] == [None, None, "pt"]
 
     def test_the_default_option_names_the_instance_default_by_its_own_name(
-        self, member_client, member_user, monkeypatch
+        self, member_client, member_user, portuguese_default
     ):
-        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
-        _choose(member_user, "en")
+        choose_language(member_user, "en")
 
         select = _language_select(member_client.get(reverse("preferences")))
 
@@ -1186,10 +1181,9 @@ class TestPreferencesView:
         assert _options(select)[1] == ("en", "English", True)
 
     def test_a_retired_language_shows_the_instance_default_option_and_pages_follow_it(
-        self, member_client, member_user, monkeypatch, caplog
+        self, member_client, member_user, portuguese_default, caplog
     ):
-        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
-        _choose(member_user, "xx")
+        choose_language(member_user, "xx")
 
         response = member_client.get(reverse("preferences"))
 
@@ -1198,8 +1192,8 @@ class TestPreferencesView:
         assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
     def test_the_label_is_the_interface_language_not_a_repositorys(self, member_client, member_user):
-        _choose(member_user, "pt")
-        entries = {"interface language\x04Language": "Idioma", "Language": "Linguagem"}
+        choose_language(member_user, "pt")
+        entries = {"interface language\x04language": "idioma", "Language": "Linguagem"}
 
         with catalog(entries, code="pt"):
             response = member_client.get(reverse("preferences"))
@@ -1226,7 +1220,7 @@ class TestPreferencesView:
         assert '<html lang="pt"' in page.content.decode()
 
     def test_saving_the_instance_default_option_clears_the_account_language(self, member_client, member_user):
-        _choose(member_user, "pt")
+        choose_language(member_user, "pt")
 
         member_client.post(reverse("preferences"), {"language": ""})
 
@@ -1234,7 +1228,7 @@ class TestPreferencesView:
         assert member_user.language == ""
 
     def test_a_language_daiv_does_not_ship_is_refused_under_the_select(self, member_client, member_user):
-        _choose(member_user, "en")
+        choose_language(member_user, "en")
 
         response = member_client.post(reverse("preferences"), {"language": "fr"})
 
@@ -1246,7 +1240,7 @@ class TestPreferencesView:
         assert "field-error" in select.find_next_sibling("p")["class"]
 
     def test_a_string_without_a_portuguese_entry_shows_its_english_text(self, member_client, member_user):
-        _choose(member_user, "pt")
+        choose_language(member_user, "pt")
 
         with catalog({"Preferences": "Preferências"}, code="pt"):
             soup = BeautifulSoup(member_client.get(reverse("preferences")).content, "html.parser")
