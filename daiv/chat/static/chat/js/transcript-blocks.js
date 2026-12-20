@@ -67,9 +67,11 @@
     return labelKey in window.TranscriptLabels.defaults ? labelKey : `${prefix}other`;
   };
 
-  const sentenceCase = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+  const PAGE_LANG = document.documentElement?.lang || "en";
 
-  const lowerFirst = (s) => s.charAt(0).toLocaleLowerCase() + s.slice(1);
+  const sentenceCase = (s) => s.charAt(0).toLocaleUpperCase(PAGE_LANG) + s.slice(1);
+
+  const lowerFirst = (s) => s.charAt(0).toLocaleLowerCase(PAGE_LANG) + s.slice(1);
 
   const tally = (rows) => {
     const counts = { failed: 0, added: 0, removed: 0 };

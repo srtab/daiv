@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
 {% block title %}API Keys — DAIV{% endblock %}
 
@@ -52,7 +52,7 @@
                             <span>Created {{ key.created|timesince }} ago</span>
                             {% if key.expires_at %}
                             <span>&middot;</span>
-                            <span>Expires {{ key.expires_at|date:"M j, Y" }}</span>
+                            <span>Expires {{ key.expires_at|date:"DATE_FORMAT" }}</span>
                             {% endif %}
                         </div>
                     </div>
@@ -60,7 +60,8 @@
                     <form method="post" action="{% url 'api_key_revoke' key.pk %}">
                         {% csrf_token %}
                         <button type="submit"
-                                onclick="return confirm('Revoke key \'{{ key.name|escapejs }}\'? This cannot be undone.')"
+                                data-confirm="{% blocktranslate with name=key.name %}Revoke key '{{ name }}'? This cannot be undone.{% endblocktranslate %}"
+                                onclick="return confirm(this.dataset.confirm)"
                                 class="btn-danger-outline btn-sm">
                             Revoke
                         </button>

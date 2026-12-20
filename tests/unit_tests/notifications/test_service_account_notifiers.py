@@ -163,6 +163,19 @@ def test_a_key_alert_in_portuguese_names_the_account_and_no_integration(service_
     assert "RT may not show an error." in Notification.objects.filter(recipient=admins[1]).get().body
 
 
+def test_a_key_alert_writes_its_date_by_each_readers_conventions(service_account, admins):
+    key, _ = async_to_sync(APIKey.objects.create_key)(service_account, "RT production", FAILING_SINCE)
+    choose_language(admins[0], "pt")
+
+    with catalog({}, code="pt"):
+        emit_key_expiry(key, FAILING_SINCE - timedelta(days=1))
+
+    by_language = {n.language: n for n in Notification.objects.all()}
+    assert by_language["pt"].context["date"] == "12/12/2026"
+    assert by_language["pt"].subject.endswith("expires on 12/12/2026")
+    assert by_language["en"].context["date"] == "Dec 12, 2026"
+
+
 @pytest.mark.parametrize(
     ("now", "event_type"),
     [

@@ -411,3 +411,24 @@ msgstr "Olá, foi desligada uma conta de terceiros da sua conta DAIV."
 
 msgid "If you did not disconnect this account yourself, review the connected accounts on your profile and change any passwords you use elsewhere."
 msgstr "Se não desligou esta conta, reveja as contas ligadas no seu perfil e altere as palavras-passe que usa noutros sítios."
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied!"
+msgstr "Copiado!"
+
+msgid "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again."
+msgstr "O seu navegador não conseguiu criar uma chave de acesso. Confirme que está numa ligação segura (https) e tente novamente."
+
+#, python-format
+msgid "Revoke key '%(name)s'? This cannot be undone."
+msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+
+#, python-format
+msgid "Remove all passkeys for '%(email)s'? The user will be notified by email."
+msgstr "Remover todas as chaves de acesso de '%(email)s'? O utilizador será notificado por email."
+
+#, python-format
+msgid "Remove passkey '%(passkey)s' from '%(email)s'? The user will be notified by email."
+msgstr "Remover a chave de acesso '%(passkey)s' de '%(email)s'? O utilizador será notificado por email."

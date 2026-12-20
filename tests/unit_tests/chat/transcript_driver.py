@@ -21,7 +21,10 @@ const script = payload.labels == null ? null : {{ textContent: JSON.stringify(pa
 const escape = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const markdown = (raw) => escape(raw).replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>");
 const sandbox = {{
-  document: {{ getElementById: (id) => (id === "chat-transcript-labels" ? script : null) }},
+  document: {{
+    documentElement: {{ lang: payload.lang }},
+    getElementById: (id) => (id === "chat-transcript-labels" ? script : null),
+  }},
   Diff: {DIFF_STUB},
   vars: payload.vars,
   console,
@@ -36,15 +39,29 @@ process.stdout.write(JSON.stringify(vm.runInContext(payload.expr, sandbox)));
 
 
 def run_transcript(
-    expr: str, values: dict, *, blocks: bool = True, labels: dict | None = None, markdown: bool = False
+    expr: str,
+    values: dict,
+    *,
+    blocks: bool = True,
+    labels: dict | None = None,
+    markdown: bool = False,
+    lang: str = "en",
+    catalog: dict | None = None,
 ) -> Any:
     """Evaluate ``expr`` once the modules have loaded, with ``values`` bound to ``vars``; return its JSON value.
 
     ``labels`` is the ``chat-transcript-labels`` payload the page would carry (e.g. ``{"show_raw": True}``).
     ``markdown`` installs a ``renderMarkdown`` stand-in: ``**x**`` becomes ``<strong>x</strong>``, the rest is escaped.
+    ``lang`` is the page's ``<html lang>``, and ``catalog`` the translations its catalog adds (see ``run_node``).
     """
     sources = [TRANSCRIPT_LABELS_JS, TOOL_RENDERERS_JS, *([TRANSCRIPT_BLOCKS_JS] if blocks else [])]
-    payload = {"sources": [str(src) for src in sources], "expr": expr, "vars": values, "markdown": markdown}
+    payload = {
+        "sources": [str(src) for src in sources],
+        "expr": expr,
+        "vars": values,
+        "markdown": markdown,
+        "lang": lang,
+    }
     if labels is not None:
         payload["labels"] = labels
-    return run_node(_HARNESS, payload)
+    return run_node(_HARNESS, payload, catalog=catalog, lang=lang)

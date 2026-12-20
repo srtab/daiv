@@ -41,30 +41,29 @@ def duration(value):
     if minutes < 60:
         return f"{minutes}m {seconds}s"
     hours, minutes = divmod(minutes, 60)
-    return f"{hours}h {minutes}m"
+    return f"{formats.number_format(hours)}h {minutes}m"
 
 
 @register.filter
 def format_cost(value):
-    """Format a Decimal cost as a compact USD string."""
+    """Format a Decimal cost as a compact USD string in the active language's number format."""
     if value is None:
         return ""
     d = value if isinstance(value, Decimal) else Decimal(str(value))
-    if d < _CENT:
-        return f"${d:.4f}"
-    return f"${d:.2f}"
+    places = 4 if d < _CENT else 2
+    return f"${formats.number_format(round(d, places), places)}"
 
 
 @register.filter
 def format_tokens(value):
-    """Format token count with compact suffixes (1.2k, 45.3k, 1.2M)."""
+    """Format token count with compact suffixes (1.2k, 45.3k, 1.2M) in the active language's number format."""
     if value is None:
         return ""
     if value >= 1_000_000:
-        return f"{value / 1_000_000:.1f}M"
+        return f"{formats.number_format(round(value / 1_000_000, 1), 1)}M"
     if value >= 1_000:
-        return f"{value / 1_000:.1f}k"
-    return str(value)
+        return f"{formats.number_format(round(value / 1_000, 1), 1)}k"
+    return formats.number_format(value)
 
 
 _STATUS_VARIANTS = {
@@ -106,7 +105,7 @@ def cost_text(cost, floor) -> str:
     """A cost, marked ``+`` as a floor when some of its tokens have no price, and never "$0" when none of them do."""
     if floor and not cost:
         return gettext("no price")
-    return (format_cost(cost) if cost else "$0.00") + ("+" if floor else "")
+    return (format_cost(cost) if cost else f"${formats.number_format(0, 2)}") + ("+" if floor else "")
 
 
 @register.filter
@@ -133,7 +132,7 @@ def date_bucket(dt) -> str:
         return gettext("Previous 7 days")
     if days <= 30:
         return gettext("Previous 30 days")
-    return timezone.localtime(dt).strftime("%B %Y")
+    return formats.date_format(timezone.localtime(dt), "YEAR_MONTH_FORMAT")
 
 
 @register.filter
@@ -141,7 +140,7 @@ def short_timestamp(dt) -> str:
     """Relative time for today's datetimes, the local month and day for older ones."""
     if _local_days_ago(dt) <= 0:
         return naturaltime(dt)
-    return formats.date_format(timezone.localtime(dt), "M j")
+    return formats.date_format(timezone.localtime(dt), "MONTH_DAY_FORMAT")
 
 
 _DAY = 86400

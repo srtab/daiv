@@ -1,5 +1,5 @@
 {% extends "dashboard/insights_base.html" %}
-{% load i18n session_tags %}
+{% load i18n l10n session_tags %}
 
 {% block title %}{% translate "Insights" %} — DAIV{% endblock %}
 
@@ -74,7 +74,7 @@
 
     <div class="split-bar" aria-hidden="true">
         {% for seg in breakdown.segments %}
-        <span class="{{ seg.css }}" style="width: {{ seg.pct }}%"></span>
+        <span class="{{ seg.css }}" style="width: {{ seg.pct|unlocalize }}%"></span>
         {% endfor %}
     </div>
 

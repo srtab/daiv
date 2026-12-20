@@ -82,7 +82,7 @@ def emit_key_expiry(key: APIKey, now: datetime) -> None:
         params = {
             "account": account.name,
             "key": key.name,
-            "date": date_format(timezone.localtime(key.expires_at), "M j, Y"),
+            "date": date_format(timezone.localtime(key.expires_at), "DATE_FORMAT"),
         }
         if expired:
             template = _('%(account)s\'s API key "%(key)s" expired on %(date)s')

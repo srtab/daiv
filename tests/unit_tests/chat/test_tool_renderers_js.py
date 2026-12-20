@@ -257,7 +257,7 @@ def test_raw_is_a_closed_details_after_the_other_sections():
 
 @pytest.mark.parametrize(
     "result,size",
-    [("a\nb", "2 lines · 0.1 KB"), ("x" * 3000, "1 line · 2.9 KB"), ("y\n" * 6000, "6000 lines · 12 KB")],
+    [("a\nb", "2 lines · 0.1 KB"), ("x" * 3000, "1 line · 2.9 KB"), ("y\n" * 6000, "6,000 lines · 12 KB")],
     ids=["tiny", "one-long-line", "many-lines"],
 )
 def test_context_carries_its_size_in_lines_and_kb(result, size):
@@ -268,7 +268,7 @@ def test_clamp_shows_twelve_lines_and_caps_the_rest():
     html = _body("read_file", {"file_path": "/workspace/repo/a.py"}, result="\n".join(f"row {i}" for i in range(5000)))
     visible, more = html.split('<details class="body-more">')
     assert visible.count("row ") == 12 and more.count("row ") == 488
-    assert "Show all 500 lines" in more and "and 4500 more" in more
+    assert "Show all 500 lines" in more and "and 4,500 more" in more
 
 
 def test_short_result_is_not_clamped():
@@ -1140,6 +1140,14 @@ def test_tool_search_entry_has_the_first_sentence_and_parameter_chips():
     assert "Loaded 2 tool(s)" not in html
 
 
+def test_tool_search_entry_counts_the_parameter_chips_past_the_cap():
+    params = [f"p{i}" for i in range(23)]
+    result = f"{TOOL_SEARCH_HEADER}\n\n<functions>\n{_schema('wide', 'Many params.', *params)}\n</functions>"
+    html = _body("tool_search", {"select": ["wide"]}, result=result)
+    assert '<span class="body-chip">p19</span><span class="body-chip body-chip--more">and 3 more</span>' in html
+    assert "p20" not in html
+
+
 def test_tool_search_summaries_and_ignored_names_are_listed():
     body = "\n".join([
         _schema("gitlab", "Run a CLI.", "subcommand"),
@@ -1534,7 +1542,7 @@ def test_json_show_all_stays_bounded():
     data = [{"id": i, "k": "v" * 50} for i in range(5000)]
     rest = _body("some_tool", {}, result=json.dumps(data)).split('<details class="body-more">')[1]
     total = len(json.dumps(data, indent=2).split("\n"))
-    assert "Show all 500 lines" in rest and f"and {total - 500} more" in rest
+    assert "Show all 500 lines" in rest and f"and {total - 500:,} more" in rest
 
 
 WRITE_FAILED = (
@@ -1604,8 +1612,8 @@ def test_web_search_answer_without_a_title_is_labelled_in_the_page_language():
     result = json.dumps([{"title": "", "link": "", "content": "Use fixtures."}])
     assert "Suggested answer" in _body("web_search", {"query": "q"}, result=result)
     seg = tool_call("c1", "web_search", {"query": "q"}, result=result)
-    labels = {"labels": {"suggested_answer": "Resposta sugerida"}}
-    html = run_transcript("toolBodyHTML(vars.seg, {})", {"seg": seg}, blocks=False, labels=labels)
+    catalog = {"Suggested answer": "Resposta sugerida"}
+    html = run_transcript("toolBodyHTML(vars.seg, {})", {"seg": seg}, blocks=False, catalog=catalog)
     assert "Resposta sugerida" in html and "Suggested answer" not in html
 
 

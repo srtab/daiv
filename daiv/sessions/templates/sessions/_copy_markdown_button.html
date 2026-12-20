@@ -1,4 +1,4 @@
-{% load icon_tags %}
+{% load i18n icon_tags %}
 {% comment %}
 Copies raw markdown from a `{{ value|json_script:source_id }}` element to the
 clipboard. Paired with json_script so we embed the authored markdown (not the
@@ -8,6 +8,9 @@ Context:
 - source_id: id of the json_script element holding the raw markdown.
 - label: button label in the idle state.
 {% endcomment %}
+{% translate "Copied to clipboard" as copied_aria %}
+{% translate "Copied" as copied_label %}
+{% translate "Copy failed" as failed_label %}
 <button type="button"
         data-label="{{ label }}"
         x-data="{
@@ -28,11 +31,11 @@ Context:
             }
         }"
         @click="copy()"
-        :aria-label="copied ? 'Copied to clipboard' : (failed ? 'Copy failed' : $el.dataset.label)"
+        :aria-label="copied ? '{{ copied_aria|escapejs }}' : (failed ? '{{ failed_label|escapejs }}' : $el.dataset.label)"
         class="btn-secondary btn-sm"
         :class="copied ? 'text-status-clear' : (failed ? 'text-status-fail' : '')">
     <span class="inline-flex" x-show="!copied && !failed">{% icon "clipboard-document" "h-4 w-4" %}</span>
     <span class="inline-flex" x-show="copied" x-cloak>{% icon "check" "h-4 w-4" %}</span>
     <span class="inline-flex" x-show="failed" x-cloak>{% icon "exclamation-triangle" "h-4 w-4" %}</span>
-    <span x-text="copied ? 'Copied' : (failed ? 'Copy failed' : $el.parentElement.dataset.label)">{{ label }}</span>
+    <span x-text="copied ? '{{ copied_label|escapejs }}' : (failed ? '{{ failed_label|escapejs }}' : $el.parentElement.dataset.label)">{{ label }}</span>
 </button>

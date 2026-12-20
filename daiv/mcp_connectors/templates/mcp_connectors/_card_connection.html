@@ -56,11 +56,9 @@
 
     {% if page_mode == "create" %}
     {% translate "Connection failed" as connection_failed %}
-    {% translate "{count} tool found" as one_tool_found %}
-    {% translate "{count} tools found" as tools_found %}
     <div class="mcp-test">
         <span class="mcp-test__ok" x-show="testState === 'ok'" x-cloak
-              x-text="(toolNames.length === 1 ? '{{ one_tool_found|escapejs }}' : '{{ tools_found|escapejs }}').replace('{count}', toolNames.length) + ' · ' + testElapsedMs + ' ms'"></span>
+              x-text="testSummary"></span>
         <span class="mcp-test__error" x-show="testState === 'error'" x-cloak x-text="testError || '{{ connection_failed|escapejs }}'"></span>
         <button type="button" class="btn-secondary mcp-test__run" @click="test()" :disabled="testState === 'testing'">
             {% icon "bolt" "h-4 w-4" %}

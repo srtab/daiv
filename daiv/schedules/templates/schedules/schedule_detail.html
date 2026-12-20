@@ -279,7 +279,7 @@
                         <span class="recent-runs__line">
                             <span class="run-strip__tone run-strip__bar--{{ firing.outcome.tone }}"></span>
                             <span class="recent-runs__outcome">{{ firing.outcome.label }}</span>
-                            <span class="recent-runs__when">{{ firing.fired_at|date:"D, M j · H:i" }}</span>
+                            <span class="recent-runs__when">{{ firing.fired_at|date:"D" }}, {{ firing.fired_at|date:"MONTH_DAY_FORMAT" }} · {{ firing.fired_at|date:"TIME_FORMAT" }}</span>
                         </span>
                         <span class="recent-runs__detail">
                             {% if firing.runs|length == 1 %}
@@ -309,7 +309,7 @@
                     <span class="avatar avatar--sm avatar--c{{ owner_color }}" aria-hidden="true">{{ owner_initials }}</span>
                     {% endif %}
                     <span class="schedule-about__text">
-                        {% with created=object.created|date:"M j, Y" %}
+                        {% with created=object.created|date:"DATE_FORMAT" %}
                         {% if object.user == request.user %}
                         {% blocktranslate %}Created by you on {{ created }}{% endblocktranslate %}
                         {% else %}

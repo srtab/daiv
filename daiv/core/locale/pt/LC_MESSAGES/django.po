@@ -654,3 +654,15 @@ msgstr "Para não perder o progresso, o %(bot_name)s fez commit das alterações
 #, python-format
 msgid "To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."
 msgstr "Para o %(bot_name)s retomar, deixe um novo comentário a mencionar @%(bot_username)s."
+
+msgid "Stopped by user."
+msgstr "Parada pelo utilizador."
+
+msgid "Run was interrupted before completing."
+msgstr "A execução foi interrompida antes de terminar."
+
+msgid "Run failed. Check server logs for details."
+msgstr "A execução falhou. Consulte os registos do servidor para mais detalhes."
+
+msgid "Stopped by the session that delegated it."
+msgstr "Parada pela sessão que a delegou."

@@ -102,6 +102,28 @@
         return this.offeredNames.filter((name) => this.on.includes(name)).length;
       },
 
+      get toolsOnLabel() {
+        const on = this.offeredOnCount;
+        const total = this.offeredNames.length;
+        const label = npgettext("MCP tools", "%(on)s of %(total)s on", "%(on)s of %(total)s on", on);
+        return interpolate(label, { on, total }, true);
+      },
+
+      get toolsFoundLabel() {
+        const count = this.toolNames.length;
+        return interpolate(ngettext("%(count)s tool found", "%(count)s tools found", count), { count }, true);
+      },
+
+      get switchedOffLabel() {
+        const count = this.toolNames.length - this.on.length;
+        return interpolate(ngettext("%(count)s switched off", "%(count)s switched off", count), { count }, true);
+      },
+
+      get testSummary() {
+        const elapsed = interpolate(gettext("%(ms)s ms"), { ms: this.testElapsedMs }, true);
+        return `${this.toolsFoundLabel} · ${elapsed}`;
+      },
+
       // Every row's x-show asks, so the rows are worked out once per change to what they depend on.
       _rows() {
         const key = [this.toolNames, this.on, this.on.length, this.toolQuery, this.toolView, this.showAll];
@@ -210,7 +232,7 @@
           }
         } catch (err) {
           this.testState = "error";
-          this.testError = String(err);
+          this.testError = gettext("Couldn't run the test — check your connection and try again.");
         }
       },
 

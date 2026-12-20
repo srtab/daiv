@@ -115,7 +115,7 @@ def test_floors_render_the_plus_and_their_footnote_lines(member_user):
     out = _panel([{"ok": True, "spend": build_session_spend(session.runs.all())}])
 
     assert out["total"] == "$0.10+"
-    assert out["unrecorded"] == "1 turns with unrecorded usage"
+    assert out["unrecorded"] == "1 turn with unrecorded usage"
     # The row's own "—" is what marks the model unpriced; there is no footnote naming it.
     mystery = out["models"].index("mystery")
     assert out["rowCosts"][mystery] == "—"
@@ -137,7 +137,7 @@ def test_a_rejected_refresh_leaves_the_previous_reading_alone(member_user):
 
     assert len(out["fetches"]) == 2
     assert out["models"] == ["m1"]
-    assert (out["summary"], out["total"]) == ("1 turns · 110", "$0.10")
+    assert (out["summary"], out["total"]) == ("1 turn · 110", "$0.10")
 
 
 @pytest.mark.django_db

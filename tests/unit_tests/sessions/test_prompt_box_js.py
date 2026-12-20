@@ -94,15 +94,6 @@ process.stdout.write(JSON.stringify({
 """
 
 
-LABELS = {
-    "selectAllTemplate": "Select all __TOTAL__ matching",
-    "selectFirstTemplate": "Select first __COUNT__ of __TOTAL__",
-    "allSelectedTemplate": "All __TOTAL__ selected",
-    "limitReachedLabel": "Limit reached",
-    "didntFitTemplate": "__COUNT__ matching didn't fit",
-}
-
-
 def _select_all(total: int, slugs: list[str], matching_selected: list[str] | None = None) -> dict:
     return {
         "total": total,
@@ -116,7 +107,7 @@ def drive(actions: list[list], **overrides) -> dict:
         HARNESS,
         {
             "src": str(PROMPT_BOX_JS),
-            "args": {"maxRepos": 20, "onChangeEvent": "repos-changed", **LABELS, **overrides},
+            "args": {"maxRepos": 20, "onChangeEvent": "repos-changed", **overrides},
             "actions": actions,
             "rootRect": {"top": 100, "right": 700},
         },

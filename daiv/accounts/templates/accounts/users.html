@@ -75,7 +75,7 @@
                     <span>&middot;</span>
                     <span>{% if u.usable_key_count %}{% blocktranslate count counter=u.usable_key_count %}{{ counter }} API key{% plural %}{{ counter }} API keys{% endblocktranslate %}{% else %}No API keys{% endif %}</span>
                     <span>&middot;</span>
-                    <span>Created {{ u.date_joined|date:"M j, Y" }}</span>
+                    <span>Created {{ u.date_joined|date:"DATE_FORMAT" }}</span>
                     {% else %}
                     <span>{{ u.email }}</span>
                     <span>&middot;</span>

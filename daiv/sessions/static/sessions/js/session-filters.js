@@ -20,11 +20,19 @@ const MENU_WIDTH = 288;
 const DISPLAY_WIDTH = 320;
 
 const { swapResults } = window.createResultsSwap("session-results", {
-    errorMessage: "Couldn't update the session list — check your connection and try again.",
+    errorMessage: gettext("Couldn't update the session list — check your connection and try again."),
     onUrlChanged: () => window.dispatchEvent(new CustomEvent("sessions:url-changed")),
 });
 
 document.addEventListener("alpine:init", () => {
+    const dateFormat = namedDateFormat("DATE_FORMAT", document.documentElement?.lang || "en");
+    // A `YYYY-MM-DD` param is a calendar day, so it is read as local midnight, not UTC's.
+    const dayLabel = (value) => {
+        const [year, month, day] = String(value).split("-").map(Number);
+        const date = new Date(year, month - 1, day);
+        return Number.isFinite(date.getTime()) ? dateFormat.format(date) : value;
+    };
+
     Alpine.data("filterBar", () => ({
         open: null, // id of the open menu, or null
         property: null, // the filter the Filter menu has drilled into, or null for the list of filters
@@ -280,7 +288,7 @@ document.addEventListener("alpine:init", () => {
         },
         get timeLabel() {
             if (this.range) return this.labelFor("range");
-            if (this.from || this.to) return (this.from || "…") + " – " + (this.to || "…");
+            if (this.from || this.to) return `${this.from ? dayLabel(this.from) : "…"} – ${this.to ? dayLabel(this.to) : "…"}`;
             return "";
         },
         get timeActive() {

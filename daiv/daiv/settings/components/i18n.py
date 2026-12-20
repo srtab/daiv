@@ -26,4 +26,6 @@ USE_TZ = True
 
 USE_THOUSAND_SEPARATOR = True
 
+FORMAT_MODULE_PATH = "daiv.formats"
+
 LOCALE_PATHS = (PROJECT_DIR / "daiv" / "locale",)

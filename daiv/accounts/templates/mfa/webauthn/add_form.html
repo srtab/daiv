@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
 {% block title %}Add passkey — DAIV{% endblock %}
 
@@ -71,13 +71,14 @@
     }
 }
 </script>
+{% translate "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again." as passkey_failed %}
 <script>
     (function () {
         const box = document.getElementById("passkey_error");
         document.addEventListener("allauth.error", function (event) {
             const exception = event.detail && event.detail.exception;
             box.textContent = (exception && exception.message)
-                || "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again.";
+                || "{{ passkey_failed|escapejs }}";
             box.hidden = false;
             event.preventDefault();
         });

@@ -72,10 +72,7 @@
         {% if form.base_image.errors %}<p class="field-error">{{ form.base_image.errors.0 }}</p>{% endif %}
     </div>
 
-    <fieldset x-data="envVarsEditor({{ form.env_vars_json.value|default:form.env_vars_json.initial }}, {
-                  invalidName: '{% translate 'Invalid name'|escapejs %}',
-                  duplicateName: '{% translate 'Duplicate name'|escapejs %}',
-              })"
+    <fieldset x-data="envVarsEditor({{ form.env_vars_json.value|default:form.env_vars_json.initial }})"
               @env-paste-apply.window="mergeImport($event.detail.entries, $event.detail.replace)">
         <div class="flex items-center justify-between gap-2">
             <legend class="text-[15px] font-medium text-text">
@@ -98,7 +95,7 @@
                            :type="row.is_secret ? 'password' : 'text'"
                            :placeholder="row.has_existing_value ? '{% translate '🔒 keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
                            class="flex-1">
-                    <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret" %}' : '{% translate "Plain" %}'">
+                    <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret"|escapejs %}' : '{% translate "Plain"|escapejs %}'">
                         <input type="checkbox" x-model="row.is_secret" class="toggle-switch__input">
                         <span class="toggle-switch__track"></span>
                     </label>
@@ -187,9 +184,7 @@
 
         {# Network access (egress) — only meaningful when network is on #}
         <fieldset x-show="effectiveNetworkOn" x-cloak class="mt-5"
-                  x-data="egressEditor({{ form.egress_json.value|default:form.egress_json.initial }}, {
-                      duplicateHost: '{% translate 'Duplicate host'|escapejs %}',
-                  })">
+                  x-data="egressEditor({{ form.egress_json.value|default:form.egress_json.initial }})">
             <legend class="text-[15px] font-medium text-text">{% translate "Network access" %}</legend>
             <p class="mt-1 text-sm text-text-muted">
                 {% translate "Restricts which hosts the sandbox can reach. With Default set to deny, only the listed hosts are reachable — plus this environment's own git platform, which DAIV always allows for git operations. Leave the list empty to apply no egress policy; to block all outbound access, set Network to off." %}

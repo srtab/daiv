@@ -41,7 +41,7 @@ decides whether it shows and what the bar says; open is ``sheet === 'progress'``
         <button type="button" class="progress-drawer__file"
                 :class="`progress-drawer__file--${f.op || 'modified'}`"
                 @click="jumpToTool(f.segmentId); closeSheet()"
-                :title="f.fromPath ? `${f.op}: ${f.fromPath} → ${f.path}` : `${f.op || 'modified'}: ${f.path}`">
+                :title="fileOpTitle(f)">
           <span class="progress-drawer__file-op" x-text="fileOpMark(f.op)"></span>
           <span class="progress-drawer__file-path" x-text="f.path"></span>
         </button>

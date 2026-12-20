@@ -14,6 +14,7 @@ from langchain_core.runnables.config import merge_configs
 
 from automation.agent.provider_errors import provider_failure_of
 from core.constants import RUN_FAILED_MESSAGE
+from core.models import Provider
 
 from .agui import STREAMED_STATE_KEYS, RuntimeContextLangGraphAGUIAgent
 from .event_filter import SubagentEventFilter
@@ -56,10 +57,16 @@ class LiveRunError(Exception):
 def run_error_event(error: BaseException | None) -> RunErrorEvent:
     """The RUN_ERROR viewers see for a run that failed with ``error``: the provider's fixed message when a provider
     failure is tagged on it, else the generic one, which also stands in when that message can't be built (logged).
-    Never the exception's text: anyone who can view the session can read its stream."""
+    Never the exception's text: anyone who can view the session can read its stream. A provider's frame also names
+    the provider, so each viewer's page words the message in its own language."""
     if (failure := provider_failure_of(error)) is not None:
         try:
-            return RunErrorEvent(type=EventType.RUN_ERROR, message=failure.message(), code=f"provider_{failure.kind}")
+            return RunErrorEvent(
+                type=EventType.RUN_ERROR,
+                message=failure.message(),
+                code=f"provider_{failure.kind}",
+                provider=Provider.display_name_for(failure.provider_slug),
+            )
         except Exception:
             logger.exception(
                 "live: could not build the %s message for provider %s", failure.kind, failure.provider_slug

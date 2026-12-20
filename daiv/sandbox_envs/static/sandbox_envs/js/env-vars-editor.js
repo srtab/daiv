@@ -33,12 +33,12 @@ function parseDotenv(text) {
     return {entries, invalidLines: invalid};
 }
 
-function envVarsEditorState(initial = [], labels = {}) {
+function envVarsEditorState(initial = []) {
     return {
         rows: Array.isArray(initial) ? initial.map((r) => ({...r})) : [],
         labels: {
-            invalidName: labels.invalidName || "Invalid name",
-            duplicateName: labels.duplicateName || "Duplicate name",
+            invalidName: gettext("Invalid name"),
+            duplicateName: gettext("Duplicate name"),
         },
 
         rowError(i) {
@@ -86,13 +86,11 @@ function envVarsEditorState(initial = [], labels = {}) {
 document.addEventListener("alpine:init", () => {
     Alpine.data("envVarsEditor", envVarsEditorState);
 
-    Alpine.data("envPasteOverlay", (labels = {}) => ({
+    Alpine.data("envPasteOverlay", () => ({
         open: false,
         text: "",
         mode: "merge",
         parsed: {entries: [], invalidLines: []},
-        importLabel: labels.importLabel || "Import",
-        importLabelN: labels.importLabelN || "Import {n} vars",
 
         onOpen() {
             this.open = true;
@@ -113,8 +111,9 @@ document.addEventListener("alpine:init", () => {
         },
 
         get importButtonText() {
-            if (!this.parsed.entries.length) return this.importLabel;
-            return this.importLabelN.replace("{n}", this.parsed.entries.length);
+            const count = this.parsed.entries.length;
+            if (!count) return gettext("Import");
+            return interpolate(ngettext("Import %(count)s var", "Import %(count)s vars", count), {count}, true);
         },
     }));
 });

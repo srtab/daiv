@@ -88,15 +88,6 @@ def test_select_all_row_and_its_leftover_note_render():
     assert "selectAllNote" in html
 
 
-def test_select_all_labels_reach_promptbox_in_both_pickers():
-    picker = render_to_string("codebase/_repo_picker.html", CONTEXT | {"max_repos": 20})
-    run_form = render_to_string("sessions/_agent_run_fields.html", {"form": None})
-
-    for html in (picker, run_form):
-        assert 'selectAllTemplate: "Select all __TOTAL__ matching"' in html
-        assert "didntFitTemplate:" in html
-
-
 def test_rows_announce_pressed_from_what_a_click_would_do():
     repo = RepositoryCatalog(slug="acme/api", name="acme/api", default_branch="main")
     html = render_to_string("codebase/_repo_picker_options.html", {"rows": [(repo, "")], "next_url": None})

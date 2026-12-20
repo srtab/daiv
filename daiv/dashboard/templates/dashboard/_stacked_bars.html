@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n l10n %}
 {% comment %}
 A column per day, week or month, stacked by kind, with a legend above.
 
@@ -26,7 +26,7 @@ Context:
             {% endif %}
             <span class="flex w-full max-w-10 flex-col gap-0.5" style="height: {{ column.height_px }}px" aria-hidden="true">
                 {% for segment in column.segments %}
-                <span class="{{ segment.css }} first:rounded-t-[4px]" style="flex: {{ segment.count }} 1 0"></span>
+                <span class="{{ segment.css }} first:rounded-t-[4px]" style="flex: {{ segment.count|unlocalize }} 1 0"></span>
                 {% endfor %}
             </span>
             {% if column.url %}

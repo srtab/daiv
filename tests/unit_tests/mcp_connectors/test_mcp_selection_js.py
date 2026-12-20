@@ -141,12 +141,15 @@ process.stdout.write(JSON.stringify({
 
 def test_the_trigger_label_says_how_many_are_on_and_when_that_changed():
     body = """
-const texts = { on: "{count} on", changed: "{count} on, changed" };
-const before = page.mcpTriggerLabel(texts);
+const before = page.mcpTriggerLabel();
 page.toggleMcp("grafana");
-process.stdout.write(JSON.stringify([before, page.mcpTriggerLabel(texts)]));
+process.stdout.write(JSON.stringify([before, page.mcpTriggerLabel(), page.mcpGroupCountLabel(false, 2)]));
 """
-    assert _run(MENU + body, catalog=CATALOG) == ["1 on", "2 on, changed"]
+    assert _run(MENU + body, catalog=CATALOG) == [
+        "MCP servers, 1 on",
+        "MCP servers, 2 on, changed from the defaults",
+        "1 of 2 on",
+    ]
 
 
 DOM = """

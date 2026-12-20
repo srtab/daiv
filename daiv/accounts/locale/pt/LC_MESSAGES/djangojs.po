@@ -1,0 +1,20 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Last used"
+msgstr "Usado da última vez"

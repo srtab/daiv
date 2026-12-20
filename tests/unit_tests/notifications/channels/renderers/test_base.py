@@ -3,6 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.utils import translation
+
 import pytest
 from notifications.channels.renderers.base import (
     REPO_BREAKDOWN_LIMIT,
@@ -60,6 +62,10 @@ class TestSharedFormatHelpers:
     )
     def test_fmt_duration(self, value, expected):
         assert fmt_duration(value) == expected
+
+    def test_a_portuguese_message_writes_its_numbers_by_portuguese_conventions(self):
+        with translation.override("pt"):
+            assert (fmt_tokens(1234), fmt_cost(1.234), fmt_duration(3_600_000 + 120)) == ("1,2k", "$1,23", "1.000h 02m")
 
 
 class TestUsageRows:

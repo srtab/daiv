@@ -10,13 +10,12 @@ pytestmark = requires_node
 
 SERVICE_ACCOUNT_PAGE_JS = DAIV_DIR / "dashboard/static/dashboard/js/service-account-page.js"
 SAVE_ERROR = "Couldn't save. Check your connection and try again."
-KEY_PLACEHOLDER = "Key name (e.g. %(name)s production)"
 
 HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const { src, saveError, keyPlaceholder, steps, name = "RT", repositories = [], model = {} } = JSON.parse(
+const { src, steps, name = "RT", repositories = [], model = {} } = JSON.parse(
   readFileSync(0, "utf8"),
 );
 const fetches = [];
@@ -76,14 +75,6 @@ const page = sandbox.window.serviceAccountPage({
   subscriberRemoveUrl: "/api/users/service-accounts/7/subscribers",
   modelUrl: "/api/configuration/service-accounts/7/model",
   ...model,
-  labels: {
-    saveError,
-    keyPlaceholder,
-    removeRepository: "Remove %(slug)s",
-    addSubscriber: "Add subscriber to %(slug)s",
-    removeSubscriber: "Remove %(name)s from %(slug)s's subscribers",
-    removalNote: "Removing it also unsubscribes %(names)s.",
-  },
 });
 const subscriberButton = { getBoundingClientRect: () => ({ bottom: 160, right: 760 }) };
 const addButtons = repositories.map(({ repo_id }) => ({
@@ -186,8 +177,6 @@ def _repository(slug, reachable, subscribers=None):
 def _run(*steps, name="RT", repositories=(), model=None):
     payload = {
         "src": str(SERVICE_ACCOUNT_PAGE_JS),
-        "saveError": SAVE_ERROR,
-        "keyPlaceholder": KEY_PLACEHOLDER,
         "steps": list(steps),
         "name": name,
         "repositories": [_repository(*repository) for repository in repositories],

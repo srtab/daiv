@@ -1,0 +1,55 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 12:02+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "MCP servers, %(count)s on, changed from the defaults"
+msgid_plural "MCP servers, %(count)s on, changed from the defaults"
+msgstr[0] "Servidores MCP, %(count)s ativo, diferente da predefinição"
+msgstr[1] "Servidores MCP, %(count)s ativos, diferente da predefinição"
+
+msgid "MCP servers, %(count)s on"
+msgid_plural "MCP servers, %(count)s on"
+msgstr[0] "Servidores MCP, %(count)s ativo"
+msgstr[1] "Servidores MCP, %(count)s ativos"
+
+msgctxt "MCP servers"
+msgid "%(on)s of %(total)s on"
+msgid_plural "%(on)s of %(total)s on"
+msgstr[0] "%(on)s de %(total)s ativo"
+msgstr[1] "%(on)s de %(total)s ativos"
+
+msgctxt "MCP tools"
+msgid "%(on)s of %(total)s on"
+msgid_plural "%(on)s of %(total)s on"
+msgstr[0] "%(on)s de %(total)s ativa"
+msgstr[1] "%(on)s de %(total)s ativas"
+
+msgid "%(count)s tool found"
+msgid_plural "%(count)s tools found"
+msgstr[0] "%(count)s ferramenta encontrada"
+msgstr[1] "%(count)s ferramentas encontradas"
+
+msgid "%(count)s switched off"
+msgid_plural "%(count)s switched off"
+msgstr[0] "%(count)s desativada"
+msgstr[1] "%(count)s desativadas"
+
+msgid "%(ms)s ms"
+msgstr "%(ms)s ms"
+
+msgid "Couldn't run the test — check your connection and try again."
+msgstr "Não foi possível executar o teste — verifique a ligação e tente novamente."

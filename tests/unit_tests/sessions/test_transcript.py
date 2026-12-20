@@ -37,6 +37,7 @@ from core.constants import (
     RUN_FAILED_MESSAGE,
 )
 from core.provider_failures import failure_message
+from tests.unit_tests import translation_stub
 from tests.unit_tests.sessions.conftest import (
     delegate_segment,
     delegate_turns,
@@ -373,6 +374,38 @@ def test_a_background_run_a_worker_shutdown_interrupted_renders_aborted_marker(t
     ]
     marker = annotate_transcript(turns, runs)[-1]
     assert (marker["status"], marker["message"]) == ("aborted", INTERRUPTED_MESSAGE)
+
+
+@pytest.mark.parametrize(
+    ("trigger_type", "stored", "fields", "expected"),
+    [
+        (SessionOrigin.CHAT, CANCELLED_BY_USER_MESSAGE, {"is_cancelled": True}, ("aborted", "Parado pelo utilizador.")),
+        (
+            SessionOrigin.API_JOB,
+            INTERRUPTED_MESSAGE,
+            {"is_interrupted": True},
+            ("aborted", "A execução foi interrompida."),
+        ),
+        (SessionOrigin.CHAT, "Traceback: raw", {}, ("failed", "A execução falhou.")),
+        (SessionOrigin.DELEGATED_JOB, NOT_RUN_MERGED, {}, ("aborted", "Não executado: merge request integrado")),
+    ],
+)
+def test_a_reloaded_marker_reads_in_the_readers_language_from_its_stored_identifier(
+    trigger_type, stored, fields, expected
+):
+    entries = {
+        CANCELLED_BY_USER_MESSAGE: "Parado pelo utilizador.",
+        INTERRUPTED_MESSAGE: "A execução foi interrompida.",
+        RUN_FAILED_MESSAGE: "A execução falhou.",
+        NOT_RUN_MERGED: "Não executado: merge request integrado",
+    }
+    run = _run("r1", trigger_type=trigger_type, status=RunStatus.FAILED, error_message=stored, **fields)
+
+    with translation_stub.catalog(entries, "pt"):
+        marker = annotate_transcript([_user("h1"), _assistant("a1")], [run])[-1]
+
+    assert (marker["status"], marker["message"]) == expected
+    assert run.error_message == stored
 
 
 def test_message_id_match_flushes_intervening_unowned_segment():

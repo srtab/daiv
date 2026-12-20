@@ -101,7 +101,7 @@
         <p class="filter-context__text">
             <a href="{% url 'insights_spend' %}?scope={{ current_scope }}" class="link font-medium">{% translate "From Spend" %}</a> ·
             {% translate "Sessions with spend" %}
-            {% with start=spend_banner.start|date:"j M Y" end=spend_banner.end|date:"j M Y" %}
+            {% with start=spend_banner.start|date:"DATE_FORMAT" end=spend_banner.end|date:"DATE_FORMAT" %}
             {% if start and end %}{% blocktranslate %}between <b>{{ start }}</b> and <b>{{ end }}</b>{% endblocktranslate %}
             {% elif start %}{% blocktranslate %}since <b>{{ start }}</b>{% endblocktranslate %}
             {% elif end %}{% blocktranslate %}until <b>{{ end }}</b>{% endblocktranslate %}{% endif %}

@@ -12,6 +12,8 @@
  *   open-env-drawer (sent): opens the create drawer with {mode, url} payload.
  */
 document.addEventListener("alpine:init", () => {
+    const SCOPE_LABELS = {user: gettext("User"), global: gettext("Global")};
+
     Alpine.data("envPicker", ({envs = [], selectedId = "", onChangeEvent = "", createUrl = ""} = {}) => ({
         envs: [...envs],
         selectedId: selectedId || "",
@@ -140,11 +142,14 @@ document.addEventListener("alpine:init", () => {
             return env.id === this.selectedId;
         },
 
+        scopeLabel(scope) {
+            return SCOPE_LABELS[scope] || scope;
+        },
+
         get pillLabel() {
-            if (!this.selectedId) return {name: "Auto", scopeTag: ""};
-            const env = this.envs.find(e => e.id === this.selectedId);
-            if (env) return {name: env.name, scopeTag: env.scope};
-            return {name: "Auto", scopeTag: ""};
+            const env = this.selectedId && this.envs.find(e => e.id === this.selectedId);
+            if (env) return {name: env.name, scope: env.scope, scopeTag: this.scopeLabel(env.scope)};
+            return {name: gettext("Auto"), scope: "", scopeTag: ""};
         },
     }));
 });

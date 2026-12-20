@@ -43,7 +43,38 @@
     return repositoryDefaults.get(repo);
   };
 
-  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+  const fill = (text, values) => interpolate(text, values, true);
+  const LABELS = {
+    sources: {
+      repository: gettext("Repository default"),
+      site: gettext("Site default"),
+      each: gettext("Each repository’s default"),
+      account: gettext("Account default"),
+      use: gettext("Use default"),
+    },
+    setInRepository: gettext("Set in %(repo)s’s .daiv.yml"),
+    setByAdmin: gettext("Set by your admin"),
+    pick: gettext("Pick a model"),
+    perRepository: gettext("Per repository"),
+    trigger: gettext("Model, %(name)s"),
+    triggerWithLevel: gettext("Model, %(name)s, %(level)s effort"),
+    searchLoading: gettext("Search models…"),
+    recent: gettext("Recent"),
+    defaultLevel: gettext("Default: %(level)s"),
+    defaultLevelPerRepository: gettext("Default: per repository"),
+    exact: gettext("Use “%(text)s” as an exact name"),
+    exactOn: gettext("Use “%(text)s” on:"),
+    noMatch: gettext("No model matches “%(text)s”."),
+    noMatchExactOn: gettext("No model matches “%(text)s”. Use it as an exact name on:"),
+    catalogFailed: gettext("Couldn’t load the models."),
+    providerFailed: gettext("Couldn’t load %(provider)s’s models."),
+    noneReported: gettext("No models reported"),
+    unavailable: gettext("%(model)s on %(provider)s is no longer available. Pick another."),
+    unavailableModel: gettext("%(model)s is no longer available. Pick another."),
+    repositoryUnavailable: gettext("%(repo)s uses %(model)s on %(provider)s, which is not available. Pick another."),
+    repositoryUnavailableModel: gettext("%(repo)s uses %(model)s, which is not available. Pick another."),
+    pickFirst: gettext("Pick a model first. This site has no default."),
+  };
   const normalize = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const shortName = (spec) => spec.slice(spec.indexOf(":") + 1).split("/").pop();
 
@@ -76,7 +107,7 @@
   document.addEventListener("alpine:init", () => {
     Alpine.data("agentPicker", (config, { inChat = false, closedEvent = "" } = {}) => ({
       providers: config.providers,
-      labels: config.labels,
+      labels: LABELS,
       levels: config.levels,
       spec: config.model,
       effort: config.thinkingLevel,
@@ -379,7 +410,9 @@
       },
 
       get searchPlaceholder() {
-        return this.catalog ? fill(this.labels.search, { count: this.models.length }) : this.labels.searchLoading;
+        if (!this.catalog) return this.labels.searchLoading;
+        const count = this.models.length;
+        return fill(ngettext("Search %(count)s model…", "Search %(count)s models…", count), { count });
       },
 
       // ---------- Moving and picking ----------

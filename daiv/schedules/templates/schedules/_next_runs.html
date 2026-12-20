@@ -25,8 +25,8 @@
                 <span class="next-runs__day">{{ run.at|date:"j" }}</span>
             </span>
             <div class="min-w-0 grow">
-                <p class="next-runs__date">{{ run.at|date:"D, M j" }}</p>
-                <p class="next-runs__time">{{ run.at|date:"H:i T" }}</p>
+                <p class="next-runs__date">{{ run.at|date:"D" }}, {{ run.at|date:"MONTH_DAY_FORMAT" }}</p>
+                <p class="next-runs__time">{{ run.at|date:"TIME_FORMAT" }} {{ run.at|date:"T" }}</p>
             </div>
             {% if not paused %}<span class="next-runs__relative">{{ run.relative }}</span>{% endif %}
         </li>

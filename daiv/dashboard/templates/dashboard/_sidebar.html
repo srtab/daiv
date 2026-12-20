@@ -83,7 +83,7 @@
                title="{{ build_info.sha }}">{{ build_info.sha_short }}</a>
             {% if build_info.build_date %}
               <span aria-hidden="true">&middot;</span>
-              <span title="{{ build_info.build_date|date:'c' }}">{{ build_info.build_date|date:"Y-m-d" }}</span>
+              <span title="{{ build_info.build_date|date:'c' }}">{{ build_info.build_date|date:"DATE_FORMAT" }}</span>
             {% endif %}
           {% endif %}
         </p>

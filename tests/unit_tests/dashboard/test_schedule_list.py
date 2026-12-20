@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 import pytest
 from dashboard.schedule_list import _RANK, COUNT_PHRASES, NARROW_WIDTH, STRIP_LENGTH, ScheduleBoard, ScheduleCounts
@@ -301,6 +301,12 @@ class TestStates:
 
         assert _row(member_user, active, now=NOW).slot_title == "Next run Mon, Dec 7, 09:00"
         assert _row(member_user, failing, now=NOW).slot_title == failing.dispatch_error_message
+
+    def test_a_portuguese_slot_title_writes_the_next_run_day_first(self, member_user):
+        active = make_schedule(member_user, name="active", next_run_at=NOW)
+
+        with translation.override("pt"):
+            assert _row(member_user, active, now=NOW).slot_title.endswith(", 07/12, 09:00")
 
     def test_strip_label(self, member_user):
         schedule = make_schedule(member_user)

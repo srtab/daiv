@@ -1,5 +1,10 @@
 (function () {
-  // ISO date strings ("YYYY-MM-DD") parse as UTC midnight; toLocaleDateString
+  const PAGE_LANG = document.documentElement?.lang || "en";
+  const COUNT_FORMAT = new Intl.NumberFormat(PAGE_LANG);
+  const TOOLTIP_DATE = namedDateFormat("MONTH_DAY_FORMAT", PAGE_LANG, { weekday: "short" });
+  const TICK_DATE = namedDateFormat("MONTH_DAY_FORMAT", PAGE_LANG);
+
+  // ISO date strings ("YYYY-MM-DD") parse as UTC midnight; formatting one
   // then shifts the day back for users west of UTC. Build a local-time Date so
   // the displayed day matches the server-side TruncDate bucket.
   function parseLocalDate(s) {
@@ -29,7 +34,7 @@
         return;
       }
       console.warn("skill-usage-chart: Chart.js failed to load");
-      renderFallback("Chart library could not be loaded.");
+      renderFallback(gettext("Chart library could not be loaded."));
       return;
     }
     const dataNode = document.getElementById("skill-usage-data");
@@ -41,7 +46,7 @@
       series = JSON.parse(dataNode.textContent);
     } catch (err) {
       console.warn("skill-usage-chart: data parse failed", err);
-      renderFallback("Usage data could not be parsed.");
+      renderFallback(gettext("Usage data could not be parsed."));
       return;
     }
 
@@ -56,6 +61,7 @@
     const fontFamily = style.fontFamily || "Geist, sans-serif";
 
     Chart.defaults.font.family = fontFamily;
+    Chart.defaults.locale = PAGE_LANG;
     Chart.defaults.color = tickColor;
 
     const labels = series.map(function (entry) { return entry.day; });
@@ -89,14 +95,12 @@
               cornerRadius: 6,
               callbacks: {
                 title: function (items) {
-                  const d = parseLocalDate(items[0].label);
-                  return d.toLocaleDateString(undefined, {
-                    weekday: "short", day: "numeric", month: "short",
-                  });
+                  return TOOLTIP_DATE.format(parseLocalDate(items[0].label));
                 },
                 label: function (item) {
                   const n = item.parsed.y;
-                  return n === 1 ? "1 invocation" : n + " invocations";
+                  const label = ngettext("%(count)s invocation", "%(count)s invocations", n);
+                  return interpolate(label, { count: COUNT_FORMAT.format(n) }, true);
                 },
               },
             },
@@ -111,8 +115,7 @@
                 autoSkipPadding: 12,
                 callback: function (value, index) {
                   if (index % 5 !== 0 && index !== labels.length - 1) return "";
-                  const d = parseLocalDate(labels[index]);
-                  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+                  return TICK_DATE.format(parseLocalDate(labels[index]));
                 },
               },
             },
@@ -127,7 +130,7 @@
       });
     } catch (err) {
       console.warn("skill-usage-chart: render failed", err);
-      renderFallback("Chart could not be rendered.");
+      renderFallback(gettext("Chart could not be rendered."));
     }
   }
 

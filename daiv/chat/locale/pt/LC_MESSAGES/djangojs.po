@@ -1,0 +1,967 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "You don't have access to this conversation."
+msgstr "Não tem acesso a esta conversa."
+
+msgid "Conversation not found."
+msgstr "Conversa não encontrada."
+
+msgid "Another run is already in progress for this thread. Wait for it to finish, or try again."
+msgstr "Já está em curso outra execução nesta conversa. Aguarde que termine ou tente novamente."
+
+msgid "You can't answer this session now. Reload the page to see why."
+msgstr "Não pode responder a esta sessão agora. Recarregue a página para ver porquê."
+
+msgid "Connection lost — please retry."
+msgstr "Ligação perdida — tente novamente."
+
+msgid "Run failed. Check server logs for details."
+msgstr "A execução falhou. Consulte os registos do servidor para mais detalhes."
+
+msgid "Run was interrupted before completing."
+msgstr "A execução foi interrompida antes de terminar."
+
+msgid "Stopped by user."
+msgstr "Parada pelo utilizador."
+
+msgid "%(provider)s is out of credits, so DAIV couldn't finish this run. An admin needs to top up the %(provider)s account."
+msgstr "O fornecedor %(provider)s ficou sem créditos, por isso o DAIV não conseguiu concluir esta execução. Um administrador precisa de carregar a conta %(provider)s."
+
+msgid "DAIV has reached the spending limit set on its %(provider)s key, so it couldn't finish this run. An admin needs to raise the limit or wait for it to reset."
+msgstr "O DAIV atingiu o limite de gastos definido na sua chave %(provider)s, por isso não conseguiu concluir esta execução. Um administrador precisa de aumentar o limite ou de esperar que seja reposto."
+
+msgid "%(provider)s rejected DAIV's API key, so DAIV couldn't finish this run. An admin needs to update the key in the provider settings."
+msgstr "O fornecedor %(provider)s rejeitou a chave API do DAIV, por isso o DAIV não conseguiu concluir esta execução. Um administrador precisa de atualizar a chave nas definições do fornecedor."
+
+msgid "%(provider)s is rate-limiting DAIV right now. Try again in a few minutes."
+msgstr "O fornecedor %(provider)s está a limitar os pedidos do DAIV neste momento. Tente novamente dentro de alguns minutos."
+
+msgid "%(provider)s is having problems right now. Try again in a few minutes."
+msgstr "O fornecedor %(provider)s está com problemas neste momento. Tente novamente dentro de alguns minutos."
+
+msgid "Request failed (status %(status)s). Please retry."
+msgstr "O pedido falhou (estado %(status)s). Tente novamente."
+
+msgctxt "file change"
+msgid "added"
+msgstr "adicionado"
+
+msgctxt "file change"
+msgid "deleted"
+msgstr "eliminado"
+
+msgctxt "file change"
+msgid "renamed"
+msgstr "renomeado"
+
+msgctxt "file change"
+msgid "modified"
+msgstr "modificado"
+
+msgid "%(count)s file"
+msgid_plural "%(count)s files"
+msgstr[0] "%(count)s ficheiro"
+msgstr[1] "%(count)s ficheiros"
+
+msgid "All steps done"
+msgstr "Todos os passos concluídos"
+
+msgid "Stopped"
+msgstr "Parada"
+
+msgid "Stopped at: %(step)s"
+msgstr "Parada em: %(step)s"
+
+msgid "Files changed"
+msgstr "Ficheiros alterados"
+
+msgid "Context: %(percent)s of %(window)s used"
+msgstr "Contexto: %(percent)s de %(window)s usados"
+
+msgid "Context: %(count)s token used"
+msgid_plural "Context: %(count)s tokens used"
+msgstr[0] "Contexto: %(count)s token usado"
+msgstr[1] "Contexto: %(count)s tokens usados"
+
+msgid "Plenty of room"
+msgstr "Espaço de sobra"
+
+msgid "Getting full — consider a new session"
+msgstr "A ficar cheio — considere uma nova sessão"
+
+msgid "Nearly full — start a new session"
+msgstr "Quase cheio — inicie uma nova sessão"
+
+msgid "Over the window — the next request may be rejected"
+msgstr "Acima da janela — o próximo pedido pode ser rejeitado"
+
+msgid "%(count)s turn"
+msgid_plural "%(count)s turns"
+msgstr[0] "%(count)s turno"
+msgstr[1] "%(count)s turnos"
+
+msgid "%(count)s turn with unrecorded usage"
+msgid_plural "%(count)s turns with unrecorded usage"
+msgstr[0] "%(count)s turno com utilização não registada"
+msgstr[1] "%(count)s turnos com utilização não registada"
+
+msgid "cached"
+msgstr "em cache"
+
+msgid "output"
+msgstr "saída"
+
+msgid "Waiting in queue"
+msgstr "À espera na fila"
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Auto · %(name)s"
+msgstr "Automático · %(name)s"
+
+msgid "A chat holds up to %(max)s repositories. Remove %(count)s to chat."
+msgid_plural "A chat holds up to %(max)s repositories. Remove %(count)s to chat."
+msgstr[0] "Um chat aceita até %(max)s repositórios. Remova %(count)s para usar o chat."
+msgstr[1] "Um chat aceita até %(max)s repositórios. Remova %(count)s para usar o chat."
+
+msgid "A hand-off takes up to %(max)s repositories. Remove %(count)s to hand off."
+msgid_plural "A hand-off takes up to %(max)s repositories. Remove %(count)s to hand off."
+msgstr[0] "Uma delegação aceita até %(max)s repositórios. Remova %(count)s para delegar."
+msgstr[1] "Uma delegação aceita até %(max)s repositórios. Remova %(count)s para delegar."
+
+msgid "%(repo)s is listed twice. A chat holds each repository once."
+msgstr "%(repo)s está listado duas vezes. Um chat aceita cada repositório uma só vez."
+
+msgid "Auto · per repository"
+msgstr "Auto · por repositório"
+
+msgctxt "working line"
+msgid "stopped"
+msgstr "parada"
+
+msgctxt "working line"
+msgid "error"
+msgstr "erro"
+
+msgctxt "working line"
+msgid "catching up on the running session…"
+msgstr "a acompanhar a sessão em curso…"
+
+msgctxt "working line"
+msgid "idle"
+msgstr "inativa"
+
+msgid "just now"
+msgstr "agora mesmo"
+
+msgid "The run stopped responding — refresh to check its final state."
+msgstr "A execução deixou de responder — atualize a página para ver o estado final."
+
+msgid "Lost connection to the server — refresh to continue."
+msgstr "Perdeu-se a ligação ao servidor — atualize a página para continuar."
+
+msgid "The live stream failed — refresh to check the run's state."
+msgstr "A transmissão em direto falhou — atualize a página para ver o estado da execução."
+
+msgid "%(count)s match"
+msgid_plural "%(count)s matches"
+msgstr[0] "%(count)s correspondência"
+msgstr[1] "%(count)s correspondências"
+
+msgid "%(count)s entry"
+msgid_plural "%(count)s entries"
+msgstr[0] "%(count)s entrada"
+msgstr[1] "%(count)s entradas"
+
+msgid "%(count)s result"
+msgid_plural "%(count)s results"
+msgstr[0] "%(count)s resultado"
+msgstr[1] "%(count)s resultados"
+
+msgid "from %(start)s"
+msgstr "a partir de %(start)s"
+
+msgid "to %(end)s"
+msgstr "até %(end)s"
+
+msgid "no matches"
+msgstr "sem correspondências"
+
+msgid "no results"
+msgstr "sem resultados"
+
+msgid "%(size)s B"
+msgstr "%(size)s B"
+
+msgid "%(size)s KB"
+msgstr "%(size)s KB"
+
+msgid "%(size)s MB"
+msgstr "%(size)s MB"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Image"
+msgstr "Imagem"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "File"
+msgstr "Ficheiro"
+
+msgid "Publishing failed."
+msgstr "A publicação falhou."
+
+msgid "detailed"
+msgstr "detalhado"
+
+msgid "truncated"
+msgstr "truncado"
+
+msgid "redirect"
+msgstr "redirecionamento"
+
+msgid "published"
+msgstr "publicado"
+
+msgid "updated"
+msgstr "atualizado"
+
+msgid "read %(count)s file"
+msgid_plural "read %(count)s files"
+msgstr[0] "leu %(count)s ficheiro"
+msgstr[1] "leu %(count)s ficheiros"
+
+msgid "edited %(count)s file"
+msgid_plural "edited %(count)s files"
+msgstr[0] "editou %(count)s ficheiro"
+msgstr[1] "editou %(count)s ficheiros"
+
+msgid "created %(count)s file"
+msgid_plural "created %(count)s files"
+msgstr[0] "criou %(count)s ficheiro"
+msgstr[1] "criou %(count)s ficheiros"
+
+msgid "ran %(count)s command"
+msgid_plural "ran %(count)s commands"
+msgstr[0] "executou %(count)s comando"
+msgstr[1] "executou %(count)s comandos"
+
+msgid "searched for %(count)s pattern"
+msgid_plural "searched for %(count)s patterns"
+msgstr[0] "pesquisou %(count)s padrão"
+msgstr[1] "pesquisou %(count)s padrões"
+
+msgid "listed %(count)s folder"
+msgid_plural "listed %(count)s folders"
+msgstr[0] "listou %(count)s pasta"
+msgstr[1] "listou %(count)s pastas"
+
+msgid "ran %(count)s subagent"
+msgid_plural "ran %(count)s subagents"
+msgstr[0] "executou %(count)s subagente"
+msgstr[1] "executou %(count)s subagentes"
+
+msgid "fetched %(count)s page"
+msgid_plural "fetched %(count)s pages"
+msgstr[0] "obteve %(count)s página"
+msgstr[1] "obteve %(count)s páginas"
+
+msgid "searched the web"
+msgstr "pesquisou na web"
+
+msgid "used a skill"
+msgid_plural "used %(count)s skills"
+msgstr[0] "usou uma competência"
+msgstr[1] "usou %(count)s competências"
+
+msgid "loaded tools"
+msgstr "carregou ferramentas"
+
+msgid "called %(name)s"
+msgid_plural "called %(name)s %(count)s times"
+msgstr[0] "chamou %(name)s"
+msgstr[1] "chamou %(name)s %(count)s vezes"
+
+msgid "used %(name)s"
+msgstr "usou %(name)s"
+
+msgid "opened %(count)s artifact"
+msgid_plural "opened %(count)s artifacts"
+msgstr[0] "abriu %(count)s artefacto"
+msgstr[1] "abriu %(count)s artefactos"
+
+msgid "used the browser"
+msgid_plural "used the browser %(count)s times"
+msgstr[0] "usou o navegador"
+msgstr[1] "usou o navegador %(count)s vezes"
+
+msgid "checked delegated jobs"
+msgid_plural "checked delegated jobs %(count)s times"
+msgstr[0] "consultou as tarefas delegadas"
+msgstr[1] "consultou as tarefas delegadas %(count)s vezes"
+
+msgid "cancelled delegated jobs"
+msgid_plural "cancelled delegated jobs %(count)s times"
+msgstr[0] "cancelou as tarefas delegadas"
+msgstr[1] "cancelou as tarefas delegadas %(count)s vezes"
+
+msgid "used %(count)s tool"
+msgid_plural "used %(count)s tools"
+msgstr[0] "usou %(count)s ferramenta"
+msgstr[1] "usou %(count)s ferramentas"
+
+msgid "reading %(count)s file"
+msgid_plural "reading %(count)s files"
+msgstr[0] "a ler %(count)s ficheiro"
+msgstr[1] "a ler %(count)s ficheiros"
+
+msgid "editing %(count)s file"
+msgid_plural "editing %(count)s files"
+msgstr[0] "a editar %(count)s ficheiro"
+msgstr[1] "a editar %(count)s ficheiros"
+
+msgid "creating %(count)s file"
+msgid_plural "creating %(count)s files"
+msgstr[0] "a criar %(count)s ficheiro"
+msgstr[1] "a criar %(count)s ficheiros"
+
+msgid "running %(count)s command"
+msgid_plural "running %(count)s commands"
+msgstr[0] "a executar %(count)s comando"
+msgstr[1] "a executar %(count)s comandos"
+
+msgid "searching for %(count)s pattern"
+msgid_plural "searching for %(count)s patterns"
+msgstr[0] "a pesquisar %(count)s padrão"
+msgstr[1] "a pesquisar %(count)s padrões"
+
+msgid "listing %(count)s folder"
+msgid_plural "listing %(count)s folders"
+msgstr[0] "a listar %(count)s pasta"
+msgstr[1] "a listar %(count)s pastas"
+
+msgid "running %(count)s subagent"
+msgid_plural "running %(count)s subagents"
+msgstr[0] "a executar %(count)s subagente"
+msgstr[1] "a executar %(count)s subagentes"
+
+msgid "fetching %(count)s page"
+msgid_plural "fetching %(count)s pages"
+msgstr[0] "a obter %(count)s página"
+msgstr[1] "a obter %(count)s páginas"
+
+msgid "searching the web"
+msgstr "a pesquisar na web"
+
+msgid "loading a skill"
+msgid_plural "loading %(count)s skills"
+msgstr[0] "a carregar uma competência"
+msgstr[1] "a carregar %(count)s competências"
+
+msgid "loading tools"
+msgstr "a carregar ferramentas"
+
+msgid "calling %(name)s"
+msgstr "a chamar %(name)s"
+
+msgid "using %(name)s"
+msgstr "a usar %(name)s"
+
+msgid "opening %(count)s artifact"
+msgid_plural "opening %(count)s artifacts"
+msgstr[0] "a abrir %(count)s artefacto"
+msgstr[1] "a abrir %(count)s artefactos"
+
+msgid "using the browser"
+msgstr "a usar o navegador"
+
+msgid "checking delegated jobs"
+msgstr "a consultar as tarefas delegadas"
+
+msgid "cancelling delegated jobs"
+msgstr "a cancelar as tarefas delegadas"
+
+msgid "using %(count)s tool"
+msgid_plural "using %(count)s tools"
+msgstr[0] "a usar %(count)s ferramenta"
+msgstr[1] "a usar %(count)s ferramentas"
+
+msgid "%(first)s · %(second)s"
+msgstr "%(first)s · %(second)s"
+
+msgid "(%(count)s failed)"
+msgid_plural "(%(count)s failed)"
+msgstr[0] "(%(count)s com falha)"
+msgstr[1] "(%(count)s com falha)"
+
+msgid "Worked for %(duration)s"
+msgstr "Trabalhou durante %(duration)s"
+
+msgid "%(count)s step"
+msgid_plural "%(count)s steps"
+msgstr[0] "%(count)s passo"
+msgstr[1] "%(count)s passos"
+
+msgid "Read %(name)s"
+msgstr "Leu %(name)s"
+
+msgid "Reading %(name)s"
+msgstr "A ler %(name)s"
+
+msgid "Edited %(name)s"
+msgstr "Editou %(name)s"
+
+msgid "Editing %(name)s"
+msgstr "A editar %(name)s"
+
+msgid "Created %(name)s"
+msgstr "Criou %(name)s"
+
+msgid "Creating %(name)s"
+msgstr "A criar %(name)s"
+
+msgid "Ran %(command)s"
+msgstr "Executou %(command)s"
+
+msgid "Running %(command)s"
+msgstr "A executar %(command)s"
+
+msgid "Searched for \"%(pattern)s\""
+msgstr "Pesquisou \"%(pattern)s\""
+
+msgid "Searching for \"%(pattern)s\""
+msgstr "A pesquisar \"%(pattern)s\""
+
+msgid "Found files matching %(pattern)s"
+msgstr "Encontrou ficheiros que correspondem a %(pattern)s"
+
+msgid "Finding files matching %(pattern)s"
+msgstr "A procurar ficheiros que correspondem a %(pattern)s"
+
+msgid "Listed %(name)s"
+msgstr "Listou %(name)s"
+
+msgid "Listing %(name)s"
+msgstr "A listar %(name)s"
+
+msgid "Subagent · %(name)s"
+msgstr "Subagente · %(name)s"
+
+msgid "Used skill"
+msgstr "Usou competência"
+
+msgid "Loading skill"
+msgstr "A carregar competência"
+
+msgid "Searched the web"
+msgstr "Pesquisou na web"
+
+msgid "Searching the web"
+msgstr "A pesquisar na web"
+
+msgid "Fetched"
+msgstr "Obteve"
+
+msgid "Fetching"
+msgstr "A obter"
+
+msgid "Loaded tools"
+msgstr "Carregou ferramentas"
+
+msgid "Loading tools"
+msgstr "A carregar ferramentas"
+
+msgid "Opened %(url)s"
+msgstr "Abriu %(url)s"
+
+msgid "Opening %(url)s"
+msgstr "A abrir %(url)s"
+
+msgid "Ran %(count)s browser action"
+msgid_plural "Ran %(count)s browser actions"
+msgstr[0] "Executou %(count)s ação no navegador"
+msgstr[1] "Executou %(count)s ações no navegador"
+
+msgid "Running %(count)s browser action"
+msgid_plural "Running %(count)s browser actions"
+msgstr[0] "A executar %(count)s ação no navegador"
+msgstr[1] "A executar %(count)s ações no navegador"
+
+msgid "Ran a browser script"
+msgstr "Executou um script no navegador"
+
+msgid "Running a browser script"
+msgstr "A executar um script no navegador"
+
+msgid "Read the page"
+msgstr "Leu a página"
+
+msgid "Reading the page"
+msgstr "A ler a página"
+
+msgid "Took a screenshot"
+msgstr "Fez uma captura de ecrã"
+
+msgid "Taking a screenshot"
+msgstr "A fazer uma captura de ecrã"
+
+msgid "Opened artifact"
+msgstr "Abriu artefacto"
+
+msgid "Opening artifact"
+msgstr "A abrir artefacto"
+
+msgid "Published"
+msgstr "Publicou"
+
+msgid "Publishing"
+msgstr "A publicar"
+
+msgid "Delegated jobs"
+msgstr "Delegou tarefas"
+
+msgid "Delegating jobs"
+msgstr "A delegar tarefas"
+
+msgid "Checked delegated jobs"
+msgstr "Consultou as tarefas delegadas"
+
+msgid "Checking delegated jobs"
+msgstr "A consultar as tarefas delegadas"
+
+msgid "Delegated %(count)s job"
+msgid_plural "Delegated %(count)s jobs"
+msgstr[0] "Delegou %(count)s tarefa"
+msgstr[1] "Delegou %(count)s tarefas"
+
+msgid "Cancelled delegated jobs"
+msgstr "Cancelou as tarefas delegadas"
+
+msgid "Cancelling delegated jobs"
+msgstr "A cancelar as tarefas delegadas"
+
+msgid "Asked a question"
+msgstr "Fez uma pergunta"
+
+msgid "Asking a question"
+msgstr "A fazer uma pergunta"
+
+msgid "%(server)s · %(tool)s"
+msgstr "%(server)s · %(tool)s"
+
+msgid "Thinking…"
+msgstr "A pensar…"
+
+msgid "Thought for %(duration)s"
+msgstr "Pensou durante %(duration)s"
+
+msgid "Thought"
+msgstr "Pensou"
+
+msgid "passed"
+msgstr "passou"
+
+msgid "exit %(code)s"
+msgstr "código %(code)s"
+
+msgid "What went wrong"
+msgstr "O que correu mal"
+
+msgid "Changed"
+msgstr "Alterado"
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Loaded into context"
+msgstr "Carregado no contexto"
+
+msgid "Raw"
+msgstr "Em bruto"
+
+msgid "Arguments"
+msgstr "Argumentos"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "Attached"
+msgstr "Anexado"
+
+msgid "Screenshot"
+msgstr "Captura de ecrã"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Audio"
+msgstr "Áudio"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Not saved"
+msgstr "Não guardado"
+
+msgid "Too large to keep"
+msgstr "Demasiado grande para guardar"
+
+msgid "Not kept: the run reached its limit"
+msgstr "Não guardado: a execução atingiu o limite"
+
+msgid "Can't be shown"
+msgstr "Não pode ser mostrado"
+
+msgid "Couldn't be kept"
+msgstr "Não foi possível guardar"
+
+msgid "%(count)s line"
+msgid_plural "%(count)s lines"
+msgstr[0] "%(count)s linha"
+msgstr[1] "%(count)s linhas"
+
+msgid "Too large to load whole: the model saw only a preview. The full result is in %(path)s."
+msgstr "Demasiado grande para carregar por inteiro: o modelo viu apenas uma pré-visualização. O resultado completo está em %(path)s."
+
+msgid "No result: the run ended before this call returned."
+msgstr "Sem resultado: a execução terminou antes de esta chamada responder."
+
+msgid "Show all %(count)s lines"
+msgid_plural "Show all %(count)s lines"
+msgstr[0] "Mostrar todas as %(count)s linhas"
+msgstr[1] "Mostrar todas as %(count)s linhas"
+
+msgid "and %(count)s more"
+msgid_plural "and %(count)s more"
+msgstr[0] "e mais %(count)s"
+msgstr[1] "e mais %(count)s"
+
+msgid "The whole skill, always: skills are never cut to a file."
+msgstr "A competência inteira, sempre: as competências nunca são cortadas para um ficheiro."
+
+msgid "Open %(name)s in Skills ↗"
+msgstr "Abrir %(name)s em Competências ↗"
+
+msgid "Show the whole prompt"
+msgstr "Mostrar o prompt completo"
+
+msgid "What the subagent did inside is not shown."
+msgstr "O que o subagente fez internamente não é mostrado."
+
+msgid "Page"
+msgstr "Página"
+
+msgid "Asked"
+msgstr "Pedido"
+
+msgid "a summary of the page"
+msgstr "um resumo da página"
+
+msgid "Redirected to"
+msgstr "Redirecionado para"
+
+msgid "Jump to first error"
+msgstr "Ir para o primeiro erro"
+
+msgid "%(count)s earlier line not shown"
+msgid_plural "%(count)s earlier lines not shown"
+msgstr[0] "%(count)s linha anterior não mostrada"
+msgstr[1] "%(count)s linhas anteriores não mostradas"
+
+msgid "Open ↗"
+msgstr "Abrir ↗"
+
+msgid "Saved to %(path)s as asked: the model saw only a preview."
+msgstr "Guardado em %(path)s, como pedido: o modelo viu apenas uma pré-visualização."
+
+msgid "read-only tool"
+msgstr "ferramenta só de leitura"
+
+msgid "can change things"
+msgstr "pode alterar coisas"
+
+msgid "%(count)s tool schema"
+msgid_plural "%(count)s tool schemas"
+msgstr[0] "%(count)s esquema de ferramenta"
+msgstr[1] "%(count)s esquemas de ferramentas"
+
+msgid "new"
+msgstr "novo"
+
+msgid "Download"
+msgstr "Transferir"
+
+msgid "Goal"
+msgstr "Objetivo"
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Branch"
+msgstr "Ramo"
+
+msgid "Job"
+msgstr "Tarefa"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Session"
+msgstr "Sessão"
+
+msgid "Session →"
+msgstr "Sessão →"
+
+msgid "default branch"
+msgstr "ramo predefinido"
+
+msgid "starts after this turn"
+msgstr "começa depois deste turno"
+
+msgid "batch %(id)s · %(count)s started"
+msgid_plural "batch %(id)s · %(count)s started"
+msgstr[0] "lote %(id)s · iniciadas: %(count)s"
+msgstr[1] "lote %(id)s · iniciadas: %(count)s"
+
+msgid "No job started."
+msgstr "Nenhuma tarefa foi iniciada."
+
+msgid "batch %(id)s"
+msgstr "lote %(id)s"
+
+msgid "merge request"
+msgstr "merge request"
+
+msgid "Show the whole reply"
+msgstr "Mostrar a resposta completa"
+
+msgctxt "delegated jobs card"
+msgid "Delegated jobs"
+msgstr "Tarefas delegadas"
+
+msgid "Couldn't delegate: %(error)s"
+msgstr "Não foi possível delegar: %(error)s"
+
+msgid "The call didn't finish."
+msgstr "A chamada não terminou."
+
+msgid "Queued"
+msgstr "Em fila"
+
+msgid "Starts after this turn"
+msgstr "Começa depois deste turno"
+
+msgid "Running"
+msgstr "A executar"
+
+msgid "Waiting for an answer"
+msgstr "À espera de uma resposta"
+
+msgid "Stopping"
+msgstr "A parar"
+
+msgid "Finished"
+msgstr "Concluída"
+
+msgctxt "delegated job state"
+msgid "Failed"
+msgstr "Falhada"
+
+msgid "Cancelled"
+msgstr "Cancelada"
+
+msgid "Lost"
+msgstr "Perdida"
+
+msgid "Not run: merge request merged"
+msgstr "Não executado: merge request fundido"
+
+msgid "Not run: merge request closed"
+msgstr "Não executado: merge request fechado"
+
+msgid "Not run: session archived"
+msgstr "Não executado: sessão arquivada"
+
+msgid "Leg follow-up"
+msgstr "Continuação de tarefa delegada"
+
+msgid "%(count)s MR"
+msgid_plural "%(count)s MRs"
+msgstr[0] "%(count)s MR"
+msgstr[1] "%(count)s MRs"
+
+msgid "Suggested answer"
+msgstr "Resposta sugerida"
+
+msgid "Committing changes"
+msgstr "A submeter as alterações"
+
+msgid "Creating merge request"
+msgstr "A criar o merge request"
+
+msgid "Merge conflicts are left in the changed files"
+msgstr "Ficaram conflitos de merge nos ficheiros alterados"
+
+msgid "The merge request isn't created yet"
+msgstr "O merge request ainda não foi criado"
+
+msgid "The push was rejected"
+msgstr "O envio foi rejeitado"
+
+msgid "The merge request couldn't be created"
+msgstr "Não foi possível criar o merge request"
+
+msgid "Couldn't publish the changes"
+msgstr "Não foi possível publicar as alterações"
+
+msgid "Chat message"
+msgstr "Mensagem de chat"
+
+msgid "Mention"
+msgstr "Menção"
+
+msgid "Follow-up job"
+msgstr "Tarefa de continuação"
+
+msgid "Delegated jobs finished"
+msgstr "Tarefas delegadas concluídas"
+
+msgid "CI failed"
+msgstr "CI falhou"
+
+msgid "CI passed"
+msgstr "CI passou"
+
+msgid "CI stopped"
+msgstr "CI parada"
+
+msgid "Branch pushed"
+msgstr "Ramo enviado"
+
+msgid "Published by another session"
+msgstr "Publicado por outra sessão"
+
+msgid "Merge request merged"
+msgstr "Merge request fundido"
+
+msgid "Merge request closed"
+msgstr "Merge request fechado"
+
+msgid "Comment"
+msgstr "Comentário"
+
+msgid "Delegated session CI"
+msgstr "CI da sessão delegada"
+
+msgid "Notice"
+msgstr "Aviso"
+
+msgid "Merge request job"
+msgstr "Tarefa de merge request"
+
+msgid "Submodule merged"
+msgstr "Submódulo fundido"
+
+msgid "%(kind)s not handled"
+msgstr "Não tratado: %(kind)s"
+
+msgid "Up next"
+msgstr "A seguir"
+
+msgid "What happens next, in order. Updates under the next run are passed to it; they don't start a run on their own."
+msgstr "O que acontece a seguir, por ordem. As atualizações sob a próxima execução são-lhe passadas; não iniciam uma execução por si só."
+
+msgctxt "who a queued run is for"
+msgid "you"
+msgstr "você"
+
+msgid "Next run · as %(who)s"
+msgstr "Próxima execução · como %(who)s"
+
+msgid "Next run"
+msgstr "Próxima execução"
+
+msgid "Then · as %(who)s"
+msgstr "Depois · como %(who)s"
+
+msgid "Then"
+msgstr "Depois"
+
+msgid "starts when this one ends"
+msgstr "começa quando esta terminar"
+
+msgid "starting"
+msgstr "a iniciar"
+
+msgid "after your run"
+msgstr "depois da sua execução"
+
+msgid "after %(who)s's run"
+msgstr "depois da execução de %(who)s"
+
+msgid "The next run will be told:"
+msgstr "A próxima execução será informada de:"
+
+msgid "The next run on %(branch)s will be told:"
+msgstr "A próxima execução em %(branch)s será informada de:"
+
+msgctxt "kind of request"
+msgid "Chat"
+msgstr "Chat"
+
+msgid "API job"
+msgstr "Tarefa via API"
+
+msgid "MCP job"
+msgstr "Tarefa via MCP"
+
+msgctxt "a message DAIV received"
+msgid "Received"
+msgstr "Recebido"
+
+msgid "CI · !%(iid)s"
+msgstr "CI · !%(iid)s"
+
+msgid "CI"
+msgstr "CI"
+
+msgid "Show request"
+msgstr "Mostrar pedido"
+
+msgid "Hide request"
+msgstr "Ocultar pedido"
+
+msgctxt "duration"
+msgid "%(seconds)ss"
+msgstr "%(seconds)s s"
+
+msgctxt "duration"
+msgid "%(minutes)sm %(seconds)ss"
+msgstr "%(minutes)s min %(seconds)s s"
+
+msgctxt "duration"
+msgid "%(hours)sh %(minutes)sm"
+msgstr "%(hours)s h %(minutes)s min"

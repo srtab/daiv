@@ -25,14 +25,17 @@ document.addEventListener("alpine:init", () => {
         return "pending";
     }
 
+    const STATUS_LABELS = {
+        SUCCESSFUL: gettext("Done"),
+        FAILED: gettext("Failed"),
+        RUNNING: gettext("Running"),
+        QUEUED: gettext("Queued"),
+        WAITING_INPUT: gettext("Needs input"),
+        STOPPED: gettext("Stopped"),
+    };
+
     function statusLabelFor(status) {
-        if (status === "SUCCESSFUL") return "Done";
-        if (status === "FAILED") return "Failed";
-        if (status === "RUNNING") return "Running";
-        if (status === "QUEUED") return "Queued";
-        if (status === "WAITING_INPUT") return "Needs input";
-        if (status === "STOPPED") return "Stopped";
-        return "Pending";
+        return Object.hasOwn(STATUS_LABELS, status) ? STATUS_LABELS[status] : gettext("Pending");
     }
 
     function variantClassMap(prefix, active) {

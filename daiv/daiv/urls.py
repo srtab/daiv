@@ -11,7 +11,7 @@ from oauth2_provider import views as oauth2_views
 from skills import urls as skills_urls
 
 from accounts.views import PreferencesView
-from core.views import HealthCheckView, VersionView
+from core.views import HealthCheckView, JavaScriptCatalogView, VersionView
 from daiv.api import api
 from daiv.llms import llms_txt
 
@@ -58,6 +58,7 @@ urlpatterns = [
     path(".well-known/oauth-authorization-server", oauth_metadata, name="oauth_metadata"),
     path("-/alive/", HealthCheckView.as_view(), name="health_check"),
     path("-/version/", VersionView.as_view(), name="version"),
+    path("jsi18n/<slug:lang>/<slug:version>.js", JavaScriptCatalogView.as_view(), name="javascript-catalog"),
     path("llms.txt", llms_txt, name="llms_txt"),
     path(
         "sitemap.xml",

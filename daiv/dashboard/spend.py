@@ -19,7 +19,7 @@ from sessions.filters import SCOPE_MINE
 from sessions.managers import RUN_SPEND
 from sessions.models import Run, RunStatus, Session, SessionOrigin, SpendRecord, SpendTask
 from sessions.spend_ledger import DAIV_PERSON, SpendLedger
-from sessions.templatetags.session_tags import cost_text, format_cost, format_tokens
+from sessions.templatetags.session_tags import cost_text, format_tokens
 
 from dashboard.insights import _rate_change, _relative_change, format_pct, pct, session_list_url, stacked_chart
 
@@ -523,7 +523,7 @@ class SpendReport:
     def usd(value: Decimal | None) -> str:
         if value is None:
             return "—"
-        return format_cost(value) if value else "$0.00"
+        return cost_text(value, floor=False)
 
     @staticmethod
     def cache_tag(rate: int | None) -> str:

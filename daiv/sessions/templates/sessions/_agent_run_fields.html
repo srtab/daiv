@@ -1,13 +1,10 @@
 {% load i18n %}
-{% translate "Repository already in the list: __LABEL__." as conflict_message_template %}
 
 <div x-data='promptBox({
         initialRepos: {{ form.repos.value|default:"[]" }},
         maxRepos: {{ max_repos }},
         repoPickerUrl: "{% url 'codebase:picker-repositories' %}",
         branchPickerTemplate: "{% url 'codebase:picker-branches' slug='__SLUG__' %}",
-        conflictMessageTemplate: "{{ conflict_message_template|escapejs }}",
-        {% include "codebase/_repo_picker_labels.html" %}
      })'
      class="run-prompt">
 

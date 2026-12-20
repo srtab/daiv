@@ -1,4 +1,4 @@
-{% load icon_tags %}
+{% load i18n icon_tags %}
 {% comment %}A key just created, shown once: ``new_key`` is the raw key, ``spacing`` the margin above it.{% endcomment %}
 <div class="notice notice--clear {{ spacing }} rounded-2xl p-6" data-testid="new-api-key">
     {% icon "check-circle" "notice__icon h-5 w-5" %}
@@ -7,9 +7,10 @@
         <p class="notice__body mt-1">Copy it now — you won't be able to see it again.</p>
         <div class="mt-3 flex items-center gap-2">
             <code id="new-key" class="block flex-1 overflow-x-auto rounded-lg border border-border bg-ground px-4 py-2.5 font-mono text-sm text-text-strong">{{ new_key }}</code>
-            <button onclick="navigator.clipboard.writeText(document.getElementById('new-key').textContent);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',2000)"
+            <button onclick="navigator.clipboard.writeText(document.getElementById('new-key').textContent);this.textContent=this.dataset.copied;setTimeout(()=>this.textContent=this.dataset.copy,2000)"
+                    data-copy="{% translate "Copy" %}" data-copied="{% translate "Copied!" %}"
                     class="btn-secondary btn-sm shrink-0">
-                Copy
+                {% translate "Copy" %}
             </button>
         </div>
     </div>

@@ -31,7 +31,7 @@ Context comes from `skills.pages.SkillPageMixin`.
             {% else %}
             <span>{% translate "(unknown)" %}</span>
             {% endif %}
-            <span class="font-mono tabular-nums">&middot; {{ skill.global_skill.modified|date:"Y-m-d H:i" }} &middot; {{ skill.global_skill.size_bytes|filesizeformat }}</span>
+            <span class="font-mono tabular-nums">&middot; {{ skill.global_skill.modified|date:"DATETIME_FORMAT" }} &middot; {{ skill.global_skill.size_bytes|filesizeformat }}</span>
         </div>
         {% endif %}
     </div>

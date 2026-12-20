@@ -1,7 +1,4 @@
 {% load i18n %}
-{% translate "{count} tool found" as one_tool_found %}
-{% translate "{count} tools found" as tools_found %}
-{% translate "{count} switched off" as switched_off %}
 <section class="panel next-runs schedule-page__next" aria-labelledby="mcp-create-checks-title">
     <div class="next-runs__head">
         <h2 id="mcp-create-checks-title" class="label-caps text-text-faint">{% translate "Before you create" %}</h2>
@@ -41,10 +38,8 @@
         <li class="mcp-check" x-show="toolNames.length" x-cloak>
             <span class="status-dot status-dot-success mcp-check__dot"></span>
             <span>
-                <span class="mcp-check__title"
-                      x-text="(toolNames.length === 1 ? '{{ one_tool_found|escapejs }}' : '{{ tools_found|escapejs }}').replace('{count}', toolNames.length)"></span>
-                <span class="mcp-check__detail"
-                      x-text="'{{ switched_off|escapejs }}'.replace('{count}', toolNames.length - on.length)"></span>
+                <span class="mcp-check__title" x-text="toolsFoundLabel"></span>
+                <span class="mcp-check__detail" x-text="switchedOffLabel"></span>
             </span>
         </li>
     </ul>

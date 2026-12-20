@@ -67,12 +67,26 @@
         return this._countMcpOn(this.mcpCatalog);
       },
 
-      mcpTriggerLabel({ on, changed }) {
-        return (this.mcpDirty ? changed : on).replace("{count}", this.mcpOnCount);
+      mcpTriggerLabel() {
+        const count = this.mcpOnCount;
+        const label = this.mcpDirty
+          ? ngettext(
+              "MCP servers, %(count)s on, changed from the defaults",
+              "MCP servers, %(count)s on, changed from the defaults",
+              count,
+            )
+          : ngettext("MCP servers, %(count)s on", "MCP servers, %(count)s on", count);
+        return interpolate(label, { count }, true);
       },
 
       mcpGroupOnCount(isDefault) {
         return this._countMcpOn(this.mcpCatalog.filter((s) => s.is_default === isDefault));
+      },
+
+      mcpGroupCountLabel(isDefault, total) {
+        const on = this.mcpGroupOnCount(isDefault);
+        const label = npgettext("MCP servers", "%(on)s of %(total)s on", "%(on)s of %(total)s on", on);
+        return interpolate(label, { on, total }, true);
       },
 
       mcpMatches(name) {

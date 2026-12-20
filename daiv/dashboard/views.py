@@ -14,7 +14,6 @@ from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
-from django.utils.translation import gettext
 from django.views.generic import DetailView, ListView, TemplateView, View
 
 from notifications.needs_you import NeedsYou
@@ -373,17 +372,6 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
                 "model": page_view.default_model,
                 "thinkingLevel": account.default_agent_thinking_level,
                 "cantRun": account.default_model_failing_since is not None,
-                "labels": {
-                    "active": gettext("Active"),
-                    "inactive": gettext("Inactive"),
-                    "cantRun": gettext("Can't run"),
-                    "saveError": gettext("Couldn't save. Check your connection and try again."),
-                    "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
-                    "removeRepository": gettext("Remove %(slug)s"),
-                    "addSubscriber": gettext("Add subscriber to %(slug)s"),
-                    "removeSubscriber": gettext("Remove %(name)s from %(slug)s's subscribers"),
-                    "removalNote": gettext("Removing it also unsubscribes %(names)s."),
-                },
             },
             **page,
         )

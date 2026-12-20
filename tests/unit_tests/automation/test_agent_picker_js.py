@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from automation.picker.context import AgentPicker
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -125,7 +124,6 @@ def drive(body: str, *, options: dict | None = None, catalog: Any = CATALOG, def
             "required": default["source"] != "use",
             "recent": ["openrouter:z-ai/glm-5.4", "anthropic:claude-opus-5-5"],
             "levels": LEVELS,
-            "labels": AgentPicker._labels(),
             **config,
         },
         "options": options or {},
