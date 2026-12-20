@@ -94,7 +94,8 @@ make lint                # check only: ruff, pyproject-fmt, Djade, the import co
 make lint-typing         # ty over daiv/ in the full environment; CI gate
 make lint-imports        # the import contracts in .importlinter; part of make lint
 make lint-design         # the design.md linter on DESIGN.md (npx, needs Node); not part of make lint, but a CI gate
-make test                # the unit suite with coverage; CI gate
+make test                # the unit suite with coverage, which also checks that templates and scripts mark their text; CI gate
+make check-translations  # every shipped language's catalogs, refreshed in a temporary copy: none stale, fuzzy, conflicting or broken; CI gate
 uv run --only-group=dev djade --target-version 6.0 <file>   # a new template: make lint sees tracked files only, CI sees it
 uv run --only-group=dev prek run <hook> --all-files         # the git hooks; pre-commit cannot parse .pre-commit-config.yaml
 make makemessages        # rewrites every app's .po catalog; git restore the ones your change did not touch
