@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from django.views.generic.base import ContextMixin
@@ -117,8 +118,11 @@ class ScheduleCreateView(
     model = ScheduledJob
     form_class = ScheduledJobCreateForm
     template_name = "schedules/schedule_detail.html"
-    success_message = "Schedule '%(name)s' created."
-    breadcrumbs = [{"label": "Schedules", "url": reverse_lazy("schedule_list")}, {"label": "New schedule", "url": None}]
+    success_message = gettext_lazy("Schedule '%(name)s' created.")
+    breadcrumbs = [
+        {"label": gettext_lazy("Schedules"), "url": reverse_lazy("schedule_list")},
+        {"label": gettext_lazy("New schedule"), "url": None},
+    ]
 
     # Both are read from several of the request's hooks (``get_initial`` runs inside
     # ``get_form_kwargs``), so resolve each once per request rather than per caller.
@@ -177,7 +181,7 @@ class ScheduleUpdateView(
     model = ScheduledJob
     form_class = ScheduledJobUpdateForm
     template_name = "schedules/schedule_detail.html"
-    success_message = "Schedule '%(name)s' updated."
+    success_message = gettext_lazy("Schedule '%(name)s' updated.")
 
     def get(self, request, *args, **kwargs):
         response = super().get(request, *args, **kwargs)
@@ -205,7 +209,7 @@ class ScheduleUpdateView(
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Schedules", "url": reverse("schedule_list")},
+            {"label": _("Schedules"), "url": reverse("schedule_list")},
             {"label": f'"{self.object.name}"', "url": None},
         ]
 
@@ -263,7 +267,10 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
         schedule = get_object_or_404(self.get_queryset(), pk=pk)
         back = safe_next(request, reverse("schedule_list"))
         if schedule.is_fired_one_off:
-            messages.error(request, f"Schedule '{schedule.name}' already ran once. Duplicate it to run it again.")
+            messages.error(
+                request,
+                _("Schedule '%(name)s' already ran once. Duplicate it to run it again.") % {"name": schedule.name},
+            )
             return redirect(back)
         repos = [RepoTarget(repo_id=r["repo_id"], ref=r["ref"]) for r in schedule.repos]
         # Resolve against the schedule owner, not request.user, so admin "Run now" picks the
@@ -276,7 +283,9 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
         defaults = fill_account_defaults(schedule.user, schedule.agent_model, schedule.agent_thinking_level)
         if defaults.default_unusable:
             cause = schedule.unusable_default_model_cause(defaults.default_model)
-            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {cause}")
+            messages.error(
+                request, _("Schedule '%(name)s' was not triggered: %(cause)s") % {"name": schedule.name, "cause": cause}
+            )
             return redirect(back)
         try:
             result = submit_batch_runs(
@@ -290,20 +299,29 @@ class ScheduleRunNowView(_ScheduleOwnerMixin, LoginRequiredMixin, View):
                 mcp_overrides=schedule.mcp_overrides,
             )
         except RepoAccessError as err:
-            messages.error(request, f"Schedule '{schedule.name}' was not triggered: {err.named()}")
+            messages.error(
+                request,
+                _("Schedule '%(name)s' was not triggered: %(cause)s") % {"name": schedule.name, "cause": err.named()},
+            )
             return redirect(back)
         except Exception:
             logger.exception("Failed to enqueue run-now for schedule pk=%d (%s)", schedule.pk, schedule.name)
-            messages.error(request, f"Failed to trigger schedule '{schedule.name}'. Please try again.")
+            messages.error(
+                request, _("Failed to trigger schedule '%(name)s'. Please try again.") % {"name": schedule.name}
+            )
             return redirect(back)
 
         if result.runs:
             defaults.accepted()
         if result.failed:
             failed_ids = ", ".join(f.repo_id for f in result.failed)
-            messages.warning(request, f"Schedule '{schedule.name}' triggered with failures: {failed_ids}.")
+            messages.warning(
+                request,
+                _("Schedule '%(name)s' triggered with failures: %(repos)s.")
+                % {"name": schedule.name, "repos": failed_ids},
+            )
         else:
-            messages.success(request, f"Schedule '{schedule.name}' triggered successfully.")
+            messages.success(request, _("Schedule '%(name)s' triggered successfully.") % {"name": schedule.name})
 
         if len(result.runs) == 1 and not result.failed:
             return redirect("session_detail", thread_id=result.runs[0].session_id)
@@ -354,7 +372,7 @@ class ScheduleUnsubscribeView(LoginRequiredMixin, View):
         if not schedule.subscribers.filter(pk=request.user.pk).exists():
             raise Http404
         schedule.subscribers.remove(request.user)
-        messages.success(request, f"You are no longer subscribed to '{schedule.name}'.")
+        messages.success(request, _("You are no longer subscribed to '%(name)s'.") % {"name": schedule.name})
         return redirect(safe_next(request, reverse("session_list")))
 
 
@@ -362,16 +380,16 @@ class ScheduleDeleteView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     model = ScheduledJob
     template_name = "schedules/schedule_confirm_delete.html"
     success_url = reverse_lazy("schedule_list")
-    success_message = "Schedule deleted."
+    success_message = gettext_lazy("Schedule deleted.")
 
     def get_success_message(self, cleaned_data: dict) -> str:
-        return f"Schedule '{self.object.name}' deleted."
+        return _("Schedule '%(name)s' deleted.") % {"name": self.object.name}
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Schedules", "url": reverse("schedule_list")},
+            {"label": _("Schedules"), "url": reverse("schedule_list")},
             {"label": f'"{self.object.name}"', "url": reverse("schedule_detail", args=[self.object.pk])},
-            {"label": "Delete", "url": None},
+            {"label": _("Delete"), "url": None},
         ]
 
 
@@ -380,7 +398,10 @@ class ScheduleTemplateListView(BreadcrumbMixin, AdminRequiredMixin, ListView):
     template_name = "schedules/template_list.html"
     context_object_name = "templates"
     paginate_by = 25
-    breadcrumbs = [{"label": "Schedules", "url": reverse_lazy("schedule_list")}, {"label": "Templates", "url": None}]
+    breadcrumbs = [
+        {"label": gettext_lazy("Schedules"), "url": reverse_lazy("schedule_list")},
+        {"label": gettext_lazy("Templates"), "url": None},
+    ]
 
     def get_queryset(self):
         return ScheduleTemplate.objects.only(*ScheduleTemplate.PICKER_FIELDS)
@@ -409,11 +430,11 @@ class ScheduleTemplateCreateView(
     form_class = ScheduleTemplateForm
     template_name = "schedules/template_form.html"
     success_url = reverse_lazy("schedule_template_list")
-    success_message = "Template '%(name)s' created."
+    success_message = gettext_lazy("Template '%(name)s' created.")
     breadcrumbs = [
-        {"label": "Schedules", "url": reverse_lazy("schedule_list")},
-        {"label": "Templates", "url": reverse_lazy("schedule_template_list")},
-        {"label": "New template", "url": None},
+        {"label": gettext_lazy("Schedules"), "url": reverse_lazy("schedule_list")},
+        {"label": gettext_lazy("Templates"), "url": reverse_lazy("schedule_template_list")},
+        {"label": gettext_lazy("New template"), "url": None},
     ]
 
     def form_valid(self, form):
@@ -428,12 +449,12 @@ class ScheduleTemplateUpdateView(
     form_class = ScheduleTemplateForm
     template_name = "schedules/template_form.html"
     success_url = reverse_lazy("schedule_template_list")
-    success_message = "Template '%(name)s' updated."
+    success_message = gettext_lazy("Template '%(name)s' updated.")
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Schedules", "url": reverse("schedule_list")},
-            {"label": "Templates", "url": reverse("schedule_template_list")},
+            {"label": _("Schedules"), "url": reverse("schedule_list")},
+            {"label": _("Templates"), "url": reverse("schedule_template_list")},
             {"label": f'"{self.object.name}"', "url": None},
         ]
 
@@ -468,7 +489,7 @@ class ScheduleTemplateDeleteView(BreadcrumbMixin, AdminRequiredMixin, SuccessMes
     success_url = reverse_lazy("schedule_template_list")
 
     def get_success_message(self, cleaned_data: dict) -> str:
-        return f"Template '{self.object.name}' deleted."
+        return _("Template '%(name)s' deleted.") % {"name": self.object.name}
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -481,8 +502,8 @@ class ScheduleTemplateDeleteView(BreadcrumbMixin, AdminRequiredMixin, SuccessMes
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Schedules", "url": reverse("schedule_list")},
-            {"label": "Templates", "url": reverse("schedule_template_list")},
+            {"label": _("Schedules"), "url": reverse("schedule_list")},
+            {"label": _("Templates"), "url": reverse("schedule_template_list")},
             {"label": f'"{self.object.name}"', "url": reverse("schedule_template_update", args=[self.object.pk])},
-            {"label": "Delete", "url": None},
+            {"label": _("Delete"), "url": None},
         ]

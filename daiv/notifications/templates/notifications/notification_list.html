@@ -40,7 +40,7 @@
   </div>
 {% else %}
   <nav aria-label="{% translate 'Updates' %}" class="segmented-nav mt-4">
-    <a href="?tab=updates" class="segmented-nav__item" {% if not unread_only %}aria-current="page"{% endif %}>{% translate "All" %}</a>
+    <a href="?tab=updates" class="segmented-nav__item" {% if not unread_only %}aria-current="page"{% endif %}>{% translate "All" context "notifications" %}</a>
     <a href="?tab=updates&unread=1" class="segmented-nav__item" {% if unread_only %}aria-current="page"{% endif %}>{% translate "Unread" %}</a>
   </nav>
 

@@ -27,11 +27,19 @@ Context:
         {% endblocktranslate %}
         {% if your_week.merge_requests_total %}
         ·
-        {% blocktranslate trimmed count total=your_week.merge_requests_total with mr=ways.mr_term %}
-        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> {{ mr }} worked on
+        {% if ways.on_github %}
+        {% blocktranslate trimmed count total=your_week.merge_requests_total %}
+        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> pull request worked on
         {% plural %}
-        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> {{ mr }}s worked on
+        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> pull requests worked on
         {% endblocktranslate %}
+        {% else %}
+        {% blocktranslate trimmed count total=your_week.merge_requests_total %}
+        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> merge request worked on
+        {% plural %}
+        <span class="font-mono font-semibold text-text-strong">{{ total }}</span> merge requests worked on
+        {% endblocktranslate %}
+        {% endif %}
         {% endif %}
     </p>
     <div class="mt-4">
@@ -41,7 +49,7 @@ Context:
     {% if your_week.merge_requests %}
     <div class="mt-5 border-t border-border pt-4">
         <h3 class="mb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-text-faint">
-            {% blocktranslate with mr=ways.mr_term %}{{ mr }}s DAIV worked on{% endblocktranslate %}
+            {% if ways.on_github %}{% translate "pull requests DAIV worked on" %}{% else %}{% translate "merge requests DAIV worked on" %}{% endif %}
         </h3>
         <ul class="space-y-1">
             {% for mr in your_week.merge_requests %}

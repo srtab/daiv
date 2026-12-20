@@ -40,7 +40,7 @@
     <nav class="segmented-nav" aria-label="{% translate 'Memory status' %}">
       <a href="{% querystring status=None page=None %}" class="segmented-nav__item"
          @click.prevent="setStatus('')" :aria-current="status === '' ? 'true' : null"
-         {% if not current_status %}aria-current="true"{% endif %}>{% translate "All" %}</a>
+         {% if not current_status %}aria-current="true"{% endif %}>{% translate "All" context "memories" %}</a>
       {% for value, label in statuses %}
       <a href="{% querystring status=value page=None %}" class="segmented-nav__item"
          @click.prevent="setStatus('{{ value }}')" :aria-current="status === '{{ value }}' ? 'true' : null"

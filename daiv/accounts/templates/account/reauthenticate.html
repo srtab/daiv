@@ -1,16 +1,16 @@
 {% extends "base_app.html" %}
-{% load icon_tags %}
+{% load i18n icon_tags %}
 
-{% block title %}Confirm access — DAIV{% endblock %}
+{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Confirm access</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
         <p class="page-lede">
-            Enter your password before changing your security settings.
+            {% translate "Enter your password before changing your security settings." %}
         </p>
     </div>
 </div>
@@ -26,7 +26,7 @@
     {% endif %}
     <div>
         <label for="{{ form.password.auto_id }}" class="field-label mb-1.5">
-            Password
+            {% translate "Password" %}
         </label>
         <input type="password" name="{{ form.password.html_name }}" id="{{ form.password.auto_id }}"
                required autocomplete="current-password" class="w-full">
@@ -36,14 +36,14 @@
     </div>
     {{ redirect_field }}
     <div class="mt-6 flex items-center gap-3">
-        <button type="submit" class="btn-accent">Confirm</button>
-        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">Cancel</a>
+        <button type="submit" class="btn-accent">{% translate "Confirm" %}</button>
+        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
 
 {% if reauthentication_alternatives %}
 <div class="mt-6">
-    <p class="mb-3 text-[13px] font-medium text-text">Other ways to confirm</p>
+    <p class="mb-3 text-[13px] font-medium text-text">{% translate "Other ways to confirm" %}</p>
     <div class="flex flex-wrap items-center gap-3">
         {% for alt in reauthentication_alternatives %}
         <a href="{{ alt.url }}" class="btn-secondary">{{ alt.description }}</a>

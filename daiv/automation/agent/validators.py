@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from django.utils.translation import gettext
+
 from automation.agent.model_spec import parse_model_spec
 from codebase.repo_config import RepositoryConfig
 from core.models import ThinkingLevelChoices
@@ -56,11 +58,15 @@ def validate_agent_override(agent_model: str | None, agent_thinking_level: str |
             raise AgentOverrideError(str(err)) from err
         if not resolved.row.is_enabled:
             raise AgentOverrideError(
-                f"Provider '{resolved.row.slug}' is disabled. Enable it or pick a model from another provider."
+                gettext("Provider '%(slug)s' is disabled. Enable it or pick a model from another provider.")
+                % {"slug": resolved.row.slug}
             )
 
     if level and level not in _VALID_LEVELS:
-        raise AgentOverrideError(f"Invalid thinking level '{level}'. Valid: {', '.join(sorted(_VALID_LEVELS))}.")
+        raise AgentOverrideError(
+            gettext("Invalid thinking level '%(level)s'. Valid: %(levels)s.")
+            % {"level": level, "levels": ", ".join(sorted(_VALID_LEVELS))}
+        )
 
     return model, level
 
@@ -73,12 +79,6 @@ def is_usable_default(agent_model: str) -> bool:
     except AgentOverrideError:
         return False
     return bool(model) and parse_model_spec(model).row.api_key is not None
-
-
-_NO_MODEL_AVAILABLE_MSG = (
-    "No agent model specified and no system default is configured{unset}. "
-    "Pass `agent_model` explicitly, or ask an administrator to set the system default."
-)
 
 
 def ensure_agent_model_available(agent_model: str, repo_ids: Iterable[str]) -> None:
@@ -97,9 +97,22 @@ def ensure_agent_model_available(agent_model: str, repo_ids: Iterable[str]) -> N
         return
     repo_ids = list(repo_ids)
     unset = [repo_id for repo_id in repo_ids if not _may_set_agent_model(repo_id)]
-    if unset or not repo_ids:
-        named = f", and these repositories set none in .daiv.yml: {', '.join(unset)}" if unset else ""
-        raise AgentOverrideError(_NO_MODEL_AVAILABLE_MSG.format(unset=named))
+    if unset:
+        raise AgentOverrideError(
+            gettext(
+                "No agent model specified and no system default is configured, and these repositories set none in "
+                ".daiv.yml: %(repos)s. Pass `agent_model` explicitly, or ask an administrator to set the system "
+                "default."
+            )
+            % {"repos": ", ".join(unset)}
+        )
+    if not repo_ids:
+        raise AgentOverrideError(
+            gettext(
+                "No agent model specified and no system default is configured. Pass `agent_model` explicitly, or ask "
+                "an administrator to set the system default."
+            )
+        )
 
 
 def _may_set_agent_model(repo_id: str) -> bool:

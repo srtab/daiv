@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{% if object %}Edit Template{% else %}New Template{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object %}{% translate "Edit Template" %}{% else %}{% translate "New Template" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
@@ -16,9 +16,9 @@
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}Edit template{% else %}New template{% endif %}</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit template" %}{% else %}{% translate "New template" %}{% endif %}</h1>
     <p class="page-lede">
-        {% if object %}Update "{{ object.name }}".{% else %}Create a reusable schedule blueprint.{% endif %}
+        {% if object %}{% blocktranslate with name=object.name %}Update "{{ name }}".{% endblocktranslate %}{% else %}{% translate "Create a reusable schedule blueprint." %}{% endif %}
     </p>
 </div>
 
@@ -38,14 +38,14 @@
     {% csrf_token %}
 
     <div>
-        <label for="id_name" class="field-label">Name <span class="text-status-fail">*</span></label>
+        <label for="id_name" class="field-label">{% translate "Name" %} <span class="text-status-fail">*</span></label>
         <input type="text" name="name" id="id_name" value="{{ form.name.value|default:'' }}" maxlength="200" required class="mt-2">
         {% if form.name.errors %}<p class="field-error">{{ form.name.errors.0 }}</p>{% endif %}
     </div>
 
     <div class="mt-5">
-        <label for="id_description" class="field-label">Description</label>
-        <textarea name="description" id="id_description" rows="2" class="mt-2" placeholder="Shown in the picker.">{{ form.description.value|default:'' }}</textarea>
+        <label for="id_description" class="field-label">{% translate "Description" %}</label>
+        <textarea name="description" id="id_description" rows="2" class="mt-2" placeholder="{% translate "Shown in the picker." %}">{{ form.description.value|default:'' }}</textarea>
         {% if form.description.errors %}<p class="field-error">{{ form.description.errors.0 }}</p>{% endif %}
     </div>
 
@@ -78,10 +78,10 @@
     {% include "schedules/_intent_radio.html" with form=form %}
 
     <div class="mt-8 flex items-center gap-3">
-        <button type="submit" class="btn-accent">{% if object %}Save changes{% else %}Create template{% endif %}</button>
-        <a href="{% url 'schedule_template_list' %}" class="btn-secondary">Cancel</a>
+        <button type="submit" class="btn-accent">{% if object %}{% translate "Save changes" %}{% else %}{% translate "Create template" %}{% endif %}</button>
+        <a href="{% url 'schedule_template_list' %}" class="btn-secondary">{% translate "Cancel" %}</a>
         {% if object %}
-        <a href="{% url 'schedule_template_delete' object.pk %}" class="btn-danger-outline ml-auto">Delete template</a>
+        <a href="{% url 'schedule_template_delete' object.pk %}" class="btn-danger-outline ml-auto">{% translate "Delete template" %}</a>
         {% endif %}
     </div>
 </form>

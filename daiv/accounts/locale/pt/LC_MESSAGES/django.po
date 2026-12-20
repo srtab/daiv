@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -17,164 +17,30 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "This account can't sign in."
+msgstr "Esta conta não pode autenticar-se."
+
+#, python-format
+msgid "DAIV can't reach %(repo_id)s, so %(name)s can't list it."
+msgstr "O DAIV não consegue chegar a %(repo_id)s, por isso %(name)s não o pode listar."
+
+#, python-format
+msgid "%(person)s is a service account, so it can't subscribe to %(repo)s."
+msgstr "%(person)s é uma conta de serviço, por isso não pode subscrever %(repo)s."
+
+#, python-format
+msgid "%(person)s is inactive, so %(person)s can't subscribe to %(repo)s."
+msgstr "%(person)s está inativo, por isso %(person)s não pode subscrever %(repo)s."
+
+#, python-format
+msgid "%(person)s can't read %(repo)s, so %(person)s can't subscribe to it."
+msgstr "%(person)s não consegue ler %(repo)s, por isso %(person)s não o pode subscrever."
+
 msgid "Accounts"
 msgstr "Contas"
 
-msgid "You cannot deactivate your own account."
-msgstr "Não pode desativar a sua própria conta."
-
-msgid ""
-"You are the last admin. Promote another user before changing your role."
-msgstr ""
-"É o último administrador. Promova outro utilizador antes de alterar o seu "
-"papel."
-
-msgid "This is the last admin. Promote another user before demoting this one."
-msgstr ""
-"Este é o último administrador. Promova outro utilizador antes de despromover"
-" este."
-
-msgid "Admin"
-msgstr "Administrador"
-
-msgid "Member"
-msgstr "Membro"
-
-msgid "email address"
-msgstr "endereço de email"
-
-msgid "name"
-msgstr "nome"
-
-msgid "role"
-msgstr "papel"
-
-msgid "notify on jobs"
-msgstr "notificar em tarefas"
-
-msgid "When to receive notifications for agent runs you start (UI/API/MCP)."
-msgstr ""
-"Quando receber notificações para execuções do agente que iniciar "
-"(interface/API/MCP)."
-
-msgid "prefix"
-msgstr "prefixo"
-
-msgid "API Key"
-msgstr "Chave API"
-
-msgid "expires at"
-msgstr "expira em"
-
-msgid "revoked"
-msgstr "revogada"
-
-msgid "API Keys"
-msgstr "Chaves API"
-
-msgid "Sign-In Code"
-msgstr "Código de Autenticação"
-
-msgid "Enter the code below in your open browser window to complete sign-in."
-msgstr ""
-"Introduza o código abaixo na janela do navegador para concluir a "
-"autenticação."
-
-msgid ""
-"This code expires in 5 minutes. If you did not request this, you can safely "
-"ignore this email."
-msgstr ""
-"Este código expira em 5 minutos. Se não solicitou este código, pode ignorar "
-"este email."
-
-msgid "Your sign-in code for DAIV is:"
-msgstr "O seu código de autenticação DAIV é:"
-
-msgid "Enter this code in your open browser window to complete sign-in."
-msgstr ""
-"Introduza este código na janela do navegador para concluir a autenticação."
-
-msgid "Your DAIV Sign-In Code"
-msgstr "O Seu Código de Autenticação DAIV"
-
-msgid "No users found."
-msgstr "Nenhum utilizador encontrado."
-
-msgid "Welcome to DAIV"
-msgstr "Bem-vindo ao DAIV"
-
-#, python-format
-msgid "Hi %(name)s, you've been invited by an administrator."
-msgstr "Olá %(name)s, foi convidado por um administrador."
-
-msgid "Hi, you've been invited by an administrator."
-msgstr "Olá, foi convidado por um administrador."
-
-#, python-format
-msgid "<strong style=\"color: #111827;\">%(email)s</strong>"
-msgstr "<strong style=\"color: #111827;\">%(email)s</strong>"
-
-msgid ""
-"Sign in with a one-time code sent to your email, or use your GitHub or "
-"GitLab account if it's linked to the same email."
-msgstr ""
-"Autentique-se com um código único enviado para o seu email, ou use a sua "
-"conta GitHub ou GitLab se estiver associada ao mesmo email."
-
-msgid "Sign in to DAIV"
-msgstr "Autenticar no DAIV"
-
-#, python-format
-msgid "If the button doesn't work, copy and paste this link: %(url)s"
-msgstr "Se o botão não funcionar, copie e cole este link: %(url)s"
-
-#, python-format
-msgid "Hi %(name)s,"
-msgstr "Olá %(name)s,"
-
-msgid "Hi,"
-msgstr "Olá,"
-
-msgid "You've been invited to DAIV by an administrator."
-msgstr "Foi convidado para o DAIV por um administrador."
-
-#, python-format
-msgid "Sign in at %(url)s using your email (%(email)s)."
-msgstr "Autentique-se em %(url)s usando o seu email (%(email)s)."
-
-msgid ""
-"You can authenticate with a one-time code sent to your email, or use your "
-"GitHub or GitLab account if it's linked to the same email address."
-msgstr ""
-"Pode autenticar-se com um código único enviado para o seu email, ou usar a "
-"sua conta GitHub ou GitLab se estiver associada ao mesmo endereço de email."
-
-msgid "Authorization request"
-msgstr "Pedido de autorização"
-
-msgid "wants to access your account"
-msgstr "pretende aceder à sua conta"
-
-msgid "Permissions requested"
-msgstr "Permissões solicitadas"
-
-msgid "Will redirect to"
-msgstr "Vai redirecionar para"
-
-msgid "Deny"
-msgstr "Negar"
-
-msgid "Authorize"
-msgstr "Autorizar"
-
-msgid "Authorizing will grant this application access to your DAIV account"
-msgstr "Ao autorizar, irá conceder a esta aplicação acesso à sua conta DAIV"
-
-#~ msgid "Activity"
-#~ msgstr "Atividade"
-
-msgid "This account can't sign in."
-msgstr "Esta conta não pode autenticar-se."
+msgid "You've been invited"
+msgstr "Recebeu um convite"
 
 msgid "Service account"
 msgstr "Conta de serviço"
@@ -205,55 +71,70 @@ msgstr "As chamadas de {account} falham quando a chave expirar. Crie a próxima 
 msgid "Another service account is named %(name)s."
 msgstr "Já existe outra conta de serviço chamada %(name)s."
 
+msgid "You cannot deactivate your own account."
+msgstr "Não pode desativar a sua própria conta."
+
+msgid "You are the last admin. Promote another user before changing your role."
+msgstr "É o último administrador. Promova outro utilizador antes de alterar o seu papel."
+
+msgid "This is the last admin. Promote another user before demoting this one."
+msgstr "Este é o último administrador. Promova outro utilizador antes de despromover este."
+
+msgid "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't change the language the agent replies in."
+msgstr "Usado nas páginas do DAIV, nas datas e números, e nos emails e notificações que lhe envia. Não altera o idioma em que o agente responde."
+
+#, python-format
+msgid "Instance default — %(language)s"
+msgstr "Predefinição da instância — %(language)s"
+
+msgid "Admin"
+msgstr "Administrador"
+
+msgid "Member"
+msgstr "Membro"
+
 msgid "Person"
 msgstr "Pessoa"
+
+msgid "email address"
+msgstr "endereço de email"
+
+msgid "name"
+msgstr "nome"
+
+msgid "role"
+msgstr "papel"
 
 msgid "kind"
 msgstr "tipo"
 
-#, python-format
-msgid "%(name)s (service account)"
-msgstr "%(name)s (conta de serviço)"
+msgid "default agent model"
+msgstr "modelo de agente predefinido"
 
-msgid "Create service account"
-msgstr "Criar conta de serviço"
+msgid "default agent thinking level"
+msgstr "nível de raciocínio predefinido do agente"
 
-msgid "Service account name"
-msgstr "Nome da conta de serviço"
+msgid "default model failing since"
+msgstr "modelo predefinido a falhar desde"
 
-msgid "Name this service account"
-msgstr "Dê um nome a esta conta de serviço"
+msgctxt "interface language"
+msgid "language"
+msgstr "idioma"
 
-msgid "Service account · can't sign in · shown as the owner of its runs, in spend and in notifications"
-msgstr "Conta de serviço · não pode autenticar-se · aparece como dona das suas execuções, nos gastos e nas notificações"
+msgid "prefix"
+msgstr "prefixo"
 
-msgid "Cancel"
-msgstr "Cancelar"
+msgid "API Key"
+msgstr "Chave API"
 
-msgid "Name it after the integration, such as RT."
-msgstr "Dê-lhe o nome da integração, por exemplo RT."
+msgid "expires at"
+msgstr "expira em"
 
-msgid "Next you add the repositories it may work on, its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
-msgstr "A seguir, adicione os repositórios em que pode trabalhar, as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
+msgid "revoked"
+msgstr "revogada"
 
-#, python-format
-msgid "%(counter)s API key"
-msgid_plural "%(counter)s API keys"
-msgstr[0] "%(counter)s chave API"
-msgstr[1] "%(counter)s chaves API"
-
-#, python-format
-msgid "%(counter)s repository"
-msgid_plural "%(counter)s repositories"
-msgstr[0] "%(counter)s repositório"
-msgstr[1] "%(counter)s repositórios"
-
-msgid "No repositories"
-msgstr "Sem repositórios"
-
-#, python-format
-msgid "DAIV can't reach %(repo_id)s, so %(name)s can't list it."
-msgstr "O DAIV não consegue chegar a %(repo_id)s, por isso %(name)s não o pode listar."
+msgid "API Keys"
+msgstr "Chaves API"
 
 msgid "inactive"
 msgstr "inativo"
@@ -278,40 +159,212 @@ msgstr "Não consegue ler %(repo)s"
 msgid "%(email)s · read-only"
 msgstr "%(email)s · só leitura"
 
-#, python-format
-msgid "%(person)s is a service account, so it can't subscribe to %(repo)s."
-msgstr "%(person)s é uma conta de serviço, por isso não pode subscrever %(repo)s."
+msgid "Enter code"
+msgstr "Introduza o código"
+
+msgid "Check your email"
+msgstr "Verifique o seu email"
+
+msgid "We sent a login code to your inbox.<br>Enter it below to continue."
+msgstr "Enviámos um código de autenticação para a sua caixa de entrada.<br>Introduza-o abaixo para continuar."
+
+msgid "Verify &amp; sign in"
+msgstr "Verificar e iniciar sessão"
+
+msgid "Back to sign in"
+msgstr "Voltar ao início de sessão"
+
+msgid "Sign-In Code"
+msgstr "Código de Autenticação"
+
+msgid "Enter the code below in your open browser window to complete sign-in."
+msgstr "Introduza o código abaixo na janela do navegador para concluir a autenticação."
+
+msgid "This code expires in 5 minutes. If you did not request this, you can safely ignore this email."
+msgstr "Este código expira em 5 minutos. Se não solicitou este código, pode ignorar este email."
+
+msgid "Your sign-in code for DAIV is:"
+msgstr "O seu código de autenticação DAIV é:"
+
+msgid "Enter this code in your open browser window to complete sign-in."
+msgstr "Introduza este código na janela do navegador para concluir a autenticação."
+
+msgid "Your DAIV Sign-In Code"
+msgstr "O Seu Código de Autenticação DAIV"
+
+msgid "Sign in"
+msgstr "Iniciar sessão"
+
+msgid "Sign in to your account"
+msgstr "Inicie sessão na sua conta"
+
+msgid "Email address"
+msgstr "Endereço de email"
+
+msgid "you@company.com"
+msgstr "o.seu.nome@empresa.com"
+
+msgid "Continue with email"
+msgstr "Continuar com email"
+
+msgid "We'll send a one-time code to your inbox"
+msgstr "Vamos enviar um código único para a sua caixa de entrada"
+
+msgid "or"
+msgstr "ou"
+
+msgid "Sign in with a passkey"
+msgstr "Iniciar sessão com uma chave de acesso"
+
+msgid "Continue with GitHub"
+msgstr "Continuar com GitHub"
+
+msgid "Continue with GitLab"
+msgstr "Continuar com GitLab"
+
+msgid "Touch ID, Face ID, Windows Hello, or a security key"
+msgstr "Touch ID, Face ID, Windows Hello ou uma chave de segurança"
+
+msgid "Sign out"
+msgstr "Terminar sessão"
+
+msgid "Are you sure you want to sign out?"
+msgstr "Tem a certeza de que pretende terminar a sessão?"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Confirm access"
+msgstr "Confirmar acesso"
+
+msgid "Enter your password before changing your security settings."
+msgstr "Introduza a sua palavra-passe antes de alterar as definições de segurança."
+
+msgid "Password"
+msgstr "Palavra-passe"
+
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgid "Other ways to confirm"
+msgstr "Outras formas de confirmar"
+
+msgid "Sign in with email"
+msgstr "Iniciar sessão com email"
+
+msgid "Enter your email to sign in"
+msgstr "Introduza o seu email para iniciar sessão"
+
+msgid "Send login code"
+msgstr "Enviar código de autenticação"
+
+msgid "Sign up closed"
+msgstr "Registo fechado"
+
+msgid "Sign up is closed"
+msgstr "O registo está fechado"
+
+msgid "Accounts on this instance are created by an administrator. Please reach out to your admin to request access."
+msgstr "As contas nesta instância são criadas por um administrador. Contacte o seu administrador para pedir acesso."
+
+msgid "Your new API key"
+msgstr "A sua nova chave API"
+
+msgid "Copy it now — you won't be able to see it again."
+msgstr "Copie-a agora — não a poderá ver novamente."
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied!"
+msgstr "Copiado!"
 
 #, python-format
-msgid "%(person)s is inactive, so %(person)s can't subscribe to %(repo)s."
-msgstr "%(person)s está inativo, por isso %(person)s não pode subscrever %(repo)s."
+msgid "%(name)s (service account)"
+msgstr "%(name)s (conta de serviço)"
+
+msgid "No users found."
+msgstr "Nenhum utilizador encontrado."
+
+msgid "Create and manage keys for programmatic access."
+msgstr "Crie e faça a gestão de chaves para acesso programático."
+
+msgid "Create a new key"
+msgstr "Criar uma nova chave"
+
+msgid "Key name (e.g. CI/CD, local dev)"
+msgstr "Nome da chave (p. ex. CI/CD, desenvolvimento local)"
+
+msgid "Create key"
+msgstr "Criar chave"
+
+msgid "Revoked"
+msgstr "Revogada"
+
+msgid "Prefix:"
+msgstr "Prefixo:"
 
 #, python-format
-msgid "%(person)s can't read %(repo)s, so %(person)s can't subscribe to it."
-msgstr "%(person)s não consegue ler %(repo)s, por isso %(person)s não o pode subscrever."
-
-msgid "default agent model"
-msgstr "modelo de agente predefinido"
-
-msgid "default agent thinking level"
-msgstr "nível de raciocínio predefinido do agente"
-
-msgid "default model failing since"
-msgstr "modelo predefinido a falhar desde"
-
-msgid "Can't run"
-msgstr "Não pode executar"
-
-msgid "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't change the language the agent replies in."
-msgstr "Usado nas páginas do DAIV, nas datas e números, e nos emails e notificações que lhe envia. Não altera o idioma em que o agente responde."
+msgid "Created %(ago)s ago"
+msgstr "Criada há %(ago)s"
 
 #, python-format
-msgid "Instance default — %(language)s"
-msgstr "Predefinição da instância — %(language)s"
+msgid "Expires %(date)s"
+msgstr "Expira a %(date)s"
 
-msgctxt "interface language"
-msgid "language"
-msgstr "idioma"
+#, python-format
+msgid "Revoke key '%(name)s'? This cannot be undone."
+msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+
+msgid "Revoke"
+msgstr "Revogar"
+
+msgid "No API keys yet."
+msgstr "Ainda não há chaves API."
+
+msgid "Create one above to get started."
+msgstr "Crie uma acima para começar."
+
+msgid "Welcome to DAIV"
+msgstr "Bem-vindo ao DAIV"
+
+#, python-format
+msgid "Hi %(name)s, you've been invited by an administrator."
+msgstr "Olá %(name)s, foi convidado por um administrador."
+
+msgid "Hi, you've been invited by an administrator."
+msgstr "Olá, foi convidado por um administrador."
+
+#, python-format
+msgid "<strong style=\"color: #111827;\">%(email)s</strong>"
+msgstr "<strong style=\"color: #111827;\">%(email)s</strong>"
+
+msgid "Sign in with a one-time code sent to your email, or use your GitHub or GitLab account if it's linked to the same email."
+msgstr "Autentique-se com um código único enviado para o seu email, ou use a sua conta GitHub ou GitLab se estiver associada ao mesmo email."
+
+msgid "Sign in to DAIV"
+msgstr "Autenticar no DAIV"
+
+#, python-format
+msgid "If the button doesn't work, copy and paste this link: %(url)s"
+msgstr "Se o botão não funcionar, copie e cole este link: %(url)s"
+
+#, python-format
+msgid "Hi %(name)s,"
+msgstr "Olá %(name)s,"
+
+msgid "Hi,"
+msgstr "Olá,"
+
+msgid "You've been invited to DAIV by an administrator."
+msgstr "Foi convidado para o DAIV por um administrador."
+
+#, python-format
+msgid "Sign in at %(url)s using your email (%(email)s)."
+msgstr "Autentique-se em %(url)s usando o seu email (%(email)s)."
+
+msgid "You can authenticate with a one-time code sent to your email, or use your GitHub or GitLab account if it's linked to the same email address."
+msgstr "Pode autenticar-se com um código único enviado para o seu email, ou usar a sua conta GitHub ou GitLab se estiver associada ao mesmo endereço de email."
 
 msgid "Preferences"
 msgstr "Preferências"
@@ -322,11 +375,198 @@ msgstr "Definições que só se aplicam a si."
 msgid "Save preferences"
 msgstr "Guardar preferências"
 
-msgid "Preferences saved."
-msgstr "Preferências guardadas."
+msgid "Create service account"
+msgstr "Criar conta de serviço"
 
-msgid "You've been invited"
-msgstr "Recebeu um convite"
+msgid "Service account name"
+msgstr "Nome da conta de serviço"
+
+msgid "Name this service account"
+msgstr "Dê um nome a esta conta de serviço"
+
+msgid "Service account · can't sign in · shown as the owner of its runs, in spend and in notifications"
+msgstr "Conta de serviço · não pode autenticar-se · aparece como dona das suas execuções, nos gastos e nas notificações"
+
+msgid "Name it after the integration, such as RT."
+msgstr "Dê-lhe o nome da integração, por exemplo RT."
+
+msgid "Next you add the repositories it may work on, its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
+msgstr "A seguir, adicione os repositórios em que pode trabalhar, as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
+
+msgid "Delete Service Account"
+msgstr "Eliminar Conta de Serviço"
+
+msgid "Delete User"
+msgstr "Eliminar Utilizador"
+
+msgid "Delete service account"
+msgstr "Eliminar conta de serviço"
+
+msgid "Delete user"
+msgstr "Eliminar utilizador"
+
+msgid "This action cannot be undone."
+msgstr "Esta ação não pode ser anulada."
+
+#, python-format
+msgid "Delete <strong>%(name)s</strong>?"
+msgstr "Eliminar <strong>%(name)s</strong>?"
+
+#, python-format
+msgid "This permanently removes %(name)s, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name."
+msgstr "Isto remove permanentemente %(name)s, as suas chaves API, os seus servidores MCP, os seus agendamentos e a sua lista de repositórios com os respetivos subscritores. As suas sessões ficam sem proprietário. Os seus registos de gastos ficam, com o seu nome."
+
+#, python-format
+msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
+msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
+
+msgid "This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name."
+msgstr "Isto remove permanentemente a conta do utilizador, as suas chaves API e os seus restantes dados. Os seus registos de gastos ficam, com o seu nome."
+
+msgid "Edit User"
+msgstr "Editar Utilizador"
+
+msgid "Create User"
+msgstr "Criar Utilizador"
+
+msgid "Edit user"
+msgstr "Editar utilizador"
+
+msgid "Create user"
+msgstr "Criar utilizador"
+
+#, python-format
+msgid "Update %(email)s."
+msgstr "Atualize %(email)s."
+
+msgid "Add a new user to DAIV. They will receive a welcome email."
+msgstr "Adicione um novo utilizador ao DAIV. Receberá um email de boas-vindas."
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Full name"
+msgstr "Nome completo"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "user@example.com"
+msgstr "utilizador@exemplo.com"
+
+msgid "Role"
+msgstr "Função"
+
+msgid "Admins can manage users. Members can access the dashboard, API keys, and MCP."
+msgstr "Os administradores podem gerir utilizadores. Os membros podem aceder ao painel, às chaves API e ao MCP."
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "Inactive users cannot sign in."
+msgstr "Os utilizadores inativos não podem iniciar sessão."
+
+msgid "Save changes"
+msgstr "Guardar alterações"
+
+msgid "Passkeys"
+msgstr "Chaves de acesso"
+
+msgid "Passkeys this user can sign in with. Removing one does not lock the user out — email sign-in always remains available."
+msgstr "Chaves de acesso com que este utilizador pode iniciar sessão. Remover uma não bloqueia o utilizador — o início de sessão por email continua sempre disponível."
+
+#, python-format
+msgid "Remove all passkeys for '%(email)s'? The user will be notified by email."
+msgstr "Remover todas as chaves de acesso de '%(email)s'? O utilizador será notificado por email."
+
+msgid "Reset all"
+msgstr "Repor tudo"
+
+#, python-format
+msgid "Added %(date)s"
+msgstr "Adicionada a %(date)s"
+
+#, python-format
+msgid "Last used %(ago)s ago"
+msgstr "Usada pela última vez há %(ago)s"
+
+#, python-format
+msgid "Remove passkey '%(passkey)s' from '%(email)s'? The user will be notified by email."
+msgstr "Remover a chave de acesso '%(passkey)s' de '%(email)s'? O utilizador será notificado por email."
+
+msgid "Remove"
+msgstr "Remover"
+
+msgid "No passkeys."
+msgstr "Sem chaves de acesso."
+
+msgid "The user can add one under Security &rarr; Passkeys."
+msgstr "O utilizador pode adicionar uma em Segurança &rarr; Chaves de acesso."
+
+msgid "Users"
+msgstr "Utilizadores"
+
+msgid "Manage who has access to DAIV, and the service accounts integrations run as."
+msgstr "Faça a gestão de quem tem acesso ao DAIV e das contas de serviço com que as integrações correm."
+
+msgid "Search by name or email..."
+msgstr "Pesquisar por nome ou email..."
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Inactive"
+msgstr "Inativo"
+
+msgid "Can't run"
+msgstr "Não pode executar"
+
+#, python-format
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgid "No repositories"
+msgstr "Sem repositórios"
+
+#, python-format
+msgid "%(counter)s API key"
+msgid_plural "%(counter)s API keys"
+msgstr[0] "%(counter)s chave API"
+msgstr[1] "%(counter)s chaves API"
+
+msgid "No API keys"
+msgstr "Sem chaves API"
+
+#, python-format
+msgid "Created %(date)s"
+msgstr "Criada a %(date)s"
+
+#, python-format
+msgid "Joined %(ago)s ago"
+msgstr "Aderiu há %(ago)s"
+
+msgid "Manage"
+msgstr "Gerir"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "No service accounts yet."
+msgstr "Ainda não há contas de serviço."
+
+msgid "Create one for each integration that calls DAIV."
+msgstr "Crie uma para cada integração que chama o DAIV."
+
+msgid "No users match your search."
+msgstr "Nenhum utilizador corresponde à sua pesquisa."
+
+msgid "No users yet."
+msgstr "Ainda não há utilizadores."
 
 msgid "A new passkey was added"
 msgstr "Foi adicionada uma nova chave de acesso"
@@ -386,6 +626,103 @@ msgstr "A chave de acesso \"%(key)s\" foi removida da sua conta DAIV."
 msgid "A passkey was removed from your DAIV account."
 msgstr "Foi removida uma chave de acesso da sua conta DAIV."
 
+msgid "Add passkey"
+msgstr "Adicionar chave de acesso"
+
+msgid "You'll be asked to confirm with Touch ID, Windows Hello, or your security key."
+msgstr "Ser-lhe-á pedido que confirme com o Touch ID, o Windows Hello ou a sua chave de segurança."
+
+msgid "e.g. MacBook Touch ID"
+msgstr "p. ex. Touch ID do MacBook"
+
+msgid "Use for passwordless sign-in"
+msgstr "Usar para iniciar sessão sem palavra-passe"
+
+msgid "Lets you sign in with just this key. Requires biometrics or a PIN."
+msgstr "Permite iniciar sessão apenas com esta chave. Requer biometria ou um PIN."
+
+msgid "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again."
+msgstr "O seu navegador não conseguiu criar uma chave de acesso. Confirme que está numa ligação segura (https) e tente novamente."
+
+msgid "Remove passkey"
+msgstr "Remover chave de acesso"
+
+#, python-format
+msgid "Are you sure you want to remove <span class=\"font-medium text-text-strong\">\"%(name)s\"</span>?"
+msgstr "Tem a certeza de que pretende remover <span class=\"font-medium text-text-strong\">\"%(name)s\"</span>?"
+
+msgid "You won't be able to sign in with it afterwards. You can always sign in with a one-time email code."
+msgstr "Depois disso, não poderá iniciar sessão com ela. Pode sempre iniciar sessão com um código único enviado por email."
+
+msgid "Sign in with Touch ID, Windows Hello, or a security key — no email code needed."
+msgstr "Inicie sessão com o Touch ID, o Windows Hello ou uma chave de segurança — sem precisar de código por email."
+
+msgid "Passkey"
+msgstr "Chave de acesso"
+
+msgid "Security key"
+msgstr "Chave de segurança"
+
+msgid "Unspecified"
+msgstr "Não especificada"
+
+msgid "Not used yet"
+msgstr "Ainda não usada"
+
+msgid "Rename"
+msgstr "Mudar o nome"
+
+msgid "No passkeys yet."
+msgstr "Ainda não há chaves de acesso."
+
+msgid "Add one to sign in with a single gesture."
+msgstr "Adicione uma para iniciar sessão com um único gesto."
+
+msgid "Rename passkey"
+msgstr "Mudar o nome da chave de acesso"
+
+msgid "Use a descriptive name to tell your keys apart."
+msgstr "Use um nome descritivo para distinguir as suas chaves."
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Confirm it's you with your passkey before changing your security settings."
+msgstr "Confirme a sua identidade com a sua chave de acesso antes de alterar as definições de segurança."
+
+msgid "Use your passkey"
+msgstr "Usar a sua chave de acesso"
+
+msgid "Authorize"
+msgstr "Autorizar"
+
+msgid "Authorization request"
+msgstr "Pedido de autorização"
+
+msgid "wants to access your account"
+msgstr "pretende aceder à sua conta"
+
+msgid "Permissions requested"
+msgstr "Permissões solicitadas"
+
+msgid "Will redirect to"
+msgstr "Vai redirecionar para"
+
+msgid "Deny"
+msgstr "Negar"
+
+msgid "Authorizing will grant this application access to your DAIV account"
+msgstr "Ao autorizar, irá conceder a esta aplicação acesso à sua conta DAIV"
+
+msgid "Authentication error"
+msgstr "Erro de autenticação"
+
+msgid "Authentication failed"
+msgstr "Falha de autenticação"
+
+msgid "Something went wrong while signing in. Please try again."
+msgstr "Algo correu mal ao iniciar sessão. Tente novamente."
+
 msgid "A third-party account was connected"
 msgstr "Foi ligada uma conta de terceiros"
 
@@ -412,23 +749,99 @@ msgstr "Olá, foi desligada uma conta de terceiros da sua conta DAIV."
 msgid "If you did not disconnect this account yourself, review the connected accounts on your profile and change any passwords you use elsewhere."
 msgstr "Se não desligou esta conta, reveja as contas ligadas no seu perfil e altere as palavras-passe que usa noutros sítios."
 
-msgid "Copy"
-msgstr "Copiar"
-
-msgid "Copied!"
-msgstr "Copiado!"
-
-msgid "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again."
-msgstr "O seu navegador não conseguiu criar uma chave de acesso. Confirme que está numa ligação segura (https) e tente novamente."
+#, python-format
+msgid "Sign in via %(provider)s"
+msgstr "Iniciar sessão via %(provider)s"
 
 #, python-format
-msgid "Revoke key '%(name)s'? This cannot be undone."
-msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+msgid "Continue to %(provider)s"
+msgstr "Continuar para %(provider)s"
 
 #, python-format
-msgid "Remove all passkeys for '%(email)s'? The user will be notified by email."
-msgstr "Remover todas as chaves de acesso de '%(email)s'? O utilizador será notificado por email."
+msgid "Continue with %(provider)s"
+msgstr "Continuar com %(provider)s"
+
+msgid "Sign in cancelled"
+msgstr "Início de sessão cancelado"
+
+msgid "You cancelled the sign in process."
+msgstr "Cancelou o processo de início de sessão."
+
+msgid "Failed to create API key due to a conflict. Please try again."
+msgstr "Não foi possível criar a chave API devido a um conflito. Tente novamente."
+
+msgid "An unexpected error occurred. Please try again."
+msgstr "Ocorreu um erro inesperado. Tente novamente."
 
 #, python-format
-msgid "Remove passkey '%(passkey)s' from '%(email)s'? The user will be notified by email."
-msgstr "Remover a chave de acesso '%(passkey)s' de '%(email)s'? O utilizador será notificado por email."
+msgid "API key '%(name)s' created."
+msgstr "Chave API '%(name)s' criada."
+
+#, python-format
+msgid "API key '%(name)s' was already revoked."
+msgstr "A chave API '%(name)s' já estava revogada."
+
+#, python-format
+msgid "API key '%(name)s' revoked."
+msgstr "Chave API '%(name)s' revogada."
+
+msgid "API key not found."
+msgstr "Chave API não encontrada."
+
+msgid "Preferences saved."
+msgstr "Preferências guardadas."
+
+#, python-format
+msgid "User '%(email)s' created. A welcome email has been sent."
+msgstr "Utilizador '%(email)s' criado. Foi enviado um email de boas-vindas."
+
+#, python-format
+msgid "User '%(email)s' created, but the welcome email could not be sent. Please notify the user manually."
+msgstr "Utilizador '%(email)s' criado, mas não foi possível enviar o email de boas-vindas. Notifique o utilizador manualmente."
+
+msgid "New user"
+msgstr "Novo utilizador"
+
+#, python-format
+msgid "User '%(email)s' updated."
+msgstr "Utilizador '%(email)s' atualizado."
+
+msgid "User deleted."
+msgstr "Utilizador eliminado."
+
+msgid "You cannot delete your own account."
+msgstr "Não pode eliminar a sua própria conta."
+
+msgid "Cannot delete the last admin. Promote another user first."
+msgstr "Não é possível eliminar o último administrador. Promova primeiro outro utilizador."
+
+#, python-format
+msgid "Service account \"%(name)s\" deleted."
+msgstr "Conta de serviço \"%(name)s\" eliminada."
+
+#, python-format
+msgid "User '%(email)s' deleted."
+msgstr "Utilizador '%(email)s' eliminado."
+
+msgid "Delete"
+msgstr "Eliminar"
+
+#, python-format
+msgid "Passkey '%(name)s' removed from '%(email)s'. The user has been notified."
+msgstr "Chave de acesso '%(name)s' removida de '%(email)s'. O utilizador foi notificado."
+
+#, python-format
+msgid "'%(email)s' has no passkeys to remove."
+msgstr "'%(email)s' não tem chaves de acesso para remover."
+
+#, python-format
+msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
+msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
+msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
+msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
+#~ msgid "notify on jobs"
+#~ msgstr "notificar em tarefas"
+
+#~ msgid "When to receive notifications for agent runs you start (UI/API/MCP)."
+#~ msgstr "Quando receber notificações para execuções do agente que iniciar (interface/API/MCP)."

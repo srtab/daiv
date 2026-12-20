@@ -1,8 +1,8 @@
-{% load icon_tags %}
+{% load i18n icon_tags %}
 <form method="post" action="{% url 'schedule_duplicate' schedule.pk %}">
     {% csrf_token %}
     <button type="submit" class="card__menu-item">
         {% icon "clipboard-document" "h-4 w-4 shrink-0" %}
-        Duplicate
+        {% translate "Duplicate" %}
     </button>
 </form>

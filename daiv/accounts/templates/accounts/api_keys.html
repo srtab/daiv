@@ -1,14 +1,14 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}API Keys — DAIV{% endblock %}
+{% block title %}{% translate "API Keys" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">API Keys</h1>
-    <p class="page-lede">Create and manage keys for programmatic access.</p>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "API Keys" %}</h1>
+    <p class="page-lede">{% translate "Create and manage keys for programmatic access." %}</p>
 </div>
 
         {% if new_key %}
@@ -19,12 +19,12 @@
         <form method="post" action="{% url 'api_key_create' %}"
               class="panel mt-8">
             {% csrf_token %}
-            <h2 class="text-base font-semibold text-text-strong">Create a new key</h2>
+            <h2 class="text-base font-semibold text-text-strong">{% translate "Create a new key" %}</h2>
             <div class="mt-4 flex items-center gap-3">
                 <input type="text" name="name" required maxlength="128"
-                       placeholder="Key name (e.g. CI/CD, local dev)" class="flex-1">
+                       placeholder="{% translate "Key name (e.g. CI/CD, local dev)" %}" class="flex-1">
                 <button type="submit" class="btn-accent shrink-0">
-                    Create key
+                    {% translate "Create key" %}
                 </button>
             </div>
         </form>
@@ -39,7 +39,7 @@
                         <div class="flex items-center gap-3">
                             <span class="text-[15px] font-medium text-text-strong">{{ key.name }}</span>
                             {% if key.revoked %}
-                            <span class="status-badge status-badge-failed">Revoked</span>
+                            <span class="status-badge status-badge-failed">{% translate "Revoked" %}</span>
                             {% endif %}
                         </div>
                         <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
@@ -47,12 +47,12 @@
                             <span>{{ key.user.name|default:key.user.email }}</span>
                             <span>&middot;</span>
                             {% endif %}
-                            <span>Prefix: <code class="text-text">{{ key.prefix }}...</code></span>
+                            <span>{% translate "Prefix:" %} <code class="text-text">{{ key.prefix }}...</code></span>
                             <span>&middot;</span>
-                            <span>Created {{ key.created|timesince }} ago</span>
+                            <span>{% blocktranslate with ago=key.created|timesince %}Created {{ ago }} ago{% endblocktranslate %}</span>
                             {% if key.expires_at %}
                             <span>&middot;</span>
-                            <span>Expires {{ key.expires_at|date:"DATE_FORMAT" }}</span>
+                            <span>{% blocktranslate with date=key.expires_at|date:"DATE_FORMAT" %}Expires {{ date }}{% endblocktranslate %}</span>
                             {% endif %}
                         </div>
                     </div>
@@ -63,7 +63,7 @@
                                 data-confirm="{% blocktranslate with name=key.name %}Revoke key '{{ name }}'? This cannot be undone.{% endblocktranslate %}"
                                 onclick="return confirm(this.dataset.confirm)"
                                 class="btn-danger-outline btn-sm">
-                            Revoke
+                            {% translate "Revoke" %}
                         </button>
                     </form>
                     {% endif %}
@@ -74,8 +74,8 @@
             {% else %}
             <div class="empty-state">
                 <div class="empty-state__icon">{% icon "key" "h-6 w-6 text-text-muted" %}</div>
-                <p class="empty-state__title">No API keys yet.</p>
-                <p class="empty-state__body">Create one above to get started.</p>
+                <p class="empty-state__title">{% translate "No API keys yet." %}</p>
+                <p class="empty-state__body">{% translate "Create one above to get started." %}</p>
             </div>
             {% endif %}
         </div>

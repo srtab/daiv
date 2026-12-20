@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from automation.agent.model_spec import canonical_model_spec, parse_model_spec
 from automation.picker.defaults import AgentDefault
@@ -115,7 +116,7 @@ class AgentPicker:
     @property
     def level_names(self) -> dict[str, str]:
         names = {level: display_thinking_level(level) for level in ThinkingLevelChoices.values}
-        return {THINKING_OFF: _("Off"), **names}
+        return {THINKING_OFF: pgettext("switch", "Off"), **names}
 
     @property
     def providers(self) -> list[dict[str, str]]:

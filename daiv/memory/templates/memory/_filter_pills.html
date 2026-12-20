@@ -3,7 +3,7 @@
   <span class="text-text-faint">{{ label }}:</span>
   <nav class="segmented-nav" aria-label="{{ label }}">
     <a href="{% querystring request.GET param|query_param page=None %}"
-       class="segmented-nav__item"{% if not current %} aria-current="page"{% endif %}>{% translate "All" %}</a>
+       class="segmented-nav__item"{% if not current %} aria-current="page"{% endif %}>{% translate "All" context "memories" %}</a>
     {% for value, choice_label in choices %}
     <a href="{% querystring request.GET param|query_param:value page=None %}"
        class="segmented-nav__item"{% if current == value %} aria-current="page"{% endif %}>{{ choice_label }}</a>

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -43,8 +43,9 @@ msgstr "número de ficheiros"
 msgid "checksum"
 msgstr "checksum"
 
+msgctxt "skill"
 msgid "Built-in"
-msgstr "Incorporada"
+msgstr "Integrada"
 
 msgid "Custom global"
 msgstr "Personalizada global"
@@ -60,6 +61,109 @@ msgstr "repositório"
 
 msgid "thread id"
 msgstr "id da thread"
+
+msgid "SKILL.md"
+msgstr "SKILL.md"
+
+msgid "Files"
+msgstr "Ficheiros"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Usage"
+msgstr "Utilização"
+
+msgid "Skills"
+msgstr "Competências"
+
+#, python-format
+msgid "zip exceeds maximum size of %(max)d bytes"
+msgstr "o zip excede o tamanho máximo de %(max)d bytes"
+
+msgid "not a valid zip archive"
+msgstr "não é um arquivo zip válido"
+
+#, python-format
+msgid "zip has too many files (max %(max)d)"
+msgstr "o zip tem demasiados ficheiros (máx. %(max)d)"
+
+#, python-format
+msgid "unpacked total exceeds %(max)d bytes"
+msgstr "o total descompactado excede %(max)d bytes"
+
+#, python-format
+msgid "top-level directory name '%(name)s' is not a valid skill slug"
+msgstr "o nome do diretório de topo '%(name)s' não é um slug de competência válido"
+
+#, python-format
+msgid "missing %(path)s"
+msgstr "falta %(path)s"
+
+#, python-format
+msgid "%(path)s is not valid UTF-8"
+msgstr "%(path)s não é UTF-8 válido"
+
+#, python-format
+msgid "symlinks are not permitted: %(path)s"
+msgstr "não são permitidas ligações simbólicas: %(path)s"
+
+#, python-format
+msgid "absolute paths are not permitted: %(path)s"
+msgstr "não são permitidos caminhos absolutos: %(path)s"
+
+#, python-format
+msgid "path traversal is not permitted: %(path)s"
+msgstr "não é permitido percorrer caminhos para cima: %(path)s"
+
+#, python-format
+msgid "path contains hidden segment '%(segment)s': %(path)s"
+msgstr "o caminho contém um segmento oculto '%(segment)s': %(path)s"
+
+#, python-format
+msgid "file type not permitted: %(path)s"
+msgstr "tipo de ficheiro não permitido: %(path)s"
+
+#, python-format
+msgid "path is nested too deeply: %(path)s"
+msgstr "o caminho está demasiado aninhado: %(path)s"
+
+#, python-format
+msgid "file '%(path)s' exceeds %(max)d bytes"
+msgstr "o ficheiro '%(path)s' excede %(max)d bytes"
+
+msgid "zip contains an entry at the root with no enclosing directory"
+msgstr "o zip contém uma entrada na raiz sem diretório envolvente"
+
+msgid "zip must contain exactly one top-level directory"
+msgstr "o zip tem de conter exatamente um diretório de topo"
+
+msgid "SKILL.md has no YAML frontmatter"
+msgstr "O SKILL.md não tem frontmatter YAML"
+
+#, python-format
+msgid "SKILL.md frontmatter is not valid YAML: %(error)s"
+msgstr "O frontmatter do SKILL.md não é YAML válido: %(error)s"
+
+msgid "SKILL.md frontmatter must be a mapping"
+msgstr "O frontmatter do SKILL.md tem de ser um mapeamento"
+
+msgid "SKILL.md frontmatter is missing 'name'"
+msgstr "Falta 'name' no frontmatter do SKILL.md"
+
+#, python-format
+msgid "SKILL.md frontmatter name '%(name)s' does not match top-level directory '%(directory)s'"
+msgstr "O nome '%(name)s' no frontmatter do SKILL.md não corresponde ao diretório de topo '%(directory)s'"
+
+msgid "SKILL.md frontmatter is missing 'description'"
+msgstr "Falta 'description' no frontmatter do SKILL.md"
+
+msgid "SKILL.md frontmatter 'description' exceeds 1024 characters"
+msgstr "O campo 'description' do frontmatter do SKILL.md excede 1024 caracteres"
+
+#, python-format
+msgid "staged extraction did not produce '%(name)s/' top-level dir"
+msgstr "a extração temporária não produziu o diretório de topo '%(name)s/'"
 
 msgid "Lifetime invocations"
 msgstr "Invocações totais"
@@ -116,46 +220,20 @@ msgstr[1] ""
 msgid "No custom skills uploaded yet."
 msgstr "Ainda não foram carregadas competências personalizadas."
 
-msgid "Usage"
-msgstr "Utilização"
+msgid "Model entry"
+msgstr "Entrada de modelo"
 
-msgid "Total invocations"
-msgstr "Invocações totais"
+msgid "Detectors with a model entry"
+msgstr "Detetores com uma entrada de modelo"
 
-msgid "Last 30 days"
-msgstr "Últimos 30 dias"
-
-msgid "No usage in the last 30 days."
-msgstr "Sem utilização nos últimos 30 dias."
-
-msgid "Recent activity"
-msgstr "Atividade recente"
-
-msgid "Skills"
-msgstr "Competências"
-
-msgid "Delete skill"
-msgstr "Eliminar competência"
-
-msgid "(unknown)"
-msgstr "(desconhecido)"
-
-msgid "SKILL.md body"
-msgstr "Corpo do SKILL.md"
-
-msgid "Show more"
-msgstr "Mostrar mais"
-
-msgid "Show less"
-msgstr "Mostrar menos"
-
-msgid "Files"
-msgstr "Ficheiros"
+#, python-format
+msgid "%(counter)s detector"
+msgid_plural "%(counter)s detectors"
+msgstr[0] "%(counter)s detetor"
+msgstr[1] "%(counter)s detetores"
 
 msgid "Skills uploaded as zip archives are available to every agent run."
-msgstr ""
-"As competências carregadas como arquivos zip estão disponíveis para todas as"
-" execuções do agente."
+msgstr "As competências carregadas como arquivos zip estão disponíveis para todas as execuções do agente."
 
 msgid "Upload skill"
 msgstr "Carregar competência"
@@ -166,12 +244,11 @@ msgstr "Competências personalizadas"
 msgid "Built-in skills"
 msgstr "Competências incorporadas"
 
-msgid ""
-"The skill is moved to a recycle bin for 24 hours before being permanently "
-"removed."
-msgstr ""
-"A competência é movida para a reciclagem durante 24 horas antes de ser "
-"removida permanentemente."
+msgid "Delete skill"
+msgstr "Eliminar competência"
+
+msgid "The skill is moved to a recycle bin for 24 hours before being permanently removed."
+msgstr "A competência é movida para a reciclagem durante 24 horas antes de ser removida permanentemente."
 
 #, python-format
 msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
@@ -180,15 +257,17 @@ msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 msgid "Cancel"
 msgstr "Cancelar"
 
+msgid "(unknown)"
+msgstr "(desconhecido)"
+
+msgid "Skill"
+msgstr "Competência"
+
 msgid "Replace existing skill"
 msgstr "Substituir competência existente"
 
-msgid ""
-"Upload a zip archive containing a single skill directory with a SKILL.md at "
-"its root."
-msgstr ""
-"Carregue um arquivo zip que contenha um único diretório de competência com "
-"um SKILL.md na sua raiz."
+msgid "Upload a zip archive containing a single skill directory with a SKILL.md at its root."
+msgstr "Carregue um arquivo zip que contenha um único diretório de competência com um SKILL.md na sua raiz."
 
 #, python-format
 msgid "A skill named \"%(name)s\" already exists."
@@ -202,18 +281,18 @@ msgstr ""
 "\n"
 "        Carregada por %(by)s em %(at)s."
 
-msgid ""
-"Choose the zip again to replace the existing version. The previous version "
-"is kept in a recycle bin for 24 hours."
-msgstr ""
-"Escolha novamente o zip para substituir a versão existente. A versão "
-"anterior é mantida na reciclagem durante 24 horas."
+msgid "Choose the zip again to replace the existing version. The previous version is kept in a recycle bin for 24 hours."
+msgstr "Escolha novamente o zip para substituir a versão existente. A versão anterior é mantida na reciclagem durante 24 horas."
 
 msgid "Replace"
 msgstr "Substituir"
 
 msgid "Upload"
 msgstr "Carregar"
+
+msgctxt "switch"
+msgid "Off"
+msgstr "Desligado"
 
 msgid "Could not save the skill. Please try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
@@ -228,3 +307,21 @@ msgstr "Não foi possível eliminar a competência."
 #, python-format
 msgid "Skill '%(name)s' deleted."
 msgstr "Competência '%(name)s' eliminada."
+
+#~ msgid "Total invocations"
+#~ msgstr "Invocações totais"
+
+#~ msgid "Last 30 days"
+#~ msgstr "Últimos 30 dias"
+
+#~ msgid "No usage in the last 30 days."
+#~ msgstr "Sem utilização nos últimos 30 dias."
+
+#~ msgid "Recent activity"
+#~ msgstr "Atividade recente"
+
+#~ msgid "Show more"
+#~ msgstr "Mostrar mais"
+
+#~ msgid "Show less"
+#~ msgstr "Mostrar menos"

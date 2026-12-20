@@ -1,7 +1,7 @@
 {% load i18n %}
 
 {% if breadcrumbs %}
-<nav data-testid="app-breadcrumb" aria-label="Breadcrumb" class="mb-3 flex items-center gap-2 text-[13px] text-text-muted">
+<nav data-testid="app-breadcrumb" aria-label="{% translate "Breadcrumb" %}" class="mb-3 flex items-center gap-2 text-[13px] text-text-muted">
   {% for crumb in breadcrumbs %}
     {% if crumb.url %}
       <a href="{{ crumb.url }}" class="transition-colors hover:text-text">{{ crumb.label }}</a>

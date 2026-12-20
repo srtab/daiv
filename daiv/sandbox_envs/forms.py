@@ -8,6 +8,7 @@ import uuid
 from django import forms
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.site_settings import site_settings
 from sandbox_envs.models import _ENV_VAR_NAME_RE, _REPO_ID_RE, ENV_VARS_MAX_ENTRIES, SandboxEnvironment, Visibility
@@ -49,10 +50,14 @@ class SandboxEnvironmentForm(forms.ModelForm):
     egress_json = forms.CharField(required=False, widget=forms.HiddenInput())
     memory_value = forms.IntegerField(required=False, min_value=1)
     memory_unit = forms.ChoiceField(required=False, choices=[("MiB", "MiB"), ("GiB", "GiB")], initial="MiB")
-    network_choice = forms.ChoiceField(required=False, choices=[("on", _("On")), ("off", _("Off"))], initial="off")
+    network_choice = forms.ChoiceField(
+        required=False,
+        choices=[("on", pgettext_lazy("switch", "On")), ("off", pgettext_lazy("switch", "Off"))],
+        initial="off",
+    )
     browser_choice = forms.ChoiceField(
         required=False,
-        choices=[("on", _("On")), ("off", _("Off"))],
+        choices=[("on", pgettext_lazy("switch", "On")), ("off", pgettext_lazy("switch", "Off"))],
         initial="off",
         help_text=_(
             "Lets the agent open pages in a headless browser beside the sandbox, when the site's Browser setting is "

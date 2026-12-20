@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-14 15:12+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,11 +18,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgctxt "switch"
 msgid "On"
 msgstr "Ligado"
 
+msgctxt "switch"
 msgid "Off"
 msgstr "Desligado"
+
+msgid "Lets the agent open pages in a headless browser beside the sandbox, when the site's Browser setting is on. It reaches services the agent starts in the sandbox, and only the hosts Network allows."
+msgstr "Permite ao agente abrir páginas num navegador sem interface ao lado da sandbox, quando a definição Navegador do site está ligada. Alcança os serviços que o agente inicia na sandbox e apenas os hosts que a Rede permite."
 
 msgid "Only administrators can create global environments."
 msgstr "Apenas os administradores podem criar ambientes globais."
@@ -140,6 +145,16 @@ msgstr "é predefinição"
 msgid "egress policy"
 msgstr "política de egress"
 
+msgid "browser"
+msgstr "navegador"
+
+#, python-format
+msgid "%(count)s CPU"
+msgstr "%(count)s CPU"
+
+msgid "net"
+msgstr "rede"
+
 msgid "Set another global environment as default before deleting this one."
 msgstr "Defina outro ambiente global como predefinição antes de eliminar este."
 
@@ -210,20 +225,8 @@ msgstr "Cancelar"
 msgid "New sandbox environment"
 msgstr "Novo ambiente sandbox"
 
-msgid "Edit sandbox environment"
-msgstr "Editar ambiente sandbox"
-
-msgid "Delete sandbox environment"
-msgstr "Eliminar ambiente sandbox"
-
 msgid "Create an environment without leaving this page."
 msgstr "Crie um ambiente sem sair desta página."
-
-msgid "Edit without leaving this page."
-msgstr "Edite sem sair desta página."
-
-msgid "Confirm deletion of this environment."
-msgstr "Confirme a eliminação deste ambiente."
 
 msgid "Close"
 msgstr "Fechar"
@@ -234,18 +237,14 @@ msgstr "Algo correu mal. Verifique a ligação e tente novamente."
 msgid "Retry"
 msgstr "Tentar novamente"
 
-msgid "Import"
-msgstr "Importar"
-
-#, python-brace-format
-msgid "Import {n} vars"
-msgstr "Importar {n} variáveis"
-
 msgid "Paste .env contents"
 msgstr "Cole o conteúdo do .env"
 
 msgid "Lines like KEY=value are imported. Comments (#) and blank lines are skipped."
 msgstr "Linhas como KEY=value são importadas. Comentários (#) e linhas em branco são ignorados."
+
+msgid "this line is ignored"
+msgstr "esta linha é ignorada"
 
 msgid "vars parsed"
 msgstr "variáveis analisadas"
@@ -262,11 +261,20 @@ msgstr "Substituir todas as variáveis atuais"
 msgid "Auto"
 msgstr "Automático"
 
+msgid "Environment"
+msgstr "Ambiente"
+
 msgid "Search environments…"
 msgstr "Procurar ambientes…"
 
 msgid "Resolved at runtime from the selected repo."
 msgstr "Resolvido em tempo de execução a partir do repositório selecionado."
+
+msgid "Auto resolution order: 1) your env whose repo list matches; 2) a shared env whose repo list matches; 3) the shared default."
+msgstr "Ordem de resolução automática: 1) o seu ambiente cuja lista de repositórios corresponde; 2) um ambiente partilhado cuja lista de repositórios corresponde; 3) a predefinição partilhada."
+
+msgid "How Auto picks an environment"
+msgstr "Como o modo Automático escolhe um ambiente"
 
 msgid "Resolves to a matching env (else global default)"
 msgstr "Resolve para um ambiente correspondente (senão a predefinição global)"
@@ -276,12 +284,6 @@ msgstr "Nenhum ambiente corresponde"
 
 msgid "New environment"
 msgstr "Novo ambiente"
-
-msgid "Auto resolution order: 1) your env whose repo list matches; 2) a shared env whose repo list matches; 3) the shared default."
-msgstr "Ordem de resolução automática: 1) o seu ambiente cuja lista de repositórios corresponde; 2) um ambiente partilhado cuja lista de repositórios corresponde; 3) a predefinição partilhada."
-
-msgid "How Auto picks an environment"
-msgstr "Como o modo Automático escolhe um ambiente"
 
 msgid "Name"
 msgstr "Nome"
@@ -303,15 +305,6 @@ msgstr "Imagem base"
 
 msgid "Try:"
 msgstr "Experimente:"
-
-msgid "Invalid name"
-msgstr "Nome inválido"
-
-msgid "Duplicate name"
-msgstr "Nome duplicado"
-
-msgid "Environment"
-msgstr "Ambiente"
 
 msgid "Environment variables"
 msgstr "Variáveis de ambiente"
@@ -349,9 +342,6 @@ msgstr "Adicionar"
 msgid "Network"
 msgstr "Rede"
 
-msgid "Duplicate host"
-msgstr "Host duplicado"
-
 msgid "Network access"
 msgstr "Acesso à rede"
 
@@ -387,6 +377,12 @@ msgstr "+ credencial"
 
 msgid "Add host"
 msgstr "Adicionar host"
+
+msgid "Browser"
+msgstr "Navegador"
+
+msgid "The site's Browser setting is off, so this has no effect yet."
+msgstr "A definição Navegador do site está desligada, por isso isto ainda não tem efeito."
 
 msgid "Resources"
 msgstr "Recursos"
@@ -442,14 +438,30 @@ msgstr "Ambientes globais"
 msgid "My environments"
 msgstr "Os meus ambientes"
 
-msgid "browser"
-msgstr "navegador"
+#~ msgid "Edit sandbox environment"
+#~ msgstr "Editar ambiente sandbox"
 
-msgid "Browser"
-msgstr "Navegador"
+#~ msgid "Delete sandbox environment"
+#~ msgstr "Eliminar ambiente sandbox"
 
-msgid "Lets the agent open pages in a headless browser beside the sandbox, when the site's Browser setting is on. It reaches services the agent starts in the sandbox, and only the hosts Network allows."
-msgstr "Permite ao agente abrir páginas num navegador sem interface ao lado da sandbox, quando a definição Navegador do site está ligada. Alcança os serviços que o agente inicia na sandbox e apenas os hosts que a Rede permite."
+#~ msgid "Edit without leaving this page."
+#~ msgstr "Edite sem sair desta página."
 
-msgid "The site's Browser setting is off, so this has no effect yet."
-msgstr "A definição Navegador do site está desligada, por isso isto ainda não tem efeito."
+#~ msgid "Confirm deletion of this environment."
+#~ msgstr "Confirme a eliminação deste ambiente."
+
+#~ msgid "Import"
+#~ msgstr "Importar"
+
+#, python-brace-format
+#~ msgid "Import {n} vars"
+#~ msgstr "Importar {n} variáveis"
+
+#~ msgid "Invalid name"
+#~ msgstr "Nome inválido"
+
+#~ msgid "Duplicate name"
+#~ msgstr "Nome duplicado"
+
+#~ msgid "Duplicate host"
+#~ msgstr "Host duplicado"

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 01:49+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -72,10 +72,10 @@ msgid "merged at"
 msgstr "fundido em"
 
 msgid "target branch"
-msgstr "branch de destino"
+msgstr "ramo de destino"
 
 msgid "source branch"
-msgstr "branch de origem"
+msgstr "ramo de origem"
 
 msgid "platform"
 msgstr "plataforma"
@@ -138,7 +138,7 @@ msgid "name"
 msgstr "nome"
 
 msgid "default branch"
-msgstr "branch predefinido"
+msgstr "ramo predefinido"
 
 msgid "HTML URL"
 msgstr "URL HTML"
@@ -161,6 +161,18 @@ msgstr "atividade das linguagens em"
 msgid "Repository Catalog"
 msgstr "Catálogo de Repositórios"
 
+msgid "created at"
+msgstr "criado em"
+
+msgid "subscribers"
+msgstr "subscritores"
+
+msgid "Service Account Repository"
+msgstr "Repositório de Conta de Serviço"
+
+msgid "Service Account Repositories"
+msgstr "Repositórios de Contas de Serviço"
+
 msgid "Could not load branches."
 msgstr "Não foi possível carregar os ramos."
 
@@ -179,8 +191,8 @@ msgstr "Pesquisar ramos..."
 msgid "default"
 msgstr "predefinição"
 
-msgid "Repository already in the list: __LABEL__."
-msgstr "Repositório já na lista: __LABEL__."
+msgid "Change repository __LABEL__"
+msgstr "Mudar o repositório __LABEL__"
 
 msgid "Change branch for __LABEL__"
 msgstr "Alterar o ramo de __LABEL__"
@@ -237,21 +249,6 @@ msgstr "Todos os tópicos"
 msgid "Find a topic..."
 msgstr "Procurar um tópico..."
 
-msgid "Select all __TOTAL__ matching"
-msgstr "Selecionar os __TOTAL__ correspondentes"
-
-msgid "Select first __COUNT__ of __TOTAL__"
-msgstr "Selecionar os primeiros __COUNT__ de __TOTAL__"
-
-msgid "All __TOTAL__ selected"
-msgstr "Todos os __TOTAL__ selecionados"
-
-msgid "Limit reached"
-msgstr "Limite atingido"
-
-msgid "__COUNT__ matching didn't fit"
-msgstr "__COUNT__ correspondentes não couberam"
-
 msgid "No repositories found."
 msgstr "Nenhum repositório encontrado."
 
@@ -261,8 +258,20 @@ msgstr "Selecionado:"
 msgid "Could not load more repositories."
 msgstr "Não foi possível carregar mais repositórios."
 
-msgid "subscribers"
-msgstr "subscritores"
+#~ msgid "Repository already in the list: __LABEL__."
+#~ msgstr "Repositório já na lista: __LABEL__."
 
-msgid "Change repository __LABEL__"
-msgstr "Mudar o repositório __LABEL__"
+#~ msgid "Select all __TOTAL__ matching"
+#~ msgstr "Selecionar os __TOTAL__ correspondentes"
+
+#~ msgid "Select first __COUNT__ of __TOTAL__"
+#~ msgstr "Selecionar os primeiros __COUNT__ de __TOTAL__"
+
+#~ msgid "All __TOTAL__ selected"
+#~ msgstr "Todos os __TOTAL__ selecionados"
+
+#~ msgid "Limit reached"
+#~ msgstr "Limite atingido"
+
+#~ msgid "__COUNT__ matching didn't fit"
+#~ msgstr "__COUNT__ correspondentes não couberam"

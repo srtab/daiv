@@ -1,3 +1,5 @@
+from django.utils.translation import gettext_lazy
+
 from core.conf import settings as core_settings
 
 # ---------------------------------------------------------------------------
@@ -7,7 +9,7 @@ from core.conf import settings as core_settings
 OAUTH2_PROVIDER = {
     "PKCE_REQUIRED": True,
     "ALLOWED_REDIRECT_URI_SCHEMES": ["http", "https"],
-    "SCOPES": {"mcp": "Access MCP tools"},
+    "SCOPES": {"mcp": gettext_lazy("Access MCP tools")},
     "DEFAULT_SCOPES": ["mcp"],
     "ACCESS_TOKEN_EXPIRE_SECONDS": 3600,
     "REFRESH_TOKEN_EXPIRE_SECONDS": 86400,

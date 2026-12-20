@@ -13,7 +13,9 @@ import pytest
 from mcp_connectors.models import MCPServer
 
 from accounts.models import Role
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import ElementStack
+from tests.unit_tests.translation_stub import catalog
 
 
 def _global(name="g1"):
@@ -2909,3 +2911,17 @@ def test_an_unknown_posted_filter_mode_re_renders_the_form(member_client, member
     assert member_client.post(reverse("mcp_connectors:create"), data=data).status_code == 400
     server = _user_server(member_user, name="theirs")
     assert member_client.post(_detail(server), data=data | {"name": "theirs"}).status_code == 400
+
+
+ON_MEANINGS = {"On": "Em", "switch\x04On": "Ligado", "tool filter\x04On": "Ativas", "schedule days\x04On": "Nos dias"}
+
+
+@pytest.mark.django_db
+def test_a_portuguese_reader_reads_the_tool_view_as_a_filter(admin_user, admin_client):
+    choose_language(admin_user, "pt")
+    g = _tooled_global()
+
+    with catalog(ON_MEANINGS, code="pt"):
+        body = admin_client.get(_detail(g)).content.decode()
+
+    assert re.search(r"@click=\"toolView = 'on'\">Ativas</button>", body)

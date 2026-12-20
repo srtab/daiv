@@ -10,6 +10,7 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from django_extensions.db.models import TimeStampedModel
@@ -182,13 +183,13 @@ class SandboxEnvironment(TimeStampedModel):
         if self.base_image:
             parts.append(self.base_image)
         if self.cpus is not None:
-            parts.append(f"{_fmt_cpus(self.cpus)} CPU")
+            parts.append(gettext("%(count)s CPU") % {"count": _fmt_cpus(self.cpus)})
         if self.memory_bytes is not None:
             parts.append(_fmt_memory(self.memory_bytes))
         if self.is_networked:
-            parts.append("net")
+            parts.append(gettext("net"))
         if self.browser_enabled:
-            parts.append("browser")
+            parts.append(gettext("browser"))
         return " · ".join(parts)
 
     @property

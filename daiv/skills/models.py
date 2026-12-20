@@ -5,6 +5,7 @@ from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
@@ -44,7 +45,7 @@ class SkillInvocation(TimeStampedModel):
     """
 
     class Source(models.TextChoices):
-        BUILTIN = "builtin", _("Built-in")
+        BUILTIN = "builtin", pgettext_lazy("skill", "Built-in")
         GLOBAL = "global", _("Custom global")
         REPO = "repo", _("Per-repo")
 

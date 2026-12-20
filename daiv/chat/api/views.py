@@ -473,7 +473,7 @@ async def create_hand_off(request: HttpRequest, payload: HandOffIn):
     lost = [failure for failure in result.failed if not failure.task_enqueued]
     lost_ids = ", ".join(failure.repo_id for failure in lost)
     if len(lost) == len(result.outcomes):
-        return 503, {"detail": f"No repository could be submitted: {lost_ids}"}
+        return 503, {"detail": _("No repository could be submitted: %(ids)s") % {"ids": lost_ids}}
     if lost:
         messages.warning(
             request, _("Some repositories failed to submit: %(ids)s") % {"ids": lost_ids}, fail_silently=True

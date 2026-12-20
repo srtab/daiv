@@ -21,6 +21,7 @@ from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthH
 from core.sandbox.capabilities import BELOW_FLOOR_MESSAGE, NO_BROWSER_MESSAGE, SandboxStatus
 from schedules.models import Frequency, ScheduledJob
 from tests.unit_tests.chat.chat_pages import create_session
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.translation_stub import catalog
 
 DAIV_DIR = Path(__file__).resolve().parents[3] / "daiv"
@@ -1912,3 +1913,15 @@ class TestGeneralGroup:
         assert select.has_attr("disabled")
         assert select.select_one("option[selected]")["value"] == "pt"
         assert "Set by environment variable" in select.find_previous("label").get_text()
+
+
+@pytest.mark.django_db
+def test_a_portuguese_reader_reads_the_environment_lock_in_portuguese(admin_user, admin_client, group_url, monkeypatch):
+    choose_language(admin_user, "pt")
+    monkeypatch.setenv("DAIV_JOBS_THROTTLE_RATE", "10/min")
+
+    with catalog({"Set by environment variable": "Definido por variável de ambiente"}, code="pt"):
+        page = BeautifulSoup(admin_client.get(group_url("jobs")).content, "html.parser")
+
+    label = page.find("label", attrs={"for": "id_jobs_throttle_rate"})
+    assert "Definido por variável de ambiente" in label.get_text()

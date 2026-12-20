@@ -14,7 +14,7 @@
         <div class="min-w-0">
             <p class="mcp-row__title">
                 <span class="schedule-row__name">{{ server.name }}</span>
-                {% if server.is_builtin %}<span class="env-popover__scope-tag">{% translate "Built-in" %}</span>{% endif %}
+                {% if server.is_builtin %}<span class="env-popover__scope-tag">{% translate "Built-in" context "server" %}</span>{% endif %}
             </p>
             <p class="schedule-row__meta">{{ row.meta }}</p>
         </div>
