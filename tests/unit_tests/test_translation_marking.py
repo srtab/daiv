@@ -10,17 +10,18 @@ from __future__ import annotations
 
 import html
 import re
-import subprocess  # noqa: S404
 import tomllib
 from dataclasses import dataclass
-from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from django.template.base import Lexer, TokenType
+from django.utils.module_loading import import_string
 
 import pytest
+
+from scripts.check_translations import daiv_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -31,7 +32,7 @@ EXCEPTIONS_FILE = Path(__file__).with_name("translation_exceptions.toml")
 EXCEPTIONS = tomllib.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
 PUBLIC_TEMPLATES: list[str] = EXCEPTIONS["public_templates"]
 WORDS = frozenset(EXCEPTIONS["words"])
-SCRIPT_STRINGS = frozenset(EXCEPTIONS["script_strings"])
+SCRIPT_STRINGS = frozenset(import_string(path) for path in EXCEPTIONS["script_strings"])
 
 PLACEHOLDER = "\x00"
 BLANKED_BLOCKS = {"comment": "endcomment", "blocktranslate": "endblocktranslate", "blocktrans": "endblocktrans"}
@@ -135,10 +136,10 @@ class Frame:
     subscript: bool = False
 
 
-def tokenize(source: str) -> list[Token]:
+def tokenize(source: str, line: int = 1) -> list[Token]:
     """Names, punctuation and string or template literals; comments and regex literals are dropped."""
     tokens: list[Token] = []
-    position, line = 0, 1
+    position = 0
     while position < len(source):
         character = source[position]
         if source.startswith("//", position):
@@ -259,11 +260,11 @@ def open_frame(tokens: list[Token], index: int) -> Frame:
     return Frame(bracket)
 
 
-def is_code_string(tokens: list[Token], index: int, frame: Frame | None) -> bool:
+def is_code_string(tokens: list[Token], index: int, frame: Frame) -> bool:
     """Whether the literal at `index` is a msgid, an argument nobody reads, a compared value, a key or a mirror."""
     before = [token.text for token in tokens[max(0, index - 2) : index]]
     after = [token.text for token in tokens[index + 1 : index + 3]]
-    if frame is not None and frame.bracket == "(" and frame.callee:
+    if frame.bracket == "(" and frame.callee:
         if frame.callee[-1] in GETTEXT_CALLS and before[-1:] in (["("], [","]) and after[:1] in ([")"], [","]):
             return True
         if frame.callee[-1] == "setAttribute":
@@ -273,39 +274,33 @@ def is_code_string(tokens: list[Token], index: int, frame: Frame | None) -> bool
             return True
     if before[-2:] in (["=", "="], ["!", "="]) or after[:2] in (["=", "="], ["!", "="]) or before[-1:] == ["case"]:
         return True
-    if frame is not None and frame.bracket == "{" and before[-1:] in (["{"], [","]) and after[:1] == [":"]:
+    if frame.bracket == "{" and before[-1:] in (["{"], [","]) and after[:1] == [":"]:
         return True
-    if frame is not None and frame.subscript and before[-1:] == ["["] and after[:1] == ["]"]:
+    if frame.subscript and before[-1:] == ["["] and after[:1] == ["]"]:
         return True
     return tokens[index].text in SCRIPT_STRINGS
 
 
-def scan_script(source: str) -> list[tuple[int, str]]:
+def scan_script(source: str, first_line: int = 1) -> list[tuple[int, str]]:
     """Line and text of each prose string literal in a script that no `gettext`-family call marks."""
-    tokens = tokenize(source)
-    frames: list[Frame] = []
+    tokens = tokenize(source, first_line)
+    frames = [Frame("")]
     hits = []
     for index, token in enumerate(tokens):
         if token.kind == "punct" and token.text in "([{":
             frames.append(open_frame(tokens, index))
         elif token.kind == "punct" and token.text in ")]}":
-            if frames:
+            if len(frames) > 1:
                 frames.pop()
-        elif (
-            token.kind == "string"
-            and is_sentence(token.text)
-            and not is_code_string(tokens, index, frames[-1] if frames else None)
-        ):
+        elif token.kind == "string" and is_sentence(token.text) and not is_code_string(tokens, index, frames[-1]):
             hits.append((token.line, f'"{readable(token.text)}"'))
         for line, expression in token.expressions:
-            hits.extend((line + offset - 1, text) for offset, text in scan_script(expression))
+            hits.extend(scan_script(expression, line))
     return hits
 
 
 def tag_literals(contents: str) -> list[str]:
-    """The prose literals of a block or variable tag, except `_("…")` and those of tags that take names or paths."""
-    if contents.split(maxsplit=1)[0] in UNCHECKED_TAGS:
-        return []
+    """The prose literals of a block or variable tag, except `_("…")`."""
     literals = (match["literal"][1:-1] for match in TAG_LITERAL.finditer(contents) if not match["marked"])
     return [literal for literal in literals if is_sentence(literal)]
 
@@ -321,7 +316,7 @@ def flatten(source: str) -> tuple[str, list[tuple[int, str]]]:
     for token in Lexer(source).tokenize():
         if token.token_type in (TokenType.BLOCK, TokenType.VAR):
             name = token.contents.split(maxsplit=1)[0] if token.contents.strip() else ""
-            if not closing and name:
+            if not closing and name not in UNCHECKED_TAGS:
                 hits.extend((token.lineno, f'"{readable(literal)}"') for literal in tag_literals(token.contents))
             if token.token_type is TokenType.BLOCK:
                 if closing and name == closing:
@@ -338,7 +333,7 @@ class TemplateScanner(HTMLParser):
     """Sends a flattened template's text and text attributes to the text rule, its scripts to the script rule."""
 
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
+        super().__init__()
         self.hits: list[tuple[int, str]] = []
         self._text: list[str] = []
         self._text_line = 0
@@ -363,7 +358,7 @@ class TemplateScanner(HTMLParser):
             elif name.startswith(("x-", "@", ":")) and not (
                 name in PLAIN_ALPINE_ATTRIBUTES or name.startswith("x-transition")
             ):
-                self.hits.extend((value_line + offset - 1, f"{name}: {text}") for offset, text in scan_script(value))
+                self.hits.extend((line, f"{name}: {text}") for line, text in scan_script(value, value_line))
         if tag in ("script", "style"):
             self._raw_element = tag
             script_type = (dict(attrs).get("type") or "").strip().lower()
@@ -374,9 +369,7 @@ class TemplateScanner(HTMLParser):
         self._flush_text()
         if tag in ("script", "style"):
             if self._script is not None:
-                self.hits.extend(
-                    (self._script_line + offset - 1, text) for offset, text in scan_script("".join(self._script))
-                )
+                self.hits.extend(scan_script("".join(self._script), self._script_line))
             self._raw_element = ""
             self._script = None
 
@@ -386,12 +379,6 @@ class TemplateScanner(HTMLParser):
                 self._script.append(data)
         else:
             self._add_text(data)
-
-    def handle_entityref(self, name: str) -> None:
-        self._add_text(html.unescape(f"&{name};"))
-
-    def handle_charref(self, name: str) -> None:
-        self._add_text(html.unescape(f"&#{name};"))
 
     def handle_comment(self, data: str) -> None:
         self._flush_text()
@@ -431,26 +418,15 @@ def is_public(relative_path: str) -> bool:
     )
 
 
-@cache
-def listed_files() -> tuple[Path, ...]:
-    """daiv/'s tracked and untracked, not ignored, files that exist, as check_translations.py copies them."""
-    listed = subprocess.run(  # noqa: S603
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "daiv"],  # noqa: S607
-        cwd=REPO_ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout.decode()
-    return tuple(sorted(path for name in filter(None, listed.split("\0")) if (path := REPO_ROOT / name).is_file()))
-
-
 def iter_templates() -> Iterator[Path]:
-    for path in listed_files():
-        if "templates" in path.relative_to(DAIV_DIR).parts[:-1]:
+    for path in daiv_files():
+        relative = path.relative_to(DAIV_DIR)
+        if "templates" in relative.parts[:-1] and not is_public(relative.as_posix()):
             yield path
 
 
 def iter_scripts() -> Iterator[Path]:
-    for path in listed_files():
+    for path in daiv_files():
         parts = path.relative_to(DAIV_DIR).parts
         if (
             path.suffix == ".js"
@@ -597,24 +573,18 @@ def test_every_public_template_entry_exists():
 
 def test_every_template_and_script_marks_its_text():
     """No signed-in template or project script shows a string that a translation tag or gettext doesn't mark."""
-    failures: list[str] = []
-    templates = scripts = 0
-
-    for path in iter_templates():
-        if is_public(path.relative_to(DAIV_DIR).as_posix()):
-            continue
-        templates += 1
-        rel = path.relative_to(REPO_ROOT)
-        failures.extend(f"{rel}:{line}: {text}" for line, text in scan_template(path.read_text(encoding="utf-8")))
-
-    for path in iter_scripts():
-        scripts += 1
-        rel = path.relative_to(REPO_ROOT)
-        failures.extend(f"{rel}:{line}: {text}" for line, text in scan_script(path.read_text(encoding="utf-8")))
+    templates = list(iter_templates())
+    scripts = list(iter_scripts())
+    failures = [
+        f"{path.relative_to(REPO_ROOT)}:{line}: {text}"
+        for paths, scan in ((templates, scan_template), (scripts, scan_script))
+        for path in paths
+        for line, text in scan(path.read_text(encoding="utf-8"))
+    ]
 
     assert not failures, (
         "Unmarked text: mark it with {% translate %}, {% blocktranslate %} or gettext(), or, for a name, "
         f"a unit or text the model reads, add it to tests/unit_tests/{EXCEPTIONS_FILE.name}:\n" + "\n".join(failures)
     )
-    assert templates > 100, f"only {templates} templates scanned: DAIV_DIR or the templates layout drifted"
-    assert scripts > 30, f"only {scripts} scripts scanned: DAIV_DIR or the static layout drifted"
+    assert len(templates) > 100, f"only {len(templates)} templates scanned: DAIV_DIR or the templates layout drifted"
+    assert len(scripts) > 30, f"only {len(scripts)} scripts scanned: DAIV_DIR or the static layout drifted"

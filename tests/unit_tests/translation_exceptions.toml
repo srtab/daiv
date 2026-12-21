@@ -16,9 +16,9 @@ public_templates = [
 # Names and units that read the same in every language, in template text and attributes.
 words = [ "GitLab", "GitHub", "ms", "MiB", "GiB", "Authorization" ]
 
-# Script literals the model reads, mirrored from automation.agent.questions.
+# Script literals the model reads, as the dotted path of the Python constant each mirrors.
 script_strings = [
-  "Question delivered to the user. This turn is over; their answer arrives as the next user message.",
-  "No preference",
-  "Skip these questions — use your best judgment and state the assumptions you made.",
+  "automation.agent.questions.QUESTION_DELIVERED",
+  "automation.agent.questions.NO_PREFERENCE",
+  "automation.agent.questions.SKIP_ANSWER",
 ]

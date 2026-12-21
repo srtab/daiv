@@ -16,12 +16,12 @@ msgstr ""
 """
 
 
-def catalog(body: str, *, app: str = "sessions", domain: str = "django") -> Catalog:
-    return Catalog.parse(HEADER + "\n" + body, language="pt", domain=domain, app=app)
+def catalog(body: str, *, app: str = "sessions") -> Catalog:
+    return Catalog.parse(HEADER + "\n" + body, app=app)
 
 
-def problems(*catalogs: Catalog) -> list[str]:
-    return CatalogSet("pt", catalogs[0].domain, list(catalogs)).problems()
+def problems(*catalogs: Catalog, domain: str = "django") -> list[str]:
+    return CatalogSet("pt", domain, list(catalogs)).problems()
 
 
 def test_parse_reads_entries_and_skips_the_header_and_obsolete_entries():
@@ -96,7 +96,7 @@ PLURAL_MERGE_REQUEST = 'msgid "Merge request"\nmsgid_plural "Merge requests"\nms
 
 
 def conflicts(domain: str, first: str, second: str) -> list[str]:
-    found = problems(catalog(first, app="sessions", domain=domain), catalog(second, app="notifications", domain=domain))
+    found = problems(catalog(first, app="sessions"), catalog(second, app="notifications"), domain=domain)
     return [problem for problem in found if "conflict" in problem]
 
 
@@ -151,10 +151,9 @@ msgstr[0] "Uma execução em %(repo)s"
 msgstr[1] "%(count)s execuções"
 """,
         app="chat",
-        domain="djangojs",
     )
 
-    assert problems(parsed) == [
+    assert problems(parsed, domain="djangojs") == [
         'pt/djangojs chat: placeholders differ: "Hello %(name)s" -> "Olá"',
         'pt/djangojs chat: placeholders differ: "One run" -> "Uma execução" | "%(cuont)s execuções"',
         'pt/djangojs chat: placeholders differ: "One run in %(repo)s" -> "Uma execução em %(repo)s" | '

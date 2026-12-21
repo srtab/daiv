@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from ast import literal_eval
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,22 +24,13 @@ from django.conf import settings
 from django.utils.translation import to_locale
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+COMMON_ARGS = ["--ignore=*/node_modules/*", "--no-location", "--no-wrap"]
 MAKEMESSAGES_ARGS = {
-    "django": ["--ignore=*/node_modules/*", "--no-location", "--no-wrap"],
-    "djangojs": [
-        "-d",
-        "djangojs",
-        "--ignore=*/node_modules/*",
-        "--ignore=*/vendor/*",
-        "--ignore=*.min.js",
-        "--no-location",
-        "--no-wrap",
-    ],
+    "django": COMMON_ARGS,
+    "djangojs": ["-d", "djangojs", "--ignore=*/vendor/*", "--ignore=*.min.js", *COMMON_ARGS],
 }
 SCRIPT_PLACEHOLDER = re.compile(r"%\(\w+\)s|%s")
 MSGSTR_FORM = re.compile(r"msgstr\[(\d+)\]")
-ESCAPE = re.compile(r"\\(.)")
-ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
 
 
 @dataclass
@@ -62,7 +54,7 @@ class Entry:
 
     @property
     def untranslated(self) -> bool:
-        return not all(self.translations or ("",))
+        return not self.msgstr or not all(self.msgstr.values())
 
     @property
     def fuzzy(self) -> bool:
@@ -89,13 +81,11 @@ class Entry:
 class Catalog:
     """One app's `.po` file for one language and domain, without its header and obsolete entries."""
 
-    language: str
-    domain: str
     app: str
     entries: list[Entry]
 
     @classmethod
-    def parse(cls, text: str, *, language: str, domain: str, app: str) -> Catalog:
+    def parse(cls, text: str, *, app: str) -> Catalog:
         entries: list[Entry] = []
         entry = Entry()
         target: tuple[str, int] = ("", 0)
@@ -117,7 +107,7 @@ class Catalog:
                 if line.startswith("#,"):
                     entry.flags.update(flag.strip() for flag in line[2:].split(","))
             elif line.startswith('"'):
-                append(entry, target, unquote(line))
+                append(entry, target, literal_eval(line))
             else:
                 keyword, _, value = line.partition(" ")
                 if keyword in ("msgctxt", "msgid") and entry.msgstr:
@@ -125,18 +115,18 @@ class Catalog:
                 form = MSGSTR_FORM.fullmatch(keyword)
                 target = ("msgstr", int(form[1])) if form else (keyword, 0)
                 if keyword in ("msgctxt", "msgid", "msgid_plural", "msgstr") or form:
-                    set_field(entry, target, unquote(value))
+                    set_field(entry, target, literal_eval(value))
         flush()
-        return cls(language=language, domain=domain, app=app, entries=entries)
+        return cls(app=app, entries=entries)
 
 
+@dataclass
 class CatalogSet:
     """Every app's catalog of one language and domain, which gettext merges into one."""
 
-    def __init__(self, language: str, domain: str, catalogs: list[Catalog]) -> None:
-        self.language = language
-        self.domain = domain
-        self.catalogs = catalogs
+    language: str
+    domain: str
+    catalogs: list[Catalog]
 
     def problems(self) -> list[str]:
         problems = []
@@ -174,6 +164,7 @@ class TranslationCheck:
         python_path = [str(copy), *filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))]
         self.env = {**os.environ, "PYTHONPATH": os.pathsep.join(python_path)}
         self.locale_args = [arg for code in languages for arg in ("-l", to_locale(code))]
+        self.checked_catalogs = 0
 
     @staticmethod
     def extraction_warnings(output: str) -> list[str]:
@@ -183,22 +174,24 @@ class TranslationCheck:
         problems = self.refresh()
         for code in self.languages:
             for domain in MAKEMESSAGES_ARGS:
-                problems.extend(CatalogSet(code, domain, self.catalogs(code, domain)).problems())
+                catalogs = self.catalogs(code, domain)
+                self.checked_catalogs += len(catalogs)
+                problems.extend(CatalogSet(code, domain, catalogs).problems())
         return problems + self.compile()
 
     def refresh(self) -> list[str]:
         problems = []
         for domain, args in MAKEMESSAGES_ARGS.items():
             result = self.django("makemessages", *args, *self.locale_args)
-            problems.extend(f"{domain} extraction: {line}" for line in self.extraction_warnings(result.stdout))
-            problems.extend(f"{domain} extraction: {line}" for line in self.extraction_warnings(result.stderr))
+            for output in (result.stdout, result.stderr):
+                problems.extend(f"{domain} extraction: {line}" for line in self.extraction_warnings(output))
             if result.returncode:
                 problems.append(f"{domain} extraction failed: {self.readable(result.stderr)}")
         return problems
 
     def catalogs(self, code: str, domain: str) -> list[Catalog]:
         return [
-            Catalog.parse(path.read_text(encoding="utf-8"), language=code, domain=domain, app=path.parents[3].name)
+            Catalog.parse(path.read_text(encoding="utf-8"), app=path.parents[3].name)
             for path in sorted(self.copy.glob(f"*/locale/{to_locale(code)}/LC_MESSAGES/{domain}.po"))
         ]
 
@@ -226,13 +219,6 @@ def quote(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
 
-def unquote(value: str) -> str:
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] == '"':
-        value = value[1:-1]
-    return ESCAPE.sub(lambda match: ESCAPES.get(match[1], match[1]), value)
-
-
 def set_field(entry: Entry, target: tuple[str, int], value: str) -> None:
     name, form = target
     if name == "msgstr":
@@ -253,20 +239,23 @@ def placeholders(text: str) -> Counter[str]:
     return Counter(SCRIPT_PLACEHOLDER.findall(text))
 
 
-def copy_daiv(destination: Path) -> Path:
-    """Copy daiv/'s tracked and untracked, not ignored, files; return the copy's daiv/."""
+def daiv_files() -> tuple[Path, ...]:
+    """daiv/'s tracked and untracked, not ignored, files that exist."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "daiv"],
         cwd=REPO_ROOT,
         capture_output=True,
         check=True,
     ).stdout.decode()
-    for name in filter(None, listed.split("\0")):
-        source = REPO_ROOT / name
-        if source.is_file():
-            target = destination / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+    return tuple(sorted(path for name in filter(None, listed.split("\0")) if (path := REPO_ROOT / name).is_file()))
+
+
+def copy_daiv(destination: Path) -> Path:
+    """Copy daiv_files() into `destination`; return the copy's daiv/."""
+    for source in daiv_files():
+        target = destination / source.relative_to(REPO_ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
     return destination / "daiv"
 
 
@@ -278,12 +267,12 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="daiv-check-translations-") as temporary:
         check = TranslationCheck(copy_daiv(Path(temporary)), languages)
         problems = check.run()
-        catalogs = sum(len(check.catalogs(code, domain)) for code in languages for domain in MAKEMESSAGES_ARGS)
     for problem in problems:
         print(problem)
     if problems:
         print(f'check-translations: {len(problems)} lines above; CONTRIBUTING.md "Translations" says what to do.')
         return 1
+    catalogs = check.checked_catalogs
     print(f"check-translations: {', '.join(languages)} current in {catalogs} catalogs, django and djangojs.")
     return 0
 
