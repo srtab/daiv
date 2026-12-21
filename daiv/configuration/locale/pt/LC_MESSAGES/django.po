@@ -34,10 +34,6 @@ msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores.
 msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
 msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
 
-msgctxt "switch"
-msgid "Off"
-msgstr "Desligado"
-
 msgid "Locked by environment variable"
 msgstr "Bloqueado por variável de ambiente"
 
@@ -401,6 +397,10 @@ msgstr "Competência"
 
 msgid "Models saved."
 msgstr "Modelos guardados."
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
 
 #, python-format
 #~ msgid "Provider '%(s)s' is not configured."

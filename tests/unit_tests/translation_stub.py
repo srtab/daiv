@@ -18,6 +18,8 @@ from django.apps import apps
 from django.utils import translation
 from django.utils.translation import trans_real
 
+ON_MEANINGS = {"On": "Em", "switch\x04On": "Ligado", "tool filter\x04On": "Ativas", "schedule days\x04On": "Nos dias"}
+
 
 class _StubCatalog(gettext_module.NullTranslations):
     def __init__(self, entries, code):

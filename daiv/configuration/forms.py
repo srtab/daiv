@@ -13,7 +13,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import transaction
 from django.forms.models import BaseModelFormSet, modelformset_factory
-from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
@@ -25,6 +25,7 @@ from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
+    THINKING_OFF_LABEL,
     Provider,
     ProviderType,
     SiteConfiguration,
@@ -341,8 +342,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                off = (THINKING_OFF, pgettext_lazy("switch", "Off"))
-                field_obj.choices = [("", ""), off, *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
+                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
                 field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]
 
             widget = field_obj.widget

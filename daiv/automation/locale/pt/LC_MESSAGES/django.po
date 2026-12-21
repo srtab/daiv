@@ -121,9 +121,8 @@ msgstr "Não foi possível executar `%(command)s`."
 msgid "Empty model name in spec '%(spec)s'"
 msgstr "Nome de modelo vazio na especificação '%(spec)s'"
 
-#, python-format
-msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: (no providers configured)"
-msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: (nenhum fornecedor configurado)"
+msgid "(no providers configured)"
+msgstr "(nenhum fornecedor configurado)"
 
 #, python-format
 msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: %(prefixes)s"
@@ -185,10 +184,6 @@ msgstr "Por repositório"
 
 msgid "Pick a model"
 msgstr "Selecionar um modelo"
-
-msgctxt "switch"
-msgid "Off"
-msgstr "Desligado"
 
 msgid "This model is no longer available. Start a new session to pick another."
 msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."
@@ -292,6 +287,14 @@ msgstr "Este repositório ainda não tem um ficheiro [`%(context_file_name)s`](h
 
 msgid "Create an issue to track this"
 msgstr "Criar uma issue para acompanhar isto"
+
+#, python-format
+#~ msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: (no providers configured)"
+#~ msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: (nenhum fornecedor configurado)"
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
 
 #~ msgid "Repository default"
 #~ msgstr "Predefinição do repositório"

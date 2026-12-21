@@ -290,10 +290,6 @@ msgstr "Substituir"
 msgid "Upload"
 msgstr "Carregar"
 
-msgctxt "switch"
-msgid "Off"
-msgstr "Desligado"
-
 msgid "Could not save the skill. Please try again."
 msgstr "Não foi possível guardar a competência. Tente novamente."
 
@@ -307,6 +303,10 @@ msgstr "Não foi possível eliminar a competência."
 #, python-format
 msgid "Skill '%(name)s' deleted."
 msgstr "Competência '%(name)s' eliminada."
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
 
 #~ msgid "Total invocations"
 #~ msgstr "Invocações totais"

@@ -806,9 +806,6 @@ msgstr "Novo utilizador"
 msgid "User '%(email)s' updated."
 msgstr "Utilizador '%(email)s' atualizado."
 
-msgid "User deleted."
-msgstr "Utilizador eliminado."
-
 msgid "You cannot delete your own account."
 msgstr "Não pode eliminar a sua própria conta."
 
@@ -839,6 +836,9 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
+#~ msgid "User deleted."
+#~ msgstr "Utilizador eliminado."
 
 #~ msgid "notify on jobs"
 #~ msgstr "notificar em tarefas"

@@ -76,12 +76,8 @@ def has_started_runs(user: User) -> bool:
     return Run.objects.started_by(user).exists()
 
 
-def _on_github() -> bool:
-    return codebase_settings.CLIENT == GitPlatform.GITHUB
-
-
 def _platform_name() -> str:
-    return "GitHub" if _on_github() else "GitLab"
+    return "GitHub" if codebase_settings.CLIENT == GitPlatform.GITHUB else "GitLab"
 
 
 def _started_from() -> list[tuple[str, frozenset[str]]]:
@@ -159,7 +155,6 @@ def ways_to_use() -> dict:
     mcp_url = f"{str(core_settings.EXTERNAL_URL).rstrip('/')}/mcp/"
     return {
         "platform_name": _platform_name(),
-        "on_github": _on_github(),
         "platform_icon": str(codebase_settings.CLIENT),
         "bot_mention": f"@{bot_username()}",
         "labels": [

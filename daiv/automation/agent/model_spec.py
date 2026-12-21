@@ -53,17 +53,10 @@ def parse_model_spec(model_spec: str) -> ResolvedProvider:
             return ResolvedProvider(row=rows_by_slug["google_genai"], model_name=model_name)
         if prefix in rows_by_slug:
             return ResolvedProvider(row=rows_by_slug[prefix], model_name=model_name)
-        if not rows_by_slug:
-            raise ValueError(
-                gettext(
-                    "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. "
-                    "Valid prefixes: (no providers configured)"
-                )
-                % {"prefix": prefix, "spec": model_spec}
-            )
+        prefixes = ", ".join(sorted(rows_by_slug)) or gettext("(no providers configured)")
         raise ValueError(
             gettext("Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: %(prefixes)s")
-            % {"prefix": prefix, "spec": model_spec, "prefixes": ", ".join(sorted(rows_by_slug))}
+            % {"prefix": prefix, "spec": model_spec, "prefixes": prefixes}
         )
 
     for prefixes, target_slug in _BARE_NAME_HEURISTICS:

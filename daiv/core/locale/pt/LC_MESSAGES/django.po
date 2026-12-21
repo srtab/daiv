@@ -45,6 +45,10 @@ msgstr "Alto"
 msgid "Extra high"
 msgstr "Extra alto"
 
+msgctxt "switch"
+msgid "Off"
+msgstr "Desligado"
+
 msgid "DuckDuckGo"
 msgstr "DuckDuckGo"
 

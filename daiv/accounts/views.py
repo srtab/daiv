@@ -329,7 +329,6 @@ class UserDeleteView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, D
     model = User
     template_name = "accounts/user_confirm_delete.html"
     success_url = reverse_lazy("user_list")
-    success_message = gettext_lazy("User deleted.")
 
     def post(self, request, *args, **kwargs):
         user = self.get_object()

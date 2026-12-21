@@ -68,6 +68,7 @@ class ThinkingLevelChoices(models.TextChoices):
 
 
 THINKING_OFF = "off"
+THINKING_OFF_LABEL = pgettext_lazy("switch", "Off")
 
 
 class WebSearchEngineChoices(models.TextChoices):

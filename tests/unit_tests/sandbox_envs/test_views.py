@@ -10,7 +10,7 @@ from sandbox_envs.models import SandboxEnvironment, Visibility
 from accounts.models import Role, User
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.test_picker_popovers import CONTAINER as POPOVER_CONTAINER
-from tests.unit_tests.translation_stub import catalog
+from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
 @pytest.fixture
@@ -679,9 +679,6 @@ def test_drawer_views_vary_on_the_htmx_header(client, user, url_name):
     args = [] if url_name == "sandbox_envs:create" else [env.id]
 
     assert has_vary_header(client.get(reverse(url_name, args=args)), "HX-Request")
-
-
-ON_MEANINGS = {"On": "Em", "switch\x04On": "Ligado", "tool filter\x04On": "Ativas", "schedule days\x04On": "Nos dias"}
 
 
 @pytest.mark.django_db

@@ -380,7 +380,6 @@ class ScheduleDeleteView(BreadcrumbMixin, _ScheduleOwnerMixin, SuccessMessageMix
     model = ScheduledJob
     template_name = "schedules/schedule_confirm_delete.html"
     success_url = reverse_lazy("schedule_list")
-    success_message = gettext_lazy("Schedule deleted.")
 
     def get_success_message(self, cleaned_data: dict) -> str:
         return _("Schedule '%(name)s' deleted.") % {"name": self.object.name}

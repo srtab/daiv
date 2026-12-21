@@ -45,7 +45,7 @@ Context:
                 {% endfor %}
             </ul>
             <p class="mt-3 text-[13px] text-text-muted">
-                {% if ways.on_github %}
+                {% if git_platform == "github" %}
                 {% blocktranslate with mention=ways.bot_mention %}Or mention <code class="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text">{{ mention }}</code> in an issue or pull request comment, with a slash command:{% endblocktranslate %}
                 {% else %}
                 {% blocktranslate with mention=ways.bot_mention %}Or mention <code class="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text">{{ mention }}</code> in an issue or merge request comment, with a slash command:{% endblocktranslate %}

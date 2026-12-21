@@ -702,9 +702,6 @@ msgstr "Escolhido em"
 msgid "You are no longer subscribed to '%(name)s'."
 msgstr "Deixou de estar subscrito a '%(name)s'."
 
-msgid "Schedule deleted."
-msgstr "Agendamento eliminado."
-
 #, python-format
 msgid "Schedule '%(name)s' deleted."
 msgstr "Agendamento '%(name)s' eliminado."
@@ -723,6 +720,9 @@ msgstr "Modelo '%(name)s' atualizado."
 #, python-format
 msgid "Template '%(name)s' deleted."
 msgstr "Modelo '%(name)s' eliminado."
+
+#~ msgid "Schedule deleted."
+#~ msgstr "Agendamento eliminado."
 
 #~ msgid "notify on"
 #~ msgstr "notificar em"

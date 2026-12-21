@@ -18,7 +18,7 @@ from accounts.models import User
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.chat.chat_pages import create_session
 from tests.unit_tests.conftest import choose_language
-from tests.unit_tests.translation_stub import catalog
+from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
 @pytest.fixture
@@ -55,9 +55,6 @@ def rt_schedule(service_account):
 
 def _text(element) -> str:
     return " ".join(element.get_text().split())
-
-
-ON_MEANINGS = {"On": "Em", "switch\x04On": "Ligado", "tool filter\x04On": "Ativas", "schedule days\x04On": "Nos dias"}
 
 
 @pytest.mark.django_db
