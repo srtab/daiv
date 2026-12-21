@@ -37,7 +37,7 @@ from sessions.services import (
     asubmit_batch_runs,
     create_run,
 )
-from sessions.validators import TOO_MANY_REPOS, max_handoff_repositories
+from sessions.validators import max_handoff_repositories, too_many_repositories
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -290,7 +290,7 @@ async def asubmit_jobs(
     if shared:
         validate_shared_repos(repos, continuation=thread_id is not None)
     elif len(repos) > (limit := max_handoff_repositories()):
-        raise AdmissionError(TOO_MANY_REPOS.format(limit=limit))
+        raise AdmissionError(too_many_repositories(limit))
     admission = await aadmit(
         user=user,
         repos=repos,

@@ -3,7 +3,14 @@ from django.utils.translation import gettext, ngettext
 from codebase.base import MAX_REPOS_PER_BATCH, normalize_repo_id
 from core.site_settings import site_settings
 
-TOO_MANY_REPOS = "At most {limit} repositories allowed per submission."
+
+def too_many_repositories(limit: int) -> str:
+    """The refusal of a submission holding more than ``limit`` repositories."""
+    return ngettext(
+        "At most %(limit)d repository allowed per submission.",
+        "At most %(limit)d repositories allowed per submission.",
+        limit,
+    ) % {"limit": limit}
 
 
 def max_handoff_repositories() -> int:
@@ -21,14 +28,7 @@ def validate_repo_list(raw) -> list[dict]:
     if not isinstance(raw, list) or not raw:
         raise ValueError(gettext("At least one repository is required."))
     if len(raw) > (limit := max_handoff_repositories()):
-        raise ValueError(
-            ngettext(
-                "At most %(limit)d repository allowed per submission.",
-                "At most %(limit)d repositories allowed per submission.",
-                limit,
-            )
-            % {"limit": limit}
-        )
+        raise ValueError(too_many_repositories(limit))
 
     seen: set[tuple[str, str]] = set()
     out: list[dict] = []
