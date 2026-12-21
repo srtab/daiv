@@ -301,3 +301,26 @@ msgstr "modelo predefinido a falhar desde"
 
 msgid "Can't run"
 msgstr "Não pode executar"
+
+msgid "Used for DAIV's pages, dates and numbers, and the emails and notifications it sends you. It doesn't change the language the agent replies in."
+msgstr "Usado nas páginas do DAIV, nas datas e números, e nos emails e notificações que lhe envia. Não altera o idioma em que o agente responde."
+
+#, python-format
+msgid "Instance default — %(language)s"
+msgstr "Predefinição da instância — %(language)s"
+
+msgctxt "interface language"
+msgid "language"
+msgstr "idioma"
+
+msgid "Preferences"
+msgstr "Preferências"
+
+msgid "Settings that apply only to you."
+msgstr "Definições que só se aplicam a si."
+
+msgid "Save preferences"
+msgstr "Guardar preferências"
+
+msgid "Preferences saved."
+msgstr "Preferências guardadas."

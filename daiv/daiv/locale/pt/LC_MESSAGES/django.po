@@ -22,3 +22,6 @@ msgstr "Português"
 
 msgid "English"
 msgstr "Inglês"
+
+msgid "Blog"
+msgstr "Blogue"

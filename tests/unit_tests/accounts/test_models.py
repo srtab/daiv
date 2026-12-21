@@ -25,6 +25,22 @@ class UserModelTest:
 
 
 @pytest.mark.django_db
+class TestReaderLanguage:
+    """What background code, with no request, reads a person's language as."""
+
+    def test_a_person_who_chose_portuguese_reads_portuguese(self, monkeypatch):
+        monkeypatch.setenv("DAIV_LANGUAGE", "en")
+
+        assert User(language="pt").reader_language == "pt"
+
+    @pytest.mark.parametrize("account_language", ["", "xx"])
+    def test_a_person_without_a_shipped_language_reads_the_instance_default(self, monkeypatch, account_language):
+        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+
+        assert User(language=account_language).reader_language == "pt"
+
+
+@pytest.mark.django_db
 class TestServiceAccountConstraints:
     @staticmethod
     def _service_account(**fields):

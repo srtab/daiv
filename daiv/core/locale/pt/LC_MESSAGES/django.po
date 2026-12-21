@@ -625,3 +625,10 @@ msgstr "Anterior"
 
 msgid "Next"
 msgstr "Seguinte"
+
+msgctxt "interface language"
+msgid "language"
+msgstr "idioma"
+
+msgid "Used for anyone who hasn't chosen a language in Preferences, for the sign-in pages, and for the comments DAIV posts on GitLab and GitHub. It doesn't change the language the agent replies in, and the public pages and the blog stay in English. This page switches too, unless you chose your own."
+msgstr "Usado por quem não escolheu um idioma em Preferências, nas páginas de início de sessão e nos comentários que o DAIV publica no GitLab e no GitHub. Não altera o idioma em que o agente responde, e as páginas públicas e o blogue ficam em inglês. Esta página também muda, a menos que tenha escolhido o seu."

@@ -10,6 +10,7 @@ from notifications.views import UserChannelsView
 from oauth2_provider import views as oauth2_views
 from skills import urls as skills_urls
 
+from accounts.views import PreferencesView
 from core.views import HealthCheckView, VersionView
 from daiv.api import api
 from daiv.llms import llms_txt
@@ -38,6 +39,7 @@ urlpatterns = [
     path("accounts/", include("accounts.urls.allauth")),
     path("accounts/api-keys/", include("accounts.urls.api_keys")),
     path("accounts/channels/", UserChannelsView.as_view(), name="user_channels"),
+    path("accounts/preferences/", PreferencesView.as_view(), name="preferences"),
     path("accounts/users/", include("accounts.urls.users")),
     path("dashboard/", include("dashboard.urls")),
     path("dashboard/configuration/", include("configuration.urls")),

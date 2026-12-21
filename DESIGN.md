@@ -992,7 +992,7 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
   Needs you heading and the account chip are never marked.
 - **Settings menu.** The `<nav>` holds two menus side by side in one clipped grid row
   (`.nav-panels`, each a `.nav-panel`): the fixed rows and lists, and `_sidebar_settings.html`
-  — Back, **You** — Notification channels, API keys, Passkeys — then **Agent setup** — Sandbox
+  — Back, **You** — Notification channels, API keys, Passkeys, Preferences — then **Agent setup** — Sandbox
   environments, MCP servers, Memory, set up once, so the
   heading carries a one-line "optional" hint and each item a `.nav-description` (the item takes
   `sidebar__nav-item--described`, and its `title` repeats both for the rail) — then **Admin**

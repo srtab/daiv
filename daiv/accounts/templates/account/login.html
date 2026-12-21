@@ -27,6 +27,7 @@
         <form method="post" action="{% url 'account_request_login_code' %}" data-login-method="email"
               class="animate-fade-up" style="animation-delay: 80ms">
             {% csrf_token %}
+            {{ redirect_field }}
             <div class="space-y-3">
                 <input type="email" name="email" id="email" required autocomplete="email{% if PASSKEY_LOGIN_ENABLED %} webauthn{% endif %}"
                        aria-label="Email address" placeholder="you@company.com" class="py-3">

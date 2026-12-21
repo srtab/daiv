@@ -15,7 +15,9 @@ from django.core.cache import cache
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import connections, models, transaction
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
+from core.languages import language_choices
 from core.validators import validate_searxng_url, validate_time_zone
 
 if TYPE_CHECKING:
@@ -213,6 +215,18 @@ class SiteConfiguration(models.Model):
         help_text=_(
             "The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries "
             "and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
+        ),
+    )
+    language = models.CharField(
+        pgettext_lazy("interface language", "language"),
+        max_length=16,
+        blank=True,
+        null=True,
+        choices=language_choices,
+        help_text=_(
+            "Used for anyone who hasn't chosen a language in Preferences, for the sign-in pages, and for the "
+            "comments DAIV posts on GitLab and GitHub. It doesn't change the language the agent replies in, and the "
+            "public pages and the blog stay in English. This page switches too, unless you chose your own."
         ),
     )
 
@@ -693,7 +707,9 @@ class SiteConfiguration(models.Model):
     THINKING_LEVEL_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"agent_fallback_thinking_level"}
 
     FIELD_GROUPS: ClassVar[tuple[FieldGroup, ...]] = (
-        FieldGroup(key="general", title=_("General"), match=("time_zone",), icon="clock", category="General"),
+        FieldGroup(
+            key="general", title=_("General"), match=("time_zone", "language"), icon="clock", category="General"
+        ),
         FieldGroup(
             key="agent",
             title=_("Agent"),

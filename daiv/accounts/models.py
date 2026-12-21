@@ -9,12 +9,15 @@ from django.db import models, transaction
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
 from accounts.managers import PERSON_Q, SERVICE_ACCOUNT_Q, APIKeyManager, UserManager
 from core import ui_events
+from core.languages import language_choices
 from core.models import ThinkingLevelChoices
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -40,6 +43,9 @@ class User(AbstractUser):
         _("default agent thinking level"), max_length=20, blank=True, default="", choices=ThinkingLevelChoices.choices
     )
     default_model_failing_since = models.DateTimeField(_("default model failing since"), null=True, blank=True)
+    language = models.CharField(
+        pgettext_lazy("interface language", "language"), max_length=16, blank=True, default="", choices=language_choices
+    )
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -76,6 +82,11 @@ class User(AbstractUser):
     @property
     def is_service_account(self) -> bool:
         return self.kind == Kind.SERVICE
+
+    @property
+    def reader_language(self) -> str:
+        """The language this person's pages, and the text DAIV writes for them, are in."""
+        return site_settings.reader_language(self.language)
 
     @property
     def handle(self) -> str:

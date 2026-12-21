@@ -44,3 +44,6 @@ as far as the next reader is concerned.
 | Background spend | The spend of model calls DAIV makes outside a Run for a Session or repository: titles, run classification, memory extraction and consolidation (`SpendTask`) | overhead |
 | Prompt cache hit rate | Cache-read tokens over all input tokens, over records whose provider reported cache use; weighted by tokens, not calls | cache ratio |
 | Cache saving | The estimated cost cache reads avoided: cache-read tokens times the gap between the model's list input and cache-read prices | cache discount |
+| Account language | The language a person chose on **Preferences** (`User.language`); empty follows the instance default | locale, user language |
+| Instance default | The language of readers without an account language and of signed-out pages (`SiteConfiguration.language`, `DAIV_LANGUAGE`) | site language, default locale |
+| Reader's language | The language DAIV writes a page or message in for one reader: their account language, else the instance default, else English (`reader_language`). Never the language the agent replies in | locale, request language |

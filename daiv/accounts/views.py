@@ -8,6 +8,8 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils import translation
+from django.utils.translation import gettext
 from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
 
@@ -17,6 +19,7 @@ from accounts.emails import send_welcome_email
 from accounts.filters import UserFilter
 from accounts.forms import (
     APIKeyCreateForm,
+    PreferencesForm,
     ServiceAccountAPIKeyCreateForm,
     ServiceAccountNameForm,
     UserCreateForm,
@@ -163,6 +166,23 @@ class APIKeyRevokeView(LoginRequiredMixin, View):
         else:
             APIKeyActions(request).revoke(api_key)
         return redirect("api_keys")
+
+
+class PreferencesView(LoginRequiredMixin, UpdateView):
+    """A person's own settings. The success message is built in the language just saved, as the reloaded page is."""
+
+    form_class = PreferencesForm
+    template_name = "accounts/preferences.html"
+    success_url = reverse_lazy("preferences")
+
+    def get_object(self, queryset=None):
+        return self.request.user
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        with translation.override(self.object.reader_language):
+            messages.success(self.request, gettext("Preferences saved."))
+        return response
 
 
 # ---------------------------------------------------------------------------

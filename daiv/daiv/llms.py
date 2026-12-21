@@ -28,3 +28,6 @@ def llms_txt(request):
         },
         content_type="text/plain; charset=utf-8",
     )
+
+
+llms_txt.page_language = "en"  # ty: ignore[missing-attribute]

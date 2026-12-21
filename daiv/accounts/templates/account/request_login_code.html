@@ -20,6 +20,7 @@
 
         <form method="post" class="animate-fade-up" style="animation-delay: 100ms">
             {% csrf_token %}
+            {{ redirect_field }}
             <div class="space-y-3">
                 {% for field in form %}
                 <div>
