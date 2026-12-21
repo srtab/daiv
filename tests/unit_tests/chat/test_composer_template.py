@@ -455,27 +455,6 @@ def test_context_meter_trigger_precedes_the_model_label(member_client, member_us
 
 
 @pytest.mark.django_db
-def test_the_meter_strings_reach_the_page_translated(member_client, member_user):
-    """Guards the placeholder style, not just the wiring: ``{% translate %}`` doubles every
-    ``%`` before the catalog lookup, so a percent-style (or %-containing) msgid misses and
-    renders untranslated English — invisible in the default locale."""
-    from tests.unit_tests.conftest import choose_language
-    from tests.unit_tests.translation_stub import catalog
-
-    entries = {
-        "Context: {percent} of {window} used": "Contexto: {percent} de {window} usados",
-        "Plenty of room": "Espaço de sobra",
-    }
-    choose_language(member_user, "pt")
-    with catalog(entries, code="pt"):
-        html = render_thread(member_client, create_session(member_user))
-
-    assert "Contexto: {percent} de {window} usados" in html
-    assert "Espaço de sobra" in html
-    assert "Plenty of room" not in html
-
-
-@pytest.mark.django_db
 def test_a_session_page_leaves_the_environment_to_its_details(member_client, member_user):
     page = BeautifulSoup(render_thread(member_client, create_session(member_user)), "html.parser")
 

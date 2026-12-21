@@ -911,6 +911,16 @@ class TestInsightsPage:
         assert chat["value"] == 2
         assert (chat["change"]["was"], chat["change"]["relative"], chat["change"]["tone"]) == ("1", "100%", "good")
 
+    def test_a_portuguese_page_gives_the_split_bar_widths_a_style_can_read(self, member_user, member_client):
+        choose_language(member_user, "pt")
+        _make_session(member_user, SessionOrigin.ISSUE_WEBHOOK)
+        for _ in range(7):
+            _make_session(member_user, SessionOrigin.CHAT)
+
+        page = member_client.get(reverse("insights")).content.decode()
+
+        assert 'style="width: 12.5%"' in page
+
     def test_a_session_active_in_both_periods_counts_in_both(self, member_user, member_client):
         session = _make_session(member_user, SessionOrigin.CHAT)
         _add_run(session, days_ago=9)
@@ -1519,6 +1529,18 @@ class TestSpendExport:
         assert response["Content-Type"] == "text/csv; charset=utf-8"
         assert response["Content-Disposition"].startswith('attachment; filename="daiv-spend-')
 
+    def test_a_portuguese_reader_gets_machine_dates_and_numbers(self, admin_user, admin_client):
+        choose_language(admin_user, "pt")
+        spend_record(spend_run(spend_session(admin_user)), cost="1234.5")
+
+        response, rows = self._csv(admin_client, period="30d")
+
+        today = timezone.localdate()
+        start = (today - timedelta(days=29)).isoformat()
+        assert response["Content-Disposition"] == f'attachment; filename="daiv-spend-{start}-{today.isoformat()}.csv"'
+        assert rows[0]["cost_usd"] == "1234.500000"
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", rows[0]["occurred_at"])
+
     def test_the_header_follows_the_contract(self, admin_client):
         response = admin_client.get(reverse("insights_spend_export"))
 
@@ -1600,6 +1622,16 @@ class TestErrorPages:
 
         assert response.status_code == 500
         assert '<html lang="pt">' in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_a_portuguese_page_gives_the_nav_counts_a_script_can_read(member_user, member_client):
+    choose_language(member_user, "pt")
+
+    with patch("notifications.context_processors.query_unread_count", return_value=1234):
+        page = member_client.get(reverse("dashboard")).content.decode()
+
+    assert "unread_count: 1234," in page
 
 
 @pytest.mark.django_db
@@ -2033,7 +2065,8 @@ class TestServiceAccountDetailView:
         )
         assert danger["@click"] == "$el.closest('dialog').close(); setActive(false)"
         revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
-        assert revoke["onclick"].startswith("return confirm(")
+        assert revoke["onclick"] == "return confirm(this.dataset.confirm)"
+        assert revoke["data-confirm"].endswith("? This cannot be undone.")
 
     def test_every_name_copy_follows_a_rename(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)
@@ -2046,7 +2079,6 @@ class TestServiceAccountDetailView:
         )
         assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 16
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
-        assert response.context["page_init"]["labels"]["keyPlaceholder"] == "Key name (e.g. %(name)s production)"
 
     def test_shows_no_role_or_email_field(self, admin_client, service_account):
         html = _service_account_page(admin_client, service_account).content.decode()
@@ -2060,7 +2092,7 @@ class TestServiceAccountDetailView:
         init = response.context["page_init"]
         assert init["url"] == reverse("api:service_account_update", args=[service_account.pk])
         assert (init["name"], init["active"]) == ("RT", True)
-        assert init["labels"]["saveError"] == "Couldn't save. Check your connection and try again."
+        assert "labels" not in init
 
     def test_inactive_header_badge(self, admin_client, service_account):
         service_account.is_active = False
@@ -2285,7 +2317,6 @@ class TestServiceAccountRepositoriesSection:
         assert init["repositoryRemoveUrl"] == reverse(
             "api:service_account_repository_remove", args=[service_account.pk]
         )
-        assert init["labels"]["removeRepository"] == "Remove %(slug)s"
 
     def test_the_section_comes_first_with_its_note_dialog_and_picker(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)
@@ -2326,11 +2357,6 @@ class TestServiceAccountRepositoriesSection:
         assert init["subscriberRemoveUrl"] == reverse(
             "api:service_account_subscriber_remove", args=[service_account.pk]
         )
-        assert {key: init["labels"][key] for key in ("addSubscriber", "removeSubscriber", "removalNote")} == {
-            "addSubscriber": "Add subscriber to %(slug)s",
-            "removeSubscriber": "Remove %(name)s from %(slug)s's subscribers",
-            "removalNote": "Removing it also unsubscribes %(names)s.",
-        }
 
     def test_the_section_says_who_hears_and_holds_one_subscriber_picker(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)

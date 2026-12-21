@@ -1,5 +1,6 @@
 {% load i18n icon_tags %}
 {% url 'picker_users' as user_picker_url %}
+{% translate "Remove __LABEL__" as remove_template %}
 <div class="mt-6"
      x-data="subscriberPicker({ initial: {{ subscriber_initial_json|default:'[]' }} })">
     <label class="field-label">{% translate "Subscribers" %}</label>
@@ -24,7 +25,7 @@
                     </span>
                     <button type="button"
                             @click="remove(u.id)"
-                            :aria-label="'Remove ' + (u.name || u.username)"
+                            :aria-label="'{{ remove_template|escapejs }}'.replace('__LABEL__', u.name || u.username)"
                             class="rounded-full px-1.5 text-text-faint hover:text-text">×</button>
                 </span>
             </template>

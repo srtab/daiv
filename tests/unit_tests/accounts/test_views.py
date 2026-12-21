@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from django.contrib.messages import get_messages
@@ -90,6 +90,37 @@ class TestAPIKeyListView:
         assert len(keys) == 2
         assert {k.name for k in keys} == {"admin-key", "bob-key"}
         assert response.context["is_admin"] is True
+
+    def test_revoke_asks_in_the_readers_language_naming_the_key_as_written(self, logged_in_client, user):
+        _create_api_key(user, name="O'Brien's <key>")
+        choose_language(user, "pt")
+        entries = {
+            "Revoke key '%(name)s'? This cannot be undone.": "Revogar a chave '%(name)s'? Não pode ser desfeito."
+        }
+
+        with catalog(entries, code="pt"):
+            soup = BeautifulSoup(logged_in_client.get(reverse("api_keys")).content, "html.parser")
+
+        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
+        assert revoke["data-confirm"] == "Revogar a chave 'O'Brien's <key>'? Não pode ser desfeito."
+        assert revoke["onclick"] == "return confirm(this.dataset.confirm)"
+
+    def test_a_portuguese_reader_reads_the_expiry_day_first(self, logged_in_client, user):
+        api_key, _ = _create_api_key(user)
+        APIKey.objects.filter(pk=api_key.pk).update(expires_at=datetime(2027, 3, 9, 12, 0, tzinfo=UTC))
+        choose_language(user, "pt")
+
+        assert "Expires 09/03/2027" in logged_in_client.get(reverse("api_keys")).content.decode()
+
+
+@pytest.mark.django_db
+def test_a_portuguese_reader_gets_user_ids_a_script_can_read(logged_in_client, user):
+    User.objects.create_user(pk=1234, username="zed", email="zed@test.com")
+    choose_language(user, "pt")
+
+    page = logged_in_client.get(reverse("picker_users"), {"q": "zed"}).content.decode()
+
+    assert "addUser({ id: 1234," in page
 
 
 @pytest.mark.django_db
@@ -505,6 +536,22 @@ class TestPasskeyManagementPages:
     def test_add_requires_login(self):
         response = Client().get(reverse("mfa_add_webauthn"))
         assert response.status_code == 302
+
+    def test_the_add_pages_script_reads_in_the_readers_language(self, member_client, member_user):
+        choose_language(member_user, "pt")
+        failed = (
+            "Your browser could not create a passkey. Check that you are on a secure (https) connection and try again."
+        )
+        entries = {failed: "O browser não conseguiu criar uma chave de acesso. Tente de novo numa ligação segura."}
+
+        with (
+            patch("allauth.account.internal.flows.reauthentication.is_reauthentication_required", return_value=False),
+            catalog(entries, code="pt"),
+        ):
+            html = member_client.get(reverse("mfa_add_webauthn")).content.decode()
+
+        assert '"O browser não conseguiu criar uma chave de acesso. Tente de novo numa ligação segura.";' in html
+        assert failed not in html
 
 
 @pytest.mark.django_db
@@ -1218,6 +1265,17 @@ class TestPreferencesView:
         assert [message.message for message in get_messages(response.wsgi_request)] == ["Preferências guardadas."]
         assert page["Content-Language"] == "pt"
         assert '<html lang="pt"' in page.content.decode()
+
+    def test_after_saving_english_the_next_page_loads_the_english_catalog_first(self, member_client, member_user):
+        choose_language(member_user, "pt")
+        member_client.post(reverse("preferences"), {"language": "en"})
+
+        soup = BeautifulSoup(member_client.get(reverse("session_list")).content, "html.parser")
+
+        catalog_dir = reverse("javascript-catalog", kwargs={"lang": "en", "version": "v"}).removesuffix("v.js")
+        first = soup.head.find("script")
+        assert first["src"].startswith(catalog_dir)
+        assert not first.has_attr("defer") and not first.has_attr("async")
 
     def test_saving_the_instance_default_option_clears_the_account_language(self, member_client, member_user):
         choose_language(member_user, "pt")

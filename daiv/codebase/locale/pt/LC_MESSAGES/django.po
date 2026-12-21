@@ -263,3 +263,6 @@ msgstr "Não foi possível carregar mais repositórios."
 
 msgid "subscribers"
 msgstr "subscritores"
+
+msgid "Change repository __LABEL__"
+msgstr "Mudar o repositório __LABEL__"

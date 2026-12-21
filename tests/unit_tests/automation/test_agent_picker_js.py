@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from automation.picker.context import AgentPicker
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -125,7 +124,6 @@ def drive(body: str, *, options: dict | None = None, catalog: Any = CATALOG, def
             "required": default["source"] != "use",
             "recent": ["openrouter:z-ai/glm-5.4", "anthropic:claude-opus-5-5"],
             "levels": LEVELS,
-            "labels": AgentPicker._labels(),
             **config,
         },
         "options": options or {},
@@ -713,3 +711,14 @@ def test_off_is_a_level_where_the_field_allows_it():
     out = drive("picker.effort = 'off'; return picker.triggerLabel", levels=[["off", "Off"], *LEVELS], default=USE)
 
     assert out == "Model, claude-sonnet-5-5, Off effort"
+
+
+def test_the_search_box_counts_the_models_in_the_pages_number_format():
+    catalog = {
+        "anthropic": {"models": [f"claude-{i}" for i in range(1500)], "error": None},
+        "openrouter": {"models": [], "error": None},
+    }
+
+    assert drive("picker.show(); await settled(); return picker.searchPlaceholder", catalog=catalog) == (
+        "Search 1,500 models…"
+    )

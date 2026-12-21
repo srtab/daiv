@@ -4,8 +4,6 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from django.conf.locale.en import formats as en_formats
-from django.conf.locale.pt import formats as pt_formats
 from django.contrib.auth.models import AnonymousUser
 from django.db import DatabaseError
 from django.http import HttpResponse
@@ -167,8 +165,10 @@ class TestTimeZoneAndLanguageMiddleware:
 
         assert seen == ["pt"]
 
-    @pytest.mark.parametrize(("language", "formats"), [("pt", pt_formats), ("en", en_formats)])
-    def test_a_page_formats_dates_and_numbers_by_its_readers_conventions(self, language, formats):
+    @pytest.mark.parametrize(
+        ("language", "datetime_format", "number"), [("pt", "d/m/Y, H:i", "1.234"), ("en", "M j, Y, H:i", "1,234")]
+    )
+    def test_a_page_formats_dates_and_numbers_by_its_readers_conventions(self, language, datetime_format, number):
         seen = []
 
         def view(request):
@@ -177,7 +177,7 @@ class TestTimeZoneAndLanguageMiddleware:
 
         TimeZoneAndLanguageMiddleware(view)(_request(user=User(language=language)))
 
-        assert seen == [(formats.DATETIME_FORMAT, f"1{formats.THOUSAND_SEPARATOR}234")]
+        assert seen == [(datetime_format, number)]
 
 
 def test_a_run_shows_its_time_and_counts_as_today_in_the_instance_time_zone(member_client, member_user, monkeypatch):

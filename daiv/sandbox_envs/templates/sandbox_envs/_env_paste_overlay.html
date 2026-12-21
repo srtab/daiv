@@ -1,8 +1,5 @@
 {% load i18n icon_tags %}
-<div x-data="envPasteOverlay({
-        importLabel: '{% translate 'Import' %}',
-        importLabelN: '{% translate 'Import {n} vars' %}',
-     })"
+<div x-data="envPasteOverlay()"
      @open-env-paste.window="onOpen()"
      @keydown.escape.window="if (open) close()"
      x-show="open"

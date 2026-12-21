@@ -12,6 +12,7 @@ from sessions.models import RunStatus, SessionOrigin
 
 from accounts.models import User
 from schedules.models import Frequency, ScheduledJob, ScheduleTemplate
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.dashboard.factories import make_firing, make_run, make_schedule, make_session
 from tests.unit_tests.mcp_connectors.helpers import make_server, only_servers
 
@@ -20,6 +21,18 @@ pytestmark = pytest.mark.django_db
 
 def _detail(schedule) -> str:
     return reverse("schedule_detail", args=[schedule.pk])
+
+
+def test_a_portuguese_reader_reads_the_schedule_dates_day_first(member_client, member_user, monkeypatch):
+    monkeypatch.setattr("django.utils.timezone.now", lambda: datetime(2026, 12, 10, 8, 0, tzinfo=UTC))
+    choose_language(member_user, "pt")
+    schedule = make_schedule(member_user)
+    make_firing(schedule, RunStatus.SUCCESSFUL, minutes_ago=60)
+
+    page = member_client.get(_detail(schedule)).content.decode()
+
+    assert "10/12 · 07:00" in page
+    assert "10/12/2026" in page
 
 
 def _fired(user):

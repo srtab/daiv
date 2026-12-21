@@ -1,7 +1,7 @@
 /** Artifacts list filter bar; swap core lives in core/js/results-swap.js. */
 
 const { swapResults } = window.createResultsSwap("artifact-results", {
-    errorMessage: "Couldn't update the artifacts list — check your connection and try again.",
+    errorMessage: gettext("Couldn't update the artifacts list — check your connection and try again."),
     onUrlChanged: () => window.dispatchEvent(new CustomEvent("artifacts:url-changed")),
 });
 

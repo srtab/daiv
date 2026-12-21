@@ -1,0 +1,97 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 12:03+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Couldn't update the artifacts list — check your connection and try again."
+msgstr "Não foi possível atualizar a lista de artefactos — verifique a ligação e tente novamente."
+
+msgid "%(repo)s on %(branch)s"
+msgstr "%(repo)s em %(branch)s"
+
+msgid "Repository already in the list: %(label)s."
+msgstr "Repositório já na lista: %(label)s."
+
+msgid "All %(total)s selected"
+msgid_plural "All %(total)s selected"
+msgstr[0] "%(total)s selecionado"
+msgstr[1] "Todos os %(total)s selecionados"
+
+msgid "Limit reached"
+msgstr "Limite atingido"
+
+msgid "Select all %(total)s matching"
+msgid_plural "Select all %(total)s matching"
+msgstr[0] "Selecionar o %(total)s correspondente"
+msgstr[1] "Selecionar os %(total)s correspondentes"
+
+msgid "Select first %(count)s of %(total)s"
+msgid_plural "Select first %(count)s of %(total)s"
+msgstr[0] "Selecionar %(count)s de %(total)s"
+msgstr[1] "Selecionar os primeiros %(count)s de %(total)s"
+
+msgid "%(count)s matching didn't fit"
+msgid_plural "%(count)s matching didn't fit"
+msgstr[0] "%(count)s correspondente não coube"
+msgstr[1] "%(count)s correspondentes não couberam"
+
+msgid "Couldn't update the session list — check your connection and try again."
+msgstr "Não foi possível atualizar a lista de sessões — verifique a ligação e tente novamente."
+
+msgid "Running"
+msgstr "A executar"
+
+msgid "Queued"
+msgstr "Em fila"
+
+msgid "Watching: %(state)s"
+msgstr "A acompanhar: %(state)s"
+
+msgid "Off for this merge request"
+msgstr "Desativado para este merge request"
+
+msgid "Couldn't change the CI watch; try again"
+msgstr "Não foi possível alterar o acompanhamento da CI; tente novamente"
+
+msgid "Repositories and merge requests"
+msgstr "Repositórios e merge requests"
+
+msgid "CI"
+msgstr "CI"
+
+msgctxt "session details section"
+msgid "Repository"
+msgid_plural "Repositories"
+msgstr[0] "Repositório"
+msgstr[1] "Repositórios"
+
+msgid "DAIV Sessions"
+msgstr "Sessões DAIV"
+
+msgid "Done"
+msgstr "Concluído"
+
+msgid "Failed"
+msgstr "Falhou"
+
+msgid "Needs input"
+msgstr "Aguarda resposta"
+
+msgid "Stopped"
+msgstr "Parada"
+
+msgid "Pending"
+msgstr "Pendente"

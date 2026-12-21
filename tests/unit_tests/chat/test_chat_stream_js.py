@@ -472,9 +472,9 @@ chat.destroy();
 """
 
 
-def _drive(turns, *, script, count_builds=False, config=None, broken=False):
+def _drive(turns, *, script, count_builds=False, config=None, broken=False, lang="en", catalog=None):
     payload = {"turns": turns, "script": script, "countBuilds": count_builds, "config": config or {}, "broken": broken}
-    return run_chat_stream(DRIVE_BODY, payload, prelude=REACTIVITY, extra_globals=GLOBALS)
+    return run_chat_stream(DRIVE_BODY, payload, prelude=REACTIVITY, extra_globals=GLOBALS, lang=lang, catalog=catalog)
 
 
 LIVE = [user("u1"), asst("a1", read("c1", result=None, status="running"), streaming=True)]
@@ -715,6 +715,50 @@ def test_a_live_failure_marker_takes_the_run_rows_id_once_the_server_names_it():
 
 def test_a_failure_before_the_run_row_exists_keeps_the_pages_run_id():
     assert run_chat_stream(MARKER_BODY, {"events": [RUN_FAILED]}) == ["run-status-client-run"]
+
+
+ERROR_MESSAGE_BODY = """
+const chat = registry.chat({ endpoint: "/api/chat" });
+Object.assign(chat, { scrollToBottom: () => {}, _activeRun: { threadId: "t1", runId: "client-run" } });
+const turn = { id: "a-1", role: "assistant", segments: [] };
+chat.turns = [turn];
+chat.dispatch(payload.event, turn, 0);
+process.stdout.write(JSON.stringify(chat.turns.filter((t) => t.role === "run_status").map((t) => t.message)));
+"""
+
+PT_RUN_ERRORS = {
+    "Stopped by user.": "Parado pelo utilizador.",
+    "Run failed. Check server logs for details.": "A execução falhou. Consulte os registos do servidor.",
+    "Run was interrupted before completing.": "A execução foi interrompida antes de terminar.",
+    "%(provider)s is rate-limiting DAIV right now. Try again in a few minutes.": (
+        "O %(provider)s está a limitar o DAIV neste momento. Tente novamente dentro de alguns minutos."
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        (
+            {"type": "RUN_ERROR", "code": "run_failed", "message": "Run failed."},
+            "A execução falhou. Consulte os registos do servidor.",
+        ),
+        (
+            {"type": "RUN_ERROR", "code": "run_interrupted", "message": "Interrupted."},
+            "A execução foi interrompida antes de terminar.",
+        ),
+        ({"type": "RUN_ERROR", "code": "run_cancelled", "message": "Stopped."}, "Parado pelo utilizador."),
+        (
+            {"type": "RUN_ERROR", "code": "provider_rate_limited", "message": "x", "provider": "OpenRouter"},
+            "O OpenRouter está a limitar o DAIV neste momento. Tente novamente dentro de alguns minutos.",
+        ),
+        ({"type": "RUN_ERROR", "code": "provider_rate_limited", "message": "As sent."}, "As sent."),
+        ({"type": "RUN_ERROR", "code": "from_the_future", "message": "As sent."}, "As sent."),
+    ],
+)
+def test_a_run_error_reads_in_the_page_language_by_its_code_else_as_sent(event, expected):
+    payload = {"event": event}
+    assert run_chat_stream(ERROR_MESSAGE_BODY, payload, lang="pt", catalog=PT_RUN_ERRORS) == [expected]
 
 
 SKILL_LINKS_BODY = """
@@ -1073,7 +1117,14 @@ QUEUED_REPLY = {
 
 
 def _send_mid_run(
-    state: dict, reply: dict = QUEUED_REPLY, *, status: int = 200, draft: str = "Also add a test", typed: str = ""
+    state: dict,
+    reply: dict = QUEUED_REPLY,
+    *,
+    status: int = 200,
+    draft: str = "Also add a test",
+    typed: str = "",
+    lang: str = "en",
+    catalog: dict | None = None,
 ) -> dict:
     fetch = (
         "fetch: async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); hooks.onPost?.(); "
@@ -1085,6 +1136,8 @@ def _send_mid_run(
         {"state": state, "draft": draft, "typed": typed},
         prelude=REACTIVITY + EVENT_SOURCE + MID_RUN_PRELUDE,
         extra_globals=GLOBALS + " EventSource: FakeEventSource, setTimeout, " + fetch,
+        lang=lang,
+        catalog=catalog,
     )
 
 
@@ -1147,6 +1200,38 @@ def test_a_refused_mid_run_message_goes_back_above_what_was_typed_meanwhile():
 
     assert out["draft"] == "Also add a test\n\nAnd a changelog"
     assert out["toasts"] == [[STALE_THREAD, "error"]]
+
+
+def test_a_portuguese_page_toasts_a_refused_message_in_portuguese():
+    stale = "Não pode responder a esta sessão agora. Recarregue a página para ver porquê."
+    out = _send_mid_run({"streaming": True}, {"detail": "x"}, status=403, lang="pt", catalog={STALE_THREAD: stale})
+
+    assert out["toasts"] == [[stale, "error"]]
+
+
+PT_WORKING_LINE = {
+    "Running %(command)s": "A executar %(command)s",
+    "Asking a question": "A fazer uma pergunta",
+    "working line\x04idle": "inativo",
+}
+
+
+@pytest.mark.parametrize(
+    ("turns", "label"),
+    [
+        ([user("u1"), asst("a1", bash("c1", status="running"), streaming=True)], "A executar pytest…"),
+        (
+            [
+                user("u1"),
+                asst("a1", tool_call("q1", "ask_user_question", {}, result=None, status="running"), streaming=True),
+            ],
+            "A fazer uma pergunta…",
+        ),
+        ([user("u1"), asst("a1", text("Done."))], "inativo"),
+    ],
+)
+def test_a_portuguese_page_names_the_running_step_and_the_run_state_in_portuguese(turns, label):
+    assert _drive(turns, script=["runStatus"], lang="pt", catalog=PT_WORKING_LINE)[-1] == label
 
 
 WITHDRAWN_BODY = """
@@ -1744,3 +1829,29 @@ def test_outputs_pick_up_a_screenshot_whose_media_lands_late():
         [],
         [{"url": STORED_SHOT["url"], "segmentId": "tool-s1"}],
     ]
+
+
+TIMES_BODY = """
+const chat = registry.chat({ endpoint: "/api/chat" });
+chat.now = Date.parse("2026-12-20T15:00:00");
+process.stdout.write(JSON.stringify([
+  ...["2026-12-20T14:59:30", "2026-12-20T14:57:00", "2026-12-20T12:00:00", "2026-12-17T15:00:00", "2026-10-01T09:00:00"]
+    .map((iso) => chat.relativeTime(iso)),
+  chat.absoluteTime("2026-12-20T09:05:00"),
+]));
+"""
+
+
+@pytest.mark.parametrize(
+    ("lang", "catalog", "expected"),
+    [
+        ("en", None, ["just now", "3 minutes ago", "3 hours ago", "3 days ago", "Oct 1, 2026", "Dec 20, 2026, 09:05"]),
+        (
+            "pt",
+            {"just now": "agora mesmo"},
+            ["agora mesmo", "há 3 minutos", "há 3 horas", "há 3 dias", "01/10/2026", "20/12/2026, 09:05"],
+        ),
+    ],
+)
+def test_transcript_times_follow_the_pages_language(lang, catalog, expected):
+    assert run_chat_stream(TIMES_BODY, {}, lang=lang, catalog=catalog) == expected

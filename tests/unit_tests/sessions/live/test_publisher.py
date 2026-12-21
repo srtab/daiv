@@ -41,6 +41,7 @@ from sessions.live.relay import RunRelay
 
 from automation.agent.provider_errors import tag_provider_failure
 from core.constants import RUN_FAILED_MESSAGE
+from core.models import Provider
 from core.provider_failures import ProviderFailure, failure_message
 from tests.unit_tests.conftest import FakeAsyncRedis, _FakePipeline
 
@@ -302,6 +303,7 @@ def test_sanitize_run_error_uses_the_provider_message_for_a_tagged_error():
 
     assert (event.message, event.code) == (failure_message("out_of_credits", "openrouter"), "provider_out_of_credits")
     assert "OpenRouter" in event.message
+    assert event.provider == "OpenRouter"
 
 
 def test_sanitize_run_error_stays_generic_for_an_untagged_error():
@@ -322,7 +324,10 @@ async def test_a_live_run_publishes_the_provider_message():
     entries = await _entries(run_relay)
     errors = [e for e in _events(entries) if e["type"] == "RUN_ERROR"]
     message = failure_message("out_of_credits", "openrouter")
-    assert [(e["message"], e["code"]) for e in errors] == [(message, "provider_out_of_credits")]
+    provider = Provider.display_name_for("openrouter")
+    assert [(e["message"], e["code"], e["provider"]) for e in errors] == [
+        (message, "provider_out_of_credits", provider)
+    ]
     assert not any("secret" in entry.data for entry in entries if entry.data)
 
 

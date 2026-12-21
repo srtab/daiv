@@ -11,7 +11,7 @@
             <span class="schedule-about__icon" aria-hidden="true">{% icon "plug" "h-4 w-4" %}</span>
             {% endif %}
             <span class="schedule-about__text">
-                {% with created=object.created|date:"M j, Y" %}
+                {% with created=object.created|date:"DATE_FORMAT" %}
                 {% if not object.created_by %}
                 {% blocktranslate %}Created on {{ created }}{% endblocktranslate %}
                 {% elif object.created_by == request.user %}

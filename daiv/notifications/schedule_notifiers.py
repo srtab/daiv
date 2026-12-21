@@ -71,7 +71,7 @@ def _render_payload(schedule: ScheduledJob) -> tuple[str, str, dict]:
         "repo_id": repo_ids[0] if len(repo_ids) == 1 else "",
         "repo_ids": repo_ids,
         "reason": schedule.dispatch_error_message,
-        "last_run": date_format(timezone.localtime(schedule.last_run_at), "M j, H:i")
+        "last_run": date_format(timezone.localtime(schedule.last_run_at), "SHORT_DATETIME_FORMAT")
         if schedule.last_run_at
         else _("Never"),
         "summary": summary,

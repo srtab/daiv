@@ -359,7 +359,7 @@ API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [
 
 ### Choose your language
 
-DAIV's pages are in English or Portuguese (Portugal), and each person chooses theirs. A text DAIV has no Portuguese for shows in English.
+DAIV's pages are in English or Portuguese (Portugal), and each person chooses theirs. A text DAIV has no Portuguese for shows in English. Dates and numbers follow the same choice, so in Portuguese a date reads 20/12/2026 and a number 1.234,5.
 
 1. In the sidebar, open **Settings** and select **Preferences**.
 2. In **Language**, select a language, or **Instance default** to follow the instance default.

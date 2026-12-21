@@ -1167,3 +1167,10 @@ msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas taref
 
 msgid "Preferences"
 msgstr "Preferências"
+
+#, python-format
+msgid "Revoke key '%(name)s'? This cannot be undone."
+msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+
+msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
+msgstr "Não é possível retomar este agendamento. As definições do agendamento podem ser inválidas: corrija-as e guarde."

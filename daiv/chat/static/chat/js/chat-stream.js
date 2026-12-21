@@ -106,13 +106,44 @@
   const uuid = () => crypto.randomUUID();
 
   const HTTP_ERROR_MESSAGES = {
-    403: "You don't have access to this conversation.",
-    404: "Conversation not found.",
-    409: "Another run is already in progress for this thread. Wait for it to finish, or try again.",
+    403: gettext("You don't have access to this conversation."),
+    404: gettext("Conversation not found."),
+    409: gettext("Another run is already in progress for this thread. Wait for it to finish, or try again."),
   };
 
   const CANT_CONTINUE = new Set([403, 404]);
-  const STALE_THREAD = "You can't answer this session now. Reload the page to see why.";
+  const STALE_THREAD = gettext("You can't answer this session now. Reload the page to see why.");
+  const CONNECTION_LOST = gettext("Connection lost — please retry.");
+
+  // The live marker reads as the reload's (sessions.transcript), whose msgids are core.constants' values.
+  const RUN_ERRORS = {
+    run_failed: gettext("Run failed. Check server logs for details."),
+    run_interrupted: gettext("Run was interrupted before completing."),
+    run_cancelled: gettext("Stopped by user."),
+  };
+
+  // Must match core.provider_failures.failure_message's text, so live and reloaded errors share one translation.
+  const PROVIDER_ERRORS = {
+    provider_out_of_credits: gettext(
+      "%(provider)s is out of credits, so DAIV couldn't finish this run. An admin needs to top up the %(provider)s account.",
+    ),
+    provider_spend_limit_reached: gettext(
+      "DAIV has reached the spending limit set on its %(provider)s key, so it couldn't finish this run. An admin needs to raise the limit or wait for it to reset.",
+    ),
+    provider_auth_failed: gettext(
+      "%(provider)s rejected DAIV's API key, so DAIV couldn't finish this run. An admin needs to update the key in the provider settings.",
+    ),
+    provider_rate_limited: gettext("%(provider)s is rate-limiting DAIV right now. Try again in a few minutes."),
+    provider_provider_unavailable: gettext("%(provider)s is having problems right now. Try again in a few minutes."),
+  };
+
+  const runErrorMessage = (evt) => {
+    if (Object.hasOwn(RUN_ERRORS, evt.code)) return RUN_ERRORS[evt.code];
+    if (Object.hasOwn(PROVIDER_ERRORS, evt.code) && evt.provider) {
+      return interpolate(PROVIDER_ERRORS[evt.code], { provider: evt.provider }, true);
+    }
+    return evt.message || RUN_ERRORS.run_failed;
+  };
 
   const formatHttpError = async (resp, messages = HTTP_ERROR_MESSAGES) => {
     const friendly = messages[resp.status];
@@ -123,7 +154,7 @@
     } catch {
       /* fall through */
     }
-    return `Request failed (status ${resp.status}). Please retry.`;
+    return interpolate(gettext("Request failed (status %(status)s). Please retry."), { status: resp.status }, true);
   };
 
   const loadInitialTurns = () => loadJSONScript("chat-initial-turns", []);
@@ -155,48 +186,72 @@
     return rows.filter((row) => row && typeof row.name === "string");
   };
 
-  // English fallbacks for the fragments the composer assembles counts from. The page
-  // passes translated ones through ``chat({labels: …})``; these only apply if it doesn't.
-  const DEFAULT_LABELS = {
-    file: "file",
-    files: "files",
-    allDone: "All steps done",
-    stopped: "Stopped",
-    stoppedAt: "Stopped at: {step}",
-    filesChanged: "Files changed",
-    // Context meter + spend. BRACE placeholders only, and no literal "%" in a msgid —
-    // the sign travels inside a placeholder value ({percent} arrives as "42%").
-    ariaContext: "Context: {percent} of {window} used",
-    ariaContextNoWindow: "Context: {count} tokens used",
-    headroomOk: "Plenty of room",
-    headroomWarn: "Getting full — consider a new session",
-    headroomDanger: "Nearly full — start a new session",
-    headroomOver: "Over the window — the next request may be rejected",
-    turns: "{count} turns",
-    unrecorded: "{count} turns with unrecorded usage",
-    cached: "cached",
-    output: "output",
-    waiting: "Waiting in queue",
-    autoResolved: "Auto · {name}",
-    chatOver: "A chat holds up to {max} repositories. Remove {count} to chat.",
-    handoffOver: "A hand-off takes up to {max} repositories. Remove {count} to hand off.",
-    chatDuplicate: "{repo} is listed twice. A chat holds each repository once.",
-    autoPerRepo: "Auto · per repository",
+  const FILE_OPS = {
+    added: pgettext("file change", "added"),
+    deleted: pgettext("file change", "deleted"),
+    renamed: pgettext("file change", "renamed"),
+    modified: pgettext("file change", "modified"),
   };
 
-  const formatBraces = (template, values) => window.TranscriptLabels.fill(template, values);
+  const LABELS = {
+    files: (n) => ngettext("%(count)s file", "%(count)s files", n),
+    allDone: gettext("All steps done"),
+    stopped: gettext("Stopped"),
+    stoppedAt: gettext("Stopped at: %(step)s"),
+    filesChanged: gettext("Files changed"),
+    ariaContext: gettext("Context: %(percent)s of %(window)s used"),
+    ariaContextNoWindow: (n) => ngettext("Context: %(count)s token used", "Context: %(count)s tokens used", n),
+    headroomOk: gettext("Plenty of room"),
+    headroomWarn: gettext("Getting full — consider a new session"),
+    headroomDanger: gettext("Nearly full — start a new session"),
+    headroomOver: gettext("Over the window — the next request may be rejected"),
+    turns: (n) => ngettext("%(count)s turn", "%(count)s turns", n),
+    unrecorded: (n) => ngettext("%(count)s turn with unrecorded usage", "%(count)s turns with unrecorded usage", n),
+    cached: gettext("cached"),
+    output: gettext("output"),
+    waiting: gettext("Waiting in queue"),
+    auto: gettext("Auto"),
+    autoResolved: gettext("Auto · %(name)s"),
+    chatOver: (n) =>
+      ngettext(
+        "A chat holds up to %(max)s repositories. Remove %(count)s to chat.",
+        "A chat holds up to %(max)s repositories. Remove %(count)s to chat.",
+        n,
+      ),
+    handoffOver: (n) =>
+      ngettext(
+        "A hand-off takes up to %(max)s repositories. Remove %(count)s to hand off.",
+        "A hand-off takes up to %(max)s repositories. Remove %(count)s to hand off.",
+        n,
+      ),
+    chatDuplicate: gettext("%(repo)s is listed twice. A chat holds each repository once."),
+    autoPerRepo: gettext("Auto · per repository"),
+    stoppedRun: pgettext("working line", "stopped"),
+    errorRun: pgettext("working line", "error"),
+    catchingUp: pgettext("working line", "catching up on the running session…"),
+    idle: pgettext("working line", "idle"),
+    justNow: gettext("just now"),
+  };
 
-  const PAGE_LANG = (typeof document !== "undefined" && document.documentElement?.lang) || undefined;
+  const fill = (template, values) => interpolate(template, values, true);
+
   const COMPACT_FORMAT = new Intl.NumberFormat(PAGE_LANG, { notation: "compact", maximumFractionDigits: 1 });
   const EXACT_FORMAT = new Intl.NumberFormat(PAGE_LANG);
+  const PERCENT_FORMAT = new Intl.NumberFormat(PAGE_LANG, { style: "percent", maximumFractionDigits: 0 });
+  const COST_FORMAT = new Intl.NumberFormat(PAGE_LANG, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const DATE_FORMAT = namedDateFormat("DATE_FORMAT");
+  const DATETIME_FORMAT = namedDateFormat("DATETIME_FORMAT");
+  const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(PAGE_LANG, { numeric: "always" });
   const compactNumber = (n) => COMPACT_FORMAT.format(n);
   const exactNumber = (n) => EXACT_FORMAT.format(n);
+  const countLabel = (label, n) => interpolateCounts(label(n), { count: n });
+  const percent = (pct) => PERCENT_FORMAT.format(pct / 100);
   const formatCost = (raw) => {
     if (raw == null) return null;
     const n = Number(raw);
     if (!Number.isFinite(n)) return null;
-    if (n > 0 && n < 0.01) return "<$0.01";
-    return "$" + n.toFixed(2);
+    if (n > 0 && n < 0.01) return `<$${COST_FORMAT.format(0.01)}`;
+    return `$${COST_FORMAT.format(n)}`;
   };
 
   // The last main-model call's usage, as ``context_usage_payload`` shaped it. Shape-filtered
@@ -376,13 +431,10 @@
     // the server-rendered text is the empty-thread fallback, not what the user picked before the first turn.
     lockedAgentLabel: config.initialAgentLabel || "",
     lockedAgentLevel: config.initialAgentLevel || "",
-    lockedEnvLabel: config.initialEnvLabel || "",
+    lockedEnvLabel: config.initialEnvLabel || LABELS.auto,
     // What the user picked in the model picker, forwarded on submit; empty while its default serves.
     _agentModel: "",
     _agentThinkingLevel: "",
-    // Server-translated "Auto" so re-picking Auto after a real env reverts the
-    // locked pill text correctly (the JS itself has no i18n surface).
-    _envAutoLabel: config.envAutoLabel || "Auto",
     // The Workspace card's env field label while Auto is picked: the whole "Auto · name" text, or "".
     autoEnvLabel: "",
     _autoEnvLabels: new Map(),
@@ -465,8 +517,6 @@
     _announceOpen: null,
     // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
-    // Translated fragments the JS composes counts out of; the server owns the wording.
-    _labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
     // "/" autocomplete: slash commands + global skills, server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
@@ -496,10 +546,10 @@
     // Why the current list can't go back to Chat, or "": switching never trims the list, the user does.
     get chatBlockedReason() {
       const extra = this.draftRepos.length - config.maxChatRepos;
-      if (extra > 0) return formatBraces(this._labels.chatOver, { max: config.maxChatRepos, count: extra });
+      if (extra > 0) return interpolateCounts(LABELS.chatOver(extra), { max: config.maxChatRepos, count: extra });
       const seen = new Set();
       for (const { repo_id: repo } of this.draftRepos) {
-        if (seen.has(repo)) return formatBraces(this._labels.chatDuplicate, { repo });
+        if (seen.has(repo)) return fill(LABELS.chatDuplicate, { repo });
         seen.add(repo);
       }
       return "";
@@ -508,7 +558,7 @@
     // Why the current list can't be handed off, or "": a chat may hold more repositories than a hand-off takes.
     get handoffBlockedReason() {
       const extra = this.draftRepos.length - config.maxHandoffRepos;
-      return extra > 0 ? formatBraces(this._labels.handoffOver, { max: config.maxHandoffRepos, count: extra }) : "";
+      return extra > 0 ? interpolateCounts(LABELS.handoffOver(extra), { max: config.maxHandoffRepos, count: extra }) : "";
     },
 
     get otherModeBlockedReason() {
@@ -517,7 +567,7 @@
 
     // A hand-off resolves each repository's environment on its own, so one repository's label would mislead.
     get workspaceAutoEnvLabel() {
-      return this.workspaceMode === "handoff" ? this._labels.autoPerRepo : this.autoEnvLabel;
+      return this.workspaceMode === "handoff" ? LABELS.autoPerRepo : this.autoEnvLabel;
     },
 
     setWorkspaceMode(mode) {
@@ -537,7 +587,7 @@
         const resp = await fetch(`${config.envResolveUrl}?repo=${encodeURIComponent(repoId)}`);
         if (!resp.ok) return;
         const data = await resp.json();
-        const label = data?.name ? formatBraces(this._labels.autoResolved, { name: data.name }) : "";
+        const label = data?.name ? fill(LABELS.autoResolved, { name: data.name }) : "";
         this._autoEnvLabels.set(repoId, label);
         if (this.draftRepoId === repoId) this.autoEnvLabel = label;
       } catch {
@@ -734,10 +784,10 @@
       // it via warn so the staleness is debuggable rather than blanking the pill, and
       // visually treat it as Auto so the locked label never renders empty.
       if (!detail?.id) {
-        this.lockedEnvLabel = this._envAutoLabel;
+        this.lockedEnvLabel = LABELS.auto;
       } else if (!detail?.name) {
         console.warn("daiv:env-changed: id %o has no matching env; falling back to Auto label", detail.id);
-        this.lockedEnvLabel = this._envAutoLabel;
+        this.lockedEnvLabel = LABELS.auto;
       } else {
         this.lockedEnvLabel = detail.name;
       }
@@ -1045,9 +1095,9 @@
       // tailing the stream and sent an explicit error end frame rather than
       // dropping silently. Never clobber an in-band run_status already pushed.
       const REASON_ERRORS = {
-        stale: "The run stopped responding — refresh to check its final state.",
-        connection_lost: "Lost connection to the server — refresh to continue.",
-        error: "The live stream failed — refresh to check the run's state.",
+        stale: gettext("The run stopped responding — refresh to check its final state."),
+        connection_lost: gettext("Lost connection to the server — refresh to continue."),
+        error: gettext("The live stream failed — refresh to check the run's state."),
       };
       if (REASON_ERRORS[reason] && !hasMarker) {
         this._pushRunStatus("failed", REASON_ERRORS[reason]);
@@ -1077,17 +1127,17 @@
     },
 
     get runStatus() {
-      if (this.waiting) return { tone: "idle", label: this._labels.waiting };
+      if (this.waiting) return { tone: "idle", label: LABELS.waiting };
       const last = this.turns[this.turns.length - 1];
       if (last?.role === "run_status") {
         return last.status === "aborted"
-          ? { tone: "idle", label: "stopped" }
-          : { tone: "error", label: "error" };
+          ? { tone: "idle", label: LABELS.stoppedRun }
+          : { tone: "error", label: LABELS.errorRun };
       }
       if (this.resuming && !this.streaming) {
-        return { tone: "thinking", label: "catching up on the running session…" };
+        return { tone: "thinking", label: LABELS.catchingUp };
       }
-      if (!this.streaming) return { tone: "idle", label: "idle" };
+      if (!this.streaming) return { tone: "idle", label: LABELS.idle };
       if (this.publishPhase) return { tone: "running", label: `${this.publishPhase}…` };
       const activity = this.runBlocks[this.runBlocks.length - 1]?.activity;
       if (activity) return { tone: "running", label: activity };
@@ -1115,16 +1165,16 @@
       const running = todos.findIndex((t) => status(t) === "in_progress");
       const at = running >= 0 ? running : todos.findIndex((t) => status(t) !== "completed");
       const current = todos[at];
-      let text = this._labels.filesChanged;
-      if (current) text = stopped ? formatBraces(this._labels.stoppedAt, { step: current.content }) : current.content;
-      else if (stopped) text = this._labels.stopped;
-      else if (todos.length) text = this._labels.allDone;
+      let text = LABELS.filesChanged;
+      if (current) text = stopped ? fill(LABELS.stoppedAt, { step: current.content }) : current.content;
+      else if (stopped) text = LABELS.stopped;
+      else if (todos.length) text = LABELS.allDone;
 
       return {
         tone: live ? "live" : stopped ? "warn" : "idle",
         step: todos.length ? `${current ? at + 1 : todos.length}/${todos.length}` : "",
         text,
-        files: files.length ? this._filesLabel(files.length) : "",
+        files: files.length ? countLabel(LABELS.files, files.length) : "",
         diff,
       };
     },
@@ -1142,7 +1192,7 @@
           fill: 0,
           label: compactNumber(u.usedTokens),
           showValue: true,
-          aria: formatBraces(this._labels.ariaContextNoWindow, { count: exactNumber(u.usedTokens) }),
+          aria: countLabel(LABELS.ariaContextNoWindow, u.usedTokens),
         };
       }
       const ratio = u.usedTokens / u.windowTokens;
@@ -1154,10 +1204,10 @@
         ratio,
         tone,
         fill: Math.min(pct, 100),
-        label: `${pct}%`,
+        label: percent(pct),
         showValue: tone !== "",
-        aria: formatBraces(this._labels.ariaContext, {
-          percent: `${pct}%`,
+        aria: fill(LABELS.ariaContext, {
+          percent: percent(pct),
           window: compactNumber(u.windowTokens),
         }),
       };
@@ -1171,10 +1221,10 @@
       // No window is not a state to narrate: the figure prints without a "/ limit" and the
       // track is hidden, which is the same absence a sentence would restate.
       if (!m.hasWindow) return null;
-      if (m.ratio >= 1) return { tone: "danger", text: this._labels.headroomOver };
-      if (m.tone === "danger") return { tone: "danger", text: this._labels.headroomDanger };
-      if (m.tone === "warn") return { tone: "warn", text: this._labels.headroomWarn };
-      return { tone: "ok", text: this._labels.headroomOk };
+      if (m.ratio >= 1) return { tone: "danger", text: LABELS.headroomOver };
+      if (m.tone === "danger") return { tone: "danger", text: LABELS.headroomDanger };
+      if (m.tone === "warn") return { tone: "warn", text: LABELS.headroomWarn };
+      return { tone: "ok", text: LABELS.headroomOk };
     },
 
     get contextFigure() {
@@ -1187,7 +1237,7 @@
     get contextSubline() {
       const u = this.contextUsage;
       if (!u) return "";
-      return `${this._labels.cached} ${exactNumber(u.cachedTokens)} · ${this._labels.output} ${exactNumber(u.outputTokens)}`;
+      return `${LABELS.cached} ${exactNumber(u.cachedTokens)} · ${LABELS.output} ${exactNumber(u.outputTokens)}`;
     },
 
     // ---------- Spend ---------------------------------------------------
@@ -1195,7 +1245,7 @@
     get spendSummary() {
       const s = this.spend;
       if (!s) return "";
-      return [formatBraces(this._labels.turns, { count: s.turns }), exactNumber(s.total_tokens || 0)].join(" · ");
+      return [countLabel(LABELS.turns, s.turns), exactNumber(s.total_tokens || 0)].join(" · ");
     },
 
     get spendTotal() {
@@ -1209,7 +1259,7 @@
 
     get spendUnrecordedLine() {
       const n = this.spend?.unrecorded_runs;
-      return n ? formatBraces(this._labels.unrecorded, { count: n }) : "";
+      return n ? countLabel(LABELS.unrecorded, n) : "";
     },
 
     spendRowCost(row) {
@@ -1235,10 +1285,6 @@
       } catch (err) {
         console.warn("chat: spend refresh failed", err);
       }
-    },
-
-    _filesLabel(n) {
-      return `${n} ${n === 1 ? this._labels.file : this._labels.files}`;
     },
 
     _lastRunAborted() {
@@ -1453,26 +1499,25 @@
     },
 
     // Reads `this.now` so the ticker's bumps recompute it; absolute date past a month.
-    // Untranslated, matching the existing client-side elapsed timer.
     relativeTime(iso) {
       if (!iso) return "";
       const then = new Date(iso).getTime();
       if (!Number.isFinite(then)) return "";
       const sec = Math.floor(Math.max(0, this.now - then) / 1000);
-      if (sec < 60) return "just now";
+      if (sec < 60) return LABELS.justNow;
       const min = Math.floor(sec / 60);
-      if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
+      if (min < 60) return RELATIVE_FORMAT.format(-min, "minute");
       const hr = Math.floor(min / 60);
-      if (hr < 24) return `${hr} hour${hr === 1 ? "" : "s"} ago`;
+      if (hr < 24) return RELATIVE_FORMAT.format(-hr, "hour");
       const day = Math.floor(hr / 24);
-      if (day < 30) return `${day} day${day === 1 ? "" : "s"} ago`;
-      return new Date(iso).toLocaleDateString();
+      if (day < 30) return RELATIVE_FORMAT.format(-day, "day");
+      return DATE_FORMAT.format(new Date(iso));
     },
 
     absoluteTime(iso) {
       if (!iso) return "";
       const d = new Date(iso);
-      return Number.isFinite(d.getTime()) ? d.toLocaleString() : "";
+      return Number.isFinite(d.getTime()) ? DATETIME_FORMAT.format(d) : "";
     },
 
     toolBodyHTML(seg) {
@@ -1493,6 +1538,12 @@
         case "renamed": return "R";
         default: return "M";
       }
+    },
+
+    fileOpTitle(file) {
+      const op = (file.op || "modified").toLowerCase();
+      const shown = Object.hasOwn(FILE_OPS, op) ? FILE_OPS[op] : file.op;
+      return file.fromPath ? `${shown}: ${file.fromPath} → ${file.path}` : `${shown}: ${file.path}`;
     },
 
     todoIcon(status) {
@@ -1602,7 +1653,7 @@
         reason = await this._streamRun(this._activeRun, assistantTurn);
       } catch (err) {
         console.error("chat: failed to start run", err);
-        this._pushRunStatus("failed", "Connection lost — please retry.");
+        this._pushRunStatus("failed", CONNECTION_LOST);
       } finally {
         if (reason !== "queued" && reason !== "handed-over") this._finishTurn(assistantTurn, reason);
       }
@@ -1636,7 +1687,7 @@
         this.handOffError = await formatHttpError(resp, {});
       } catch (err) {
         console.error("chat: failed to hand off", err);
-        this.handOffError = "Connection lost — please retry.";
+        this.handOffError = CONNECTION_LOST;
       }
       this.handingOff = false;
     },
@@ -1717,7 +1768,7 @@
         }
       } catch (err) {
         console.error("chat: failed to queue a message", err);
-        failure = "Connection lost — please retry.";
+        failure = CONNECTION_LOST;
       } finally {
         this.queueing = false;
       }
@@ -1973,16 +2024,15 @@
           }
         });
         // Cancel and interrupt (stale takeover / shutdown) are neutral, non-failure
-        // terminations → the grey "aborted" marker. Messages mirror the server constants
-        // (core.constants) so the live marker matches what reload renders.
+        // terminations → the grey "aborted" marker.
         if (evt.code === "run_withdrawn") {
           this._withdrawTurn(turn);
         } else if (evt.code === "run_cancelled") {
-          this._pushRunStatus("aborted", "Stopped by user.", { silent: true });
+          this._pushRunStatus("aborted", runErrorMessage(evt), { silent: true });
         } else if (evt.code === "run_interrupted") {
-          this._pushRunStatus("aborted", evt.message || "Run was interrupted before completing.");
+          this._pushRunStatus("aborted", runErrorMessage(evt));
         } else if (!this._hasFailedPublish()) {
-          this._pushRunStatus("failed", evt.message || "Run failed.");
+          this._pushRunStatus("failed", runErrorMessage(evt));
         }
       } else if (type === AGUI.CUSTOM && evt.name === "ref_fallback") {
         // The pinned branch was merged/deleted; the server fell back to the default branch

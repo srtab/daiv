@@ -1,0 +1,103 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Repository default"
+msgstr "Predefinição do repositório"
+
+msgid "Site default"
+msgstr "Predefinição do site"
+
+msgid "Each repository’s default"
+msgstr "Predefinição de cada repositório"
+
+msgid "Account default"
+msgstr "Predefinição da conta"
+
+msgid "Use default"
+msgstr "Usar predefinição"
+
+msgid "Set in %(repo)s’s .daiv.yml"
+msgstr "Definido no .daiv.yml de %(repo)s"
+
+msgid "Set by your admin"
+msgstr "Definido pelo seu administrador"
+
+msgid "Pick a model"
+msgstr "Selecionar um modelo"
+
+msgid "Per repository"
+msgstr "Por repositório"
+
+msgid "Model, %(name)s"
+msgstr "Modelo, %(name)s"
+
+msgid "Model, %(name)s, %(level)s effort"
+msgstr "Modelo, %(name)s, esforço %(level)s"
+
+msgid "Search models…"
+msgstr "Pesquisar modelos…"
+
+msgid "Recent"
+msgstr "Recentes"
+
+msgid "Default: %(level)s"
+msgstr "Predefinição: %(level)s"
+
+msgid "Default: per repository"
+msgstr "Predefinição: por repositório"
+
+msgid "Use “%(text)s” as an exact name"
+msgstr "Usar “%(text)s” como nome exato"
+
+msgid "Use “%(text)s” on:"
+msgstr "Usar “%(text)s” em:"
+
+msgid "No model matches “%(text)s”."
+msgstr "Nenhum modelo corresponde a “%(text)s”."
+
+msgid "No model matches “%(text)s”. Use it as an exact name on:"
+msgstr "Nenhum modelo corresponde a “%(text)s”. Usar como nome exato em:"
+
+msgid "Couldn’t load the models."
+msgstr "Não foi possível carregar os modelos."
+
+msgid "Couldn’t load %(provider)s’s models."
+msgstr "Não foi possível carregar os modelos de %(provider)s."
+
+msgid "No models reported"
+msgstr "Nenhum modelo indicado"
+
+msgid "%(model)s on %(provider)s is no longer available. Pick another."
+msgstr "%(model)s em %(provider)s já não está disponível. Escolha outro."
+
+msgid "%(model)s is no longer available. Pick another."
+msgstr "%(model)s já não está disponível. Escolha outro."
+
+msgid "%(repo)s uses %(model)s on %(provider)s, which is not available. Pick another."
+msgstr "%(repo)s usa %(model)s em %(provider)s, que não está disponível. Escolha outro."
+
+msgid "%(repo)s uses %(model)s, which is not available. Pick another."
+msgstr "%(repo)s usa %(model)s, que não está disponível. Escolha outro."
+
+msgid "Pick a model first. This site has no default."
+msgstr "Escolha primeiro um modelo. Este site não tem predefinição."
+
+msgid "Search %(count)s model…"
+msgid_plural "Search %(count)s models…"
+msgstr[0] "Pesquisar %(count)s modelo…"
+msgstr[1] "Pesquisar %(count)s modelos…"

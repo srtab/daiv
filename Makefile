@@ -78,10 +78,12 @@ lint-typing:
 
 # From daiv/, so no string in tests/ or evals/ reaches a catalog.
 makemessages:
-	cd daiv && PYTHONPATH="$${PYTHONPATH:-.}" DJANGO_SETTINGS_MODULE="$${DJANGO_SETTINGS_MODULE:-daiv.settings.test}" \
+	cd daiv && export PYTHONPATH="$${PYTHONPATH:-.}" DJANGO_SETTINGS_MODULE="$${DJANGO_SETTINGS_MODULE:-daiv.settings.test}" \
 	DJANGO_SECRET_KEY="$${DJANGO_SECRET_KEY:-x}" CODEBASE_GITLAB_WEBHOOK_SECRET="$${CODEBASE_GITLAB_WEBHOOK_SECRET:-x}" \
-	CODEBASE_GITHUB_INSTALLATION_ID="$${CODEBASE_GITHUB_INSTALLATION_ID:-1}" NINJA_SKIP_REGISTRY=true \
-	uv run django-admin makemessages --ignore=*/node_modules/* --no-location --no-wrap --all
+	CODEBASE_GITHUB_INSTALLATION_ID="$${CODEBASE_GITHUB_INSTALLATION_ID:-1}" NINJA_SKIP_REGISTRY=true && \
+	uv run django-admin makemessages --ignore=*/node_modules/* --no-location --no-wrap --all && \
+	uv run django-admin makemessages -d djangojs --ignore=*/node_modules/* --ignore=*/vendor/* --ignore=*.min.js \
+	--no-location --no-wrap --all
 
 compilemessages:
 	uv run django-admin compilemessages --ignore='.*'

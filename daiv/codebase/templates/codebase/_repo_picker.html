@@ -5,7 +5,7 @@
 {% translate "Search repositories..." as search_repos_placeholder %}
 {% translate "Search branches..." as search_branches_placeholder %}
 {% translate "default" as default_branch_label %}
-{% translate "Repository already in the list: __LABEL__." as conflict_message_template %}
+{% translate "Change repository __LABEL__" as change_repo_template %}
 {% translate "Change branch for __LABEL__" as change_branch_template %}
 {% translate "Make __LABEL__ the main repository" as make_main_template %}
 {% translate "Remove __LABEL__" as remove_repo_template %}
@@ -41,8 +41,6 @@ Parameters:
         showMain: {{ show_main|default_if_none:True|yesno:"true,false" }},
         repoPickerUrl: "{{ repo_picker_url|escapejs }}",
         branchPickerTemplate: "{{ branch_picker_template|escapejs }}",
-        conflictMessageTemplate: "{{ conflict_message_template|escapejs }}",
-        {% include "codebase/_repo_picker_labels.html" %}
         onChangeEvent: "{{ on_change_event|default:''|escapejs }}"
      })'
      {% if limits_event %}@{{ limits_event }}.window="applyLimits($event.detail)"{% endif %}
@@ -90,7 +88,7 @@ Parameters:
             <span class="repo-chip" :class="conflictIndex === index ? 'repo-chip--conflict' : ''">
                 <button type="button"
                         @click.stop="openRepoPicker(index)"
-                        :aria-label="'Change repository ' + repo.slug"
+                        :aria-label="'{{ change_repo_template|escapejs }}'.replace('__LABEL__', repo.slug)"
                         class="repo-chip__btn">
                     {% icon "repo" "h-3.5 w-3.5" %}
                     <span x-text="repo.slug"></span>

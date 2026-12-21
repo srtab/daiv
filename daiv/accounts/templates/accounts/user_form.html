@@ -1,5 +1,5 @@
 {% extends "base_app.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
 {% block title %}{% if object %}Edit User{% else %}Create User{% endif %} — DAIV{% endblock %}
 
@@ -111,7 +111,8 @@
                   <form method="post" action="{% url 'user_passkeys_reset' object.pk %}" class="shrink-0">
                       {% csrf_token %}
                       <button type="submit"
-                              onclick="return confirm('Remove all passkeys for \'{{ object.email|escapejs }}\'? The user will be notified by email.')"
+                              data-confirm="{% blocktranslate with email=object.email %}Remove all passkeys for '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
+                              onclick="return confirm(this.dataset.confirm)"
                               class="btn-danger-outline">
                           Reset all
                       </button>
@@ -126,7 +127,7 @@
                       <div class="min-w-0 flex-1">
                           <span class="text-[15px] font-medium text-text-strong">{{ passkey }}</span>
                           <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
-                              <span>Added {{ passkey.created_at|date:"M j, Y" }}</span>
+                              <span>Added {{ passkey.created_at|date:"DATE_FORMAT" }}</span>
                               {% if passkey.last_used_at %}
                               <span>&middot;</span>
                               <span>Last used {{ passkey.last_used_at|timesince }} ago</span>
@@ -136,7 +137,8 @@
                       <form method="post" action="{% url 'user_passkey_remove' object.pk passkey.pk %}" class="shrink-0">
                           {% csrf_token %}
                           <button type="submit"
-                                  onclick="return confirm('Remove passkey \'{{ passkey|escapejs }}\' from \'{{ object.email|escapejs }}\'? The user will be notified by email.')"
+                                  data-confirm="{% blocktranslate with email=object.email %}Remove passkey '{{ passkey }}' from '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
+                                  onclick="return confirm(this.dataset.confirm)"
                                   class="btn-danger-outline btn-sm">
                               Remove
                           </button>

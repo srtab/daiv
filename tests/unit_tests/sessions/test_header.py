@@ -23,7 +23,7 @@ from sessions.header import (
 )
 from sessions.models import EventKind, MergeRequestOwnership, Run, RunStatus, Session, SessionOrigin
 from sessions.transcript import annotate_transcript
-from sessions.transcript_labels import TRANSCRIPT_ICONS
+from sessions.transcript_icons import TRANSCRIPT_ICONS
 
 from accounts.models import Role, User
 from codebase.base import GitPlatform

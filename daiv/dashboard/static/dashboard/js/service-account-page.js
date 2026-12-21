@@ -10,6 +10,18 @@
 (function () {
   class SaveRefused extends Error {}
 
+  const LABELS = {
+    active: gettext("Active"),
+    inactive: gettext("Inactive"),
+    cantRun: gettext("Can't run"),
+    saveError: gettext("Couldn't save. Check your connection and try again."),
+    keyPlaceholder: gettext("Key name (e.g. %(name)s production)"),
+    removeRepository: gettext("Remove %(slug)s"),
+    addSubscriber: gettext("Add subscriber to %(slug)s"),
+    removeSubscriber: gettext("Remove %(name)s from %(slug)s's subscribers"),
+    removalNote: gettext("Removing it also unsubscribes %(names)s."),
+  };
+
   const copyRepository = (repo) => ({
     ...repo,
     subscribers: (repo.subscribers ?? []).map((person) => ({ ...person })),
@@ -29,10 +41,9 @@
     model = "",
     thinkingLevel = "",
     cantRun = false,
-    labels,
   }) {
     return {
-      labels,
+      labels: LABELS,
       saved: name,
       draft: name,
       active,
@@ -106,7 +117,7 @@
       },
 
       get keyPlaceholder() {
-        return this.labels.keyPlaceholder.replace("%(name)s", () => this.saved);
+        return interpolate(this.labels.keyPlaceholder, { name: this.saved }, true);
       },
 
       restoreName() {
@@ -226,7 +237,7 @@
       },
 
       removeLabel(slug) {
-        return this.labels.removeRepository.replace("%(slug)s", () => slug);
+        return interpolate(this.labels.removeRepository, { slug }, true);
       },
 
       isRepoSelected() {
@@ -336,8 +347,8 @@
         const repo = this.repositories.find((row) => row.repo_id === this.removing);
         if (!repo?.subscribers.length) return "";
         const names = repo.subscribers.map((person) => person.name);
-        const list = new Intl.ListFormat(document.documentElement?.lang || undefined, { type: "conjunction" });
-        return this.labels.removalNote.replace("%(names)s", () => list.format(names));
+        const list = new Intl.ListFormat(PAGE_LANG, { type: "conjunction" });
+        return interpolate(this.labels.removalNote, { names: list.format(names) }, true);
       },
 
       async removeRepository() {
@@ -359,11 +370,11 @@
       },
 
       addSubscriberLabel(slug) {
-        return this.labels.addSubscriber.replace("%(slug)s", () => slug);
+        return interpolate(this.labels.addSubscriber, { slug }, true);
       },
 
       removeSubscriberLabel(person, slug) {
-        return this.labels.removeSubscriber.replace("%(name)s", () => person).replace("%(slug)s", () => slug);
+        return interpolate(this.labels.removeSubscriber, { name: person, slug }, true);
       },
 
       // One subscriber save at a time: another row's save would hand `rowSaving` over before this one ends.

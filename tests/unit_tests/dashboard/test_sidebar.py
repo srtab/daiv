@@ -410,7 +410,7 @@ class TestSidebarSessionsGroup:
 
         with translation.override("pt"):
             moment = _moment(session.last_active_at)
-        assert " às " in moment
+        assert moment == timezone.localtime(session.last_active_at).strftime("%d/%m/%Y, %H:%M")
         assert row["title"].endswith(f" · {moment}")
 
     def test_ages_stand_still_while_a_run_keeps_them_current(self, member_user, member_client):

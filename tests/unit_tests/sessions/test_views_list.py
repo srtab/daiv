@@ -32,6 +32,7 @@ from sessions.models import (
 
 from accounts.models import User
 from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.sessions.conftest import grant_access, subscribe
 
 
@@ -962,6 +963,14 @@ class TestSessionListSpend:
             SpendTask.TITLE.label,
         )
 
+    def test_a_portuguese_reader_reads_the_spend_period_day_first(self, logged_in_client, user):
+        choose_language(user, "pt")
+
+        page = logged_in_client.get(reverse("session_list"), {"spend_from": "2026-08-22", "spend_to": "2026-11-19"})
+
+        assert "<b>22/08/2026</b>" in page.content.decode()
+        assert "<b>19/11/2026</b>" in page.content.decode()
+
     def test_an_open_ended_period_keeps_the_missing_end_empty(self, logged_in_client, user):
         banner = logged_in_client.get(reverse("session_list"), {"spend_from": "2026-08-22"}).context["spend_banner"]
 
@@ -1099,7 +1108,7 @@ class TestSessionListToolbar:
         soup = self._soup(logged_in_client, params)
 
         assert " ".join(soup.select_one(".filter-context__text").get_text(" ").split()) == (
-            "From Spend · Sessions with spend between 22 Aug 2026 and 19 Nov 2026 on srtab/daiv"
+            "From Spend · Sessions with spend between Aug 22, 2026 and Nov 19, 2026 on srtab/daiv"
         )
         assert _shown_chips(soup) == []
 
@@ -1107,7 +1116,7 @@ class TestSessionListToolbar:
         soup = self._soup(logged_in_client, {"spend_from": "2026-08-22"})
 
         assert " ".join(soup.select_one(".filter-context__text").get_text(" ").split()) == (
-            "From Spend · Sessions with spend since 22 Aug 2026"
+            "From Spend · Sessions with spend since Aug 22, 2026"
         )
 
     def test_a_set_model_with_slashes_shows_in_its_chip(self, logged_in_client, user):

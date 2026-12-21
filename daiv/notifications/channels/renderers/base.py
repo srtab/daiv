@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils.formats import number_format
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
@@ -54,13 +55,13 @@ def fmt_tokens(n: int | None) -> str | None:
         return None
     if n < 1000:
         return str(n)
-    return f"{n / 1000:.1f}k"
+    return f"{number_format(round(n / 1000, 1), 1)}k"
 
 
 def fmt_cost(usd: float | None) -> str | None:
     if usd is None:
         return None
-    return f"${usd:.2f}"
+    return f"${number_format(round(usd, 2), 2)}"
 
 
 def fmt_duration(seconds: float | None) -> str:

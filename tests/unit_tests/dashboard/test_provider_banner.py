@@ -6,6 +6,7 @@ from django.utils import timezone
 import pytest
 
 from core.models import Provider, ProviderFailureKind
+from tests.unit_tests.conftest import choose_language
 
 SETTINGS_URL = reverse("site_configuration", kwargs={"group_key": "providers"})
 
@@ -90,3 +91,15 @@ def test_an_unknown_kind_renders_no_line(admin_client):
 @pytest.mark.django_db
 def test_no_banner_without_a_marked_provider(admin_client):
     assert "Open provider settings" not in admin_client.get(reverse("dashboard")).content.decode()
+
+
+@pytest.mark.django_db
+def test_a_portuguese_admin_reads_since_when_day_first_with_the_zone(admin_user, admin_client):
+    choose_language(admin_user, "pt")
+    when = timezone.now() - timedelta(hours=2)
+    _mark("openrouter", ProviderFailureKind.OUT_OF_CREDITS, when=when)
+
+    html = admin_client.get(reverse("dashboard")).content.decode()
+
+    local = timezone.localtime(when)
+    assert f"{local:%d/%m, %H:%M} {local.tzname()}" in html

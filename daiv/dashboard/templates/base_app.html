@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n icon_tags session_tags static %}
+{% load i18n icon_tags l10n session_tags static %}
 
 {% block alpine_stores %}
 <script defer src="{% static 'core/js/nav-events.js' %}"></script>
@@ -14,7 +14,7 @@
 
 {% block content %}
 <div x-data="{ mobileNavOpen: false }"
-     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0 }}, needs_you_count: {{ needs_you_count|default:0 }}, running_runs: {{ nav_running_jobs|default:0 }}, own_running_runs: {{ nav_own_running_jobs|default:0 }} } })"
+     x-init="$store.nav.start({ url: '{% url 'api:nav_events' %}{% if nav_session_thread_id %}?session={{ nav_session_thread_id|urlencode }}{% endif %}', state: { unread_count: {{ unread_count|default:0|unlocalize }}, needs_you_count: {{ needs_you_count|default:0|unlocalize }}, running_runs: {{ nav_running_jobs|default:0|unlocalize }}, own_running_runs: {{ nav_own_running_jobs|default:0|unlocalize }} } })"
      @keydown.escape.window="mobileNavOpen = false"
      @keydown.window="$store.sidebar.onKey($event)"
      class="flex h-dvh bg-ground">

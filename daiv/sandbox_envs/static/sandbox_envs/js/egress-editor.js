@@ -25,12 +25,12 @@ function isReadOnlyMethods(methods) {
     return set.size === READ_ONLY_METHODS.length && READ_ONLY_METHODS.every((m) => set.has(m));
 }
 
-function egressEditorState(initial = {}, labels = {}) {
+function egressEditorState(initial = {}) {
     const hosts = Array.isArray(initial.hosts) ? initial.hosts : [];
     return {
         defaultPolicy: initial.default === "allow" ? "allow" : "deny",
         labels: {
-            duplicateHost: labels.duplicateHost || "Duplicate host",
+            duplicateHost: gettext("Duplicate host"),
         },
         hosts: hosts.map((h) => {
             const methods = Array.isArray(h.methods) && h.methods.length ? h.methods : ["*"];

@@ -17,12 +17,12 @@ document.addEventListener("alpine:init", () => {
                 this.error = "";
                 return;
             }
-            if (!/^[^\s/]+(\/[^\s/]+)+$/.test(value)) {
-                this.error = "Use a slash-separated path like 'owner/repo' or 'group/subgroup/repo'.";
+            if (!/^[^\s\/]+(\/[^\s\/]+)+$/.test(value)) {
+                this.error = gettext("Use a slash-separated path like 'owner/repo' or 'group/subgroup/repo'.");
                 return;
             }
             if (this.ids.includes(value)) {
-                this.error = "Already added.";
+                this.error = gettext("Already added.");
                 return;
             }
             this.ids = [...this.ids, value];

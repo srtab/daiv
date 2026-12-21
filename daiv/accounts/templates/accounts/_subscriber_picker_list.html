@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n l10n %}
 <ul>
 {% for candidate in candidates %}
   {% with user=candidate.user %}
@@ -6,7 +6,7 @@
     {% if candidate.selectable %}
     {% with chip=candidate.chip %}
     <button type="button" class="sa-pop__opt" data-testid="subscriber-option"
-            @click="addSubscriber({ id: {{ chip.id }}, name: '{{ chip.name|escapejs }}', initials: '{{ chip.initials|escapejs }}', color_index: {{ chip.color_index }}, tag: '{{ chip.tag|escapejs }}', warn: false })">
+            @click="addSubscriber({ id: {{ chip.id|unlocalize }}, name: '{{ chip.name|escapejs }}', initials: '{{ chip.initials|escapejs }}', color_index: {{ chip.color_index|unlocalize }}, tag: '{{ chip.tag|escapejs }}', warn: false })">
       {% include "accounts/_avatar.html" %}
       <span class="sa-pop__body">
         <span class="sa-pop__name">{{ chip.name }}</span>

@@ -10,17 +10,17 @@
  * htmx.ajax(); errors are surfaced as an inline banner with a Retry button.
  */
 document.addEventListener("alpine:init", () => {
-    Alpine.data("envDrawer", (labels = {}) => ({
+    Alpine.data("envDrawer", () => ({
         open: false,
         mode: "create",
         url: "",
         error: false,
-        createTitle: labels.createTitle || "New sandbox environment",
-        editTitle: labels.editTitle || "Edit sandbox environment",
-        deleteTitle: labels.deleteTitle || "Delete sandbox environment",
-        createSubtitle: labels.createSubtitle || "Create an environment without leaving this page.",
-        editSubtitle: labels.editSubtitle || "Edit without leaving this page.",
-        deleteSubtitle: labels.deleteSubtitle || "Confirm deletion of this environment.",
+        createTitle: gettext("New sandbox environment"),
+        editTitle: gettext("Edit sandbox environment"),
+        deleteTitle: gettext("Delete sandbox environment"),
+        createSubtitle: gettext("Create an environment without leaving this page."),
+        editSubtitle: gettext("Edit without leaving this page."),
+        deleteSubtitle: gettext("Confirm deletion of this environment."),
 
         init() {
             this.$el.addEventListener("htmx:afterRequest", (e) => {

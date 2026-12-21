@@ -141,7 +141,6 @@ class AgentPicker:
             "levels": [
                 [level, name] for level, name in self.level_names.items() if self.allow_off or level != THINKING_OFF
             ],
-            "labels": self._labels(),
         })
 
     @staticmethod
@@ -157,38 +156,3 @@ class AgentPicker:
     def _usable_recent(self, enabled: set[str]) -> list[str]:
         specs = dict.fromkeys(map(canonical_model_spec, self.recent_models))
         return [spec for spec in specs if spec.partition(":")[0] in enabled][:MAX_RECENT_MODELS]
-
-    @staticmethod
-    def _labels() -> dict[str, Any]:
-        return {
-            "sources": {
-                "repository": _("Repository default"),
-                "site": _("Site default"),
-                "each": _("Each repository’s default"),
-                "account": _("Account default"),
-                "use": _("Use default"),
-            },
-            "setInRepository": _("Set in {repo}’s .daiv.yml"),
-            "setByAdmin": _("Set by your admin"),
-            "pick": _("Pick a model"),
-            "perRepository": _("Per repository"),
-            "trigger": _("Model, {name}"),
-            "triggerWithLevel": _("Model, {name}, {level} effort"),
-            "search": _("Search {count} models…"),
-            "searchLoading": _("Search models…"),
-            "recent": _("Recent"),
-            "defaultLevel": _("Default: {level}"),
-            "defaultLevelPerRepository": _("Default: per repository"),
-            "exact": _("Use “{text}” as an exact name"),
-            "exactOn": _("Use “{text}” on:"),
-            "noMatch": _("No model matches “{text}”."),
-            "noMatchExactOn": _("No model matches “{text}”. Use it as an exact name on:"),
-            "catalogFailed": _("Couldn’t load the models."),
-            "providerFailed": _("Couldn’t load {provider}’s models."),
-            "noneReported": _("No models reported"),
-            "unavailable": _("{model} on {provider} is no longer available. Pick another."),
-            "unavailableModel": _("{model} is no longer available. Pick another."),
-            "repositoryUnavailable": _("{repo} uses {model} on {provider}, which is not available. Pick another."),
-            "repositoryUnavailableModel": _("{repo} uses {model}, which is not available. Pick another."),
-            "pickFirst": _("Pick a model first. This site has no default."),
-        }

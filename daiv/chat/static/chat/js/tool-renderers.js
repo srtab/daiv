@@ -26,6 +26,9 @@
 // through to the default body: the result, formatted (table, field list or markdown).
 
 (() => {
+  const oneDecimal = new Intl.NumberFormat(PAGE_LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const wholeNumber = new Intl.NumberFormat(PAGE_LANG);
+
   const escapeHtml = (s) =>
     String(s ?? "")
       .replaceAll("&", "&amp;")
@@ -101,8 +104,8 @@
       end = Number(start) + Number(args.limit) - 1;
     }
     if (start != null && end != null) return `${start}–${end}`;
-    if (start != null) return `from ${start}`;
-    if (end != null) return `to ${end}`;
+    if (start != null) return interpolate(gettext("from %(start)s"), { start }, true);
+    if (end != null) return interpolate(gettext("to %(end)s"), { end }, true);
     return "";
   };
 
@@ -138,22 +141,22 @@
   const grepBadges = (args, result, argsStr) => {
     const mode = pickKeyOrPartial(args, ["output_mode"], argsStr) ?? "files_with_matches";
     const text = String(result ?? "").trim();
-    if (text === "No matches found") return [badge("no matches", "warn")];
+    if (text === "No matches found") return [badge(gettext("no matches"), "warn")];
     if (!text || text.toLowerCase().startsWith("invalid regex")) return [];
     const lines = text.split("\n").filter((l) => l.trim().length);
     let hits = lines.length;
-    let label = "files";
+    let label = "count_files";
     if (mode === "count") {
       hits = lines.reduce((acc, l) => {
         const m = l.match(/:\s*(\d+)\s*$/);
         return m ? acc + Number(m[1]) : acc;
       }, 0);
-      label = "matches";
+      label = "count_matches";
     } else if (mode === "content") {
       hits = lines.filter((l) => /^\s+\d+:/.test(l)).length;
-      label = "matches";
+      label = "count_matches";
     }
-    return hits ? [badge(`${hits} ${label}`, "warn")] : [];
+    return hits ? [badge(tn(label, hits), "warn")] : [];
   };
 
   // The `ls` and `glob` tools serialize their result with `str(list_of_paths)`,
@@ -176,9 +179,9 @@
     return text.split("\n").map((l) => l.trim()).filter(Boolean);
   };
 
-  const countBadges = (result, noun) => {
+  const countBadges = (result, label) => {
     const count = parseLsEntries(result).length;
-    return count ? [badge(`${count} ${noun}`, "neutral")] : [];
+    return count ? [badge(tn(label, count), "neutral")] : [];
   };
 
   // Bash success result comes in two shapes: the current
@@ -263,10 +266,10 @@
       // Subtract the synthetic "Suggested answer" entry (link="") so the
       // count reflects real hits the user might click.
       const hits = parsed.filter((r) => r && r.link).length;
-      return [hits ? badge(`${hits} results`, "info") : badge("no results", "warn")];
+      return [hits ? badge(tn("count_results", hits), "info") : badge(gettext("no results"), "warn")];
     }
     // Pre-JSON transcripts.
-    return /^no relevant results found/i.test(text) ? [badge("no results", "warn")] : [];
+    return /^no relevant results found/i.test(text) ? [badge(gettext("no results"), "warn")] : [];
   };
 
   // shlex.split's POSIX rules, as the tool parses the subcommand: inside "…" a backslash escapes only `"` and `\`.
@@ -332,9 +335,9 @@
   const formatBytes = (n) => {
     const size = Number(n);
     if (!Number.isFinite(size)) return "";
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    if (size < 1024) return interpolate(gettext("%(size)s B"), { size: wholeNumber.format(size) }, true);
+    if (size < 1024 * 1024) return interpolate(gettext("%(size)s KB"), { size: oneDecimal.format(size / 1024) }, true);
+    return interpolate(gettext("%(size)s MB"), { size: oneDecimal.format(size / (1024 * 1024)) }, true);
   };
 
   const basename = (p) => {
@@ -343,7 +346,13 @@
     return idx >= 0 ? str.slice(idx + 1) : str;
   };
 
-  const ARTIFACT_KIND_LABELS = { markdown: "Markdown", html: "HTML", image: "Image", text: "Text", other: "File" };
+  const ARTIFACT_KIND_LABELS = {
+    markdown: gettext("Markdown"),
+    html: gettext("HTML"),
+    image: gettext("Image"),
+    text: gettext("Text"),
+    other: gettext("File"),
+  };
 
   window.parseArtifactResult = parseArtifactResult;
 
@@ -378,7 +387,7 @@
       };
     }
 
-    return { state: "error", title: pathArg, message: String(seg.result ?? "").trim() || "Publishing failed." };
+    return { state: "error", title: pathArg, message: String(seg.result ?? "").trim() || gettext("Publishing failed.") };
   };
 
   // --- one compact row per tool call ---------------------------------------
@@ -417,8 +426,8 @@
   const platformRow = (name, icon) => ({ args, result, argsStr }) => {
     const subcommand = pickKeyOrPartial(args, ["subcommand"], argsStr) ?? "";
     // "simplified" is the default; only the costlier "detailed" mode rates a chip.
-    const badges = pickKey(args, ["output_mode"]) === "detailed" ? [badge("detailed", "info")] : [];
-    if (TRUNCATED_SENTINEL_RE.test(String(result ?? ""))) badges.push(badge("truncated", "warn"));
+    const badges = pickKey(args, ["output_mode"]) === "detailed" ? [badge(gettext("detailed"), "info")] : [];
+    if (TRUNCATED_SENTINEL_RE.test(String(result ?? ""))) badges.push(badge(gettext("truncated"), "warn"));
     return {
       icon,
       phrase: name,
@@ -488,14 +497,14 @@
       icon: "document-magnifying-glass",
       key: "glob",
       vars: { pattern: truncate(pickKeyOrPartial(args, ["pattern", "glob", "path"], argsStr) ?? "", 60) },
-      badges: countBadges(result, "files"),
+      badges: countBadges(result, "count_files"),
       category: { key: "search" },
     }),
     ls: ({ args, result, argsStr }) => ({
       icon: "folder",
       key: "ls",
       vars: { name: repoRelative(pickKeyOrPartial(args, ["path", "dir"], argsStr) ?? "") || "." },
-      badges: countBadges(result, "entries"),
+      badges: countBadges(result, "count_entries"),
       category: { key: "list" },
     }),
     bash: ({ args, result, argsStr }) => {
@@ -536,17 +545,16 @@
       icon: "web-fetch",
       key: "fetch",
       detail: summarizeUrl(pickKeyOrPartial(args, ["url"], argsStr) ?? ""),
-      badges: REDIRECT_TAG_RE.test(String(result ?? "")) ? [badge("redirect", "warn")] : [],
+      badges: REDIRECT_TAG_RE.test(String(result ?? "")) ? [badge(gettext("redirect"), "warn")] : [],
       category: { key: "fetch" },
     }),
     browser_run: ({ args }) => {
       const actions = pickKey(args, ["actions"]);
       if (Array.isArray(actions)) {
-        const count = actions.length;
         return {
           icon: "browser",
-          key: count === 1 ? "browser_action" : "browser_actions",
-          vars: { count },
+          key: "browser_actions",
+          vars: { count: actions.length },
           category: { key: "browser" },
         };
       }
@@ -673,10 +681,11 @@
     const input = { args: parseArgs(seg.args), argsStr: seg.args, result: seg.result, status: seg.status };
     const build = Object.hasOwn(ROW_BY_TOOL, name) ? ROW_BY_TOOL[name] : null;
     const part = build ? build(input) : mcpRow(name, input, ctx);
-    const phrase = part.phrase ?? T.t(`row_${part.key}`, part.vars);
+    const label = (key) => T.tn(key, part.vars?.count, part.vars);
+    const phrase = part.phrase ?? label(`row_${part.key}`);
     const liveKey = `live_${part.key}`;
     const hasLiveLabel = part.phrase == null && liveKey in T.defaults;
-    const livePhrase = hasLiveLabel ? T.t(liveKey, part.vars) : phrase;
+    const livePhrase = hasLiveLabel ? label(liveKey) : phrase;
     return {
       icon: part.icon,
       iconSrc: part.iconSrc ?? "",
@@ -710,7 +719,7 @@
 
   const kbSize = (bytes) => {
     const kb = bytes / 1024;
-    return t("size_kb", { size: kb < 10 ? Math.max(kb, 0.1).toFixed(1) : String(Math.round(kb)) });
+    return t("size_kb", { size: kb < 10 ? oneDecimal.format(Math.max(kb, 0.1)) : wholeNumber.format(Math.round(kb)) });
   };
 
   const formatSize = (lines, bytes) => `${tn("size_lines", lines)} · ${kbSize(bytes)}`;
@@ -735,9 +744,9 @@
   };
 
   const andMoreHTML = (count) =>
-    count > 0 ? `<p class="body-and-more">${escapeHtml(t("and_more", { count }))}</p>` : "";
+    count > 0 ? `<p class="body-and-more">${escapeHtml(tn("and_more", count))}</p>` : "";
 
-  const moreHTML = (count, html, summary = t("show_all", { count })) =>
+  const moreHTML = (count, html, summary = tn("show_all", count)) =>
     `<details class="body-more"><summary>${escapeHtml(summary)}</summary>${html}</details>`;
 
   // `total` is the count before the caller sliced `items`: "Show all" counts the items it holds,
@@ -1584,7 +1593,7 @@
     const shown = params.slice(0, TOOL_CHIPS);
     const chips = shown.map((param) => `<span class="body-chip">${escapeHtml(param)}</span>`);
     if (params.length > shown.length) {
-      const more = t("and_more", { count: params.length - shown.length });
+      const more = tn("and_more", params.length - shown.length);
       chips.push(`<span class="body-chip body-chip--more">${escapeHtml(more)}</span>`);
     }
     const aboutHTML = about ? `<span class="body-tool-about">${escapeHtml(truncate(about, VALUE_CHARS))}</span>` : "";
@@ -1620,10 +1629,13 @@
     return `<p class="body-artifact">${link}${metaHTML}${download}</p>`;
   };
 
+  const PUBLISHED_STATUS = { published: gettext("published"), updated: gettext("updated") };
+
   const publishedHTML = (text) => {
     const parsed = parseArtifactResult(text);
     if (!parsed) return structuredHTML(text);
-    const status = escapeHtml(valueText(parsed.status));
+    const known = Object.hasOwn(PUBLISHED_STATUS, parsed.status);
+    const status = escapeHtml(known ? PUBLISHED_STATUS[parsed.status] : valueText(parsed.status));
     const line = [status, externalLink(parsed.url, null, { local: true })].filter(Boolean).join(" · ");
     const warning = parsed.warning ? noteHTML(valueText(parsed.warning)) : "";
     return `<p class="body-line">${line}</p>${warning}`;

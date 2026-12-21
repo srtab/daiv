@@ -91,14 +91,8 @@ vm.runInContext(readFileSync(labelsSrc, "utf8"), sandbox);
 vm.runInContext(readFileSync(actionsSrc, "utf8"), sandbox);
 vm.runInContext(readFileSync(src, "utf8"), sandbox);
 
-const labels = {
-  running: "Running", queued: "Queued", watching: "Watching: {state}", watchOff: "Off for this merge request",
-  watchFailed: "Couldn't change it", summary: "Repositories and merge requests", ci: "CI",
-  repository: "Repository", repositories: "Repositories",
-};
 const page = components.sessionPage({
   sessionUrl: "/session", ciWatchUrl: "/ci-watch", archiveUrl: "/archive", storageKey: "key", title: "Old",
-  titleSuffix: "DAIV Sessions", labels,
 });
 const focused = [];
 Object.assign(page, {
@@ -554,7 +548,7 @@ def test_a_failed_toggle_is_noted_on_its_merge_request_and_cleared_by_the_next()
     retried = [["ci-toggle-item", extra], ["read", None]]
     first, retrying = _run([*steps, *retried])["seen"]
 
-    assert first["notes"] == ["Watching: Passing", "Couldn't change it"]
+    assert first["notes"] == ["Watching: Passing", "Couldn't change the CI watch; try again"]
     assert retrying["notes"] == ["Watching: Passing", "Watching: Failing"]
 
 
@@ -582,7 +576,7 @@ def test_a_failed_toggle_keeps_the_ci_and_says_so(status, body):
     steps = [_with_ci([item]), ["ci-toggle-item", item], ["reply", {"status": status, "body": body}], ["read", None]]
 
     seen = _run(steps)["seen"][0]
-    assert (seen["ci"], seen["notes"]) == ([item], ["Couldn't change it"])
+    assert (seen["ci"], seen["notes"]) == ([item], ["Couldn't change the CI watch; try again"])
 
 
 def test_a_poll_without_ci_keeps_the_ci_the_page_has():

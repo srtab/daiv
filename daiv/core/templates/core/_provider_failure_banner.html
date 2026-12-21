@@ -5,7 +5,8 @@
     {% icon "exclamation-triangle" "notice__icon" %}
     <div class="min-w-0">
       {% for failure in provider_failures %}
-      {% with provider=failure.display_name model=failure.failure_model since=failure.failing_since|date:"M j, H:i T" %}
+      {% with since_at=failure.failing_since|date:"SHORT_DATETIME_FORMAT" zone=failure.failing_since|date:"T" %}
+      {% with provider=failure.display_name model=failure.failure_model since=since_at|add:" "|add:zone %}
       {% if failure.failure_kind == "out_of_credits" %}
       <p class="notice__title break-words text-sm {% if not forloop.first %}mt-2{% endif %}">
         {% blocktranslate %}{{ provider }} can't cover requests to {{ model }}: out of credits since {{ since }}. Runs that use it are failing, or falling back to the fallback model if one is set.{% endblocktranslate %}
@@ -19,6 +20,7 @@
         {% blocktranslate %}{{ provider }} has been rejecting DAIV's API key since {{ since }}. Runs that use it are failing, or falling back to the fallback model if one is set.{% endblocktranslate %}
       </p>
       {% endif %}
+      {% endwith %}
       {% endwith %}
       {% endfor %}
       <p class="notice__body mt-2 break-words">{% translate "This clears on the provider's next successful request, when you save the provider settings, or after 24 hours without a new failure." %}</p>

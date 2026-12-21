@@ -35,7 +35,7 @@ from sessions.models import (
     SessionSubmodule,
     WatchState,
 )
-from sessions.transcript_labels import transcript_icons
+from sessions.transcript_icons import transcript_icons
 
 from accounts.models import User
 from codebase.authorization import runnable_repo_ids
@@ -1599,10 +1599,13 @@ def test_detail_top_bar_has_a_summary_for_narrow_screens(member_client, member_u
 
 
 @pytest.mark.django_db
-def test_detail_hands_the_page_the_summary_labels(member_client, member_user):
+def test_detail_hands_the_page_data_and_no_label_table(member_client, member_user):
     html = _get_detail(member_client, _create_session(user=member_user)).content.decode()
+    page = html[html.index('x-data="sessionPage(') :]
+    page = page[: page.index("\n")]
 
-    assert "summary: 'Repositories and merge requests', ci: 'CI'" in html
+    assert "storageKey: 'daiv.session-details." in page
+    assert "labels" not in page and "titleSuffix" not in page
 
 
 @pytest.mark.django_db
@@ -1841,6 +1844,7 @@ def test_detail_and_new_chat_embed_the_transcript_labels(member_client, member_u
     assert 'id="chat-transcript-labels"' in new_chat.content.decode()
     assert detail.context["transcript_labels_payload"]["icons"] == transcript_icons()
     assert detail.context["transcript_labels_payload"]["leg_states"] == LegRun.outcome_states()
+    assert "labels" not in detail.context["transcript_labels_payload"]
 
 
 def _detail_html(client, session: Session) -> str:
@@ -2021,23 +2025,6 @@ def test_detail_announces_every_failed_row_and_keeps_the_retry_on_the_main_repos
     assert ":data-run-ending=\"publishFailed(p) && !p.sibling && !block.items.length ? '' : false\"" in markup
     retry = markup.index('data-testid="run-retry"')
     assert markup.rindex('x-if="!p.sibling"', 0, retry) > markup.index('data-testid="publish-row"')
-
-
-@pytest.mark.parametrize("name", ["session_detail.html", "_run_item.html", "_up_next.html"])
-def test_templates_call_the_label_helper_that_matches_the_label_shape(name):
-    import re
-    from pathlib import Path
-
-    from sessions.transcript_labels import transcript_labels
-
-    labels = transcript_labels()
-    source = (Path(__file__).resolve().parents[3] / "daiv/sessions/templates/sessions" / name).read_text()
-    calls = re.findall(r"TranscriptLabels\.(tn?)\(\s*'(\w+)'", source)
-
-    assert calls or name == "_run_item.html"
-    for helper, key in calls:
-        assert key in labels, key
-        assert isinstance(labels[key], list) == (helper == "tn"), f"{helper}('{key}') does not match its label shape"
 
 
 @pytest.mark.django_db

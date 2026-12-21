@@ -1795,3 +1795,6 @@ msgstr "@%(username)s Esta sessão está arquivada, por isso não vou agir sobre
 #, python-format
 msgid "This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can unarchive it: %(url)s"
 msgstr "Esta sessão está arquivada, por isso não vou agir sobre isto. Qualquer pessoa que possa executar o DAIV neste repositório pode desarquivá-la: %(url)s"
+
+msgid "Copied to clipboard"
+msgstr "Copiado para a área de transferência"
