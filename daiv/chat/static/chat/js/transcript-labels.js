@@ -252,12 +252,9 @@
     return typeof value === "string" ? interpolate(value, vars || {}, true) : key;
   };
 
-  const COUNT_FORMAT = new Intl.NumberFormat(PAGE_LANG);
-
   const tn = (key, count, vars) => {
     const value = typeof LABELS[key] === "function" ? LABELS[key](count) : LABELS[key];
-    const shown = typeof count === "number" ? COUNT_FORMAT.format(count) : count;
-    return typeof value === "string" ? interpolate(value, { count: shown, ...vars }, true) : key;
+    return typeof value === "string" ? interpolateCounts(value, { ...vars, count }) : key;
   };
 
   const iconHTML = (name) => (Object.hasOwn(icons, name) ? icons[name] : "");

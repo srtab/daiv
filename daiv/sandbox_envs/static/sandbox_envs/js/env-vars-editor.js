@@ -113,7 +113,7 @@ document.addEventListener("alpine:init", () => {
         get importButtonText() {
             const count = this.parsed.entries.length;
             if (!count) return gettext("Import");
-            return interpolate(ngettext("Import %(count)s var", "Import %(count)s vars", count), {count}, true);
+            return interpolateCounts(ngettext("Import %(count)s var", "Import %(count)s vars", count), {count});
         },
     }));
 });

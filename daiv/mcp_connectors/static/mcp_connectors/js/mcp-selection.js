@@ -76,7 +76,7 @@
               count,
             )
           : ngettext("MCP servers, %(count)s on", "MCP servers, %(count)s on", count);
-        return interpolate(label, { count }, true);
+        return interpolateCounts(label, { count });
       },
 
       mcpGroupOnCount(isDefault) {
@@ -86,7 +86,7 @@
       mcpGroupCountLabel(isDefault, total) {
         const on = this.mcpGroupOnCount(isDefault);
         const label = npgettext("MCP servers", "%(on)s of %(total)s on", "%(on)s of %(total)s on", on);
-        return interpolate(label, { on, total }, true);
+        return interpolateCounts(label, { on, total });
       },
 
       mcpMatches(name) {

@@ -1318,8 +1318,10 @@ inline, Alpine and deferred script can call `gettext`, `ngettext`, `pgettext`, `
 
 - **A script marks its own strings.** Wrap every user-visible literal in a `.js` file in the
   `gettext` family. A placeholder is `%(name)s`, filled with `interpolate(text, values, true)`; a
-  count uses `ngettext`, with the count in the text. Templates and Python never hand a script a
-  table of labels, and a code, such as a run error's, maps to its label in the script.
+  count uses `ngettext`, with the count in the text, filled with `interpolateCounts(text, counts)`
+  (`core/js/date-formats.js`), which writes every number in the page's number format. Templates
+  and Python never hand a script a table of labels, and a code, such as a run error's, maps to its
+  label in the script.
 - **One msgid, one translation.** Every app's `djangojs` catalog joins into one, so the same English
   must translate the same everywhere, in the same shape (`gettext` or `ngettext`). Where it can't,
   give it a context with `pgettext` or `npgettext`.

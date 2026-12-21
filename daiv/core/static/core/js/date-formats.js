@@ -19,6 +19,17 @@
   const lang = globalThis.document?.documentElement?.lang || "en";
   globalThis.PAGE_LANG = lang;
 
+  const countFormat = new Intl.NumberFormat(lang);
+
+  // Writes every number in `counts` in the page's number format: pass an id or a code as a string.
+  globalThis.interpolateCounts = function (template, counts) {
+    const shown = Object.entries(counts).map(([key, value]) => [
+      key,
+      typeof value === "number" ? countFormat.format(value) : value,
+    ]);
+    return interpolate(template, Object.fromEntries(shown), true);
+  };
+
   globalThis.namedDateFormat = function (name, extra = {}) {
     const format = String(get_format(name));
     const options = {};

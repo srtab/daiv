@@ -106,17 +106,17 @@
         const on = this.offeredOnCount;
         const total = this.offeredNames.length;
         const label = npgettext("MCP tools", "%(on)s of %(total)s on", "%(on)s of %(total)s on", on);
-        return interpolate(label, { on, total }, true);
+        return interpolateCounts(label, { on, total });
       },
 
       get toolsFoundLabel() {
         const count = this.toolNames.length;
-        return interpolate(ngettext("%(count)s tool found", "%(count)s tools found", count), { count }, true);
+        return interpolateCounts(ngettext("%(count)s tool found", "%(count)s tools found", count), { count });
       },
 
       get switchedOffLabel() {
         const count = this.toolNames.length - this.on.length;
-        return interpolate(ngettext("%(count)s switched off", "%(count)s switched off", count), { count }, true);
+        return interpolateCounts(ngettext("%(count)s switched off", "%(count)s switched off", count), { count });
       },
 
       get testSummary() {

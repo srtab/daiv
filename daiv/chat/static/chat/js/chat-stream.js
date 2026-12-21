@@ -244,7 +244,7 @@
   const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(PAGE_LANG, { numeric: "always" });
   const compactNumber = (n) => COMPACT_FORMAT.format(n);
   const exactNumber = (n) => EXACT_FORMAT.format(n);
-  const countLabel = (label, n) => fill(label(n), { count: exactNumber(n) });
+  const countLabel = (label, n) => interpolateCounts(label(n), { count: n });
   const percent = (pct) => PERCENT_FORMAT.format(pct / 100);
   const formatCost = (raw) => {
     if (raw == null) return null;
@@ -546,7 +546,7 @@
     // Why the current list can't go back to Chat, or "": switching never trims the list, the user does.
     get chatBlockedReason() {
       const extra = this.draftRepos.length - config.maxChatRepos;
-      if (extra > 0) return fill(LABELS.chatOver(extra), { max: config.maxChatRepos, count: extra });
+      if (extra > 0) return interpolateCounts(LABELS.chatOver(extra), { max: config.maxChatRepos, count: extra });
       const seen = new Set();
       for (const { repo_id: repo } of this.draftRepos) {
         if (seen.has(repo)) return fill(LABELS.chatDuplicate, { repo });
@@ -558,7 +558,7 @@
     // Why the current list can't be handed off, or "": a chat may hold more repositories than a hand-off takes.
     get handoffBlockedReason() {
       const extra = this.draftRepos.length - config.maxHandoffRepos;
-      return extra > 0 ? fill(LABELS.handoffOver(extra), { max: config.maxHandoffRepos, count: extra }) : "";
+      return extra > 0 ? interpolateCounts(LABELS.handoffOver(extra), { max: config.maxHandoffRepos, count: extra }) : "";
     },
 
     get otherModeBlockedReason() {

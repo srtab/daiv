@@ -1841,3 +1841,27 @@ def test_browser_calls_have_readable_rows(name, args, phrase, live):
         "browser",
         {"key": "browser"},
     )
+
+
+@pytest.mark.parametrize(
+    ("lang", "catalog", "phrase", "live"),
+    [
+        ("en", None, "Ran 1,500 browser actions", "Running 1,500 browser actions"),
+        (
+            "pt",
+            {
+                "Ran %(count)s browser action": ["Fez %(count)s ação no navegador", "Fez %(count)s ações no navegador"],
+                "Running %(count)s browser action": [
+                    "A fazer %(count)s ação no navegador",
+                    "A fazer %(count)s ações no navegador",
+                ],
+            },
+            "Fez 1.500 ações no navegador",
+            "A fazer 1.500 ações no navegador",
+        ),
+    ],
+)
+def test_a_browser_actions_row_writes_its_count_in_the_pages_number_format(lang, catalog, phrase, live):
+    seg = tool_call("c1", "browser_run", {"actions": [{"op": "click", "id": "1-2"}] * 1500}, result=None)
+    row = run_transcript("toolRow(vars.seg, {mcpRows: []})", {"seg": seg}, blocks=False, lang=lang, catalog=catalog)
+    assert (row["phrase"], row["livePhrase"]) == (phrase, live)
