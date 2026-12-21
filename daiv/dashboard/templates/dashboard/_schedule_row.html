@@ -26,7 +26,7 @@
 
     <div class="schedule-row__status">
         <div class="schedule-row__people">
-            {% include "accounts/_avatar.html" with user=schedule.user group=schedule.subscribers.all label="Owner" %}
+            {% include "accounts/_avatar.html" with user=schedule.user group=schedule.subscribers.all label=_("Owner") %}
         </div>
         {% include "dashboard/_run_strip.html" %}
         <div class="schedule-row__next{% if row.state == 'failing' %} schedule-row__next--fail{% endif %}"

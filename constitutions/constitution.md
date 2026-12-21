@@ -122,7 +122,11 @@ A change MUST NOT merge until its gates pass:
   import-linter. Every change
 - **`make lint-typing`:** ty over `daiv/` in the full environment; warnings fail too. Every
   change
-- **`make test`:** the unit suite with a coverage report. Every change
+- **`make test`:** the unit suite with a coverage report, including the check that templates and
+  scripts mark the text they show. Every change
+- **`make check-translations`:** the catalogs of every shipped language, refreshed in a temporary
+  copy of `daiv/`: no untranslated, fuzzy or conflicting entry, no broken placeholder and no
+  extraction warning. Every change
 - **Docs build:** `mkdocs build --strict`, run by CI on pull requests that touch the docs. A
   new page is in both the `mkdocs.yml` `nav` and the `llmstxt` sections, with a
   `description` in its front matter. Pages follow [user documentation](patterns/user-docs.md)
@@ -239,5 +243,9 @@ documents when the answer changes their rules.
 - **TODO(BLOG_ACCURACY):** `test_shipped_posts.py` checks that every post loads and that its
   images and feed URLs resolve. Nothing checks a post's claims against their sources or its
   pinned links. Blog-posts rules 1 to 10 rest on the writer's claim check and the author.
+
+- **TODO(TRANSLATION_MARKING):** the marking check in `make test` reads templates and scripts by
+  heuristics, and skips the public pages and the blog. Nothing checks that a Python module marks
+  the text a reader sees; review does.
 
 **Version:** 1.0.0, proposed | **Ratified:** pending | **Last Amended:** pending

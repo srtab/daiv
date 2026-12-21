@@ -1,0 +1,24 @@
+# What test_translation_marking.py leaves unmarked on purpose. Paths are relative to daiv/.
+
+# The public pages and the blog stay English; an entry ending in "/" covers its whole folder.
+public_templates = [
+  "blog/templates/",
+  "dashboard/templates/dashboard/homepage.html",
+  "dashboard/templates/dashboard/comparison.html",
+  "dashboard/templates/dashboard/privacy.html",
+  "dashboard/templates/dashboard/_landing_ctas.html",
+  "dashboard/templates/dashboard/_comparison_sources.html",
+  "dashboard/templates/dashboard/_privacy_contact.html",
+  "dashboard/templates/dashboard/_organization.json",
+  "dashboard/templates/dashboard/llms.txt",
+]
+
+# Names and units that read the same in every language, in template text and attributes.
+words = [ "GitLab", "GitHub", "ms", "MiB", "GiB", "Authorization" ]
+
+# Script literals the model reads, as the dotted path of the Python constant each mirrors.
+script_strings = [
+  "automation.agent.questions.QUESTION_DELIVERED",
+  "automation.agent.questions.NO_PREFERENCE",
+  "automation.agent.questions.SKIP_ANSWER",
+]

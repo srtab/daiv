@@ -1,15 +1,5 @@
 TESTING = True
 
-# I18N
-
-LANGUAGES = (("pt", "Portuguese"), ("en", "English"))
-LANGUAGE_CODE = "en"
-
-# WAGTAIL
-
-WAGTAIL_CONTENT_LANGUAGES = LANGUAGES
-WAGTAILADMIN_PERMITTED_LANGUAGES = LANGUAGES
-
 # Use memory database to run tests faster
 
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}

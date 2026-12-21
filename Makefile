@@ -1,6 +1,6 @@
 # Makefile
 
-.PHONY: help setup test test-ci lint lint-check lint-format lint-fix lint-imports lint-design lint-typing evals eval-prompts tailwind-build tailwind-watch up db-reset
+.PHONY: help setup test test-ci lint lint-check lint-format lint-fix lint-imports lint-design lint-typing check-translations evals eval-prompts tailwind-build tailwind-watch up db-reset
 
 help:
 	@echo "Available commands:"
@@ -15,6 +15,7 @@ help:
 	@echo "  make lint-design    - Validate DESIGN.md against the design.md spec (needs Node)"
 	@echo "  make lint-fix       - Fix linting and formatting issues"
 	@echo "  make lint-typing    - Run type checking with ty"
+	@echo "  make check-translations - Refresh the catalogs in a temporary copy; fail on any stale, conflicting or broken entry"
 	@echo "  make lock           - Update uv lock"
 	@echo "  make integration-tests          - Run integration tests"
 	@echo "  make eval-prompts SUITES=... OUT=...  - Run eval suites DAIV_EVAL_REPEATS times, appending metrics to OUT"
@@ -76,17 +77,22 @@ lint-fix:
 lint-typing:
 	uv run ty check daiv
 
-# From daiv/, so no string in tests/ or evals/ reaches a catalog.
-makemessages:
-	cd daiv && export PYTHONPATH="$${PYTHONPATH:-.}" DJANGO_SETTINGS_MODULE="$${DJANGO_SETTINGS_MODULE:-daiv.settings.test}" \
+I18N_ENV := export PYTHONPATH="$${PYTHONPATH:-.}" DJANGO_SETTINGS_MODULE="$${DJANGO_SETTINGS_MODULE:-daiv.settings.test}" \
 	DJANGO_SECRET_KEY="$${DJANGO_SECRET_KEY:-x}" CODEBASE_GITLAB_WEBHOOK_SECRET="$${CODEBASE_GITLAB_WEBHOOK_SECRET:-x}" \
-	CODEBASE_GITHUB_INSTALLATION_ID="$${CODEBASE_GITHUB_INSTALLATION_ID:-1}" NINJA_SKIP_REGISTRY=true && \
+	CODEBASE_GITHUB_INSTALLATION_ID="$${CODEBASE_GITHUB_INSTALLATION_ID:-1}" NINJA_SKIP_REGISTRY=true
+
+# From daiv/, so no string in tests/ or evals/ reaches a catalog. scripts/check_translations.py repeats these flags.
+makemessages:
+	cd daiv && $(I18N_ENV) && \
 	uv run django-admin makemessages --ignore=*/node_modules/* --no-location --no-wrap --all && \
 	uv run django-admin makemessages -d djangojs --ignore=*/node_modules/* --ignore=*/vendor/* --ignore=*.min.js \
 	--no-location --no-wrap --all
 
 compilemessages:
 	uv run django-admin compilemessages --ignore='.*'
+
+check-translations:
+	cd daiv && $(I18N_ENV) && uv run python ../scripts/check_translations.py
 
 # --envfile (pytest-env), never a shell `.`: it loads before django.setup() builds codebase.conf, and a
 # shell would execute the unquoted multiline PEM. LANGSMITH_TEST_TRACKING=false: log_inputs raises otherwise.

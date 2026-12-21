@@ -497,6 +497,9 @@ msgstr[1] "Clique para abrir estas %(counter)s sessões"
 msgid "Open %(name)s"
 msgstr "Abrir %(name)s"
 
+msgid "Owner"
+msgstr "Proprietário"
+
 msgid "Run now"
 msgstr "Executar agora"
 
