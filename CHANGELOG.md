@@ -48,9 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Let each person choose English or Portuguese (Portugal) for DAIV's pages in **Settings** → **Preferences**, and let admins set the language of everyone else and of the sign-in pages in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`) ([#1991](https://github.com/srtab/daiv/pull/1991))
-- Send each person's emails and notifications in the language they chose, and write what DAIV posts on GitLab and GitHub in the instance default ([#1992](https://github.com/srtab/daiv/pull/1992))
-- Show what a page writes as you use it, such as a session's live updates and run errors, in each person's language, and every date and number in that language's format ([#1993](https://github.com/srtab/daiv/pull/1993))
+- Let each person choose English or Portuguese (Portugal) for DAIV's pages, emails and notifications in **Settings** → **Preferences**, and let admins set the language of everyone else, of the sign-in pages and of what DAIV posts on GitLab and GitHub in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`) ([#1991](https://github.com/srtab/daiv/pull/1991), [#1992](https://github.com/srtab/daiv/pull/1992), [#1993](https://github.com/srtab/daiv/pull/1993))
 - Show the sign-in, account and error pages, and the messages, labels and errors of every other page, in Portuguese to those who chose it ([#1994](https://github.com/srtab/daiv/pull/1994))
 - Let admins set the time zone DAIV reads and shows times in, in **Configuration** → **General** or with `DAIV_TIME_ZONE` (default `Europe/Lisbon`) ([#1985](https://github.com/srtab/daiv/pull/1985))
 - Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
