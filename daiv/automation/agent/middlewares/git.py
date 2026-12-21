@@ -891,6 +891,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             update["main_publish_error"] = None
 
         publisher = GitChangePublisher(ctx, self._workspace, settings=self._settings, session_links=self._session_links)
+        language = message_language(ctx)
         outcome: PublishOutcome | None = None
         notice: str | None = None
         main_payload: dict[str, Any] | None = None
@@ -903,14 +904,14 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             )
         except ForkMergeRequestError as exc:
             logger.info("Not publishing: %s", exc)
-            with translation.override(message_language(ctx)):
+            with translation.override(language):
                 notice = _fork_notice(ctx.git_platform)
             main_payload = publish_result_payload(status="not_published", repository=ctx.repo.repo_id)
         except UnresolvedMergeConflictsError as exc:
             logger.warning("Not publishing: %s", exc)
             if tolerant:
                 update["main_publish_error"] = str(exc)
-            with translation.override(message_language(ctx)):
+            with translation.override(language):
                 where = _in_repository(ctx.repository.slug, main=True) if multi_repo else ""
                 notice = _conflicts_notice(exc.paths, where=where)
             main_payload = publish_result_payload(
@@ -926,7 +927,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             logger.exception("Publishing to %s failed", ctx.repository.slug)
             update["main_publish_error"] = publish_failure(ctx.repository.slug, exc)
             params = {"slug": ctx.repository.slug, "error": type(exc).__name__}
-            with translation.override(message_language(ctx)):
+            with translation.override(language):
                 if multi_repo:
                     notice = _(
                         "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). The other "
@@ -967,7 +968,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             await self._alink_related(
                 ctx, main_merge_request or checkpointed_merge_request(state, strict=False), repo_publishes
             )
-        with translation.override(message_language(ctx)):
+        with translation.override(language):
             conflicts, failures = _sibling_notices(ctx, repo_publishes)
             kept_out_notices = self._kept_out_notices(ctx, outcome, repo_publishes)
         messages = []

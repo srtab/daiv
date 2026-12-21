@@ -20,7 +20,6 @@ from django.core.cache import cache
 from django.db import transaction
 from django.tasks.base import TaskResultStatus
 from django.urls import reverse
-from django.utils import translation
 from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
@@ -308,7 +307,7 @@ class RunStarter:
         @sync_to_async
         def post() -> None:
             params = {"url": RunStarter.session_url(thread_id), "username": caller.username}
-            with translation.override(site_settings.reader_language()):
+            with site_settings.in_instance_default():
                 if caller.username:
                     text = _(
                         "@%(username)s This session is archived, so I won't act on this. Anyone who can run DAIV on "
