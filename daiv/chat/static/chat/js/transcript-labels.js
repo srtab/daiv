@@ -114,6 +114,10 @@
     media_unsupported_type: gettext("Can't be shown"),
     media_failed: gettext("Couldn't be kept"),
     size_lines: (n) => ngettext("%(count)s line", "%(count)s lines", n),
+    count_files: (n) => ngettext("%(count)s file", "%(count)s files", n),
+    count_matches: (n) => ngettext("%(count)s match", "%(count)s matches", n),
+    count_entries: (n) => ngettext("%(count)s entry", "%(count)s entries", n),
+    count_results: (n) => ngettext("%(count)s result", "%(count)s results", n),
     size_kb: gettext("%(size)s KB"),
     offloaded: gettext("Too large to load whole: the model saw only a preview. The full result is in %(path)s."),
     unanswered: gettext("No result: the run ended before this call returned."),
@@ -248,12 +252,9 @@
     return typeof value === "string" ? interpolate(value, vars || {}, true) : key;
   };
 
-  const COUNT_FORMAT = new Intl.NumberFormat(document.documentElement?.lang || "en");
-
   const tn = (key, count, vars) => {
     const value = typeof LABELS[key] === "function" ? LABELS[key](count) : LABELS[key];
-    const shown = typeof count === "number" ? COUNT_FORMAT.format(count) : count;
-    return typeof value === "string" ? interpolate(value, { count: shown, ...vars }, true) : key;
+    return typeof value === "string" ? interpolateCounts(value, { ...vars, count }) : key;
   };
 
   const iconHTML = (name) => (Object.hasOwn(icons, name) ? icons[name] : "");

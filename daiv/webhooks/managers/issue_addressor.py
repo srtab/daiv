@@ -7,7 +7,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
-from django.utils import translation
 
 from langchain_core.messages import HumanMessage
 from sessions.executor.run import execute_run
@@ -242,7 +241,7 @@ class IssueAddressorManager(BaseManager):
             "failure_message": failure_message,
             "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
         }
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             body = render_to_string("webhooks/unable_address_issue.txt", context)
         self._leave_comment(body, reply_to_id=self.reply_to_id)
 

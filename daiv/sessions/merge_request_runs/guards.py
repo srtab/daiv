@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
@@ -117,7 +117,7 @@ class MentionGuard(MergeRequestGuard):
 
     async def _atell(self, message: str, params: dict[str, str]) -> AgentResult:
         """Post the English ``message`` in the instance default; the run's response stays English."""
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             posted = _(message) % params
         return await self._aanswer(posted, response=message % params)
 

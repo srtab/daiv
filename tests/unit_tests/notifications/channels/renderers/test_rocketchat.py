@@ -253,7 +253,7 @@ EXPECTED_FULL = {
                 [
                     _short("Repository", "acme/api"),
                     _short("Owner", "alice"),
-                    _short("Duration", "1h 02m"),
+                    _short("Duration", "1h 2m"),
                     _short("Usage", "999 in · 1.0k out"),
                     _short("Cost", "$1.50"),
                 ],

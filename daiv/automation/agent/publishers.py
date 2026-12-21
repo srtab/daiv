@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from django.template.loader import render_to_string
-from django.utils import translation
 from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
@@ -572,7 +571,7 @@ class GitChangePublisher:
                     merge_request.merge_request_id,
                     pushed_sha,
                 )
-                with translation.override(site_settings.reader_language()):
+                with site_settings.in_instance_default():
                     note = _(
                         "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). "
                         "Please check it and re-run the pipeline manually if it does not."
@@ -590,7 +589,7 @@ class GitChangePublisher:
                 "Could not trigger the CI pipeline for MR !%s as the bot user; posting a note",
                 merge_request.merge_request_id,
             )
-            with translation.override(site_settings.reader_language()):
+            with site_settings.in_instance_default():
                 note = _("⚠️ DAIV could not start the CI pipeline automatically. Please run it manually.")
             await self._note_pipeline_problem(merge_request, note)
 
@@ -728,7 +727,7 @@ class GitChangePublisher:
             The merge request.
         """
         assignee_id = await self._resolve_assignee_id()
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             full_description = render_to_string(
                 "automation/issue_merge_request.txt",
                 {
@@ -826,7 +825,7 @@ class GitChangePublisher:
                 "bot_name": BOT_NAME,
                 "issue_url": self._build_issue_creation_url(context_file_name),
             }
-            with translation.override(site_settings.reader_language()):
+            with site_settings.in_instance_default():
                 comment_body = render_to_string("automation/suggest_context_file.txt", context)
             await sync_to_async(self.client.create_merge_request_comment)(
                 self.ctx.repository.slug, merge_request.merge_request_id, comment_body

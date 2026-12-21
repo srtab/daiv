@@ -21,7 +21,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from django.db import transaction
-from django.utils import translation
 from django.utils.translation import gettext, gettext_noop
 
 from asgiref.sync import sync_to_async
@@ -210,7 +209,7 @@ class MergeRequestJobs(OwnRunEvents):
         default, naming a pull request on GitHub."""
         if git_platform == GitPlatform.GITHUB:
             note = _ON_PULL_REQUESTS.get(note, note)
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             return gettext(note)
 
     @classmethod

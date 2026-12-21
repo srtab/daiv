@@ -26,7 +26,6 @@
 // through to the default body: the result, formatted (table, field list or markdown).
 
 (() => {
-  const PAGE_LANG = document.documentElement?.lang || "en";
   const oneDecimal = new Intl.NumberFormat(PAGE_LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const wholeNumber = new Intl.NumberFormat(PAGE_LANG);
 
@@ -96,12 +95,6 @@
 
   const badge = (text, tone) => ({ text: String(text), tone });
 
-  const countText = (label, count) => interpolate(label(count), { count: wholeNumber.format(count) }, true);
-  const filesLabel = (n) => ngettext("%(count)s file", "%(count)s files", n);
-  const matchesLabel = (n) => ngettext("%(count)s match", "%(count)s matches", n);
-  const entriesLabel = (n) => ngettext("%(count)s entry", "%(count)s entries", n);
-  const resultsLabel = (n) => ngettext("%(count)s result", "%(count)s results", n);
-
   // --- per-tool row details ---------------------------------------------
 
   const readRange = (args) => {
@@ -152,18 +145,18 @@
     if (!text || text.toLowerCase().startsWith("invalid regex")) return [];
     const lines = text.split("\n").filter((l) => l.trim().length);
     let hits = lines.length;
-    let label = filesLabel;
+    let label = "count_files";
     if (mode === "count") {
       hits = lines.reduce((acc, l) => {
         const m = l.match(/:\s*(\d+)\s*$/);
         return m ? acc + Number(m[1]) : acc;
       }, 0);
-      label = matchesLabel;
+      label = "count_matches";
     } else if (mode === "content") {
       hits = lines.filter((l) => /^\s+\d+:/.test(l)).length;
-      label = matchesLabel;
+      label = "count_matches";
     }
-    return hits ? [badge(countText(label, hits), "warn")] : [];
+    return hits ? [badge(tn(label, hits), "warn")] : [];
   };
 
   // The `ls` and `glob` tools serialize their result with `str(list_of_paths)`,
@@ -188,7 +181,7 @@
 
   const countBadges = (result, label) => {
     const count = parseLsEntries(result).length;
-    return count ? [badge(countText(label, count), "neutral")] : [];
+    return count ? [badge(tn(label, count), "neutral")] : [];
   };
 
   // Bash success result comes in two shapes: the current
@@ -273,7 +266,7 @@
       // Subtract the synthetic "Suggested answer" entry (link="") so the
       // count reflects real hits the user might click.
       const hits = parsed.filter((r) => r && r.link).length;
-      return [hits ? badge(countText(resultsLabel, hits), "info") : badge(gettext("no results"), "warn")];
+      return [hits ? badge(tn("count_results", hits), "info") : badge(gettext("no results"), "warn")];
     }
     // Pre-JSON transcripts.
     return /^no relevant results found/i.test(text) ? [badge(gettext("no results"), "warn")] : [];
@@ -504,14 +497,14 @@
       icon: "document-magnifying-glass",
       key: "glob",
       vars: { pattern: truncate(pickKeyOrPartial(args, ["pattern", "glob", "path"], argsStr) ?? "", 60) },
-      badges: countBadges(result, filesLabel),
+      badges: countBadges(result, "count_files"),
       category: { key: "search" },
     }),
     ls: ({ args, result, argsStr }) => ({
       icon: "folder",
       key: "ls",
       vars: { name: repoRelative(pickKeyOrPartial(args, ["path", "dir"], argsStr) ?? "") || "." },
-      badges: countBadges(result, entriesLabel),
+      badges: countBadges(result, "count_entries"),
       category: { key: "list" },
     }),
     bash: ({ args, result, argsStr }) => {
@@ -688,8 +681,7 @@
     const input = { args: parseArgs(seg.args), argsStr: seg.args, result: seg.result, status: seg.status };
     const build = Object.hasOwn(ROW_BY_TOOL, name) ? ROW_BY_TOOL[name] : null;
     const part = build ? build(input) : mcpRow(name, input, ctx);
-    const label = (key) =>
-      typeof T.defaults[key] === "function" ? T.tn(key, part.vars?.count, part.vars) : T.t(key, part.vars);
+    const label = (key) => T.tn(key, part.vars?.count, part.vars);
     const phrase = part.phrase ?? label(`row_${part.key}`);
     const liveKey = `live_${part.key}`;
     const hasLiveLabel = part.phrase == null && liveKey in T.defaults;

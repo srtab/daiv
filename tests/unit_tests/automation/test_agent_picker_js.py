@@ -711,3 +711,14 @@ def test_off_is_a_level_where_the_field_allows_it():
     out = drive("picker.effort = 'off'; return picker.triggerLabel", levels=[["off", "Off"], *LEVELS], default=USE)
 
     assert out == "Model, claude-sonnet-5-5, Off effort"
+
+
+def test_the_search_box_counts_the_models_in_the_pages_number_format():
+    catalog = {
+        "anthropic": {"models": [f"claude-{i}" for i in range(1500)], "error": None},
+        "openrouter": {"models": [], "error": None},
+    }
+
+    assert drive("picker.show(); await settled(); return picker.searchPlaceholder", catalog=catalog) == (
+        "Search 1,500 models…"
+    )

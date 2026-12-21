@@ -213,3 +213,15 @@ page.toggleMcpMenu();
 process.stdout.write(JSON.stringify(style));
 """
     assert _run(MENU + DOM + body, catalog=CATALOG, composerTop=composer_top) == {"--mcp-menu-room": room}
+
+
+def test_the_counts_are_written_in_the_pages_number_format():
+    catalog = [{"name": f"s{i}", "is_default": False, "available": True} for i in range(1500)]
+    body = """
+payload.catalog.forEach(({ name }) => page.toggleMcp(name));
+process.stdout.write(JSON.stringify([page.mcpTriggerLabel(), page.mcpGroupCountLabel(false, 2000)]));
+"""
+    assert _run(MENU + body, catalog=catalog) == [
+        "MCP servers, 1,500 on, changed from the defaults",
+        "1,500 of 2,000 on",
+    ]

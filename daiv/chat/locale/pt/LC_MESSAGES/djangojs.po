@@ -180,21 +180,6 @@ msgstr "Perdeu-se a ligação ao servidor — atualize a página para continuar.
 msgid "The live stream failed — refresh to check the run's state."
 msgstr "A transmissão em direto falhou — atualize a página para ver o estado da execução."
 
-msgid "%(count)s match"
-msgid_plural "%(count)s matches"
-msgstr[0] "%(count)s correspondência"
-msgstr[1] "%(count)s correspondências"
-
-msgid "%(count)s entry"
-msgid_plural "%(count)s entries"
-msgstr[0] "%(count)s entrada"
-msgstr[1] "%(count)s entradas"
-
-msgid "%(count)s result"
-msgid_plural "%(count)s results"
-msgstr[0] "%(count)s resultado"
-msgstr[1] "%(count)s resultados"
-
 msgid "from %(start)s"
 msgstr "a partir de %(start)s"
 
@@ -642,6 +627,21 @@ msgid "%(count)s line"
 msgid_plural "%(count)s lines"
 msgstr[0] "%(count)s linha"
 msgstr[1] "%(count)s linhas"
+
+msgid "%(count)s match"
+msgid_plural "%(count)s matches"
+msgstr[0] "%(count)s correspondência"
+msgstr[1] "%(count)s correspondências"
+
+msgid "%(count)s entry"
+msgid_plural "%(count)s entries"
+msgstr[0] "%(count)s entrada"
+msgstr[1] "%(count)s entradas"
+
+msgid "%(count)s result"
+msgid_plural "%(count)s results"
+msgstr[0] "%(count)s resultado"
+msgstr[1] "%(count)s resultados"
 
 msgid "Too large to load whole: the model saw only a preview. The full result is in %(path)s."
 msgstr "Demasiado grande para carregar por inteiro: o modelo viu apenas uma pré-visualização. O resultado completo está em %(path)s."

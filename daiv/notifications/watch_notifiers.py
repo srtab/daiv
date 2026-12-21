@@ -5,7 +5,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
-from django.utils import translation
 from django.utils.translation import gettext as _
 
 from asgiref.sync import async_to_sync
@@ -112,7 +111,7 @@ def emit_watch_exhausted(
     explanation = _explanation(ownership) if recipients else ""
     render = partial(_render_payload, ownership, failing_jobs, pipeline_url, explanation, account=account)
     if account is None and not recipients:
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             _subject, body, _context = render()
             pipeline = _("Pipeline: {url}").format(url=pipeline_url)
         note = f"{body} {pipeline}"

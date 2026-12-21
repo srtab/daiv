@@ -16,8 +16,6 @@
  * the Select all row without another request as the selection changes.
  */
 document.addEventListener("alpine:init", () => {
-    const NUMBER = new Intl.NumberFormat(document.documentElement?.lang || "en");
-
     Alpine.data("promptBox", ({
         initialRepos = [],
         initialUseMax = false,
@@ -195,11 +193,6 @@ document.addEventListener("alpine:init", () => {
             return Math.max(this.selectAllData.total - selected.size, 0);
         },
 
-        _fill(template, values) {
-            const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, NUMBER.format(value)]));
-            return interpolate(template, shown, true);
-        },
-
         get selectAllRow() {
             if (!this.isAddingRepos || !this.selectAllData?.total) return null;
             const total = this.selectAllData.total;
@@ -207,15 +200,15 @@ document.addEventListener("alpine:init", () => {
             const free = this.maxRepos - this.repos.length;
             if (unselected === 0) {
                 const label = ngettext("All %(total)s selected", "All %(total)s selected", total);
-                return { label: this._fill(label, { total }), disabled: true };
+                return { label: interpolateCounts(label, { total }), disabled: true };
             }
             if (free <= 0) return { label: gettext("Limit reached"), disabled: true };
             if (unselected <= free) {
                 const label = ngettext("Select all %(total)s matching", "Select all %(total)s matching", total);
-                return { label: this._fill(label, { total }), disabled: false };
+                return { label: interpolateCounts(label, { total }), disabled: false };
             }
             const label = ngettext("Select first %(count)s of %(total)s", "Select first %(count)s of %(total)s", free);
-            return { label: this._fill(label, { count: free, total: unselected }), disabled: false };
+            return { label: interpolateCounts(label, { count: free, total: unselected }), disabled: false };
         },
 
         selectAllMatching() {
@@ -235,7 +228,7 @@ document.addEventListener("alpine:init", () => {
             if (!added) return;
             const left = unselected - added;
             const note = ngettext("%(count)s matching didn't fit", "%(count)s matching didn't fit", left);
-            this.selectAllNote = left > 0 ? this._fill(note, { count: left }) : "";
+            this.selectAllNote = left > 0 ? interpolateCounts(note, { count: left }) : "";
             this._emitChange();
             this.$nextTick(() => this.$refs.repoSearch?.focus({ preventScroll: true }));
         },

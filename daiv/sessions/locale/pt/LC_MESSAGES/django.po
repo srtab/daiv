@@ -35,6 +35,44 @@ msgid_plural "Repositories not found or not accessible: %(repos)s."
 msgstr[0] "Repositório não encontrado ou inacessível: %(repos)s."
 msgstr[1] "Repositórios não encontrados ou inacessíveis: %(repos)s."
 
+msgid "Batch %(id)s"
+msgstr "Lote %(id)s"
+
+msgid "Clear batch filter"
+msgstr "Limpar filtro de lote"
+
+msgid "files"
+msgstr "ficheiros"
+
+msgid "All steps done"
+msgstr "Todos os passos concluídos"
+
+msgid "Stopped at: {step}"
+msgstr "Parada em: {step}"
+
+msgid "tool"
+msgstr "ferramenta"
+
+msgid "tools"
+msgstr "ferramentas"
+
+msgid "filtered to"
+msgstr "filtrado para"
+
+msgid "not synced yet"
+msgstr "ainda não sincronizado"
+
+#, python-format
+msgid ""
+"This session tracks CI on !%(iid)s (%(state)s). It gets a transcript once "
+"DAIV runs a fix or someone comments on the merge request."
+msgstr ""
+"Esta sessão acompanha a CI em !%(iid)s (%(state)s). Terá uma transcrição "
+"quando o DAIV executar uma correção ou alguém comentar o merge request."
+
+msgid "Waiting in queue"
+msgstr "À espera na fila"
+
 msgid "Markdown"
 msgstr "Markdown"
 
@@ -1662,34 +1700,6 @@ msgstr "Automático"
 
 #~ msgid "Clear schedule filter"
 #~ msgstr "Limpar filtro de agendamento"
-
-#, python-format
-#~ msgid "Batch %(id)s"
-#~ msgstr "Lote %(id)s"
-
-#~ msgid "Clear batch filter"
-#~ msgstr "Limpar filtro de lote"
-
-#~ msgid "files"
-#~ msgstr "ficheiros"
-
-#~ msgid "All steps done"
-#~ msgstr "Todos os passos concluídos"
-
-#~ msgid "tool"
-#~ msgstr "ferramenta"
-
-#~ msgid "tools"
-#~ msgstr "ferramentas"
-
-#~ msgid "filtered to"
-#~ msgstr "filtrado para"
-
-#~ msgid "not synced yet"
-#~ msgstr "ainda não sincronizado"
-
-#~ msgid "Waiting in queue"
-#~ msgstr "À espera na fila"
 
 #~ msgid "Screenshot"
 #~ msgstr "Captura de ecrã"

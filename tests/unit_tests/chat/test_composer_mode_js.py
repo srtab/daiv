@@ -275,3 +275,21 @@ process.stdout.write(JSON.stringify({ urls, refused, assigned }));
         "refused": True,
         "assigned": ["/dashboard/sessions/?batch=b-1"],
     }
+
+
+def test_the_limit_reasons_write_their_numbers_in_the_pages_number_format():
+    repos = [{"repo_id": f"g/r{i}", "ref": "main"} for i in range(2500)]
+    script = (
+        SETUP
+        + """
+chat.applyRepoSelection(payload.repos);
+process.stdout.write(JSON.stringify([chat.chatBlockedReason, chat.handoffBlockedReason]));
+"""
+    )
+
+    out = _run(script, {"repos": repos, "config": {"maxChatRepos": 1000, "maxHandoffRepos": 1000}})
+
+    assert out == [
+        "A chat holds up to 1,000 repositories. Remove 1,500 to chat.",
+        "A hand-off takes up to 1,000 repositories. Remove 1,500 to hand off.",
+    ]

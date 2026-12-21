@@ -1,8 +1,6 @@
 (function () {
-  const PAGE_LANG = document.documentElement?.lang || "en";
-  const COUNT_FORMAT = new Intl.NumberFormat(PAGE_LANG);
-  const TOOLTIP_DATE = namedDateFormat("MONTH_DAY_FORMAT", PAGE_LANG, { weekday: "short" });
-  const TICK_DATE = namedDateFormat("MONTH_DAY_FORMAT", PAGE_LANG);
+  const TOOLTIP_DATE = namedDateFormat("MONTH_DAY_FORMAT", { weekday: "short" });
+  const TICK_DATE = namedDateFormat("MONTH_DAY_FORMAT");
 
   // ISO date strings ("YYYY-MM-DD") parse as UTC midnight; formatting one
   // then shifts the day back for users west of UTC. Build a local-time Date so
@@ -100,7 +98,7 @@
                 label: function (item) {
                   const n = item.parsed.y;
                   const label = ngettext("%(count)s invocation", "%(count)s invocations", n);
-                  return interpolate(label, { count: COUNT_FORMAT.format(n) }, true);
+                  return interpolateCounts(label, { count: n });
                 },
               },
             },

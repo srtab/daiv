@@ -3,8 +3,6 @@ from __future__ import annotations
 import logging
 from collections import Counter, defaultdict
 from functools import partial
-from itertools import groupby
-from operator import itemgetter
 from typing import TYPE_CHECKING, NamedTuple
 
 from django.db import IntegrityError
@@ -16,7 +14,7 @@ from codebase.authorization import viewable_repo_ids
 from core.provider_failures import stored_failure_message
 from notifications.audience import fallback_line, is_fallback, reader_why, resolve_audience, subscriber_line
 from notifications.channels.registry import enabled_channel_types
-from notifications.choices import EnvelopeStatus, EventType
+from notifications.choices import ChannelType, EnvelopeStatus, EventType
 from notifications.models import Notification, RunAudience
 from notifications.policy import (
     batch_status_tone,
@@ -32,7 +30,7 @@ from notifications.services import notify
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from datetime import datetime
     from decimal import Decimal
 
@@ -280,10 +278,6 @@ def _summary_text(status: str, summary: str, provider_failure: str | None) -> st
     return _(summary)
 
 
-def _envelope_summary(run, envelope) -> str:
-    return _summary_text(envelope.status, envelope.summary, run.provider_failure_message())
-
-
 def _render_payload(run, envelope) -> tuple[str, str, dict]:
     from sessions.models import RunStatus
 
@@ -327,7 +321,7 @@ def _render_payload(run, envelope) -> tuple[str, str, dict]:
         else:
             raise ValueError(f"unexpected notify-worthy envelope status {status!r}")
 
-    summary = _envelope_summary(run, envelope)
+    summary = _summary_text(status, envelope.summary, run.provider_failure_message())
     body = summary or subject
     findings, findings_overflow = _actionable_context(envelope)
 
@@ -470,18 +464,18 @@ def deliver_to_recipients(
     context carries as ``why``.
     """
     merge_request_links = _session_merge_request_links(session) if session is not None else []
-    readers = []
+    by_language: defaultdict[str, list[User]] = defaultdict(list)
     for recipient in recipients:
         if getattr(recipient, "is_service_account", False):
             logger.warning(
                 "Skipped a notification for %s=%s to service account pk=%s", source_type, source_id, recipient.pk
             )
             continue
-        readers.append((recipient.reader_language, recipient))
-    for language, group in groupby(sorted(readers, key=itemgetter(0)), key=itemgetter(0)):
+        by_language[recipient.reader_language].append(recipient)
+    for language, readers in by_language.items():
         with translation.override(language):
             subject, body, context = render()
-            for _language, recipient in group:
+            for recipient in readers:
                 _notify_one(
                     recipient,
                     source_type=source_type,
@@ -491,9 +485,10 @@ def deliver_to_recipients(
                     body=body,
                     link_url=link_url,
                     channels=channels,
-                    context={**context, **_merge_request_urls_context(recipient, merge_request_links)},
-                    why_for=why_for,
+                    context=context,
                     language=language,
+                    merge_request_links=merge_request_links,
+                    why_for=why_for,
                 )
 
 
@@ -503,12 +498,17 @@ def _notify_one(
     source_type: str,
     source_id: str,
     event_type: EventType,
+    subject: str,
     body: str,
+    link_url: str,
+    channels: Sequence[ChannelType],
     context: dict,
+    language: str,
+    merge_request_links: list[dict[str, str]],
     why_for: Callable[[User], str] | None,
-    **kwargs,
 ) -> None:
-    """Create ``recipient``'s notification, ending its body with their ``why_for`` line; a failure is logged."""
+    """Create ``recipient``'s notification, ending its body with their ``why_for`` line and adding the URLs of the merge
+    requests they can read to its context; a failure is logged."""
     pk = recipient.pk
     try:
         why = {"why": why_for(recipient)} if why_for is not None else {}
@@ -517,9 +517,12 @@ def _notify_one(
             event_type=event_type,
             source_type=source_type,
             source_id=source_id,
+            subject=subject,
             body="\n\n".join([body, *why.values()]),
-            context={**context, **why},
-            **kwargs,
+            link_url=link_url,
+            channels=channels,
+            context={**context, **why, **_merge_request_urls_context(recipient, merge_request_links)},
+            language=language,
         )
     except IntegrityError:
         key = f"{source_type}={source_id}"

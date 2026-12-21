@@ -412,7 +412,7 @@
       get searchPlaceholder() {
         if (!this.catalog) return this.labels.searchLoading;
         const count = this.models.length;
-        return fill(ngettext("Search %(count)s model…", "Search %(count)s models…", count), { count });
+        return interpolateCounts(ngettext("Search %(count)s model…", "Search %(count)s models…", count), { count });
       },
 
       // ---------- Moving and picking ----------

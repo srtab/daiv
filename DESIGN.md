@@ -1314,25 +1314,26 @@ the failure row for every HTMX picker popover, reading its message from the near
 A page reads in its reader's language, scripts included. `base.html` loads the JavaScript catalog
 for the page's language as its first script, not deferred, then `core/js/date-formats.js`, so every
 inline, Alpine and deferred script can call `gettext`, `ngettext`, `pgettext`, `npgettext`,
-`interpolate` and `get_format`.
+`interpolate` and `get_format`, and read the page's language from `PAGE_LANG`.
 
 - **A script marks its own strings.** Wrap every user-visible literal in a `.js` file in the
   `gettext` family. A placeholder is `%(name)s`, filled with `interpolate(text, values, true)`; a
-  count uses `ngettext`, with the count in the text. Templates and Python never hand a script a
-  table of labels, and a code, such as a run error's, maps to its label in the script.
+  count uses `ngettext`, with the count in the text, filled with `interpolateCounts(text, counts)`
+  (`core/js/date-formats.js`), which writes every number in the page's number format. Templates
+  and Python never hand a script a table of labels, and a code, such as a run error's, maps to its
+  label in the script.
 - **One msgid, one translation.** Every app's `djangojs` catalog joins into one, so the same English
   must translate the same everywhere, in the same shape (`gettext` or `ngettext`). Where it can't,
   give it a context with `pgettext` or `npgettext`.
 - **Templates mark what they render.** A template marks only its own markup and Alpine expressions.
   Text for an inline script goes through `{% translate … as name %}` and `|escapejs`; text for
   `confirm()` sits in a `data-confirm` attribute that the handler reads.
-- **Pass `lang` to every `Intl` and `toLocale*` call**: `document.documentElement.lang`, never the
-  browser's language. Numbers use `Intl.NumberFormat(lang)` and relative times
-  `Intl.RelativeTimeFormat(lang)`.
+- **Pass `PAGE_LANG` to every `Intl` and `toLocale*` call**, never the browser's language. Numbers
+  use `Intl.NumberFormat(PAGE_LANG)` and relative times `Intl.RelativeTimeFormat(PAGE_LANG)`.
 - **Dates use named formats.** In a template, `|date:"DATE_FORMAT"` (or `DATETIME_FORMAT`,
   `SHORT_DATETIME_FORMAT`, `MONTH_DAY_FORMAT`, `TIME_FORMAT`, `YEAR_MONTH_FORMAT`, defined per
   language in `daiv/daiv/formats/`); in Python, `formats.date_format(value, "DATE_FORMAT")`; in a
-  script, `namedDateFormat("DATE_FORMAT", lang)`, which builds the matching `Intl.DateTimeFormat`.
+  script, `namedDateFormat("DATE_FORMAT")`, which builds the matching `Intl.DateTimeFormat`.
   Never write a literal pattern such as `"M j, Y"`.
 - **Numbers.** A number shown to a reader goes through `number_format` (or a localized filter); a
   number a script, an attribute or a style reads goes through `|unlocalize`, so `1234` never

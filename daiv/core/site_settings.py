@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from datetime import tzinfo
     from ipaddress import IPv4Network, IPv6Network
 
+    from django.utils.translation import override
+
     from core.model_choice import ModelChoice
     from core.models import SiteConfiguration
 
@@ -394,6 +396,12 @@ class SiteSettings:
             logger.exception("Could not read the instance default; using %s", settings.LANGUAGE_CODE)
             return settings.LANGUAGE_CODE
         return instance_default if is_shipped(instance_default) else settings.LANGUAGE_CODE
+
+    def in_instance_default(self) -> override:
+        """Activate the instance default, the language of what DAIV posts on GitLab and GitHub, for a ``with`` block."""
+        from django.utils.translation import override
+
+        return override(self.reader_language())
 
     def __getattr__(self, name: str) -> Any:
         from core.models import SiteConfiguration

@@ -137,8 +137,6 @@
     provider_provider_unavailable: gettext("%(provider)s is having problems right now. Try again in a few minutes."),
   };
 
-  // A RUN_ERROR frame's text in the page's language; the frame's own English message only for a code this page
-  // doesn't know.
   const runErrorMessage = (evt) => {
     if (Object.hasOwn(RUN_ERRORS, evt.code)) return RUN_ERRORS[evt.code];
     if (Object.hasOwn(PROVIDER_ERRORS, evt.code) && evt.provider) {
@@ -237,16 +235,16 @@
 
   const fill = (template, values) => interpolate(template, values, true);
 
-  const PAGE_LANG = (typeof document !== "undefined" && document.documentElement?.lang) || "en";
   const COMPACT_FORMAT = new Intl.NumberFormat(PAGE_LANG, { notation: "compact", maximumFractionDigits: 1 });
   const EXACT_FORMAT = new Intl.NumberFormat(PAGE_LANG);
   const PERCENT_FORMAT = new Intl.NumberFormat(PAGE_LANG, { style: "percent", maximumFractionDigits: 0 });
   const COST_FORMAT = new Intl.NumberFormat(PAGE_LANG, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const DATE_FORMAT = namedDateFormat("DATE_FORMAT", PAGE_LANG);
-  const DATETIME_FORMAT = namedDateFormat("DATETIME_FORMAT", PAGE_LANG);
+  const DATE_FORMAT = namedDateFormat("DATE_FORMAT");
+  const DATETIME_FORMAT = namedDateFormat("DATETIME_FORMAT");
   const RELATIVE_FORMAT = new Intl.RelativeTimeFormat(PAGE_LANG, { numeric: "always" });
   const compactNumber = (n) => COMPACT_FORMAT.format(n);
   const exactNumber = (n) => EXACT_FORMAT.format(n);
+  const countLabel = (label, n) => interpolateCounts(label(n), { count: n });
   const percent = (pct) => PERCENT_FORMAT.format(pct / 100);
   const formatCost = (raw) => {
     if (raw == null) return null;
@@ -548,7 +546,7 @@
     // Why the current list can't go back to Chat, or "": switching never trims the list, the user does.
     get chatBlockedReason() {
       const extra = this.draftRepos.length - config.maxChatRepos;
-      if (extra > 0) return fill(LABELS.chatOver(extra), { max: config.maxChatRepos, count: extra });
+      if (extra > 0) return interpolateCounts(LABELS.chatOver(extra), { max: config.maxChatRepos, count: extra });
       const seen = new Set();
       for (const { repo_id: repo } of this.draftRepos) {
         if (seen.has(repo)) return fill(LABELS.chatDuplicate, { repo });
@@ -560,7 +558,7 @@
     // Why the current list can't be handed off, or "": a chat may hold more repositories than a hand-off takes.
     get handoffBlockedReason() {
       const extra = this.draftRepos.length - config.maxHandoffRepos;
-      return extra > 0 ? fill(LABELS.handoffOver(extra), { max: config.maxHandoffRepos, count: extra }) : "";
+      return extra > 0 ? interpolateCounts(LABELS.handoffOver(extra), { max: config.maxHandoffRepos, count: extra }) : "";
     },
 
     get otherModeBlockedReason() {
@@ -1176,7 +1174,7 @@
         tone: live ? "live" : stopped ? "warn" : "idle",
         step: todos.length ? `${current ? at + 1 : todos.length}/${todos.length}` : "",
         text,
-        files: files.length ? this._filesLabel(files.length) : "",
+        files: files.length ? countLabel(LABELS.files, files.length) : "",
         diff,
       };
     },
@@ -1194,7 +1192,7 @@
           fill: 0,
           label: compactNumber(u.usedTokens),
           showValue: true,
-          aria: fill(LABELS.ariaContextNoWindow(u.usedTokens), { count: exactNumber(u.usedTokens) }),
+          aria: countLabel(LABELS.ariaContextNoWindow, u.usedTokens),
         };
       }
       const ratio = u.usedTokens / u.windowTokens;
@@ -1247,7 +1245,7 @@
     get spendSummary() {
       const s = this.spend;
       if (!s) return "";
-      return [fill(LABELS.turns(s.turns), { count: exactNumber(s.turns) }), exactNumber(s.total_tokens || 0)].join(" · ");
+      return [countLabel(LABELS.turns, s.turns), exactNumber(s.total_tokens || 0)].join(" · ");
     },
 
     get spendTotal() {
@@ -1261,7 +1259,7 @@
 
     get spendUnrecordedLine() {
       const n = this.spend?.unrecorded_runs;
-      return n ? fill(LABELS.unrecorded(n), { count: exactNumber(n) }) : "";
+      return n ? countLabel(LABELS.unrecorded, n) : "";
     },
 
     spendRowCost(row) {
@@ -1287,10 +1285,6 @@
       } catch (err) {
         console.warn("chat: spend refresh failed", err);
       }
-    },
-
-    _filesLabel(n) {
-      return fill(LABELS.files(n), { count: exactNumber(n) });
     },
 
     _lastRunAborted() {
