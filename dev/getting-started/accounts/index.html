@@ -813,6 +813,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Account pages">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choose-your-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose your language
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2236,6 +2253,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Account pages">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#choose-your-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choose your language
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2689,9 +2723,24 @@
 <td><code>/accounts/mfa/</code></td>
 <td>Add and remove the passkeys you sign in with.</td>
 </tr>
+<tr>
+<td><strong>Preferences</strong></td>
+<td><code>/accounts/preferences/</code></td>
+<td>Choose the language of DAIV's pages, emails and notifications for you. See <a href="#choose-your-language">Choose your language</a>.</td>
+</tr>
 </tbody>
 </table>
 <p>API keys authenticate calls to the <a href="../../features/jobs-api/">Jobs API</a> and the <a href="../../features/mcp-endpoint/">MCP endpoint</a>. A member sees only their own keys, and an admin sees every user's keys in the list.</p>
+<h3 id="choose-your-language">Choose your language</h3>
+<p>DAIV's pages are in English or Portuguese (Portugal), and each person chooses theirs. A text DAIV has no Portuguese for shows in English. Dates and numbers follow the same choice, so in Portuguese a date reads 20/12/2026 and a number 1.234,5.</p>
+<ol>
+<li>In the sidebar, open <strong>Settings</strong> and select <strong>Preferences</strong>.</li>
+<li>In <strong>Language</strong>, select a language, or <strong>Instance default</strong> to follow the instance default.</li>
+<li>Select <strong>Save preferences</strong>. The page reloads in the language you chose.</li>
+</ol>
+<p>Until you choose one, you see the instance default, which an admin sets in <strong>Configuration</strong> → <strong>General</strong> or with <a href="../../reference/env-variables/#language"><code>DAIV_LANGUAGE</code></a>. The sign-in pages are in the instance default too.</p>
+<p>Your choice also sets the language of the emails DAIV sends you and of your notifications on every channel. A notification keeps the language it was written in, so one written before you change languages arrives in the old one. An email to an address no account has, such as a sign-in code, is in the instance default.</p>
+<p>What DAIV posts on GitLab and GitHub, such as the note that it could not address an issue or the footer of a merge request it opens, is in the instance default, whoever asked. So are its fixed replies on an issue or a merge request, such as <code>/help</code>. Your choice does not change the language the agent writes its own replies in, and the public pages and the blog stay in English.</p>
 <h2 id="related-pages">Related pages</h2>
 <div class="grid cards">
 <ul>
@@ -2737,7 +2786,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 02:41:50 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 12:42:21 UTC">December 20, 2026</span>
   </span>
 
     
