@@ -25,7 +25,7 @@ from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
-from tests.unit_tests.translation_stub import catalog
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 @pytest.fixture
@@ -521,18 +521,10 @@ class TestConfirmLoginCodePage:
         assert landed.request["PATH_INFO"] == reverse("account_login")
 
 
-SIGN_IN_PAGES_PT = {
-    "Sign in to your account": "Inicie sessão na sua conta",
-    "Sign in with a passkey": "Iniciar sessão com uma chave de acesso",
-    "Send login code": "Enviar código de início de sessão",
-    "Check your email": "Verifique o seu email",
-}
-
-
 @pytest.mark.django_db
 class TestSignInPagesInTheInstanceDefault:
     def test_the_sign_in_page_and_its_passkey_option_read_in_portuguese(self, portuguese_default):
-        with catalog(SIGN_IN_PAGES_PT, code="pt"):
+        with catalog(shipped("accounts"), code="pt"):
             page = BeautifulSoup(Client().get(reverse("account_login")).content, "html.parser")
 
         assert page.html["lang"] == "pt"
@@ -542,13 +534,13 @@ class TestSignInPagesInTheInstanceDefault:
     def test_the_email_code_pages_read_in_portuguese(self, portuguese_default):
         client = Client()
 
-        with catalog(SIGN_IN_PAGES_PT, code="pt"):
+        with catalog(shipped("accounts"), code="pt"):
             request_page = BeautifulSoup(client.get(reverse("account_request_login_code")).content, "html.parser")
             client.post(reverse("account_request_login_code"), {"email": "nobody@test.com"})
             code_page = BeautifulSoup(client.get(reverse("account_confirm_login_code")).content, "html.parser")
 
         assert request_page.select_one("form button[type=submit]").get_text(strip=True) == (
-            "Enviar código de início de sessão"
+            "Enviar código de autenticação"
         )
         assert code_page.select_one(".empty-state__title").get_text(strip=True) == "Verifique o seu email"
 
