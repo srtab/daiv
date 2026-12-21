@@ -29,37 +29,43 @@ def emit_inbox_paused(*, session: Session, first_blocked_event_id: str, runs_in_
         return
 
     name = session.title or session.repo_id
-    body = _(
-        "DAIV ran {runs} times in a row on this session without anyone asking, so it stopped acting on CI failures "
-        "and delegated jobs there. They're still remembered. Send a message or mention DAIV to pick it up again."
-    ).format(runs=runs_in_a_row)
-    context = {
-        "status_tone": "warning",
-        "status_label": _("Paused"),
-        "repo_id": session.repo_id,
-        "session_title": name,
-        "runs_in_a_row": runs_in_a_row,
-    }
-    if (account := session.service_account) is not None:
+    account = session.service_account
+    if account is not None:
         recipients, fallback = session_audience(session)
-        subject = Notification.fit_subject(
-            _("DAIV paused {account}'s session on {repo}").format_map, account=account.name, repo=session.repo_id
-        )
         why_for = partial(reader_why, account, session.repo_id, fallback=fallback)
     else:
         recipients, why_for = [session.user], None
-        subject = _("DAIV paused on {name}").format(name=name)
+
+    def render() -> tuple[str, str, dict]:
+        body = _(
+            "DAIV ran {runs} times in a row on this session without anyone asking, so it stopped acting on CI "
+            "failures and delegated jobs there. They're still remembered. Send a message or mention DAIV to pick it "
+            "up again."
+        ).format(runs=runs_in_a_row)
+        context = {
+            "status_tone": "warning",
+            "status_label": _("Paused"),
+            "repo_id": session.repo_id,
+            "session_title": name,
+            "runs_in_a_row": runs_in_a_row,
+        }
+        if account is not None:
+            subject = Notification.fit_subject(
+                _("DAIV paused {account}'s session on {repo}").format_map, account=account.name, repo=session.repo_id
+            )
+        else:
+            subject = _("DAIV paused on {name}").format(name=name)
+        return subject, body, context
+
     source_type, source_id, event_type = notification_source_for_inbox_pause(session, first_blocked_event_id)
     deliver_to_recipients(
         recipients,
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body=body,
+        render=render,
         link_url=reverse("session_detail", kwargs={"thread_id": session.thread_id}),
         channels=enabled_channel_types(),
-        context=context,
         session=session,
         why_for=why_for,
     )

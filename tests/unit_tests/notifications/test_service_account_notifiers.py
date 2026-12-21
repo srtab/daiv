@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import ast
-import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import patch
 
-from django.apps import apps
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 
@@ -19,7 +15,8 @@ from notifications.service_account_notifiers import emit_default_model_refused, 
 from notifications.services import notify
 
 from accounts.models import APIKey, User
-from tests.unit_tests.translation_stub import catalog
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db
 
@@ -152,16 +149,18 @@ def test_a_key_alert_with_the_longest_names_keeps_what_happened_and_when(longest
 
 @pytest.mark.parametrize("now", [FAILING_SINCE - timedelta(days=1), FAILING_SINCE], ids=["expiring", "expired"])
 def test_a_key_alert_in_portuguese_names_the_account_and_no_integration(service_account, admins, now):
-    po = Path(apps.get_app_config("notifications").path, "locale/pt/LC_MESSAGES/django.po")
-    pairs = re.findall(r'^msgid (".+")\nmsgstr (".+")$', po.read_text(encoding="utf-8"), re.MULTILINE)
     key, _ = async_to_sync(APIKey.objects.create_key)(service_account, "RT production", FAILING_SINCE)
+    choose_language(admins[0], "pt")
 
-    with catalog({ast.literal_eval(msgid): ast.literal_eval(msgstr) for msgid, msgstr in pairs}):
+    with catalog(shipped("notifications"), code="pt"):
         emit_key_expiry(key, now)
 
-    body = Notification.objects.filter(recipient=admins[0]).get().body
+    portuguese = Notification.objects.filter(recipient=admins[0]).get()
+    assert portuguese.language == "pt"
+    body = portuguese.body
     assert "RT pode não mostrar um erro." in body
     assert "scrip" not in body
+    assert "RT may not show an error." in Notification.objects.filter(recipient=admins[1]).get().body
 
 
 @pytest.mark.parametrize(
@@ -191,3 +190,16 @@ def test_a_second_key_alert_per_admin_and_stage_is_refused_by_the_database(servi
             body="b",
             link_url="/",
         )
+
+
+def test_a_refused_default_model_reaches_each_admin_in_their_language(failing, admins):
+    choose_language(admins[0], "pt")
+    entries = shipped("notifications")
+
+    with catalog(entries, code="pt"):
+        _emit(failing)
+
+    portuguese, english = (Notification.objects.get(recipient=admin) for admin in admins)
+    assert (portuguese.language, english.language) == ("pt", "en")
+    assert portuguese.subject == entries["%(account)s can't run: its default model is unavailable"] % {"account": "RT"}
+    assert english.subject == SUBJECT

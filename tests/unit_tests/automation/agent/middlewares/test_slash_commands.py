@@ -9,13 +9,17 @@ from automation.agent.middlewares.slash_commands import SlashCommandMiddleware, 
 from automation.agent.synthetic import ISSUE_CONTEXT_KIND, synthetic_message
 from codebase.base import Scope
 from codebase.repo_config import RepositoryConfig
+from core.constants import BOT_NAME
+from slash_commands.actions.help import HelpSlashCommand
 from slash_commands.parser import SlashCommandCommand
 from tests.unit_tests.conftest import agent_settings
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
-def _runtime(*, scope=Scope.GLOBAL, bot_username="daiv"):
+def _runtime(*, scope=Scope.GLOBAL, bot_username="daiv", replies_on_platform=False):
     rt = MagicMock()
     rt.context.scope = scope
+    rt.context.replies_on_platform = replies_on_platform
     rt.context.bot_username = bot_username
     rt.context.repository.slug = "group/repo"
     rt.context.issue = None
@@ -31,7 +35,7 @@ def _command_stub(*, resets_thread=False, **execute_kwargs):
     return command
 
 
-async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL):
+async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL, replies_on_platform=False):
     """Drive ``abefore_agent`` past the parser with the registry and skill list stubbed.
 
     The command stubs stay addressable through the ``commands`` passed in; the dispatched events
@@ -45,7 +49,11 @@ async def _run_command(*, raw, commands, skills=None, scope=Scope.GLOBAL):
         patch("automation.agent.middlewares.slash_commands.list_global_skills", return_value=skills or {}),
     ):
         registry.get_commands.return_value = [MagicMock(return_value=c) for c in commands]
-        return await mw.abefore_agent({"messages": [HumanMessage(content=raw)]}, _runtime(scope=scope), {"cfg": 1})
+        return await mw.abefore_agent(
+            {"messages": [HumanMessage(content=raw)]},
+            _runtime(scope=scope, replies_on_platform=replies_on_platform),
+            {"cfg": 1},
+        )
 
 
 async def test_no_slash_command_returns_none():
@@ -207,3 +215,37 @@ def test_slash_command_ignores_a_synthetic_message_that_ends_the_thread():
     messages = [HumanMessage(content="Fix issue 42"), AIMessage(content="done"), changed_issue]
 
     assert SlashCommandMiddleware(subagents=[])._extract_slash_command(messages, "daiv") is None
+
+
+@pytest.mark.parametrize(
+    ("scope", "replies_on_platform", "language"),
+    [
+        (Scope.ISSUE, False, "pt"),
+        (Scope.MERGE_REQUEST, False, "pt"),
+        (Scope.GLOBAL, True, "pt"),
+        (Scope.GLOBAL, False, "en"),
+    ],
+    ids=["issue", "merge-request", "inbox-reply-on-the-platform", "web-chat"],
+)
+async def test_help_replies_in_the_instance_default_on_the_platform_and_english_in_web_chat(
+    emit_custom_event, platform, portuguese_default, scope, replies_on_platform, language
+):
+    entries = shipped("slash_commands")
+    command = HelpSlashCommand(scope=scope, repo_id="group/repo", bot_username="daiv")
+
+    with catalog(entries, code="pt"):
+        result = await _run_command(
+            raw="/help", commands=[command], scope=scope, replies_on_platform=replies_on_platform
+        )
+
+    heading = entries["%(bot_name)s Slash Commands"] if language == "pt" else "%(bot_name)s Slash Commands"
+    assert f"### 🤖 {heading % {'bot_name': BOT_NAME}}" in result["messages"][-1].content
+
+
+async def test_a_failed_command_says_so_in_the_instance_default_on_the_platform(emit_custom_event, portuguese_default):
+    command = _command_stub(side_effect=RuntimeError("boom"))
+
+    with catalog({"Failed to execute `%(command)s`.": "Falhou `%(command)s`."}, code="pt"):
+        result = await _run_command(raw="/help", commands=[command], scope=Scope.MERGE_REQUEST)
+
+    assert result["messages"][-1].content == "Falhou `/help`."

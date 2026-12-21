@@ -1,5 +1,5 @@
-{% autoescape off %}#### :bulb: Tip: Add an `{{ context_file_name }}` file
+{% load i18n %}{% autoescape off %}#### :bulb: {% blocktranslate %}Tip: Add an `{{ context_file_name }}` file{% endblocktranslate %}
 
-This repository doesn't have an [`{{ context_file_name }}`](https://agents.md/) file yet. Adding one helps {{ bot_name }} and other AI agents understand your project better -- including build commands, repo layout, and important invariants.
+{% blocktranslate %}This repository doesn't have an [`{{ context_file_name }}`](https://agents.md/) file yet. Adding one helps {{ bot_name }} and other AI agents understand your project better -- including build commands, repo layout, and important invariants.{% endblocktranslate %}
 
-:point_right: [**Create an issue to track this**]({{ issue_url }}){% endautoescape %}
+:point_right: [**{% translate "Create an issue to track this" %}**]({{ issue_url }}){% endautoescape %}

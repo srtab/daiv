@@ -13,9 +13,11 @@ from sessions.models import EventKind, QuietReason, Run, RunStatus, Session, Ses
 
 from accounts.models import User
 from codebase.models import RepositoryAccess
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -174,3 +176,18 @@ def test_subscribers_of_a_service_accounts_last_ended_run_are_told_why_and_no_ad
         "carla": (f"{PAUSED}\n\n{subscribed}", subscribed),
         "member": (f"{PAUSED}\n\n{read_only}", read_only),
     }
+
+
+def test_a_portuguese_owner_is_told_in_portuguese(member_user):
+    choose_language(member_user, "pt")
+    session = _session(member_user)
+    _block(session, minutes_ago=10)
+    entries = shipped("notifications")
+
+    with catalog(entries, code="pt"):
+        WakePolicy(session).report_run_limit()
+
+    notification = Notification.objects.get()
+    assert notification.language == "pt"
+    assert notification.subject == entries["DAIV paused on {name}"].format(name="Fix CI")
+    assert notification.context["status_label"] == entries["Paused"]

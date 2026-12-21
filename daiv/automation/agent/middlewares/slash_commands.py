@@ -3,13 +3,16 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from django.utils import translation
+from django.utils.translation import gettext as _
+
 from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain_core.messages import AnyMessage, RemoveMessage  # noqa: TC002
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.runtime import Runtime  # noqa: TC002
 from skills.services import list_global_skills
 
-from automation.agent.context import RuntimeCtx  # noqa: TC001
+from automation.agent.context import RuntimeCtx, message_language  # noqa: TC001
 from automation.agent.middlewares.skills import ACTIVE_SKILL_KEYS, DAIVSkillsState
 from automation.agent.synthetic import is_person_message
 from automation.agent.utils import extract_text_content, streamed_assistant_message
@@ -31,7 +34,7 @@ logger = logging.getLogger("daiv.tools")
 
 
 class SlashCommandMiddleware(AgentMiddleware):
-    """Intercept builtin slash commands before the agent loop.
+    """Intercept builtin slash commands before the agent loop, replying in the run's :func:`message_language`.
 
     Commands that reset/inspect the thread (``/clear``, ``/help``, ``/agents``, ...) short-circuit
     the run. The run executor starts no sandbox for one that does not read the repository
@@ -65,21 +68,25 @@ class SlashCommandMiddleware(AgentMiddleware):
 
         command = command_class(scope=context.scope, repo_id=context.repository.slug, bot_username=context.bot_username)
         logger.info("[%s] Executing `%s` slash command", self.name, slash_command.raw)
+        language = message_language(context)
 
         try:
-            result = await command.execute_for_agent(
-                args=" ".join(slash_command.args),
-                repo_client=context.repo.client,
-                issue_iid=context.issue.iid if context.issue else None,
-                merge_request_id=context.merge_request.merge_request_id if context.merge_request else None,
-                available_skills=list_global_skills(),
-                available_subagents=self.subagents,
-            )
+            with translation.override(language):
+                result = await command.execute_for_agent(
+                    args=" ".join(slash_command.args),
+                    repo_client=context.repo.client,
+                    issue_iid=context.issue.iid if context.issue else None,
+                    merge_request_id=context.merge_request.merge_request_id if context.merge_request else None,
+                    available_skills=list_global_skills(),
+                    available_subagents=self.subagents,
+                )
         except Exception:
             logger.exception("[%s] Failed to execute `%s` slash command", self.name, slash_command.raw)
             # Do NOT honor resets_thread here: if execute_for_agent raised, any checkpointer-side wipe
             # may not have run, so keeping in-memory history avoids diverging from the Redis checkpoint.
-            reply = await streamed_assistant_message(f"Failed to execute `{slash_command.raw}`.", config)
+            with translation.override(language):
+                failure = _("Failed to execute `%(command)s`.") % {"command": slash_command.raw}
+            reply = await streamed_assistant_message(failure, config)
             return {"messages": [reply], "jump_to": "end"}
         else:
             logger.info("[%s] `%s` slash command completed", self.name, slash_command.raw)

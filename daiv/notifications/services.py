@@ -47,8 +47,9 @@ def create_notification(
     link_url: str,
     channels: Sequence[ChannelType],
     context: dict | None = None,
+    language: str = "",
 ) -> Notification:
-    """Create a Notification and one NotificationDelivery per channel. Does not dispatch."""
+    """Create a Notification written in ``language`` and one NotificationDelivery per channel. Does not dispatch."""
     notification = Notification.objects.create(
         recipient=recipient,
         event_type=event_type,
@@ -58,6 +59,7 @@ def create_notification(
         body=body,
         link_url=link_url,
         context=context or {},
+        language=language,
     )
     for channel_type in channels:
         address, skipped_reason = _resolve_address_or_skipped_reason(channel_type, recipient)
@@ -98,9 +100,10 @@ def notify(
     link_url: str = "",
     channels: Sequence[ChannelType],
     context: dict | None = None,
+    language: str = "",
 ) -> Notification:
-    """Public API for triggering a notification. Creates the notification and schedules delivery
-    on transaction commit."""
+    """Public API for triggering a notification. Creates the notification, written in ``language``, and schedules
+    delivery on transaction commit."""
     notification = create_notification(
         recipient=recipient,
         event_type=event_type,
@@ -111,6 +114,7 @@ def notify(
         link_url=link_url,
         channels=channels,
         context=context,
+        language=language,
     )
     transaction.on_commit(lambda: dispatch_notification(notification))
     return notification

@@ -36,12 +36,12 @@ def duration(value):
     if total_seconds < 0:
         return ""
     if total_seconds < 60:
-        return f"{total_seconds}s"
+        return gettext("%(seconds)ds") % {"seconds": total_seconds}
     minutes, seconds = divmod(total_seconds, 60)
     if minutes < 60:
-        return f"{minutes}m {seconds}s"
+        return gettext("%(minutes)dm %(seconds)ds") % {"minutes": minutes, "seconds": seconds}
     hours, minutes = divmod(minutes, 60)
-    return f"{hours}h {minutes}m"
+    return gettext("%(hours)sh %(minutes)dm") % {"hours": formats.number_format(hours), "minutes": minutes}
 
 
 @register.filter

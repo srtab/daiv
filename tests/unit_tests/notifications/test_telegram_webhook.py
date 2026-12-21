@@ -21,6 +21,8 @@ from notifications.telegram_bindings import bind_chat, binding_state_for_pk, unv
 from pydantic import SecretStr
 
 from accounts.models import Role, User
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog
 
 pytestmark = pytest.mark.django_db
 
@@ -384,3 +386,57 @@ class TestDisabledChannel:
         site_settings_override(telegram_enabled=False, telegram_webhook_secret=SecretStr("s3cret"))
         assert _post(client, _start(_token_for(member_user))).status_code == 204
         assert not UserChannelBinding.objects.filter(channel_type=ChannelType.TELEGRAM).exists()
+
+
+PT = {
+    "Connected. DAIV will send your notifications here.": "Ligado.",
+    "Disconnected. DAIV will stop sending notifications here.": "Desligado.",
+    "This chat is not connected to a DAIV account.": "Esta conversa não está ligada.",
+    "Open your DAIV notification channels page and select Connect to link this chat.": "Abra a página.",
+    "Message me directly — DAIV notifications are per-account and cannot go to a group.": "Fale comigo em privado.",
+}
+
+
+@pytest.mark.usefixtures("telegram_configured")
+class TestReplyLanguage:
+    """The bot answers a chat in the language of the account bound to it, else in the instance default."""
+
+    def _reply_to(self, client, payload, httpx_mock) -> str:
+        with catalog(PT, code="pt"):
+            assert _post(client, payload).status_code == 204
+        return _last_reply(httpx_mock)["text"]
+
+    def test_a_portuguese_readers_start_is_confirmed_in_portuguese(self, client, member_user, httpx_mock):
+        choose_language(member_user, "pt")
+
+        assert self._reply_to(client, _start(_token_for(member_user)), httpx_mock) == "Ligado."
+
+    def test_a_stop_in_a_chat_bound_to_a_portuguese_reader_is_answered_in_portuguese(
+        self, client, member_user, httpx_mock
+    ):
+        choose_language(member_user, "pt")
+        bind_chat(member_user, chat_id="555", handle="alice")
+
+        assert self._reply_to(client, _stop(), httpx_mock) == "Desligado."
+
+    def test_a_chat_bound_to_an_english_reader_is_answered_in_english_whatever_the_default(
+        self, client, member_user, httpx_mock, portuguese_default
+    ):
+        choose_language(member_user, "en")
+        bind_chat(member_user, chat_id="555", handle="alice")
+
+        assert self._reply_to(client, _start(""), httpx_mock) == str(MSG_BARE_START)
+
+    @pytest.mark.parametrize(
+        ("payload", "reply"),
+        [
+            (_start(""), "Abra a página."),
+            (_stop(chat_id=999), "Esta conversa não está ligada."),
+            (_start("x", chat_id=-1001234, chat_type="supergroup"), "Fale comigo em privado."),
+        ],
+        ids=["bare-start", "stop", "group"],
+    )
+    def test_an_unbound_or_group_chat_is_answered_in_the_instance_default(
+        self, client, httpx_mock, portuguese_default, payload, reply
+    ):
+        assert self._reply_to(client, payload, httpx_mock) == reply

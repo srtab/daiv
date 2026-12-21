@@ -18,8 +18,9 @@ from sessions.merge_request_runs.guards import JobGuard, JobNotStarted, MentionG
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 from sessions.services import TaskRun
 
-from codebase.base import MergeRequest, User
+from codebase.base import GitPlatform, MergeRequest, User
 from codebase.clients.base import CommentThread
+from tests.unit_tests.translation_stub import catalog, shipped
 
 _PLATFORM_ERRORS = [
     GitlabGetError("502 Bad Gateway", response_code=502),
@@ -240,3 +241,84 @@ class TestJobGuard:
         )
         assert result["response"] == NOT_STARTED_MERGED
         assert not await Run.objects.aexists()
+
+
+NOUN = {GitPlatform.GITLAB: "merge request", GitPlatform.GITHUB: "pull request"}
+PT = shipped("agent_sessions")
+
+
+def _on(platform: GitPlatform) -> MagicMock:
+    client = MagicMock()
+    client.git_platform = platform
+    return client
+
+
+@pytest.mark.usefixtures("portuguese_default")
+class TestMentionGuardLanguage:
+    async def test_a_merged_merge_request_is_answered_in_the_instance_default_and_the_run_keeps_english(self, platform):
+        client = _on(platform)
+
+        with catalog(PT, code="pt"):
+            result = await MentionGuard(client, _mr(merged=True)).askip()
+
+        msgid = (
+            f"This {NOUN[platform]} has already been merged, so I can't act on comments left against its branch "
+            f"(`%(branch)s`). Please open a new issue or {NOUN[platform]} for any follow-up changes."
+        )
+        assert client.create_merge_request_comment.call_args.kwargs["body"] == PT[msgid] % {"branch": "chore/x"}
+        assert result["response"] == msgid % {"branch": "chore/x"}
+
+    @pytest.mark.parametrize(
+        ("from_fork", "branch", "msgid"),
+        [
+            pytest.param(
+                False,
+                "chore/x",
+                "The source branch `%(branch)s` for this {noun} no longer exists, so I can't check it out to address "
+                "this comment. If it was merged and deleted, please open a new issue or {noun} for any follow-up "
+                "changes.",
+                id="source",
+            ),
+            pytest.param(
+                True,
+                "dev",
+                "The target branch `%(branch)s` for this {noun} no longer exists, so I can't check it out to address "
+                "this comment.",
+                id="fork-target",
+            ),
+        ],
+    )
+    async def test_a_gone_branch_is_answered_in_the_instance_default_and_the_run_keeps_english(
+        self, platform, from_fork, branch, msgid
+    ):
+        client = _on(platform)
+
+        with catalog(PT, code="pt"):
+            result = await MentionGuard(client, _mr(from_fork=from_fork)).abranch_gone()
+
+        english = msgid.format(noun=NOUN[platform])
+        assert client.create_merge_request_comment.call_args.kwargs["body"] == PT[english] % {"branch": branch}
+        assert result["response"] == english % {"branch": branch}
+
+
+@pytest.mark.usefixtures("portuguese_default")
+@pytest.mark.django_db(transaction=True)
+class TestJobGuardLanguage:
+    async def test_the_note_is_posted_translated_while_the_run_keeps_the_english_reason(self, platform):
+        session = await Session.objects.acreate(thread_id="t-7", origin=SessionOrigin.API_JOB, repo_id="group/repo")
+        run = await Run.objects.acreate(
+            session=session, trigger_type=SessionOrigin.API_JOB, repo_id="group/repo", status=RunStatus.RUNNING
+        )
+        client = _on(platform)
+
+        with (
+            patch("sessions.merge_request_runs.guards.aget_task_run", AsyncMock(return_value=TaskRun(str(run.pk)))),
+            catalog(PT, code="pt"),
+        ):
+            result = await JobGuard(client, _mr(merged=True), thread_id="t-7", task_result_id="tr-1").askip()
+
+        posted = f"This {NOUN[platform]} was merged before the job could start, so I didn't run it."
+        assert client.create_merge_request_comment.call_args.kwargs["body"] == PT[posted]
+        assert result["response"] == NOT_STARTED_MERGED
+        assert (await Run.objects.aget(pk=run.pk)).error_message == NOT_STARTED_MERGED
+        assert not await Run.objects.filter(Run.objects.failed_q()).aexists()

@@ -32,6 +32,7 @@ from tests.unit_tests.sessions.inbox.conftest import (
     mention_payload,
     post_leg_follow_up,
 )
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -518,7 +519,7 @@ class TestMentionReplies:
         ]
         assert calls == [
             (9, "Renamed it in the three call sites.", "d2"),
-            (9, ANSWERED_IN_ANOTHER_THREAD.format(url="https://gitlab.example/mr/9#note_701"), "d1"),
+            (9, ANSWERED_IN_ANOTHER_THREAD % {"url": "https://gitlab.example/mr/9#note_701"}, "d1"),
             (10, "Renamed it in the three call sites.", "d3"),
         ]
 
@@ -542,7 +543,7 @@ class TestMentionReplies:
 
         await RunEnd(run).aon_run_ended()
 
-        assert client.create_merge_request_comment.call_args.args[2] == ANSWERED_IN_ANOTHER_THREAD.format(url=link)
+        assert client.create_merge_request_comment.call_args.args[2] == ANSWERED_IN_ANOTHER_THREAD % {"url": link}
 
     async def test_without_the_replys_id_the_link_points_at_the_latest_mention(self, drain, client):
         client.git_platform = GitPlatform.GITLAB
@@ -554,7 +555,7 @@ class TestMentionReplies:
         await RunEnd(run).aon_run_ended()
 
         body = client.create_merge_request_comment.call_args.args[2]
-        assert body == ANSWERED_IN_ANOTHER_THREAD.format(url="https://gitlab.example/mr/9#2")
+        assert body == ANSWERED_IN_ANOTHER_THREAD % {"url": "https://gitlab.example/mr/9#2"}
 
     async def test_a_failed_post_is_logged_and_the_events_stay_handled(self, drain, client, caplog):
         run = await self._run()
@@ -910,3 +911,37 @@ class TestMergeRequestJob:
         client.create_merge_request_comment.assert_called_once()
         errors = [record for record in caplog.records if record.name == "daiv.sessions" and record.levelname == "ERROR"]
         assert [str(run.pk) in record.getMessage() for record in errors] == [True]
+
+
+@pytest.mark.usefixtures("portuguese_default")
+def test_a_note_posted_once_a_run_ends_is_in_the_instance_default(platform):
+    entries = shipped("core")
+    client = MagicMock()
+    client.git_platform = platform
+    noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
+
+    with patch("codebase.clients.RepoClient.create_instance", return_value=client), catalog(entries, code="pt"):
+        MergeRequestReplies.comment_on_merge_requests([("group/repo", 7)], lambda replies: replies.unable_note())
+
+    body = client.create_merge_request_comment.call_args.args[2]
+    assert body.startswith(entries[f"An unexpected error occurred while working on this {noun}."])
+
+
+@pytest.mark.parametrize(
+    ("events", "ownerless", "expected"),
+    [
+        pytest.param([(EventKind.MENTION, True, 7)], False, True, id="mention"),
+        pytest.param([(EventKind.MERGE_REQUEST_JOB, True, 7)], False, True, id="merge-request-job"),
+        pytest.param([(EventKind.CHAT_MESSAGE, True, None), (EventKind.MENTION, True, 7)], False, True, id="chat-too"),
+        pytest.param([(EventKind.CHAT_MESSAGE, True, None)], False, False, id="chat-only"),
+        pytest.param([(EventKind.CI_FAILED, True, 7)], True, True, id="ci-failure-without-a-user"),
+        pytest.param([(EventKind.CI_FAILED, True, 7)], False, False, id="ci-failure-with-a-user"),
+        pytest.param([(EventKind.CI_FAILED, False, 7)], True, False, id="ci-failure-remembered"),
+    ],
+)
+def test_a_run_replies_on_merge_requests_only_for_the_events_whose_settling_posts_its_reply(
+    events, ownerless, expected
+):
+    taken = [InboxEvent(kind=kind, wake=wake, merge_request_iid=iid) for kind, wake, iid in events]
+
+    assert RunEnd.replies_on_merge_requests(taken, ownerless=ownerless) is expected

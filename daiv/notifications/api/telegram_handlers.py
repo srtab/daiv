@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from django.utils import translation
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
@@ -38,6 +39,8 @@ MSG_ACCOUNT_UNAVAILABLE = _("That DAIV account is no longer active. Contact an a
 
 @register_command
 class StartCommand(BaseCommand):
+    """Binds the chat to the account a link token names, confirming it in that account's language."""
+
     name = "start"
 
     def handle(self, chat: TGChat, argument: str) -> str | None:
@@ -60,7 +63,8 @@ class StartCommand(BaseCommand):
             return str(MSG_ACCOUNT_UNAVAILABLE)
         bind_chat(user, chat_id=str(chat.id), handle=display_handle(chat))
         logger.info("Telegram: bound chat %s to user pk=%s", chat.id, user_pk)
-        return str(MSG_CONNECTED)
+        with translation.override(user.reader_language):
+            return str(MSG_CONNECTED)
 
 
 @register_command

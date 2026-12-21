@@ -632,3 +632,25 @@ msgstr "idioma"
 
 msgid "Used for anyone who hasn't chosen a language in Preferences, for the sign-in pages, and for the comments DAIV posts on GitLab and GitHub. It doesn't change the language the agent replies in, and the public pages and the blog stay in English. This page switches too, unless you chose your own."
 msgstr "Usado por quem não escolheu um idioma em Preferências, nas páginas de início de sessão e nos comentários que o DAIV publica no GitLab e no GitHub. Não altera o idioma em que o agente responde, e as páginas públicas e o blogue ficam em inglês. Esta página também muda, a menos que tenha escolhido o seu."
+
+#, python-format
+msgid "@%(asker)s, reply mentioning @%(bot_username)s with your answer."
+msgstr "@%(asker)s, responda a mencionar @%(bot_username)s com a sua resposta."
+
+#, python-format
+msgid "Reply mentioning @%(bot_username)s with your answer."
+msgstr "Responda a mencionar @%(bot_username)s com a sua resposta."
+
+msgid "An unexpected error occurred while working on this merge request."
+msgstr "Ocorreu um erro inesperado ao trabalhar neste merge request."
+
+msgid "An unexpected error occurred while working on this pull request."
+msgstr "Ocorreu um erro inesperado ao trabalhar neste pull request."
+
+#, python-format
+msgid "To avoid losing progress, %(bot_name)s committed the changes done so far."
+msgstr "Para não perder o progresso, o %(bot_name)s fez commit das alterações feitas até agora."
+
+#, python-format
+msgid "To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."
+msgstr "Para o %(bot_name)s retomar, deixe um novo comentário a mencionar @%(bot_username)s."

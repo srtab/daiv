@@ -1,21 +1,25 @@
+import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
+from django.core import mail
 from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 
 import pytest
-from notifications.choices import DeliveryStatus, EnvelopeStatus, EventType
+from notifications.choices import ChannelType, DeliveryStatus, EnvelopeStatus, EventType
 from notifications.classification.llm import ActionableDraft, RunClassification
 from notifications.exceptions import UnknownChannelError, UnrecoverableDeliveryError
-from notifications.models import Notification, RunAudience, RunEnvelope
+from notifications.models import Notification, NotificationDelivery, RunAudience, RunEnvelope, UserChannelBinding
 from notifications.outcomes import KEY_EXPIRED, KEY_EXPIRING, outcome_for
 from notifications.policy import RECLASSIFY_MAX_AGE, SOURCE_EXPIRING_KEY
+from notifications.run_notifiers import deliver_to_recipients
 from notifications.services import notify
 from notifications.tasks import (
     MAX_RETRY_AFTER_SECONDS,
@@ -34,8 +38,9 @@ from sessions.models import EventKind, EventState, Run, RunStatus, Session, Sess
 
 from accounts.models import APIKey, Role, User
 from schedules.models import Frequency, Intent, ScheduledJob
-from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, aspending
+from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, aspending, choose_language
 from tests.unit_tests.sessions.inbox.conftest import amake_event, make_event
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 @pytest.mark.django_db
@@ -1459,3 +1464,84 @@ class TestNotifyExpiringKeys:
         self._check(now)
 
         assert not Notification.objects.exists()
+
+
+@pytest.mark.django_db
+class TestDeliveryLanguage:
+    """A delivery renders in the language its row records, on every channel."""
+
+    PT = shipped("notifications")
+    CONTEXT: ClassVar[dict] = {"repo_id": "acme/api", "duration_seconds": 47, "status_label": "x"}
+
+    @pytest.fixture
+    def channels(self, member_user, telegram_configured, rocketchat_configured, httpx_mock):
+        for channel_type, address in ((ChannelType.TELEGRAM, "555"), (ChannelType.ROCKETCHAT, "alice")):
+            UserChannelBinding.objects.create(
+                user=member_user,
+                channel_type=channel_type,
+                address=address,
+                is_verified=True,
+                verified_at=timezone.now(),
+            )
+        httpx_mock.add_response(
+            method="POST", url="https://api.telegram.org/bot123:ABC/sendMessage", json={"ok": True, "result": {}}
+        )
+        httpx_mock.add_response(
+            method="POST", url="https://rc.example.com/api/v1/chat.postMessage", json={"success": True}
+        )
+        return httpx_mock
+
+    def _sent(self, notification, member_user, channels) -> str:
+        """What every channel sent for ``notification``: the email's text, the Telegram message and the Rocket Chat
+        payload."""
+        addresses = {ChannelType.EMAIL: member_user.email, ChannelType.TELEGRAM: "555", ChannelType.ROCKETCHAT: "alice"}
+        for channel_type, address in addresses.items():
+            delivery = NotificationDelivery.objects.create(
+                notification=notification, channel_type=channel_type, address=address
+            )
+            with catalog(self.PT, code="pt"):
+                _deliver_notification(delivery.id)
+        telegram, rocketchat = (json.loads(request.content) for request in channels.get_requests())
+        return "\n".join([mail.outbox[0].body, telegram["text"], json.dumps(rocketchat, ensure_ascii=False)])
+
+    def _notification(self, member_user, language):
+        return Notification.objects.create(
+            recipient=member_user,
+            event_type=EventType.JOB_FINISHED,
+            subject="s",
+            body="b",
+            link_url="/x/",
+            context=self.CONTEXT,
+            language=language,
+        )
+
+    def test_a_portuguese_row_is_delivered_in_portuguese_on_every_channel(self, member_user, channels):
+        sent = self._sent(self._notification(member_user, "pt"), member_user, channels)
+
+        assert sent.count(self.PT["Duration"]) == 3
+        assert "Duration" not in sent
+
+    def test_an_older_row_without_a_language_is_delivered_in_english(self, member_user, channels):
+        choose_language(member_user, "pt")
+
+        sent = self._sent(self._notification(member_user, ""), member_user, channels)
+
+        assert sent.count("Duration") == 3
+        assert self.PT["Duration"] not in sent
+
+    def test_a_reader_who_changes_language_after_the_row_was_written_gets_it_as_written(self, member_user, channels):
+        choose_language(member_user, "pt")
+        deliver_to_recipients(
+            [member_user],
+            source_type="sessions.Run",
+            source_id="1",
+            event_type=EventType.JOB_FINISHED,
+            render=lambda: ("s", "b", self.CONTEXT),
+            link_url="/x/",
+            channels=[],
+        )
+        choose_language(member_user, "en")
+
+        sent = self._sent(Notification.objects.get(), member_user, channels)
+
+        assert sent.count(self.PT["Duration"]) == 3

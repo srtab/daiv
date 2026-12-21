@@ -374,6 +374,18 @@ class TestInboxRun:
 
         assert spec.fallback_ref_on_missing is falls_back
 
+    @pytest.mark.parametrize(
+        ("owned", "replies_on_platform"), [(True, False), (False, True)], ids=["owned", "ownerless"]
+    )
+    async def test_it_tells_the_agent_when_its_reply_is_posted_on_the_merge_request(
+        self, member_user, owned, replies_on_platform
+    ):
+        run = await self._inbox_run(user=member_user if owned else None)
+
+        spec = (await _execute_run_call(run.session_id, run_id=str(run.pk), inbox=True))["spec"]
+
+        assert spec.context_options == {"replies_on_platform": replies_on_platform}
+
     async def test_a_run_whose_events_were_settled_before_it_started_does_not_run(self, member_user):
         run = await self._inbox_run(user=member_user)
         await InboxEvent.objects.filter(run=run).aupdate(state=EventState.PENDING, run=None)

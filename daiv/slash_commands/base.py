@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from codebase.base import Scope
+
+if TYPE_CHECKING:
+    from django.utils.functional import Promise
 
 
 class SlashCommand(ABC):
@@ -13,7 +16,7 @@ class SlashCommand(ABC):
 
     command: str
     scopes: list[Scope]
-    description: str
+    description: str | Promise
 
     resets_thread: ClassVar[bool] = False
     """When ``True``, the middleware will drop the conversation history from agent state on
@@ -52,7 +55,7 @@ class SlashCommand(ABC):
     @abstractmethod
     async def execute_for_agent(self, *, args: str, **kwargs) -> str:
         """
-        Execute the slash command for agent middleware.
+        Execute the slash command for agent middleware, writing its reply in the active language.
 
         This method should be implemented by subclasses to return a result content
         instead of side-effecting via client calls.

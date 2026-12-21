@@ -21,7 +21,7 @@ def composer_command_rows() -> list[dict[str, str]]:
     """
     commands = sorted(
         (
-            {"name": cls.command, "description": cls.description, "kind": "command"}
+            {"name": cls.command, "description": str(cls.description), "kind": "command"}
             for cls in slash_command_registry.get_commands(scope=Scope.GLOBAL)
         ),
         key=lambda row: row["name"],

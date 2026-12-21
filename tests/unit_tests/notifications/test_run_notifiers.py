@@ -4,7 +4,7 @@ import uuid
 from unittest.mock import patch
 
 from django.template.loader import render_to_string
-from django.utils import timezone
+from django.utils import timezone, translation
 
 import pytest
 from allauth.socialaccount.models import SocialAccount
@@ -27,10 +27,13 @@ from sessions.models import EventKind, EventState, Run, RunStatus, Session, Sess
 
 from accounts.models import Role, User
 from codebase.models import RepositoryAccess
+from core.provider_failures import stored_failure_message
 from schedules.models import Frequency, ScheduledJob
+from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.notifications.conftest import LONGEST_REPO
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 def _session(*, origin=SessionOrigin.API_JOB, thread_id="thread-run-1", repo_id="x/y", **kwargs):
@@ -1061,11 +1064,9 @@ class TestServiceAccountRuns:
                 source_type="sessions.Run",
                 source_id="42",
                 event_type=EventType.JOB_FINISHED,
-                subject="s",
-                body="b",
+                render=lambda: ("s", "b", {}),
                 link_url="/",
                 channels=[],
-                context={},
             )
 
         assert _recipients() == {"admin"}
@@ -1289,3 +1290,170 @@ class TestServiceAccountBatch:
         with patch("notifications.tasks._notify_classified") as re_emit:
             assert _redrive_run(infra) is False
         re_emit.assert_not_called()
+
+
+PT = shipped("notifications")
+
+
+def _finished(session, *, status=EnvelopeStatus.FAILED, summary="Disk is full", **fields):
+    run = _run(
+        session,
+        trigger_type=session.origin,
+        repo_id=session.repo_id,
+        user=session.user,
+        finished_at=timezone.now(),
+        **fields,
+    )
+    envelope = RunEnvelope.objects.create(run=run, status=status, summary=summary, actionable=[])
+    return Run.objects.select_related("user", "session").get(pk=run.pk), envelope
+
+
+def _in(user, *, origin=SessionOrigin.API_JOB, **fields):
+    return _session(origin=origin, thread_id=str(uuid.uuid4()), repo_id=RT_REPO, user=user, **fields)
+
+
+@pytest.mark.django_db
+class TestReaderLanguage:
+    """Each notification is written in its reader's language, recorded on the row."""
+
+    def test_each_admin_reads_an_accounts_run_in_their_own_language(self, service_account, admins):
+        admin, dora = admins
+        choose_language(admin, "pt")
+
+        with catalog(PT, code="pt"):
+            emit_run_notification(*_account_run(service_account))
+
+        portuguese, english = Notification.objects.get(recipient=admin), Notification.objects.get(recipient=dora)
+        assert (portuguese.language, english.language) == ("pt", "en")
+        assert portuguese.subject == PT["%(account)s failed on %(repo)s"] % {"account": "RT", "repo": RT_REPO}
+        assert english.subject == f"RT failed on {RT_REPO}"
+        assert (portuguese.context["status_label"], english.context["status_label"]) == (PT["Failed"], "Failed")
+        why = PT["No subscriber of {repos} can read it, so every admin got this. Add a subscriber on {account}'s page."]
+        assert portuguese.context["why"] == why.format(repos=RT_REPO, account="RT")
+        assert portuguese.body == f"Disk is full\n\n{portuguese.context['why']}"
+        assert english.body == f"Disk is full\n\n{RT_WHY}"
+
+    def test_a_fixed_summary_the_classifier_stored_in_english_reaches_a_portuguese_reader_translated(
+        self, service_account, admins
+    ):
+        choose_language(admins[0], "pt")
+
+        with catalog(PT, code="pt"):
+            emit_run_notification(*_account_run(service_account, summary="Run failed."))
+
+        assert Notification.objects.get(recipient=admins[0]).context["summary"] == PT["Run failed."]
+        assert Notification.objects.get(recipient=admins[1]).context["summary"] == "Run failed."
+
+    def test_the_render_runs_once_per_language(self, admins, member_user):
+        choose_language(admins[0], "pt")
+        choose_language(member_user, "pt")
+        languages = []
+
+        def render():
+            languages.append(translation.get_language())
+            return "s", "b", {}
+
+        deliver_to_recipients(
+            [*admins, member_user],
+            source_type="sessions.Run",
+            source_id="1",
+            event_type=EventType.JOB_FINISHED,
+            render=render,
+            link_url="/",
+            channels=[],
+        )
+
+        assert sorted(languages) == ["en", "pt"]
+        assert dict(Notification.objects.values_list("recipient__username", "language")) == {
+            "admin": "pt",
+            "dora": "en",
+            "member": "pt",
+        }
+
+    def test_a_schedules_run(self, member_user):
+        choose_language(member_user, "pt")
+        schedule = ScheduledJob.objects.create(
+            user=member_user,
+            name="Nightly",
+            prompt="p",
+            repos=[{"repo_id": RT_REPO, "ref": ""}],
+            frequency=Frequency.DAILY,
+            time="12:00",
+        )
+
+        with catalog(PT, code="pt"):
+            emit_run_notification(*_finished(_in(member_user, origin=SessionOrigin.SCHEDULE, scheduled_job=schedule)))
+
+        notification = Notification.objects.get()
+        assert notification.language == "pt"
+        assert notification.subject == PT["'%(name)s' failed on %(repo)s — %(owner)s"] % {
+            "name": "Nightly",
+            "repo": RT_REPO,
+            "owner": str(member_user),
+        }
+
+    def test_a_batch(self, member_user):
+        choose_language(member_user, "pt")
+        batch_id = uuid.uuid4()
+        runs = [
+            _finished(_in(member_user), status=status, batch_id=batch_id)
+            for status in (EnvelopeStatus.FAILED, EnvelopeStatus.ALL_CLEAR)
+        ]
+
+        with catalog(PT, code="pt"):
+            for run, envelope in runs:
+                emit_run_notification(run, envelope)
+
+        rollup = Notification.objects.get(event_type=EventType.JOB_BATCH_FINISHED)
+        assert rollup.language == "pt"
+        assert rollup.subject == PT["Agent run batch: %(notable)d/%(total)d need a look — %(repos)s"] % {
+            "notable": 1,
+            "total": 2,
+            "repos": RT_REPO,
+        }
+
+    @pytest.mark.parametrize("batched", [False, True], ids=["one-run", "batch"])
+    def test_a_provider_failure_reaches_a_portuguese_reader_in_portuguese(self, member_user, batched):
+        choose_language(member_user, "pt")
+        entries = {**shipped("core"), **PT}
+        failure = ("out_of_credits", "openrouter")
+        batch = {"batch_id": uuid.uuid4()} if batched else {}
+        runs = [
+            _finished(
+                _in(member_user),
+                summary=stored_failure_message(*failure),
+                failure_kind=failure[0],
+                failure_provider=failure[1],
+                **batch,
+            )
+        ]
+        if batched:
+            runs.append(_finished(_in(member_user), status=EnvelopeStatus.ALL_CLEAR, **batch))
+
+        with catalog(entries, code="pt"):
+            for run, envelope in runs:
+                emit_run_notification(run, envelope)
+            with translation.override("pt"):
+                portuguese = stored_failure_message(*failure)
+
+        context = Notification.objects.get().context
+        said = context["notable_runs"][0]["ref"] if batched else context["summary"]
+        assert said == portuguese
+
+    def test_an_accounts_batch(self, service_account, admins):
+        choose_language(admins[0], "pt")
+        batch_id = uuid.uuid4()
+        runs = [
+            _finished(_in(service_account), status=status, batch_id=batch_id)
+            for status in (EnvelopeStatus.FAILED, EnvelopeStatus.ALL_CLEAR)
+        ]
+
+        with catalog(PT, code="pt"):
+            for run, envelope in runs:
+                emit_run_notification(run, envelope)
+
+        rollups = Notification.objects.filter(event_type=EventType.JOB_BATCH_FINISHED)
+        assert rollups.get(recipient=admins[0]).subject == PT[
+            "%(account)s's batch: %(notable)d/%(total)d need a look — %(repos)s"
+        ] % {"account": "RT", "notable": 1, "total": 2, "repos": RT_REPO}
+        assert rollups.get(recipient=admins[1]).subject == f"RT's batch: 1/2 need a look — {RT_REPO}"

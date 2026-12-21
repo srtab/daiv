@@ -64,12 +64,15 @@ from django.db import transaction
 from django.db.models import BooleanField, ExpressionWrapper, Q
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
 
 from asgiref.sync import sync_to_async
 
 from codebase.base import GitPlatform
 from core import ui_events
 from core.constants import BOT_NAME
+from core.site_settings import site_settings
 from sessions.executor.lock import SessionLock, stale_cutoff
 from sessions.inbox.drain import OWN_RUNS, Drain
 from sessions.inbox.kinds import DELIVERED_ONCE_KINDS, JOB_KINDS, OWN_RUN_KINDS
@@ -97,7 +100,7 @@ logger = logging.getLogger("daiv.sessions")
 
 MAX_EVENT_ATTEMPTS = 3
 _ACTED_ON = Q(wake=True, kind__in=DELIVERED_ONCE_KINDS, run__agent_acted_at__isnull=False)
-ANSWERED_IN_ANOTHER_THREAD = "I answered this together with a later mention: {url}"
+ANSWERED_IN_ANOTHER_THREAD = gettext_noop("I answered this together with a later mention: %(url)s")
 
 
 class RunEnd:
@@ -125,6 +128,20 @@ class RunEnd:
 
     async def aon_run_ended(self, *, drain: bool = True) -> None:
         return await sync_to_async(self.on_run_ended)(drain=drain)
+
+    @staticmethod
+    def replies_on_merge_requests(events: Iterable[InboxEvent], *, ownerless: bool) -> bool:
+        """Whether a run that took ``events`` posts its reply on a merge request once it ends (:meth:`settle_events`):
+        it took a mention or a merge request job, or, in a session with no DAIV user (``ownerless``), a CI failure
+        that woke it."""
+        return any(
+            event.merge_request_iid is not None
+            and (
+                event.kind in (EventKind.MENTION, EventKind.MERGE_REQUEST_JOB)
+                or (ownerless and event.kind == EventKind.CI_FAILED and event.wake)
+            )
+            for event in events
+        )
 
     def withdraw(self) -> None:
         """Delete the chat ``Run`` its owner stopped before DAIV answered, putting back the events it took as
@@ -218,8 +235,10 @@ class RunEnd:
             *earlier, latest = events
             try:
                 replies = MergeRequestReplies(RepoClient.create_instance())
-                answer_id = replies.reply_in_thread(repo_id, latest, replies.answer(run, asker=latest.author_username))
-                pointer = ANSWERED_IN_ANOTHER_THREAD.format(url=replies.reply_url(latest, answer_id))
+                with site_settings.in_instance_default():
+                    answer = replies.answer(run, asker=latest.author_username)
+                    answer_id = replies.reply_in_thread(repo_id, latest, answer)
+                    pointer = _(ANSWERED_IN_ANOTHER_THREAD) % {"url": replies.reply_url(latest, answer_id)}
                 for event in earlier:
                     replies.reply_in_thread(repo_id, event, pointer)
             except Exception:
@@ -346,15 +365,16 @@ class FailedAttempt:
         for event in mentions:
             try:
                 replies = MergeRequestReplies(RepoClient.create_instance())
-                replies.reply_in_thread(
-                    event.effective_repo_id(sessions[event.session_id].repo_id), event, replies.unable_note()
-                )
+                with site_settings.in_instance_default():
+                    note = replies.unable_note()
+                replies.reply_in_thread(event.effective_repo_id(sessions[event.session_id].repo_id), event, note)
             except Exception:
                 logger.exception("inbox: could not tell mention event=%s that it failed", event.pk)
 
 
 class MergeRequestReplies:
-    """What DAIV posts on merge requests through ``client`` once a run ends."""
+    """What DAIV posts on merge requests through ``client`` once a run ends. Its fixed text is in the active language,
+    which a caller sets to the instance default."""
 
     def __init__(self, client: RepoClient):
         self.client = client
@@ -363,14 +383,16 @@ class MergeRequestReplies:
     def comment_on_merge_requests(
         cls, merge_requests: Iterable[tuple[str, int]], body: Callable[[MergeRequestReplies], str]
     ) -> None:
-        """Post ``body`` on each ``(repo_id, iid)`` merge request; a failed post is logged and the next one is still
-        tried."""
+        """Post ``body``, written in the instance default, on each ``(repo_id, iid)`` merge request; a failed post is
+        logged and the next one is still tried."""
         from codebase.clients import RepoClient
 
         for repo_id, iid in sorted(merge_requests):
             try:
                 replies = cls(RepoClient.create_instance())
-                replies.client.create_merge_request_comment(repo_id, iid, body(replies))
+                with site_settings.in_instance_default():
+                    text = body(replies)
+                replies.client.create_merge_request_comment(repo_id, iid, text)
             except Exception:
                 logger.exception("inbox: could not comment on %s!%s", repo_id, iid)
 

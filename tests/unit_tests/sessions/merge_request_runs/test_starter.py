@@ -5,6 +5,7 @@ from django.core.cache import cache
 from django.tasks import TaskResultStatus
 
 import pytest
+from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult, get_date_max
 from sessions.inbox.kinds import SourceKey
 from sessions.merge_request_runs.starter import MAX_REQUEUES, Caller, Request, RunRequeue, RunStarter
@@ -14,6 +15,9 @@ from sessions.services import acreate_run
 
 from accounts.models import User
 from codebase.base import GitPlatform, Scope
+from core.models import SiteConfiguration
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 def test_a_users_caller_names_them_alone():
@@ -280,3 +284,47 @@ async def test_an_archived_reply_to_a_caller_with_no_platform_username_mentions_
 
     [reply] = replies
     assert reply.startswith("This session is archived, so I won't act on this. Anyone who can run DAIV on")
+
+
+ARCHIVED_REPLY = (
+    "@%(username)s This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can "
+    "unarchive it: %(url)s"
+)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestArchivedReplyLanguage:
+    """The archived reply is in the instance default, whatever language the person who asked reads."""
+
+    PT = shipped("agent_sessions")
+
+    async def _reply(self, caller: Caller) -> str:
+        await cache.aclear()
+        replies = []
+        with catalog(self.PT, code="pt"):
+            await RunStarter.areply_archived(replies.append, caller, "t-archived", note_id=None)
+        [reply] = replies
+        return reply
+
+    @pytest.mark.usefixtures("portuguese_default")
+    async def test_it_is_in_the_instance_default(self):
+        reply = await self._reply(Caller(user=None, username="ana"))
+
+        assert reply.startswith(self.PT[ARCHIVED_REPLY].split("%(url)s")[0] % {"username": "ana"})
+
+    async def test_a_requester_who_reads_portuguese_is_answered_in_an_english_instance_default(self, member_user):
+        await sync_to_async(choose_language)(member_user, "pt")
+
+        reply = await self._reply(Caller(user=member_user, username="ana"))
+
+        assert reply.startswith("@ana This session is archived")
+
+    async def test_an_unreadable_configuration_answers_in_english_and_logs_an_error(self, caplog):
+        with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", side_effect=ConnectionError("cache down")):
+            reply = await self._reply(Caller(user=None, username="ana"))
+
+        assert reply.startswith("@ana This session is archived")
+        assert any(
+            record.levelno == logging.ERROR and "Could not read the instance default" in record.getMessage()
+            for record in caplog.records
+        )

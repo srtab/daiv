@@ -21,12 +21,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from django.db import transaction
+from django.utils.translation import gettext, gettext_noop
 
 from asgiref.sync import sync_to_async
 from mcp_connectors.selection import build_selection_pool, overrides_from_switches
 
 from automation.agent.references import merge_stored_refs, refs_from_stored
+from codebase.base import GitPlatform
 from core.constants import BOT_NAME
+from core.site_settings import site_settings
 from sessions.inbox.own_runs import MERGE_REQUEST_STOPS, OwnRunEvents
 from sessions.legs import NOT_RUN_ARCHIVED, NOT_RUN_LABELS
 from sessions.live.notify import session_changed
@@ -51,16 +54,43 @@ if TYPE_CHECKING:
     from sessions.merge_request_runs.starter import Caller, Request
 
 ARCHIVED = "archived"
-NOT_STARTED_MERGED = "This merge request was merged before the job could start, so I didn't run it."
-NOT_STARTED_CLOSED = "This merge request was closed before the job could start, so I didn't run it."
-NOT_STARTED_ACCESS_DENIED = (
+NOT_STARTED_MERGED = gettext_noop("This merge request was merged before the job could start, so I didn't run it.")
+NOT_STARTED_CLOSED = gettext_noop("This merge request was closed before the job could start, so I didn't run it.")
+NOT_STARTED_ACCESS_DENIED = gettext_noop(
     "The person this job would run as can't run on every repository its session works on, so I didn't run it."
 )
-NOT_STARTED_BRANCH_GONE = "The source branch of this merge request no longer exists, so I didn't run the job."
-NOT_STARTED_TARGET_BRANCH_GONE = "The target branch of this merge request no longer exists, so I didn't run the job."
+NOT_STARTED_BRANCH_GONE = gettext_noop(
+    "The source branch of this merge request no longer exists, so I didn't run the job."
+)
+NOT_STARTED_TARGET_BRANCH_GONE = gettext_noop(
+    "The target branch of this merge request no longer exists, so I didn't run the job."
+)
 NEVER_RAN_MESSAGES = NOT_RUN_LABELS | {NOT_STARTED_MERGED, NOT_STARTED_CLOSED}
-RESTARTED_NOTE = f"{BOT_NAME} was restarted while working on this {{noun}}, so it stopped before it finished."
-INTERRUPTED_NOTE = RESTARTED_NOTE.format(noun="job")
+_ON_PULL_REQUESTS = {
+    NOT_STARTED_MERGED: gettext_noop("This pull request was merged before the job could start, so I didn't run it."),
+    NOT_STARTED_CLOSED: gettext_noop("This pull request was closed before the job could start, so I didn't run it."),
+    NOT_STARTED_BRANCH_GONE: gettext_noop(
+        "The source branch of this pull request no longer exists, so I didn't run the job."
+    ),
+    NOT_STARTED_TARGET_BRANCH_GONE: gettext_noop(
+        "The target branch of this pull request no longer exists, so I didn't run the job."
+    ),
+}
+RESTARTED_NOTES = {
+    "job": gettext_noop("%(bot_name)s was restarted while working on this job, so it stopped before it finished."),
+    "issue": gettext_noop("%(bot_name)s was restarted while working on this issue, so it stopped before it finished."),
+    "merge request": gettext_noop(
+        "%(bot_name)s was restarted while working on this merge request, so it stopped before it finished."
+    ),
+    "pull request": gettext_noop(
+        "%(bot_name)s was restarted while working on this pull request, so it stopped before it finished."
+    ),
+}
+
+
+def restarted_note(noun: str) -> str:
+    """The note that DAIV was restarted while working on this ``noun``, in the active language."""
+    return gettext(RESTARTED_NOTES[noun]) % {"bot_name": BOT_NAME}
 
 
 class MergeRequestJobRefused(Exception):  # noqa: N818
@@ -173,6 +203,15 @@ class MergeRequestJobs(OwnRunEvents):
         failure = MERGE_REQUEST_STOPS.get(state)
         return None if failure is None else cls.not_run[failure]
 
+    @staticmethod
+    def posted_note(note: str, git_platform: GitPlatform) -> str:
+        """``note``, why a job didn't start as its run stores it, as it is posted on ``git_platform``: in the instance
+        default, naming a pull request on GitHub."""
+        if git_platform == GitPlatform.GITHUB:
+            note = _ON_PULL_REQUESTS.get(note, note)
+        with site_settings.in_instance_default():
+            return gettext(note)
+
     @classmethod
     def caller_failure_message(cls, run: Run) -> str | None:
         """Why the FAILED ``run`` failed, when it is safe to tell the job's caller: the provider's failure, or why a job
@@ -218,19 +257,22 @@ class MergeRequestJobs(OwnRunEvents):
     def _stopped(cls, event: InboxEvent, failure: EventFailure, run: Run) -> None:
         if failure != EventFailure.SESSION_ARCHIVED:
             note = cls.not_run[failure]
-            cls._comment_once_committed(run, [event], lambda _replies: note)
+            cls._comment_once_committed(
+                run, [event], lambda replies: cls.posted_note(note, replies.client.git_platform)
+            )
 
     @classmethod
     @override
     def _failed(cls, run: Run, events: list[InboxEvent]) -> None:
-        note = cls._failure_note(run)
-        cls._comment_once_committed(run, events, lambda replies: replies.unable_note(failure_message=note))
+        cls._comment_once_committed(
+            run, events, lambda replies: replies.unable_note(failure_message=cls._failure_note(run))
+        )
 
     @staticmethod
     def _failure_note(run: Run) -> str | None:
-        """Why the job's ``run`` failed, said on its merge request in place of the generic first line: the provider's
-        failure, or the restart that interrupted it; ``None`` for any other failure."""
-        return run.provider_failure_message() or (INTERRUPTED_NOTE if run.is_interrupted else None)
+        """Why the job's ``run`` failed, said on its merge request in place of the generic first line, in the active
+        language: the provider's failure, or the restart that interrupted it; ``None`` for any other failure."""
+        return run.provider_failure_message() or (restarted_note("job") if run.is_interrupted else None)
 
     @staticmethod
     def _comment_once_committed(run: Run, events: list[InboxEvent], body: Callable[[MergeRequestReplies], str]) -> None:

@@ -165,3 +165,187 @@ msgstr "Voltar aos recentes"
 
 msgid "Effort"
 msgstr "Esforço"
+
+#, python-format
+msgid "in the main repository `%(slug)s`"
+msgstr "no repositório principal `%(slug)s`"
+
+#, python-format
+msgid "in `%(slug)s`"
+msgstr "em `%(slug)s`"
+
+#, python-format
+msgid ", and %(count)s more"
+msgstr " e mais %(count)s"
+
+#, python-format
+msgid "The submodule `%(path)s` couldn't be published, so its parent still points at its old commit."
+msgstr "Não foi possível publicar o submódulo `%(path)s`, por isso o repositório que o contém ainda aponta para o commit antigo."
+
+#, python-format
+msgid "LFS-tracked files: %(files)s%(more)s."
+msgstr "Ficheiros geridos pelo LFS: %(files)s%(more)s."
+
+#, python-format
+msgid "I didn't publish some of my changes %(where)s:"
+msgstr "Não publiquei algumas das minhas alterações %(where)s:"
+
+msgid "I didn't publish some of my changes:"
+msgstr "Não publiquei algumas das minhas alterações:"
+
+#, python-format
+msgid "The submodule `%(path)s` is still at the commit the branch's latest push set: someone moved it while I worked, and their commit wins."
+msgstr "O submódulo `%(path)s` continua no commit definido pelo último push do ramo: alguém o moveu enquanto eu trabalhava, e o commit dessa pessoa prevalece."
+
+#, python-format
+msgid "My changes there are in `%(ref)s`."
+msgstr "As minhas alterações nesse submódulo estão em `%(ref)s`."
+
+#, python-format
+msgid "The submodule `%(path)s` was removed or moved, which DAIV doesn't publish."
+msgstr "O submódulo `%(path)s` foi removido ou movido, o que o DAIV não publica."
+
+#, python-format
+msgid "`%(path)s` was added as a submodule, which DAIV doesn't publish."
+msgstr "`%(path)s` foi adicionado como submódulo, o que o DAIV não publica."
+
+#, python-format
+msgid "Inside the read-only submodule `%(path)s` (%(why)s): %(files)s%(more)s."
+msgstr "No submódulo só de leitura `%(path)s` (%(why)s): %(files)s%(more)s."
+
+#, python-format
+msgid "Inside the read-only submodule `%(path)s`: %(files)s%(more)s."
+msgstr "No submódulo só de leitura `%(path)s`: %(files)s%(more)s."
+
+#, python-format
+msgid "The submodule `%(path)s` points at another commit, which DAIV doesn't publish."
+msgstr "O submódulo `%(path)s` aponta para outro commit, o que o DAIV não publica."
+
+#, python-format
+msgid "Updated the submodule `%(path)s` to `%(sha)s`, the commit its merge request in `%(repository)s` was merged as."
+msgstr "Atualizei o submódulo `%(path)s` para `%(sha)s`, o commit resultante do merge do seu merge request em `%(repository)s`."
+
+#, python-format
+msgid "Updated the submodule `%(path)s` to `%(sha)s`, the commit its pull request in `%(repository)s` was merged as."
+msgstr "Atualizei o submódulo `%(path)s` para `%(sha)s`, o commit resultante do merge do seu pull request em `%(repository)s`."
+
+#, python-format
+msgid "Left the submodule `%(path)s` as it is: this branch no longer records the commit DAIV pushed to `%(repository)s`."
+msgstr "Deixei o submódulo `%(path)s` como está: este ramo já não regista o commit que o DAIV enviou para `%(repository)s`."
+
+msgid "I didn't push these changes: this merge request comes from a fork, and I never push to a merge request from a fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a merge request from a branch of this repository."
+msgstr "Não enviei estas alterações: este merge request vem de um fork, e nunca faço push para um merge request de um fork, por isso não foi feito commit nem push de nada. Aplique as alterações manualmente ou peça-me num merge request a partir de um ramo deste repositório."
+
+msgid "I didn't push these changes: this pull request comes from a fork, and I never push to a pull request from a fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a pull request from a branch of this repository."
+msgstr "Não enviei estas alterações: este pull request vem de um fork, e nunca faço push para um pull request de um fork, por isso não foi feito commit nem push de nada. Aplique as alterações manualmente ou peça-me num pull request a partir de um ramo deste repositório."
+
+#, python-format
+msgid "I didn't publish the merge %(where)s: %(files)s still has conflict markers, so nothing was committed or pushed there. Ask me to finish resolving them."
+msgid_plural "I didn't publish the merge %(where)s: %(files)s still have conflict markers, so nothing was committed or pushed there. Ask me to finish resolving them."
+msgstr[0] "Não publiquei o merge %(where)s: %(files)s ainda tem marcadores de conflito, por isso não foi feito commit nem push de nada aí. Peça-me para terminar de os resolver."
+msgstr[1] "Não publiquei o merge %(where)s: %(files)s ainda têm marcadores de conflito, por isso não foi feito commit nem push de nada aí. Peça-me para terminar de os resolver."
+
+#, python-format
+msgid "I didn't publish the merge: %(files)s still has conflict markers, so nothing was committed or pushed. Ask me to finish resolving them."
+msgid_plural "I didn't publish the merge: %(files)s still have conflict markers, so nothing was committed or pushed. Ask me to finish resolving them."
+msgstr[0] "Não publiquei o merge: %(files)s ainda tem marcadores de conflito, por isso não foi feito commit nem push de nada. Peça-me para terminar de os resolver."
+msgstr[1] "Não publiquei o merge: %(files)s ainda têm marcadores de conflito, por isso não foi feito commit nem push de nada. Peça-me para terminar de os resolver."
+
+#, python-format
+msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). The other repositories were published on their own, and their results stand."
+msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os outros repositórios foram publicados separadamente, e os seus resultados mantêm-se."
+
+#, python-format
+msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). Its submodules were published on their own, and their results stand."
+msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os seus submódulos foram publicados separadamente, e os resultados destes mantêm-se."
+
+msgid "I couldn't publish the changes in these repositories:"
+msgstr "Não consegui publicar as alterações nestes repositórios:"
+
+#, python-format
+msgid "Failed to execute `%(command)s`."
+msgstr "Não foi possível executar `%(command)s`."
+
+#, python-format
+msgid "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). Please check it and re-run the pipeline manually if it does not."
+msgstr "⚠️ O DAIV iniciou uma pipeline de CI, mas não conseguiu confirmar que corre no commit mais recente (`%(sha)s`). Verifique-a e, se não correr, volte a executar a pipeline manualmente."
+
+msgid "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
+msgstr "⚠️ O DAIV não conseguiu iniciar a pipeline de CI automaticamente. Execute-a manualmente."
+
+#, python-format
+msgid "Related to %(issue)s"
+msgstr "Relacionado com %(issue)s"
+
+msgid "**References:**"
+msgstr "**Referências:**"
+
+msgid "**Merge first** (submodules this merge request points at):"
+msgstr "**Fazer merge primeiro** (submódulos para os quais este merge request aponta):"
+
+msgid "**Recorded by**:"
+msgstr "**Registado por**:"
+
+msgid "**Related merge requests** (same DAIV session):"
+msgstr "**Merge requests relacionados** (mesma sessão do DAIV):"
+
+msgid "**Merge first** (submodules this pull request points at):"
+msgstr "**Fazer merge primeiro** (submódulos para os quais este pull request aponta):"
+
+msgid "**Related pull requests** (same DAIV session):"
+msgstr "**Pull requests relacionados** (mesma sessão do DAIV):"
+
+#, python-format
+msgid "Opened because the source branch `%(branch)s` of %(url)s (!%(iid)s) is protected on the remote, or its protection couldn't be checked."
+msgstr "Aberto porque o ramo de origem `%(branch)s` de %(url)s (!%(iid)s) está protegido no remoto, ou não foi possível verificar a sua proteção."
+
+#, python-format
+msgid "Opened because the source branch `%(branch)s` of %(url)s (#%(iid)s) is protected on the remote, or its protection couldn't be checked."
+msgstr "Aberto porque o ramo de origem `%(branch)s` de %(url)s (#%(iid)s) está protegido no remoto, ou não foi possível verificar a sua proteção."
+
+#, python-format
+msgid "%(bot_name)s can make mistakes. Please review the changes and merge the MR if everything looks good."
+msgstr "O %(bot_name)s pode cometer erros. Reveja as alterações e faça merge do MR se estiver tudo bem."
+
+#, python-format
+msgid "%(bot_name)s can make mistakes. Please review the changes and merge the PR if everything looks good."
+msgstr "O %(bot_name)s pode cometer erros. Reveja as alterações e faça merge do PR se estiver tudo bem."
+
+#, python-format
+msgid "Generated by %(bot_name)s — [view sessions](%(session_url)s)"
+msgstr "Gerado pelo %(bot_name)s — [ver sessões](%(session_url)s)"
+
+#, python-format
+msgid "Reply mentioning @%(bot_username)s and %(bot_name)s will address it."
+msgstr "Responda a mencionar @%(bot_username)s e o %(bot_name)s tratará do assunto."
+
+#, python-format
+msgid "Source branch `%(source_branch)s` is protected"
+msgstr "O ramo de origem `%(source_branch)s` está protegido"
+
+#, python-format
+msgid "I couldn't push the requested changes to this merge request because its source branch (`%(source_branch)s`) is protected on the remote, or I couldn't check that it isn't."
+msgstr "Não consegui enviar as alterações pedidas para este merge request porque o seu ramo de origem (`%(source_branch)s`) está protegido no remoto, ou não consegui verificar que não está."
+
+#, python-format
+msgid "I've opened a new merge request with the changes instead: %(url)s (!%(iid)s)."
+msgstr "Em vez disso, abri um novo merge request com as alterações: %(url)s (!%(iid)s)."
+
+#, python-format
+msgid "I couldn't push the requested changes to this pull request because its source branch (`%(source_branch)s`) is protected on the remote, or I couldn't check that it isn't."
+msgstr "Não consegui enviar as alterações pedidas para este pull request porque o seu ramo de origem (`%(source_branch)s`) está protegido no remoto, ou não consegui verificar que não está."
+
+#, python-format
+msgid "I've opened a new pull request with the changes instead: %(url)s (#%(iid)s)."
+msgstr "Em vez disso, abri um novo pull request com as alterações: %(url)s (#%(iid)s)."
+
+#, python-format
+msgid "Tip: Add an `%(context_file_name)s` file"
+msgstr "Dica: adicione um ficheiro `%(context_file_name)s`"
+
+#, python-format
+msgid "This repository doesn't have an [`%(context_file_name)s`](https://agents.md/) file yet. Adding one helps %(bot_name)s and other AI agents understand your project better -- including build commands, repo layout, and important invariants."
+msgstr "Este repositório ainda não tem um ficheiro [`%(context_file_name)s`](https://agents.md/). Adicionar um ajuda o %(bot_name)s e outros agentes de IA a compreender melhor o seu projeto -- incluindo comandos de build, a estrutura do repositório e invariantes importantes."
+
+msgid "Create an issue to track this"
+msgstr "Criar uma issue para acompanhar isto"

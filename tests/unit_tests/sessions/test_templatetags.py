@@ -31,6 +31,8 @@ from sessions.templatetags.session_tags import (
     status_variant,
 )
 
+from tests.unit_tests.translation_stub import catalog, shipped
+
 
 @pytest.mark.parametrize(
     ("value", "expected"),
@@ -50,6 +52,12 @@ from sessions.templatetags.session_tags import (
 )
 def test_duration(value, expected):
     assert duration(value) == expected
+
+
+@pytest.mark.parametrize(("value", "expected"), [(45, "45 s"), (125, "2 min 5 s"), (7325, "2 h 2 min")])
+def test_duration_reads_in_the_reader_language(value, expected):
+    with catalog(shipped("agent_sessions"), code="pt"):
+        assert duration(value) == expected
 
 
 @pytest.mark.parametrize(

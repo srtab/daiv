@@ -3,6 +3,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, cast
 
+from django.utils import translation
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 import httpx
 from git import GitCommandError
 from langchain.agents import AgentState
@@ -12,7 +16,7 @@ from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.prompts import SystemMessagePromptTemplate
 from langsmith import get_current_run_tree
 
-from automation.agent.context import RepoHandle, RuntimeCtx, SubmoduleRole
+from automation.agent.context import RepoHandle, RuntimeCtx, SubmoduleRole, message_language
 from automation.agent.events import (
     PUBLISH_RESULT_EVENT,
     publish_result_payload,
@@ -304,10 +308,10 @@ def _sibling_notices(ctx: RuntimeCtx, repo_publishes: list[RepoPublish]) -> tupl
             continue
         slug = slugs[publish.repo_id]
         if publish.conflicted_paths:
-            conflicts.append(_conflicts_notice(publish.conflicted_paths, where=f" in `{slug}`"))
+            conflicts.append(_conflicts_notice(publish.conflicted_paths, where=_in_repository(slug)))
         elif publish.error:
             failed.append(f"- `{slug}`: {publish.error}")
-    failures = "\n".join(["I couldn't publish the changes in these repositories:", *failed]) if failed else None
+    failures = "\n".join([_("I couldn't publish the changes in these repositories:"), *failed]) if failed else None
     return conflicts, failures
 
 
@@ -316,12 +320,23 @@ def _merge_request_ref(handle: RepoHandle, merge_request: MergeRequest) -> str:
     return f"{handle.repository.slug}{separator}{merge_request.merge_request_id}"
 
 
+def _in_repository(slug: str, *, main: bool = False) -> str:
+    """The place phrase a notice names the repository ``slug`` with, in the active language."""
+    if main:
+        return _("in the main repository `%(slug)s`") % {"slug": slug}
+    return _("in `%(slug)s`") % {"slug": slug}
+
+
+def _and_more(more: int) -> str:
+    return _(", and %(count)s more") % {"count": more} if more else ""
+
+
 def kept_out_notice(
     root: RepoHandle, kept_out: KeptOut | None, submodule_publishes: Sequence[RepoPublish], *, where: str
 ) -> str | None:
     """The turn-end notice of what ``root``'s publish and its submodules' publishes left out, the submodules that
-    couldn't be published, and the pins applied or left (contracts/agent-context.md §2); ``None`` when there is none.
-    ``where`` is a trailing place phrase or ``""``."""
+    couldn't be published, and the pins applied or left (contracts/agent-context.md §2), in the active language;
+    ``None`` when there is none. ``where`` is a place phrase from :func:`_in_repository` or ``""``."""
     subs = {cast("SubmoduleRole", sub.submodule).path: sub for sub in root.submodules}
     lines: list[str] = []
     sources: list[tuple[str, KeptOut | None]] = [("", kept_out)]
@@ -335,19 +350,24 @@ def kept_out_notice(
             lines.append(_kept_out_line(f"{prefix}{entry.path}", entry, subs, submodule_publishes))
     for publish in submodule_publishes:
         if publish.error:
-            lines.append(
-                f"- The submodule `{publish.submodule_path}` couldn't be published, so its parent still points at its "
-                "old commit."
-            )
+            sentence = _(
+                "The submodule `%(path)s` couldn't be published, so its parent still points at its old commit."
+            ) % {"path": publish.submodule_path}
+            lines.append(f"- {sentence}")
     if lfs_paths:
         shown, more = _capped(lfs_paths)
-        lines.append(
-            f"- LFS-tracked files: {', '.join(f'`{path}`' for path in shown)}{f', and {more} more' if more else ''}."
-        )
+        files = ", ".join(f"`{path}`" for path in shown)
+        lines.append("- " + _("LFS-tracked files: %(files)s%(more)s.") % {"files": files, "more": _and_more(more)})
     pins = _pin_lines(subs, submodule_publishes)
     if not lines and not pins:
         return None
-    paragraphs = [f"I didn't publish some of my changes{where}:\n" + "\n".join(lines)] if lines else []
+    paragraphs = []
+    if lines:
+        if where:
+            heading = _("I didn't publish some of my changes %(where)s:") % {"where": where}
+        else:
+            heading = _("I didn't publish some of my changes:")
+        paragraphs.append(heading + "\n" + "\n".join(lines))
     return "\n\n".join([*paragraphs, *pins])
 
 
@@ -355,26 +375,33 @@ def _kept_out_line(
     path: str, entry: KeptOutSubmodule, subs: dict[str, RepoHandle], publishes: Sequence[RepoPublish]
 ) -> str:
     if entry.remote_moved:
-        line = (
-            f"- The submodule `{path}` is still at the commit the branch's latest push set: someone moved it while I "
+        line = _(
+            "The submodule `%(path)s` is still at the commit the branch's latest push set: someone moved it while I "
             "worked, and their commit wins."
-        )
+        ) % {"path": path}
         merge_request = next(
             (p.merge_request for p in publishes if p.submodule_path == path and p.merge_request is not None), None
         )
         if merge_request is not None and path in subs:
-            line += f" My changes there are in `{_merge_request_ref(subs[path], merge_request)}`."
-        return line
+            ref = _merge_request_ref(subs[path], merge_request)
+            line += " " + _("My changes there are in `%(ref)s`.") % {"ref": ref}
+        return f"- {line}"
     if entry.removed:
-        return f"- The submodule `{path}` was removed or moved, which DAIV doesn't publish."
+        return "- " + _("The submodule `%(path)s` was removed or moved, which DAIV doesn't publish.") % {"path": path}
     if entry.added:
-        return f"- `{path}` was added as a submodule, which DAIV doesn't publish."
+        return "- " + _("`%(path)s` was added as a submodule, which DAIV doesn't publish.") % {"path": path}
     if entry.changed_files:
-        why = f" ({block_phrase(cast('SubmoduleRole', subs[path].submodule))})" if path in subs and entry.block else ""
-        files = ", ".join(f"`{name}`" for name in entry.changed_files)
-        more = f", and {entry.more} more" if entry.more else ""
-        return f"- Inside the read-only submodule `{path}`{why}: {files}{more}."
-    return f"- The submodule `{path}` points at another commit, which DAIV doesn't publish."
+        params = {
+            "path": path,
+            "files": ", ".join(f"`{name}`" for name in entry.changed_files),
+            "more": _and_more(entry.more),
+        }
+        if path in subs and entry.block:
+            # block_phrase stays English: the prompt quotes it to the model.
+            params["why"] = block_phrase(cast("SubmoduleRole", subs[path].submodule))
+            return "- " + _("Inside the read-only submodule `%(path)s` (%(why)s): %(files)s%(more)s.") % params
+        return "- " + _("Inside the read-only submodule `%(path)s`: %(files)s%(more)s.") % params
+    return "- " + _("The submodule `%(path)s` points at another commit, which DAIV doesn't publish.") % {"path": path}
 
 
 def _pin_lines(subs: dict[str, RepoHandle], publishes: Sequence[RepoPublish]) -> list[str]:
@@ -382,26 +409,44 @@ def _pin_lines(subs: dict[str, RepoHandle], publishes: Sequence[RepoPublish]) ->
     lines = []
     for path, sub in subs.items():
         role = cast("SubmoduleRole", sub.submodule)
+        params = {"path": path, "repository": sub.repository.slug}
         if role.pinned and recorded.get(path) == role.pinned:
-            lines.append(
-                f"Updated the submodule `{path}` to `{role.pinned[:7]}`, the commit its merge request in "
-                f"`{sub.repository.slug}` was merged as."
-            )
+            params["sha"] = role.pinned[:7]
+            if sub.client.git_platform == GitPlatform.GITLAB:
+                line = _(
+                    "Updated the submodule `%(path)s` to `%(sha)s`, the commit its merge request in `%(repository)s` "
+                    "was merged as."
+                )
+            else:
+                line = _(
+                    "Updated the submodule `%(path)s` to `%(sha)s`, the commit its pull request in `%(repository)s` "
+                    "was merged as."
+                )
+            lines.append(line % params)
         elif role.note is SubmoduleNote.PIN_LEFT:
             lines.append(
-                f"Left the submodule `{path}` as it is: this branch no longer records the commit DAIV pushed to "
-                f"`{sub.repository.slug}`."
+                _(
+                    "Left the submodule `%(path)s` as it is: this branch no longer records the commit DAIV pushed to "
+                    "`%(repository)s`."
+                )
+                % params
             )
     return lines
 
 
 def _fork_notice(git_platform: GitPlatform) -> str:
-    """The reply to a turn whose changes went unpushed because its merge request comes from a fork."""
-    noun = "merge request" if git_platform == GitPlatform.GITLAB else "pull request"
-    return (
-        f"I didn't push these changes: this {noun} comes from a fork, and I never push to a {noun} from a fork, "
-        f"so nothing was committed or pushed. Apply the changes yourself, or ask me on a {noun} from a branch of "
-        "this repository."
+    """The reply to a turn whose changes went unpushed because its merge request comes from a fork, in the active
+    language."""
+    if git_platform == GitPlatform.GITLAB:
+        return _(
+            "I didn't push these changes: this merge request comes from a fork, and I never push to a merge request "
+            "from a fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a merge "
+            "request from a branch of this repository."
+        )
+    return _(
+        "I didn't push these changes: this pull request comes from a fork, and I never push to a pull request from a "
+        "fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a pull request from a "
+        "branch of this repository."
     )
 
 
@@ -413,13 +458,26 @@ def _merge_request_head_ref(git_platform: GitPlatform, merge_request: MergeReque
 
 
 def _conflicts_notice(paths: Sequence[str], *, where: str) -> str:
-    """The reply naming the files still holding conflict markers; ``where`` is a trailing place phrase or ``""``."""
-    there = " there" if where else ""
-    return (
-        f"I didn't publish the merge{where}: {', '.join(f'`{path}`' for path in paths)} still "
-        f"{'has' if len(paths) == 1 else 'have'} conflict markers, so nothing was committed or "
-        f"pushed{there}. Ask me to finish resolving them."
-    )
+    """The reply naming the files still holding conflict markers, in the active language; ``where`` is a place phrase
+    from :func:`_in_repository` or ``""``."""
+    params = {"where": where, "files": ", ".join(f"`{path}`" for path in paths)}
+    if where:
+        text = ngettext(
+            "I didn't publish the merge %(where)s: %(files)s still has conflict markers, so nothing was committed or "
+            "pushed there. Ask me to finish resolving them.",
+            "I didn't publish the merge %(where)s: %(files)s still have conflict markers, so nothing was committed "
+            "or pushed there. Ask me to finish resolving them.",
+            len(paths),
+        )
+    else:
+        text = ngettext(
+            "I didn't publish the merge: %(files)s still has conflict markers, so nothing was committed or pushed. "
+            "Ask me to finish resolving them.",
+            "I didn't publish the merge: %(files)s still have conflict markers, so nothing was committed or pushed. "
+            "Ask me to finish resolving them.",
+            len(paths),
+        )
+    return text % params
 
 
 class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
@@ -738,7 +796,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 own = next((p for p in repo_publishes if p.repo_id == root.repo_id and not p.submodule_path), None)
                 kept_out = own.kept_out if own is not None else None
             submodule_publishes = [p for p in repo_publishes if p.submodule_path and p.root_repo_id == root.repo_id]
-            where = f" in `{root.repository.slug}`" if ctx.extra_repos else ""
+            where = _in_repository(root.repository.slug) if ctx.extra_repos else ""
             if notice := kept_out_notice(root, kept_out, submodule_publishes, where=where):
                 notices.append(notice)
         return notices
@@ -833,6 +891,7 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             update["main_publish_error"] = None
 
         publisher = GitChangePublisher(ctx, self._workspace, settings=self._settings, session_links=self._session_links)
+        language = message_language(ctx)
         outcome: PublishOutcome | None = None
         notice: str | None = None
         main_payload: dict[str, Any] | None = None
@@ -845,14 +904,16 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             )
         except ForkMergeRequestError as exc:
             logger.info("Not publishing: %s", exc)
-            notice = _fork_notice(ctx.git_platform)
+            with translation.override(language):
+                notice = _fork_notice(ctx.git_platform)
             main_payload = publish_result_payload(status="not_published", repository=ctx.repo.repo_id)
         except UnresolvedMergeConflictsError as exc:
             logger.warning("Not publishing: %s", exc)
             if tolerant:
                 update["main_publish_error"] = str(exc)
-            where = f" in the main repository `{ctx.repository.slug}`" if multi_repo else ""
-            notice = _conflicts_notice(exc.paths, where=where)
+            with translation.override(language):
+                where = _in_repository(ctx.repository.slug, main=True) if multi_repo else ""
+                notice = _conflicts_notice(exc.paths, where=where)
             main_payload = publish_result_payload(
                 status="not_published", error_kind="conflicts", repository=ctx.repo.repo_id
             )
@@ -865,11 +926,19 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
                 raise
             logger.exception("Publishing to %s failed", ctx.repository.slug)
             update["main_publish_error"] = publish_failure(ctx.repository.slug, exc)
-            others = "The other repositories were published" if multi_repo else "Its submodules were published"
-            notice = (
-                f"I couldn't publish the changes in the main repository `{ctx.repository.slug}` "
-                f"({type(exc).__name__}). {others} on their own, and their results stand."
-            )
+            params = {"slug": ctx.repository.slug, "error": type(exc).__name__}
+            with translation.override(language):
+                if multi_repo:
+                    notice = _(
+                        "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). The other "
+                        "repositories were published on their own, and their results stand."
+                    )
+                else:
+                    notice = _(
+                        "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). Its "
+                        "submodules were published on their own, and their results stand."
+                    )
+                notice %= params
         else:
             if outcome.published:
                 main_payload = published_outcome_payload(outcome, repository=ctx.repo.repo_id)
@@ -899,8 +968,9 @@ class GitMiddleware(AgentMiddleware[GitState, RuntimeCtx]):
             await self._alink_related(
                 ctx, main_merge_request or checkpointed_merge_request(state, strict=False), repo_publishes
             )
-        conflicts, failures = _sibling_notices(ctx, repo_publishes)
-        kept_out_notices = self._kept_out_notices(ctx, outcome, repo_publishes)
+        with translation.override(language):
+            conflicts, failures = _sibling_notices(ctx, repo_publishes)
+            kept_out_notices = self._kept_out_notices(ctx, outcome, repo_publishes)
         messages = []
         if visible_text := "\n\n".join(filter(None, [notice, *conflicts, *kept_out_notices])):
             messages.append(await streamed_assistant_message(visible_text))

@@ -4,15 +4,20 @@ from unittest.mock import Mock, patch
 
 from django.contrib.messages import get_messages
 from django.core import mail
+from django.test import RequestFactory
 from django.urls import reverse
 
 import pytest
+from allauth.account.adapter import get_adapter
+from allauth.core import context as allauth_context
 from bs4 import BeautifulSoup
 from pydantic import SecretStr
 
 from accounts.adapter import AccountAdapter, SocialAccountAdapter
 from accounts.models import Role, User
 from codebase.base import GitPlatform
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 @pytest.fixture
@@ -352,3 +357,66 @@ class TestAccountAdapterPreLogin:
 
         assert client.session["_auth_user_id"] == str(member_user.pk)
         assert response.url == "/dashboard/"
+
+
+@pytest.mark.django_db
+class TestAccountAdapterLanguage:
+    """Account emails are written in their reader's language, else in the instance default."""
+
+    PT = shipped("core", "accounts")
+
+    def _sent(self, send):
+        with allauth_context.request_context(RequestFactory().get("/")), catalog(self.PT, code="pt"):
+            send(get_adapter())
+        return mail.outbox[-1]
+
+    def _login_code(self, email):
+        return self._sent(lambda adapter: adapter.send_mail("account/email/login_code", email, {"code": "123456"}))
+
+    def test_a_code_for_a_portuguese_reader_is_in_portuguese(self, user_in_db):
+        choose_language(user_in_db, "pt")
+
+        message = self._login_code("EXISTING@test.com")
+
+        assert message.subject.endswith(self.PT["Your DAIV Sign-In Code"])
+        assert self.PT["Your sign-in code for DAIV is:"] in message.body
+        assert '<html lang="pt">' in message.alternatives[0][0]
+
+    def test_a_code_for_an_address_no_account_has_is_in_the_instance_default(self, db, portuguese_default):
+        message = self._login_code("nobody@test.com")
+
+        assert self.PT["Your sign-in code for DAIV is:"] in message.body
+
+    def test_the_readers_choice_wins_over_the_instance_default(self, user_in_db, portuguese_default):
+        choose_language(user_in_db, "en")
+
+        message = self._login_code(user_in_db.email)
+
+        assert "Your sign-in code for DAIV is:" in message.body
+
+    @pytest.mark.parametrize(
+        ("prefix", "subject"),
+        [
+            ("mfa/email/webauthn_added", "A new passkey was added"),
+            ("mfa/email/webauthn_removed", "A passkey was removed"),
+            ("socialaccount/email/account_connected", "A third-party account was connected"),
+            ("socialaccount/email/account_disconnected", "A third-party account was disconnected"),
+        ],
+    )
+    def test_a_portuguese_reader_gets_each_notification_in_portuguese(self, user_in_db, prefix, subject):
+        choose_language(user_in_db, "pt")
+
+        message = self._sent(lambda adapter: adapter.send_notification_mail(prefix, user_in_db))
+
+        html = message.alternatives[0][0]
+        assert message.subject.endswith(self.PT[subject])
+        assert self.PT[subject] in html
+        assert subject not in message.body + html
+        assert '<html lang="pt">' in html
+
+    def test_the_account_connected_text_is_daivs(self, user_in_db):
+        message = self._sent(
+            lambda adapter: adapter.send_notification_mail("socialaccount/email/account_connected", user_in_db)
+        )
+
+        assert message.body.startswith("Hi, a third-party account was connected to your DAIV account.")

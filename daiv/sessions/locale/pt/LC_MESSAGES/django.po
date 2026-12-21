@@ -406,6 +406,18 @@ msgstr "Sessões do agente"
 msgid "Every agent thread across jobs, schedules, webhooks, and chat."
 msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
 
+#, python-format
+msgid "%(seconds)ds"
+msgstr "%(seconds)d s"
+
+#, python-format
+msgid "%(minutes)dm %(seconds)ds"
+msgstr "%(minutes)d min %(seconds)d s"
+
+#, python-format
+msgid "%(hours)sh %(minutes)dm"
+msgstr "%(hours)s h %(minutes)d min"
+
 msgid "Earlier"
 msgstr "Anteriores"
 
@@ -1696,3 +1708,90 @@ msgstr "Nenhum subscritor de %(repo)s o consegue ler, por isso o DAIV perguntou 
 #, python-format
 msgid "Open %(account)s's page"
 msgstr "Abrir a página de %(account)s"
+
+#, python-format
+msgid "I answered this together with a later mention: %(url)s"
+msgstr "Respondi a isto juntamente com uma menção posterior: %(url)s"
+
+msgid "This merge request was merged before the job could start, so I didn't run it."
+msgstr "Foi feito o merge deste merge request antes de a tarefa poder começar, por isso não a executei."
+
+msgid "This merge request was closed before the job could start, so I didn't run it."
+msgstr "Este merge request foi fechado antes de a tarefa poder começar, por isso não a executei."
+
+msgid "The person this job would run as can't run on every repository its session works on, so I didn't run it."
+msgstr "A pessoa em nome de quem esta tarefa seria executada não pode executar em todos os repositórios em que a sessão trabalha, por isso não a executei."
+
+msgid "The source branch of this merge request no longer exists, so I didn't run the job."
+msgstr "O ramo de origem deste merge request já não existe, por isso não executei a tarefa."
+
+msgid "The target branch of this merge request no longer exists, so I didn't run the job."
+msgstr "O ramo de destino deste merge request já não existe, por isso não executei a tarefa."
+
+msgid "This pull request was merged before the job could start, so I didn't run it."
+msgstr "Foi feito o merge deste pull request antes de a tarefa poder começar, por isso não a executei."
+
+msgid "This pull request was closed before the job could start, so I didn't run it."
+msgstr "Este pull request foi fechado antes de a tarefa poder começar, por isso não a executei."
+
+msgid "The source branch of this pull request no longer exists, so I didn't run the job."
+msgstr "O ramo de origem deste pull request já não existe, por isso não executei a tarefa."
+
+msgid "The target branch of this pull request no longer exists, so I didn't run the job."
+msgstr "O ramo de destino deste pull request já não existe, por isso não executei a tarefa."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this job, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava nesta tarefa, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this issue, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava nesta issue, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this merge request, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava neste merge request, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this pull request, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava neste pull request, por isso parou antes de terminar."
+
+#, python-format
+msgid "@%(author)s I can't run yet: %(reason)s"
+msgstr "@%(author)s Ainda não posso executar: %(reason)s"
+
+#, python-format
+msgid "I can't run yet: %(reason)s"
+msgstr "Ainda não posso executar: %(reason)s"
+
+#, python-format
+msgid "This merge request has already been merged, so I can't act on comments left against its branch (`%(branch)s`). Please open a new issue or merge request for any follow-up changes."
+msgstr "Já foi feito o merge deste merge request, por isso não posso agir sobre comentários deixados no seu ramo (`%(branch)s`). Abra uma nova issue ou um novo merge request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "This pull request has already been merged, so I can't act on comments left against its branch (`%(branch)s`). Please open a new issue or pull request for any follow-up changes."
+msgstr "Já foi feito o merge deste pull request, por isso não posso agir sobre comentários deixados no seu ramo (`%(branch)s`). Abra uma nova issue ou um novo pull request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "The target branch `%(branch)s` for this merge request no longer exists, so I can't check it out to address this comment."
+msgstr "O ramo de destino `%(branch)s` deste merge request já não existe, por isso não consigo fazer checkout dele para tratar este comentário."
+
+#, python-format
+msgid "The target branch `%(branch)s` for this pull request no longer exists, so I can't check it out to address this comment."
+msgstr "O ramo de destino `%(branch)s` deste pull request já não existe, por isso não consigo fazer checkout dele para tratar este comentário."
+
+#, python-format
+msgid "The source branch `%(branch)s` for this merge request no longer exists, so I can't check it out to address this comment. If it was merged and deleted, please open a new issue or merge request for any follow-up changes."
+msgstr "O ramo de origem `%(branch)s` deste merge request já não existe, por isso não consigo fazer checkout dele para tratar este comentário. Se foi feito o merge e o ramo foi eliminado, abra uma nova issue ou um novo merge request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "The source branch `%(branch)s` for this pull request no longer exists, so I can't check it out to address this comment. If it was merged and deleted, please open a new issue or pull request for any follow-up changes."
+msgstr "O ramo de origem `%(branch)s` deste pull request já não existe, por isso não consigo fazer checkout dele para tratar este comentário. Se foi feito o merge e o ramo foi eliminado, abra uma nova issue ou um novo pull request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "@%(username)s This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can unarchive it: %(url)s"
+msgstr "@%(username)s Esta sessão está arquivada, por isso não vou agir sobre isto. Qualquer pessoa que possa executar o DAIV neste repositório pode desarquivá-la: %(url)s"
+
+#, python-format
+msgid "This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can unarchive it: %(url)s"
+msgstr "Esta sessão está arquivada, por isso não vou agir sobre isto. Qualquer pessoa que possa executar o DAIV neste repositório pode desarquivá-la: %(url)s"
