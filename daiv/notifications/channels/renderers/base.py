@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
+from sessions.templatetags.session_tags import duration
+
 from core.utils import build_absolute_url
 
 if TYPE_CHECKING:
@@ -62,14 +64,7 @@ def fmt_cost(usd: float | None) -> str | None:
 
 
 def fmt_duration(seconds: float | None) -> str:
-    if seconds is None:
-        return "—"
-    total = int(seconds)
-    if total < 60:
-        return f"{total}s"
-    if total < 3600:
-        return f"{total // 60}m {total % 60:02d}s"
-    return f"{total // 3600}h {(total % 3600) // 60:02d}m"
+    return duration(seconds) or "—"
 
 
 def usage_rows(ctx: dict, *, cost_label: str | None = None) -> list[Row]:

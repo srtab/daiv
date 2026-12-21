@@ -406,6 +406,18 @@ msgstr "Sessões do agente"
 msgid "Every agent thread across jobs, schedules, webhooks, and chat."
 msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
 
+#, python-format
+msgid "%(seconds)ds"
+msgstr "%(seconds)d s"
+
+#, python-format
+msgid "%(minutes)dm %(seconds)ds"
+msgstr "%(minutes)d min %(seconds)d s"
+
+#, python-format
+msgid "%(hours)sh %(minutes)dm"
+msgstr "%(hours)s h %(minutes)d min"
+
 msgid "Earlier"
 msgstr "Anteriores"
 
