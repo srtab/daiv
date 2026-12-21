@@ -5,7 +5,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
-from django.utils import translation
 
 from langchain_core.messages import HumanMessage
 
@@ -312,7 +311,7 @@ class CommentsAddressorManager(BaseManager):
             "new_merge_request_id": new_mr.merge_request_id,
             "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
         }
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             return render_to_string("automation/protected_branch_fallback.txt", context)
 
     def _add_unable_to_address_review_note(
@@ -336,7 +335,7 @@ class CommentsAddressorManager(BaseManager):
             "failure_message": failure_message,
             "is_gitlab": self.client.git_platform == GitPlatform.GITLAB,
         }
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             body = render_to_string("core/unable_address_review.txt", context)
         self._leave_comment(self._append_footer(body, fallback_footer), reply_to_id=self.reply_to_id)
 

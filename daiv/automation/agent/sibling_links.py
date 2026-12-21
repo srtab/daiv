@@ -5,7 +5,6 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from django.utils import translation
 from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
@@ -44,16 +43,12 @@ def _reference(entry: RelatedMergeRequest) -> str:
 def _headings(git_platform: GitPlatform) -> tuple[str, str, str]:
     """The headings of the merge-first, recorded-by and related groups, in the active language."""
     if git_platform == GitPlatform.GITLAB:
-        return (
-            _("**Merge first** (submodules this merge request points at):"),
-            _("**Recorded by**:"),
-            _("**Related merge requests** (same DAIV session):"),
-        )
-    return (
-        _("**Merge first** (submodules this pull request points at):"),
-        _("**Recorded by**:"),
-        _("**Related pull requests** (same DAIV session):"),
-    )
+        merge_first = _("**Merge first** (submodules this merge request points at):")
+        related = _("**Related merge requests** (same DAIV session):")
+    else:
+        merge_first = _("**Merge first** (submodules this pull request points at):")
+        related = _("**Related pull requests** (same DAIV session):")
+    return merge_first, _("**Recorded by**:"), related
 
 
 def render_related_block(viewer: RelatedMergeRequest, others: Sequence[RelatedMergeRequest]) -> str:
@@ -64,7 +59,7 @@ def render_related_block(viewer: RelatedMergeRequest, others: Sequence[RelatedMe
     merge_first = [entry for entry in others if entry.parent_repo_id and entry.parent_repo_id == viewer.repo_slug]
     recorded_by = [entry for entry in others if viewer.parent_repo_id and entry.repo_slug == viewer.parent_repo_id]
     related = [entry for entry in others if entry not in merge_first and entry not in recorded_by]
-    with translation.override(site_settings.reader_language()):
+    with site_settings.in_instance_default():
         headings = _headings(viewer.client.git_platform)
     groups = list(zip(headings, (merge_first, recorded_by, related), strict=True))
     lines = [RELATED_START]

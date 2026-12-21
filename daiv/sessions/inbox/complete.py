@@ -63,7 +63,7 @@ from urllib.parse import urldefrag
 from django.db import transaction
 from django.db.models import BooleanField, ExpressionWrapper, Q
 from django.template.loader import render_to_string
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
@@ -235,10 +235,9 @@ class RunEnd:
             *earlier, latest = events
             try:
                 replies = MergeRequestReplies(RepoClient.create_instance())
-                with translation.override(site_settings.reader_language()):
+                with site_settings.in_instance_default():
                     answer = replies.answer(run, asker=latest.author_username)
-                answer_id = replies.reply_in_thread(repo_id, latest, answer)
-                with translation.override(site_settings.reader_language()):
+                    answer_id = replies.reply_in_thread(repo_id, latest, answer)
                     pointer = _(ANSWERED_IN_ANOTHER_THREAD) % {"url": replies.reply_url(latest, answer_id)}
                 for event in earlier:
                     replies.reply_in_thread(repo_id, event, pointer)
@@ -366,7 +365,7 @@ class FailedAttempt:
         for event in mentions:
             try:
                 replies = MergeRequestReplies(RepoClient.create_instance())
-                with translation.override(site_settings.reader_language()):
+                with site_settings.in_instance_default():
                     note = replies.unable_note()
                 replies.reply_in_thread(event.effective_repo_id(sessions[event.session_id].repo_id), event, note)
             except Exception:
@@ -391,7 +390,7 @@ class MergeRequestReplies:
         for repo_id, iid in sorted(merge_requests):
             try:
                 replies = cls(RepoClient.create_instance())
-                with translation.override(site_settings.reader_language()):
+                with site_settings.in_instance_default():
                     text = body(replies)
                 replies.client.create_merge_request_comment(repo_id, iid, text)
             except Exception:

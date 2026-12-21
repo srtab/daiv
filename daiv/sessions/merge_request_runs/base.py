@@ -3,7 +3,6 @@ import uuid
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
-from django.utils import translation
 from django.utils.translation import gettext as _
 
 from automation.agent.provider_errors import provider_failure_of
@@ -76,7 +75,7 @@ class BaseManager:
         if outcome.agent_result["question"] is None:
             return None
         context = {"asker": asker, "bot_username": self.client.current_user.username}
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             footer = render_to_string("core/ask_user_question.txt", context)
         return self._append_footer(outcome.response_text, footer.strip())
 
@@ -104,7 +103,7 @@ class BaseManager:
             return False
         logger.warning("%s: %s", type(self).__name__, exc)
         if self._claim_unable_note():
-            with translation.override(site_settings.reader_language()):
+            with site_settings.in_instance_default():
                 if author:
                     body = _("@%(author)s I can't run yet: %(reason)s") % {"author": author, "reason": exc}
                 else:
@@ -138,7 +137,7 @@ class BaseManager:
     def _failure_message(exc: Exception, noun: str) -> str | None:
         """What replaces the generic first line of the unable note, in the instance default: that DAIV was restarted
         while working on this ``noun``, a key of ``RESTARTED_NOTES``, or the provider's failure."""
-        with translation.override(site_settings.reader_language()):
+        with site_settings.in_instance_default():
             if isinstance(exc, WorkerShutdownError):
                 return restarted_note(noun)
             failure = provider_failure_of(exc)
