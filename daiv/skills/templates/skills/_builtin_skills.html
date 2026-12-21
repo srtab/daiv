@@ -4,7 +4,7 @@
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {% for skill in builtin_skills %}
         <a href="{% url 'skills:detail' skill.name %}" class="card block">
-            <span class="card__corner-badge">{% translate "Built-in" %}</span>
+            <span class="card__corner-badge">{% translate "Built-in" context "skill" %}</span>
             <span class="card__title">{{ skill.name }}</span>
             <span class="card__count-badge mt-1.5" title="{% translate 'Lifetime invocations' %}">
                 {% icon "bolt" "h-3 w-3" %}

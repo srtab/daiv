@@ -93,8 +93,8 @@
     {% endwith %}
 
     <div class="mt-6 flex items-center gap-3">
-        <button type="submit" class="btn-accent">Save configuration</button>
-        <a href="{% url 'dashboard' %}" class="btn-secondary">Cancel</a>
+        <button type="submit" class="btn-accent">{% translate "Save configuration" %}</button>
+        <a href="{% url 'dashboard' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
 {% endblock group_content %}

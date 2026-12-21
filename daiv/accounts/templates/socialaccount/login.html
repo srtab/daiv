@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
+{% load i18n static %}
 
-{% block title %}Sign in via {{ provider.name }} — DAIV{% endblock %}
+{% block title %}{% blocktranslate with provider=provider.name %}Sign in via {{ provider }}{% endblocktranslate %} — DAIV{% endblock %}
 
 {% block meta_description %}{% endblock %}
 
@@ -15,19 +15,19 @@
         <div class="animate-fade-up auth-logo">
             <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-10">
             <p class="auth-lede">
-                Continue to {{ provider.name }}
+                {% blocktranslate with provider=provider.name %}Continue to {{ provider }}{% endblocktranslate %}
             </p>
         </div>
 
         <form method="post" class="animate-fade-up" style="animation-delay: 100ms">
             {% csrf_token %}
             <button type="submit" class="btn-accent w-full px-4 py-3">
-                Continue with {{ provider.name }}
+                {% blocktranslate with provider=provider.name %}Continue with {{ provider }}{% endblocktranslate %}
             </button>
         </form>
 
         <p class="animate-fade-up mt-6 text-center text-[13px]" style="animation-delay: 180ms">
-            <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
+            <a href="{% url 'account_login' %}" class="auth-link">{% translate "Back to sign in" %}</a>
         </p>
     </div>
 </div>

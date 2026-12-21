@@ -170,13 +170,13 @@
                        {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="on" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
-                    {% translate "On" %}
+                    {% translate "On" context "switch" %}
                 </label>
                 <label class="segmented-nav__item"
                        {% if form.network_choice.field.disabled %}aria-disabled="true"{% endif %}>
                     <input type="radio" name="network_choice" value="off" x-model="network" class="sr-only"
                            {% if form.network_choice.field.disabled %}disabled{% endif %}>
-                    {% translate "Off" %}
+                    {% translate "Off" context "switch" %}
                 </label>
             </div>
             {% if form.network_choice.errors %}<p class="field-error">{{ form.network_choice.errors.0 }}</p>{% endif %}
@@ -257,11 +257,11 @@
         <div class="segmented-nav mt-2">
             <label class="segmented-nav__item">
                 <input type="radio" name="browser_choice" value="on" x-model="browser" class="sr-only">
-                {% translate "On" %}
+                {% translate "On" context "switch" %}
             </label>
             <label class="segmented-nav__item">
                 <input type="radio" name="browser_choice" value="off" x-model="browser" class="sr-only">
-                {% translate "Off" %}
+                {% translate "Off" context "switch" %}
             </label>
         </div>
         <p class="field-help">{{ form.browser_choice.help_text }}</p>

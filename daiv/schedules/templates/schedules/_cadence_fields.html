@@ -44,12 +44,12 @@
             <input type="text" name="cron_expression" id="id_cron_expression" value="{{ form.cron_expression.value|default:'' }}"
                    maxlength="100" placeholder="0 9 * * 1-5" class="schedule-cadence__input">
             {% for error in form.cron_expression.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-            <p class="field-help font-mono">minute hour dom month dow</p>
+            <p class="field-help font-mono">{% translate "minute hour dom month dow" %}</p>
         </div>
     </div>
 
     <div x-show="frequency === 'weekly'" x-cloak class="mt-4" role="group" aria-labelledby="schedule-cadence-days">
-        <span id="schedule-cadence-days" class="field-label">{% translate "On" %}</span>
+        <span id="schedule-cadence-days" class="field-label">{% translate "On" context "schedule days" %}</span>
         <div class="segmented-nav mt-2">
             {% for day in form.days_of_week.chips %}
             <label class="segmented-nav__item schedule-cadence__day">

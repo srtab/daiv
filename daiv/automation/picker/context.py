@@ -12,7 +12,7 @@ from django.utils.translation import gettext as _
 from automation.agent.model_spec import canonical_model_spec, parse_model_spec
 from automation.picker.defaults import AgentDefault
 from automation.picker.display import display_model_name, display_thinking_level
-from core.models import THINKING_OFF, Provider, ThinkingLevelChoices
+from core.models import THINKING_OFF, THINKING_OFF_LABEL, Provider, ThinkingLevelChoices
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -115,7 +115,7 @@ class AgentPicker:
     @property
     def level_names(self) -> dict[str, str]:
         names = {level: display_thinking_level(level) for level in ThinkingLevelChoices.values}
-        return {THINKING_OFF: _("Off"), **names}
+        return {THINKING_OFF: str(THINKING_OFF_LABEL), **names}
 
     @property
     def providers(self) -> list[dict[str, str]]:

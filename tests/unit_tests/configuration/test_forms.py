@@ -12,6 +12,7 @@ from configuration.forms import (
 
 from core.models import Provider, ProviderType, SiteConfiguration, WebFetchAuthHeader
 from tests.unit_tests.configuration.conftest import formset_data
+from tests.unit_tests.translation_stub import catalog
 
 
 def _data(**overrides):
@@ -802,3 +803,15 @@ def test_site_form_shows_english_while_no_shipped_language_is_saved(stored):
 
     assert form["language"].value() == "en"
     assert [value for value, _label in form.fields["language"].choices] == ["en", "pt"]
+
+
+@pytest.mark.django_db
+def test_a_portuguese_reader_reads_the_default_choice_in_portuguese():
+    cfg = SiteConfiguration.objects.get_instance()
+
+    with catalog({"Default (%(value)s)": "Predefinição (%(value)s)"}, code="pt"):
+        form = SiteConfigurationForm(
+            instance=cfg, env_locked_fields=set(), field_defaults={"web_search_engine": "DuckDuckGo"}, data=None
+        )
+
+    assert form.fields["web_search_engine"].choices[0] == ("", "Predefinição (DuckDuckGo)")

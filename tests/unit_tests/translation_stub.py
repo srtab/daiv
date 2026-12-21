@@ -18,6 +18,8 @@ from django.apps import apps
 from django.utils import translation
 from django.utils.translation import trans_real
 
+ON_MEANINGS = {"On": "Em", "switch\x04On": "Ligado", "tool filter\x04On": "Ativas", "schedule days\x04On": "Nos dias"}
+
 
 class _StubCatalog(gettext_module.NullTranslations):
     def __init__(self, entries, code):
@@ -27,6 +29,9 @@ class _StubCatalog(gettext_module.NullTranslations):
 
     def gettext(self, message):
         return self._entries.get(message, message)
+
+    def ngettext(self, singular, plural, n):
+        return self.gettext(singular if n == 1 else plural)
 
     def to_language(self):
         return self._code
@@ -44,10 +49,13 @@ def catalog(entries, code="xx"):
 
 
 def shipped(*app_labels, code="pt"):
-    """The single-line entries of the ``code`` catalogs ``app_labels`` ship, for :func:`catalog`."""
+    """The single-line entries of the ``code`` catalogs ``app_labels`` ship, for :func:`catalog`; a plural entry
+    gives its singular and plural ``msgid`` their own forms."""
     entries = {}
     for label in app_labels:
         po = Path(apps.get_app_config(label).path, f"locale/{code}/LC_MESSAGES/django.po").read_text(encoding="utf-8")
         pairs = re.findall(r'^msgid (".+")\nmsgstr (".+")$', po, re.MULTILINE)
+        pairs += re.findall(r'^msgid (".+")\nmsgid_plural (?:".+")\nmsgstr\[0\] (".+")$', po, re.MULTILINE)
+        pairs += re.findall(r'^msgid_plural (".+")\nmsgstr\[0\] (?:".+")\nmsgstr\[1\] (".+")$', po, re.MULTILINE)
         entries |= {ast.literal_eval(msgid): ast.literal_eval(msgstr) for msgid, msgstr in pairs}
     return entries

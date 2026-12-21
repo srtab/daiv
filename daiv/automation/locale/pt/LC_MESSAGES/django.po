@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 01:24+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -17,154 +17,8 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Automation"
-msgstr "Automação"
-
-msgid "Per repository"
-msgstr "Por repositório"
-
-msgid "Pick a model"
-msgstr "Selecionar um modelo"
-
-msgid "Off"
-msgstr "Desligado"
-
-msgid "Repository default"
-msgstr "Predefinição do repositório"
-
-msgid "Site default"
-msgstr "Predefinição do site"
-
-msgid "Each repository’s default"
-msgstr "Predefinição de cada repositório"
-
-msgid "Account default"
-msgstr "Predefinição da conta"
-
-msgid "Use default"
-msgstr "Usar predefinição"
-
-#, python-brace-format
-msgid "Set in {repo}’s .daiv.yml"
-msgstr "Definido no .daiv.yml de {repo}"
-
-msgid "Set by your admin"
-msgstr "Definido pelo seu administrador"
-
-#, python-brace-format
-msgid "Model, {name}"
-msgstr "Modelo, {name}"
-
-#, python-brace-format
-msgid "Model, {name}, {level} effort"
-msgstr "Modelo, {name}, esforço {level}"
-
-#, python-brace-format
-msgid "Search {count} models…"
-msgstr "Pesquisar {count} modelos…"
-
-msgid "Search models…"
-msgstr "Pesquisar modelos…"
-
-msgid "Recent"
-msgstr "Recentes"
-
-#, python-brace-format
-msgid "Default: {level}"
-msgstr "Predefinição: {level}"
-
-msgid "Default: per repository"
-msgstr "Predefinição: por repositório"
-
-#, python-brace-format
-msgid "Use “{text}” as an exact name"
-msgstr "Usar “{text}” como nome exato"
-
-#, python-brace-format
-msgid "Use “{text}” on:"
-msgstr "Usar “{text}” em:"
-
-#, python-brace-format
-msgid "No model matches “{text}”."
-msgstr "Nenhum modelo corresponde a “{text}”."
-
-#, python-brace-format
-msgid "No model matches “{text}”. Use it as an exact name on:"
-msgstr "Nenhum modelo corresponde a “{text}”. Usar como nome exato em:"
-
-msgid "Couldn’t load the models."
-msgstr "Não foi possível carregar os modelos."
-
-#, python-brace-format
-msgid "Couldn’t load {provider}’s models."
-msgstr "Não foi possível carregar os modelos de {provider}."
-
-msgid "No models reported"
-msgstr "Nenhum modelo indicado"
-
-#, python-brace-format
-msgid "{model} on {provider} is no longer available. Pick another."
-msgstr "{model} em {provider} já não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{model} is no longer available. Pick another."
-msgstr "{model} já não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
-msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{repo} uses {model}, which is not available. Pick another."
-msgstr "{repo} usa {model}, que não está disponível. Escolha outro."
-
-msgid "Pick a model first. This site has no default."
-msgstr "Escolha primeiro um modelo. Este site não tem predefinição."
-
-msgid "This model is no longer available. Start a new session to pick another."
-msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."
-
-msgid "Fixed for this session"
-msgstr "Fixo para esta sessão"
-
-msgid "Model"
-msgstr "Modelo"
-
-msgid "Close"
-msgstr "Fechar"
-
-msgid "No model provider is enabled."
-msgstr "Nenhum fornecedor de modelos está ativado."
-
-msgid "Open providers"
-msgstr "Abrir fornecedores"
-
-msgid "No model provider is enabled. Ask an admin to enable one."
-msgstr "Nenhum fornecedor de modelos está ativado. Peça a um administrador para ativar um."
-
-msgid "Search models"
-msgstr "Pesquisar modelos"
-
-msgid "Models"
-msgstr "Modelos"
-
-msgid "Try again"
-msgstr "Tentar novamente"
-
-msgid "Loading models…"
-msgstr "A carregar modelos…"
-
-msgid "Default"
-msgstr "Predefinição"
-
-msgid "All models"
-msgstr "Todos os modelos"
-
-msgid "Back to recent"
-msgstr "Voltar aos recentes"
-
-msgid "Effort"
-msgstr "Esforço"
+msgid "I couldn't publish the changes in these repositories:"
+msgstr "Não consegui publicar as alterações nestes repositórios:"
 
 #, python-format
 msgid "in the main repository `%(slug)s`"
@@ -259,12 +113,24 @@ msgstr "Não consegui publicar as alterações no repositório principal `%(slug
 msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). Its submodules were published on their own, and their results stand."
 msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os seus submódulos foram publicados separadamente, e os resultados destes mantêm-se."
 
-msgid "I couldn't publish the changes in these repositories:"
-msgstr "Não consegui publicar as alterações nestes repositórios:"
-
 #, python-format
 msgid "Failed to execute `%(command)s`."
 msgstr "Não foi possível executar `%(command)s`."
+
+#, python-format
+msgid "Empty model name in spec '%(spec)s'"
+msgstr "Nome de modelo vazio na especificação '%(spec)s'"
+
+msgid "(no providers configured)"
+msgstr "(nenhum fornecedor configurado)"
+
+#, python-format
+msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: %(prefixes)s"
+msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: %(prefixes)s"
+
+#, python-format
+msgid "Unknown/Unsupported provider for model %(spec)s"
+msgstr "Fornecedor desconhecido ou não suportado para o modelo %(spec)s"
 
 #, python-format
 msgid "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). Please check it and re-run the pipeline manually if it does not."
@@ -294,6 +160,78 @@ msgstr "**Fazer merge primeiro** (submódulos para os quais este pull request ap
 
 msgid "**Related pull requests** (same DAIV session):"
 msgstr "**Pull requests relacionados** (mesma sessão do DAIV):"
+
+#, python-format
+msgid "Provider '%(slug)s' is disabled. Enable it or pick a model from another provider."
+msgstr "O fornecedor '%(slug)s' está desativado. Ative-o ou escolha um modelo de outro fornecedor."
+
+#, python-format
+msgid "Invalid thinking level '%(level)s'. Valid: %(levels)s."
+msgstr "Nível de raciocínio inválido '%(level)s'. Válidos: %(levels)s."
+
+#, python-format
+msgid "No agent model specified and no system default is configured, and these repositories set none in .daiv.yml: %(repos)s. Pass `agent_model` explicitly, or ask an administrator to set the system default."
+msgstr "Não foi indicado nenhum modelo de agente, não há predefinição do sistema configurada e estes repositórios não definem nenhum no .daiv.yml: %(repos)s. Indique `agent_model` explicitamente ou peça a um administrador que defina a predefinição do sistema."
+
+msgid "No agent model specified and no system default is configured. Pass `agent_model` explicitly, or ask an administrator to set the system default."
+msgstr "Não foi indicado nenhum modelo de agente e não há predefinição do sistema configurada. Indique `agent_model` explicitamente ou peça a um administrador que defina a predefinição do sistema."
+
+msgid "Automation"
+msgstr "Automação"
+
+msgid "Per repository"
+msgstr "Por repositório"
+
+msgid "Pick a model"
+msgstr "Selecionar um modelo"
+
+msgid "This model is no longer available. Start a new session to pick another."
+msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."
+
+msgid "Fixed for this session"
+msgstr "Fixo para esta sessão"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "No model provider is enabled."
+msgstr "Nenhum fornecedor de modelos está ativado."
+
+msgid "Open providers"
+msgstr "Abrir fornecedores"
+
+msgid "No model provider is enabled. Ask an admin to enable one."
+msgstr "Nenhum fornecedor de modelos está ativado. Peça a um administrador para ativar um."
+
+msgid "Search models"
+msgstr "Pesquisar modelos"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Try again"
+msgstr "Tentar novamente"
+
+msgid "Loading models…"
+msgstr "A carregar modelos…"
+
+msgid "Default"
+msgstr "Predefinição"
+
+msgid "All models"
+msgstr "Todos os modelos"
+
+msgid "Back to recent"
+msgstr "Voltar aos recentes"
+
+msgid "Effort"
+msgstr "Esforço"
+
+msgid "Use default"
+msgstr "Usar predefinição"
 
 #, python-format
 msgid "Opened because the source branch `%(branch)s` of %(url)s (!%(iid)s) is protected on the remote, or its protection couldn't be checked."
@@ -349,3 +287,100 @@ msgstr "Este repositório ainda não tem um ficheiro [`%(context_file_name)s`](h
 
 msgid "Create an issue to track this"
 msgstr "Criar uma issue para acompanhar isto"
+
+#, python-format
+#~ msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: (no providers configured)"
+#~ msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: (nenhum fornecedor configurado)"
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
+
+#~ msgid "Repository default"
+#~ msgstr "Predefinição do repositório"
+
+#~ msgid "Site default"
+#~ msgstr "Predefinição do site"
+
+#~ msgid "Each repository’s default"
+#~ msgstr "Predefinição de cada repositório"
+
+#~ msgid "Account default"
+#~ msgstr "Predefinição da conta"
+
+#, python-brace-format
+#~ msgid "Set in {repo}’s .daiv.yml"
+#~ msgstr "Definido no .daiv.yml de {repo}"
+
+#~ msgid "Set by your admin"
+#~ msgstr "Definido pelo seu administrador"
+
+#, python-brace-format
+#~ msgid "Model, {name}"
+#~ msgstr "Modelo, {name}"
+
+#, python-brace-format
+#~ msgid "Model, {name}, {level} effort"
+#~ msgstr "Modelo, {name}, esforço {level}"
+
+#, python-brace-format
+#~ msgid "Search {count} models…"
+#~ msgstr "Pesquisar {count} modelos…"
+
+#~ msgid "Search models…"
+#~ msgstr "Pesquisar modelos…"
+
+#~ msgid "Recent"
+#~ msgstr "Recentes"
+
+#, python-brace-format
+#~ msgid "Default: {level}"
+#~ msgstr "Predefinição: {level}"
+
+#~ msgid "Default: per repository"
+#~ msgstr "Predefinição: por repositório"
+
+#, python-brace-format
+#~ msgid "Use “{text}” as an exact name"
+#~ msgstr "Usar “{text}” como nome exato"
+
+#, python-brace-format
+#~ msgid "Use “{text}” on:"
+#~ msgstr "Usar “{text}” em:"
+
+#, python-brace-format
+#~ msgid "No model matches “{text}”."
+#~ msgstr "Nenhum modelo corresponde a “{text}”."
+
+#, python-brace-format
+#~ msgid "No model matches “{text}”. Use it as an exact name on:"
+#~ msgstr "Nenhum modelo corresponde a “{text}”. Usar como nome exato em:"
+
+#~ msgid "Couldn’t load the models."
+#~ msgstr "Não foi possível carregar os modelos."
+
+#, python-brace-format
+#~ msgid "Couldn’t load {provider}’s models."
+#~ msgstr "Não foi possível carregar os modelos de {provider}."
+
+#~ msgid "No models reported"
+#~ msgstr "Nenhum modelo indicado"
+
+#, python-brace-format
+#~ msgid "{model} on {provider} is no longer available. Pick another."
+#~ msgstr "{model} em {provider} já não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{model} is no longer available. Pick another."
+#~ msgstr "{model} já não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
+#~ msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{repo} uses {model}, which is not available. Pick another."
+#~ msgstr "{repo} usa {model}, que não está disponível. Escolha outro."
+
+#~ msgid "Pick a model first. This site has no default."
+#~ msgstr "Escolha primeiro um modelo. Este site não tem predefinição."

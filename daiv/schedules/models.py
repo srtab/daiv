@@ -12,6 +12,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
 from django.utils.formats import date_format, time_format
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from croniter import croniter
@@ -582,7 +583,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             if self.run_at is None:
                 raise ValueError("ONCE frequency requires a run_at value")
             if self.run_at <= timezone.now() - RUN_AT_GRACE:
-                raise ValueError("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)")
+                raise ValueError(gettext("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)"))
             self.next_run_at = self.run_at
             return ["next_run_at"]
 

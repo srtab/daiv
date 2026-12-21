@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-02 17:41+0100\n"
+"POT-Creation-Date: 2026-12-20 19:39+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,22 +18,13 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Off"
-msgstr "Desligado"
-
-msgid "Locked by environment variable"
-msgstr "Bloqueado por variável de ambiente"
-
-msgid "Saved with the rest of this page"
-msgstr "Guardado com o resto desta página"
+#, python-format
+msgid "“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."
+msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."
 
 #, python-format
 msgid "Unsupported model: %(m)s."
 msgstr "Modelo não suportado: %(m)s."
-
-#, python-format
-msgid "Provider '%(s)s' is not configured."
-msgstr "O fornecedor '%(s)s' não está configurado."
 
 #, python-format
 msgid "Provider '%(s)s' is disabled. Enable it in the Providers section."
@@ -42,6 +33,13 @@ msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores.
 #, python-format
 msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
 msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
+
+msgid "Locked by environment variable"
+msgstr "Bloqueado por variável de ambiente"
+
+#, python-format
+msgid "Default (%(value)s)"
+msgstr "Predefinição (%(value)s)"
 
 msgid "Tavily requires an API key. Set the web search API key below or via environment variable."
 msgstr "O Tavily requer uma chave API. Defina a chave API de pesquisa web abaixo ou através de variável de ambiente."
@@ -62,6 +60,21 @@ msgstr "Não foi possível contactar o Telegram para verificar o token do bot; f
 msgid "Could not verify the bot token; it was saved unverified. Check the server logs."
 msgstr "Não foi possível verificar o token do bot; foi guardado sem verificação. Consulte os registos do servidor."
 
+msgid "Web Search API key"
+msgstr "Chave API da Pesquisa Web"
+
+msgid "Sandbox API key"
+msgstr "Chave API da sandbox"
+
+msgid "Auth Client Secret"
+msgstr "Segredo do Cliente de Autenticação"
+
+msgid "Rocketchat Auth Token"
+msgstr "Token de Autenticação do Rocketchat"
+
+msgid "Telegram Bot Token"
+msgstr "Token do Bot do Telegram"
+
 msgid "API key for Tavily web search engine."
 msgstr "Chave API do motor de pesquisa web Tavily."
 
@@ -76,6 +89,13 @@ msgstr "Token de acesso pessoal da conta Rocket.Chat (X-Auth-Token)."
 
 msgid "Bot token issued by @BotFather, in the form 123456:ABC-DEF."
 msgstr "Token do bot emitido pelo @BotFather, no formato 123456:ABC-DEF."
+
+msgid "Run's model"
+msgstr "Modelo da execução"
+
+#, python-format
+msgid "Unknown thinking level: %(l)s."
+msgstr "Nível de raciocínio desconhecido: %(l)s."
 
 msgid "header value"
 msgstr "valor do cabeçalho"
@@ -161,14 +181,32 @@ msgstr "O fornecedor bloqueado '%s' não pode ser eliminado."
 msgid "Duplicate slug: %s"
 msgstr "Slug duplicado: %s"
 
+#, python-format
+msgid "DAIV can't use %(model)s now. Pick another model."
+msgstr "O DAIV não pode usar %(model)s agora. Escolha outro modelo."
+
+msgid "Subagent models"
+msgstr "Modelos dos subagentes"
+
+msgid "The subagents every run can delegate to. A repository's .daiv.yml can override an entry."
+msgstr "Os subagentes a que qualquer execução pode delegar. O .daiv.yml de um repositório pode substituir uma entrada."
+
+#, python-format
+msgid "Set by %(var)s. Unset it to edit them here."
+msgstr "Definidos por %(var)s. Remova-a para os editar aqui."
+
+#, python-format
+msgid "Skill models, and the models of the code-review detectors, are set on each skill's page in <a href=\"%(url)s\" class=\"link\">Skills</a>."
+msgstr "Os modelos das competências, e os dos detetores de revisão de código, definem-se na página de cada competência, em <a href=\"%(url)s\" class=\"link\">Competências</a>."
+
 msgid "Configuration section"
-msgstr ""
+msgstr "Secção da configuração"
 
 msgid "Section"
-msgstr ""
+msgstr "Secção"
 
-msgid "Configure model providers. Reach a model from agent config via the form"
-msgstr "Configure os fornecedores de modelos. Alcance um modelo a partir da configuração do agente através do formulário"
+msgid "Configure model providers. Reach a model from agent config via the form <code class=\"font-mono text-text\">slug:model_name</code>."
+msgstr "Configure os fornecedores de modelos. Indique um modelo na configuração do agente na forma <code class=\"font-mono text-text\">slug:model_name</code>."
 
 msgid "Providers could not be saved — please fix the errors below:"
 msgstr "Não foi possível guardar os fornecedores — corrija os erros abaixo:"
@@ -176,14 +214,24 @@ msgstr "Não foi possível guardar os fornecedores — corrija os erros abaixo:"
 msgid "new row"
 msgstr "nova linha"
 
+msgctxt "providers"
 msgid "Built-in"
-msgstr "Integrado"
+msgstr "Integrados"
 
 msgid "Custom"
 msgstr "Personalizado"
 
 msgid "Add custom provider"
 msgstr "Adicionar fornecedor personalizado"
+
+msgid "Sandbox runtime"
+msgstr "Runtime da sandbox"
+
+msgid "Reported by the sandbox node that answered, not set here. <code class=\"font-mono\">runsc</code> is gVisor; <code class=\"font-mono\">runc</code> shares the host kernel with the code the agent runs."
+msgstr "Indicado pelo nó da sandbox que respondeu, não definido aqui. <code class=\"font-mono\">runsc</code> é o gVisor; <code class=\"font-mono\">runc</code> partilha o kernel do anfitrião com o código que o agente executa."
+
+msgid "Runs use the default until you pick another model."
+msgstr "As execuções usam a predefinição até escolher outro modelo."
 
 msgid "Telegram bot username"
 msgstr "Nome de utilizador do bot do Telegram"
@@ -193,16 +241,6 @@ msgstr "Ainda não obtido — guarde este grupo com um token de bot válido, ou 
 
 msgid "Read from Telegram with getMe, not typed. The connect link on the notification channels page needs it."
 msgstr "Lido do Telegram com getMe, não escrito à mão. O link de ligação na página de canais de notificação precisa dele."
-
-msgid "Sandbox runtime"
-msgstr "Runtime da sandbox"
-
-msgid "Reported by the sandbox node that answered, not set here. <code class=\"font-mono\">runsc</code> is gVisor; <code class=\"font-mono\">runc</code> shares the host kernel with the code the agent runs."
-msgstr "Indicado pelo nó da sandbox que respondeu, não definido aqui. <code class=\"font-mono\">runsc</code> é o gVisor; <code class=\"font-mono\">runc</code> partilha o kernel do anfitrião com o código que o agente executa."
-
-#, python-format
-msgid "The sandbox service reports: %(clock_warning)s"
-msgstr "O serviço de sandbox indica: %(clock_warning)s"
 
 msgid "Per-domain auth headers"
 msgstr "Cabeçalhos de autenticação por domínio"
@@ -215,6 +253,15 @@ msgstr "Nenhum cabeçalho configurado através de DAIV_WEB_FETCH_AUTH_HEADERS."
 
 msgid "Add header"
 msgstr "Adicionar cabeçalho"
+
+msgid "Saved with the rest of this page"
+msgstr "Guardado com o resto desta página"
+
+msgid "Clear"
+msgstr "Limpar"
+
+msgid "Stored:"
+msgstr "Armazenado:"
 
 msgid "Reorder"
 msgstr "Reordenar"
@@ -270,11 +317,68 @@ msgstr "Apenas para fornecedores do tipo OpenAI. Ative para servidores que expõ
 msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Insecure — prefer mounting the CA into the daiv containers."
 msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Inseguro — prefira montar a CA nos contentores do daiv."
 
-msgid "Clear"
-msgstr "Limpar"
+msgid "Configuration"
+msgstr "Configuração"
 
-msgid "Stored:"
-msgstr "Armazenado:"
+msgid "Manage global settings. Per-repository overrides via <code class=\"rounded bg-surface-3 px-1.5 py-0.5 text-sm text-text\">.daiv.yml</code>."
+msgstr "Faça a gestão das definições globais. Substituições por repositório através do <code class=\"rounded bg-surface-3 px-1.5 py-0.5 text-sm text-text\">.daiv.yml</code>."
+
+msgid "Configuration sections"
+msgstr "Secções da configuração"
+
+#, python-format
+msgid "The sandbox service reports: %(clock_warning)s"
+msgstr "O serviço de sandbox indica: %(clock_warning)s"
+
+msgid "Save configuration"
+msgstr "Guardar configuração"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Models"
+msgstr "Modelos"
+
+msgid "Applies in every repository; a repository's <code class=\"rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">.daiv.yml</code> can override any entry."
+msgstr "Aplica-se em todos os repositórios; o <code class=\"rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">.daiv.yml</code> de um repositório pode substituir qualquer entrada."
+
+#, python-format
+msgid "Skill models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
+msgstr "Os modelos das competências são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
+
+msgid "Detectors"
+msgstr "Detetores"
+
+msgid "Subagents shipped in this skill's <span class=\"font-mono text-[12px]\">agents/</span> folder. Each runs on its own model and thinking level when set, else the skill's, else the run's."
+msgstr "Subagentes incluídos na pasta <span class=\"font-mono text-[12px]\">agents/</span> desta competência. Cada um corre no seu próprio modelo e nível de raciocínio, quando definidos, senão nos da competência, senão nos da execução."
+
+#, python-format
+msgid "Subagent models are set by <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Unset it to edit them here."
+msgstr "Os modelos dos subagentes são definidos por <code class=\"font-mono text-[12px] text-text\">%(var)s</code>. Remova-a para os editar aqui."
+
+msgid "Default: what the skill or detector file declares, else the skill's for a detector, else the run's."
+msgstr "Predefinição: o que o ficheiro da competência ou do detetor declara, senão o da competência para um detetor, senão o da execução."
+
+msgid "Default: what the skill file declares, else the run's."
+msgstr "Predefinição: o que o ficheiro da competência declara, senão o da execução."
+
+msgid "Save models"
+msgstr "Guardar modelos"
+
+msgid "A subagent only repositories define"
+msgstr "Um subagente que só os repositórios definem"
+
+msgid "A skill only repositories define"
+msgstr "Uma competência que só os repositórios definem"
+
+msgid "Configuration saved."
+msgstr "Configuração guardada."
+
+msgid "Open-ended work the agent hands off"
+msgstr "Trabalho em aberto que o agente delega"
+
+msgid "Read-only codebase search"
+msgstr "Pesquisa no código só de leitura"
 
 msgid "(new)"
 msgstr "(novo)"
@@ -282,13 +386,22 @@ msgstr "(novo)"
 msgid "Telegram synchronisation failed; check the server logs."
 msgstr "A sincronização com o Telegram falhou; consulte os registos do servidor."
 
-#, python-format
-msgid "“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."
-msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."
+msgid "Serves the run from the moment {} is invoked until the next message."
+msgstr "Serve a execução desde o momento em que {} é invocada até à mensagem seguinte."
+
+msgid "Its SKILL.md declares {}."
+msgstr "O seu SKILL.md declara {}."
+
+msgid "Skill"
+msgstr "Competência"
+
+msgid "Models saved."
+msgstr "Modelos guardados."
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
 
 #, python-format
-msgid "DAIV can't use %(model)s now. Pick another model."
-msgstr "O DAIV não pode usar %(model)s agora. Escolha outro modelo."
-
-msgid "Configuration saved."
-msgstr "Configuração guardada."
+#~ msgid "Provider '%(s)s' is not configured."
+#~ msgstr "O fornecedor '%(s)s' não está configurado."

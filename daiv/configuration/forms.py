@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import transaction
 from django.forms.models import BaseModelFormSet, modelformset_factory
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
@@ -24,6 +25,7 @@ from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
+    THINKING_OFF_LABEL,
     Provider,
     ProviderType,
     SiteConfiguration,
@@ -85,7 +87,7 @@ class _NetworkListField(forms.CharField):
                 networks.append(str(parse_network(entry)))
             except ValueError:
                 raise forms.ValidationError(
-                    _("\u201c%(value)s\u201d is not a network in CIDR notation, such as 10.20.0.0/16."),
+                    _("“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."),
                     code="invalid",
                     params={"value": entry},
                 ) from None
@@ -340,7 +342,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                field_obj.choices = [("", ""), (THINKING_OFF, _("Off")), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
+                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
                 field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]
 
             widget = field_obj.widget
@@ -420,7 +422,7 @@ class SiteConfigurationForm(forms.ModelForm):
             elif isinstance(widget, forms.Select) and hasattr(field_obj, "choices"):
                 choices = list(field_obj.choices)
                 if choices and choices[0][0] == "":
-                    choices[0] = ("", f"Default ({default_str})")
+                    choices[0] = ("", gettext("Default (%(value)s)") % {"value": default_str})
                     field_obj.choices = choices
             elif (
                 isinstance(widget, forms.CheckboxInput) and self.instance and getattr(self.instance, name, None) is None
@@ -610,8 +612,15 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _secret_label(name: str) -> str:
-        return name.replace("_", " ").replace("api key", "API key").title().replace("Api Key", "API key")
+    def _secret_label(name: str) -> StrOrPromise | None:
+        labels: dict[str, StrOrPromise] = {
+            "web_search_api_key": _("Web Search API key"),
+            "sandbox_api_key": _("Sandbox API key"),
+            "auth_client_secret": _("Auth Client Secret"),
+            "rocketchat_auth_token": _("Rocketchat Auth Token"),
+            "telegram_bot_token": _("Telegram Bot Token"),
+        }
+        return labels.get(name)
 
     @staticmethod
     def _secret_help_text(name: str) -> str:

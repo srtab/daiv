@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags l10n session_tags static %}
 
-{% block title %}{% if session.title %}{{ session.title }} — {% endif %}DAIV Sessions{% endblock %}
+{% block title %}{% if session.title %}{{ session.title }} — {% endif %}{% translate "DAIV Sessions" %}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet"

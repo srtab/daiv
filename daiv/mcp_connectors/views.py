@@ -11,6 +11,7 @@ from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect, J
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import RedirectView
@@ -341,7 +342,7 @@ class MCPServerTestView(LoginRequiredMixin, View):
             request.POST, prefix="headers", form_kwargs={"literal_only": not request.user.is_admin}
         )
         if not formset.is_valid():
-            return JsonResponse({"ok": False, "error": "invalid headers"}, status=400)
+            return JsonResponse({"ok": False, "error": gettext("invalid headers")}, status=400)
         # Re-testing a saved server: the form blanks preserved literal values (see
         # _existing_headers_for_formset), so resolve them from the stored row here —
         # otherwise a blank "preserve existing" secret would probe without it and fail.
@@ -363,12 +364,15 @@ class MCPServerTestView(LoginRequiredMixin, View):
                         obj.pk,
                     )
                     return JsonResponse(
-                        {"ok": False, "error": "stored headers could not be decrypted; reset them before testing"},
+                        {
+                            "ok": False,
+                            "error": gettext("stored headers could not be decrypted; reset them before testing"),
+                        },
                         status=400,
                     )
         headers = build_headers_from_formset(formset, existing=existing_headers)
         if not request.user.is_admin and any(h.get("mode") == MCPServer.HeaderMode.ENV_REF for h in headers):
-            return JsonResponse({"ok": False, "error": "env_ref headers are not allowed"}, status=400)
+            return JsonResponse({"ok": False, "error": gettext("env_ref headers are not allowed")}, status=400)
         payload = {"transport": transport, "url": url, "headers": headers, "public_only": not global_probe}
         started = time.monotonic()
         result = async_to_sync(services.test_connection)(payload)

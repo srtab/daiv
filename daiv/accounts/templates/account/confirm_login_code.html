@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
-{% block title %}Enter code — DAIV{% endblock %}
+{% block title %}{% translate "Enter code" %} — DAIV{% endblock %}
 
 {% block meta_description %}{% endblock %}
 
@@ -22,9 +22,9 @@
             <div class="empty-state__icon text-text-muted">
                 {% icon "envelope" "h-5 w-5" %}
             </div>
-            <h2 class="empty-state__title">Check your email</h2>
+            <h2 class="empty-state__title">{% translate "Check your email" %}</h2>
             <p class="empty-state__body">
-                We sent a login code to your inbox.<br>Enter it below to continue.
+                {% blocktranslate trimmed %}We sent a login code to your inbox.<br>Enter it below to continue.{% endblocktranslate %}
             </p>
         </div>
 
@@ -43,12 +43,12 @@
                            {% if field.field.required %}required{% endif %}
                            autocomplete="one-time-code"
                            inputmode="numeric"
-                           placeholder="Enter code"
+                           placeholder="{% translate "Enter code" %}"
                            class="py-3.5 text-center font-mono text-lg font-semibold tracking-[0.3em] tabular-nums">
                 </div>
                 {% endfor %}
                 <button type="submit" class="btn-accent w-full px-4 py-3">
-                    Verify &amp; sign in
+                    {% translate "Verify &amp; sign in" %}
                 </button>
             </div>
         </form>
@@ -58,7 +58,7 @@
               class="animate-fade-up mt-6 text-center text-[14px]" style="animation-delay: 220ms">
             {% csrf_token %}
             <input type="hidden" name="next" value="{% url 'account_login' %}">
-            <button type="submit" class="auth-link">Back to sign in</button>
+            <button type="submit" class="auth-link">{% translate "Back to sign in" %}</button>
         </form>
     </div>
 </div>

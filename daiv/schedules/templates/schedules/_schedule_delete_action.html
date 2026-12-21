@@ -1,6 +1,6 @@
-{% load icon_tags %}
+{% load i18n icon_tags %}
 <a href="{% url 'schedule_delete' schedule.pk %}"
    class="card__menu-item card__menu-item--danger">
     {% icon "trash" "h-4 w-4 shrink-0" %}
-    Delete
+    {% translate "Delete" %}
 </a>

@@ -25,7 +25,7 @@ from codebase.models import RepositoryAccess, ServiceAccountRepository
 from tests.unit_tests.conftest import choose_language
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
-from tests.unit_tests.translation_stub import catalog
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 @pytest.fixture
@@ -110,7 +110,10 @@ class TestAPIKeyListView:
         APIKey.objects.filter(pk=api_key.pk).update(expires_at=datetime(2027, 3, 9, 12, 0, tzinfo=UTC))
         choose_language(user, "pt")
 
-        assert "Expires 09/03/2027" in logged_in_client.get(reverse("api_keys")).content.decode()
+        with catalog({}, code="pt"):
+            page = logged_in_client.get(reverse("api_keys")).content.decode()
+
+        assert "Expires 09/03/2027" in page
 
 
 @pytest.mark.django_db
@@ -516,6 +519,45 @@ class TestConfirmLoginCodePage:
 
         assert landed.status_code == 200
         assert landed.request["PATH_INFO"] == reverse("account_login")
+
+
+@pytest.mark.django_db
+class TestSignInPagesInTheInstanceDefault:
+    def test_the_sign_in_page_and_its_passkey_option_read_in_portuguese(self, portuguese_default):
+        with catalog(shipped("accounts"), code="pt"):
+            page = BeautifulSoup(Client().get(reverse("account_login")).content, "html.parser")
+
+        assert page.html["lang"] == "pt"
+        assert page.select_one(".auth-lede").get_text(strip=True) == "Inicie sessão na sua conta"
+        assert "Iniciar sessão com uma chave de acesso" in page.select_one("#passkey_login").get_text()
+
+    def test_the_email_code_pages_read_in_portuguese(self, portuguese_default):
+        client = Client()
+
+        with catalog(shipped("accounts"), code="pt"):
+            request_page = BeautifulSoup(client.get(reverse("account_request_login_code")).content, "html.parser")
+            client.post(reverse("account_request_login_code"), {"email": "nobody@test.com"})
+            code_page = BeautifulSoup(client.get(reverse("account_confirm_login_code")).content, "html.parser")
+
+        assert request_page.select_one("form button[type=submit]").get_text(strip=True) == (
+            "Enviar código de autenticação"
+        )
+        assert code_page.select_one(".empty-state__title").get_text(strip=True) == "Verifique o seu email"
+
+    def test_a_wrong_code_reads_allauths_error_in_portuguese(self, portuguese_default):
+        from allauth.account.models import EmailAddress
+
+        # Its own address: allauth takes 3 code requests per address a minute, and other tests use member@test.com.
+        user = User.objects.create_user(username="wrong-code", email="wrong-code@test.com", password="x")  # noqa: S106
+        EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
+        client = Client()
+
+        with catalog({"Incorrect code.": "Código incorreto (stub)."}, code="pt"):
+            client.post(reverse("account_request_login_code"), {"email": user.email})
+            response = client.post(reverse("account_confirm_login_code"), {"code": "AAAA-AAAA"})
+
+        assert response.status_code == 200
+        assert "Código incorreto (stub)." in response.content.decode()
 
 
 @pytest.mark.django_db

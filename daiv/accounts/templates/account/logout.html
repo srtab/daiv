@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Sign out — DAIV{% endblock %}
+{% block title %}{% translate "Sign out" %} — DAIV{% endblock %}
 
 {% block meta_description %}{% endblock %}
 
@@ -12,16 +13,16 @@
 <div class="auth-page">
     <div class="auth-card">
         <div class="animate-fade-up text-center">
-            <h2 class="empty-state__title">Sign out</h2>
-            <p class="empty-state__body">Are you sure you want to sign out?</p>
+            <h2 class="empty-state__title">{% translate "Sign out" %}</h2>
+            <p class="empty-state__body">{% translate "Are you sure you want to sign out?" %}</p>
         </div>
         <form method="post" class="animate-fade-up mt-6 flex gap-3" style="animation-delay: 80ms">
             {% csrf_token %}
             <a href="{% url 'dashboard' %}" class="btn-secondary flex-1 px-4 py-3">
-                Cancel
+                {% translate "Cancel" %}
             </a>
             <button type="submit" class="btn-accent flex-1 px-4 py-3">
-                Sign out
+                {% translate "Sign out" %}
             </button>
         </form>
     </div>

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.utils.translation import gettext
+
 from core.models import Provider, ProviderType
 
 # langchain-anthropic and langchain-google-genai don't expose ``http_client`` /
@@ -46,21 +48,22 @@ def parse_model_spec(model_spec: str) -> ResolvedProvider:
     if ":" in model_spec:
         prefix, model_name = model_spec.split(":", 1)
         if not model_name.strip():
-            raise ValueError(f"Empty model name in spec '{model_spec}'")
+            raise ValueError(gettext("Empty model name in spec '%(spec)s'") % {"spec": model_spec})
         if prefix == "google" and "google_genai" in rows_by_slug:
             return ResolvedProvider(row=rows_by_slug["google_genai"], model_name=model_name)
         if prefix in rows_by_slug:
             return ResolvedProvider(row=rows_by_slug[prefix], model_name=model_name)
+        prefixes = ", ".join(sorted(rows_by_slug)) or gettext("(no providers configured)")
         raise ValueError(
-            f"Unknown provider prefix '{prefix}' in model spec '{model_spec}'. "
-            f"Valid prefixes: {', '.join(sorted(rows_by_slug)) or '(no providers configured)'}"
+            gettext("Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: %(prefixes)s")
+            % {"prefix": prefix, "spec": model_spec, "prefixes": prefixes}
         )
 
     for prefixes, target_slug in _BARE_NAME_HEURISTICS:
         if model_spec.startswith(prefixes) and target_slug in rows_by_slug:
             return ResolvedProvider(row=rows_by_slug[target_slug], model_name=model_spec)
 
-    raise ValueError(f"Unknown/Unsupported provider for model {model_spec}")
+    raise ValueError(gettext("Unknown/Unsupported provider for model %(spec)s") % {"spec": model_spec})
 
 
 def canonical_model_spec(model_spec: str) -> str:

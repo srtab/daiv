@@ -32,6 +32,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format, number_format
 from django.utils.http import urlencode
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_ALL, SessionFilter, local_midnight
@@ -210,7 +211,7 @@ def _relative_change(
 
 def _rate_change(current, previous, *, better: Literal["up", "down"] | None = None) -> dict | None:
     """``_change`` of a percentage: the move in points, the earlier figure a percentage."""
-    return _change(current, previous, unit=" pts", was_unit="%", better=better)
+    return _change(current, previous, unit=" " + gettext("pts"), was_unit="%", better=better)
 
 
 def _count_change(current: int, previous: int | None) -> dict | None:

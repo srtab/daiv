@@ -8,6 +8,7 @@ import uuid
 from django import forms
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.site_settings import site_settings
 from sandbox_envs.models import _ENV_VAR_NAME_RE, _REPO_ID_RE, ENV_VARS_MAX_ENTRIES, SandboxEnvironment, Visibility
@@ -17,6 +18,7 @@ logger = logging.getLogger("daiv.sandbox_envs")
 MIB = 2**20
 GIB = 2**30
 _MEMORY_UNITS = {"MiB": MIB, "GiB": GIB}
+_SWITCH_CHOICES = [("on", pgettext_lazy("switch", "On")), ("off", pgettext_lazy("switch", "Off"))]
 # Valid HTTP field-name token (RFC 7230 §3.2.6). Rejects whitespace, ':' and control
 # chars so a crafted header name can't smuggle a CR/LF header-injection into the sidecar.
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
@@ -49,10 +51,10 @@ class SandboxEnvironmentForm(forms.ModelForm):
     egress_json = forms.CharField(required=False, widget=forms.HiddenInput())
     memory_value = forms.IntegerField(required=False, min_value=1)
     memory_unit = forms.ChoiceField(required=False, choices=[("MiB", "MiB"), ("GiB", "GiB")], initial="MiB")
-    network_choice = forms.ChoiceField(required=False, choices=[("on", _("On")), ("off", _("Off"))], initial="off")
+    network_choice = forms.ChoiceField(required=False, choices=_SWITCH_CHOICES, initial="off")
     browser_choice = forms.ChoiceField(
         required=False,
-        choices=[("on", _("On")), ("off", _("Off"))],
+        choices=_SWITCH_CHOICES,
         initial="off",
         help_text=_(
             "Lets the agent open pages in a headless browser beside the sandbox, when the site's Browser setting is "

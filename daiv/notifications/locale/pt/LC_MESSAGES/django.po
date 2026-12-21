@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 18:09+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -381,7 +381,7 @@ msgid "CI still failing"
 msgstr "A CI continua a falhar"
 
 msgid "Can't run"
-msgstr "Não pode ser executado"
+msgstr "Não pode executar"
 
 msgid "Key expiring"
 msgstr "Chave a expirar"
@@ -571,9 +571,6 @@ msgstr "há %(since)s"
 msgid "Unread"
 msgstr "Não lidas"
 
-msgid "ago"
-msgstr "atrás"
-
 #, python-format
 msgid "%(channel)s not delivered"
 msgstr "%(channel)s: não entregue"
@@ -626,8 +623,9 @@ msgstr "Nada precisa de si neste momento"
 msgid "See unread updates"
 msgstr "Ver atualizações por ler"
 
+msgctxt "notifications"
 msgid "All"
-msgstr "Tudo"
+msgstr "Todas"
 
 msgid "No unread updates."
 msgstr "Não há atualizações por ler."
@@ -656,6 +654,9 @@ msgstr "Parei após {attempts} tentativas e a CI continua a falhar: {names}."
 #, python-brace-format
 msgid "Pipeline: {url}"
 msgstr "Pipeline: {url}"
+
+#~ msgid "ago"
+#~ msgstr "atrás"
 
 #~ msgid "Always"
 #~ msgstr "Sempre"

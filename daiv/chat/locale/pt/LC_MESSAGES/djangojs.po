@@ -896,7 +896,7 @@ msgstr "O que acontece a seguir, por ordem. As atualizações sob a próxima exe
 
 msgctxt "who a queued run is for"
 msgid "you"
-msgstr "você"
+msgstr "si"
 
 msgid "Next run · as %(who)s"
 msgstr "Próxima execução · como %(who)s"

@@ -1,16 +1,16 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}Add passkey — DAIV{% endblock %}
+{% block title %}{% translate "Add passkey" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Add passkey</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Add passkey" %}</h1>
         <p class="page-lede">
-            You'll be asked to confirm with Touch ID, Windows Hello, or your security key.
+            {% translate "You'll be asked to confirm with Touch ID, Windows Hello, or your security key." %}
         </p>
     </div>
 </div>
@@ -25,11 +25,11 @@
     <div class="space-y-4">
         <div>
             <label for="{{ form.name.auto_id }}" class="field-label mb-1.5">
-                Name
+                {% translate "Name" %}
             </label>
             <input type="text" name="{{ form.name.html_name }}" id="{{ form.name.auto_id }}"
                    value="{{ form.name.value|default:'' }}" maxlength="150"
-                   placeholder="e.g. MacBook Touch ID" class="w-full">
+                   placeholder="{% translate "e.g. MacBook Touch ID" %}" class="w-full">
             {% if form.name.errors %}
             <p class="field-error">{{ form.name.errors }}</p>
             {% elif form.name.help_text %}
@@ -43,9 +43,9 @@
             <input type="checkbox" name="{{ form.passwordless.html_name }}" id="{{ form.passwordless.auto_id }}"
                    class="mt-0.5">
             <span>
-                <span class="block text-[14px] font-medium text-text-strong">Use for passwordless sign-in</span>
+                <span class="block text-[14px] font-medium text-text-strong">{% translate "Use for passwordless sign-in" %}</span>
                 <span class="mt-0.5 block text-[12px] leading-relaxed text-text-muted">
-                    Lets you sign in with just this key. Requires biometrics or a PIN.
+                    {% translate "Lets you sign in with just this key. Requires biometrics or a PIN." %}
                 </span>
             </span>
         </label>
@@ -54,9 +54,9 @@
     <div class="mt-6 flex items-center gap-3">
         <button type="button" id="mfa_webauthn_add" class="btn-accent">
             {% icon "key" "h-4 w-4" %}
-            Add passkey
+            {% translate "Add passkey" %}
         </button>
-        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">Cancel</a>
+        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
 

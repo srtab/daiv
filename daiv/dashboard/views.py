@@ -14,6 +14,7 @@ from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
+from django.utils.translation import gettext
 from django.views.generic import DetailView, ListView, TemplateView, View
 
 from notifications.needs_you import NeedsYou
@@ -379,7 +380,7 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Users", "url": reverse("user_list")},
+            {"label": gettext("Users"), "url": reverse("user_list")},
             {"label": self.object.name, "url": None, "rename_event": "service-account-renamed"},
         ]
 

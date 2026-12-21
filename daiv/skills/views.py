@@ -13,7 +13,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import AdminRequiredMixin
-from core.models import THINKING_OFF, ThinkingLevelChoices
+from core.models import THINKING_OFF, THINKING_OFF_LABEL, ThinkingLevelChoices
 from core.site_settings import site_settings
 from core.utils import short_model_name
 from skills.constants import ZIPS_DIR
@@ -31,7 +31,7 @@ logger = logging.getLogger("daiv.skills")
 def _choice_label(choice: ModelChoice) -> str:
     """``"Sonnet 5.5 · High"``, or the model or level alone; empty when ``choice`` is unset."""
     level = choice.thinking_level
-    level_label = _("Off") if level == THINKING_OFF else (ThinkingLevelChoices(level).label if level else "")
+    level_label = THINKING_OFF_LABEL if level == THINKING_OFF else (ThinkingLevelChoices(level).label if level else "")
     return " · ".join(str(part) for part in (short_model_name(choice.model), level_label) if part)
 
 

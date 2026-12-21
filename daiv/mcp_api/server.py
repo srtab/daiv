@@ -37,7 +37,7 @@ from sessions.merge_request_runs.schemas import MergeRequestTarget
 from sessions.models import Run, RunStatus, SessionOrigin
 from sessions.multi_repo import THREAD_NOT_FOUND, asubmit_jobs
 from sessions.services import RepoTarget, alist_user_runs
-from sessions.validators import MAX_REPOS_PER_BATCH, TOO_MANY_REPOS, validate_repo_list
+from sessions.validators import MAX_REPOS_PER_BATCH, too_many_repositories, validate_repo_list
 
 from automation.agent.references import MAX_REFS_PER_SUBMISSION, RefIn
 from codebase.authorization import asearch_viewable_repositories
@@ -284,7 +284,7 @@ async def submit_job(
     if not repos:
         return json.dumps({"error": "At least one repository is required."})
     if len(repos) > MAX_REPOS_PER_BATCH:
-        return json.dumps({"error": TOO_MANY_REPOS.format(limit=MAX_REPOS_PER_BATCH)})
+        return json.dumps({"error": too_many_repositories(MAX_REPOS_PER_BATCH)})
 
     specs = [spec if isinstance(spec, RepoSubmitSpec) else RepoSubmitSpec(**spec) for spec in repos]
 

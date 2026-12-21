@@ -98,9 +98,17 @@ def bubble(event: InboxEvent) -> dict[str, Any]:
         case EventKind.FOLLOW_UP_JOB | EventKind.LEG_FOLLOW_UP:
             text = payload["prompt"]
         case EventKind.MERGE_REQUEST_JOB:
-            text = f"{EventText(event).author_name()} on !{event.merge_request_iid}: {payload['prompt']}"
+            text = _("%(author)s on !%(iid)s: %(prompt)s") % {
+                "author": EventText(event).author_name(),
+                "iid": event.merge_request_iid,
+                "prompt": payload["prompt"],
+            }
         case EventKind.MENTION:
-            text = f"{EventText(event).author_name()} mentioned you on !{event.merge_request_iid}: {payload['body']}"
+            text = _("%(author)s mentioned you on !%(iid)s: %(body)s") % {
+                "author": EventText(event).author_name(),
+                "iid": event.merge_request_iid,
+                "body": payload["body"],
+            }
         case _:
             text = received_summary(event) if received else ""
     return {

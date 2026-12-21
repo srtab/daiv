@@ -59,6 +59,7 @@ from tests.unit_tests.dashboard.factories import make_firing, make_schedule, spe
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import grant_read_access
 from tests.unit_tests.sessions.inbox.conftest import make_event
+from tests.unit_tests.translation_stub import catalog
 
 
 @pytest.fixture(autouse=True)
@@ -1612,16 +1613,51 @@ class TestErrorPages:
         assert response.status_code == 500
         assert "Something went wrong</h1>" in response.content.decode()
 
-    def test_the_500_page_is_tagged_with_its_readers_language(self, member_user):
+    def test_a_portuguese_reader_gets_the_404_page_in_portuguese(self, member_user, member_client):
+        choose_language(member_user, "pt")
+
+        with catalog({"Page not found": "Página não encontrada"}, code="pt"):
+            response = member_client.get("/this-does-not-exist")
+
+        page = BeautifulSoup(response.content, "html.parser")
+        assert response.status_code == 404
+        assert page.html["lang"] == "pt"
+        assert page.select_one("main h1").get_text() == "Página não encontrada"
+
+    def test_a_string_without_a_portuguese_entry_reads_in_english(self, member_user, member_client):
+        choose_language(member_user, "pt")
+
+        with catalog({"Page not found": "Página não encontrada"}, code="pt"):
+            response = member_client.get("/this-does-not-exist")
+
+        lede = BeautifulSoup(response.content, "html.parser").select_one("main .landing-lede").get_text()
+        assert lede.startswith("Nothing lives at this address.")
+
+    def test_a_missing_blog_post_gets_the_404_page_in_english(self, member_user, member_client):
+        choose_language(member_user, "pt")
+
+        with catalog({"Page not found": "Página não encontrada"}, code="pt"):
+            response = member_client.get(reverse("blog:post", args=["no-such-post"]))
+
+        page = BeautifulSoup(response.content, "html.parser")
+        assert response.status_code == 404
+        assert page.html["lang"] == "en"
+        assert page.select_one("main h1").get_text() == "Page not found"
+
+    def test_the_500_page_reads_in_its_readers_language(self, member_user):
         choose_language(member_user, "pt")
         client = Client(raise_request_exception=False)
         client.force_login(member_user)
 
-        with patch.object(dashboard_views.DashboardView, "get_context_data", side_effect=RuntimeError):
+        with (
+            catalog({"Something went wrong": "Algo correu mal"}, code="pt"),
+            patch.object(dashboard_views.DashboardView, "get_context_data", side_effect=RuntimeError),
+        ):
             response = client.get(reverse("dashboard"))
 
         assert response.status_code == 500
         assert '<html lang="pt">' in response.content.decode()
+        assert "<h1>Algo correu mal</h1>" in response.content.decode()
 
 
 @pytest.mark.django_db

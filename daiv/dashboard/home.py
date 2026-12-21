@@ -76,19 +76,14 @@ def has_started_runs(user: User) -> bool:
     return Run.objects.started_by(user).exists()
 
 
-def _platform_terms() -> tuple[str, str]:
-    if codebase_settings.CLIENT == GitPlatform.GITHUB:
-        return "GitHub", "pull request"
-    return "GitLab", "merge request"
+def _platform_name() -> str:
+    return "GitHub" if codebase_settings.CLIENT == GitPlatform.GITHUB else "GitLab"
 
 
 def _started_from() -> list[tuple[str, frozenset[str]]]:
     """Every trigger in exactly one group, so the counts add up to the week's runs."""
     groups = [
-        (
-            _platform_terms()[0],
-            SessionOrigin.webhooks() | {SessionOrigin.PIPELINE_WEBHOOK, SessionOrigin.SUBMODULE_MERGE},
-        ),
+        (_platform_name(), SessionOrigin.webhooks() | {SessionOrigin.PIPELINE_WEBHOOK, SessionOrigin.SUBMODULE_MERGE}),
         (str(_("Your editor")), frozenset({SessionOrigin.MCP_JOB})),
         (str(_("Here")), frozenset({SessionOrigin.CHAT, SessionOrigin.UI_JOB})),
         (str(_("Schedules")), frozenset({SessionOrigin.SCHEDULE})),
@@ -157,11 +152,9 @@ def your_week(user: User) -> dict:
 
 def ways_to_use() -> dict:
     """The three ways into DAIV, specific to this instance's git platform, bot account and URL."""
-    platform_name, mr_term = _platform_terms()
     mcp_url = f"{str(core_settings.EXTERNAL_URL).rstrip('/')}/mcp/"
     return {
-        "platform_name": platform_name,
-        "mr_term": mr_term,
+        "platform_name": _platform_name(),
         "platform_icon": str(codebase_settings.CLIENT),
         "bot_mention": f"@{bot_username()}",
         "labels": [

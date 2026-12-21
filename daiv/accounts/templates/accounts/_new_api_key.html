@@ -3,8 +3,8 @@
 <div class="notice notice--clear {{ spacing }} rounded-2xl p-6" data-testid="new-api-key">
     {% icon "check-circle" "notice__icon h-5 w-5" %}
     <div class="min-w-0 flex-1">
-        <p class="notice__title text-[15px]">Your new API key</p>
-        <p class="notice__body mt-1">Copy it now — you won't be able to see it again.</p>
+        <p class="notice__title text-[15px]">{% translate "Your new API key" %}</p>
+        <p class="notice__body mt-1">{% translate "Copy it now — you won't be able to see it again." %}</p>
         <div class="mt-3 flex items-center gap-2">
             <code id="new-key" class="block flex-1 overflow-x-auto rounded-lg border border-border bg-ground px-4 py-2.5 font-mono text-sm text-text-strong">{{ new_key }}</code>
             <button onclick="navigator.clipboard.writeText(document.getElementById('new-key').textContent);this.textContent=this.dataset.copied;setTimeout(()=>this.textContent=this.dataset.copy,2000)"

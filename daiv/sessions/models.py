@@ -14,6 +14,7 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
@@ -1035,7 +1036,7 @@ class SessionArchive(models.Model):
 class MergeRequestState(models.TextChoices):
     """What an MR pill shows for a merge request: ``MergeRequestOwnership.state``, ``open`` for one DAIV doesn't own."""
 
-    OPEN = "open", _("Open")
+    OPEN = "open", pgettext_lazy("merge request state", "Open")
     DRAFT = "draft", _("Draft")
     MERGED = "merged", _("Merged")
     CLOSED = "closed", _("Closed")

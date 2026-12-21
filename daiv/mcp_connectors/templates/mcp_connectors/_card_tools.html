@@ -16,11 +16,11 @@
             {% if page_mode != "read" %}
             <div class="segmented-nav segmented-nav--sm" role="group" aria-label="{% translate 'Show tools' %}">
                 <button type="button" class="segmented-nav__item" aria-pressed="true"
-                        :aria-pressed="toolView === 'all'" @click="toolView = 'all'">{% translate "All" %}</button>
+                        :aria-pressed="toolView === 'all'" @click="toolView = 'all'">{% translate "All" context "tools" %}</button>
                 <button type="button" class="segmented-nav__item" aria-pressed="false"
-                        :aria-pressed="toolView === 'on'" @click="toolView = 'on'">{% translate "On" %}</button>
+                        :aria-pressed="toolView === 'on'" @click="toolView = 'on'">{% translate "On" context "tool filter" %}</button>
                 <button type="button" class="segmented-nav__item" aria-pressed="false"
-                        :aria-pressed="toolView === 'off'" @click="toolView = 'off'">{% translate "Off" %}</button>
+                        :aria-pressed="toolView === 'off'" @click="toolView = 'off'">{% translate "Off" context "tool filter" %}</button>
             </div>
             {% endif %}
         </div>
@@ -135,7 +135,7 @@
         {% endif %}
         <button type="button" class="link mcp-tools__more" x-show="!showAll && matchCount > 8" @click="showAll = true"
                 {% if tool_choices|length <= 8 %}x-cloak{% endif %}>
-            {% translate "Show all" %} <span x-text="matchCount">{{ tool_choices|length }}</span>
+            {% translate "Show all" context "tools" %} <span x-text="matchCount">{{ tool_choices|length }}</span>
         </button>
     </div>
     {% endif %}

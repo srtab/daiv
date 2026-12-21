@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-14 14:58+0000\n"
+"POT-Creation-Date: 2026-12-20 20:15+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,11 +18,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "MR"
-msgstr "MR"
+msgid "Failed to submit the run. Please try again in a moment."
+msgstr "Não foi possível submeter a execução. Tente novamente dentro de momentos."
 
-msgid "Jump to latest"
-msgstr "Ir para o mais recente"
+#, python-format
+msgid "No repository could be submitted: %(ids)s"
+msgstr "Não foi possível submeter nenhum repositório: %(ids)s"
+
+#, python-format
+msgid "Some repositories failed to submit: %(ids)s"
+msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
 
 msgid "Commands and skills"
 msgstr "Comandos e competências"
@@ -33,20 +38,26 @@ msgstr "comando"
 msgid "skill"
 msgstr "competência"
 
-msgid "Message DAIV"
-msgstr "Enviar mensagem ao DAIV"
+msgid "This session is archived."
+msgstr "Esta sessão está arquivada."
 
-msgid "Describe the change, the bug, or what to explore…"
-msgstr "Descreva a alteração, o erro ou o que explorar…"
+msgid "Unarchive"
+msgstr "Desarquivar"
+
+msgid "Jump to latest"
+msgstr "Ir para o mais recente"
+
+msgid "Your reply runs as you: your spend, your rate limit and your MCP servers."
+msgstr "A sua resposta corre em seu nome: os seus gastos, o seu limite de pedidos e os seus servidores MCP."
 
 msgid "Stop"
 msgstr "Parar"
 
-msgid "Send"
-msgstr "Enviar"
+msgid "Describe the change, the bug, or what to explore…"
+msgstr "Descreva a alteração, o erro ou o que explorar…"
 
-msgid "DAIV can make mistakes. Verify important information."
-msgstr "O DAIV pode cometer erros. Verifique informações importantes."
+msgid "Describe the task to hand off…"
+msgstr "Descreva a tarefa a delegar…"
 
 msgid "This session, from your next message"
 msgstr "Esta sessão, a partir da sua próxima mensagem"
@@ -54,14 +65,23 @@ msgstr "Esta sessão, a partir da sua próxima mensagem"
 msgid "Every session this hand-off starts"
 msgstr "Todas as sessões que esta delegação inicia"
 
+msgid "Message DAIV"
+msgstr "Enviar mensagem ao DAIV"
+
 msgid "Fixed for this session once you send"
 msgstr "Fixo para esta sessão assim que enviar"
 
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Hand off"
+msgstr "Delegar"
+
+msgid "DAIV can make mistakes. Verify important information."
+msgstr "O DAIV pode cometer erros. Verifique informações importantes."
+
 msgid "Session"
 msgstr "Sessão"
-
-msgid "Close"
-msgstr "Fechar"
 
 msgid "Environment"
 msgstr "Ambiente"
@@ -69,68 +89,30 @@ msgstr "Ambiente"
 msgid "Locked for this conversation"
 msgstr "Bloqueado para esta conversa"
 
-msgid "Tools"
-msgstr "Ferramentas"
-
-msgid "MCP servers"
-msgstr "Servidores MCP"
-
-msgid "on"
-msgstr "ativos"
-
-msgid "available"
-msgstr "disponíveis"
-
-msgid "Filter servers…"
-msgstr "Filtrar servidores…"
-
-msgid "Filter servers by name"
-msgstr "Filtrar servidores por nome"
-
-msgid "none"
-msgstr "nenhum"
-
-msgid "reset"
-msgstr "repor"
-
-msgid "global"
-msgstr "global"
-
-msgid "mine"
-msgstr "meu"
-
-msgid "needs authorization — unavailable this run"
-msgstr "necessita de autorização — indisponível nesta execução"
-
-msgid "No servers match"
-msgstr "Nenhum servidor corresponde"
-
-msgid "Session progress"
-msgstr "Progresso da sessão"
-
 msgid "Progress"
 msgstr "Progresso"
 
 msgid "Files changed"
 msgstr "Ficheiros alterados"
 
+msgctxt "files"
 msgid "Show all"
-msgstr "Mostrar tudo"
+msgstr "Mostrar todos"
 
-msgid "Workspace"
-msgstr "Área de trabalho"
+msgid "Session progress"
+msgstr "Progresso da sessão"
+
+msgid "Context"
+msgstr "Contexto"
+
+msgid "Spend"
+msgstr "Gastos"
 
 #, python-format
 msgid "up to %(max)s repository"
 msgid_plural "up to %(max)s repositories"
 msgstr[0] "até %(max)s repositório"
 msgstr[1] "até %(max)s repositórios"
-
-msgid "Mode"
-msgstr "Modo"
-
-msgid "Hand off"
-msgstr "Delegar"
 
 msgid "One live session; you follow and steer each turn."
 msgstr "Uma sessão ao vivo; acompanha e orienta cada turno."
@@ -141,6 +123,12 @@ msgstr "Uma sessão ao vivo; o agente edita estes repositórios em conjunto."
 msgid "One background session per repository, in parallel. You're notified when each ends."
 msgstr "Uma sessão em segundo plano por repositório, em paralelo. É notificado quando cada uma terminar."
 
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Chat"
+msgstr "Chat"
+
 #, python-format
 msgid "A chat holds up to %(max)s repositories. A hand-off takes up to %(handoff)s, one session each."
 msgstr "Um chat aceita até %(max)s repositórios. Uma delegação aceita até %(handoff)s, uma sessão cada."
@@ -149,27 +137,51 @@ msgstr "Um chat aceita até %(max)s repositórios. Uma delegação aceita até %
 msgid "A hand-off takes up to %(max)s repositories."
 msgstr "Uma delegação aceita até %(max)s repositórios."
 
-msgid "Describe the task to hand off…"
-msgstr "Descreva a tarefa a delegar…"
+#~ msgid "MR"
+#~ msgstr "MR"
 
-msgid "Context"
-msgstr "Contexto"
+#~ msgid "Close"
+#~ msgstr "Fechar"
 
-msgid "Spend"
-msgstr "Gastos"
+#~ msgid "Tools"
+#~ msgstr "Ferramentas"
 
-#, fuzzy
-msgid "Failed to submit the run. Please try again in a moment."
-msgstr "Falha ao submeter a execução. Tente novamente dentro de momentos."
+#~ msgid "MCP servers"
+#~ msgstr "Servidores MCP"
 
-#, python-format
-msgid "Some repositories failed to submit: %(ids)s"
-msgstr "Alguns repositórios falharam ao submeter: %(ids)s"
+#~ msgid "on"
+#~ msgstr "ativos"
 
-msgid "Your reply runs as you: your spend, your rate limit and your MCP servers."
-msgstr "A sua resposta corre em seu nome: os seus gastos, o seu limite de pedidos e os seus servidores MCP."
+#~ msgid "available"
+#~ msgstr "disponíveis"
 
-#~| msgid "Session context"
+#~ msgid "Filter servers…"
+#~ msgstr "Filtrar servidores…"
+
+#~ msgid "Filter servers by name"
+#~ msgstr "Filtrar servidores por nome"
+
+#~ msgid "none"
+#~ msgstr "nenhum"
+
+#~ msgid "reset"
+#~ msgstr "repor"
+
+#~ msgid "global"
+#~ msgstr "global"
+
+#~ msgid "mine"
+#~ msgstr "meu"
+
+#~ msgid "needs authorization — unavailable this run"
+#~ msgstr "necessita de autorização — indisponível nesta execução"
+
+#~ msgid "No servers match"
+#~ msgstr "Nenhum servidor corresponde"
+
+#~ msgid "Workspace"
+#~ msgstr "Área de trabalho"
+
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"
 

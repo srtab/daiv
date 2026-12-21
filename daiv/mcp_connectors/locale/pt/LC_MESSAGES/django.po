@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 11:42+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,27 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "On by default"
+msgstr "Ativos por predefinição"
+
+msgid "On demand"
+msgstr "A pedido"
+
+msgid "Tools not synced yet"
+msgstr "Ferramentas ainda não sincronizadas"
+
+#, python-format
+msgid "%(on)d of %(total)d tool"
+msgid_plural "%(on)d of %(total)d tools"
+msgstr[0] "%(on)d de %(total)d ferramenta"
+msgstr[1] "%(on)d de %(total)d ferramentas"
+
+#, python-format
+msgid "%(count)d tool"
+msgid_plural "%(count)d tools"
+msgstr[0] "%(count)d ferramenta"
+msgstr[1] "%(count)d ferramentas"
 
 msgid "Global"
 msgstr "Global"
@@ -90,8 +111,26 @@ msgstr "Ativo"
 msgid "On-demand"
 msgstr "A pedido"
 
+msgid "Not synced"
+msgstr "Não sincronizado"
+
+#, python-format
+msgid "%(on)d of %(total)d"
+msgstr "%(on)d de %(total)d"
+
+msgid "Any owner"
+msgstr "Qualquer proprietário"
+
+msgid "Owner: you"
+msgstr "Proprietário: eu"
+
+#, python-format
+msgid "Owner: %(name)s"
+msgstr "Proprietário: %(name)s"
+
+msgctxt "server"
 msgid "Built-in"
-msgstr "Incorporado"
+msgstr "Integrado"
 
 msgid "Custom"
 msgstr "Personalizado"
@@ -102,6 +141,7 @@ msgstr "HTTP (streamable)"
 msgid "SSE"
 msgstr "SSE"
 
+msgctxt "tool filter"
 msgid "None"
 msgstr "Nenhum"
 
@@ -110,6 +150,12 @@ msgstr "Permitir apenas as ferramentas listadas"
 
 msgid "Block listed tools"
 msgstr "Bloquear as ferramentas listadas"
+
+msgid "literal"
+msgstr "literal"
+
+msgid "env_ref"
+msgstr "env_ref"
 
 msgid "User"
 msgstr "Utilizador"
@@ -151,10 +197,27 @@ msgid "tools synced at"
 msgstr "ferramentas sincronizadas em"
 
 #, python-format
-msgid "%(count)d tool"
-msgid_plural "%(count)d tools"
-msgstr[0] "%(count)d ferramenta"
-msgstr[1] "%(count)d ferramentas"
+msgid "Connection timed out after %(seconds)ss"
+msgstr "A ligação expirou ao fim de %(seconds)ss"
+
+msgid "headers cannot be decrypted"
+msgstr "não é possível desencriptar os cabeçalhos"
+
+msgid "(empty)"
+msgstr "(vazio)"
+
+#, python-format
+msgid "missing env var(s): %(names)s"
+msgstr "variáveis de ambiente em falta: %(names)s"
+
+msgid "(unnamed)"
+msgstr "(sem nome)"
+
+#, python-format
+msgid "header with an unexpanded ${...} reference: %(names)s"
+msgid_plural "headers with an unexpanded ${...} reference: %(names)s"
+msgstr[0] "cabeçalho com uma referência ${...} por expandir: %(names)s"
+msgstr[1] "cabeçalhos com uma referência ${...} por expandir: %(names)s"
 
 msgid "Sent with every request."
 msgstr "Enviado em todos os pedidos."
@@ -179,14 +242,6 @@ msgstr "Adicionar cabeçalho"
 
 msgid "Connection failed"
 msgstr "A ligação falhou"
-
-#, python-brace-format
-msgid "{count} tool found"
-msgstr "{count} ferramenta encontrada"
-
-#, python-brace-format
-msgid "{count} tools found"
-msgstr "{count} ferramentas encontradas"
 
 msgid "Test connection"
 msgstr "Testar ligação"
@@ -215,9 +270,15 @@ msgstr "Desativado até uma conversa ou um agendamento o escolher"
 msgid "Never loads; settings are kept"
 msgstr "Nunca é carregado; as definições são mantidas"
 
-#, python-brace-format
-msgid "{on} of {total} on"
-msgstr "{on} de {total} ativas"
+msgid "Who it’s for"
+msgstr "Para quem é"
+
+msgid "Service account"
+msgstr "Conta de serviço"
+
+#, python-format
+msgid "Loads only in runs %(name)s starts. Headers are stored values only, as on any personal server."
+msgstr "Só carrega nas execuções que %(name)s inicia. Os cabeçalhos são apenas valores guardados, como em qualquer servidor pessoal."
 
 msgid "Tools"
 msgstr "Ferramentas"
@@ -231,12 +292,15 @@ msgstr "Filtrar ferramentas…"
 msgid "Show tools"
 msgstr "Mostrar ferramentas"
 
+msgctxt "tools"
 msgid "All"
 msgstr "Todas"
 
+msgctxt "tool filter"
 msgid "On"
 msgstr "Ativas"
 
+msgctxt "tool filter"
 msgid "Off"
 msgstr "Desativadas"
 
@@ -270,11 +334,9 @@ msgstr "Atualize as ferramentas para ver as ferramentas deste servidor"
 msgid "Turn on tools the server adds later"
 msgstr "Ativar as ferramentas que o servidor adicionar mais tarde"
 
+msgctxt "tools"
 msgid "Show all"
 msgstr "Mostrar todas"
-
-msgid "Who it’s for"
-msgstr "Para quem é"
 
 msgid "Just me"
 msgstr "Só para mim"
@@ -287,6 +349,21 @@ msgstr "Todos"
 
 msgid "A global server for every member’s runs. Headers can read env vars."
 msgstr "Um servidor global para as execuções de todos os membros. Os cabeçalhos podem ler variáveis de ambiente."
+
+msgid "Not tested yet"
+msgstr "Ainda não testado"
+
+msgid "Test connection checks the URL and headers"
+msgstr "Testar ligação verifica o URL e os cabeçalhos"
+
+msgid "Reachable"
+msgstr "Acessível"
+
+msgid "just now"
+msgstr "agora mesmo"
+
+msgid "Not reachable"
+msgstr "Inacessível"
 
 msgid "Header name"
 msgstr "Nome do cabeçalho"
@@ -303,20 +380,6 @@ msgstr "Remover cabeçalho"
 msgid "MCP servers"
 msgstr "Servidores MCP"
 
-msgid "Filter servers…"
-msgstr "Filtrar servidores…"
-
-msgid "No servers match"
-msgstr "Nenhum servidor corresponde"
-
-#, python-brace-format
-msgid "MCP servers, {count} on"
-msgstr "Servidores MCP, {count} ativos"
-
-#, python-brace-format
-msgid "MCP servers, {count} on, changed from the defaults"
-msgstr "Servidores MCP, {count} ativos, diferente da predefinição"
-
 msgid "Opens the MCP servers page in a new tab"
 msgstr "Abre a página dos servidores MCP num novo separador"
 
@@ -326,43 +389,33 @@ msgstr "Gerir"
 msgid "Close"
 msgstr "Fechar"
 
+msgid "Filter servers…"
+msgstr "Filtrar servidores…"
+
 msgid "Filter servers"
 msgstr "Filtrar servidores"
-
-msgid "On by default"
-msgstr "Ativos por predefinição"
-
-msgid "On demand"
-msgstr "A pedido"
-
-#, python-format, python-brace-format
-msgid "{on} of %(total)s on"
-msgstr "{on} de %(total)s ativos"
-
-#, python-format
-msgid "%(on)d of %(total)d tool"
-msgid_plural "%(on)d of %(total)d tools"
-msgstr[0] "%(on)d de %(total)d ferramenta"
-msgstr[1] "%(on)d de %(total)d ferramentas"
-
-msgid "Can’t load. Check its credentials."
-msgstr "Não é possível carregar. Verifique as credenciais."
-
-msgid "Can’t load. Ask an admin to check its credentials."
-msgstr "Não é possível carregar. Peça a um administrador que verifique as credenciais."
-
-msgid "Fix"
-msgstr "Corrigir"
 
 #, python-format
 msgid "Fix %(name)s"
 msgstr "Corrigir %(name)s"
+
+msgid "Fix"
+msgstr "Corrigir"
+
+msgid "No servers match"
+msgstr "Nenhum servidor corresponde"
 
 msgid "Turn all off"
 msgstr "Desativar todos"
 
 msgid "Back to defaults"
 msgstr "Repor predefinições"
+
+msgid "Can’t load. Check its credentials."
+msgstr "Não é possível carregar. Verifique as credenciais."
+
+msgid "Can’t load. Ask an admin to check its credentials."
+msgstr "Não é possível carregar. Peça a um administrador que verifique as credenciais."
 
 msgid "Owner"
 msgstr "Proprietário"
@@ -373,11 +426,8 @@ msgstr "Pesquisar membros..."
 msgid "Type 2 or more letters to search every member."
 msgstr "Escreva 2 ou mais letras para pesquisar todos os membros."
 
-msgid "Any owner"
-msgstr "Qualquer proprietário"
-
 msgid "You"
-msgstr "Você"
+msgstr "Eu"
 
 #, python-format
 msgid "%(counter)s personal server"
@@ -396,9 +446,6 @@ msgstr "Letras minúsculas, algarismos e hífenes. Fixo depois de criado: as fer
 
 msgid "Save your changes first"
 msgstr "Guarde primeiro as alterações"
-
-msgid "Tools not synced yet"
-msgstr "Ferramentas ainda não sincronizadas"
 
 #, python-format
 msgid "%(counter)s tool"
@@ -461,10 +508,6 @@ msgstr "Partilhado com todos os membros"
 msgid "The name is fixed; tools reach the agent as"
 msgstr "O nome é fixo; as ferramentas chegam ao agente como"
 
-#, python-brace-format
-msgid "{count} switched off"
-msgstr "{count} desativadas"
-
 msgid "Before you create"
 msgstr "Antes de criar"
 
@@ -473,21 +516,6 @@ msgstr "Por testar"
 
 msgid "Ready"
 msgstr "Pronto"
-
-msgid "Not tested yet"
-msgstr "Ainda não testado"
-
-msgid "Test connection checks the URL and headers"
-msgstr "Testar ligação verifica o URL e os cabeçalhos"
-
-msgid "Reachable"
-msgstr "Acessível"
-
-msgid "just now"
-msgstr "agora mesmo"
-
-msgid "Not reachable"
-msgstr "Inacessível"
 
 msgid "Name is free"
 msgstr "O nome está livre"
@@ -583,6 +611,10 @@ msgstr "Pesquisar por nome ou URL"
 msgid "Scope"
 msgstr "Âmbito"
 
+msgctxt "servers"
+msgid "All"
+msgstr "Todos"
+
 #, python-format
 msgid "%(counter)s server"
 msgid_plural "%(counter)s servers"
@@ -623,6 +655,14 @@ msgid "Stored headers could not be decrypted (encryption key changed?). Saving i
 msgstr "Não foi possível desencriptar os cabeçalhos armazenados (a chave de encriptação foi alterada?). A gravação está desativada até serem repostos."
 
 #, python-format
+msgid "%(name)s’s personal server. %(name)s is a service account, so admins change its connection and tools."
+msgstr "Servidor pessoal de %(name)s. %(name)s é uma conta de serviço, por isso os administradores alteram a sua ligação e ferramentas."
+
+#, python-format
+msgid "Back to %(name)s"
+msgstr "Voltar a %(name)s"
+
+#, python-format
 msgid "%(owner)s’s personal server. Only %(owner)s can change its connection and tools."
 msgstr "Servidor pessoal de %(owner)s. Só %(owner)s pode alterar a ligação e as ferramentas."
 
@@ -645,12 +685,11 @@ msgstr "Introduza um URL http(s) válido, por exemplo http://mcp-server:8000/mcp
 msgid "MCP server '%(name)s' created."
 msgstr "Servidor MCP '%(name)s' criado."
 
-#, python-format
-msgid "'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s"
-msgstr "'%(name)s' foi guardado, mas não foi possível atualizar as suas ferramentas: %(error)s"
+msgid "Users"
+msgstr "Utilizadores"
 
-msgid "unknown error"
-msgstr "erro desconhecido"
+msgid "Add MCP server"
+msgstr "Adicionar servidor MCP"
 
 msgid "New server"
 msgstr "Novo servidor"
@@ -682,19 +721,49 @@ msgstr "Ferramentas de '%(name)s' atualizadas (%(count)d encontradas)."
 msgid "Could not refresh tools for '%(name)s': %(error)s"
 msgstr "Não foi possível atualizar as ferramentas de '%(name)s': %(error)s"
 
-msgid "Not synced"
-msgstr "Não sincronizado"
+msgid "unknown error"
+msgstr "erro desconhecido"
+
+msgid "invalid headers"
+msgstr "cabeçalhos inválidos"
+
+msgid "stored headers could not be decrypted; reset them before testing"
+msgstr "não foi possível desencriptar os cabeçalhos guardados; reponha-os antes de testar"
+
+msgid "env_ref headers are not allowed"
+msgstr "Os cabeçalhos env_ref não são permitidos"
 
 #, python-format
-msgid "%(on)d of %(total)d"
-msgstr "%(on)d de %(total)d"
+msgid "'%(name)s' was saved, but its tools couldn't be refreshed: %(error)s"
+msgstr "'%(name)s' foi guardado, mas não foi possível atualizar as suas ferramentas: %(error)s"
 
-msgid "Owner: you"
-msgstr "Proprietário: você"
+#, python-brace-format
+#~ msgid "{count} tool found"
+#~ msgstr "{count} ferramenta encontrada"
 
-#, python-format
-msgid "Owner: %(name)s"
-msgstr "Proprietário: %(name)s"
+#, python-brace-format
+#~ msgid "{count} tools found"
+#~ msgstr "{count} ferramentas encontradas"
+
+#, python-brace-format
+#~ msgid "{on} of {total} on"
+#~ msgstr "{on} de {total} ativas"
+
+#, python-brace-format
+#~ msgid "MCP servers, {count} on"
+#~ msgstr "Servidores MCP, {count} ativos"
+
+#, python-brace-format
+#~ msgid "MCP servers, {count} on, changed from the defaults"
+#~ msgstr "Servidores MCP, {count} ativos, diferente da predefinição"
+
+#, python-format, python-brace-format
+#~ msgid "{on} of %(total)s on"
+#~ msgstr "{on} de %(total)s ativos"
+
+#, python-brace-format
+#~ msgid "{count} switched off"
+#~ msgstr "{count} desativadas"
 
 #~ msgid "No MCP servers available."
 #~ msgstr "Nenhum servidor MCP disponível."
@@ -782,24 +851,3 @@ msgstr "Proprietário: %(name)s"
 
 #~ msgid "Built-in servers"
 #~ msgstr "Servidores incorporados"
-
-msgid "Service account"
-msgstr "Conta de serviço"
-
-#, python-format
-msgid "Loads only in runs %(name)s starts. Headers are stored values only, as on any personal server."
-msgstr "Só carrega nas execuções que %(name)s inicia. Os cabeçalhos são apenas valores guardados, como em qualquer servidor pessoal."
-
-#, python-format
-msgid "%(name)s’s personal server. %(name)s is a service account, so admins change its connection and tools."
-msgstr "Servidor pessoal de %(name)s. %(name)s é uma conta de serviço, por isso os administradores alteram a sua ligação e ferramentas."
-
-#, python-format
-msgid "Back to %(name)s"
-msgstr "Voltar a %(name)s"
-
-msgid "Users"
-msgstr "Utilizadores"
-
-msgid "Add MCP server"
-msgstr "Adicionar servidor MCP"
