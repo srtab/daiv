@@ -7,7 +7,7 @@
     <a href="{{ firing.url }}" tabindex="-1" aria-hidden="true" class="run-strip__link">
         <span class="run-strip__bar run-strip__bar--{{ firing.outcome.tone }}"></span>
         <div role="tooltip" class="chart-card run-strip__card">
-            <p class="run-strip__card-time">{{ firing.fired_at|date:"D, M j, H:i" }}</p>
+            <p class="run-strip__card-time">{{ firing.fired_at|date:"D" }}, {{ firing.fired_at|date:"SHORT_DATETIME_FORMAT" }}</p>
             <p class="run-strip__card-outcome">
                 <span class="run-strip__tone run-strip__bar--{{ firing.outcome.tone }}"></span>{{ firing.outcome.label }}
             </p>

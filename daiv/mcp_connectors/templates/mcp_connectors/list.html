@@ -35,7 +35,7 @@
     </form>
     <nav class="segmented-nav" aria-label="{% translate 'Scope' %}">
         <a href="{% querystring scope=None page=None %}" class="segmented-nav__item"{% if not selected_scope %} aria-current="page"{% endif %}>
-            {% translate "All" %}<span class="segmented-nav__count">{{ scope_counts.all }}</span>
+            {% translate "All" context "servers" %}<span class="segmented-nav__count">{{ scope_counts.all }}</span>
         </a>
         <a href="{% querystring scope='global' page=None %}" class="segmented-nav__item"{% if selected_scope == "global" %} aria-current="page"{% endif %}>
             {% translate "Global" %}<span class="segmented-nav__count">{{ scope_counts.global }}</span>

@@ -141,12 +141,15 @@ process.stdout.write(JSON.stringify({
 
 def test_the_trigger_label_says_how_many_are_on_and_when_that_changed():
     body = """
-const texts = { on: "{count} on", changed: "{count} on, changed" };
-const before = page.mcpTriggerLabel(texts);
+const before = page.mcpTriggerLabel();
 page.toggleMcp("grafana");
-process.stdout.write(JSON.stringify([before, page.mcpTriggerLabel(texts)]));
+process.stdout.write(JSON.stringify([before, page.mcpTriggerLabel(), page.mcpGroupCountLabel(false, 2)]));
 """
-    assert _run(MENU + body, catalog=CATALOG) == ["1 on", "2 on, changed"]
+    assert _run(MENU + body, catalog=CATALOG) == [
+        "MCP servers, 1 on",
+        "MCP servers, 2 on, changed from the defaults",
+        "1 of 2 on",
+    ]
 
 
 DOM = """
@@ -210,3 +213,15 @@ page.toggleMcpMenu();
 process.stdout.write(JSON.stringify(style));
 """
     assert _run(MENU + DOM + body, catalog=CATALOG, composerTop=composer_top) == {"--mcp-menu-room": room}
+
+
+def test_the_counts_are_written_in_the_pages_number_format():
+    catalog = [{"name": f"s{i}", "is_default": False, "available": True} for i in range(1500)]
+    body = """
+payload.catalog.forEach(({ name }) => page.toggleMcp(name));
+process.stdout.write(JSON.stringify([page.mcpTriggerLabel(), page.mcpGroupCountLabel(false, 2000)]));
+"""
+    assert _run(MENU + body, catalog=catalog) == [
+        "MCP servers, 1,500 on, changed from the defaults",
+        "1,500 of 2,000 on",
+    ]

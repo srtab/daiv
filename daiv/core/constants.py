@@ -1,6 +1,8 @@
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from django.utils.translation import gettext_noop
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
@@ -39,11 +41,11 @@ BEFORE_PUBLISH_MAX_COMMANDS = 10
 # sessions transcript annotator reads Run.error_message back and treats the two neutral
 # terminations — CANCELLED_BY_USER_MESSAGE and INTERRUPTED_MESSAGE — as the "aborted"
 # marker, and anything else on a FAILED run as a genuine "failed" marker.
-CANCELLED_BY_USER_MESSAGE = "Stopped by user."
-INTERRUPTED_MESSAGE = "Run was interrupted before completing."
-RUN_FAILED_MESSAGE = "Run failed. Check server logs for details."
+CANCELLED_BY_USER_MESSAGE = gettext_noop("Stopped by user.")
+INTERRUPTED_MESSAGE = gettext_noop("Run was interrupted before completing.")
+RUN_FAILED_MESSAGE = gettext_noop("Run failed. Check server logs for details.")
 # The "aborted" marker's message for a run its delegating session cancelled (``Run.is_cancelled``).
-CANCELLED_BY_COORDINATOR_MESSAGE = "Stopped by the session that delegated it."
+CANCELLED_BY_COORDINATOR_MESSAGE = gettext_noop("Stopped by the session that delegated it.")
 
 # A worker runs one task to completion before claiming the next, so short user-visible work
 # needs its own queue — priority alone cannot get it past an agent run already running.

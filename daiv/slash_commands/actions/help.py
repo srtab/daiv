@@ -1,4 +1,6 @@
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from codebase.base import Scope
 from core.constants import BOT_NAME
@@ -13,7 +15,7 @@ class HelpSlashCommand(SlashCommand):
     Shows the help message for the available slash commands.
     """
 
-    description: str = "Shows the help message with the available slash commands."
+    description = gettext_lazy("Shows the help message with the available slash commands.")
 
     async def execute_for_agent(self, *, args: str, available_skills: dict[str, str], **kwargs) -> str:
         """
@@ -34,7 +36,7 @@ class HelpSlashCommand(SlashCommand):
         commands_help += [f"| `/{name}` | {description} |" for name, description in available_skills.items()]
 
         if not commands_help:
-            return "No slash commands available."
+            return _("No slash commands available.")
 
         return render_to_string(
             "slash_commands/slash_commands_help.txt",

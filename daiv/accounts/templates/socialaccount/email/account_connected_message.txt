@@ -1,0 +1,9 @@
+{% load i18n %}{% autoescape off %}{% if user.name %}{% blocktranslate with name=user.name %}Hi {{ name }}, a third-party account was connected to your DAIV account.{% endblocktranslate %}{% else %}{% translate "Hi, a third-party account was connected to your DAIV account." %}{% endif %}
+
+{% blocktranslate with ts=timestamp|date:"DATETIME_FORMAT" %}Date: {{ ts }}{% endblocktranslate %}
+{% blocktranslate %}IP address: {{ ip }}{% endblocktranslate %}
+{% blocktranslate %}Browser: {{ user_agent }}{% endblocktranslate %}
+
+{% blocktranslate %}If you do not recognize this change, review the connected accounts on your profile and change any passwords you use elsewhere.{% endblocktranslate %}
+
+— DAIV{% endautoescape %}

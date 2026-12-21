@@ -12,6 +12,7 @@ Thank you for your interest in contributing to DAIV! This document provides guid
   - [Code Style](#code-style)
   - [Testing](#testing)
   - [Type Checking](#type-checking)
+  - [Translations](#translations)
 - [Making Contributions](#making-contributions)
   - [Branch Naming Convention](#branch-naming-convention)
   - [Commit Messages](#commit-messages)
@@ -189,6 +190,15 @@ make lint-typing
 ```
 
 It checks against the full project environment, so `make lint-typing` installs the project's dependencies first. Files that still fail are exempted in the `[[tool.ty.overrides]]` list in `pyproject.toml`. When you fix one, remove it from the list; never add a file to get a change through.
+
+### Translations
+
+DAIV is written in English and ships every language in `LANGUAGES` (`daiv/daiv/settings/components/i18n.py`). Each app keeps its translations in `locale/<locale>/LC_MESSAGES/`: `django.po` for templates and Python, `djangojs.po` for scripts. The public pages and the blog stay English.
+
+1. **Mark the text you add.** Templates use `{% translate %}` and `{% blocktranslate %}`, Python `gettext`, and scripts the `gettext` family, as `DESIGN.md` "Text, dates and numbers in scripts" describes. `make test` fails on unmarked text in a template or script and names its file and line. A name, a unit or a string the model reads stays unmarked: add it to `tests/unit_tests/translation_exceptions.toml`. Nothing checks Python, so review does.
+2. **Refresh the catalogs** with `make makemessages`. It rewrites every catalog; `git restore` the ones your change did not touch. A new language in `LANGUAGES` also needs its folder, such as `daiv/daiv/locale/pt_BR/` for `pt-br`, created before `make makemessages`, which then writes its catalogs in every app.
+3. **Translate** each new or changed entry in the `.po` files of every language: fill its `msgstr`, keep every placeholder such as `%(name)s`, and delete the `#, fuzzy` line once the translation is right. One string translates the same in every app; where it must differ, give it a context (`pgettext`, or `context` in the template tag).
+4. **Check** with `make check-translations` (needs GNU gettext). It refreshes the catalogs in a temporary copy of `daiv/`, so your working tree stays as it is, and fails on an untranslated or fuzzy entry, two translations of one string, a broken placeholder or an extraction warning, naming each. CI runs it in the `translations` job.
 
 ## Making Contributions
 

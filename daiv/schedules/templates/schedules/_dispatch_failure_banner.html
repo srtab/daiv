@@ -5,7 +5,7 @@
     <div class="min-w-0">
         <p class="notice__title">
             {% if schedule.last_run_at %}
-            {% blocktranslate with since=schedule.last_run_at|date:"M j" %}This schedule can't run. It hasn't started a scheduled run since {{ since }}.{% endblocktranslate %}
+            {% blocktranslate with since=schedule.last_run_at|date:"MONTH_DAY_FORMAT" %}This schedule can't run. It hasn't started a scheduled run since {{ since }}.{% endblocktranslate %}
             {% else %}
             {% translate "This schedule can't run. It hasn't started any runs yet." %}
             {% endif %}

@@ -25,7 +25,7 @@ from automation.agent.verification.outcome import VerificationReport
 from codebase.base import GitPlatform, Issue, MergeRequest, Scope, User
 from codebase.exceptions import CloneCredentialUnavailableError
 from codebase.repo_config import RepositoryConfig
-from core.constants import BOT_AUTO_LABEL, BOT_LABEL
+from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_NAME
 from core.provider_failures import ProviderFailure
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import (
@@ -37,6 +37,7 @@ from tests.unit_tests.conftest import (
 from tests.unit_tests.sessions.conftest import active_holder
 from tests.unit_tests.sessions.executor.conftest import cancelling_invoke, publisher_through_workspace
 from tests.unit_tests.sessions.merge_request_runs.conftest import addressor_agent, addressor_run, clone_raising
+from tests.unit_tests.translation_stub import catalog, shipped
 
 _AUTHOR = User(id=1, username="alice")
 _UNABLE = "An unexpected error occurred while working on this issue."
@@ -533,3 +534,20 @@ class TestIssueContextMessage:
         assert same[0].id == same[1].id
         assert same[0].id.startswith("issue-context-42-")
         assert edited.id != same[0].id
+
+
+@pytest.mark.usefixtures("portuguese_default")
+def test_the_unable_note_is_in_the_instance_default(captured_client, platform):
+    entries = shipped("core", "webhooks")
+    captured_client.git_platform = platform
+    manager = IssueAddressorManager(repo_id="owner/repo", issue=_issue(labels=[BOT_LABEL]), thread_id="t-issue")
+
+    with catalog(entries, code="pt"):
+        manager._add_unable_to_address_issue_note(draft_published=True)
+
+    body = captured_client.create_issue_comment.call_args.args[2]
+    noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
+    params = {"bot_name": BOT_NAME, "bot_username": "daiv-bot"}
+    assert body.startswith(entries[_UNABLE])
+    assert entries[f"To avoid losing progress, %(bot_name)s created a draft {noun}."] % params in body
+    assert entries["To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."] % params in body

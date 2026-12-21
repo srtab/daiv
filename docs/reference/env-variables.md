@@ -108,6 +108,16 @@ A time you give without an offset, such as a schedule's run time, the `run_at` o
 
 When the zone changes, schedules keep their clock times and their next runs move: a daily schedule at 09:00 runs at 09:00 in the new zone. [Time zone](../features/scheduled-jobs.md#time-zone) says how a change moves each kind of schedule.
 
+### Language
+
+| Variable                | Description                        | Default        | Example         |
+|-------------------------|------------------------------------|:--------------:|-----------------|
+| `DAIV_LANGUAGE`         | The instance default: the language of DAIV's pages, emails and notifications for everyone who has not chosen one in **Preferences**, of the sign-in pages, and of what DAIV posts on GitLab and GitHub. `en` is English and `pt` is Portuguese (Portugal) | `en` | `pt` |
+
+The language can also be set in **Configuration** → **General**, and `DAIV_LANGUAGE` locks that field. A value other than `en` or `pt`, such as `fr`, stops DAIV from starting, and the error names the value.
+
+Each person can choose their own language on **Preferences**; see [Choose your language](../getting-started/accounts.md#choose-your-language). Neither changes the language the agent writes its own replies in. The public pages, the blog, the Jobs API and the MCP endpoint stay in English.
+
 ### Sandbox (client-side)
 
 | Variable                | Description                        | Default        | Example         |

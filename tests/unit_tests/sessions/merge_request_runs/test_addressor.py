@@ -4,10 +4,12 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, patch
 
+from django.utils import translation
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from sessions.executor.lock import RunStoppedError, SessionLock, SessionLockTimeoutError
-from sessions.inbox.merge_request_jobs import INTERRUPTED_NOTE
+from sessions.inbox.merge_request_jobs import restarted_note
 from sessions.merge_request_runs.addressor import CommentsAddressorManager
 from sessions.models import Run, Session, SessionOrigin
 from sessions.services import acreate_run
@@ -20,6 +22,7 @@ from automation.agent.verification.outcome import VerificationReport
 from codebase.base import DiffLocation, GitPlatform, MergeRequest, Note, NoteableType, User
 from codebase.clients.base import CommentThread
 from codebase.exceptions import CloneCredentialUnavailableError, CloneRefNotFoundError
+from core.constants import BOT_NAME
 from core.provider_failures import ProviderFailure
 from core.site_settings import site_settings
 from tests.unit_tests.conftest import SAMPLE_QUESTION_PAYLOAD, ask_user_question_messages, site_snapshot
@@ -31,6 +34,7 @@ from tests.unit_tests.sessions.merge_request_runs.conftest import (
     addressor_run,
     clone_raising,
 )
+from tests.unit_tests.translation_stub import catalog, shipped
 
 _AUTHOR = User(id=1, username="alice")
 _UNABLE = "An unexpected error occurred while working on this merge request."
@@ -475,7 +479,7 @@ class TestReviewAfterRunMatrix:
 
         requeue.assert_not_awaited()
         [note] = captured_client.create_merge_request_comment.call_args_list
-        assert note.args[2].startswith(INTERRUPTED_NOTE)
+        assert note.args[2].startswith(restarted_note("job"))
         assert "To have DAIV resume" in note.args[2]
 
 
@@ -720,3 +724,55 @@ class TestProviderFailureNote:
 
         [(body,), _] = leave_comment.call_args
         assert "An unexpected error occurred while working on this merge request." in body
+
+
+@pytest.mark.usefixtures("portuguese_default", "stub_base_init")
+class TestPostsInTheInstanceDefault:
+    PT = shipped("core", "automation")
+
+    def test_the_unable_note(self, platform):
+        manager = _make_manager(platform=platform)
+        noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
+
+        with catalog(self.PT, code="pt"):
+            manager._add_unable_to_address_review_note(draft_published=True)
+
+        body = manager.client.create_merge_request_comment.call_args.args[2]
+        params = {"bot_name": BOT_NAME, "bot_username": "daiv-bot"}
+        assert body.startswith(self.PT[f"An unexpected error occurred while working on this {noun}."])
+        assert self.PT["To avoid losing progress, %(bot_name)s committed the changes done so far."] % params in body
+        resume = self.PT["To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."]
+        assert resume % params in body
+
+    def test_the_protected_branch_footer(self, platform):
+        manager = _make_manager(platform=platform)
+        snapshot = SimpleNamespace(
+            values={"protected_branch_fallback_source": "feature", "merge_request": _new_mr_value(12345)}
+        )
+
+        with catalog(self.PT, code="pt"):
+            footer = manager._render_protected_branch_footer(snapshot)
+
+        assert self.PT["Source branch `%(source_branch)s` is protected"] % {"source_branch": "feature"} in footer
+        assert ("(!12345)" if platform == GitPlatform.GITLAB else "(#12345)") in footer
+
+
+async def test_the_agent_runs_in_english_while_the_reply_is_in_the_instance_default(mention, portuguese_default):
+    messages = [HumanMessage(content="migrate"), *ask_user_question_messages()]
+    languages = []
+
+    async def ainvoke(*args, **kwargs):
+        languages.append(translation.get_language())
+        return {"messages": messages}
+
+    agent = addressor_agent(side_effect=ainvoke, state_values={"messages": messages})
+    entries = shipped("core")
+
+    with catalog(entries, code="pt"), translation.override("en"), addressor_run(agent, ctx=addressor_ctx()):
+        await _address()
+
+    footer = entries["@%(asker)s, reply mentioning @%(bot_username)s with your answer."]
+    assert languages == ["en"]
+    assert mention.create_merge_request_comment.call_args.args[2].endswith(
+        footer % {"asker": "bob", "bot_username": "daiv-bot"}
+    )

@@ -1,21 +1,21 @@
 {% extends "base_app.html" %}
-{% load icon_tags %}
+{% load i18n icon_tags %}
 
-{% block title %}Passkeys — DAIV{% endblock %}
+{% block title %}{% translate "Passkeys" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Passkeys</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Passkeys" %}</h1>
         <p class="page-lede">
-            Sign in with Touch ID, Windows Hello, or a security key — no email code needed.
+            {% translate "Sign in with Touch ID, Windows Hello, or a security key — no email code needed." %}
         </p>
     </div>
     <a href="{% url 'mfa_add_webauthn' %}" class="btn-accent">
         {% icon "plus" "h-4 w-4" %}
-        Add passkey
+        {% translate "Add passkey" %}
     </a>
 </div>
 
@@ -29,31 +29,31 @@
                 <div class="flex items-center gap-3">
                     <span class="text-[15px] font-medium text-text-strong">{{ authenticator }}</span>
                     {% if authenticator.wrap.is_passwordless is True %}
-                    <span class="meta-pill">Passkey</span>
+                    <span class="meta-pill">{% translate "Passkey" %}</span>
                     {% elif authenticator.wrap.is_passwordless is False %}
-                    <span class="meta-pill text-text-muted">Security key</span>
+                    <span class="meta-pill text-text-muted">{% translate "Security key" %}</span>
                     {% else %}
-                    <span class="meta-pill text-text-muted">Unspecified</span>
+                    <span class="meta-pill text-text-muted">{% translate "Unspecified" %}</span>
                     {% endif %}
                 </div>
                 <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
-                    <span>Added {{ authenticator.created_at|date:"M j, Y" }}</span>
+                    <span>{% blocktranslate with date=authenticator.created_at|date:"DATE_FORMAT" %}Added {{ date }}{% endblocktranslate %}</span>
                     <span>&middot;</span>
                     {% if authenticator.last_used_at %}
-                    <span>Last used {{ authenticator.last_used_at|timesince }} ago</span>
+                    <span>{% blocktranslate with ago=authenticator.last_used_at|timesince %}Last used {{ ago }} ago{% endblocktranslate %}</span>
                     {% else %}
-                    <span>Not used yet</span>
+                    <span>{% translate "Not used yet" %}</span>
                     {% endif %}
                 </div>
             </div>
             <div class="flex shrink-0 items-center gap-2">
                 <a href="{% url 'mfa_edit_webauthn' authenticator.pk %}"
                    class="btn-secondary btn-sm">
-                    Rename
+                    {% translate "Rename" %}
                 </a>
                 <a href="{% url 'mfa_remove_webauthn' authenticator.pk %}"
                    class="btn-danger-outline btn-sm">
-                    Remove
+                    {% translate "Remove" %}
                 </a>
             </div>
         </div>
@@ -62,8 +62,8 @@
     {% else %}
     <div class="empty-state">
         <div class="empty-state__icon">{% icon "lock-closed" "h-6 w-6 text-text-muted" %}</div>
-        <p class="empty-state__title">No passkeys yet.</p>
-        <p class="empty-state__body">Add one to sign in with a single gesture.</p>
+        <p class="empty-state__title">{% translate "No passkeys yet." %}</p>
+        <p class="empty-state__body">{% translate "Add one to sign in with a single gesture." %}</p>
     </div>
     {% endif %}
 </div>

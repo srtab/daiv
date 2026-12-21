@@ -25,6 +25,7 @@ from tests.unit_tests.sessions.conftest import (
     make_artifact,
     make_task_result,
 )
+from tests.unit_tests.translation_stub import catalog, shipped
 from tests.unit_tests.webhooks.conftest import make_db_task_result
 
 
@@ -289,6 +290,14 @@ async def test_submit_job_oversized_batch_returns_error_json():
     result = await submit_job(repos=_repos(101), prompt="p")
     data = json.loads(result)
     assert data == {"error": "At most 100 repositories allowed per submission."}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_submit_job_oversized_batch_error_reads_in_the_reader_language():
+    with catalog(shipped("agent_sessions"), code="pt"):
+        result = await submit_job(repos=_repos(101), prompt="p")
+
+    assert json.loads(result) == {"error": "São permitidos no máximo 100 repositórios por submissão."}
 
 
 @pytest.mark.django_db(transaction=True)

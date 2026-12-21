@@ -10,6 +10,13 @@ from daiv.settings.components import PROJECT_DIR
 LANGUAGES = (("pt", _("Portuguese")), ("en", _("English")))
 LANGUAGE_CODE = "en"
 
+_instance_language = get_docker_secret("DAIV_LANGUAGE", default=None)
+if _instance_language is not None and _instance_language not in dict(LANGUAGES):
+    raise ImproperlyConfigured(
+        f"DAIV_LANGUAGE is {_instance_language!r}, which is not a language DAIV ships: "
+        f"{', '.join(code for code, _label in LANGUAGES)}."
+    )
+
 TIME_ZONE = get_docker_secret("DAIV_TIME_ZONE", default=DEFAULT_TIME_ZONE)
 if TIME_ZONE not in time_zone_names():
     raise ImproperlyConfigured(
@@ -19,8 +26,6 @@ USE_TZ = True
 
 USE_THOUSAND_SEPARATOR = True
 
-LOCALE_PATHS = (
-    PROJECT_DIR / "accounts" / "locale",
-    PROJECT_DIR / "codebase" / "locale",
-    PROJECT_DIR / "schedules" / "locale",
-)
+FORMAT_MODULE_PATH = "daiv.formats"
+
+LOCALE_PATHS = (PROJECT_DIR / "daiv" / "locale",)

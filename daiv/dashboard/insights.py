@@ -30,8 +30,9 @@ from django.db.models import (
 from django.db.models.functions import Trunc
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.formats import date_format
+from django.utils.formats import date_format, number_format
 from django.utils.http import urlencode
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from sessions.filters import ARCHIVED_INCLUDED, SCOPE_ALL, SessionFilter, local_midnight
@@ -117,8 +118,8 @@ class Window:
         if self.start is None:
             return str(_("All time"))
         if self.start == self.end:
-            return date_format(self.start, "j M")
-        return f"{date_format(self.start, 'j M')}–{date_format(self.end, 'j M')}"
+            return date_format(self.start, "MONTH_DAY_FORMAT")
+        return f"{date_format(self.start, 'MONTH_DAY_FORMAT')}–{date_format(self.end, 'MONTH_DAY_FORMAT')}"
 
     @property
     def bucket(self) -> str:
@@ -163,7 +164,7 @@ def _change(
     current,
     previous,
     *,
-    text=str,
+    text=number_format,
     unit: str = "",
     was_unit: str | None = None,
     better: Literal["up", "down"] | None = None,
@@ -193,11 +194,14 @@ def _relative_amount(current, previous) -> str:
     percentage below that."""
     if current >= 3 * previous:
         ratio = current / previous
-        return f"{ratio:.0f}×" if ratio >= 10 else f"{ratio:.1f}".removesuffix(".0") + "×"
+        rounded = round(ratio) if ratio >= 10 else round(ratio, 1)
+        return f"{number_format(rounded if rounded % 1 else int(rounded))}×"
     return f"{pct(abs(current - previous), previous)}%"
 
 
-def _relative_change(current, previous, *, text=str, better: Literal["up", "down"] | None = None) -> dict | None:
+def _relative_change(
+    current, previous, *, text=number_format, better: Literal["up", "down"] | None = None
+) -> dict | None:
     """``_change`` with the move as its ``_relative_amount`` whenever ``previous`` is non-zero."""
     change = _change(current, previous, text=text, better=better)
     if change is not None and previous:
@@ -207,7 +211,7 @@ def _relative_change(current, previous, *, text=str, better: Literal["up", "down
 
 def _rate_change(current, previous, *, better: Literal["up", "down"] | None = None) -> dict | None:
     """``_change`` of a percentage: the move in points, the earlier figure a percentage."""
-    return _change(current, previous, unit=" pts", was_unit="%", better=better)
+    return _change(current, previous, unit=" " + gettext("pts"), was_unit="%", better=better)
 
 
 def _count_change(current: int, previous: int | None) -> dict | None:
@@ -300,7 +304,7 @@ def _bucket_window(bucket_start: date, window: Window) -> Window:
 def _bucket_label(bucket_start: date, window: Window) -> str:
     if bucket_start == window.end and window.bucket == "day":
         return str(_("Today"))
-    fmt = {"day": "D j", "week": "j M", "month": "M Y"}[window.bucket]
+    fmt = {"day": "D j", "week": "MONTH_DAY_FORMAT", "month": "M Y"}[window.bucket]
     return date_format(bucket_start, fmt)
 
 
@@ -336,7 +340,7 @@ def stacked_chart(
     url_for: Callable[[Window], str] | None = None,
     *,
     measure: Callable[[Q], Aggregate] = _count,
-    text: Callable = str,
+    text: Callable = number_format,
     extra: dict[str, Aggregate] | None = None,
 ) -> dict | None:
     """Columns of stacked segments, worst kind on top, sized to the tallest column; None for a one-column window.

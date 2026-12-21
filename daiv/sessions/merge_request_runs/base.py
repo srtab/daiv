@@ -3,14 +3,16 @@ import uuid
 from typing import TYPE_CHECKING
 
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
 
 from automation.agent.provider_errors import provider_failure_of
 from automation.agent.validators import AgentConfigurationError
 from codebase.base import GitPlatform
 from codebase.clients import RepoClient
 from codebase.exceptions import CloneCredentialUnavailableError
+from core.site_settings import site_settings
 from sessions.executor.lock import RunStoppedError, WorkerShutdownError, wait_for_slot
-from sessions.inbox.merge_request_jobs import RESTARTED_NOTE
+from sessions.inbox.merge_request_jobs import restarted_note
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -72,9 +74,9 @@ class BaseManager:
         without a question."""
         if outcome.agent_result["question"] is None:
             return None
-        footer = render_to_string(
-            "core/ask_user_question.txt", {"asker": asker, "bot_username": self.client.current_user.username}
-        )
+        context = {"asker": asker, "bot_username": self.client.current_user.username}
+        with site_settings.in_instance_default():
+            footer = render_to_string("core/ask_user_question.txt", context)
         return self._append_footer(outcome.response_text, footer.strip())
 
     def _claim_unable_note(self) -> bool:
@@ -101,8 +103,12 @@ class BaseManager:
             return False
         logger.warning("%s: %s", type(self).__name__, exc)
         if self._claim_unable_note():
-            mention = f"@{author} " if author else ""
-            self._leave_comment(f"{mention}I can't run yet: {exc}", reply_to_id=self.reply_to_id)
+            with site_settings.in_instance_default():
+                if author:
+                    body = _("@%(author)s I can't run yet: %(reason)s") % {"author": author, "reason": exc}
+                else:
+                    body = _("I can't run yet: %(reason)s") % {"reason": exc}
+            self._leave_comment(body, reply_to_id=self.reply_to_id)
         return True
 
     def _said_nothing_on_stop(self, exc: Exception) -> bool:
@@ -129,12 +135,13 @@ class BaseManager:
 
     @staticmethod
     def _failure_message(exc: Exception, noun: str) -> str | None:
-        """What replaces the generic first line of the unable note: that DAIV was restarted while working on this
-        ``noun``, or the provider's failure."""
-        if isinstance(exc, WorkerShutdownError):
-            return RESTARTED_NOTE.format(noun=noun)
-        failure = provider_failure_of(exc)
-        return failure.message() if failure else None
+        """What replaces the generic first line of the unable note, in the instance default: that DAIV was restarted
+        while working on this ``noun``, a key of ``RESTARTED_NOTES``, or the provider's failure."""
+        with site_settings.in_instance_default():
+            if isinstance(exc, WorkerShutdownError):
+                return restarted_note(noun)
+            failure = provider_failure_of(exc)
+            return failure.message() if failure else None
 
     def _lock_policy(self, run_id: str | None) -> LockPolicy:
         """Wait for the session's slot, which :class:`~sessions.merge_request_runs.starter.RunStarter` opened before it

@@ -99,3 +99,22 @@ def test_a_malformed_payload_leaves_the_meter_alone():
     out = _meter(_payload(10_000, 100_000), {"junk": True})
 
     assert out["meter"]["label"] == "10%"
+
+
+def test_the_meter_reads_in_the_page_language_with_its_numbers():
+    catalog = {
+        "Context: %(percent)s of %(window)s used": "Contexto: %(percent)s de %(window)s usados",
+        "Context: %(count)s token used": ["Contexto: %(count)s token usado", "Contexto: %(count)s tokens usados"],
+        "Plenty of room": "Espaço de sobra",
+    }
+
+    def meter(frame):
+        payload = {"eventName": CONTEXT_USAGE_EVENT, "frames": [frame]}
+        return run_chat_stream(BODY, payload, lang="pt", catalog=catalog)
+
+    windowed, count_only = meter(_payload(42_000, 100_000)), meter(_payload(1234, None))
+
+    assert windowed["meter"]["aria"] == "Contexto: 42% de 100\xa0mil usados"
+    assert windowed["headroom"]["text"] == "Espaço de sobra"
+    assert windowed["figure"] == "42.000 / 100.000 · 42%"
+    assert (count_only["meter"]["aria"], count_only["figure"]) == ("Contexto: 1.234 tokens usados", "1.234")

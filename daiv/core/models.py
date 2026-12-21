@@ -15,7 +15,9 @@ from django.core.cache import cache
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import connections, models, transaction
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
+from core.languages import language_choices
 from core.validators import validate_searxng_url, validate_time_zone
 
 if TYPE_CHECKING:
@@ -66,6 +68,7 @@ class ThinkingLevelChoices(models.TextChoices):
 
 
 THINKING_OFF = "off"
+THINKING_OFF_LABEL = pgettext_lazy("switch", "Off")
 
 
 class WebSearchEngineChoices(models.TextChoices):
@@ -213,6 +216,18 @@ class SiteConfiguration(models.Model):
         help_text=_(
             "The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries "
             "and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
+        ),
+    )
+    language = models.CharField(
+        pgettext_lazy("interface language", "language"),
+        max_length=16,
+        blank=True,
+        null=True,
+        choices=language_choices,
+        help_text=_(
+            "Used for anyone who hasn't chosen a language in Preferences, for the sign-in pages, and for the "
+            "comments DAIV posts on GitLab and GitHub. It doesn't change the language the agent replies in, and the "
+            "public pages and the blog stay in English. This page switches too, unless you chose your own."
         ),
     )
 
@@ -702,7 +717,9 @@ class SiteConfiguration(models.Model):
     THINKING_LEVEL_FIELDS: ClassVar[frozenset[str]] = THINKING_OFF_FIELDS | {"agent_fallback_thinking_level"}
 
     FIELD_GROUPS: ClassVar[tuple[FieldGroup, ...]] = (
-        FieldGroup(key="general", title=_("General"), match=("time_zone",), icon="clock", category="General"),
+        FieldGroup(
+            key="general", title=_("General"), match=("time_zone", "language"), icon="clock", category=_("General")
+        ),
         FieldGroup(
             key="agent",
             title=_("Agent"),
@@ -715,39 +732,39 @@ class SiteConfiguration(models.Model):
                 "model_max_retries",
             ),
             icon="agent",
-            category="AI tasks",
+            category=_("AI tasks"),
         ),
         FieldGroup(
             key="diff_to_metadata",
             title=_("Commit & PR Writer"),
             match=("diff_to_metadata_*",),
             icon="diff-to-metadata",
-            category="AI tasks",
+            category=_("AI tasks"),
         ),
-        FieldGroup(key="titling", title=_("Titling"), match=("titling_*",), icon="chat-bubble", category="AI tasks"),
+        FieldGroup(key="titling", title=_("Titling"), match=("titling_*",), icon="chat-bubble", category=_("AI tasks")),
         FieldGroup(
             key="memory",
             title=_("Memory"),
             match=("memory_*",),
             icon="cpu-chip",
             toggle_field="memory_enabled",
-            category="AI tasks",
+            category=_("AI tasks"),
         ),
         FieldGroup(
             key="run_classifier",
             title=_("Run classifier"),
             match=("run_classifier_*",),
             icon="cpu-chip",
-            category="AI tasks",
+            category=_("AI tasks"),
         ),
-        FieldGroup(key="providers", title=_("Providers"), match=(), icon="providers", category="Models"),
+        FieldGroup(key="providers", title=_("Providers"), match=(), icon="providers", category=_("Models")),
         FieldGroup(
             key="web_search",
             title=_("Web Search"),
             match=("web_search_*",),
             icon="web-search",
             toggle_field="web_search_enabled",
-            category="Agent tools",
+            category=_("Agent tools"),
         ),
         FieldGroup(
             key="web_fetch",
@@ -755,23 +772,23 @@ class SiteConfiguration(models.Model):
             match=("web_fetch_*",),
             icon="web-fetch",
             toggle_field="web_fetch_enabled",
-            category="Agent tools",
+            category=_("Agent tools"),
         ),
         FieldGroup(
             key="internal_networks",
             title=_("Internal networks"),
             match=("allowed_internal_networks",),
             icon="lock-closed",
-            category="Agent tools",
+            category=_("Agent tools"),
         ),
-        FieldGroup(key="sandbox", title=_("Sandbox"), match=("sandbox_*",), icon="sandbox", category="Runtime"),
-        FieldGroup(key="jobs", title=_("Jobs"), match=("jobs_*",), icon="jobs", category="Runtime"),
+        FieldGroup(key="sandbox", title=_("Sandbox"), match=("sandbox_*",), icon="sandbox", category=_("Runtime")),
+        FieldGroup(key="jobs", title=_("Jobs"), match=("jobs_*",), icon="jobs", category=_("Runtime")),
         FieldGroup(
             key="pipeline_watch",
             title=_("Pipeline Watch"),
             match=("pipeline_watch_*",),
             icon="jobs",
-            category="Runtime",
+            category=_("Runtime"),
         ),
         FieldGroup(
             key="rocketchat",
@@ -779,7 +796,7 @@ class SiteConfiguration(models.Model):
             match=("rocketchat_*",),
             icon="rocketchat",
             toggle_field="rocketchat_enabled",
-            category="Integrations",
+            category=_("Integrations"),
         ),
         FieldGroup(
             key="telegram",
@@ -787,7 +804,7 @@ class SiteConfiguration(models.Model):
             match=("telegram_*",),
             icon="telegram",
             toggle_field="telegram_enabled",
-            category="Integrations",
+            category=_("Integrations"),
         ),
         FieldGroup(
             key="authentication",
@@ -795,7 +812,7 @@ class SiteConfiguration(models.Model):
             match=("auth_*",),
             icon="lock-closed",
             toggle_field="auth_login_enabled",
-            category="Integrations",
+            category=_("Integrations"),
         ),
     )
 

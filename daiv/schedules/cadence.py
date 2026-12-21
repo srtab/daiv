@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from django.utils import dateformat, timezone
+from django.utils import timezone
+from django.utils.formats import date_format, time_format
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
@@ -103,13 +104,13 @@ def summary_chips(
         if schedule.run_at is None:
             return _("Once"), ""
         local = timezone.localtime(schedule.run_at)
-        return _("Once"), f"{dateformat.format(local, 'M j, H:i')} {local.tzname()}"
+        return _("Once"), f"{date_format(local, 'SHORT_DATETIME_FORMAT')} {local.tzname()}"
     if schedule.time is None:
         return _cadence_words(schedule), ""
     if next_runs is None:
         next_runs = upcoming_runs(schedule, count=1, now=now)
     zone = next_runs[0].at.tzname() if next_runs else timezone.localtime(now).tzname()
-    return _cadence_words(schedule), f"{schedule.time:%H:%M} {zone}"
+    return _cadence_words(schedule), f"{time_format(schedule.time)} {zone}"
 
 
 def _cadence_words(schedule: ScheduledJob) -> str:

@@ -201,7 +201,7 @@ SNAPSHOTS = {
             "\n"
             "<b>Repository:</b> acme/api\n"
             "<b>Owner:</b> alice\n"
-            "<b>Duration:</b> 1h 02m\n"
+            "<b>Duration:</b> 1h 2m\n"
             "<b>Usage:</b> 999 in · 1.0k out\n"
             "<b>Cost:</b> $1.50\n"
             "<b>Summary:</b> migration 0042 errored",

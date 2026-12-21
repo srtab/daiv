@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags l10n session_tags static %}
 
-{% block title %}{% if session.title %}{{ session.title }} — {% endif %}DAIV Sessions{% endblock %}
+{% block title %}{% if session.title %}{{ session.title }} — {% endif %}{% translate "DAIV Sessions" %}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet"
@@ -51,56 +51,17 @@
 
   {% if session %}
   {{ header|json_script:"session-header" }}
-  {% translate "Running" as running_label %}
-  {% translate "Queued" as queued_label %}
-  {% translate "Watching: {state}" as watching_label %}
-  {% translate "Off for this merge request" as watch_off_label %}
-  {% translate "Couldn't change the CI watch; try again" as watch_failed_label %}
-  {% translate "Repositories and merge requests" as summary_label %}
-  {% translate "CI" as ci_label %}
-  {% translate "Repository" as repository_label %}
-  {% translate "Repositories" as repositories_label %}
   {% session_title session as page_title %}
-  <div x-data="sessionSync({ turnsUrl: '{% url 'api:session_turns' session.thread_id %}', liveRunId: '{{ live_run_id|default:''|escapejs }}', revision: {{ session_revision|default:0 }}, expired: {{ expired|yesno:"true,false" }}, active: {{ is_in_flight|yesno:"true,false" }}, polls: {{ session_polls|yesno:"true,false" }} })"
+  <div x-data="sessionSync({ turnsUrl: '{% url 'api:session_turns' session.thread_id %}', liveRunId: '{{ live_run_id|default:''|escapejs }}', revision: {{ session_revision|default:0|unlocalize }}, expired: {{ expired|yesno:"true,false" }}, active: {{ is_in_flight|yesno:"true,false" }}, polls: {{ session_polls|yesno:"true,false" }} })"
        @daiv:live-run-ended.window="runEnded($event.detail)"
        @daiv:session-changed.window="changed($event.detail)"
        style="display:none" aria-hidden="true"></div>
   {% endif %}
 
-  {# Translation lookups for the locked-pill fallbacks in chat({…}) below. #}
-  {# Tag→variable lets us pipe them through ``|escapejs`` for safe quoting in JS. #}
-  {% translate "Auto" as locked_env_fallback %}
-
   {# Labels for the collapsible user-message toggle. Piped through ``escapejs`` #}
   {# below so a translation containing a quote can't break the JS string literal. #}
   {% translate "Show more" as show_more_label %}
   {% translate "Show less" as show_less_label %}
-
-  {# Composer wording. The progress drawer and the MCP rows are assembled in JS from live #}
-  {# counts, so the pieces are translated here and handed over rather than built from an #}
-  {# English template. #}
-  {% translate "file" as file_word %}
-  {% translate "files" as files_word %}
-  {% translate "All steps done" as all_done_label %}
-  {% translate "Stopped" as stopped_label %}
-  {% translate "Stopped at: {step}" as stopped_at_label %}
-  {% translate "Files changed" as files_changed_label %}
-  {% translate "Context: {percent} of {window} used" as aria_context %}
-  {% translate "Context: {count} tokens used" as aria_context_no_window %}
-  {% translate "Plenty of room" as headroom_ok %}
-  {% translate "Getting full — consider a new session" as headroom_warn %}
-  {% translate "Nearly full — start a new session" as headroom_danger %}
-  {% translate "Over the window — the next request may be rejected" as headroom_over %}
-  {% translate "{count} turns" as turns_label %}
-  {% translate "{count} turns with unrecorded usage" as unrecorded_label %}
-  {% translate "cached" as cached_word %}
-  {% translate "output" as output_word %}
-  {% translate "Waiting in queue" as waiting_word %}
-  {% translate "Auto · {name}" as auto_resolved_label %}
-  {% translate "A chat holds up to {max} repositories. Remove {count} to chat." as chat_over_label %}
-  {% translate "A hand-off takes up to {max} repositories. Remove {count} to hand off." as handoff_over_label %}
-  {% translate "{repo} is listed twice. A chat holds each repository once." as chat_duplicate_label %}
-  {% translate "Auto · per repository" as auto_per_repo_label %}
 
   <div x-data='chat({
          endpoint: "{% url 'api:completions' %}",
@@ -129,8 +90,7 @@
          selectedSandboxEnvId: "{{ selected_sandbox_env_id|default:''|escapejs }}",
          initialAgentLabel: "{{ agent_picker.name|escapejs }}",
          initialAgentLevel: "{{ agent_picker.level_name|escapejs }}",
-         initialEnvLabel: "{% if selected_sandbox_env %}{{ selected_sandbox_env.name|escapejs }}{% else %}{{ locked_env_fallback|escapejs }}{% endif %}",
-         envAutoLabel: "{{ locked_env_fallback|escapejs }}",
+         initialEnvLabel: "{{ selected_sandbox_env.name|default:''|escapejs }}",
          envResolveUrl: "{% url 'api:chat_auto_environment' %}",
          {% if not session %}
          batchEndpoint: "{% url 'api:chat_batches' %}",
@@ -139,32 +99,6 @@
          maxHandoffRepos: {{ max_handoff_repos }},
          workspaceMode: "{{ workspace_mode|escapejs }}",
          {% endif %}
-         labels: {
-           {% if not session %}
-           chatOver: "{{ chat_over_label|escapejs }}",
-           handoffOver: "{{ handoff_over_label|escapejs }}",
-           chatDuplicate: "{{ chat_duplicate_label|escapejs }}",
-           autoPerRepo: "{{ auto_per_repo_label|escapejs }}",
-           {% endif %}
-           file: "{{ file_word|escapejs }}",
-           files: "{{ files_word|escapejs }}",
-           allDone: "{{ all_done_label|escapejs }}",
-           stopped: "{{ stopped_label|escapejs }}",
-           stoppedAt: "{{ stopped_at_label|escapejs }}",
-           filesChanged: "{{ files_changed_label|escapejs }}",
-           ariaContext: "{{ aria_context|escapejs }}",
-           ariaContextNoWindow: "{{ aria_context_no_window|escapejs }}",
-           headroomOk: "{{ headroom_ok|escapejs }}",
-           headroomWarn: "{{ headroom_warn|escapejs }}",
-           headroomDanger: "{{ headroom_danger|escapejs }}",
-           headroomOver: "{{ headroom_over|escapejs }}",
-           turns: "{{ turns_label|escapejs }}",
-           unrecorded: "{{ unrecorded_label|escapejs }}",
-           cached: "{{ cached_word|escapejs }}",
-           output: "{{ output_word|escapejs }}",
-           waiting: "{{ waiting_word|escapejs }}",
-           autoResolved: "{{ auto_resolved_label|escapejs }}"
-         }
        })'
        @daiv:chat-repo-changed.window="applyRepoSelection($event.detail.repos)"
        @daiv:env-changed.window="applySandboxEnvSelection($event.detail)"
@@ -175,7 +109,7 @@
        x-cloak
        class="session-page">
   <div class="contents"
-       {% if session %}x-data="sessionPage({ sessionUrl: '{% url 'api:session_update' session.thread_id %}', ciWatchUrl: '{% url 'api:session_ci_watch' session.thread_id %}', archiveUrl: '{% url 'api:session_archive' session.thread_id %}', storageKey: 'daiv.session-details.{{ request.user.pk }}', title: '{{ page_title|escapejs }}', titleSuffix: 'DAIV Sessions', labels: { running: '{{ running_label|escapejs }}', queued: '{{ queued_label|escapejs }}', watching: '{{ watching_label|escapejs }}', watchOff: '{{ watch_off_label|escapejs }}', watchFailed: '{{ watch_failed_label|escapejs }}', summary: '{{ summary_label|escapejs }}', ci: '{{ ci_label|escapejs }}', repository: '{{ repository_label|escapejs }}', repositories: '{{ repositories_label|escapejs }}' } })"
+       {% if session %}x-data="sessionPage({ sessionUrl: '{% url 'api:session_update' session.thread_id %}', ciWatchUrl: '{% url 'api:session_ci_watch' session.thread_id %}', archiveUrl: '{% url 'api:session_archive' session.thread_id %}', storageKey: 'daiv.session-details.{{ request.user.pk|unlocalize }}', title: '{{ page_title|escapejs }}' })"
        @daiv:session-turns.window="applyHeader($event.detail)"
        @daiv:session-header.window="applyHeader($event.detail)"
        @daiv:up-next-provisional.window="addProvisional($event.detail)"
@@ -313,7 +247,7 @@
                 <summary class="run-fold__summary">
                   <span class="run-fold__label" x-text="workedForLabel(block)"></span>
                   <span class="run-failed" x-show="block.stats.failed"
-                        x-text="TranscriptLabels.t('failed', { count: block.stats.failed })"></span>
+                        x-text="TranscriptLabels.tn('failed', block.stats.failed)"></span>
                   {% include "sessions/_line_counts.html" with counts="block.stats" %}
                   {% icon "chevron-down" "chat-chev chat-chev--down run-fold__chev h-3.5 w-3.5" %}
                 </summary>

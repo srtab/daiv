@@ -23,6 +23,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from django.http import HttpRequest  # noqa: TC002 - required at runtime by Django Ninja
+from django.utils import translation
 
 from ninja import Router
 from ninja.security import django_auth
@@ -32,6 +33,7 @@ from notifications.api.telegram_handlers import MSG_PRIVATE_ONLY, handle_my_chat
 from notifications.telegram.client import TGClient
 from notifications.telegram.commands import get_command
 from notifications.telegram.schemas import is_private_chat, parse_command, parse_update
+from notifications.telegram_bindings import chat_reader_language
 
 if TYPE_CHECKING:
     from notifications.telegram.schemas import TGUpdate
@@ -132,10 +134,10 @@ def _dispatch(update: TGUpdate) -> None:
         logger.info("Telegram: unknown command %r; ignoring", name)
         return
 
-    # Resolved after the registry lookup so an unknown command in a group stays silent.
-    if not is_private_chat(message.chat):
-        _reply(message.chat.id, str(MSG_PRIVATE_ONLY))
-        return
-
-    if reply := command.handle(message.chat, argument):
-        _reply(message.chat.id, reply)
+    # Read before the command runs, so /stop still answers in the language of the account it unbinds.
+    with translation.override(chat_reader_language(str(message.chat.id))):
+        # Resolved after the registry lookup so an unknown command in a group stays silent.
+        if not is_private_chat(message.chat):
+            _reply(message.chat.id, str(MSG_PRIVATE_ONLY))
+        elif reply := command.handle(message.chat, argument):
+            _reply(message.chat.id, reply)

@@ -9,6 +9,7 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
+from core.site_settings import site_settings
 from notifications.choices import ChannelType
 from notifications.models import UserChannelBinding
 
@@ -45,6 +46,12 @@ def bind_chat(user, *, chat_id: str, handle: str) -> None:
         address=chat_id,
         defaults={"extra_config": {"handle": handle}, "is_verified": True, "verified_at": timezone.now()},
     )
+
+
+def chat_reader_language(chat_id: str) -> str:
+    """The language the bot answers ``chat_id`` in: its bound user's, else the instance default."""
+    binding = _telegram_rows().filter(address=chat_id).select_related("user").first()
+    return binding.user.reader_language if binding is not None else site_settings.reader_language()
 
 
 def unbind_chat(chat_id: str) -> int:

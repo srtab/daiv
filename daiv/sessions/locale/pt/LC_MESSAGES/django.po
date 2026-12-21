@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-14 22:29+0000\n"
+"POT-Creation-Date: 2026-12-20 19:41+0000\n"
 "PO-Revision-Date: 2026-07-08 09:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -16,6 +16,95 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, python-format
+msgid "%(repo)s is no longer on %(account)s's list, so every admin can see its question."
+msgstr "%(repo)s já não está na lista de %(account)s, por isso todos os administradores podem ver a sua pergunta."
+
+#, python-format
+msgid "Nobody who was asked this question is an active subscriber of %(repo)s now, so every admin can see it."
+msgstr "Ninguém a quem esta pergunta foi feita é agora um subscritor ativo de %(repo)s, por isso todos os administradores a podem ver."
+
+#, python-format
+msgid "No subscriber of %(repo)s can read it, so DAIV asked every admin. Add a subscriber on %(account)s's page so the right person hears next time."
+msgstr "Nenhum subscritor de %(repo)s o consegue ler, por isso o DAIV perguntou a todos os administradores. Adicione um subscritor na página de %(account)s para que a pessoa certa seja avisada da próxima vez."
+
+#, python-format
+msgid "Repository not found or not accessible: %(repos)s."
+msgid_plural "Repositories not found or not accessible: %(repos)s."
+msgstr[0] "Repositório não encontrado ou inacessível: %(repos)s."
+msgstr[1] "Repositórios não encontrados ou inacessíveis: %(repos)s."
+
+msgid "Batch %(id)s"
+msgstr "Lote %(id)s"
+
+msgid "Clear batch filter"
+msgstr "Limpar filtro de lote"
+
+msgid "files"
+msgstr "ficheiros"
+
+msgid "All steps done"
+msgstr "Todos os passos concluídos"
+
+msgid "Stopped at: {step}"
+msgstr "Parada em: {step}"
+
+msgid "tool"
+msgstr "ferramenta"
+
+msgid "tools"
+msgstr "ferramentas"
+
+msgid "filtered to"
+msgstr "filtrado para"
+
+msgid "not synced yet"
+msgstr "ainda não sincronizado"
+
+#, python-format
+msgid ""
+"This session tracks CI on !%(iid)s (%(state)s). It gets a transcript once "
+"DAIV runs a fix or someone comments on the merge request."
+msgstr ""
+"Esta sessão acompanha a CI em !%(iid)s (%(state)s). Terá uma transcrição "
+"quando o DAIV executar uma correção ou alguém comentar o merge request."
+
+msgid "Waiting in queue"
+msgstr "À espera na fila"
+
+msgid "Markdown"
+msgstr "Markdown"
+
+msgid "HTML"
+msgstr "HTML"
+
+msgid "Image"
+msgstr "Imagem"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "File"
+msgstr "Ficheiro"
+
+#, python-format
+msgid "You can read this session. Answering it needs write access to %(repos)s."
+msgstr "Pode ler esta sessão. Responder-lhe exige acesso de escrita a %(repos)s."
+
+msgid "and"
+msgstr "e"
+
+msgid "You can read this session. Only admins can answer it."
+msgstr "Pode ler esta sessão. Só os administradores lhe podem responder."
+
+#, python-format
+msgid "You can read this session. Only %(account)s's subscribers with write access, and admins, can answer it."
+msgstr "Pode ler esta sessão. Só os subscritores de %(account)s com acesso de escrita, e os administradores, lhe podem responder."
+
+#, python-format
+msgid "You can read this session. Only %(owner)s and admins can answer it."
+msgstr "Pode ler esta sessão. Só %(owner)s e os administradores lhe podem responder."
 
 msgid "Today"
 msgstr "Hoje"
@@ -28,6 +117,28 @@ msgstr "Últimos 7 dias"
 
 msgid "Last 30 days"
 msgstr "Últimos 30 dias"
+
+msgid "Mine"
+msgstr "As minhas"
+
+msgid "Everyone"
+msgstr "Todos"
+
+msgid "Most recent"
+msgstr "Mais recentes"
+
+msgid "Cost"
+msgstr "Custo"
+
+msgid "Status"
+msgstr "Estado"
+
+msgctxt "grouping"
+msgid "None"
+msgstr "Nenhum"
+
+msgid "Not a person key."
+msgstr "Não é uma chave de pessoa."
 
 msgid "Malformed repository list."
 msgstr "Lista de repositórios inválida."
@@ -47,14 +158,200 @@ msgstr "Substituir o modelo configurado para esta execução."
 msgid "Thinking effort"
 msgstr "Esforço de raciocínio"
 
-msgid "Notify me"
-msgstr "Notificar-me"
-
 msgid "(global default)"
 msgstr "(predefinição global)"
 
 msgid "Sandbox environment"
 msgstr "Ambiente sandbox"
+
+msgid "Failing"
+msgstr "A falhar"
+
+msgid "Passing"
+msgstr "A passar"
+
+msgid "Waiting for CI"
+msgstr "À espera da CI"
+
+msgid "Needs a person"
+msgstr "Precisa de uma pessoa"
+
+msgid "GitLab issue"
+msgstr "Issue do GitLab"
+
+msgid "GitHub issue"
+msgstr "Issue do GitHub"
+
+msgctxt "an external reference the merge request closes"
+msgid "closes"
+msgstr "fecha"
+
+#, python-format
+msgid "I answered this together with a later mention: %(url)s"
+msgstr "Respondi a isto juntamente com uma menção posterior: %(url)s"
+
+msgid "This merge request was merged before the job could start, so I didn't run it."
+msgstr "Foi feito o merge deste merge request antes de a tarefa poder começar, por isso não a executei."
+
+msgid "This merge request was closed before the job could start, so I didn't run it."
+msgstr "Este merge request foi fechado antes de a tarefa poder começar, por isso não a executei."
+
+msgid "The person this job would run as can't run on every repository its session works on, so I didn't run it."
+msgstr "A pessoa em nome de quem esta tarefa seria executada não pode executar em todos os repositórios em que a sessão trabalha, por isso não a executei."
+
+msgid "The source branch of this merge request no longer exists, so I didn't run the job."
+msgstr "O ramo de origem deste merge request já não existe, por isso não executei a tarefa."
+
+msgid "The target branch of this merge request no longer exists, so I didn't run the job."
+msgstr "O ramo de destino deste merge request já não existe, por isso não executei a tarefa."
+
+msgid "This pull request was merged before the job could start, so I didn't run it."
+msgstr "Foi feito o merge deste pull request antes de a tarefa poder começar, por isso não a executei."
+
+msgid "This pull request was closed before the job could start, so I didn't run it."
+msgstr "Este pull request foi fechado antes de a tarefa poder começar, por isso não a executei."
+
+msgid "The source branch of this pull request no longer exists, so I didn't run the job."
+msgstr "O ramo de origem deste pull request já não existe, por isso não executei a tarefa."
+
+msgid "The target branch of this pull request no longer exists, so I didn't run the job."
+msgstr "O ramo de destino deste pull request já não existe, por isso não executei a tarefa."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this job, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava nesta tarefa, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this issue, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava nesta issue, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this merge request, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava neste merge request, por isso parou antes de terminar."
+
+#, python-format
+msgid "%(bot_name)s was restarted while working on this pull request, so it stopped before it finished."
+msgstr "O %(bot_name)s foi reiniciado enquanto trabalhava neste pull request, por isso parou antes de terminar."
+
+#, python-format
+msgid "not fixing: %(reason)s"
+msgstr "sem correção: %(reason)s"
+
+#, python-format
+msgid "not acting: %(reason)s"
+msgstr "sem ação: %(reason)s"
+
+msgid "not DAIV's commit"
+msgstr "não é um commit do DAIV"
+
+msgid "DAIV already looked at this commit"
+msgstr "o DAIV já analisou este commit"
+
+msgid "out of attempts"
+msgstr "sem tentativas restantes"
+
+msgid "CI fixing is off"
+msgstr "a correção de CI está desligada"
+
+#, python-format
+msgid "paused after %(n)s runs in a row"
+msgstr "em pausa após %(n)s execuções seguidas"
+
+msgid "the service account is inactive"
+msgstr "a conta de serviço está inativa"
+
+#, python-format
+msgid "stopped after %(n)s attempt"
+msgid_plural "stopped after %(n)s attempts"
+msgstr[0] "parada após %(n)s tentativa"
+msgstr[1] "parada após %(n)s tentativas"
+
+#, python-format
+msgid "%(stopped)s, failing: %(jobs)s"
+msgstr "%(stopped)s, a falhar: %(jobs)s"
+
+#, python-format
+msgid "%(merge_request)s for the submodule %(path)s was merged as %(sha)s"
+msgstr "%(merge_request)s do submódulo %(path)s foi fundido como %(sha)s"
+
+#, python-format
+msgid "%(succeeded)s of %(total)s job succeeded"
+msgid_plural "%(succeeded)s of %(total)s jobs succeeded"
+msgstr[0] "%(succeeded)s de %(total)s tarefa concluída com sucesso"
+msgstr[1] "%(succeeded)s de %(total)s tarefas concluídas com sucesso"
+
+#, python-format
+msgid "%(workflow)s run %(id)s failed: %(jobs)s"
+msgstr "A execução %(id)s de %(workflow)s falhou: %(jobs)s"
+
+#, python-format
+msgid "%(workflow)s run %(id)s failed"
+msgstr "A execução %(id)s de %(workflow)s falhou"
+
+#, python-format
+msgid "Pipeline %(id)s failed: %(jobs)s"
+msgstr "A pipeline %(id)s falhou: %(jobs)s"
+
+#, python-format
+msgid "Pipeline %(id)s failed"
+msgstr "A pipeline %(id)s falhou"
+
+#, python-format
+msgid "%(author)s on !%(iid)s: %(prompt)s"
+msgstr "%(author)s em !%(iid)s: %(prompt)s"
+
+#, python-format
+msgid "%(author)s mentioned you on !%(iid)s: %(body)s"
+msgstr "%(author)s mencionou-o em !%(iid)s: %(body)s"
+
+msgid "Not run: its merge request was merged"
+msgstr "Não executada: o seu merge request foi fundido"
+
+msgid "Not run: its merge request was closed"
+msgstr "Não executada: o seu merge request foi fechado"
+
+msgid "Not run: its session was archived"
+msgstr "Não executada: a sua sessão foi arquivada"
+
+#, python-format
+msgid "@%(author)s I can't run yet: %(reason)s"
+msgstr "@%(author)s Ainda não posso executar: %(reason)s"
+
+#, python-format
+msgid "I can't run yet: %(reason)s"
+msgstr "Ainda não posso executar: %(reason)s"
+
+#, python-format
+msgid "This merge request has already been merged, so I can't act on comments left against its branch (`%(branch)s`). Please open a new issue or merge request for any follow-up changes."
+msgstr "Já foi feito o merge deste merge request, por isso não posso agir sobre comentários deixados no seu ramo (`%(branch)s`). Abra uma nova issue ou um novo merge request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "This pull request has already been merged, so I can't act on comments left against its branch (`%(branch)s`). Please open a new issue or pull request for any follow-up changes."
+msgstr "Já foi feito o merge deste pull request, por isso não posso agir sobre comentários deixados no seu ramo (`%(branch)s`). Abra uma nova issue ou um novo pull request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "The target branch `%(branch)s` for this merge request no longer exists, so I can't check it out to address this comment."
+msgstr "O ramo de destino `%(branch)s` deste merge request já não existe, por isso não consigo fazer checkout dele para tratar este comentário."
+
+#, python-format
+msgid "The target branch `%(branch)s` for this pull request no longer exists, so I can't check it out to address this comment."
+msgstr "O ramo de destino `%(branch)s` deste pull request já não existe, por isso não consigo fazer checkout dele para tratar este comentário."
+
+#, python-format
+msgid "The source branch `%(branch)s` for this merge request no longer exists, so I can't check it out to address this comment. If it was merged and deleted, please open a new issue or merge request for any follow-up changes."
+msgstr "O ramo de origem `%(branch)s` deste merge request já não existe, por isso não consigo fazer checkout dele para tratar este comentário. Se foi feito o merge e o ramo foi eliminado, abra uma nova issue ou um novo merge request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "The source branch `%(branch)s` for this pull request no longer exists, so I can't check it out to address this comment. If it was merged and deleted, please open a new issue or pull request for any follow-up changes."
+msgstr "O ramo de origem `%(branch)s` deste pull request já não existe, por isso não consigo fazer checkout dele para tratar este comentário. Se foi feito o merge e o ramo foi eliminado, abra uma nova issue ou um novo pull request para quaisquer alterações adicionais."
+
+#, python-format
+msgid "@%(username)s This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can unarchive it: %(url)s"
+msgstr "@%(username)s Esta sessão está arquivada, por isso não vou agir sobre isto. Qualquer pessoa que possa executar o DAIV neste repositório pode desarquivá-la: %(url)s"
+
+#, python-format
+msgid "This session is archived, so I won't act on this. Anyone who can run DAIV on this repository can unarchive it: %(url)s"
+msgstr "Esta sessão está arquivada, por isso não vou agir sobre isto. Qualquer pessoa que possa executar o DAIV neste repositório pode desarquivá-la: %(url)s"
 
 msgid "Queued"
 msgstr "Em fila"
@@ -68,8 +365,38 @@ msgstr "A executar"
 msgid "Done"
 msgstr "Concluído"
 
+msgid "Needs input"
+msgstr "Aguarda resposta"
+
 msgid "Failed"
 msgstr "Falhou"
+
+msgid "Stopped"
+msgstr "Parada"
+
+msgid "Opened"
+msgstr "Aberto"
+
+msgid "Pushed"
+msgstr "Enviado"
+
+msgid "Not published"
+msgstr "Não publicado"
+
+msgid "Merge conflicts are left in the changed files"
+msgstr "Ficaram conflitos de merge nos ficheiros alterados"
+
+msgid "The merge request isn't created yet"
+msgstr "O merge request ainda não foi criado"
+
+msgid "The push was rejected"
+msgstr "O envio foi rejeitado"
+
+msgid "The merge request couldn't be created"
+msgstr "Não foi possível criar o merge request"
+
+msgid "Couldn't publish the changes"
+msgstr "Não foi possível publicar as alterações"
 
 msgid "Chat"
 msgstr "Chat"
@@ -92,23 +419,32 @@ msgstr "Webhook de issue"
 msgid "MR/PR Webhook"
 msgstr "Webhook de MR/PR"
 
+msgid "Pipeline Webhook"
+msgstr "Webhook de pipeline"
+
 msgid "Delegated Run"
 msgstr "Execução delegada"
 
 msgid "Delegation Resume"
 msgstr "Retoma da delegação"
 
-msgid "None"
-msgstr "Nenhuma"
+msgid "Submodule Merge"
+msgstr "Fusão de Submódulo"
 
-msgid "Fix it"
-msgstr "Corrigir"
+msgid "Not watching"
+msgstr "Sem acompanhamento"
 
-msgid "Review this"
-msgstr "Rever"
+msgid "Fixing"
+msgstr "A corrigir"
 
-msgid "Retry"
-msgstr "Repetir"
+msgid "Green"
+msgstr "Verde"
+
+msgid "Attempts exhausted"
+msgstr "Tentativas esgotadas"
+
+msgid "CI unreadable"
+msgstr "CI ilegível"
 
 msgid "origin"
 msgstr "origem"
@@ -152,6 +488,30 @@ msgstr "tarefa agendada"
 msgid "merge request IID"
 msgstr "IID do merge request"
 
+msgid "external references"
+msgstr "referências externas"
+
+msgid "watch state"
+msgstr "estado do acompanhamento"
+
+msgid "watch attempts"
+msgstr "tentativas de acompanhamento"
+
+msgid "last watched pipeline"
+msgstr "última pipeline acompanhada"
+
+msgid "watch armed at"
+msgstr "acompanhamento armado em"
+
+msgid "archived at"
+msgstr "arquivada em"
+
+msgid "archive pending"
+msgstr "arquivo pendente"
+
+msgid "archived by a merge"
+msgstr "arquivada por uma fusão"
+
 msgid "delegated by"
 msgstr "delegada por"
 
@@ -173,6 +533,54 @@ msgstr "Sessões"
 msgid "session"
 msgstr "sessão"
 
+msgid "position"
+msgstr "posição"
+
+msgid "merge request URL"
+msgstr "URL do merge request"
+
+msgid "merge request title"
+msgstr "título do merge request"
+
+msgid "merge request is a draft"
+msgstr "o merge request é um rascunho"
+
+msgid "change size"
+msgstr "tamanho da alteração"
+
+msgid "root repository"
+msgstr "repositório raiz"
+
+msgid "The repository of the session whose checkout holds the submodule."
+msgstr "O repositório da sessão cujo checkout contém o submódulo."
+
+msgid "parent repository"
+msgstr "repositório pai"
+
+msgid "The repository whose commit records the submodule: the root, or an outer submodule's."
+msgstr "O repositório cujo commit regista o submódulo: a raiz, ou o de um submódulo exterior."
+
+msgid "path"
+msgstr "caminho"
+
+msgid "The submodule's path from the top of the root's checkout."
+msgstr "O caminho do submódulo a partir do topo do checkout da raiz."
+
+msgid "recorded commit"
+msgstr "commit registado"
+
+msgid "merge pending"
+msgstr "fusão pendente"
+
+msgid "Its merge request merged, and DAIV hasn't checked yet whether its parent needs the merged commit."
+msgstr "O seu merge request foi fundido, e o DAIV ainda não verificou se o repositório pai precisa do commit fundido."
+
+msgid "Session submodule"
+msgstr "Submódulo da sessão"
+
+msgid "Session submodules"
+msgstr "Submódulos da sessão"
+
 msgid "trigger type"
 msgstr "tipo de acionador"
 
@@ -181,6 +589,18 @@ msgstr "estado"
 
 msgid "task result"
 msgstr "resultado da tarefa"
+
+msgid "acts as user"
+msgstr "atua como utilizador"
+
+msgid "Whether the run loads its user's personal tools and environments; false for CI identity runs."
+msgstr "Se a execução carrega as ferramentas e os ambientes pessoais do seu utilizador; falso nas execuções com a identidade da CI."
+
+msgid "runs alone"
+msgstr "corre sozinha"
+
+msgid "Created for one job on a merge request: never a next run other events join, nor the session's one active job run."
+msgstr "Criada para uma tarefa num merge request: nunca é uma próxima execução a que outros eventos se juntam, nem a execução de tarefa ativa da sessão."
 
 msgid "batch ID"
 msgstr "ID do lote"
@@ -203,11 +623,23 @@ msgstr "prompt"
 msgid "message ID"
 msgstr "ID da mensagem"
 
-msgid "notify on"
-msgstr "notificar em"
+msgid "muted"
+msgstr "silenciado"
 
-msgid "merge request URL"
-msgstr "URL do merge request"
+msgid "merge requests"
+msgstr "merge requests"
+
+msgid "publish errors"
+msgstr "erros de publicação"
+
+msgid "repository publishes"
+msgstr "publicações do repositório"
+
+msgid "sibling pushed commits"
+msgstr "commits enviados para repositórios irmãos"
+
+msgid "The commits the run pushed to its session's other repositories, without which repository each went to."
+msgstr "Os commits que a execução enviou para os outros repositórios da sessão, sem indicar para que repositório foi cada um."
 
 msgid "result summary"
 msgstr "resumo do resultado"
@@ -215,8 +647,35 @@ msgstr "resumo do resultado"
 msgid "error message"
 msgstr "mensagem de erro"
 
+msgid "failure kind"
+msgstr "tipo de falha"
+
+msgid "failure provider"
+msgstr "fornecedor da falha"
+
 msgid "code changes"
 msgstr "alterações de código"
+
+msgid "publish status"
+msgstr "estado de publicação"
+
+msgid "publish error"
+msgstr "erro de publicação"
+
+msgid "lines added"
+msgstr "linhas adicionadas"
+
+msgid "lines removed"
+msgstr "linhas removidas"
+
+msgid "files changed"
+msgstr "ficheiros alterados"
+
+msgid "pushed commit"
+msgstr "commit enviado"
+
+msgid "question"
+msgstr "pergunta"
 
 msgid "input tokens"
 msgstr "tokens de entrada"
@@ -233,11 +692,32 @@ msgstr "custo (USD)"
 msgid "usage by model"
 msgstr "utilização por modelo"
 
+msgid "clone seconds"
+msgstr "segundos de clonagem"
+
+msgid "sandbox acquisition"
+msgstr "obtenção da sandbox"
+
 msgid "started at"
 msgstr "iniciado em"
 
+msgid "agent acted at"
+msgstr "o agente atuou em"
+
+msgid "When the agent first called a tool on the run's request; empty if it never did."
+msgstr "Quando o agente chamou uma ferramenta pela primeira vez no pedido da execução; vazio se nunca o fez."
+
 msgid "finished at"
 msgstr "terminado em"
+
+msgid "cancel requested at"
+msgstr "cancelamento pedido em"
+
+msgid "When the run was asked to stop; it ends FAILED unless it finished first."
+msgstr "Quando foi pedido à execução que parasse; termina como FAILED, a menos que tenha terminado antes."
+
+msgid "classify eligible"
+msgstr "elegível para classificação"
 
 msgid "Run"
 msgstr "Execução"
@@ -248,86 +728,129 @@ msgstr "Execuções"
 msgid "run"
 msgstr "execução"
 
-msgid "Repository already in the list: __LABEL__."
-msgstr "Repositório já na lista: __LABEL__."
+msgid "filename"
+msgstr "nome do ficheiro"
 
-msgid "Describe what the agent should do in each run..."
-msgstr "Descreva o que o agente deve fazer em cada execução..."
+msgid "content type"
+msgstr "tipo de conteúdo"
 
-msgid "Search by title or repository"
-msgstr "Pesquisar por título ou repositório"
+msgid "size"
+msgstr "tamanho"
 
-msgid "All"
-msgstr "Todos"
+msgid "file"
+msgstr "ficheiro"
 
-msgid "Type"
-msgstr "Tipo"
+msgid "updated at"
+msgstr "atualizado em"
 
-msgid "All types"
-msgstr "Todos os tipos"
+msgid "revised by"
+msgstr "revisto por"
 
-msgid "Time"
-msgstr "Tempo"
+msgid "Run Artifact"
+msgstr "Artefacto de Execução"
 
-msgid "Clear time filter"
-msgstr "Limpar filtro de tempo"
+msgid "Run Artifacts"
+msgstr "Artefactos de Execução"
 
-msgid "All time"
-msgstr "Todo o período"
+msgid "tool call id"
+msgstr "id da chamada de ferramenta"
 
-msgid "Custom range"
-msgstr "Intervalo personalizado"
+msgid "ordinal"
+msgstr "ordinal"
 
-msgid "Apply"
-msgstr "Aplicar"
+msgid "Tool Result Media"
+msgstr "Multimédia de Resultado de Ferramenta"
 
-#, python-format
-msgid "Repository: %(name)s"
-msgstr "Repositório: %(name)s"
+msgid "epoch"
+msgstr "época"
 
-msgid "Clear repository filter"
-msgstr "Limpar filtro de repositório"
+msgid "state"
+msgstr "estado"
 
-#, python-format
-msgid "Schedule: %(name)s"
-msgstr "Agendamento: %(name)s"
+msgid "state type"
+msgstr "tipo de estado"
 
-msgid "Clear schedule filter"
-msgstr "Limpar filtro de agendamento"
+msgid "first message ID"
+msgstr "ID da primeira mensagem"
 
-#, python-format
-msgid "Batch %(id)s"
-msgstr "Lote %(id)s"
+msgid "message count"
+msgstr "número de mensagens"
 
-msgid "Clear batch filter"
-msgstr "Limpar filtro de lote"
+msgid "closed at"
+msgstr "fechado em"
 
-msgid "Clear all"
-msgstr "Limpar tudo"
+msgid "Session Archive"
+msgstr "Arquivo de Sessão"
 
-msgid "No sessions match these filters."
-msgstr "Nenhuma sessão corresponde a estes filtros."
+msgid "Session Archives"
+msgstr "Arquivos de Sessões"
 
-msgid "Start your first run"
-msgstr "Inicie a sua primeira execução"
+msgctxt "merge request state"
+msgid "Open"
+msgstr "Aberto"
 
-msgid "Kick off an agent on one of your repositories and it will show up here."
-msgstr "Inicie um agente num dos seus repositórios e aparecerá aqui."
+msgid "Draft"
+msgstr "Rascunho"
 
-msgid "View session"
-msgstr "Ver sessão"
+msgid "Merged"
+msgstr "Fundido"
 
-msgid "generating title…"
-msgstr "a gerar título…"
+msgid "Closed"
+msgstr "Fechado"
 
-msgid "Auto"
-msgstr "Automático"
+msgid "owner"
+msgstr "proprietário"
 
-msgid "Show more"
-msgstr "Mostrar mais"
+msgid "source branch"
+msgstr "ramo de origem"
 
-msgid "Show less"
-msgstr "Mostrar menos"
+msgid "CI watch on"
+msgstr "Acompanhamento da CI ligado"
+
+msgid "CI attempts"
+msgstr "Tentativas de CI"
+
+msgid "last commit DAIV pushed"
+msgstr "último commit enviado pelo DAIV"
+
+msgid "last commit examined"
+msgstr "último commit examinado"
+
+msgid "last pipeline judged"
+msgstr "última pipeline avaliada"
+
+msgid "last pipeline status judged"
+msgstr "último estado de pipeline avaliado"
+
+msgid "CI last re-read"
+msgstr "Última releitura da CI"
+
+msgid "draft"
+msgstr "rascunho"
+
+msgid "merged"
+msgstr "fundido"
+
+msgid "Merge request ownership"
+msgstr "Propriedade de merge request"
+
+msgid "Merge request ownerships"
+msgstr "Propriedades de merge requests"
+
+msgid "Archived merge"
+msgstr "Fusão arquivada"
+
+msgid "Archived merges"
+msgstr "Fusões arquivadas"
+
+msgid "Chat message"
+msgstr "Mensagem de chat"
+
+msgid "Mention"
+msgstr "Menção"
+
+msgid "Follow-up job"
+msgstr "Tarefa de continuação"
 
 msgid "Delegated jobs finished"
 msgstr "Tarefas delegadas concluídas"
@@ -335,52 +858,505 @@ msgstr "Tarefas delegadas concluídas"
 msgid "CI failed"
 msgstr "CI falhou"
 
-msgid "file"
-msgstr "ficheiro"
+msgid "CI passed"
+msgstr "CI passou"
 
-msgid "files"
-msgstr "ficheiros"
+msgid "CI stopped"
+msgstr "CI parada"
 
-msgid "All steps done"
-msgstr "Todos os passos concluídos"
+msgid "Branch pushed"
+msgstr "Ramo enviado"
 
-msgid "Stopped"
-msgstr "Parada"
+msgid "Published by another session"
+msgstr "Publicado por outra sessão"
 
-msgid "Stopped at: {step}"
-msgstr "Parada em: {step}"
+msgid "Merge request merged"
+msgstr "Merge request fundido"
 
-msgid "tool"
-msgstr "ferramenta"
+msgid "Merge request closed"
+msgstr "Merge request fechado"
 
-msgid "tools"
-msgstr "ferramentas"
+msgid "Comment"
+msgstr "Comentário"
 
-msgid "filtered to"
-msgstr "filtrado para"
+msgid "Delegated session CI"
+msgstr "CI da sessão delegada"
 
-msgid "not synced yet"
-msgstr "ainda não sincronizado"
+msgid "Notice"
+msgstr "Aviso"
 
-#, python-format
-msgid ""
-"This session tracks CI on !%(iid)s (%(state)s). It gets a transcript once "
-"DAIV runs a fix or someone comments on the merge request."
-msgstr ""
-"Esta sessão acompanha a CI em !%(iid)s (%(state)s). Terá uma transcrição "
-"quando o DAIV executar uma correção ou alguém comentar o merge request."
+msgid "Leg follow-up"
+msgstr "Continuação de tarefa delegada"
 
-msgid "This session's state has expired. Start a new session to continue."
-msgstr "O estado desta sessão expirou. Inicie uma nova sessão para continuar."
+msgid "Merge request job"
+msgstr "Tarefa de merge request"
+
+msgid "Submodule merged"
+msgstr "Submódulo fundido"
+
+msgid "Taken"
+msgstr "Assumido"
+
+msgid "Handled"
+msgstr "Tratado"
+
+msgid "Dismissed"
+msgstr "Dispensado"
+
+msgid "Superseded"
+msgstr "Substituído"
+
+msgid "The commit is not one DAIV pushed"
+msgstr "O commit não é um que o DAIV tenha enviado"
+
+msgid "DAIV already examined this commit"
+msgstr "O DAIV já examinou este commit"
+
+msgid "The CI attempts are spent"
+msgstr "As tentativas de CI esgotaram-se"
+
+msgid "The CI watch is off"
+msgstr "O acompanhamento da CI está desligado"
+
+msgid "Too many runs in a row without a person"
+msgstr "Demasiadas execuções seguidas sem uma pessoa"
+
+msgid "The service account is inactive"
+msgstr "A conta de serviço está inativa"
+
+msgid "The person it would run as can no longer run on this repository"
+msgstr "A pessoa em nome de quem correria já não pode executar neste repositório"
+
+msgid "The runs that took it kept failing"
+msgstr "As execuções que o assumiram continuaram a falhar"
+
+msgid "The session no longer exists"
+msgstr "A sessão já não existe"
+
+msgid "The run that took it failed"
+msgstr "A execução que o assumiu falhou"
+
+msgid "Its merge request was merged"
+msgstr "O seu merge request foi fundido"
+
+msgid "Its merge request was closed"
+msgstr "O seu merge request foi fechado"
+
+msgid "Its session was archived"
+msgstr "A sua sessão foi arquivada"
+
+msgid "kind"
+msgstr "tipo"
+
+msgid "source key"
+msgstr "chave de origem"
+
+msgid "subject"
+msgstr "assunto"
+
+msgid "The repository the event concerns when it is not the session's own; blank when it is."
+msgstr "O repositório a que o evento diz respeito quando não é o da própria sessão; vazio quando é."
+
+msgid "wakes the agent"
+msgstr "acorda o agente"
+
+msgid "reason"
+msgstr "motivo"
+
+msgid "payload"
+msgstr "payload"
+
+msgid "author"
+msgstr "autor"
+
+msgid "author username"
+msgstr "nome de utilizador do autor"
+
+msgid "author's git platform"
+msgstr "plataforma git do autor"
+
+msgid "author's account ID"
+msgstr "ID da conta do autor"
+
+msgid "claim token"
+msgstr "token de reivindicação"
+
+msgid "attempts"
+msgstr "tentativas"
+
+msgid "failure"
+msgstr "falha"
+
+msgid "Inbox event"
+msgstr "Evento da caixa de entrada"
+
+msgid "Inbox events"
+msgstr "Eventos da caixa de entrada"
+
+msgid "Session titles"
+msgstr "Títulos de sessões"
+
+msgid "Run classification"
+msgstr "Classificação de execuções"
+
+msgid "Memory extraction"
+msgstr "Extração de memória"
+
+msgid "Memory consolidation"
+msgstr "Consolidação de memória"
+
+msgid "occurred at"
+msgstr "ocorreu em"
+
+msgid "background task"
+msgstr "tarefa em segundo plano"
+
+msgid "person name"
+msgstr "nome da pessoa"
+
+msgid "deleted user ID"
+msgstr "ID do utilizador eliminado"
+
+msgid "model"
+msgstr "modelo"
+
+msgid "provider"
+msgstr "fornecedor"
+
+msgid "provider name"
+msgstr "nome do fornecedor"
+
+msgid "cache read tokens"
+msgstr "tokens lidos da cache"
+
+msgid "cache write tokens"
+msgstr "tokens escritos na cache"
+
+msgid "reasoning tokens"
+msgstr "tokens de raciocínio"
+
+msgid "reported cost (USD)"
+msgstr "custo reportado (USD)"
+
+msgid "cost reported"
+msgstr "custo reportado"
+
+msgid "unpriced tokens"
+msgstr "tokens sem preço"
+
+msgid "cache reported"
+msgstr "cache reportada"
+
+msgid "cache saving (USD)"
+msgstr "poupança da cache (USD)"
+
+msgid "cache unpriced tokens"
+msgstr "tokens da cache sem preço"
+
+msgid "counts its run"
+msgstr "conta a sua execução"
+
+msgid "Spend record"
+msgstr "Registo de gasto"
+
+msgid "Spend records"
+msgstr "Registos de gasto"
+
+msgid "Unsent"
+msgstr "Por enviar"
+
+msgid "In progress"
+msgstr "Em curso"
+
+msgid "Finished"
+msgstr "Concluída"
+
+msgid "Absent"
+msgstr "Ausente"
+
+msgid "Completed"
+msgstr "Concluída"
+
+msgid "Already reviewed"
+msgstr "Já revisto"
+
+msgid "Waiting for input"
+msgstr "À espera de resposta"
+
+msgid "Not started"
+msgstr "Não iniciada"
+
+msgid "commit"
+msgstr "commit"
+
+msgid "platform ID"
+msgstr "ID da plataforma"
+
+msgid "GitLab: the pipeline the status was added to. GitHub: the check run's id."
+msgstr "GitLab: a pipeline a que o estado foi adicionado. GitHub: o id do check run."
+
+msgid "superseded"
+msgstr "substituído"
+
+msgid "sent state"
+msgstr "estado enviado"
+
+msgid "sent outcome"
+msgstr "resultado enviado"
+
+msgid "reaction owed"
+msgstr "reação em falta"
+
+msgid "The merge request's reaction may not match its entries yet; the sweep sets it again."
+msgstr "A reação do merge request pode ainda não corresponder às suas entradas; a varredura volta a defini-la."
+
+msgid "Review entry"
+msgstr "Entrada de revisão"
+
+msgid "Review entries"
+msgstr "Entradas de revisão"
+
+msgid "Unknown person"
+msgstr "Pessoa desconhecida"
+
+msgid "Describe what the agent should do in each run..."
+msgstr "Descreva o que o agente deve fazer em cada execução..."
+
+msgid "No artifacts match these filters."
+msgstr "Nenhum artefacto corresponde a estes filtros."
+
+msgid "Clear all"
+msgstr "Limpar tudo"
+
+msgid "No artifacts yet"
+msgstr "Ainda não há artefactos"
+
+msgid "When the agent publishes a report, document or image during a run, it shows up here."
+msgstr "Quando o agente publica um relatório, documento ou imagem durante uma execução, aparece aqui."
 
 msgid "New session"
 msgstr "Nova sessão"
 
-msgid "What are we building today?"
-msgstr "O que vamos construir hoje?"
+#, python-format
+msgid "Open %(title)s"
+msgstr "Abrir %(title)s"
 
-msgid "Waiting in queue"
-msgstr "À espera na fila"
+msgid "generating title…"
+msgstr "a gerar título…"
+
+msgid "Download"
+msgstr "Transferir"
+
+msgid "Copied to clipboard"
+msgstr "Copiado para a área de transferência"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Copy failed"
+msgstr "Falha ao copiar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Display"
+msgstr "Apresentação"
+
+msgid "Group by"
+msgstr "Agrupar por"
+
+msgid "Sort by"
+msgstr "Ordenar por"
+
+msgid "Show archived"
+msgstr "Mostrar arquivadas"
+
+msgid "Search by title or repository"
+msgstr "Pesquisar por título ou repositório"
+
+msgid "Clear search"
+msgstr "Limpar pesquisa"
+
+msgid "Filter"
+msgstr "Filtrar"
+
+msgid "Whose sessions"
+msgstr "De quem são as sessões"
+
+msgid "Archived sessions"
+msgstr "Sessões arquivadas"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgctxt "sessions last active"
+msgid "Active"
+msgstr "Atividade"
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Merge request"
+msgstr "Merge request"
+
+msgid "Schedule"
+msgstr "Agendamento"
+
+msgid "Batch"
+msgstr "Lote"
+
+msgid "Ran on"
+msgstr "Executada em"
+
+msgid "Including archived"
+msgstr "Incluindo arquivadas"
+
+msgid "From Spend"
+msgstr "De Gastos"
+
+msgid "Sessions with spend"
+msgstr "Sessões com gastos"
+
+#, python-format
+msgid "between <b>%(start)s</b> and <b>%(end)s</b>"
+msgstr "entre <b>%(start)s</b> e <b>%(end)s</b>"
+
+#, python-format
+msgid "since <b>%(start)s</b>"
+msgstr "desde <b>%(start)s</b>"
+
+#, python-format
+msgid "until <b>%(end)s</b>"
+msgstr "até <b>%(end)s</b>"
+
+#, python-format
+msgid "on <span class=\"font-mono\">%(repo)s</span>"
+msgstr "em <span class=\"font-mono\">%(repo)s</span>"
+
+#, python-format
+msgid "started by %(trigger)s"
+msgstr "iniciadas por %(trigger)s"
+
+#, python-format
+msgid "background work: %(task)s"
+msgstr "trabalho em segundo plano: %(task)s"
+
+msgid "Leave the Spend view"
+msgstr "Sair da vista de Gastos"
+
+#, python-format
+msgid "Clear %(name)s filter"
+msgstr "Limpar filtro %(name)s"
+
+msgid "No matches."
+msgstr "Sem resultados."
+
+#, python-format
+msgid "Showing the %(limit)s most recent. Type to find others."
+msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."
+
+#, python-format
+msgid "Clear %(label)s filter"
+msgstr "Limpar filtro %(label)s"
+
+msgid "Couldn't load these choices."
+msgstr "Não foi possível carregar estas opções."
+
+msgid "Loading…"
+msgstr "A carregar…"
+
+msgid "Filter by…"
+msgstr "Filtrar por…"
+
+msgid "Filter by"
+msgstr "Filtrar por"
+
+msgid "Custom range"
+msgstr "Intervalo personalizado"
+
+msgid "From date"
+msgstr "Desde a data"
+
+msgid "To date"
+msgstr "Até à data"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Find…"
+msgstr "Procurar…"
+
+#, python-format
+msgid "Find a %(name)s"
+msgstr "Procurar %(name)s"
+
+msgid "Open ↗"
+msgstr "Abrir ↗"
+
+msgctxt "publish rows heading"
+msgid "Published"
+msgstr "Publicado"
+
+msgid "Pushed to"
+msgstr "Enviado para"
+
+msgid "Pick one."
+msgstr "Escolha uma."
+
+msgid "Pick any that apply."
+msgstr "Escolha as que se aplicarem."
+
+msgctxt "main repository tag"
+msgid "Main"
+msgstr "Principal"
+
+msgid "Merge request actions"
+msgstr "Ações do merge request"
+
+msgid "Open on GitHub"
+msgstr "Abrir no GitHub"
+
+msgid "Open on GitLab"
+msgstr "Abrir no GitLab"
+
+msgid "Copy link"
+msgstr "Copiar ligação"
+
+msgid "Other sessions on"
+msgstr "Outras sessões em"
+
+msgid "Fix CI failures"
+msgstr "Corrigir falhas de CI"
+
+msgid "submodule __PATH__ of __PARENT__"
+msgstr "submódulo __PATH__ de __PARENT__"
+
+msgid "default branch"
+msgstr "ramo predefinido"
+
+msgid "no changes"
+msgstr "sem alterações"
+
+msgid "CI"
+msgstr "CI"
+
+msgid "What DAIV found"
+msgstr "O que o DAIV encontrou"
+
+msgid "Retry"
+msgstr "Tentar novamente"
+
+msgid "Or answer in your own words"
+msgstr "Ou responda pelas suas próprias palavras"
+
+msgid "Skip"
+msgstr "Saltar"
+
+msgid "Answer"
+msgstr "Responder"
+
+msgid "Artifacts"
+msgstr "Artefactos"
 
 msgid "Publishing…"
 msgstr "A publicar…"
@@ -391,81 +1367,128 @@ msgstr "A atualizar…"
 msgid "Updated"
 msgstr "Atualizado"
 
-msgid "Copy"
-msgstr "Copiar"
+msgid "Session details"
+msgstr "Detalhes da sessão"
 
-msgid "Copied"
-msgstr "Copiado"
+msgid "Overview"
+msgstr "Resumo"
 
-msgid "Copy failed"
-msgstr "Falha ao copiar"
+msgid "Info"
+msgstr "Informação"
 
-msgid "Agent sessions"
-msgstr "Sessões do agente"
+msgid "Close details"
+msgstr "Fechar detalhes"
 
-msgid "Every agent thread across jobs, schedules, webhooks, and chat."
-msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
+msgid "Repositories"
+msgstr "Repositórios"
 
-msgid "Earlier"
-msgstr "Anteriores"
+msgid "Environment"
+msgstr "Ambiente"
 
-msgid "Yesterday"
-msgstr "Ontem"
+msgid "Sandbox"
+msgstr "Sandbox"
 
-msgid "Previous 7 days"
-msgstr "Últimos 7 dias"
+msgid "Model"
+msgstr "Modelo"
 
-msgid "Previous 30 days"
-msgstr "Últimos 30 dias"
+msgid "Context"
+msgstr "Contexto"
 
-msgid "Markdown"
-msgstr "Markdown"
+msgid "Spend"
+msgstr "Gastos"
 
-msgid "HTML"
-msgstr "HTML"
+msgid "Outputs"
+msgstr "Resultados"
 
-msgid "Image"
-msgstr "Imagem"
+msgctxt "external work-item references card"
+msgid "References"
+msgstr "Referências"
 
-msgid "Screenshot"
-msgstr "Captura de ecrã"
+msgid "Started by"
+msgstr "Iniciado por"
 
-msgid "Text"
-msgstr "Texto"
-
-msgid "File"
-msgstr "Ficheiro"
-
-msgid "Artifacts"
-msgstr "Artefactos"
-
-msgid "Reports, documents and images the agent published across your sessions."
-msgstr "Relatórios, documentos e imagens que o agente publicou nas suas sessões."
-
-msgid "Search by title or filename"
-msgstr "Pesquisar por título ou nome de ficheiro"
-
-msgid "Repository"
-msgstr "Repositório"
-
-msgid "All repositories"
-msgstr "Todos os repositórios"
-
-msgid "No artifacts match these filters."
-msgstr "Nenhum artefacto corresponde a estes filtros."
-
-msgid "No artifacts yet"
-msgstr "Ainda não há artefactos"
-
-msgid "When the agent publishes a report, document or image during a run, it shows up here."
-msgstr "Quando o agente publica um relatório, documento ou imagem durante uma execução, aparece aqui."
+msgid "Delegated by"
+msgstr "Delegada por"
 
 #, python-format
-msgid "Open %(title)s"
-msgstr "Abrir %(title)s"
+msgid "Issue #%(iid)s"
+msgstr "Issue #%(iid)s"
 
-msgid "Download"
-msgstr "Transferir"
+#, python-format
+msgid "Schedule · %(name)s"
+msgstr "Agendamento · %(name)s"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "Created"
+msgstr "Criada"
+
+msgid "Session ID"
+msgstr "ID da sessão"
+
+msgid "Copy session ID"
+msgstr "Copiar ID da sessão"
+
+msgctxt "delegated jobs card"
+msgid "Delegated jobs"
+msgstr "Tarefas delegadas"
+
+msgid "Open session →"
+msgstr "Abrir sessão →"
+
+msgid "No sessions match these filters."
+msgstr "Nenhuma sessão corresponde a estes filtros."
+
+msgid "Start your first run"
+msgstr "Inicie a sua primeira execução"
+
+msgid "Kick off an agent on one of your repositories and it will show up here."
+msgstr "Inicie um agente num dos seus repositórios e aparecerá aqui."
+
+msgid "See everyone's sessions"
+msgstr "Ver as sessões de todos"
+
+#, python-format
+msgid "%(n)s archived session matches too."
+msgid_plural "%(n)s archived sessions match too."
+msgstr[0] "%(n)s sessão arquivada também corresponde."
+msgstr[1] "%(n)s sessões arquivadas também correspondem."
+
+msgid "View session"
+msgstr "Ver sessão"
+
+msgid "Rename session"
+msgstr "Mudar o nome da sessão"
+
+msgid "Session title"
+msgstr "Título da sessão"
+
+msgid "Archived"
+msgstr "Arquivada"
+
+#, python-format
+msgid "Started by %(account)s"
+msgstr "Iniciada por %(account)s"
+
+msgid "Session actions"
+msgstr "Ações da sessão"
+
+msgid "Copy session link"
+msgstr "Copiar ligação da sessão"
+
+#, python-format
+msgid "Open issue #%(iid)s"
+msgstr "Abrir a issue #%(iid)s"
+
+msgid "Unarchive"
+msgstr "Desarquivar"
+
+msgid "Archive"
+msgstr "Arquivar"
+
+msgid "About Up next"
+msgstr "Sobre o que vem a seguir"
 
 msgid "View run"
 msgstr "Ver execução"
@@ -505,1070 +1528,11 @@ msgstr "Ecrã inteiro"
 msgid "Open full size"
 msgstr "Abrir em tamanho real"
 
-msgid "Repositories"
-msgstr "Repositórios"
-
-msgid "main"
-msgstr "principal"
-
-msgid "Merge request"
-msgstr "Merge request"
-
-msgid "read {count} file"
-msgstr "leu {count} ficheiro"
-
-msgid "read {count} files"
-msgstr "leu {count} ficheiros"
-
-msgid "edited {count} file"
-msgstr "editou {count} ficheiro"
-
-msgid "edited {count} files"
-msgstr "editou {count} ficheiros"
-
-msgid "created {count} file"
-msgstr "criou {count} ficheiro"
-
-msgid "created {count} files"
-msgstr "criou {count} ficheiros"
-
-msgid "ran {count} command"
-msgstr "executou {count} comando"
-
-msgid "ran {count} commands"
-msgstr "executou {count} comandos"
-
-msgid "searched for {count} pattern"
-msgstr "pesquisou {count} padrão"
-
-msgid "searched for {count} patterns"
-msgstr "pesquisou {count} padrões"
-
-msgid "listed {count} folder"
-msgstr "listou {count} pasta"
-
-msgid "listed {count} folders"
-msgstr "listou {count} pastas"
-
-msgid "ran {count} subagent"
-msgstr "executou {count} subagente"
-
-msgid "ran {count} subagents"
-msgstr "executou {count} subagentes"
-
-msgid "fetched {count} page"
-msgstr "obteve {count} página"
-
-msgid "fetched {count} pages"
-msgstr "obteve {count} páginas"
-
-msgid "searched the web"
-msgstr "pesquisou na web"
-
-msgid "used a skill"
-msgstr "usou uma competência"
-
-msgid "used {count} skills"
-msgstr "usou {count} competências"
-
-msgid "loaded tools"
-msgstr "carregou ferramentas"
-
-msgid "called {name}"
-msgstr "chamou {name}"
-
-msgid "called {name} {count} times"
-msgstr "chamou {name} {count} vezes"
-
-msgid "used {name}"
-msgstr "usou {name}"
-
-msgid "opened {count} artifact"
-msgstr "abriu {count} artefacto"
-
-msgid "opened {count} artifacts"
-msgstr "abriu {count} artefactos"
-
-msgid "checked delegated jobs"
-msgstr "consultou as tarefas delegadas"
-
-msgid "checked delegated jobs {count} times"
-msgstr "consultou as tarefas delegadas {count} vezes"
-
-msgid "cancelled delegated jobs"
-msgstr "cancelou as tarefas delegadas"
-
-msgid "cancelled delegated jobs {count} times"
-msgstr "cancelou as tarefas delegadas {count} vezes"
-
-msgid "used {count} tool"
-msgstr "usou {count} ferramenta"
-
-msgid "used {count} tools"
-msgstr "usou {count} ferramentas"
-
-msgid "reading {count} file"
-msgstr "a ler {count} ficheiro"
-
-msgid "reading {count} files"
-msgstr "a ler {count} ficheiros"
-
-msgid "editing {count} file"
-msgstr "a editar {count} ficheiro"
-
-msgid "editing {count} files"
-msgstr "a editar {count} ficheiros"
-
-msgid "creating {count} file"
-msgstr "a criar {count} ficheiro"
-
-msgid "creating {count} files"
-msgstr "a criar {count} ficheiros"
-
-msgid "running {count} command"
-msgstr "a executar {count} comando"
-
-msgid "running {count} commands"
-msgstr "a executar {count} comandos"
-
-msgid "searching for {count} pattern"
-msgstr "a pesquisar {count} padrão"
-
-msgid "searching for {count} patterns"
-msgstr "a pesquisar {count} padrões"
-
-msgid "listing {count} folder"
-msgstr "a listar {count} pasta"
-
-msgid "listing {count} folders"
-msgstr "a listar {count} pastas"
-
-msgid "running {count} subagent"
-msgstr "a executar {count} subagente"
-
-msgid "running {count} subagents"
-msgstr "a executar {count} subagentes"
-
-msgid "fetching {count} page"
-msgstr "a obter {count} página"
-
-msgid "fetching {count} pages"
-msgstr "a obter {count} páginas"
-
-msgid "searching the web"
-msgstr "a pesquisar na web"
-
-msgid "loading a skill"
-msgstr "a carregar uma competência"
-
-msgid "loading {count} skills"
-msgstr "a carregar {count} competências"
-
-msgid "loading tools"
-msgstr "a carregar ferramentas"
-
-msgid "calling {name}"
-msgstr "a chamar {name}"
-
-msgid "using {name}"
-msgstr "a usar {name}"
-
-msgid "opening {count} artifact"
-msgstr "a abrir {count} artefacto"
-
-msgid "opening {count} artifacts"
-msgstr "a abrir {count} artefactos"
-
-msgid "checking delegated jobs"
-msgstr "a consultar as tarefas delegadas"
-
-msgid "cancelling delegated jobs"
-msgstr "a cancelar as tarefas delegadas"
-
-msgid "using {count} tool"
-msgstr "a usar {count} ferramenta"
-
-msgid "using {count} tools"
-msgstr "a usar {count} ferramentas"
-
-msgid "{first} · {second}"
-msgstr "{first} · {second}"
-
-msgid "({count} failed)"
-msgstr "({count} com falha)"
-
-msgid "Worked for {duration}"
-msgstr "Trabalhou durante {duration}"
-
-msgid "{count} step"
-msgstr "{count} passo"
-
-msgid "{count} steps"
-msgstr "{count} passos"
-
-msgid "Read {name}"
-msgstr "Leu {name}"
-
-msgid "Reading {name}"
-msgstr "A ler {name}"
-
-msgid "Edited {name}"
-msgstr "Editou {name}"
-
-msgid "Editing {name}"
-msgstr "A editar {name}"
-
-msgid "Created {name}"
-msgstr "Criou {name}"
-
-msgid "Creating {name}"
-msgstr "A criar {name}"
-
-msgid "Ran {command}"
-msgstr "Executou {command}"
-
-msgid "Running {command}"
-msgstr "A executar {command}"
-
-msgid "Searched for \"{pattern}\""
-msgstr "Pesquisou \"{pattern}\""
-
-msgid "Searching for \"{pattern}\""
-msgstr "A pesquisar \"{pattern}\""
-
-msgid "Found files matching {pattern}"
-msgstr "Encontrou ficheiros que correspondem a {pattern}"
-
-msgid "Finding files matching {pattern}"
-msgstr "A procurar ficheiros que correspondem a {pattern}"
-
-msgid "Listed {name}"
-msgstr "Listou {name}"
-
-msgid "Listing {name}"
-msgstr "A listar {name}"
-
-msgid "Subagent · {name}"
-msgstr "Subagente · {name}"
-
-msgid "Used skill"
-msgstr "Usou competência"
-
-msgid "Loading skill"
-msgstr "A carregar competência"
-
-msgid "Searched the web"
-msgstr "Pesquisou na web"
-
-msgid "Searching the web"
-msgstr "A pesquisar na web"
-
-msgid "Fetched"
-msgstr "Obteve"
-
-msgid "Fetching"
-msgstr "A obter"
-
-msgid "Loaded tools"
-msgstr "Carregou ferramentas"
-
-msgid "Loading tools"
-msgstr "A carregar ferramentas"
-
-msgid "Opened artifact"
-msgstr "Abriu artefacto"
-
-msgid "Opening artifact"
-msgstr "A abrir artefacto"
-
-msgid "Published"
-msgstr "Publicou"
-
-msgid "Publishing"
-msgstr "A publicar"
-
-msgid "Delegated jobs"
-msgstr "Delegou tarefas"
-
-msgid "Delegating jobs"
-msgstr "A delegar tarefas"
-
-msgid "Checked delegated jobs"
-msgstr "Consultou as tarefas delegadas"
-
-msgid "Checking delegated jobs"
-msgstr "A consultar as tarefas delegadas"
-
-msgid "Cancelled delegated jobs"
-msgstr "Cancelou as tarefas delegadas"
-
-msgid "Cancelling delegated jobs"
-msgstr "A cancelar as tarefas delegadas"
-
-msgid "Asked a question"
-msgstr "Fez uma pergunta"
-
-msgid "Asking a question"
-msgstr "A fazer uma pergunta"
-
-msgid "{server} · {tool}"
-msgstr "{server} · {tool}"
-
-msgid "Thinking…"
-msgstr "A pensar…"
-
-msgid "Thought for {duration}"
-msgstr "Pensou durante {duration}"
-
-msgid "Thought"
-msgstr "Pensou"
-
-msgid "passed"
-msgstr "passou"
-
-msgid "exit {code}"
-msgstr "código {code}"
-
-msgid "Pick one."
-msgstr "Escolha uma."
-
-msgid "Pick any that apply."
-msgstr "Escolha as que se aplicarem."
-
-msgid "Opened"
-msgstr "Aberto"
-
-msgid "Pushed to"
-msgstr "Enviado para"
-
-msgid "Pushed"
-msgstr "Enviado"
-
-msgctxt "publish rows heading"
-msgid "Published"
-msgstr "Publicado"
-
-msgid "Not published"
-msgstr "Não publicado"
-
-msgid "{count} file"
-msgstr "{count} ficheiro"
-
-msgid "{count} files"
-msgstr "{count} ficheiros"
-
-msgid "Committing changes"
-msgstr "A submeter as alterações"
-
-msgid "Creating merge request"
-msgstr "A criar o merge request"
-
-msgid "Merge conflicts are left in the changed files"
-msgstr "Ficaram conflitos de merge nos ficheiros alterados"
-
-msgid "The merge request isn't created yet"
-msgstr "O merge request ainda não foi criado"
-
-msgid "The push was rejected"
-msgstr "O envio foi rejeitado"
-
-msgid "The merge request couldn't be created"
-msgstr "Não foi possível criar o merge request"
-
-msgid "Couldn't publish the changes"
-msgstr "Não foi possível publicar as alterações"
-
-msgid "{kind} not handled"
-msgstr "Não tratado: {kind}"
-
-msgid "Up next"
-msgstr "A seguir"
-
-msgid "What happens next, in order. Updates under the next run are passed to it; they don't start a run on their own."
-msgstr "O que acontece a seguir, por ordem. As atualizações sob a próxima execução são-lhe passadas; não iniciam uma execução por si só."
-
-msgctxt "who a queued run is for"
-msgid "you"
-msgstr "você"
-
-msgid "Next run · as {who}"
-msgstr "Próxima execução · como {who}"
-
-msgid "Next run"
-msgstr "Próxima execução"
-
-msgid "Then · as {who}"
-msgstr "Depois · como {who}"
-
-msgid "Then"
-msgstr "Depois"
-
-msgid "starts when this one ends"
-msgstr "começa quando esta terminar"
-
-msgid "starting"
-msgstr "a iniciar"
-
-msgid "after your run"
-msgstr "depois da sua execução"
-
-msgid "after {who}'s run"
-msgstr "depois da execução de {who}"
-
-msgid "The next run will be told:"
-msgstr "A próxima execução será informada de:"
-
-msgid "The next run on {branch} will be told:"
-msgstr "A próxima execução em {branch} será informada de:"
-
-msgctxt "kind of request"
-msgid "Chat"
-msgstr "Chat"
-
-msgid "API job"
-msgstr "Tarefa via API"
-
-msgid "MCP job"
-msgstr "Tarefa via MCP"
-
-msgctxt "a message DAIV received"
-msgid "Received"
-msgstr "Recebido"
-
-msgid "CI · !{iid}"
-msgstr "CI · !{iid}"
-
-msgid "CI"
-msgstr "CI"
-
-msgid "Show request"
-msgstr "Mostrar pedido"
-
-msgid "Hide request"
-msgstr "Ocultar pedido"
-
-msgid "About Up next"
-msgstr "Sobre o que vem a seguir"
-
-#, python-format
-msgid "not fixing: %(reason)s"
-msgstr "sem correção: %(reason)s"
-
-#, python-format
-msgid "not acting: %(reason)s"
-msgstr "sem ação: %(reason)s"
-
-msgid "not DAIV's commit"
-msgstr "não é um commit do DAIV"
-
-msgid "DAIV already looked at this commit"
-msgstr "o DAIV já analisou este commit"
-
-msgid "out of attempts"
-msgstr "sem tentativas restantes"
-
-msgid "CI fixing is off"
-msgstr "a correção de CI está desligada"
-
-msgid "the service account is inactive"
-msgstr "a conta de serviço está inativa"
-
-msgid "The service account is inactive"
-msgstr "A conta de serviço está inativa"
-
-#, python-format
-msgid "paused after %(n)s runs in a row"
-msgstr "em pausa após %(n)s execuções seguidas"
-
-#, python-format
-msgid "Pipeline %(id)s failed: %(jobs)s"
-msgstr "A pipeline %(id)s falhou: %(jobs)s"
-
-#, python-format
-msgid "Pipeline %(id)s failed"
-msgstr "A pipeline %(id)s falhou"
-
-#, python-format
-msgid "%(succeeded)s of %(total)s job succeeded"
-msgid_plural "%(succeeded)s of %(total)s jobs succeeded"
-msgstr[0] "%(succeeded)s de %(total)s tarefa concluída com sucesso"
-msgstr[1] "%(succeeded)s de %(total)s tarefas concluídas com sucesso"
-
-msgid "The person it would run as can no longer run on this repository"
-msgstr "A pessoa em nome de quem correria já não pode executar neste repositório"
-
-msgid "Auto · {name}"
-msgstr "Automático · {name}"
-
-msgid "Overview"
-msgstr "Resumo"
-
-msgid "Info"
-msgstr "Informação"
-
-msgid "Created"
-msgstr "Criada"
-
-msgid "Session ID"
-msgstr "ID da sessão"
-
-msgid "Copy session ID"
-msgstr "Copiar ID da sessão"
-
-msgctxt "main repository tag"
-msgid "Main"
-msgstr "Principal"
-
-msgid "no changes"
-msgstr "sem alterações"
-
-msgid "Draft"
-msgstr "Rascunho"
-
-msgid "Merge request actions"
-msgstr "Ações do merge request"
-
-msgid "Open on GitHub"
-msgstr "Abrir no GitHub"
-
-msgid "Open on GitLab"
-msgstr "Abrir no GitLab"
-
-msgid "Copy link"
-msgstr "Copiar ligação"
-
-msgid "Other sessions on"
-msgstr "Outras sessões em"
-
-msgid "Fix CI failures"
-msgstr "Corrigir falhas de CI"
-
-msgid "What DAIV found"
-msgstr "O que o DAIV encontrou"
-
-msgid "Outputs"
-msgstr "Resultados"
-
-msgid "Session details"
-msgstr "Detalhes da sessão"
-
-msgid "Repositories and merge requests"
-msgstr "Repositórios e merge requests"
-
-msgid "merge request title"
-msgstr "título do merge request"
-
-msgid "merge request is a draft"
-msgstr "o merge request é um rascunho"
-
-msgid "change size"
-msgstr "tamanho da alteração"
-
-msgid "{count} MR"
-msgid_plural "{count} MRs"
-msgstr[0] "{count} MR"
-msgstr[1] "{count} MRs"
-
-#, python-format
-msgid "You can read this session. Answering it needs write access to %(repos)s."
-msgstr "Pode ler esta sessão. Responder-lhe exige acesso de escrita a %(repos)s."
-
-msgid "and"
-msgstr "e"
-
-msgid "You can read this session. Only admins can answer it."
-msgstr "Pode ler esta sessão. Só os administradores lhe podem responder."
-
-#, python-format
-msgid "You can read this session. Only %(account)s's subscribers with write access, and admins, can answer it."
-msgstr "Pode ler esta sessão. Só os subscritores de %(account)s com acesso de escrita, e os administradores, lhe podem responder."
-
-#, python-format
-msgid "You can read this session. Only %(owner)s and admins can answer it."
-msgstr "Pode ler esta sessão. Só %(owner)s e os administradores lhe podem responder."
-
-#, python-format
-msgid "Started by %(account)s"
-msgstr "Iniciada por %(account)s"
-
-#~ msgid "Session context"
-#~ msgstr "Contexto da sessão"
-
-#~ msgid "Todos"
-#~ msgstr "Tarefas"
-
-#~ msgid "Files changed"
-#~ msgstr "Ficheiros alterados"
-
-#~ msgid "Show all"
-#~ msgstr "Mostrar tudo"
-
-#~ msgid "No recorded runs — this conversation predates run tracking."
-#~ msgstr "Sem execuções registadas — esta conversa é anterior ao registo de execuções."
-
-#, python-format
-#~ msgid "%(n)s run"
-#~ msgid_plural "%(n)s runs"
-#~ msgstr[0] "%(n)s execução"
-#~ msgstr[1] "%(n)s execuções"
-
-#~ msgid "Pick a model"
-#~ msgstr "Selecionar um modelo"
-
-#~ msgid "You stopped this run."
-#~ msgstr "Parou esta execução."
-
-msgid "What went wrong"
-msgstr "O que correu mal"
-
-msgid "Changed"
-msgstr "Alterado"
-
-msgid "Input"
-msgstr "Entrada"
-
-msgid "Loaded into context"
-msgstr "Carregado no contexto"
-
-msgid "Raw"
-msgstr "Em bruto"
-
-msgid "Arguments"
-msgstr "Argumentos"
-
-msgid "Result"
-msgstr "Resultado"
-
-msgid "Attached"
-msgstr "Anexado"
-
-msgid "PDF"
-msgstr "PDF"
-
-msgid "Audio"
-msgstr "Áudio"
-
-msgid "Video"
-msgstr "Vídeo"
-
-msgid "Not saved"
-msgstr "Não guardado"
-
-msgid "Too large to keep"
-msgstr "Demasiado grande para guardar"
-
-msgid "Not kept: the run reached its limit"
-msgstr "Não guardado: a execução atingiu o limite"
-
-msgid "Can't be shown"
-msgstr "Não pode ser mostrado"
-
-msgid "Couldn't be kept"
-msgstr "Não foi possível guardar"
-
-msgid "{count} line"
-msgstr "{count} linha"
-
-msgid "{count} lines"
-msgstr "{count} linhas"
-
-msgid "{size} KB"
-msgstr "{size} KB"
-
-msgid "Too large to load whole: the model saw only a preview. The full result is in {path}."
-msgstr "Demasiado grande para carregar por inteiro: o modelo viu apenas uma pré-visualização. O resultado completo está em {path}."
-
-msgid "No result: the run ended before this call returned."
-msgstr "Sem resultado: a execução terminou antes de esta chamada responder."
-
-msgid "Show all {count} lines"
-msgstr "Mostrar todas as {count} linhas"
-
-msgid "and {count} more"
-msgstr "e mais {count}"
-
-msgid "The whole skill, always: skills are never cut to a file."
-msgstr "A competência inteira, sempre: as competências nunca são cortadas para um ficheiro."
-
-msgid "Open {name} in Skills ↗"
-msgstr "Abrir {name} em Competências ↗"
-
-msgid "Show the whole prompt"
-msgstr "Mostrar o prompt completo"
-
-msgid "What the subagent did inside is not shown."
-msgstr "O que o subagente fez internamente não é mostrado."
-
-msgid "Page"
-msgstr "Página"
-
-msgid "Asked"
-msgstr "Pedido"
-
-msgid "a summary of the page"
-msgstr "um resumo da página"
-
-msgid "Redirected to"
-msgstr "Redirecionado para"
-
-msgid "Jump to first error"
-msgstr "Ir para o primeiro erro"
-
-msgid "{count} earlier line not shown"
-msgstr "{count} linha anterior não mostrada"
-
-msgid "{count} earlier lines not shown"
-msgstr "{count} linhas anteriores não mostradas"
-
-msgid "Open ↗"
-msgstr "Abrir ↗"
-
-msgid "Saved to {path} as asked: the model saw only a preview."
-msgstr "Guardado em {path}, como pedido: o modelo viu apenas uma pré-visualização."
-
-msgid "read-only tool"
-msgstr "ferramenta só de leitura"
-
-msgid "can change things"
-msgstr "pode alterar coisas"
-
-msgid "{count} tool schema"
-msgstr "{count} esquema de ferramenta"
-
-msgid "{count} tool schemas"
-msgstr "{count} esquemas de ferramentas"
-
-msgid "new"
-msgstr "novo"
-
-msgid "updated"
-msgstr "atualizado"
-
-msgid "Goal"
-msgstr "Objetivo"
-
-msgid "Branch"
-msgstr "Ramo"
-
-msgid "Job"
-msgstr "Tarefa"
-
-msgid "Status"
-msgstr "Estado"
-
-msgid "Session →"
-msgstr "Sessão →"
-
-msgid "default branch"
-msgstr "ramo predefinido"
-
-msgid "starts after this turn"
-msgstr "começa depois deste turno"
-
-msgid "batch {id} · {count} started"
-msgstr "lote {id} · iniciadas: {count}"
-
-msgid "No job started."
-msgstr "Nenhuma tarefa foi iniciada."
-
-msgid "batch {id}"
-msgstr "lote {id}"
-
-msgid "merge request"
-msgstr "merge request"
-
-msgid "Show the whole reply"
-msgstr "Mostrar a resposta completa"
-
-msgctxt "delegated jobs card"
-msgid "Delegated jobs"
-msgstr "Tarefas delegadas"
-
-msgctxt "external work-item references card"
-msgid "References"
-msgstr "Referências"
-
-msgctxt "an external reference the merge request closes"
-msgid "closes"
-msgstr "fecha"
-
-msgid "GitLab issue"
-msgstr "Issue do GitLab"
-
-msgid "GitHub issue"
-msgstr "Issue do GitHub"
-
-msgid "Delegated {count} job"
-msgstr "Delegou {count} tarefa"
-
-msgid "Delegated {count} jobs"
-msgstr "Delegou {count} tarefas"
-
-msgid "Couldn't delegate: {error}"
-msgstr "Não foi possível delegar: {error}"
-
-msgid "The call didn't finish."
-msgstr "A chamada não terminou."
-
-msgid "Starts after this turn"
-msgstr "Começa depois deste turno"
-
-msgid "Waiting for an answer"
-msgstr "À espera de uma resposta"
-
-msgid "Stopping"
-msgstr "A parar"
-
-msgid "Finished"
-msgstr "Concluída"
-
-msgctxt "delegated job state"
-msgid "Failed"
-msgstr "Falhada"
-
-msgid "Cancelled"
-msgstr "Cancelada"
-
-msgid "Lost"
-msgstr "Perdida"
-
-msgid "{count} delegated"
-msgid_plural "{count} delegated"
-msgstr[0] "{count} delegada"
-msgstr[1] "{count} delegadas"
-
-msgid "{count} running"
-msgid_plural "{count} running"
-msgstr[0] "{count} a executar"
-msgstr[1] "{count} a executar"
-
-msgid "{count} queued"
-msgid_plural "{count} queued"
-msgstr[0] "{count} em fila"
-msgstr[1] "{count} em fila"
-
-msgid "{count} failed"
-msgid_plural "{count} failed"
-msgstr[0] "{count} falhou"
-msgstr[1] "{count} falharam"
-
-msgid "Delegated by"
-msgstr "Delegada por"
-
-msgid "Open session →"
-msgstr "Abrir sessão →"
-
-msgid "Show in details"
-msgstr "Mostrar nos detalhes"
-
-msgid "Suggested answer"
-msgstr "Resposta sugerida"
-
-msgid "used the browser"
-msgstr "usou o navegador"
-
-msgid "used the browser {count} times"
-msgstr "usou o navegador {count} vezes"
-
-msgid "using the browser"
-msgstr "a usar o navegador"
-
-msgid "Opened {url}"
-msgstr "Abriu {url}"
-
-msgid "Opening {url}"
-msgstr "A abrir {url}"
-
-msgid "Ran {count} browser action"
-msgstr "Executou {count} ação no navegador"
-
-msgid "Running {count} browser action"
-msgstr "A executar {count} ação no navegador"
-
-msgid "Ran {count} browser actions"
-msgstr "Executou {count} ações no navegador"
-
-msgid "Running {count} browser actions"
-msgstr "A executar {count} ações no navegador"
-
-msgid "Ran a browser script"
-msgstr "Executou um script no navegador"
-
-msgid "Running a browser script"
-msgstr "A executar um script no navegador"
-
-msgid "Read the page"
-msgstr "Leu a página"
-
-msgid "Reading the page"
-msgstr "A ler a página"
-
-msgid "Took a screenshot"
-msgstr "Fez uma captura de ecrã"
-
-msgid "Taking a screenshot"
-msgstr "A fazer uma captura de ecrã"
-
-msgid "Most recent"
-msgstr "Mais recentes"
-
-msgid "Cost"
-msgstr "Custo"
-
-msgid "Session titles"
-msgstr "Títulos de sessões"
-
-msgid "Run classification"
-msgstr "Classificação de execuções"
-
-msgid "Memory extraction"
-msgstr "Extração de memória"
-
-msgid "Memory consolidation"
-msgstr "Consolidação de memória"
-
-msgid "occurred at"
-msgstr "ocorreu em"
-
-msgid "background task"
-msgstr "tarefa em segundo plano"
-
-msgid "person name"
-msgstr "nome da pessoa"
-
-msgid "model"
-msgstr "modelo"
-
-msgid "provider"
-msgstr "fornecedor"
-
-msgid "provider name"
-msgstr "nome do fornecedor"
-
-msgid "cache read tokens"
-msgstr "tokens lidos da cache"
-
-msgid "cache write tokens"
-msgstr "tokens escritos na cache"
-
-msgid "reasoning tokens"
-msgstr "tokens de raciocínio"
-
-msgid "reported cost (USD)"
-msgstr "custo reportado (USD)"
-
-msgid "unpriced tokens"
-msgstr "tokens sem preço"
-
-msgid "cache reported"
-msgstr "cache reportada"
-
-msgid "cache saving (USD)"
-msgstr "poupança da cache (USD)"
-
-msgid "cache unpriced tokens"
-msgstr "tokens da cache sem preço"
-
-msgid "updated at"
-msgstr "atualizado em"
-
-msgid "Spend record"
-msgstr "Registo de gasto"
-
-msgid "Spend records"
-msgstr "Registos de gasto"
-
-msgid "Person"
-msgstr "Pessoa"
-
-msgid "Model"
-msgstr "Modelo"
-
-msgid "Any model"
-msgstr "Qualquer modelo"
-
-msgid "Provider"
-msgstr "Fornecedor"
-
-msgid "Any provider"
-msgstr "Qualquer fornecedor"
-
-msgid "Sort"
-msgstr "Ordenar"
-
-msgid "failure kind"
-msgstr "tipo de falha"
-
-msgid "failure provider"
-msgstr "fornecedor da falha"
-
-msgid "Any status"
-msgstr "Qualquer estado"
-
-msgctxt "sessions last active"
-msgid "Active"
-msgstr "Atividade"
-
-msgid "Any time"
-msgstr "Qualquer altura"
-
-msgid "Spent by"
-msgstr "Gasto por"
-
-msgid "Anyone"
-msgstr "Qualquer pessoa"
-
-msgid "Sort:"
-msgstr "Ordenar:"
-
-msgid "From Spend"
-msgstr "De Gastos"
-
-msgid "Sessions with spend"
-msgstr "Sessões com gastos"
-
-#, python-format
-msgid "between <b>%(start)s</b> and <b>%(end)s</b>"
-msgstr "entre <b>%(start)s</b> e <b>%(end)s</b>"
-
-#, python-format
-msgid "since <b>%(start)s</b>"
-msgstr "desde <b>%(start)s</b>"
-
-#, python-format
-msgid "until <b>%(end)s</b>"
-msgstr "até <b>%(end)s</b>"
-
-#, python-format
-msgid "on <span class=\"font-mono\">%(repo)s</span>"
-msgstr "em <span class=\"font-mono\">%(repo)s</span>"
-
-#, python-format
-msgid "started by %(trigger)s"
-msgstr "iniciadas por %(trigger)s"
-
-#, python-format
-msgid "background work: %(task)s"
-msgstr "trabalho em segundo plano: %(task)s"
-
-msgid "Leave the Spend view"
-msgstr "Sair da vista de Gastos"
-
-msgid "Loading…"
-msgstr "A carregar…"
-
-msgid "Unknown person"
-msgstr "Pessoa desconhecida"
-
-msgid "no price"
-msgstr "sem preço"
-
-msgid "Couldn't load these choices."
-msgstr "Não foi possível carregar estas opções."
-
-#, python-format
-msgid "Clear %(label)s filter"
-msgstr "Limpar filtro %(label)s"
+msgid "Reports, documents and images the agent published across your sessions."
+msgstr "Relatórios, documentos e imagens que o agente publicou nas suas sessões."
+
+msgid "Search by title or filename"
+msgstr "Pesquisar por título ou nome de ficheiro"
 
 msgid "Kind"
 msgstr "Tipo"
@@ -1576,58 +1540,70 @@ msgstr "Tipo"
 msgid "All kinds"
 msgstr "Todos os tipos"
 
-msgid "Filter"
-msgstr "Filtrar"
+msgid "All repositories"
+msgstr "Todos os repositórios"
 
-msgid "Filter by…"
-msgstr "Filtrar por…"
+msgid "DAIV Sessions"
+msgstr "Sessões do DAIV"
 
-msgid "Filter by"
-msgstr "Filtrar por"
+msgid "Show more"
+msgstr "Mostrar mais"
 
-msgid "Find…"
-msgstr "Procurar…"
-
-#, python-format
-msgid "Find a %(name)s"
-msgstr "Procurar %(name)s"
+msgid "Show less"
+msgstr "Mostrar menos"
 
 #, python-format
-msgid "Clear %(name)s filter"
-msgstr "Limpar filtro %(name)s"
+msgid "This session tracks CI on !%(iid)s. It gets a transcript once DAIV looks at a failure or someone mentions it on the merge request."
+msgstr "Esta sessão acompanha a CI em !%(iid)s. Terá uma transcrição quando o DAIV analisar uma falha ou alguém a mencionar no merge request."
 
-msgid "Archived sessions"
-msgstr "Sessões arquivadas"
+msgid "This session's state has expired. Start a new session to continue."
+msgstr "O estado desta sessão expirou. Inicie uma nova sessão para continuar."
 
-msgid "Schedule"
-msgstr "Agendamento"
+msgid "You got this as an admin."
+msgstr "Recebeu isto como administrador."
 
-msgid "Batch"
-msgstr "Lote"
+#, python-format
+msgid "Open %(account)s's page"
+msgstr "Abrir a página de %(account)s"
 
-msgid "Ran on"
-msgstr "Executada em"
+msgid "What are we building today?"
+msgstr "O que vamos construir hoje?"
 
-msgid "Including archived"
-msgstr "Incluindo arquivadas"
+msgid "Agent Sessions"
+msgstr "Sessões do Agente"
 
-msgid "Display"
-msgstr "Apresentação"
+msgid "Agent sessions"
+msgstr "Sessões do agente"
 
-msgid "Group by"
-msgstr "Agrupar por"
+msgid "Every agent thread across jobs, schedules, webhooks, and chat."
+msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
 
-msgid "Sort by"
-msgstr "Ordenar por"
+#, python-format
+msgid "%(seconds)ds"
+msgstr "%(seconds)d s"
 
-msgid "Show archived"
-msgstr "Mostrar arquivadas"
+#, python-format
+msgid "%(minutes)dm %(seconds)ds"
+msgstr "%(minutes)d min %(seconds)d s"
 
-msgid "Date"
-msgstr "Data"
+#, python-format
+msgid "%(hours)sh %(minutes)dm"
+msgstr "%(hours)s h %(minutes)d min"
 
-msgid "No runs"
-msgstr "Sem execuções"
+msgid "no price"
+msgstr "sem preço"
+
+msgid "Earlier"
+msgstr "Anteriores"
+
+msgid "Yesterday"
+msgstr "Ontem"
+
+msgid "Previous 7 days"
+msgstr "Últimos 7 dias"
+
+msgid "Previous 30 days"
+msgstr "Últimos 30 dias"
 
 msgid "now"
 msgstr "agora"
@@ -1656,43 +1632,761 @@ msgstr "%(count)d meses"
 msgid "%(count)dy"
 msgstr "%(count)d a"
 
-msgid "Clear search"
-msgstr "Limpar pesquisa"
-
-msgid "No matches."
-msgstr "Sem resultados."
+msgid "At least one repository is required."
+msgstr "É necessário pelo menos um repositório."
 
 #, python-format
-msgid "Showing the %(limit)s most recent. Type to find others."
-msgstr "A mostrar os %(limit)s mais recentes. Escreva para encontrar outros."
+msgid "At most %(limit)d repository allowed per submission."
+msgid_plural "At most %(limit)d repositories allowed per submission."
+msgstr[0] "É permitido no máximo %(limit)d repositório por submissão."
+msgstr[1] "São permitidos no máximo %(limit)d repositórios por submissão."
 
-msgid "A chat holds up to {max} repositories. Remove {count} to chat."
-msgstr "Um chat aceita até {max} repositórios. Remova {count} para usar o chat."
+msgid "Each entry must be an object with keys 'repo_id' and 'ref'."
+msgstr "Cada entrada tem de ser um objeto com as chaves 'repo_id' e 'ref'."
 
-msgid "A hand-off takes up to {max} repositories. Remove {count} to hand off."
-msgstr "Uma delegação aceita até {max} repositórios. Remova {count} para delegar."
+msgid "repo_id must be a non-empty string."
+msgstr "repo_id tem de ser uma string não vazia."
 
-msgid "{repo} is listed twice. A chat holds each repository once."
-msgstr "{repo} está listado duas vezes. Um chat aceita cada repositório uma só vez."
-
-msgid "Auto · per repository"
-msgstr "Auto · por repositório"
-
-msgid "You got this as an admin."
-msgstr "Recebeu isto como administrador."
+msgid "ref must be a string (empty for default branch)."
+msgstr "ref tem de ser uma string (vazia para o ramo predefinido)."
 
 #, python-format
-msgid "%(repo)s is no longer on %(account)s's list, so every admin can see its question."
-msgstr "%(repo)s já não está na lista de %(account)s, por isso todos os administradores podem ver a sua pergunta."
+msgid "%(repo)s on %(branch)s"
+msgstr "%(repo)s em %(branch)s"
 
 #, python-format
-msgid "Nobody who was asked this question is an active subscriber of %(repo)s now, so every admin can see it."
-msgstr "Ninguém a quem esta pergunta foi feita é agora um subscritor ativo de %(repo)s, por isso todos os administradores a podem ver."
+msgid "Repository already in the list: %(label)s."
+msgstr "Repositório já na lista: %(label)s."
+
+msgid "Date"
+msgstr "Data"
+
+msgid "Spent by"
+msgstr "Gasto por"
+
+msgid "Provider"
+msgstr "Fornecedor"
+
+msgid "No runs"
+msgstr "Sem execuções"
+
+msgid "Auto"
+msgstr "Automático"
+
+#~ msgid "Fix it"
+#~ msgstr "Corrigir"
+
+#~ msgid "notify on"
+#~ msgstr "notificar em"
+
+#~ msgid "All"
+#~ msgstr "Todos"
+
+#~ msgid "All types"
+#~ msgstr "Todos os tipos"
+
+#~ msgid "Time"
+#~ msgstr "Tempo"
+
+#~ msgid "Clear time filter"
+#~ msgstr "Limpar filtro de tempo"
+
+#~ msgid "All time"
+#~ msgstr "Todo o período"
 
 #, python-format
-msgid "No subscriber of %(repo)s can read it, so DAIV asked every admin. Add a subscriber on %(account)s's page so the right person hears next time."
-msgstr "Nenhum subscritor de %(repo)s o consegue ler, por isso o DAIV perguntou a todos os administradores. Adicione um subscritor na página de %(account)s para que a pessoa certa seja avisada da próxima vez."
+#~ msgid "Repository: %(name)s"
+#~ msgstr "Repositório: %(name)s"
+
+#~ msgid "Clear schedule filter"
+#~ msgstr "Limpar filtro de agendamento"
+
+#~ msgid "Screenshot"
+#~ msgstr "Captura de ecrã"
+
+#~ msgid "main"
+#~ msgstr "principal"
+
+#~ msgid "read {count} file"
+#~ msgstr "leu {count} ficheiro"
+
+#~ msgid "read {count} files"
+#~ msgstr "leu {count} ficheiros"
+
+#~ msgid "edited {count} file"
+#~ msgstr "editou {count} ficheiro"
+
+#~ msgid "edited {count} files"
+#~ msgstr "editou {count} ficheiros"
+
+#~ msgid "created {count} file"
+#~ msgstr "criou {count} ficheiro"
+
+#~ msgid "created {count} files"
+#~ msgstr "criou {count} ficheiros"
+
+#~ msgid "ran {count} command"
+#~ msgstr "executou {count} comando"
+
+#~ msgid "ran {count} commands"
+#~ msgstr "executou {count} comandos"
+
+#~ msgid "searched for {count} pattern"
+#~ msgstr "pesquisou {count} padrão"
+
+#~ msgid "searched for {count} patterns"
+#~ msgstr "pesquisou {count} padrões"
+
+#~ msgid "listed {count} folder"
+#~ msgstr "listou {count} pasta"
+
+#~ msgid "listed {count} folders"
+#~ msgstr "listou {count} pastas"
+
+#~ msgid "ran {count} subagent"
+#~ msgstr "executou {count} subagente"
+
+#~ msgid "ran {count} subagents"
+#~ msgstr "executou {count} subagentes"
+
+#~ msgid "fetched {count} page"
+#~ msgstr "obteve {count} página"
+
+#~ msgid "fetched {count} pages"
+#~ msgstr "obteve {count} páginas"
+
+#~ msgid "searched the web"
+#~ msgstr "pesquisou na web"
+
+#~ msgid "used a skill"
+#~ msgstr "usou uma competência"
+
+#~ msgid "used {count} skills"
+#~ msgstr "usou {count} competências"
+
+#~ msgid "loaded tools"
+#~ msgstr "carregou ferramentas"
+
+#~ msgid "called {name}"
+#~ msgstr "chamou {name}"
+
+#~ msgid "called {name} {count} times"
+#~ msgstr "chamou {name} {count} vezes"
+
+#~ msgid "used {name}"
+#~ msgstr "usou {name}"
+
+#~ msgid "opened {count} artifact"
+#~ msgstr "abriu {count} artefacto"
+
+#~ msgid "opened {count} artifacts"
+#~ msgstr "abriu {count} artefactos"
+
+#~ msgid "checked delegated jobs"
+#~ msgstr "consultou as tarefas delegadas"
+
+#~ msgid "checked delegated jobs {count} times"
+#~ msgstr "consultou as tarefas delegadas {count} vezes"
+
+#~ msgid "cancelled delegated jobs"
+#~ msgstr "cancelou as tarefas delegadas"
+
+#~ msgid "cancelled delegated jobs {count} times"
+#~ msgstr "cancelou as tarefas delegadas {count} vezes"
+
+#~ msgid "used {count} tool"
+#~ msgstr "usou {count} ferramenta"
+
+#~ msgid "used {count} tools"
+#~ msgstr "usou {count} ferramentas"
+
+#~ msgid "reading {count} file"
+#~ msgstr "a ler {count} ficheiro"
+
+#~ msgid "reading {count} files"
+#~ msgstr "a ler {count} ficheiros"
+
+#~ msgid "editing {count} file"
+#~ msgstr "a editar {count} ficheiro"
+
+#~ msgid "editing {count} files"
+#~ msgstr "a editar {count} ficheiros"
+
+#~ msgid "creating {count} file"
+#~ msgstr "a criar {count} ficheiro"
+
+#~ msgid "creating {count} files"
+#~ msgstr "a criar {count} ficheiros"
+
+#~ msgid "running {count} command"
+#~ msgstr "a executar {count} comando"
+
+#~ msgid "running {count} commands"
+#~ msgstr "a executar {count} comandos"
+
+#~ msgid "searching for {count} pattern"
+#~ msgstr "a pesquisar {count} padrão"
+
+#~ msgid "searching for {count} patterns"
+#~ msgstr "a pesquisar {count} padrões"
+
+#~ msgid "listing {count} folder"
+#~ msgstr "a listar {count} pasta"
+
+#~ msgid "listing {count} folders"
+#~ msgstr "a listar {count} pastas"
+
+#~ msgid "running {count} subagent"
+#~ msgstr "a executar {count} subagente"
+
+#~ msgid "running {count} subagents"
+#~ msgstr "a executar {count} subagentes"
+
+#~ msgid "fetching {count} page"
+#~ msgstr "a obter {count} página"
+
+#~ msgid "fetching {count} pages"
+#~ msgstr "a obter {count} páginas"
+
+#~ msgid "searching the web"
+#~ msgstr "a pesquisar na web"
+
+#~ msgid "loading a skill"
+#~ msgstr "a carregar uma competência"
+
+#~ msgid "loading {count} skills"
+#~ msgstr "a carregar {count} competências"
+
+#~ msgid "loading tools"
+#~ msgstr "a carregar ferramentas"
+
+#~ msgid "calling {name}"
+#~ msgstr "a chamar {name}"
+
+#~ msgid "using {name}"
+#~ msgstr "a usar {name}"
+
+#~ msgid "opening {count} artifact"
+#~ msgstr "a abrir {count} artefacto"
+
+#~ msgid "opening {count} artifacts"
+#~ msgstr "a abrir {count} artefactos"
+
+#~ msgid "checking delegated jobs"
+#~ msgstr "a consultar as tarefas delegadas"
+
+#~ msgid "cancelling delegated jobs"
+#~ msgstr "a cancelar as tarefas delegadas"
+
+#~ msgid "using {count} tool"
+#~ msgstr "a usar {count} ferramenta"
+
+#~ msgid "using {count} tools"
+#~ msgstr "a usar {count} ferramentas"
+
+#~ msgid "{first} · {second}"
+#~ msgstr "{first} · {second}"
+
+#~ msgid "({count} failed)"
+#~ msgstr "({count} com falha)"
+
+#~ msgid "Worked for {duration}"
+#~ msgstr "Trabalhou durante {duration}"
+
+#~ msgid "{count} step"
+#~ msgstr "{count} passo"
+
+#~ msgid "{count} steps"
+#~ msgstr "{count} passos"
+
+#~ msgid "Read {name}"
+#~ msgstr "Leu {name}"
+
+#~ msgid "Reading {name}"
+#~ msgstr "A ler {name}"
+
+#~ msgid "Edited {name}"
+#~ msgstr "Editou {name}"
+
+#~ msgid "Editing {name}"
+#~ msgstr "A editar {name}"
+
+#~ msgid "Created {name}"
+#~ msgstr "Criou {name}"
+
+#~ msgid "Creating {name}"
+#~ msgstr "A criar {name}"
+
+#~ msgid "Ran {command}"
+#~ msgstr "Executou {command}"
+
+#~ msgid "Running {command}"
+#~ msgstr "A executar {command}"
+
+#~ msgid "Searched for \"{pattern}\""
+#~ msgstr "Pesquisou \"{pattern}\""
+
+#~ msgid "Searching for \"{pattern}\""
+#~ msgstr "A pesquisar \"{pattern}\""
+
+#~ msgid "Found files matching {pattern}"
+#~ msgstr "Encontrou ficheiros que correspondem a {pattern}"
+
+#~ msgid "Finding files matching {pattern}"
+#~ msgstr "A procurar ficheiros que correspondem a {pattern}"
+
+#~ msgid "Listed {name}"
+#~ msgstr "Listou {name}"
+
+#~ msgid "Listing {name}"
+#~ msgstr "A listar {name}"
+
+#~ msgid "Subagent · {name}"
+#~ msgstr "Subagente · {name}"
+
+#~ msgid "Used skill"
+#~ msgstr "Usou competência"
+
+#~ msgid "Loading skill"
+#~ msgstr "A carregar competência"
+
+#~ msgid "Searched the web"
+#~ msgstr "Pesquisou na web"
+
+#~ msgid "Searching the web"
+#~ msgstr "A pesquisar na web"
+
+#~ msgid "Fetched"
+#~ msgstr "Obteve"
+
+#~ msgid "Fetching"
+#~ msgstr "A obter"
+
+#~ msgid "Loaded tools"
+#~ msgstr "Carregou ferramentas"
+
+#~ msgid "Loading tools"
+#~ msgstr "A carregar ferramentas"
+
+#~ msgid "Opened artifact"
+#~ msgstr "Abriu artefacto"
+
+#~ msgid "Opening artifact"
+#~ msgstr "A abrir artefacto"
+
+#~ msgid "Publishing"
+#~ msgstr "A publicar"
+
+#~ msgid "Delegated jobs"
+#~ msgstr "Delegou tarefas"
+
+#~ msgid "Delegating jobs"
+#~ msgstr "A delegar tarefas"
+
+#~ msgid "Checked delegated jobs"
+#~ msgstr "Consultou as tarefas delegadas"
+
+#~ msgid "Checking delegated jobs"
+#~ msgstr "A consultar as tarefas delegadas"
+
+#~ msgid "Cancelled delegated jobs"
+#~ msgstr "Cancelou as tarefas delegadas"
+
+#~ msgid "Cancelling delegated jobs"
+#~ msgstr "A cancelar as tarefas delegadas"
+
+#~ msgid "Asking a question"
+#~ msgstr "A fazer uma pergunta"
+
+#~ msgid "{server} · {tool}"
+#~ msgstr "{server} · {tool}"
+
+#~ msgid "Thinking…"
+#~ msgstr "A pensar…"
+
+#~ msgid "Thought for {duration}"
+#~ msgstr "Pensou durante {duration}"
+
+#~ msgid "Thought"
+#~ msgstr "Pensou"
+
+#~ msgid "exit {code}"
+#~ msgstr "código {code}"
+
+#~ msgid "{count} file"
+#~ msgstr "{count} ficheiro"
+
+#~ msgid "{count} files"
+#~ msgstr "{count} ficheiros"
+
+#~ msgid "Committing changes"
+#~ msgstr "A submeter as alterações"
+
+#~ msgid "Creating merge request"
+#~ msgstr "A criar o merge request"
+
+#~ msgid "{kind} not handled"
+#~ msgstr "Não tratado: {kind}"
+
+#~ msgid "Up next"
+#~ msgstr "A seguir"
+
+#~ msgid "What happens next, in order. Updates under the next run are passed to it; they don't start a run on their own."
+#~ msgstr "O que acontece a seguir, por ordem. As atualizações sob a próxima execução são-lhe passadas; não iniciam uma execução por si só."
+
+#~ msgctxt "who a queued run is for"
+#~ msgid "you"
+#~ msgstr "si"
+
+#~ msgid "Next run · as {who}"
+#~ msgstr "Próxima execução · como {who}"
+
+#~ msgid "Next run"
+#~ msgstr "Próxima execução"
+
+#~ msgid "Then · as {who}"
+#~ msgstr "Depois · como {who}"
+
+#~ msgid "Then"
+#~ msgstr "Depois"
+
+#~ msgid "starts when this one ends"
+#~ msgstr "começa quando esta terminar"
+
+#~ msgid "starting"
+#~ msgstr "a iniciar"
+
+#~ msgid "after your run"
+#~ msgstr "depois da sua execução"
+
+#~ msgid "after {who}'s run"
+#~ msgstr "depois da execução de {who}"
+
+#~ msgid "The next run will be told:"
+#~ msgstr "A próxima execução será informada de:"
+
+#~ msgid "The next run on {branch} will be told:"
+#~ msgstr "A próxima execução em {branch} será informada de:"
+
+#~ msgctxt "kind of request"
+#~ msgid "Chat"
+#~ msgstr "Chat"
+
+#~ msgid "API job"
+#~ msgstr "Tarefa via API"
+
+#~ msgid "MCP job"
+#~ msgstr "Tarefa via MCP"
+
+#~ msgctxt "a message DAIV received"
+#~ msgid "Received"
+#~ msgstr "Recebido"
+
+#~ msgid "CI · !{iid}"
+#~ msgstr "CI · !{iid}"
+
+#~ msgid "Show request"
+#~ msgstr "Mostrar pedido"
+
+#~ msgid "Hide request"
+#~ msgstr "Ocultar pedido"
+
+#~ msgid "Auto · {name}"
+#~ msgstr "Automático · {name}"
+
+#~ msgid "Repositories and merge requests"
+#~ msgstr "Repositórios e merge requests"
+
+#~ msgid "{count} MR"
+#~ msgid_plural "{count} MRs"
+#~ msgstr[0] "{count} MR"
+#~ msgstr[1] "{count} MRs"
+
+#~ msgid "Session context"
+#~ msgstr "Contexto da sessão"
+
+#~ msgid "Todos"
+#~ msgstr "Tarefas"
+
+#~ msgid "Show all"
+#~ msgstr "Mostrar tudo"
+
+#~ msgid "No recorded runs — this conversation predates run tracking."
+#~ msgstr "Sem execuções registadas — esta conversa é anterior ao registo de execuções."
 
 #, python-format
-msgid "Open %(account)s's page"
-msgstr "Abrir a página de %(account)s"
+#~ msgid "%(n)s run"
+#~ msgid_plural "%(n)s runs"
+#~ msgstr[0] "%(n)s execução"
+#~ msgstr[1] "%(n)s execuções"
+
+#~ msgid "Pick a model"
+#~ msgstr "Selecionar um modelo"
+
+#~ msgid "You stopped this run."
+#~ msgstr "Parou esta execução."
+
+#~ msgid "What went wrong"
+#~ msgstr "O que correu mal"
+
+#~ msgid "Changed"
+#~ msgstr "Alterado"
+
+#~ msgid "Input"
+#~ msgstr "Entrada"
+
+#~ msgid "Loaded into context"
+#~ msgstr "Carregado no contexto"
+
+#~ msgid "Raw"
+#~ msgstr "Em bruto"
+
+#~ msgid "Arguments"
+#~ msgstr "Argumentos"
+
+#~ msgid "Result"
+#~ msgstr "Resultado"
+
+#~ msgid "Attached"
+#~ msgstr "Anexado"
+
+#~ msgid "PDF"
+#~ msgstr "PDF"
+
+#~ msgid "Audio"
+#~ msgstr "Áudio"
+
+#~ msgid "Video"
+#~ msgstr "Vídeo"
+
+#~ msgid "Too large to keep"
+#~ msgstr "Demasiado grande para guardar"
+
+#~ msgid "Not kept: the run reached its limit"
+#~ msgstr "Não guardado: a execução atingiu o limite"
+
+#~ msgid "Can't be shown"
+#~ msgstr "Não pode ser mostrado"
+
+#~ msgid "Couldn't be kept"
+#~ msgstr "Não foi possível guardar"
+
+#~ msgid "{count} line"
+#~ msgstr "{count} linha"
+
+#~ msgid "{count} lines"
+#~ msgstr "{count} linhas"
+
+#~ msgid "Too large to load whole: the model saw only a preview. The full result is in {path}."
+#~ msgstr "Demasiado grande para carregar por inteiro: o modelo viu apenas uma pré-visualização. O resultado completo está em {path}."
+
+#~ msgid "No result: the run ended before this call returned."
+#~ msgstr "Sem resultado: a execução terminou antes de esta chamada responder."
+
+#~ msgid "Show all {count} lines"
+#~ msgstr "Mostrar todas as {count} linhas"
+
+#~ msgid "and {count} more"
+#~ msgstr "e mais {count}"
+
+#~ msgid "The whole skill, always: skills are never cut to a file."
+#~ msgstr "A competência inteira, sempre: as competências nunca são cortadas para um ficheiro."
+
+#~ msgid "Open {name} in Skills ↗"
+#~ msgstr "Abrir {name} em Competências ↗"
+
+#~ msgid "Show the whole prompt"
+#~ msgstr "Mostrar o prompt completo"
+
+#~ msgid "What the subagent did inside is not shown."
+#~ msgstr "O que o subagente fez internamente não é mostrado."
+
+#~ msgid "Page"
+#~ msgstr "Página"
+
+#~ msgid "Asked"
+#~ msgstr "Pedido"
+
+#~ msgid "a summary of the page"
+#~ msgstr "um resumo da página"
+
+#~ msgid "Redirected to"
+#~ msgstr "Redirecionado para"
+
+#~ msgid "Jump to first error"
+#~ msgstr "Ir para o primeiro erro"
+
+#~ msgid "{count} earlier line not shown"
+#~ msgstr "{count} linha anterior não mostrada"
+
+#~ msgid "{count} earlier lines not shown"
+#~ msgstr "{count} linhas anteriores não mostradas"
+
+#~ msgid "Saved to {path} as asked: the model saw only a preview."
+#~ msgstr "Guardado em {path}, como pedido: o modelo viu apenas uma pré-visualização."
+
+#~ msgid "read-only tool"
+#~ msgstr "ferramenta só de leitura"
+
+#~ msgid "can change things"
+#~ msgstr "pode alterar coisas"
+
+#~ msgid "{count} tool schema"
+#~ msgstr "{count} esquema de ferramenta"
+
+#~ msgid "{count} tool schemas"
+#~ msgstr "{count} esquemas de ferramentas"
+
+#~ msgid "new"
+#~ msgstr "novo"
+
+#~ msgid "updated"
+#~ msgstr "atualizado"
+
+#~ msgid "Goal"
+#~ msgstr "Objetivo"
+
+#~ msgid "Job"
+#~ msgstr "Tarefa"
+
+#~ msgid "Session →"
+#~ msgstr "Sessão →"
+
+#~ msgid "starts after this turn"
+#~ msgstr "começa depois deste turno"
+
+#~ msgid "batch {id} · {count} started"
+#~ msgstr "lote {id} · iniciadas: {count}"
+
+#~ msgid "No job started."
+#~ msgstr "Nenhuma tarefa foi iniciada."
+
+#~ msgid "batch {id}"
+#~ msgstr "lote {id}"
+
+#~ msgid "Show the whole reply"
+#~ msgstr "Mostrar a resposta completa"
+
+#~ msgid "Delegated {count} job"
+#~ msgstr "Delegou {count} tarefa"
+
+#~ msgid "Delegated {count} jobs"
+#~ msgstr "Delegou {count} tarefas"
+
+#~ msgid "Couldn't delegate: {error}"
+#~ msgstr "Não foi possível delegar: {error}"
+
+#~ msgid "The call didn't finish."
+#~ msgstr "A chamada não terminou."
+
+#~ msgid "Starts after this turn"
+#~ msgstr "Começa depois deste turno"
+
+#~ msgid "Stopping"
+#~ msgstr "A parar"
+
+#~ msgctxt "delegated job state"
+#~ msgid "Failed"
+#~ msgstr "Falhada"
+
+#~ msgid "Cancelled"
+#~ msgstr "Cancelada"
+
+#~ msgid "Lost"
+#~ msgstr "Perdida"
+
+#~ msgid "{count} delegated"
+#~ msgid_plural "{count} delegated"
+#~ msgstr[0] "{count} delegada"
+#~ msgstr[1] "{count} delegadas"
+
+#~ msgid "{count} queued"
+#~ msgid_plural "{count} queued"
+#~ msgstr[0] "{count} em fila"
+#~ msgstr[1] "{count} em fila"
+
+#~ msgid "{count} failed"
+#~ msgid_plural "{count} failed"
+#~ msgstr[0] "{count} falhou"
+#~ msgstr[1] "{count} falharam"
+
+#~ msgid "Show in details"
+#~ msgstr "Mostrar nos detalhes"
+
+#~ msgid "Suggested answer"
+#~ msgstr "Resposta sugerida"
+
+#~ msgid "used the browser"
+#~ msgstr "usou o navegador"
+
+#~ msgid "used the browser {count} times"
+#~ msgstr "usou o navegador {count} vezes"
+
+#~ msgid "using the browser"
+#~ msgstr "a usar o navegador"
+
+#~ msgid "Opened {url}"
+#~ msgstr "Abriu {url}"
+
+#~ msgid "Opening {url}"
+#~ msgstr "A abrir {url}"
+
+#~ msgid "Ran {count} browser action"
+#~ msgstr "Executou {count} ação no navegador"
+
+#~ msgid "Running {count} browser action"
+#~ msgstr "A executar {count} ação no navegador"
+
+#~ msgid "Ran {count} browser actions"
+#~ msgstr "Executou {count} ações no navegador"
+
+#~ msgid "Running {count} browser actions"
+#~ msgstr "A executar {count} ações no navegador"
+
+#~ msgid "Ran a browser script"
+#~ msgstr "Executou um script no navegador"
+
+#~ msgid "Running a browser script"
+#~ msgstr "A executar um script no navegador"
+
+#~ msgid "Reading the page"
+#~ msgstr "A ler a página"
+
+#~ msgid "Took a screenshot"
+#~ msgstr "Fez uma captura de ecrã"
+
+#~ msgid "Taking a screenshot"
+#~ msgstr "A fazer uma captura de ecrã"
+
+#~ msgid "Person"
+#~ msgstr "Pessoa"
+
+#~ msgid "Any model"
+#~ msgstr "Qualquer modelo"
+
+#~ msgid "Any provider"
+#~ msgstr "Qualquer fornecedor"
+
+#~ msgid "Sort"
+#~ msgstr "Ordenar"
+
+#~ msgid "Any time"
+#~ msgstr "Qualquer altura"
+
+#~ msgid "Anyone"
+#~ msgstr "Qualquer pessoa"
+
+#~ msgid "Sort:"
+#~ msgstr "Ordenar:"
+
+#~ msgid "A chat holds up to {max} repositories. Remove {count} to chat."
+#~ msgstr "Um chat aceita até {max} repositórios. Remova {count} para usar o chat."
+
+#~ msgid "A hand-off takes up to {max} repositories. Remove {count} to hand off."
+#~ msgstr "Uma delegação aceita até {max} repositórios. Remova {count} para delegar."
+
+#~ msgid "{repo} is listed twice. A chat holds each repository once."
+#~ msgstr "{repo} está listado duas vezes. Um chat aceita cada repositório uma só vez."
+
+#~ msgid "Auto · per repository"
+#~ msgstr "Auto · por repositório"

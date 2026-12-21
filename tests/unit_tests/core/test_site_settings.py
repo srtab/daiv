@@ -168,6 +168,44 @@ class TestTimeZone:
         get_cached.assert_not_called()
 
 
+class TestReaderLanguage:
+    @pytest.mark.parametrize(
+        ("instance_default", "account_language", "expected"),
+        [
+            pytest.param(None, "", "en", id="nothing-chosen"),
+            pytest.param("en", "pt", "pt", id="account-wins"),
+            pytest.param("pt", "", "pt", id="instance-default"),
+            pytest.param("pt", "xx", "pt", id="retired-account-language"),
+            pytest.param("xx", "", "en", id="retired-instance-default"),
+        ],
+    )
+    def test_reads_the_first_shipped_of_account_then_instance_then_english(
+        self, ss, caplog, instance_default, account_language, expected
+    ):
+        config = SiteConfiguration(language=instance_default)
+        with patch.object(SiteConfiguration, "get_cached", return_value=config):
+            assert ss.reader_language(account_language) == expected
+
+        assert not caplog.records
+
+    def test_an_unreadable_configuration_reads_english_and_logs_an_error(self, ss, caplog):
+        with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", side_effect=ConnectionError("cache down")):
+            assert ss.reader_language() == "en"
+
+        assert [record.levelno for record in caplog.records] == [logging.ERROR]
+        assert "Could not read the instance default" in caplog.text
+
+    def test_an_unreadable_configuration_leaves_an_account_language_alone(self, ss):
+        with patch.object(SiteConfiguration, "_fetch_from_cache_or_db", side_effect=ConnectionError("cache down")):
+            assert ss.reader_language("pt") == "pt"
+
+    def test_the_environment_sets_the_instance_default_and_locks_it(self, ss, monkeypatch):
+        monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+        with patch.object(SiteConfiguration, "get_cached", return_value=SiteConfiguration(language="en")):
+            assert ss.reader_language() == "pt"
+        assert ss.is_env_locked("language")
+
+
 class TestEnvLocked:
     def test_is_env_locked_true(self, ss, monkeypatch):
         monkeypatch.setenv("DAIV_AGENT_MODEL_NAME", "x")

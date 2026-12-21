@@ -9,6 +9,8 @@ from bs4 import BeautifulSoup
 from sessions.models import Run, RunStatus, Session, SessionOrigin
 from skills.models import SkillInvocation
 
+from tests.unit_tests.conftest import choose_language
+
 USAGE_URL = reverse("skills:usage", args=["plan"])
 
 
@@ -52,6 +54,23 @@ def test_the_tab_counts_the_invocations_of_the_last_30_days(admin_client):
     counts = {entry["day"]: entry["count"] for entry in usage["daily_series"]}
     assert len(counts) == 30
     assert (counts[today], counts[today - timedelta(days=1)], counts[today - timedelta(days=5)]) == (1, 2, 1)
+
+
+@pytest.mark.django_db
+def test_a_portuguese_reader_reads_the_invocation_time_day_first_and_machines_read_iso(admin_user, admin_client):
+    thread_id = uuid.uuid4()
+    session = _session(thread_id)
+    created = timezone.now() - timedelta(hours=2)
+    _run(session, created - timedelta(minutes=5))
+    _invocation(thread_id, created)
+    choose_language(admin_user, "pt")
+
+    soup = BeautifulSoup(admin_client.get(USAGE_URL).content, "html.parser")
+
+    moment = soup.select_one("time[datetime]")
+    local = timezone.localtime(created)
+    assert moment["title"] == local.strftime("%d/%m/%Y, %H:%M")
+    assert moment["datetime"] == local.isoformat()
 
 
 @pytest.mark.django_db

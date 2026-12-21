@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils.translation import gettext_noop
+
 import httpx
 
 from automation.agent.constants import REPO_PATH
@@ -19,14 +21,15 @@ if TYPE_CHECKING:
 
 MAX_FIX_ROUNDS = 2
 CHECK_TIMEOUT_SECONDS = 600
-VERIFICATION_BUDGET_SECONDS = 1_800
+VERIFICATION_BUDGET_SECONDS = 30 * 60
 OUTPUT_TAIL_CHARS = 4_000
 _KILL_AFTER_SECONDS = 10
 # Past ``timeout``'s own limit, so ``timeout`` stops a check, and what it started, before the sandbox gives up on it.
 _SANDBOX_TIMEOUT_SECONDS = CHECK_TIMEOUT_SECONDS + _KILL_AFTER_SECONDS + 20
 _STOPPED_BY_TIMEOUT = frozenset({124, 137})
-UNREADABLE = "the repository could not be read to run the checks"
-OUT_OF_TIME = f"the checks used up their {VERIFICATION_BUDGET_SECONDS // 60} minutes for this run"
+UNREADABLE = gettext_noop("the repository could not be read to run the checks")
+OUT_OF_TIME = gettext_noop("the checks used up their 30 minutes for this run")
+NOT_RUN = gettext_noop("the checks could not be run")
 _STASH_MESSAGE = "daiv: pre-publish verification"
 
 
@@ -52,8 +55,8 @@ class CheckRun:
 
 
 class ChecksUnavailableError(Exception):
-    """The checks could not be run; ``str(exc)`` is the reason shown to people, a fixed sentence that names no host,
-    session or path, and the cause is chained for the logs."""
+    """The checks could not be run; ``str(exc)`` is the reason shown to people, a fixed English sentence marked for
+    translation that names no host, session or path, and the cause is chained for the logs."""
 
 
 class CheckRunner:
@@ -106,7 +109,9 @@ class CheckRunner:
         try:
             stashed = await self._git.stash_all(_STASH_MESSAGE)
         except GIT_ERRORS as exc:
-            raise ChecksUnavailableError("could not set the changes aside to re-check the starting code") from exc
+            raise ChecksUnavailableError(
+                gettext_noop("could not set the changes aside to re-check the starting code")
+            ) from exc
         if stashed is None:
             return frozenset(result.command for result in failing)
         try:
@@ -123,9 +128,9 @@ class CheckRunner:
                 [self.command_line(command)], fail_fast=False, timeout=_SANDBOX_TIMEOUT_SECONDS
             )
         except httpx.HTTPError as exc:
-            raise ChecksUnavailableError("the sandbox could not be reached to run the checks") from exc
+            raise ChecksUnavailableError(gettext_noop("the sandbox could not be reached to run the checks")) from exc
         if not response.results:
-            raise ChecksUnavailableError("the sandbox returned no result for a check")
+            raise ChecksUnavailableError(gettext_noop("the sandbox returned no result for a check"))
         result = response.results[0]
         stopped = result.exit_code in _STOPPED_BY_TIMEOUT and self._clock() - started >= CHECK_TIMEOUT_SECONDS
         return CheckResult(

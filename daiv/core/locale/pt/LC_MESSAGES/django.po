@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-21 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,18 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Stopped by user."
+msgstr "Parada pelo utilizador."
+
+msgid "Run was interrupted before completing."
+msgstr "A execução foi interrompida antes de terminar."
+
+msgid "Run failed. Check server logs for details."
+msgstr "A execução falhou. Consulte os registos do servidor para mais detalhes."
+
+msgid "Stopped by the session that delegated it."
+msgstr "Parada pela sessão que a delegou."
 
 msgid "Minimal"
 msgstr "Mínimo"
@@ -32,6 +44,10 @@ msgstr "Alto"
 
 msgid "Extra high"
 msgstr "Extra alto"
+
+msgctxt "switch"
+msgid "Off"
+msgstr "Desligado"
 
 msgid "DuckDuckGo"
 msgstr "DuckDuckGo"
@@ -54,11 +70,33 @@ msgstr "Google Gemini"
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
+msgid "Out of credits"
+msgstr "Sem créditos"
+
+msgid "Spending limit reached"
+msgstr "Limite de gastos atingido"
+
+msgid "Authentication failed"
+msgstr "Falha de autenticação"
+
+msgid "Rate limited"
+msgstr "Limite de pedidos atingido"
+
+msgid "Provider unavailable"
+msgstr "Fornecedor indisponível"
+
 msgid "time zone"
 msgstr "fuso horário"
 
 msgid "The IANA time zone DAIV reads and shows times in, such as Europe/Berlin: schedule times, day boundaries and the agent's date. Schedules keep their clock times in a new zone, and their next runs move."
 msgstr "O fuso horário IANA em que o DAIV lê e mostra as horas, como Europe/Berlin: as horas dos agendamentos, os limites dos dias e a data do agente. Os agendamentos mantêm as suas horas num novo fuso, e as suas próximas execuções mudam."
+
+msgctxt "interface language"
+msgid "language"
+msgstr "idioma"
+
+msgid "Used for anyone who hasn't chosen a language in Preferences, for the sign-in pages, and for the comments DAIV posts on GitLab and GitHub. It doesn't change the language the agent replies in, and the public pages and the blog stay in English. This page switches too, unless you chose your own."
+msgstr "Usado por quem não escolheu um idioma em Preferências, nas páginas de início de sessão e nos comentários que o DAIV publica no GitLab e no GitHub. Não altera o idioma em que o agente responde, e as páginas públicas e o blogue ficam em inglês. Esta página também muda, a menos que tenha escolhido o seu."
 
 msgid "model"
 msgstr "modelo"
@@ -75,12 +113,8 @@ msgstr "Modelo de recurso quando o modelo principal falha."
 msgid "fallback thinking level"
 msgstr "nível de raciocínio de recurso"
 
-msgid ""
-"Thinking depth applied to the fallback model. Independent of the primary "
-"thinking level."
-msgstr ""
-"Profundidade de raciocínio aplicada ao modelo de recurso. Independente do "
-"nível de raciocínio principal."
+msgid "Thinking depth applied to the fallback model. Independent of the primary thinking level."
+msgstr "Profundidade de raciocínio aplicada ao modelo de recurso. Independente do nível de raciocínio principal."
 
 msgid "thinking level"
 msgstr "nível de raciocínio"
@@ -100,75 +134,74 @@ msgstr "nível de raciocínio max"
 msgid "Thinking depth for daiv-max tasks. Choose Off to disable thinking; leave unset to use the default."
 msgstr "Profundidade de raciocínio para tarefas daiv-max. Escolha Desligado para desativar o raciocínio; deixe por definir para usar a predefinição."
 
-msgid "explore model"
-msgstr "modelo de exploração"
-
-msgid "Fast model for the explore subagent."
-msgstr "Modelo rápido para o subagente de exploração."
-
-msgid "explore fallback model"
-msgstr "modelo de recurso de exploração"
-
-msgid "Fallback model when the explore model fails."
-msgstr "Modelo de recurso quando o modelo de exploração falha."
-
 msgid "recursion limit"
 msgstr "limite de recursão"
 
 msgid "Maximum recursion depth for agent loops."
 msgstr "Profundidade máxima de recursão para os ciclos do agente."
 
+msgid "skill models"
+msgstr "modelos das competências"
+
+msgid "JSON object `{skill name: model spec, or {\"model\", \"thinking_level\"}}`: what each runs on."
+msgstr "Objeto JSON `{nome da competência: especificação do modelo, ou {\"model\", \"thinking_level\"}}`: em que corre cada uma."
+
+msgid "subagent models"
+msgstr "modelos dos subagentes"
+
+msgid "JSON object `{subagent name: model spec, or {\"model\", \"thinking_level\"}}`: what each runs on."
+msgstr "Objeto JSON `{nome do subagente: especificação do modelo, ou {\"model\", \"thinking_level\"}}`: em que corre cada um."
+
 msgid "model request timeout"
 msgstr "tempo limite dos pedidos ao modelo"
 
 msgid "Per-request timeout for LLM API calls, in seconds. Applies to every provider."
-msgstr ""
-"Tempo limite de cada pedido à API do LLM, em segundos. Aplica-se a todos os "
-"fornecedores."
+msgstr "Tempo limite de cada pedido à API do LLM, em segundos. Aplica-se a todos os fornecedores."
 
 msgid "model max retries"
 msgstr "máximo de novas tentativas do modelo"
 
-msgid ""
-"Retries for a failed LLM API call before the error propagates. Applies to "
-"every provider."
-msgstr ""
-"Novas tentativas de um pedido à API do LLM que falhou antes de o erro ser "
-"propagado. Aplica-se a todos os fornecedores."
+msgid "Retries for a failed LLM API call before the error propagates. Applies to every provider."
+msgstr "Novas tentativas de um pedido à API do LLM que falhou antes de o erro ser propagado. Aplica-se a todos os fornecedores."
+
+msgid "pipeline watch enabled"
+msgstr "vigilância de pipelines ativada"
+
+msgid "Watch CI on merge requests DAIV publishes and try to fix failures."
+msgstr "Vigiar a CI nos merge requests que o DAIV publica e tentar corrigir as falhas."
+
+msgid "pipeline watch max attempts"
+msgstr "máximo de tentativas da vigilância de pipelines"
+
+msgid "How many fix attempts to spend on one merge request before handing back."
+msgstr "Quantas tentativas de correção gastar num merge request antes de o devolver."
+
+msgid "verification enabled"
+msgstr "verificação ativada"
+
+msgid "Run each repository's before_publish checks before publishing, and remind the agent to test when none are declared."
+msgstr "Executar as verificações before_publish de cada repositório antes de publicar, e lembrar o agente de testar quando não houver nenhuma declarada."
 
 msgid "Model for generating commit messages and PR descriptions from diffs."
-msgstr ""
-"Modelo para gerar mensagens de commit e descrições de PR a partir de diffs."
+msgstr "Modelo para gerar mensagens de commit e descrições de PR a partir de diffs."
 
 msgid "Fallback model used when the primary fails."
 msgstr "Modelo de recurso usado quando o principal falha."
 
 msgid "Model for generating chat thread and activity titles from prompts."
-msgstr ""
-"Modelo para gerar títulos de conversas de chat e de atividade a partir de "
-"prompts."
+msgstr "Modelo para gerar títulos de conversas de chat e de atividade a partir de prompts."
 
 msgid "memory enabled"
 msgstr "memória ativada"
 
-msgid ""
-"Capture learnings from finished runs, consolidate them, and inject them into"
-" future runs. A per-repository .daiv.yml flag can still opt an individual "
-"repository out."
-msgstr ""
-"Captura aprendizagens de execuções concluídas, consolida-as e injeta-as em "
-"execuções futuras. Uma flag .daiv.yml por repositório pode ainda excluir um "
-"repositório individual."
+msgid "Capture learnings from finished runs, consolidate them, and inject them into future runs. A per-repository .daiv.yml flag can still opt an individual repository out."
+msgstr "Captura aprendizagens de execuções concluídas, consolida-as e injeta-as em execuções futuras. Uma flag .daiv.yml por repositório pode ainda excluir um repositório individual."
 
 msgid "extraction model"
 msgstr "modelo de extração"
 
-msgid ""
-"Cheap model that extracts candidate observations from each finished run's "
-"transcript."
-msgstr ""
-"Modelo económico que extrai observações candidatas do transcrito de cada "
-"execução concluída."
+msgid "Cheap model that extracts candidate observations from each finished run's transcript."
+msgstr "Modelo económico que extrai observações candidatas do transcrito de cada execução concluída."
 
 msgid "extraction fallback model"
 msgstr "modelo de recurso de extração"
@@ -179,22 +212,20 @@ msgstr "Modelo de recurso quando o modelo de extração falha."
 msgid "consolidation model"
 msgstr "modelo de consolidação"
 
-msgid ""
-"Model that rewrites the memory document. Leave empty to reuse the "
-"repository's agent model."
-msgstr ""
-"Modelo que reescreve o documento de memória. Deixe vazio para reutilizar o "
-"modelo do agente do repositório."
+msgid "Model that rewrites the memory document. Leave empty to reuse the repository's agent model."
+msgstr "Modelo que reescreve o documento de memória. Deixe vazio para reutilizar o modelo do agente do repositório."
 
 msgid "consolidation threshold"
 msgstr "limiar de consolidação"
 
-msgid ""
-"Consolidate once at least this many pending observations have accumulated "
-"(subject to the consolidation interval below)."
-msgstr ""
-"Consolida quando tiverem acumulado pelo menos este número de observações "
-"pendentes (sujeito ao intervalo de consolidação abaixo)."
+msgid "Consolidate once at least this many pending observations have accumulated (subject to the consolidation interval below)."
+msgstr "Consolida quando tiverem acumulado pelo menos este número de observações pendentes (sujeito ao intervalo de consolidação abaixo)."
+
+msgid "consolidation flush age (days)"
+msgstr "idade de consolidação forçada (dias)"
+
+msgid "Consolidate a repository that is still below the threshold above once its oldest pending observation reaches this age, so low-volume repositories still form memory."
+msgstr "Consolidar um repositório que ainda esteja abaixo do limiar acima quando a sua observação pendente mais antiga atingir esta idade, para que os repositórios com pouca atividade também formem memória."
 
 msgid "consolidation interval (hours)"
 msgstr "intervalo de consolidação (horas)"
@@ -205,16 +236,26 @@ msgstr "Número mínimo de horas entre consolidações para o mesmo repositório
 msgid "memory max lines"
 msgstr "máximo de linhas de memória"
 
-msgid "Hard cap on the consolidated memory document length, in lines."
-msgstr ""
-"Limite máximo do comprimento do documento de memória consolidado, em linhas."
+msgid "Cap on the memory document length in lines; entries beyond it are evicted."
+msgstr "Limite do comprimento do documento de memória, em linhas; as entradas além dele são removidas."
 
 msgid "memory max bytes"
 msgstr "máximo de bytes de memória"
 
-msgid "Hard cap on the consolidated memory document size, in bytes."
-msgstr ""
-"Limite máximo do tamanho do documento de memória consolidado, em bytes."
+msgid "Cap on the memory document size in bytes; entries beyond it are evicted."
+msgstr "Limite do tamanho do documento de memória, em bytes; as entradas além dele são removidas."
+
+msgid "classifier model"
+msgstr "modelo do classificador"
+
+msgid "Model that classifies each finished scheduled run's report into an envelope."
+msgstr "Modelo que classifica o relatório de cada execução agendada concluída num envelope."
+
+msgid "classifier fallback model"
+msgstr "modelo de recurso do classificador"
+
+msgid "Fallback model when the classifier model fails."
+msgstr "Modelo de recurso quando o modelo do classificador falha."
 
 msgid "web search enabled"
 msgstr "pesquisa web ativada"
@@ -246,13 +287,6 @@ msgstr "Tempo limite dos pedidos ao SearXNG"
 msgid "Timeout for SearXNG requests in seconds (1–120; default 15)."
 msgstr "Tempo limite dos pedidos ao SearXNG, em segundos (1–120; predefinição 15)."
 
-msgid "Use a complete http or https SearXNG URL without credentials, query parameters or a fragment."
-msgstr "Utilize um URL completo http ou https do SearXNG sem credenciais, parâmetros de consulta ou fragmento."
-
-#, python-format
-msgid "“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon."
-msgstr "“%(value)s” não é um fuso horário. Use um nome IANA, como Europe/Lisbon."
-
 msgid "web fetch enabled"
 msgstr "obtenção web ativada"
 
@@ -281,54 +315,49 @@ msgid "web fetch max content"
 msgstr "máximo de conteúdo de obtenção web"
 
 msgid "Maximum page content size (in characters) to analyze in one pass."
-msgstr ""
-"Tamanho máximo do conteúdo da página (em caracteres) a analisar numa só "
-"passagem."
+msgstr "Tamanho máximo do conteúdo da página (em caracteres) a analisar numa só passagem."
 
 msgid "allowed internal networks"
 msgstr "redes internas permitidas"
 
-msgid ""
-"Internal networks that web fetch and personal MCP servers may reach besides "
-"public addresses, one per line in CIDR notation, such as 10.20.0.0/16. Every "
-"member can reach them through those tools, so never list DAIV's own Docker "
-"network. Loopback and link-local addresses stay refused."
-msgstr ""
-"Redes internas que a obtenção web e os servidores MCP pessoais podem alcançar "
-"além dos endereços públicos, uma por linha em notação CIDR, como "
-"10.20.0.0/16. Todos os membros as podem alcançar através dessas ferramentas, "
-"por isso nunca indique a rede Docker do próprio DAIV. Os endereços de "
-"loopback e link-local continuam recusados."
+msgid "Internal networks that web fetch and personal MCP servers may reach besides public addresses, one per line in CIDR notation, such as 10.20.0.0/16. Every member can reach them through those tools, so never list DAIV's own Docker network. Loopback and link-local addresses stay refused."
+msgstr "Redes internas que a obtenção web e os servidores MCP pessoais podem alcançar além dos endereços públicos, uma por linha em notação CIDR, como 10.20.0.0/16. Todos os membros as podem alcançar através dessas ferramentas, por isso nunca indique a rede Docker do próprio DAIV. Os endereços de loopback e link-local continuam recusados."
 
 msgid "sandbox timeout"
 msgstr "tempo limite da sandbox"
 
-msgid ""
-"Timeout for sandbox requests, in seconds. Also the longest timeout the agent "
-"can give a bash command."
-msgstr ""
-"Tempo limite para pedidos à sandbox, em segundos. É também o tempo limite "
-"máximo que o agente pode dar a um comando bash."
+msgid "Timeout for sandbox requests, in seconds. Also the longest timeout the agent can give a bash command."
+msgstr "Tempo limite para pedidos à sandbox, em segundos. É também o tempo limite máximo que o agente pode dar a um comando bash."
+
+msgid "browser"
+msgstr "navegador"
+
+msgid "Let the agent use a headless browser in sandbox environments that turn Browser on. While it is off, no run gets a browser."
+msgstr "Permite ao agente usar um navegador sem interface nos ambientes de sandbox que ligam o Navegador. Enquanto estiver desligado, nenhuma execução recebe um navegador."
+
+msgid "browser memory"
+msgstr "memória do navegador"
+
+msgid "Memory limit of each run's browser in bytes, separate from the environment's. At least 268435456 (256 MiB)."
+msgstr "Limite de memória do navegador de cada execução em bytes, independente do limite do ambiente. Pelo menos 268435456 (256 MiB)."
+
+msgid "browser CPUs"
+msgstr "CPUs do navegador"
+
+msgid "CPU limit of each run's browser, separate from the environment's. At least 0.25."
+msgstr "Limite de CPU do navegador de cada execução, independente do limite do ambiente. Pelo menos 0,25."
 
 msgid "enable OAuth login"
 msgstr "ativar início de sessão OAuth"
 
-msgid ""
-"Allow users to sign in with their Git platform account (GitHub or GitLab)."
-msgstr ""
-"Permitir que os utilizadores iniciem sessão com a sua conta da plataforma "
-"Git (GitHub ou GitLab)."
+msgid "Allow users to sign in with their Git platform account (GitHub or GitLab)."
+msgstr "Permitir que os utilizadores iniciem sessão com a sua conta da plataforma Git (GitHub ou GitLab)."
 
 msgid "open social signup"
 msgstr "registo social aberto"
 
-msgid ""
-"Allow anyone who authenticates via the configured Git platform to create an "
-"account. When disabled, only users pre-created by an admin can sign in."
-msgstr ""
-"Permitir que qualquer pessoa que se autentique através da plataforma Git "
-"configurada crie uma conta. Quando desativado, apenas os utilizadores pré-"
-"criados por um administrador podem iniciar sessão."
+msgid "Allow anyone who authenticates via the configured Git platform to create an account. When disabled, only users pre-created by an admin can sign in."
+msgstr "Permitir que qualquer pessoa que se autentique através da plataforma Git configurada crie uma conta. Quando desativado, apenas os utilizadores pré-criados por um administrador podem iniciar sessão."
 
 msgid "OAuth client ID"
 msgstr "OAuth client ID"
@@ -345,31 +374,26 @@ msgstr "URL da sua instância GitLab visível pelo navegador."
 msgid "GitLab server URL"
 msgstr "URL do servidor GitLab"
 
-msgid ""
-"Server-to-server URL for GitLab API calls (token exchange, profile fetch) in"
-" Docker-internal networks. Leave empty to use the GitLab URL."
-msgstr ""
-"URL servidor-a-servidor para chamadas à API do GitLab (troca de token, "
-"obtenção de perfil) em redes internas do Docker. Deixe vazio para usar o URL"
-" do GitLab."
+msgid "Server-to-server URL for GitLab API calls (token exchange, profile fetch) in Docker-internal networks. Leave empty to use the GitLab URL."
+msgstr "URL servidor-a-servidor para chamadas à API do GitLab (troca de token, obtenção de perfil) em redes internas do Docker. Deixe vazio para usar o URL do GitLab."
 
 msgid "suggest context file"
 msgstr "sugerir ficheiro de contexto"
 
-msgid ""
-"Suggest creating a context file (e.g. AGENTS.md) on new merge requests."
-msgstr ""
-"Sugerir a criação de um ficheiro de contexto (ex.: AGENTS.md) em novos merge"
-" requests."
+msgid "Suggest creating a context file (e.g. AGENTS.md) on new merge requests."
+msgstr "Sugerir a criação de um ficheiro de contexto (ex.: AGENTS.md) em novos merge requests."
+
+msgid "link sessions from merge requests"
+msgstr "ligar sessões a partir dos merge requests"
+
+msgid "Link back to the DAIV sessions that produced the changes, from the descriptions of merge requests DAIV opens and from a DAIV-Session trailer on every commit. Disable to keep the DAIV URL off the git platform."
+msgstr "Incluir uma ligação para as sessões do DAIV que produziram as alterações, nas descrições dos merge requests que o DAIV abre e num trailer DAIV-Session em cada commit. Desative para manter o URL do DAIV fora da plataforma git."
 
 msgid "jobs throttle rate"
 msgstr "limite de frequência de tarefas"
 
-msgid ""
-"Rate limit for job submissions per authenticated user (e.g. '20/hour')."
-msgstr ""
-"Limite de frequência para submissões de tarefas por utilizador autenticado "
-"(ex.: '20/hour')."
+msgid "Rate limit for job submissions per authenticated user (e.g. '20/hour')."
+msgstr "Limite de frequência para submissões de tarefas por utilizador autenticado (ex.: '20/hour')."
 
 msgid "max repositories per session"
 msgstr "máximo de repositórios por sessão"
@@ -387,8 +411,7 @@ msgid "enable Rocket Chat"
 msgstr "ativar Rocket Chat"
 
 msgid "Offer Rocket Chat as a notification channel for users."
-msgstr ""
-"Oferecer o Rocket Chat como canal de notificação para os utilizadores."
+msgstr "Oferecer o Rocket Chat como canal de notificação para os utilizadores."
 
 msgid "Rocket Chat URL"
 msgstr "URL do Rocket Chat"
@@ -402,11 +425,26 @@ msgstr "ID da conta Rocket.Chat"
 msgid "The Rocket.Chat account's _id, sent as the X-User-Id header."
 msgstr "O _id da conta Rocket.Chat, enviado como cabeçalho X-User-Id."
 
+msgid "enable Telegram"
+msgstr "ativar o Telegram"
+
+msgid "Offer Telegram as a notification channel for users."
+msgstr "Disponibilizar o Telegram como canal de notificação para os utilizadores."
+
+msgid "Telegram bot username"
+msgstr "Nome de utilizador do bot do Telegram"
+
+msgid "Derived from the bot token via getMe; not editable here."
+msgstr "Obtido a partir do token do bot via getMe; não editável aqui."
+
 msgid "General"
 msgstr "Geral"
 
 msgid "Agent"
 msgstr "Agente"
+
+msgid "AI tasks"
+msgstr "Tarefas de IA"
 
 msgid "Commit & PR Writer"
 msgstr "Redator de Commit e PR"
@@ -417,11 +455,20 @@ msgstr "Titulação"
 msgid "Memory"
 msgstr "Memória"
 
+msgid "Run classifier"
+msgstr "Classificador de execuções"
+
 msgid "Providers"
 msgstr "Fornecedores"
 
+msgid "Models"
+msgstr "Modelos"
+
 msgid "Web Search"
 msgstr "Pesquisa Web"
+
+msgid "Agent tools"
+msgstr "Ferramentas do agente"
 
 msgid "Web Fetch"
 msgstr "Obtenção Web"
@@ -432,11 +479,23 @@ msgstr "Redes internas"
 msgid "Sandbox"
 msgstr "Sandbox"
 
+msgid "Runtime"
+msgstr "Execução"
+
 msgid "Jobs"
 msgstr "Tarefas"
 
+msgid "Pipeline Watch"
+msgstr "Vigilância de Pipelines"
+
 msgid "Rocket Chat"
 msgstr "Rocket Chat"
+
+msgid "Integrations"
+msgstr "Integrações"
+
+msgid "Telegram"
+msgstr "Telegram"
 
 msgid "Authentication"
 msgstr "Autenticação"
@@ -477,106 +536,20 @@ msgstr "ativado"
 msgid "use Responses API"
 msgstr "usar Responses API"
 
-msgid ""
-"Only honored for OpenAI-typed providers. Enable for servers that expose "
-"/v1/responses (real OpenAI, some hosted gateways). Disable for "
-"/v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
-msgstr ""
-"Apenas considerado para fornecedores do tipo OpenAI. Ative para servidores "
-"que expõem /v1/responses (OpenAI real, alguns gateways alojados). Desative "
-"para servidores apenas com /v1/chat/completions (vLLM, llama.cpp, a maioria "
-"das configurações LiteLLM)."
+msgid "Only honored for OpenAI-typed providers. Enable for servers that expose /v1/responses (real OpenAI, some hosted gateways). Disable for /v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Ative para servidores que expõem /v1/responses (OpenAI real, alguns gateways alojados). Desative para servidores apenas com /v1/chat/completions (vLLM, llama.cpp, a maioria das configurações LiteLLM)."
 
 msgid "verify TLS certificates"
 msgstr "verificar certificados TLS"
 
-msgid ""
-"Disable only for self-hosted endpoints behind an internal/self-signed CA. "
-"Skipping verification exposes the connection to MITM attacks; prefer "
-"mounting the internal CA into the daiv containers when possible."
-msgstr ""
-"Desative apenas para endpoints auto-alojados por detrás de uma CA "
-"interna/autoassinada. Ignorar a verificação expõe a ligação a ataques MITM; "
-"sempre que possível, prefira montar a CA interna nos contentores do daiv."
+msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Skipping verification exposes the connection to MITM attacks; prefer mounting the internal CA into the daiv containers when possible."
+msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Ignorar a verificação expõe a ligação a ataques MITM; sempre que possível, prefira montar a CA interna nos contentores do daiv."
 
 msgid "provider"
 msgstr "fornecedor"
 
 msgid "providers"
 msgstr "fornecedores"
-
-msgid "classifier model"
-msgstr "modelo do classificador"
-
-msgid "Model that classifies each finished scheduled run's report into an envelope."
-msgstr "Modelo que classifica o relatório de cada execução agendada concluída num envelope."
-
-msgid "classifier fallback model"
-msgstr "modelo de recurso do classificador"
-
-msgid "Fallback model when the classifier model fails."
-msgstr "Modelo de recurso quando o modelo do classificador falha."
-
-msgid "Run classifier"
-msgstr "Classificador de execuções"
-
-msgid "Close"
-msgstr "Fechar"
-
-msgid "Telegram"
-msgstr "Telegram"
-
-msgid "enable Telegram"
-msgstr "ativar o Telegram"
-
-msgid "Offer Telegram as a notification channel for users."
-msgstr "Disponibilizar o Telegram como canal de notificação para os utilizadores."
-
-msgid "Telegram bot username"
-msgstr "Nome de utilizador do bot do Telegram"
-
-msgid "Derived from the bot token via getMe; not editable here."
-msgstr "Obtido a partir do token do bot via getMe; não editável aqui."
-
-msgid "browser"
-msgstr "navegador"
-
-msgid "Let the agent use a headless browser in sandbox environments that turn Browser on. While it is off, no run gets a browser."
-msgstr "Permite ao agente usar um navegador sem interface nos ambientes de sandbox que ligam o Navegador. Enquanto estiver desligado, nenhuma execução recebe um navegador."
-
-msgid "browser memory"
-msgstr "memória do navegador"
-
-msgid "Memory limit of each run's browser in bytes, separate from the environment's. At least 268435456 (256 MiB)."
-msgstr "Limite de memória do navegador de cada execução em bytes, independente do limite do ambiente. Pelo menos 268435456 (256 MiB)."
-
-msgid "browser CPUs"
-msgstr "CPUs do navegador"
-
-msgid "CPU limit of each run's browser, separate from the environment's. At least 0.25."
-msgstr "Limite de CPU do navegador de cada execução, independente do limite do ambiente. Pelo menos 0,25."
-
-msgid "The sandbox service does not support the browser, so runs get no browser tools."
-msgstr "O serviço de sandbox não suporta o navegador, por isso as execuções não recebem ferramentas de navegador."
-
-#, python-format
-msgid "DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports %(version)s. Runs still start, but upgrade the sandbox service."
-msgstr "O DAIV requer o daiv-sandbox 1.0 ou posterior, e o serviço de sandbox indica %(version)s. As execuções continuam a iniciar, mas atualize o serviço de sandbox."
-
-msgid "Out of credits"
-msgstr "Sem créditos"
-
-msgid "Spending limit reached"
-msgstr "Limite de gastos atingido"
-
-msgid "Authentication failed"
-msgstr "Falha de autenticação"
-
-msgid "Rate limited"
-msgstr "Limite de pedidos atingido"
-
-msgid "Provider unavailable"
-msgstr "Fornecedor indisponível"
 
 #, python-format
 msgid "%(provider)s is out of credits, so DAIV couldn't finish this run. An admin needs to top up the %(provider)s account."
@@ -598,6 +571,29 @@ msgstr "O fornecedor %(provider)s está a limitar os pedidos do DAIV neste momen
 msgid "%(provider)s is having problems right now. Try again in a few minutes."
 msgstr "O fornecedor %(provider)s está com problemas neste momento. Tente novamente dentro de alguns minutos."
 
+msgid "The sandbox service does not support the browser, so runs get no browser tools."
+msgstr "O serviço de sandbox não suporta o navegador, por isso as execuções não recebem ferramentas de navegador."
+
+#, python-format
+msgid "DAIV requires daiv-sandbox 1.0 or later, and the sandbox service reports %(version)s. Runs still start, but upgrade the sandbox service."
+msgstr "O DAIV requer o daiv-sandbox 1.0 ou posterior, e o serviço de sandbox indica %(version)s. As execuções continuam a iniciar, mas atualize o serviço de sandbox."
+
+msgid "Breadcrumb"
+msgstr "Navegação estrutural"
+
+msgid "Set by environment variable"
+msgstr "Definido por variável de ambiente"
+
+#, python-format
+msgid "Page %(number)s of %(total)s"
+msgstr "Página %(number)s de %(total)s"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Seguinte"
+
 #, python-format
 msgid "%(provider)s can't cover requests to %(model)s: out of credits since %(since)s. Runs that use it are failing, or falling back to the fallback model if one is set."
 msgstr "O fornecedor %(provider)s não consegue cobrir os pedidos a %(model)s: sem créditos desde %(since)s. As execuções que o usam estão a falhar ou a recorrer ao modelo de recurso, se estiver definido."
@@ -616,12 +612,55 @@ msgstr "Isto desaparece no próximo pedido bem-sucedido ao fornecedor, quando gu
 msgid "Open provider settings"
 msgstr "Abrir definições do fornecedor"
 
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Dismiss"
+msgstr "Dispensar"
+
+msgid "Workspace"
+msgstr "Espaço de trabalho"
+
+msgid "Environment"
+msgstr "Ambiente"
+
 #, python-format
-msgid "Page %(number)s of %(total)s"
-msgstr "Página %(number)s de %(total)s"
+msgid "@%(asker)s, reply mentioning @%(bot_username)s with your answer."
+msgstr "@%(asker)s, responda a mencionar @%(bot_username)s com a sua resposta."
 
-msgid "Previous"
-msgstr "Anterior"
+#, python-format
+msgid "Reply mentioning @%(bot_username)s with your answer."
+msgstr "Responda a mencionar @%(bot_username)s com a sua resposta."
 
-msgid "Next"
-msgstr "Seguinte"
+msgid "An unexpected error occurred while working on this merge request."
+msgstr "Ocorreu um erro inesperado ao trabalhar neste merge request."
+
+msgid "An unexpected error occurred while working on this pull request."
+msgstr "Ocorreu um erro inesperado ao trabalhar neste pull request."
+
+#, python-format
+msgid "To avoid losing progress, %(bot_name)s committed the changes done so far."
+msgstr "Para não perder o progresso, o %(bot_name)s fez commit das alterações feitas até agora."
+
+#, python-format
+msgid "To have %(bot_name)s resume, leave a new comment mentioning @%(bot_username)s."
+msgstr "Para o %(bot_name)s retomar, deixe um novo comentário a mencionar @%(bot_username)s."
+
+msgid "Use a complete http or https SearXNG URL without credentials, query parameters or a fragment."
+msgstr "Utilize um URL completo http ou https do SearXNG sem credenciais, parâmetros de consulta ou fragmento."
+
+#, python-format
+msgid "“%(value)s” is not a time zone. Use an IANA name, such as Europe/Lisbon."
+msgstr "“%(value)s” não é um fuso horário. Use um nome IANA, como Europe/Lisbon."
+
+#~ msgid "explore model"
+#~ msgstr "modelo de exploração"
+
+#~ msgid "Fast model for the explore subagent."
+#~ msgstr "Modelo rápido para o subagente de exploração."
+
+#~ msgid "explore fallback model"
+#~ msgstr "modelo de recurso de exploração"
+
+#~ msgid "Fallback model when the explore model fails."
+#~ msgstr "Modelo de recurso quando o modelo de exploração falha."

@@ -1,14 +1,14 @@
 {% extends "base_app.html" %}
-{% load icon_tags %}
+{% load i18n icon_tags %}
 
-{% block title %}Remove passkey — DAIV{% endblock %}
+{% block title %}{% translate "Remove passkey" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Remove passkey</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Remove passkey" %}</h1>
     </div>
 </div>
 
@@ -19,16 +19,16 @@
         {% icon "exclamation-triangle" "mt-0.5 h-5 w-5 shrink-0 text-status-found" %}
         <div class="min-w-0">
             <p class="text-[15px] text-text">
-                Are you sure you want to remove <span class="font-medium text-text-strong">"{{ authenticator }}"</span>?
+                {% blocktranslate with name=authenticator %}Are you sure you want to remove <span class="font-medium text-text-strong">"{{ name }}"</span>?{% endblocktranslate %}
             </p>
             <p class="mt-1.5 text-sm text-text-muted">
-                You won't be able to sign in with it afterwards. You can always sign in with a one-time email code.
+                {% translate "You won't be able to sign in with it afterwards. You can always sign in with a one-time email code." %}
             </p>
         </div>
     </div>
     <div class="mt-6 flex items-center gap-3">
-        <button type="submit" class="btn-danger">Remove</button>
-        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">Cancel</a>
+        <button type="submit" class="btn-danger">{% translate "Remove" %}</button>
+        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
 {% endblock app_content %}

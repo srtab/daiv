@@ -1,0 +1,67 @@
+# Portuguese translations for DAIV scripts.
+# Copyright (C) 2024 DAIV
+# This file is distributed under the same license as the DAIV package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-20 11:59+0000\n"
+"PO-Revision-Date: 2026-12-20 12:00+0000\n"
+"Last-Translator: \n"
+"Language-Team: Portuguese <pt@li.org>\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Duplicate host"
+msgstr "Host duplicado"
+
+msgid "New sandbox environment"
+msgstr "Novo ambiente sandbox"
+
+msgid "Edit sandbox environment"
+msgstr "Editar ambiente sandbox"
+
+msgid "Delete sandbox environment"
+msgstr "Eliminar ambiente sandbox"
+
+msgid "Create an environment without leaving this page."
+msgstr "Crie um ambiente sem sair desta página."
+
+msgid "Edit without leaving this page."
+msgstr "Edite sem sair desta página."
+
+msgid "Confirm deletion of this environment."
+msgstr "Confirme a eliminação deste ambiente."
+
+msgid "User"
+msgstr "Utilizador"
+
+msgid "Global"
+msgstr "Global"
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Invalid name"
+msgstr "Nome inválido"
+
+msgid "Duplicate name"
+msgstr "Nome duplicado"
+
+msgid "Import"
+msgstr "Importar"
+
+msgid "Import %(count)s var"
+msgid_plural "Import %(count)s vars"
+msgstr[0] "Importar %(count)s variável"
+msgstr[1] "Importar %(count)s variáveis"
+
+msgid "Use a slash-separated path like 'owner/repo' or 'group/subgroup/repo'."
+msgstr "Use um caminho separado por barras, como 'owner/repo' ou 'group/subgroup/repo'."
+
+msgid "Already added."
+msgstr "Já adicionado."

@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 import django_filters
 
@@ -55,7 +56,7 @@ SORT_CHOICES: list[tuple[str, str]] = [(SORT_RECENT, _("Most recent")), (SORT_CO
 GROUP_DATE = ""
 GROUP_STATUS = "status"
 GROUP_NONE = "none"
-GROUP_CHOICES: list[tuple[str, str]] = [(GROUP_STATUS, _("Status")), (GROUP_NONE, _("None"))]
+GROUP_CHOICES: list[tuple[str, str]] = [(GROUP_STATUS, _("Status")), (GROUP_NONE, pgettext_lazy("grouping", "None"))]
 
 
 CLEARED_WITH: dict[str, tuple[str, ...]] = {"repo": ("mr",)}

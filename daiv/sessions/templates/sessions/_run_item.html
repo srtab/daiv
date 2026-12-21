@@ -21,7 +21,7 @@
         </span>
         <span class="step-group__text" :class="{ 'shimmer-text': item.line.running }" x-text="item.line.text"></span>
         <span class="run-failed" x-show="item.line.failed"
-              x-text="TranscriptLabels.t('failed', { count: item.line.failed })"></span>
+              x-text="TranscriptLabels.tn('failed', item.line.failed)"></span>
         {% include "sessions/_line_counts.html" with counts="item.line" %}
         {% icon "chevron-down" "chat-chev chat-chev--down step-group__chev h-3.5 w-3.5" %}
       </summary>

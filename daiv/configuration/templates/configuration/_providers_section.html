@@ -1,8 +1,10 @@
 {% load i18n icon_tags %}
 <div class="mt-4">
   <p class="text-[13px] text-text-muted">
-    {% translate "Configure model providers. Reach a model from agent config via the form" %}
+    {% blocktranslate trimmed %}
+    Configure model providers. Reach a model from agent config via the form
     <code class="font-mono text-text">slug:model_name</code>.
+    {% endblocktranslate %}
   </p>
 
   {% if providers_formset.total_error_count %}
@@ -30,7 +32,7 @@
     {{ providers_formset.management_form }}
 
     <div class="provider-section">
-      <div class="provider-section__heading">{% translate "Built-in" %}</div>
+      <div class="provider-section__heading">{% translate "Built-in" context "providers" %}</div>
       <div x-ref="builtInRows" class="space-y-1.5">
         {% for row in built_in_provider_forms %}
           {% include "configuration/provider_row.html" with row=row %}

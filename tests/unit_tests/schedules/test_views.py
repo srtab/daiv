@@ -17,6 +17,8 @@ from sessions.models import Run, RunStatus, SessionOrigin
 from accounts.models import User
 from schedules.models import DispatchError, Frequency, Intent, ScheduledJob, ScheduleTemplate
 from tests.unit_tests.chat.chat_pages import create_session
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import ON_MEANINGS, catalog
 
 
 @pytest.fixture
@@ -62,6 +64,14 @@ class TestScheduleCreateView:
         assert b'data-testid="app-breadcrumb"' in response.content
         assert b"Schedules" in response.content
         assert b"New schedule" in response.content
+
+    def test_a_portuguese_reader_reads_the_days_label_as_days(self, member_user, member_client):
+        choose_language(member_user, "pt")
+
+        with catalog(ON_MEANINGS, code="pt"):
+            page = BeautifulSoup(member_client.get(reverse("schedule_create")).content, "html.parser")
+
+        assert page.select_one("#schedule-cadence-days").get_text(strip=True) == "Nos dias"
 
     def test_form_renders_muted_checkbox(self, member_client):
         response = member_client.get(reverse("schedule_create"))

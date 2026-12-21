@@ -16,7 +16,8 @@ from django.db.models import Case, Count, Exists, F, Func, IntegerField, OuterRe
 from django.db.models.functions import Coalesce
 from django.db.models.lookups import LessThanOrEqual
 from django.urls import reverse
-from django.utils import dateformat, timezone
+from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy
@@ -332,14 +333,15 @@ class ScheduleBoard:
     @staticmethod
     def ran_text(moment: datetime | None) -> str:
         """What the row of a one-off that ran at ``moment`` says."""
-        when = dateformat.format(timezone.localtime(moment), "M j") if moment else ""
+        when = date_format(timezone.localtime(moment), "MONTH_DAY_FORMAT") if moment else ""
         return _("Ran %(when)s") % {"when": when}
 
     def _slot(self, schedule: ScheduledJob, state: str) -> tuple[str, str]:
         """The slot's text and its tooltip."""
         next_run = ""
         if schedule.next_run_at:
-            when = dateformat.format(timezone.localtime(schedule.next_run_at), "D, M j, H:i")
+            local = timezone.localtime(schedule.next_run_at)
+            when = f"{date_format(local, 'D')}, {date_format(local, 'SHORT_DATETIME_FORMAT')}"
             next_run = _("Next run %(when)s") % {"when": when}
         if state == "running":
             return _("Running"), next_run

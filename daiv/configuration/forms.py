@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
 
 from django import forms
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import transaction
 from django.forms.models import BaseModelFormSet, modelformset_factory
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
@@ -19,9 +21,11 @@ from automation.agent.model_spec import HTTPX_CLIENT_PROVIDER_TYPES, canonical_m
 from automation.agent.validators import is_usable_default
 from automation.picker.context import AgentPicker
 from automation.picker.defaults import AgentDefault
+from core.languages import LanguageSelect, is_shipped, language_choices
 from core.model_choice import EMPTY_CHOICE, VALID_LEVELS, ModelChoice, parse_model_choices
 from core.models import (
     THINKING_OFF,
+    THINKING_OFF_LABEL,
     Provider,
     ProviderType,
     SiteConfiguration,
@@ -83,7 +87,7 @@ class _NetworkListField(forms.CharField):
                 networks.append(str(parse_network(entry)))
             except ValueError:
                 raise forms.ValidationError(
-                    _("\u201c%(value)s\u201d is not a network in CIDR notation, such as 10.20.0.0/16."),
+                    _("“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."),
                     code="invalid",
                     params={"value": entry},
                 ) from None
@@ -209,6 +213,7 @@ class SiteConfigurationForm(forms.ModelForm):
         model = SiteConfiguration
         fields = [
             "time_zone",
+            "language",
             "agent_model_name",
             "agent_thinking_level",
             "agent_fallback_model_name",
@@ -267,7 +272,7 @@ class SiteConfigurationForm(forms.ModelForm):
             "auth_gitlab_server_url",
         ]
         field_classes: ClassVar[dict[str, type[forms.Field]]] = {"allowed_internal_networks": _NetworkListField}
-        widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput}
+        widgets: ClassVar[dict[str, type[forms.Widget]]] = {"time_zone": _TimeZoneInput, "language": LanguageSelect}
 
     def __init__(
         self,
@@ -290,6 +295,7 @@ class SiteConfigurationForm(forms.ModelForm):
         # Order matters: _apply_env_locks sets checkbox initial values for
         # env-locked fields; _apply_defaults must run after and skip them.
         self._apply_env_locks()
+        self._offer_shipped_languages()
         self._show_stored_thinking_off()
         self._apply_defaults(field_defaults or {})
         self._seed_paired_thinking_initials()
@@ -337,7 +343,7 @@ class SiteConfigurationForm(forms.ModelForm):
                 continue
 
             if name in SiteConfiguration.THINKING_OFF_FIELDS:
-                field_obj.choices = [("", ""), (THINKING_OFF, _("Off")), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
+                field_obj.choices = [("", ""), (THINKING_OFF, THINKING_OFF_LABEL), *ThinkingLevelChoices.choices]  # type: ignore[attr-defined]
                 field_obj.coerce = lambda value: "" if value == THINKING_OFF else value  # type: ignore[attr-defined]
 
             widget = field_obj.widget
@@ -389,6 +395,12 @@ class SiteConfigurationForm(forms.ModelForm):
                 raw = effective.get_secret_value() if hasattr(effective, "get_secret_value") else str(effective)
                 field_obj.secret_hint = mask_secret(raw)  # type: ignore[attr-defined]
 
+    def _offer_shipped_languages(self) -> None:
+        """Offer only the shipped languages, with no blank choice, and show English while none is saved."""
+        self.fields["language"].choices = language_choices()  # type: ignore[attr-defined]
+        if not is_shipped(self.initial.get("language")):
+            self.initial["language"] = settings.LANGUAGE_CODE
+
     def _show_stored_thinking_off(self) -> None:
         """Show a stored or env-locked ``""`` thinking level as Off; ``None`` stays the unset default."""
         for name in SiteConfiguration.THINKING_OFF_FIELDS:
@@ -411,7 +423,7 @@ class SiteConfigurationForm(forms.ModelForm):
             elif isinstance(widget, forms.Select) and hasattr(field_obj, "choices"):
                 choices = list(field_obj.choices)
                 if choices and choices[0][0] == "":
-                    choices[0] = ("", f"Default ({default_str})")
+                    choices[0] = ("", gettext("Default (%(value)s)") % {"value": default_str})
                     field_obj.choices = choices
             elif (
                 isinstance(widget, forms.CheckboxInput) and self.instance and getattr(self.instance, name, None) is None
@@ -601,8 +613,15 @@ class SiteConfigurationForm(forms.ModelForm):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _secret_label(name: str) -> str:
-        return name.replace("_", " ").replace("api key", "API key").title().replace("Api Key", "API key")
+    def _secret_label(name: str) -> StrOrPromise | None:
+        labels: dict[str, StrOrPromise] = {
+            "web_search_api_key": _("Web Search API key"),
+            "sandbox_api_key": _("Sandbox API key"),
+            "auth_client_secret": _("Auth Client Secret"),
+            "rocketchat_auth_token": _("Rocketchat Auth Token"),
+            "telegram_bot_token": _("Telegram Bot Token"),
+        }
+        return labels.get(name)
 
     @staticmethod
     def _secret_help_text(name: str) -> str:

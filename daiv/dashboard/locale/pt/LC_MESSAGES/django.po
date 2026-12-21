@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-07-08 03:45-0500\n"
+"POT-Creation-Date: 2026-12-20 19:41+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -17,156 +17,8 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Admin"
-msgstr "Administrador"
-
 msgid "Dashboard"
 msgstr "Painel"
-
-msgid "Sessions"
-msgstr "Sessões"
-
-msgid "Schedules"
-msgstr "Agendamentos"
-
-msgid "Sandbox environments"
-msgstr "Ambientes sandbox"
-
-msgid "Memory"
-msgstr "Memória"
-
-msgid "Account"
-msgstr "Conta"
-
-msgid "Notification channels"
-msgstr "Canais de notificação"
-
-msgid "API keys"
-msgstr "Chaves API"
-
-msgid "Users"
-msgstr "Utilizadores"
-
-msgid "Configuration"
-msgstr "Configuração"
-
-msgid "Schedule templates"
-msgstr "Modelos de agendamento"
-
-msgid "Skills"
-msgstr "Competências"
-
-msgid "MCP servers"
-msgstr "Servidores MCP"
-
-msgid "Help & docs"
-msgstr "Ajuda e documentação"
-
-msgid "API documentation"
-msgstr "Documentação da API"
-
-msgid "Sign out"
-msgstr "Terminar sessão"
-
-msgid "Open navigation"
-msgstr "Abrir navegação"
-
-msgid "Navigation"
-msgstr "Navegação"
-
-msgid "New session"
-msgstr "Nova sessão"
-
-msgid "Artifacts"
-msgstr "Artefactos"
-
-msgid "Open Needs you"
-msgstr "Abrir Precisa de si"
-
-msgid "Open Sessions (/ to search)"
-msgstr "Abrir Sessões (/ para pesquisar)"
-
-msgid "Open Scheduled"
-msgstr "Abrir Agendadas"
-
-msgid "Scheduled"
-msgstr "Agendadas"
-
-msgid "No sessions yet."
-msgstr "Ainda não há sessões."
-
-msgid "Start one"
-msgstr "Iniciar uma"
-
-msgid "No other sessions."
-msgstr "Não há outras sessões."
-
-#, python-format
-msgid "Latest runs of %(name)s"
-msgstr "Últimas execuções de %(name)s"
-
-msgid "Show the latest runs"
-msgstr "Mostrar as últimas execuções"
-
-#, python-format
-msgid "Open %(name)s"
-msgstr "Abrir %(name)s"
-
-msgid "Paused"
-msgstr "Em pausa"
-
-#, python-format
-msgid "Ran %(when)s"
-msgstr "Executado em %(when)s"
-
-msgid "All runs"
-msgstr "Todas as execuções"
-
-msgid "No schedules yet."
-msgstr "Ainda não há agendamentos."
-
-msgid "Couldn't load what needs you."
-msgstr "Não foi possível carregar o que precisa de si."
-
-msgid "As admin"
-msgstr "Como administrador"
-
-msgid "Couldn't load your sessions."
-msgstr "Não foi possível carregar as suas sessões."
-
-msgid "Couldn't load your schedules."
-msgstr "Não foi possível carregar os seus agendamentos."
-
-msgid "Create one"
-msgstr "Criar um"
-
-msgid "Back"
-msgstr "Voltar"
-
-#, python-format
-msgid "%(counter)s repo"
-msgid_plural "%(counter)s repos"
-msgstr[0] "%(counter)s repositório"
-msgstr[1] "%(counter)s repositórios"
-
-msgid "now"
-msgstr "agora"
-
-#, python-format
-msgid "in %(time)s"
-msgstr "dentro de %(time)s"
-
-#, python-format
-msgid "%(count)dm"
-msgstr "%(count)d min"
-
-#, python-format
-msgid "%(count)dh"
-msgstr "%(count)d h"
-
-#, python-format
-msgid "%(count)dd"
-msgstr "%(count)d d"
 
 msgid "List the commands and skills available here"
 msgstr "Listar os comandos e competências disponíveis aqui"
@@ -207,6 +59,9 @@ msgstr "O seu editor"
 msgid "Here"
 msgstr "Aqui"
 
+msgid "Schedules"
+msgstr "Agendamentos"
+
 msgid "API"
 msgstr "API"
 
@@ -246,6 +101,101 @@ msgstr "Envolveu o DAIV"
 msgid "People only"
 msgstr "Apenas pessoas"
 
+msgid "pts"
+msgstr "p.p."
+
+msgid "Running"
+msgstr "A executar"
+
+msgid "Done"
+msgstr "Concluído"
+
+msgid "Stopped"
+msgstr "Parada"
+
+#, python-format
+msgid "%(count)d running"
+msgid_plural "%(count)d running"
+msgstr[0] "%(count)d em execução"
+msgstr[1] "%(count)d em execução"
+
+#, python-format
+msgid "%(count)d done"
+msgid_plural "%(count)d done"
+msgstr[0] "%(count)d concluída"
+msgstr[1] "%(count)d concluídas"
+
+#, python-format
+msgid "%(count)d stopped"
+msgid_plural "%(count)d stopped"
+msgstr[0] "%(count)d parada"
+msgstr[1] "%(count)d paradas"
+
+#, python-format
+msgid "%(count)d failed"
+msgid_plural "%(count)d failed"
+msgstr[0] "%(count)d falhou"
+msgstr[1] "%(count)d falharam"
+
+#, python-format
+msgid "%(count)d needs input"
+msgid_plural "%(count)d need input"
+msgstr[0] "%(count)d aguarda resposta"
+msgstr[1] "%(count)d aguardam resposta"
+
+#, python-format
+msgid "%(count)d found issues"
+msgid_plural "%(count)d found issues"
+msgstr[0] "%(count)d com problemas"
+msgstr[1] "%(count)d com problemas"
+
+#, python-format
+msgid "%(count)d needs attention"
+msgid_plural "%(count)d need attention"
+msgstr[0] "%(count)d requer atenção"
+msgstr[1] "%(count)d requerem atenção"
+
+#, python-format
+msgid "%(count)d all clear"
+msgid_plural "%(count)d all clear"
+msgstr[0] "%(count)d sem problemas"
+msgstr[1] "%(count)d sem problemas"
+
+#, python-format
+msgid "Ran %(when)s"
+msgstr "Executado em %(when)s"
+
+#, python-format
+msgid "Next run %(when)s"
+msgstr "Próxima execução %(when)s"
+
+msgid "Can't run"
+msgstr "Não pode executar"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+msgid "No runs yet"
+msgstr "Ainda sem execuções"
+
+#, python-format
+msgid "Last %(count)d run: %(parts)s"
+msgid_plural "Last %(count)d runs: %(parts)s"
+msgstr[0] "Última %(count)d execução: %(parts)s"
+msgstr[1] "Últimas %(count)d execuções: %(parts)s"
+
+msgid "Repository or site"
+msgstr "Repositório ou site"
+
+msgid "Repository or site default"
+msgstr "Predefinição do repositório ou do site"
+
+#, python-format
+msgid "%(count)d queued"
+msgid_plural "%(count)d queued"
+msgstr[0] "%(count)d em fila"
+msgstr[1] "%(count)d em fila"
+
 #, python-format
 msgid "Rest (%(count)s person)"
 msgid_plural "Rest (%(count)s people)"
@@ -269,6 +219,30 @@ msgid "Rest (%(count)s provider)"
 msgid_plural "Rest (%(count)s providers)"
 msgstr[0] "Restante (%(count)s fornecedor)"
 msgstr[1] "Restantes (%(count)s fornecedores)"
+
+#, python-format
+msgid "Show all %(count)s person"
+msgid_plural "Show all %(count)s people"
+msgstr[0] "Mostrar %(count)s pessoa"
+msgstr[1] "Mostrar todas as %(count)s pessoas"
+
+#, python-format
+msgid "Show all %(count)s repository"
+msgid_plural "Show all %(count)s repositories"
+msgstr[0] "Mostrar %(count)s repositório"
+msgstr[1] "Mostrar todos os %(count)s repositórios"
+
+#, python-format
+msgid "Show all %(count)s model"
+msgid_plural "Show all %(count)s models"
+msgstr[0] "Mostrar %(count)s modelo"
+msgstr[1] "Mostrar todos os %(count)s modelos"
+
+#, python-format
+msgid "Show all %(count)s provider"
+msgid_plural "Show all %(count)s providers"
+msgstr[0] "Mostrar %(count)s fornecedor"
+msgstr[1] "Mostrar todos os %(count)s fornecedores"
 
 msgid "Cache read"
 msgstr "Leitura da cache"
@@ -382,8 +356,41 @@ msgstr "Sessão sem título"
 msgid "DAIV"
 msgstr "DAIV"
 
-msgid "no price"
-msgstr "sem preço"
+msgid "Page not found"
+msgstr "Página não encontrada"
+
+msgid "Nothing lives at this address. The link that brought you here may be out of date, or the page may have moved."
+msgstr "Não existe nada neste endereço. A ligação que o trouxe aqui pode estar desatualizada, ou a página pode ter mudado de sítio."
+
+msgid "Back to the dashboard"
+msgstr "Voltar ao painel"
+
+msgid "Back to the homepage"
+msgstr "Voltar à página inicial"
+
+msgid "Read the documentation"
+msgstr "Ler a documentação"
+
+msgid "Read the blog"
+msgstr "Ler o blogue"
+
+msgid "Server error"
+msgstr "Erro do servidor"
+
+msgid "Something went wrong"
+msgstr "Algo correu mal"
+
+msgid "DAIV hit an error it could not recover from. Try again in a moment."
+msgstr "O DAIV encontrou um erro do qual não conseguiu recuperar. Tente novamente dentro de momentos."
+
+msgid "Navigation"
+msgstr "Navegação"
+
+msgid "Open navigation"
+msgstr "Abrir navegação"
+
+msgid "New session"
+msgstr "Nova sessão"
 
 #, python-format
 msgid "was %(was)s"
@@ -427,45 +434,27 @@ msgstr "Atividade"
 msgid "Spend"
 msgstr "Gastos"
 
-msgid "Needs you"
-msgstr "Precisa de si"
-
-#, python-format
-msgid "%(shown)s of %(total)s, worst first"
-msgstr "%(shown)s de %(total)s, mais graves primeiro"
-
-msgid "Nothing needs you"
-msgstr "Nada precisa de si"
-
-msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
-msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
-
-msgid "Collapse sidebar"
-msgstr "Recolher barra lateral"
-
-msgid "Expand sidebar"
-msgstr "Expandir barra lateral"
-
-msgid "Main"
-msgstr "Principal"
-
-msgid "Passkeys"
-msgstr "Chaves de acesso"
-
-msgid "Settings"
-msgstr "Definições"
-
-msgid "You"
-msgstr "Você"
-
-msgid "Resize sidebar"
-msgstr "Redimensionar barra lateral"
-
-msgid "Drag to resize, double-click to reset"
-msgstr "Arraste para redimensionar, faça duplo clique para repor"
+msgid "As admin"
+msgstr "Como administrador"
 
 msgid "generating title…"
 msgstr "a gerar título…"
+
+msgid "Session actions"
+msgstr "Ações da sessão"
+
+#, python-format
+msgid "Open merge request !%(iid)s"
+msgstr "Abrir merge request !%(iid)s"
+
+msgid "Copy link"
+msgstr "Copiar ligação"
+
+msgid "Open in new tab"
+msgstr "Abrir num novo separador"
+
+msgid "Archive"
+msgstr "Arquivar"
 
 #, python-format
 msgid "%(counter)s job"
@@ -479,38 +468,164 @@ msgid_plural "%(counter)s more"
 msgstr[0] "Mais %(counter)s"
 msgstr[1] "Mais %(counter)s"
 
-#, python-format
-msgid "%(count)d failed"
-msgid_plural "%(count)d failed"
-msgstr[0] "%(count)d falhou"
-msgstr[1] "%(count)d falharam"
+msgid "Needs you"
+msgstr "Precisa de si"
 
 #, python-format
-msgid "%(count)d needs input"
-msgid_plural "%(count)d need input"
-msgstr[0] "%(count)d aguarda resposta"
-msgstr[1] "%(count)d aguardam resposta"
+msgid "%(shown)s of %(total)s, worst first"
+msgstr "%(shown)s de %(total)s, mais graves primeiro"
+
+msgid "Nothing needs you"
+msgstr "Nada precisa de si"
+
+msgid "Questions waiting for your answer, failed runs, paused sessions and findings from jobs you started show up here."
+msgstr "As perguntas à espera da sua resposta, as execuções falhadas, as sessões em pausa e as descobertas dos trabalhos que iniciou aparecem aqui."
 
 #, python-format
-msgid "%(count)d running"
-msgid_plural "%(count)d running"
-msgstr[0] "%(count)d em execução"
-msgstr[1] "%(count)d em execução"
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
 
 #, python-format
-msgid "%(count)d queued"
-msgid_plural "%(count)d queued"
-msgstr[0] "%(count)d em fila"
-msgstr[1] "%(count)d em fila"
+msgid "Click to open this session"
+msgid_plural "Click to open these %(counter)s sessions"
+msgstr[0] "Clique para abrir esta sessão"
+msgstr[1] "Clique para abrir estas %(counter)s sessões"
 
 #, python-format
-msgid "%(count)d stopped"
-msgid_plural "%(count)d stopped"
-msgstr[0] "%(count)d parada"
-msgstr[1] "%(count)d paradas"
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "Run now"
+msgstr "Executar agora"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Resume"
+msgstr "Retomar"
+
+msgid "More actions"
+msgstr "Mais ações"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "View runs"
+msgstr "Ver execuções"
+
+msgid "Session archived"
+msgstr "Sessão arquivada"
+
+msgid "Couldn't archive the session."
+msgstr "Não foi possível arquivar a sessão."
+
+msgid "Link copied"
+msgstr "Ligação copiada"
+
+msgid "Archive this session?"
+msgstr "Arquivar esta sessão?"
+
+msgid "It leaves the session list and Home for everyone, and takes no follow-ups, from chat or the git platform, until someone unarchives it. The Archived filter still finds it."
+msgstr "Sai da lista de sessões e da página inicial para todos, e não recebe seguimentos, do chat ou da plataforma git, até alguém a desarquivar. O filtro Arquivadas continua a encontrá-la."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Collapse sidebar"
+msgstr "Recolher barra lateral"
+
+msgid "Expand sidebar"
+msgstr "Expandir barra lateral"
+
+msgid "Main"
+msgstr "Principal"
+
+msgid "Account"
+msgstr "Conta"
+
+msgid "Help & docs"
+msgstr "Ajuda e documentação"
+
+msgid "API documentation"
+msgstr "Documentação da API"
+
+msgid "Sign out"
+msgstr "Terminar sessão"
+
+msgid "Settings"
+msgstr "Definições"
+
+msgid "Resize sidebar"
+msgstr "Redimensionar barra lateral"
+
+msgid "Drag to resize, double-click to reset"
+msgstr "Arraste para redimensionar, faça duplo clique para repor"
+
+msgid "Open Needs you"
+msgstr "Abrir Precisa de si"
+
+msgid "Couldn't load what needs you."
+msgstr "Não foi possível carregar o que precisa de si."
+
+msgid "Sessions"
+msgstr "Sessões"
+
+msgid "Open Sessions (/ to search)"
+msgstr "Abrir Sessões (/ para pesquisar)"
+
+msgid "Couldn't load your sessions."
+msgstr "Não foi possível carregar as suas sessões."
+
+msgid "No other sessions."
+msgstr "Não há outras sessões."
+
+msgid "No sessions yet."
+msgstr "Ainda não há sessões."
+
+msgid "Start one"
+msgstr "Iniciar uma"
 
 msgid "Show more"
 msgstr "Mostrar mais"
+
+msgid "Scheduled"
+msgstr "Agendadas"
+
+msgid "Open Scheduled"
+msgstr "Abrir Agendadas"
+
+#, python-format
+msgid "Latest runs of %(name)s"
+msgstr "Últimas execuções de %(name)s"
+
+msgid "Show the latest runs"
+msgstr "Mostrar as últimas execuções"
+
+#, python-format
+msgid "%(counter)s repo"
+msgid_plural "%(counter)s repos"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgid "All runs"
+msgstr "Todas as execuções"
+
+msgid "Couldn't load your schedules."
+msgstr "Não foi possível carregar os seus agendamentos."
+
+msgid "No schedules yet."
+msgstr "Ainda não há agendamentos."
+
+msgid "Create one"
+msgstr "Criar um"
 
 msgid "Home"
 msgstr "Início"
@@ -521,23 +636,66 @@ msgstr "Notificações"
 msgid "Unread updates"
 msgstr "Atualizações por ler"
 
+msgid "Artifacts"
+msgstr "Artefactos"
+
+msgid "Back"
+msgstr "Voltar"
+
+msgctxt "settings group"
+msgid "You"
+msgstr "Pessoal"
+
+msgid "Notification channels"
+msgstr "Canais de notificação"
+
+msgid "API keys"
+msgstr "Chaves API"
+
+msgid "Passkeys"
+msgstr "Chaves de acesso"
+
+msgid "Preferences"
+msgstr "Preferências"
+
 msgid "Optional. Usually set up once, often by a teammate."
 msgstr "Opcional. Normalmente configurado uma vez, muitas vezes por um colega de equipa."
 
 msgid "Agent setup"
 msgstr "Configuração do agente"
 
+msgid "Sandbox environments"
+msgstr "Ambientes sandbox"
+
 msgid "Where the agent runs commands and tests"
 msgstr "Onde o agente executa comandos e testes"
+
+msgid "MCP servers"
+msgstr "Servidores MCP"
 
 msgid "Extra tools the agent can call"
 msgstr "Ferramentas adicionais que o agente pode chamar"
 
+msgid "Memory"
+msgstr "Memória"
+
 msgid "What the agent has learned about each repository"
 msgstr "O que o agente aprendeu sobre cada repositório"
 
-msgid "Global MCP servers"
-msgstr "Servidores MCP globais"
+msgid "Admin"
+msgstr "Administrador"
+
+msgid "Users"
+msgstr "Utilizadores"
+
+msgid "Configuration"
+msgstr "Configuração"
+
+msgid "Schedule templates"
+msgstr "Modelos de agendamento"
+
+msgid "Skills"
+msgstr "Competências"
 
 msgid "Open run"
 msgstr "Abrir execução"
@@ -550,30 +708,6 @@ msgid "%(counter)s more in the CSV export"
 msgid_plural "%(counter)s more in the CSV export"
 msgstr[0] "mais %(counter)s na exportação CSV"
 msgstr[1] "mais %(counter)s na exportação CSV"
-
-#, python-format
-msgid "Show all %(count)s person"
-msgid_plural "Show all %(count)s people"
-msgstr[0] "Mostrar %(count)s pessoa"
-msgstr[1] "Mostrar todas as %(count)s pessoas"
-
-#, python-format
-msgid "Show all %(count)s repository"
-msgid_plural "Show all %(count)s repositories"
-msgstr[0] "Mostrar %(count)s repositório"
-msgstr[1] "Mostrar todos os %(count)s repositórios"
-
-#, python-format
-msgid "Show all %(count)s model"
-msgid_plural "Show all %(count)s models"
-msgstr[0] "Mostrar %(count)s modelo"
-msgstr[1] "Mostrar todos os %(count)s modelos"
-
-#, python-format
-msgid "Show all %(count)s provider"
-msgid_plural "Show all %(count)s providers"
-msgstr[0] "Mostrar %(count)s fornecedor"
-msgstr[1] "Mostrar todos os %(count)s fornecedores"
 
 msgid "Show the top 5 only"
 msgstr "Mostrar apenas os 5 primeiros"
@@ -619,8 +753,12 @@ msgid "Add a label to an issue:"
 msgstr "Adicione uma etiqueta a uma issue:"
 
 #, python-format
-msgid "Or mention <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> in an issue or %(mr)s comment, with a slash command:"
-msgstr "Ou mencione <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> num comentário de uma issue ou de um %(mr)s, com um comando rápido:"
+msgid "Or mention <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> in an issue or pull request comment, with a slash command:"
+msgstr "Ou mencione <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> num comentário de uma issue ou de um pull request, com um comando rápido:"
+
+#, python-format
+msgid "Or mention <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> in an issue or merge request comment, with a slash command:"
+msgstr "Ou mencione <code class=\"rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[12px] text-text\">%(mention)s</code> num comentário de uma issue ou de um merge request, com um comando rápido:"
 
 msgid "Slash commands"
 msgstr "Comandos rápidos"
@@ -663,14 +801,22 @@ msgstr[0] "em %(sessions)s sessão"
 msgstr[1] "em %(sessions)s sessões"
 
 #, python-format
-msgid "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> %(mr)s worked on"
-msgid_plural "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> %(mr)ss worked on"
-msgstr[0] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> %(mr)s trabalhado"
-msgstr[1] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> %(mr)ss trabalhados"
+msgid "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> pull request worked on"
+msgid_plural "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> pull requests worked on"
+msgstr[0] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> pull request trabalhado"
+msgstr[1] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> pull requests trabalhados"
 
 #, python-format
-msgid "%(mr)ss DAIV worked on"
-msgstr "%(mr)ss em que o DAIV trabalhou"
+msgid "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> merge request worked on"
+msgid_plural "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> merge requests worked on"
+msgstr[0] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> merge request trabalhado"
+msgstr[1] "<span class=\"font-mono font-semibold text-text-strong\">%(total)s</span> merge requests trabalhados"
+
+msgid "pull requests DAIV worked on"
+msgstr "pull requests em que o DAIV trabalhou"
+
+msgid "merge requests DAIV worked on"
+msgstr "merge requests em que o DAIV trabalhou"
 
 #, python-format
 msgid "%(more)s more"
@@ -870,60 +1016,102 @@ msgstr "Os custos são estimativas a partir dos preços de tabela, exceto quando
 msgid "How DAIV counts spend"
 msgstr "Como o DAIV contabiliza os gastos"
 
-msgid "Usage"
-msgstr "Utilização"
+msgid "Skip to content"
+msgstr "Saltar para o conteúdo"
 
-msgid "invocations"
-msgstr "invocações"
+msgid "Main navigation"
+msgstr "Navegação principal"
 
-msgid "in the last 30 days"
-msgstr "nos últimos 30 dias"
+msgid "DAIV home"
+msgstr "Página inicial do DAIV"
 
-msgid "Last 30 days"
-msgstr "Últimos 30 dias"
+msgid "Security"
+msgstr "Segurança"
 
-msgid "No usage in the last 30 days."
-msgstr "Sem utilização nos últimos 30 dias."
+msgid "Compare"
+msgstr "Comparar"
 
-msgid "Recent runs"
-msgstr "Execuções recentes"
+msgid "FAQ"
+msgstr "Perguntas frequentes"
 
-msgid "No run has invoked this skill yet."
-msgstr "Nenhuma execução invocou ainda esta competência."
+msgid "Blog"
+msgstr "Blogue"
 
-msgid "Session actions"
-msgstr "Ações da sessão"
+msgid "Documentation"
+msgstr "Documentação"
+
+msgid "Sign in"
+msgstr "Iniciar sessão"
+
+msgid "DAIV &mdash; Open-source, self-hosted SWE agents for GitLab &amp; GitHub"
+msgstr "DAIV &mdash; Agentes de engenharia de software open-source e auto-alojados para GitLab &amp; GitHub"
+
+msgid "License"
+msgstr "Licença"
+
+msgid "Privacy"
+msgstr "Privacidade"
+
+msgid "Scheduled Jobs"
+msgstr "Tarefas Agendadas"
+
+msgid "Automate agent runs on repositories with recurring schedules."
+msgstr "Automatize execuções do agente em repositórios com agendamentos recorrentes."
+
+msgid "From template"
+msgstr "A partir de um modelo"
+
+msgid "Create schedule"
+msgstr "Criar agendamento"
 
 #, python-format
-msgid "Open merge request !%(iid)s"
-msgstr "Abrir merge request !%(iid)s"
+msgid "%(counter)s schedule"
+msgid_plural "%(counter)s schedules"
+msgstr[0] "%(counter)s agendamento"
+msgstr[1] "%(counter)s agendamentos"
 
-msgid "Open in new tab"
-msgstr "Abrir num novo separador"
+#, python-format
+msgid "%(count)s running"
+msgstr "%(count)s a executar"
 
-msgid "Session archived"
-msgstr "Sessão arquivada"
+#, python-format
+msgid "%(count)s active"
+msgstr "%(count)s ativos"
 
-msgid "Couldn't archive the session."
-msgstr "Não foi possível arquivar a sessão."
+#, python-format
+msgid "%(count)s can't run"
+msgstr "%(count)s não podem executar"
 
-msgid "Link copied"
-msgstr "Ligação copiada"
+#, python-format
+msgid "%(count)s paused"
+msgstr "%(count)s em pausa"
 
-msgid "Archive this session?"
-msgstr "Arquivar esta sessão?"
+msgid "Last 14 runs:"
+msgstr "Últimas 14 execuções:"
 
-msgid ""
-"It leaves the session list and Home for everyone, and takes no follow-ups, "
-"from chat or the git platform, until someone unarchives it. The Archived "
-"filter still finds it."
-msgstr ""
-"Sai da lista de sessões e da página inicial para todos, e não recebe "
-"seguimentos, do chat ou da plataforma git, até alguém a desarquivar. O "
-"filtro Arquivadas continua a encontrá-la."
+msgid "All clear"
+msgstr "Tudo em ordem"
 
-msgid "Archive"
-msgstr "Arquivar"
+msgid "Found issues or needs input"
+msgstr "Com problemas ou a aguardar resposta"
+
+msgid "Needs attention or running"
+msgstr "Requer atenção ou a executar"
+
+msgid "No run"
+msgstr "Sem execução"
+
+msgid "No scheduled jobs yet. Create one to automate agent runs."
+msgstr "Ainda não há tarefas agendadas. Crie uma para automatizar execuções do agente."
+
+msgid "Start from template"
+msgstr "Começar a partir de um modelo"
+
+msgid "Create blank schedule"
+msgstr "Criar agendamento em branco"
+
+msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
+msgstr "Não é possível retomar este agendamento. As suas definições podem ser inválidas: corrija-as e guarde."
 
 #, python-format
 msgid "Service account \"%(name)s\" created."
@@ -938,11 +1126,11 @@ msgstr "Nome da conta de serviço"
 msgid "Name this service account"
 msgstr "Dê um nome a esta conta de serviço"
 
-msgid "Active"
-msgstr "Ativo"
-
 msgid "Inactive"
 msgstr "Inativo"
+
+msgid "Active"
+msgstr "Ativo"
 
 #, python-format
 msgid "Service account · can't sign in · created %(ago)s ago"
@@ -957,15 +1145,6 @@ msgstr "Ativar"
 msgid "Delete"
 msgstr "Eliminar"
 
-msgid "More actions"
-msgstr "Mais ações"
-
-msgid "Cancel"
-msgstr "Cancelar"
-
-msgid "Edit"
-msgstr "Editar"
-
 #, python-format
 msgid "Deactivate %(name)s?"
 msgstr "Desativar %(name)s?"
@@ -973,6 +1152,85 @@ msgstr "Desativar %(name)s?"
 #, python-format
 msgid "DAIV rejects its API keys until you activate it again, so %(name)s's calls fail."
 msgstr "O DAIV rejeita as suas chaves API até a voltar a ativar, por isso as chamadas de %(name)s falham."
+
+#, python-format
+msgid "%(name)s can't start new sessions. DAIV has refused its new jobs since %(since)s."
+msgstr "%(name)s não pode iniciar novas sessões. O DAIV recusa as suas novas tarefas desde %(since)s."
+
+#, python-format
+msgid "Its default model, %(model)s, is no longer available, and those jobs named no model of their own. Follow-ups on %(name)s's existing sessions still run."
+msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas tarefas não indicavam um modelo próprio. As continuações nas sessões existentes de %(name)s continuam a ser executadas."
+
+msgid "Pick another model below, or go back to the default. The next job then runs."
+msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
+
+msgid "Repositories"
+msgstr "Repositórios"
+
+#, python-format
+msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
+msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
+
+#, python-format
+msgid "Each one's subscribers hear about %(name)s's runs there; with no subscriber who can read it, every admin does."
+msgstr "Os subscritores de cada um são avisados das execuções de %(name)s nele; sem nenhum subscritor que o consiga ler, são avisados todos os administradores."
+
+msgid "Add repository"
+msgstr "Adicionar repositório"
+
+#, python-format
+msgid "DAIV can't reach this repository now. %(name)s's jobs on it answer not found."
+msgstr "O DAIV não consegue chegar a este repositório agora. Os trabalhos de %(name)s nele respondem como não encontrado."
+
+msgid "Subscribers"
+msgstr "Subscritores"
+
+msgid "Add subscriber"
+msgstr "Adicionar subscritor"
+
+#, python-format
+msgid "No subscribers, so every admin hears about %(name)s's runs here."
+msgstr "Sem subscritores, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+#, python-format
+msgid "No subscriber can read this repository now, so every admin hears about %(name)s's runs here."
+msgstr "Nenhum subscritor consegue ler este repositório agora, por isso todos os administradores são avisados das execuções de %(name)s aqui."
+
+msgid "No repositories yet."
+msgstr "Ainda sem repositórios."
+
+#, python-format
+msgid "Until you add one, every job %(name)s submits answers as not found."
+msgstr "Até adicionar um, todos os trabalhos que %(name)s submete respondem como não encontrado."
+
+msgid "Repository"
+msgstr "Repositório"
+
+msgid "Search repositories..."
+msgstr "Pesquisar repositórios..."
+
+msgid "Could not load repositories."
+msgstr "Não foi possível carregar os repositórios."
+
+msgid "Search users by name, email, or username..."
+msgstr "Pesquisar utilizadores por nome, email ou nome de utilizador..."
+
+msgid "Could not load users."
+msgstr "Não foi possível carregar os utilizadores."
+
+msgid "Only people who can read the repository can subscribe. Service accounts never appear here."
+msgstr "Só pode subscrever quem consegue ler o repositório. As contas de serviço nunca aparecem aqui."
+
+#, python-format
+msgid "Remove %(slug)s from %(name)s's list?"
+msgstr "Remover %(slug)s da lista de %(name)s?"
+
+#, python-format
+msgid "%(name)s's jobs on it answer not found until you add it again."
+msgstr "Os trabalhos de %(name)s nele respondem como não encontrado até o voltar a adicionar."
+
+msgid "Remove"
+msgstr "Remover"
 
 #, python-format
 msgid "The integration authenticates as %(name)s with one of these keys."
@@ -1014,6 +1272,10 @@ msgid_plural "Expires in %(counter)s days"
 msgstr[0] "Expira daqui a %(counter)s dia"
 msgstr[1] "Expira daqui a %(counter)s dias"
 
+#, python-format
+msgid "Revoke key '%(name)s'? This cannot be undone."
+msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+
 msgid "Revoke"
 msgstr "Revogar"
 
@@ -1023,6 +1285,26 @@ msgstr "Sem chaves API."
 #, python-format
 msgid "%(name)s can't call DAIV until it has one."
 msgstr "%(name)s não pode chamar o DAIV até ter uma."
+
+msgid "Model"
+msgstr "Modelo"
+
+#, python-format
+msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
+msgstr "As novas sessões que %(name)s inicia são executadas com este modelo e nível de raciocínio, à frente do .daiv.yml de cada repositório, a menos que a tarefa indique os seus. As tarefas de continuação mantêm o modelo da sua sessão. Sem nada definido aqui, decide o .daiv.yml e depois a predefinição do site."
+
+msgid "Default model and thinking level"
+msgstr "Modelo e nível de raciocínio predefinidos"
+
+msgid "Saved when you close this menu"
+msgstr "Guardado quando fechar este menu"
+
+msgid "Use the default"
+msgstr "Usar a predefinição"
+
+#, python-format
+msgid "%(model)s is no longer available. DAIV refuses every new job from %(name)s that names no model until you pick another or go back to the default."
+msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas tarefas de %(name)s que não indiquem um modelo até escolher outro ou voltar à predefinição."
 
 #, python-format
 msgid "Personal servers that load only in %(name)s's runs. Global servers load too; no person's personal servers do."
@@ -1038,129 +1320,67 @@ msgstr "Sem servidores MCP pessoais."
 msgid "Optional. %(name)s's runs get the global servers."
 msgstr "Opcional. As execuções de %(name)s recebem os servidores globais."
 
-msgid "Couldn't save. Check your connection and try again."
-msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
+msgid "Usage"
+msgstr "Utilização"
 
-msgid "Repositories"
-msgstr "Repositórios"
+msgid "invocations"
+msgstr "invocações"
 
-#, python-format
-msgid "%(name)s reaches only the repositories listed here, and only while DAIV can reach them. Anything else answers as not found."
-msgstr "%(name)s só chega aos repositórios listados aqui, e só enquanto o DAIV lhes chegar. Qualquer outro responde como não encontrado."
+msgid "in the last 30 days"
+msgstr "nos últimos 30 dias"
 
-msgid "Add repository"
-msgstr "Adicionar repositório"
+msgid "Last 30 days"
+msgstr "Últimos 30 dias"
 
-#, python-format
-msgid "DAIV can't reach this repository now. %(name)s's jobs on it answer not found."
-msgstr "O DAIV não consegue chegar a este repositório agora. Os trabalhos de %(name)s nele respondem como não encontrado."
+msgid "No usage in the last 30 days."
+msgstr "Sem utilização nos últimos 30 dias."
 
-msgid "No repositories yet."
-msgstr "Ainda sem repositórios."
+msgid "Recent runs"
+msgstr "Execuções recentes"
 
-#, python-format
-msgid "Until you add one, every job %(name)s submits answers as not found."
-msgstr "Até adicionar um, todos os trabalhos que %(name)s submete respondem como não encontrado."
-
-msgid "Repository"
-msgstr "Repositório"
-
-msgid "Search repositories..."
-msgstr "Pesquisar repositórios..."
-
-msgid "Could not load repositories."
-msgstr "Não foi possível carregar os repositórios."
+msgid "No run has invoked this skill yet."
+msgstr "Nenhuma execução invocou ainda esta competência."
 
 #, python-format
-msgid "Remove %(slug)s from %(name)s's list?"
-msgstr "Remover %(slug)s da lista de %(name)s?"
+msgid "%(count)dd"
+msgstr "%(count)d d"
 
 #, python-format
-msgid "%(name)s's jobs on it answer not found until you add it again."
-msgstr "Os trabalhos de %(name)s nele respondem como não encontrado até o voltar a adicionar."
-
-msgid "Remove"
-msgstr "Remover"
+msgid "%(count)dh"
+msgstr "%(count)d h"
 
 #, python-format
-msgid "Remove %(slug)s"
-msgstr "Remover %(slug)s"
+msgid "%(count)dm"
+msgstr "%(count)d min"
+
+msgid "now"
+msgstr "agora"
 
 #, python-format
-msgid "Each one's subscribers hear about %(name)s's runs there; with no subscriber who can read it, every admin does."
-msgstr "Os subscritores de cada um são avisados das execuções de %(name)s nele; sem nenhum subscritor que o consiga ler, são avisados todos os administradores."
+msgid "in %(time)s"
+msgstr "dentro de %(time)s"
 
-msgid "Subscribers"
-msgstr "Subscritores"
+#~ msgid "no price"
+#~ msgstr "sem preço"
 
-msgid "Add subscriber"
-msgstr "Adicionar subscritor"
+#~ msgid "Global MCP servers"
+#~ msgstr "Servidores MCP globais"
 
-#, python-format
-msgid "No subscribers, so every admin hears about %(name)s's runs here."
-msgstr "Sem subscritores, por isso todos os administradores são avisados das execuções de %(name)s aqui."
-
-#, python-format
-msgid "No subscriber can read this repository now, so every admin hears about %(name)s's runs here."
-msgstr "Nenhum subscritor consegue ler este repositório agora, por isso todos os administradores são avisados das execuções de %(name)s aqui."
-
-msgid "Search users by name, email, or username..."
-msgstr "Pesquisar utilizadores por nome, email ou nome de utilizador..."
-
-msgid "Could not load users."
-msgstr "Não foi possível carregar os utilizadores."
-
-msgid "Only people who can read the repository can subscribe. Service accounts never appear here."
-msgstr "Só pode subscrever quem consegue ler o repositório. As contas de serviço nunca aparecem aqui."
+#~ msgid "Couldn't save. Check your connection and try again."
+#~ msgstr "Não foi possível guardar. Verifique a ligação e tente novamente."
 
 #, python-format
-msgid "Add subscriber to %(slug)s"
-msgstr "Adicionar subscritor a %(slug)s"
+#~ msgid "Remove %(slug)s"
+#~ msgstr "Remover %(slug)s"
 
 #, python-format
-msgid "Remove %(name)s from %(slug)s's subscribers"
-msgstr "Remover %(name)s dos subscritores de %(slug)s"
+#~ msgid "Add subscriber to %(slug)s"
+#~ msgstr "Adicionar subscritor a %(slug)s"
 
 #, python-format
-msgid "Removing it also unsubscribes %(names)s."
-msgstr "Removê-lo também cancela a subscrição de %(names)s."
-
-msgid "Can't run"
-msgstr "Não pode executar"
+#~ msgid "Remove %(name)s from %(slug)s's subscribers"
+#~ msgstr "Remover %(name)s dos subscritores de %(slug)s"
 
 #, python-format
-msgid "%(name)s can't start new sessions. DAIV has refused its new jobs since %(since)s."
-msgstr "%(name)s não pode iniciar novas sessões. O DAIV recusa as suas novas tarefas desde %(since)s."
-
-#, python-format
-msgid "Its default model, %(model)s, is no longer available, and those jobs named no model of their own. Follow-ups on %(name)s's existing sessions still run."
-msgstr "O seu modelo predefinido, %(model)s, já não está disponível, e essas tarefas não indicavam um modelo próprio. As continuações nas sessões existentes de %(name)s continuam a ser executadas."
-
-msgid "Pick another model below, or go back to the default. The next job then runs."
-msgstr "Escolha outro modelo abaixo ou volte à predefinição. A próxima tarefa será então executada."
-
-msgid "Model"
-msgstr "Modelo"
-
-#, python-format
-msgid "New sessions %(name)s starts run on this model and thinking level, ahead of each repository's .daiv.yml, unless the job names its own. Follow-up jobs keep their session's model. With nothing set here, .daiv.yml decides, then the site default."
-msgstr "As novas sessões que %(name)s inicia são executadas com este modelo e nível de raciocínio, à frente do .daiv.yml de cada repositório, a menos que a tarefa indique os seus. As tarefas de continuação mantêm o modelo da sua sessão. Sem nada definido aqui, decide o .daiv.yml e depois a predefinição do site."
-
-msgid "Default model and thinking level"
-msgstr "Modelo e nível de raciocínio predefinidos"
-
-msgid "Repository or site default"
-msgstr "Predefinição do repositório ou do site"
-
-msgid "Repository or site"
-msgstr "Repositório ou site"
-
-msgid "Saved when you close this menu"
-msgstr "Guardado quando fechar este menu"
-
-msgid "Use the default"
-msgstr "Usar a predefinição"
-
-#, python-format
-msgid "%(model)s is no longer available. DAIV refuses every new job from %(name)s that names no model until you pick another or go back to the default."
-msgstr "%(model)s já não está disponível. O DAIV recusa todas as novas tarefas de %(name)s que não indiquem um modelo até escolher outro ou voltar à predefinição."
+#~ msgid "Removing it also unsubscribes %(names)s."
+#~ msgstr "Removê-lo também cancela a subscrição de %(names)s."

@@ -763,6 +763,16 @@ def member_client(member_user):
     return client
 
 
+def choose_language(user, code):
+    user.language = code
+    user.save(update_fields=["language"])
+
+
+@pytest.fixture
+def portuguese_default(monkeypatch):
+    monkeypatch.setenv("DAIV_LANGUAGE", "pt")
+
+
 @pytest.fixture(autouse=True)
 def mock_settings(monkeypatch):
     """Fixture to mock secret tokens for testing.

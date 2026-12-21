@@ -131,6 +131,7 @@ const sandbox = {
   crypto, setInterval, clearInterval, queueMicrotask, AbortController,
   CSS: { supports: () => true },
   document: {
+    documentElement: { lang: payload.lang },
     getElementById: () => null,
     querySelector: () => null,
     addEventListener: (name, cb) => { if (name === "alpine:init") cb(); },
@@ -156,13 +157,24 @@ for (const src of payload.sources) vm.runInContext(readFileSync(src, "utf8"), sa
 _SOURCES = [TRANSCRIPT_LABELS_JS, TOOL_RENDERERS_JS, TRANSCRIPT_BLOCKS_JS, MCP_SELECTION_JS, CHAT_STREAM_JS]
 
 
-def run_chat_stream(body: str, payload: dict, *, prelude: str = "", extra_globals: str = "") -> Any:
+def run_chat_stream(
+    body: str,
+    payload: dict,
+    *,
+    prelude: str = "",
+    extra_globals: str = "",
+    lang: str = "en",
+    catalog: dict | None = None,
+) -> Any:
     """Run ``body`` against a booted ``chat-stream.js``; return what it wrote to stdout.
 
     ``body`` reads its inputs off ``payload`` and the component factory off ``registry.chat``.
     ``prelude`` lands above the sandbox, for stubs its ``extra_globals`` entries name, and is
     also where a suite puts ``REACTIVITY`` (or its own stand-in) to reassign ``alpineEffect``.
+    ``lang`` is the page's ``<html lang>``, and ``catalog`` the translations its catalog adds (see ``run_node``).
     """
     harness = _HARNESS.replace("// __PRELUDE__", prelude)
     harness = harness.replace("// __GLOBALS__", extra_globals).replace("// __BODY__", body)
-    return run_node(harness, {"sources": [str(src) for src in _SOURCES], **payload})
+    return run_node(
+        harness, {"sources": [str(src) for src in _SOURCES], "lang": lang, **payload}, catalog=catalog, lang=lang
+    )

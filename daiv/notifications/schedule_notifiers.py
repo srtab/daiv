@@ -1,3 +1,4 @@
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.urls import reverse
@@ -70,7 +71,7 @@ def _render_payload(schedule: ScheduledJob) -> tuple[str, str, dict]:
         "repo_id": repo_ids[0] if len(repo_ids) == 1 else "",
         "repo_ids": repo_ids,
         "reason": schedule.dispatch_error_message,
-        "last_run": date_format(timezone.localtime(schedule.last_run_at), "M j, H:i")
+        "last_run": date_format(timezone.localtime(schedule.last_run_at), "SHORT_DATETIME_FORMAT")
         if schedule.last_run_at
         else _("Never"),
         "summary": summary,
@@ -102,16 +103,12 @@ def emit_schedule_dispatch_failed(schedule_pk: int) -> None:
     else:
         recipients = [schedule.user]
 
-    subject, body, context = _render_payload(schedule)
-
     deliver_to_recipients(
         recipients,
         source_type=source_type,
         source_id=source_id,
         event_type=event_type,
-        subject=subject,
-        body=body,
+        render=partial(_render_payload, schedule),
         link_url=reverse("schedule_detail", args=[schedule.pk]),
         channels=enabled_channel_types(),
-        context=context,
     )

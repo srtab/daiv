@@ -1,16 +1,16 @@
 {% extends "base_app.html" %}
-{% load icon_tags %}
+{% load i18n icon_tags %}
 
-{% block title %}Confirm access — DAIV{% endblock %}
+{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
 {% block app_content %}
 <div class="page-header">
     <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">Confirm access</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
         <p class="page-lede">
-            Confirm it's you with your passkey before changing your security settings.
+            {% translate "Confirm it's you with your passkey before changing your security settings." %}
         </p>
     </div>
 </div>
@@ -29,15 +29,15 @@
     <div class="flex items-center gap-3">
         <button type="submit" id="mfa_webauthn_reauthenticate" class="btn-accent">
             {% icon "key" "h-4 w-4" %}
-            Use your passkey
+            {% translate "Use your passkey" %}
         </button>
-        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">Cancel</a>
+        <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
 
 {% if reauthentication_alternatives %}
 <div class="mt-6">
-    <p class="mb-3 text-[13px] font-medium text-text">Other ways to confirm</p>
+    <p class="mb-3 text-[13px] font-medium text-text">{% translate "Other ways to confirm" %}</p>
     <div class="flex flex-wrap items-center gap-3">
         {% for alt in reauthentication_alternatives %}
         <a href="{{ alt.url }}" class="btn-secondary">{{ alt.description }}</a>

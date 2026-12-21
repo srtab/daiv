@@ -1,12 +1,11 @@
 {% load i18n %}
-{% translate "{on} of {total} on" as tools_on_format %}
 <section id="mcp-tools" class="panel schedule-card mcp-tools" aria-labelledby="mcp-tools-title">
     <div class="schedule-card__head">
         <h2 id="mcp-tools-title" class="schedule-card__title">
             {% translate "Tools" %}
             {% if tool_choices and page_mode != "read" or tools_from_test %}
             <span class="mcp-tools__count"{% if tools_from_test %} x-show="toolNames.length" x-cloak{% endif %}
-                  x-text="'{{ tools_on_format|escapejs }}'.replace('{on}', offeredOnCount).replace('{total}', offeredNames.length)"></span>
+                  x-text="toolsOnLabel"></span>
             {% endif %}
         </h2>
         {% if tool_choices or tools_from_test %}
@@ -17,11 +16,11 @@
             {% if page_mode != "read" %}
             <div class="segmented-nav segmented-nav--sm" role="group" aria-label="{% translate 'Show tools' %}">
                 <button type="button" class="segmented-nav__item" aria-pressed="true"
-                        :aria-pressed="toolView === 'all'" @click="toolView = 'all'">{% translate "All" %}</button>
+                        :aria-pressed="toolView === 'all'" @click="toolView = 'all'">{% translate "All" context "tools" %}</button>
                 <button type="button" class="segmented-nav__item" aria-pressed="false"
-                        :aria-pressed="toolView === 'on'" @click="toolView = 'on'">{% translate "On" %}</button>
+                        :aria-pressed="toolView === 'on'" @click="toolView = 'on'">{% translate "On" context "tool filter" %}</button>
                 <button type="button" class="segmented-nav__item" aria-pressed="false"
-                        :aria-pressed="toolView === 'off'" @click="toolView = 'off'">{% translate "Off" %}</button>
+                        :aria-pressed="toolView === 'off'" @click="toolView = 'off'">{% translate "Off" context "tool filter" %}</button>
             </div>
             {% endif %}
         </div>
@@ -136,7 +135,7 @@
         {% endif %}
         <button type="button" class="link mcp-tools__more" x-show="!showAll && matchCount > 8" @click="showAll = true"
                 {% if tool_choices|length <= 8 %}x-cloak{% endif %}>
-            {% translate "Show all" %} <span x-text="matchCount">{{ tool_choices|length }}</span>
+            {% translate "Show all" context "tools" %} <span x-text="matchCount">{{ tool_choices|length }}</span>
         </button>
     </div>
     {% endif %}

@@ -7,6 +7,7 @@ from typing import Any, Literal, TypedDict
 
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext, ngettext
 
 from asgiref.sync import async_to_sync
 
@@ -206,7 +207,8 @@ async def test_connection(payload: dict[str, Any]) -> dict[str, Any]:
         )
     except TimeoutError:
         logger.warning("MCP test_connection timed out for url=%s", payload.get("url"))
-        return {"ok": False, "error": f"Connection timed out after {_TEST_CONNECTION_TIMEOUT:g}s"}
+        timeout = f"{_TEST_CONNECTION_TIMEOUT:g}"
+        return {"ok": False, "error": gettext("Connection timed out after %(seconds)ss") % {"seconds": timeout}}
     except Exception as exc:  # noqa: BLE001 — surface any failure to the UI
         failure = classify(exc)
         if FailureKind.UNEXPECTED in failure.kinds:
@@ -235,21 +237,26 @@ def server_health(server: MCPServer) -> dict[str, Any]:
     try:
         raw = server.headers or []
     except DecryptionError:
-        return {"ok": False, "reason": "headers cannot be decrypted"}
+        return {"ok": False, "reason": gettext("headers cannot be decrypted")}
     missing = [
-        entry.get("value") or "(empty)"
+        entry.get("value") or gettext("(empty)")
         for entry in raw
         if entry.get("mode") == MCPServer.HeaderMode.ENV_REF and os.environ.get(entry.get("value") or "") is None
     ]
     if missing:
-        return {"ok": False, "reason": "missing env var(s): " + ", ".join(missing)}
+        return {"ok": False, "reason": gettext("missing env var(s): %(names)s") % {"names": ", ".join(missing)}}
     unexpanded = [
-        entry.get("name") or "(unnamed)"
+        entry.get("name") or gettext("(unnamed)")
         for entry in raw
         if entry.get("mode") == MCPServer.HeaderMode.LITERAL and "${" in (entry.get("value") or "")
     ]
     if unexpanded:
-        return {"ok": False, "reason": "header(s) with an unexpanded ${...} reference: " + ", ".join(unexpanded)}
+        reason = ngettext(
+            "header with an unexpanded ${...} reference: %(names)s",
+            "headers with an unexpanded ${...} reference: %(names)s",
+            len(unexpanded),
+        )
+        return {"ok": False, "reason": reason % {"names": ", ".join(unexpanded)}}
     return {"ok": True, "reason": None}
 
 
@@ -288,7 +295,7 @@ def sync_discovered_tools(server: MCPServer) -> dict[str, Any]:
         }
     except DecryptionError:
         logger.warning("Cannot sync tools for %r: header decryption failed.", server.name)
-        return {"ok": False, "error": "headers cannot be decrypted"}
+        return {"ok": False, "error": gettext("headers cannot be decrypted")}
     result = async_to_sync(test_connection)(payload)
     if not result.get("ok"):
         return {"ok": False, "error": result.get("error")}

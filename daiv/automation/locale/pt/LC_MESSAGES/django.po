@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 01:24+0000\n"
+"POT-Creation-Date: 2026-12-21 01:30+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -17,6 +17,238 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "I couldn't publish the changes in these repositories:"
+msgstr "Não consegui publicar as alterações nestes repositórios:"
+
+#, python-format
+msgid "in the main repository `%(slug)s`"
+msgstr "no repositório principal `%(slug)s`"
+
+#, python-format
+msgid "in `%(slug)s`"
+msgstr "em `%(slug)s`"
+
+#, python-format
+msgid ", and %(count)s more"
+msgstr " e mais %(count)s"
+
+#, python-format
+msgid "The submodule `%(path)s` couldn't be published, so its parent still points at its old commit."
+msgstr "Não foi possível publicar o submódulo `%(path)s`, por isso o repositório que o contém ainda aponta para o commit antigo."
+
+#, python-format
+msgid "LFS-tracked files: %(files)s%(more)s."
+msgstr "Ficheiros geridos pelo LFS: %(files)s%(more)s."
+
+#, python-format
+msgid "I didn't publish some of my changes %(where)s:"
+msgstr "Não publiquei algumas das minhas alterações %(where)s:"
+
+msgid "I didn't publish some of my changes:"
+msgstr "Não publiquei algumas das minhas alterações:"
+
+#, python-format
+msgid "The submodule `%(path)s` is still at the commit the branch's latest push set: someone moved it while I worked, and their commit wins."
+msgstr "O submódulo `%(path)s` continua no commit definido pelo último push do ramo: alguém o moveu enquanto eu trabalhava, e o commit dessa pessoa prevalece."
+
+#, python-format
+msgid "My changes there are in `%(ref)s`."
+msgstr "As minhas alterações nesse submódulo estão em `%(ref)s`."
+
+#, python-format
+msgid "The submodule `%(path)s` was removed or moved, which DAIV doesn't publish."
+msgstr "O submódulo `%(path)s` foi removido ou movido, o que o DAIV não publica."
+
+#, python-format
+msgid "`%(path)s` was added as a submodule, which DAIV doesn't publish."
+msgstr "`%(path)s` foi adicionado como submódulo, o que o DAIV não publica."
+
+#, python-format
+msgid "Inside the read-only submodule `%(path)s` (%(why)s): %(files)s%(more)s."
+msgstr "No submódulo só de leitura `%(path)s` (%(why)s): %(files)s%(more)s."
+
+#, python-format
+msgid "Inside the read-only submodule `%(path)s`: %(files)s%(more)s."
+msgstr "No submódulo só de leitura `%(path)s`: %(files)s%(more)s."
+
+#, python-format
+msgid "The submodule `%(path)s` points at another commit, which DAIV doesn't publish."
+msgstr "O submódulo `%(path)s` aponta para outro commit, o que o DAIV não publica."
+
+#, python-format
+msgid "Updated the submodule `%(path)s` to `%(sha)s`, the commit its merge request in `%(repository)s` was merged as."
+msgstr "Atualizei o submódulo `%(path)s` para `%(sha)s`, o commit resultante do merge do seu merge request em `%(repository)s`."
+
+#, python-format
+msgid "Updated the submodule `%(path)s` to `%(sha)s`, the commit its pull request in `%(repository)s` was merged as."
+msgstr "Atualizei o submódulo `%(path)s` para `%(sha)s`, o commit resultante do merge do seu pull request em `%(repository)s`."
+
+#, python-format
+msgid "Left the submodule `%(path)s` as it is: this branch no longer records the commit DAIV pushed to `%(repository)s`."
+msgstr "Deixei o submódulo `%(path)s` como está: este ramo já não regista o commit que o DAIV enviou para `%(repository)s`."
+
+msgid "I didn't push these changes: this merge request comes from a fork, and I never push to a merge request from a fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a merge request from a branch of this repository."
+msgstr "Não enviei estas alterações: este merge request vem de um fork, e nunca faço push para um merge request de um fork, por isso não foi feito commit nem push de nada. Aplique as alterações manualmente ou peça-me num merge request a partir de um ramo deste repositório."
+
+msgid "I didn't push these changes: this pull request comes from a fork, and I never push to a pull request from a fork, so nothing was committed or pushed. Apply the changes yourself, or ask me on a pull request from a branch of this repository."
+msgstr "Não enviei estas alterações: este pull request vem de um fork, e nunca faço push para um pull request de um fork, por isso não foi feito commit nem push de nada. Aplique as alterações manualmente ou peça-me num pull request a partir de um ramo deste repositório."
+
+#, python-format
+msgid "I didn't publish the merge %(where)s: %(files)s still has conflict markers, so nothing was committed or pushed there. Ask me to finish resolving them."
+msgid_plural "I didn't publish the merge %(where)s: %(files)s still have conflict markers, so nothing was committed or pushed there. Ask me to finish resolving them."
+msgstr[0] "Não publiquei o merge %(where)s: %(files)s ainda tem marcadores de conflito, por isso não foi feito commit nem push de nada aí. Peça-me para terminar de os resolver."
+msgstr[1] "Não publiquei o merge %(where)s: %(files)s ainda têm marcadores de conflito, por isso não foi feito commit nem push de nada aí. Peça-me para terminar de os resolver."
+
+#, python-format
+msgid "I didn't publish the merge: %(files)s still has conflict markers, so nothing was committed or pushed. Ask me to finish resolving them."
+msgid_plural "I didn't publish the merge: %(files)s still have conflict markers, so nothing was committed or pushed. Ask me to finish resolving them."
+msgstr[0] "Não publiquei o merge: %(files)s ainda tem marcadores de conflito, por isso não foi feito commit nem push de nada. Peça-me para terminar de os resolver."
+msgstr[1] "Não publiquei o merge: %(files)s ainda têm marcadores de conflito, por isso não foi feito commit nem push de nada. Peça-me para terminar de os resolver."
+
+#, python-format
+msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). The other repositories were published on their own, and their results stand."
+msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os outros repositórios foram publicados separadamente, e os seus resultados mantêm-se."
+
+#, python-format
+msgid "I couldn't publish the changes in the main repository `%(slug)s` (%(error)s). Its submodules were published on their own, and their results stand."
+msgstr "Não consegui publicar as alterações no repositório principal `%(slug)s` (%(error)s). Os seus submódulos foram publicados separadamente, e os resultados destes mantêm-se."
+
+#, python-format
+msgid "Failed to execute `%(command)s`."
+msgstr "Não foi possível executar `%(command)s`."
+
+#, python-format
+msgid "Empty model name in spec '%(spec)s'"
+msgstr "Nome de modelo vazio na especificação '%(spec)s'"
+
+msgid "(no providers configured)"
+msgstr "(nenhum fornecedor configurado)"
+
+#, python-format
+msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: %(prefixes)s"
+msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: %(prefixes)s"
+
+#, python-format
+msgid "Unknown/Unsupported provider for model %(spec)s"
+msgstr "Fornecedor desconhecido ou não suportado para o modelo %(spec)s"
+
+#, python-format
+msgid "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). Please check it and re-run the pipeline manually if it does not."
+msgstr "⚠️ O DAIV iniciou uma pipeline de CI, mas não conseguiu confirmar que corre no commit mais recente (`%(sha)s`). Verifique-a e, se não correr, volte a executar a pipeline manualmente."
+
+msgid "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
+msgstr "⚠️ O DAIV não conseguiu iniciar a pipeline de CI automaticamente. Execute-a manualmente."
+
+#, python-format
+msgid "Related to %(issue)s"
+msgstr "Relacionado com %(issue)s"
+
+msgid "**References:**"
+msgstr "**Referências:**"
+
+msgid "**Merge first** (submodules this merge request points at):"
+msgstr "**Fazer merge primeiro** (submódulos para os quais este merge request aponta):"
+
+msgid "**Related merge requests** (same DAIV session):"
+msgstr "**Merge requests relacionados** (mesma sessão do DAIV):"
+
+msgid "**Merge first** (submodules this pull request points at):"
+msgstr "**Fazer merge primeiro** (submódulos para os quais este pull request aponta):"
+
+msgid "**Related pull requests** (same DAIV session):"
+msgstr "**Pull requests relacionados** (mesma sessão do DAIV):"
+
+msgid "**Recorded by**:"
+msgstr "**Registado por**:"
+
+#, python-format
+msgid "Provider '%(slug)s' is disabled. Enable it or pick a model from another provider."
+msgstr "O fornecedor '%(slug)s' está desativado. Ative-o ou escolha um modelo de outro fornecedor."
+
+#, python-format
+msgid "Invalid thinking level '%(level)s'. Valid: %(levels)s."
+msgstr "Nível de raciocínio inválido '%(level)s'. Válidos: %(levels)s."
+
+#, python-format
+msgid "No agent model specified and no system default is configured, and these repositories set none in .daiv.yml: %(repos)s. Pass `agent_model` explicitly, or ask an administrator to set the system default."
+msgstr "Não foi indicado nenhum modelo de agente, não há predefinição do sistema configurada e estes repositórios não definem nenhum no .daiv.yml: %(repos)s. Indique `agent_model` explicitamente ou peça a um administrador que defina a predefinição do sistema."
+
+msgid "No agent model specified and no system default is configured. Pass `agent_model` explicitly, or ask an administrator to set the system default."
+msgstr "Não foi indicado nenhum modelo de agente e não há predefinição do sistema configurada. Indique `agent_model` explicitamente ou peça a um administrador que defina a predefinição do sistema."
+
+msgid "the repository could not be read to run the checks"
+msgstr "não foi possível ler o repositório para executar as verificações"
+
+msgid "the checks used up their 30 minutes for this run"
+msgstr "as verificações esgotaram os 30 minutos que tinham para esta execução"
+
+msgid "the checks could not be run"
+msgstr "não foi possível executar as verificações"
+
+msgid "could not set the changes aside to re-check the starting code"
+msgstr "não foi possível pôr as alterações de parte para voltar a verificar o código inicial"
+
+msgid "the sandbox could not be reached to run the checks"
+msgstr "não foi possível contactar a sandbox para executar as verificações"
+
+msgid "the sandbox returned no result for a check"
+msgstr "a sandbox não devolveu nenhum resultado para uma verificação"
+
+#, python-format
+msgid "Not verified: %(reason)s"
+msgstr "Não verificado: %(reason)s"
+
+#, python-format
+msgid "Changed test, lint, CI or DAIV configuration files — please review: %(paths)s"
+msgstr "Ficheiros de configuração de testes, lint, CI ou do DAIV alterados — reveja-os: %(paths)s"
+
+msgid "Verification"
+msgstr "Verificação"
+
+#, python-format
+msgid "%(command)s passed"
+msgstr "%(command)s passou"
+
+#, python-format
+msgid "%(command)s was already failing before this change"
+msgstr "%(command)s já falhava antes desta alteração"
+
+#, python-format
+msgid "%(command)s timed out after %(minutes)d minute"
+msgid_plural "%(command)s timed out after %(minutes)d minutes"
+msgstr[0] "%(command)s excedeu o tempo limite ao fim de %(minutes)d minuto"
+msgstr[1] "%(command)s excedeu o tempo limite ao fim de %(minutes)d minutos"
+
+#, python-format
+msgid "%(command)s failed (exit %(code)s)"
+msgstr "%(command)s falhou (código de saída %(code)s)"
+
+msgid "No `before_publish` checks are configured for this repository."
+msgstr "Não há verificações `before_publish` configuradas para este repositório."
+
+msgid "The agent ran no test, linter or build after its final edit."
+msgstr "O agente não executou nenhum teste, linter ou build depois da sua última edição."
+
+#, python-format
+msgid "The agent's last check after its final edit, %(command)s, passed."
+msgstr "A última verificação do agente depois da sua última edição, %(command)s, passou."
+
+#, python-format
+msgid "The agent's last check after its final edit, %(command)s, failed (exit %(code)s)."
+msgstr "A última verificação do agente depois da sua última edição, %(command)s, falhou (código de saída %(code)s)."
+
+msgid "To have DAIV run it before publishing, add it to `.daiv.yml`:"
+msgstr "Para o DAIV a executar antes de publicar, adicione-a ao `.daiv.yml`:"
+
+msgid "These checks still fail."
+msgstr "Estas verificações continuam a falhar."
+
+#, python-format
+msgid "These checks still fail after %(count)d fix attempt."
+msgid_plural "These checks still fail after %(count)d fix attempts."
+msgstr[0] "Estas verificações continuam a falhar após %(count)d tentativa de correção."
+msgstr[1] "Estas verificações continuam a falhar após %(count)d tentativas de correção."
+
 msgid "Automation"
 msgstr "Automação"
 
@@ -25,101 +257,6 @@ msgstr "Por repositório"
 
 msgid "Pick a model"
 msgstr "Selecionar um modelo"
-
-msgid "Off"
-msgstr "Desligado"
-
-msgid "Repository default"
-msgstr "Predefinição do repositório"
-
-msgid "Site default"
-msgstr "Predefinição do site"
-
-msgid "Each repository’s default"
-msgstr "Predefinição de cada repositório"
-
-msgid "Account default"
-msgstr "Predefinição da conta"
-
-msgid "Use default"
-msgstr "Usar predefinição"
-
-#, python-brace-format
-msgid "Set in {repo}’s .daiv.yml"
-msgstr "Definido no .daiv.yml de {repo}"
-
-msgid "Set by your admin"
-msgstr "Definido pelo seu administrador"
-
-#, python-brace-format
-msgid "Model, {name}"
-msgstr "Modelo, {name}"
-
-#, python-brace-format
-msgid "Model, {name}, {level} effort"
-msgstr "Modelo, {name}, esforço {level}"
-
-#, python-brace-format
-msgid "Search {count} models…"
-msgstr "Pesquisar {count} modelos…"
-
-msgid "Search models…"
-msgstr "Pesquisar modelos…"
-
-msgid "Recent"
-msgstr "Recentes"
-
-#, python-brace-format
-msgid "Default: {level}"
-msgstr "Predefinição: {level}"
-
-msgid "Default: per repository"
-msgstr "Predefinição: por repositório"
-
-#, python-brace-format
-msgid "Use “{text}” as an exact name"
-msgstr "Usar “{text}” como nome exato"
-
-#, python-brace-format
-msgid "Use “{text}” on:"
-msgstr "Usar “{text}” em:"
-
-#, python-brace-format
-msgid "No model matches “{text}”."
-msgstr "Nenhum modelo corresponde a “{text}”."
-
-#, python-brace-format
-msgid "No model matches “{text}”. Use it as an exact name on:"
-msgstr "Nenhum modelo corresponde a “{text}”. Usar como nome exato em:"
-
-msgid "Couldn’t load the models."
-msgstr "Não foi possível carregar os modelos."
-
-#, python-brace-format
-msgid "Couldn’t load {provider}’s models."
-msgstr "Não foi possível carregar os modelos de {provider}."
-
-msgid "No models reported"
-msgstr "Nenhum modelo indicado"
-
-#, python-brace-format
-msgid "{model} on {provider} is no longer available. Pick another."
-msgstr "{model} em {provider} já não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{model} is no longer available. Pick another."
-msgstr "{model} já não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
-msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
-
-#, python-brace-format
-msgid "{repo} uses {model}, which is not available. Pick another."
-msgstr "{repo} usa {model}, que não está disponível. Escolha outro."
-
-msgid "Pick a model first. This site has no default."
-msgstr "Escolha primeiro um modelo. Este site não tem predefinição."
 
 msgid "This model is no longer available. Start a new session to pick another."
 msgstr "Este modelo já não está disponível. Inicie uma nova sessão para escolher outro."
@@ -165,3 +302,158 @@ msgstr "Voltar aos recentes"
 
 msgid "Effort"
 msgstr "Esforço"
+
+msgid "Use default"
+msgstr "Usar predefinição"
+
+#, python-format
+msgid "Opened because the source branch `%(branch)s` of %(url)s (!%(iid)s) is protected on the remote, or its protection couldn't be checked."
+msgstr "Aberto porque o ramo de origem `%(branch)s` de %(url)s (!%(iid)s) está protegido no remoto, ou não foi possível verificar a sua proteção."
+
+#, python-format
+msgid "Opened because the source branch `%(branch)s` of %(url)s (#%(iid)s) is protected on the remote, or its protection couldn't be checked."
+msgstr "Aberto porque o ramo de origem `%(branch)s` de %(url)s (#%(iid)s) está protegido no remoto, ou não foi possível verificar a sua proteção."
+
+#, python-format
+msgid "%(bot_name)s can make mistakes. Please review the changes and merge the MR if everything looks good."
+msgstr "O %(bot_name)s pode cometer erros. Reveja as alterações e faça merge do MR se estiver tudo bem."
+
+#, python-format
+msgid "%(bot_name)s can make mistakes. Please review the changes and merge the PR if everything looks good."
+msgstr "O %(bot_name)s pode cometer erros. Reveja as alterações e faça merge do PR se estiver tudo bem."
+
+#, python-format
+msgid "Generated by %(bot_name)s — [view sessions](%(session_url)s)"
+msgstr "Gerado pelo %(bot_name)s — [ver sessões](%(session_url)s)"
+
+#, python-format
+msgid "Reply mentioning @%(bot_username)s and %(bot_name)s will address it."
+msgstr "Responda a mencionar @%(bot_username)s e o %(bot_name)s tratará do assunto."
+
+#, python-format
+msgid "Source branch `%(source_branch)s` is protected"
+msgstr "O ramo de origem `%(source_branch)s` está protegido"
+
+#, python-format
+msgid "I couldn't push the requested changes to this merge request because its source branch (`%(source_branch)s`) is protected on the remote, or I couldn't check that it isn't."
+msgstr "Não consegui enviar as alterações pedidas para este merge request porque o seu ramo de origem (`%(source_branch)s`) está protegido no remoto, ou não consegui verificar que não está."
+
+#, python-format
+msgid "I've opened a new merge request with the changes instead: %(url)s (!%(iid)s)."
+msgstr "Em vez disso, abri um novo merge request com as alterações: %(url)s (!%(iid)s)."
+
+#, python-format
+msgid "I couldn't push the requested changes to this pull request because its source branch (`%(source_branch)s`) is protected on the remote, or I couldn't check that it isn't."
+msgstr "Não consegui enviar as alterações pedidas para este pull request porque o seu ramo de origem (`%(source_branch)s`) está protegido no remoto, ou não consegui verificar que não está."
+
+#, python-format
+msgid "I've opened a new pull request with the changes instead: %(url)s (#%(iid)s)."
+msgstr "Em vez disso, abri um novo pull request com as alterações: %(url)s (#%(iid)s)."
+
+#, python-format
+msgid "Tip: Add an `%(context_file_name)s` file"
+msgstr "Dica: adicione um ficheiro `%(context_file_name)s`"
+
+#, python-format
+msgid "This repository doesn't have an [`%(context_file_name)s`](https://agents.md/) file yet. Adding one helps %(bot_name)s and other AI agents understand your project better -- including build commands, repo layout, and important invariants."
+msgstr "Este repositório ainda não tem um ficheiro [`%(context_file_name)s`](https://agents.md/). Adicionar um ajuda o %(bot_name)s e outros agentes de IA a compreender melhor o seu projeto -- incluindo comandos de build, a estrutura do repositório e invariantes importantes."
+
+msgid "Create an issue to track this"
+msgstr "Criar uma issue para acompanhar isto"
+
+#, python-format
+#~ msgid "Unknown provider prefix '%(prefix)s' in model spec '%(spec)s'. Valid prefixes: (no providers configured)"
+#~ msgstr "Prefixo de fornecedor desconhecido '%(prefix)s' na especificação de modelo '%(spec)s'. Prefixos válidos: (nenhum fornecedor configurado)"
+
+#~ msgctxt "switch"
+#~ msgid "Off"
+#~ msgstr "Desligado"
+
+#~ msgid "Repository default"
+#~ msgstr "Predefinição do repositório"
+
+#~ msgid "Site default"
+#~ msgstr "Predefinição do site"
+
+#~ msgid "Each repository’s default"
+#~ msgstr "Predefinição de cada repositório"
+
+#~ msgid "Account default"
+#~ msgstr "Predefinição da conta"
+
+#, python-brace-format
+#~ msgid "Set in {repo}’s .daiv.yml"
+#~ msgstr "Definido no .daiv.yml de {repo}"
+
+#~ msgid "Set by your admin"
+#~ msgstr "Definido pelo seu administrador"
+
+#, python-brace-format
+#~ msgid "Model, {name}"
+#~ msgstr "Modelo, {name}"
+
+#, python-brace-format
+#~ msgid "Model, {name}, {level} effort"
+#~ msgstr "Modelo, {name}, esforço {level}"
+
+#, python-brace-format
+#~ msgid "Search {count} models…"
+#~ msgstr "Pesquisar {count} modelos…"
+
+#~ msgid "Search models…"
+#~ msgstr "Pesquisar modelos…"
+
+#~ msgid "Recent"
+#~ msgstr "Recentes"
+
+#, python-brace-format
+#~ msgid "Default: {level}"
+#~ msgstr "Predefinição: {level}"
+
+#~ msgid "Default: per repository"
+#~ msgstr "Predefinição: por repositório"
+
+#, python-brace-format
+#~ msgid "Use “{text}” as an exact name"
+#~ msgstr "Usar “{text}” como nome exato"
+
+#, python-brace-format
+#~ msgid "Use “{text}” on:"
+#~ msgstr "Usar “{text}” em:"
+
+#, python-brace-format
+#~ msgid "No model matches “{text}”."
+#~ msgstr "Nenhum modelo corresponde a “{text}”."
+
+#, python-brace-format
+#~ msgid "No model matches “{text}”. Use it as an exact name on:"
+#~ msgstr "Nenhum modelo corresponde a “{text}”. Usar como nome exato em:"
+
+#~ msgid "Couldn’t load the models."
+#~ msgstr "Não foi possível carregar os modelos."
+
+#, python-brace-format
+#~ msgid "Couldn’t load {provider}’s models."
+#~ msgstr "Não foi possível carregar os modelos de {provider}."
+
+#~ msgid "No models reported"
+#~ msgstr "Nenhum modelo indicado"
+
+#, python-brace-format
+#~ msgid "{model} on {provider} is no longer available. Pick another."
+#~ msgstr "{model} em {provider} já não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{model} is no longer available. Pick another."
+#~ msgstr "{model} já não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{repo} uses {model} on {provider}, which is not available. Pick another."
+#~ msgstr "{repo} usa {model} em {provider}, que não está disponível. Escolha outro."
+
+#, python-brace-format
+#~ msgid "{repo} uses {model}, which is not available. Pick another."
+#~ msgstr "{repo} usa {model}, que não está disponível. Escolha outro."
+
+#~ msgid "Pick a model first. This site has no default."
+#~ msgstr "Escolha primeiro um modelo. Este site não tem predefinição."

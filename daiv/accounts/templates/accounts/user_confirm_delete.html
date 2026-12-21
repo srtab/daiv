@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
-{% block title %}{% if object.is_service_account %}Delete Service Account{% else %}Delete User{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object.is_service_account %}{% translate "Delete Service Account" %}{% else %}{% translate "Delete User" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
@@ -11,8 +11,8 @@
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object.is_service_account %}Delete service account{% else %}Delete user{% endif %}</h1>
-    <p class="page-lede">This action cannot be undone.</p>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object.is_service_account %}{% translate "Delete service account" %}{% else %}{% translate "Delete user" %}{% endif %}</h1>
+    <p class="page-lede">{% translate "This action cannot be undone." %}</p>
 </div>
 
 <div class="notice notice--fail notice--banner mt-8 p-6">
@@ -20,28 +20,28 @@
     <div class="min-w-0">
         {% if object.is_service_account %}
         <p class="notice__title">
-            Delete <strong>{{ object.name }}</strong>?
+            {% blocktranslate with name=object.name %}Delete <strong>{{ name }}</strong>?{% endblocktranslate %}
         </p>
         <p class="notice__body mt-3">
-            This permanently removes {{ object.name }}, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name.
+            {% blocktranslate with name=object.name %}This permanently removes {{ name }}, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name.{% endblocktranslate %}
         </p>
         {% else %}
         <p class="notice__title">
-            Are you sure you want to delete <strong>{{ object.name|default:object.email }}</strong>?
+            {% blocktranslate with name=object.name|default:object.email %}Are you sure you want to delete <strong>{{ name }}</strong>?{% endblocktranslate %}
         </p>
         <p class="notice__body mt-1">{{ object.email }}</p>
         <p class="notice__body mt-3">
-            This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name.
+            {% translate "This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name." %}
         </p>
         {% endif %}
 
         <form method="post" class="mt-6 flex items-center gap-3">
             {% csrf_token %}
             <button type="submit" class="btn-danger">
-                {% if object.is_service_account %}Delete service account{% else %}Delete user{% endif %}
+                {% if object.is_service_account %}{% translate "Delete service account" %}{% else %}{% translate "Delete user" %}{% endif %}
             </button>
             <a href="{% if object.is_service_account %}{% url 'service_account_detail' object.pk %}{% else %}{% url 'user_update' object.pk %}{% endif %}" class="btn-secondary">
-                Cancel
+                {% translate "Cancel" %}
             </a>
         </form>
     </div>

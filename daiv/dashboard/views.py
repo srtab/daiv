@@ -53,6 +53,8 @@ def _footer_context() -> dict:
 
 
 class LandingPageView(TemplateView):
+    page_language = "en"
+
     def get_context_data(self, **kwargs):
         return super().get_context_data(
             canonical_url=CANONICAL_ORIGIN + self.request.path,
@@ -371,17 +373,6 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
                 "model": page_view.default_model,
                 "thinkingLevel": account.default_agent_thinking_level,
                 "cantRun": account.default_model_failing_since is not None,
-                "labels": {
-                    "active": gettext("Active"),
-                    "inactive": gettext("Inactive"),
-                    "cantRun": gettext("Can't run"),
-                    "saveError": gettext("Couldn't save. Check your connection and try again."),
-                    "keyPlaceholder": gettext("Key name (e.g. %(name)s production)"),
-                    "removeRepository": gettext("Remove %(slug)s"),
-                    "addSubscriber": gettext("Add subscriber to %(slug)s"),
-                    "removeSubscriber": gettext("Remove %(name)s from %(slug)s's subscribers"),
-                    "removalNote": gettext("Removing it also unsubscribes %(names)s."),
-                },
             },
             **page,
         )
@@ -389,7 +380,7 @@ class ServiceAccountDetailView(BreadcrumbMixin, AdminRequiredMixin, DetailView):
 
     def get_breadcrumbs(self):
         return [
-            {"label": "Users", "url": reverse("user_list")},
+            {"label": gettext("Users"), "url": reverse("user_list")},
             {"label": self.object.name, "url": None, "rename_event": "service-account-renamed"},
         ]
 

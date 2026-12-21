@@ -6,7 +6,7 @@
  */
 
 const { swapResults } = window.createResultsSwap("memory-results", {
-    errorMessage: "Couldn't update the memory list — check your connection and try again.",
+    errorMessage: gettext("Couldn't update the memory list — check your connection and try again."),
     onUrlChanged: () => window.dispatchEvent(new CustomEvent("memory:url-changed")),
 });
 

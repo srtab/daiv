@@ -19,6 +19,8 @@ from notifications.channels.renderers.base import (
     usage_rows,
 )
 
+from tests.unit_tests.translation_stub import catalog, shipped
+
 
 class TestToneResolution:
     @pytest.mark.parametrize("tone", ["success", "failure", "warning"])
@@ -56,10 +58,20 @@ class TestSharedFormatHelpers:
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [(None, "—"), (0, "0s"), (47, "47s"), (60, "1m 00s"), (84, "1m 24s"), (3600, "1h 00m"), (3725, "1h 02m")],
+        [(None, "—"), (0, "0s"), (47, "47s"), (60, "1m 0s"), (84, "1m 24s"), (3600, "1h 0m"), (3725, "1h 2m")],
     )
     def test_fmt_duration(self, value, expected):
         assert fmt_duration(value) == expected
+
+    def test_a_portuguese_message_writes_its_numbers_by_portuguese_conventions(self):
+        with catalog(shipped("agent_sessions"), code="pt"):
+            assert fmt_tokens(1234) == "1,2k"
+            assert fmt_cost(1.234) == "$1,23"
+            assert fmt_duration(3_600_000 + 120) == "1.000 h 2 min"
+
+    def test_fmt_duration_reads_in_the_reader_language(self):
+        with catalog(shipped("agent_sessions"), code="pt"):
+            assert fmt_duration(84) == "1 min 24 s"
 
 
 class TestUsageRows:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
 from git import GitCommandError
@@ -30,6 +31,7 @@ from codebase.clients.base import aget_open_merge_request
 from codebase.exceptions import MergeRequestBranchNotVisibleError, PipelineRefusedError
 from codebase.utils import diff_line_stats, redact_diff_content
 from core.constants import BOT_AUTO_LABEL, BOT_LABEL, BOT_NAME
+from core.site_settings import site_settings
 
 from .diff_to_metadata.graph import create_diff_to_metadata_graph
 from .diff_to_metadata.prompts import sanitize_agent_report
@@ -403,11 +405,7 @@ class GitChangePublisher:
                     as_draft=as_draft,
                     fallback_from_mr=fallback_from_mr,
                     session_links=links,
-                    verification_report=(
-                        VerificationReport(verification, new_merge_request=True).markdown()
-                        if verification is not None
-                        else None
-                    ),
+                    verification=verification,
                 )
             except MergeRequestBranchNotVisibleError:
                 # Branch is pushed but GitLab won't open the MR yet; failing here would orphan the work
@@ -582,11 +580,12 @@ class GitChangePublisher:
                     merge_request.merge_request_id,
                     pushed_sha,
                 )
-                await self._note_pipeline_problem(
-                    merge_request,
-                    f"⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit "
-                    f"(`{pushed_sha[:8]}`). Please check it and re-run the pipeline manually if it does not.",
-                )
+                with site_settings.in_instance_default():
+                    note = _(
+                        "⚠️ DAIV started a CI pipeline, but could not confirm it runs on the latest commit (`%(sha)s`). "
+                        "Please check it and re-run the pipeline manually if it does not."
+                    ) % {"sha": pushed_sha[:8]}
+                await self._note_pipeline_problem(merge_request, note)
             else:
                 logger.info(
                     "Triggered CI pipeline %s for MR !%s as the bot user, on the pushed commit %s",
@@ -599,9 +598,9 @@ class GitChangePublisher:
                 "Could not trigger the CI pipeline for MR !%s as the bot user; posting a note",
                 merge_request.merge_request_id,
             )
-            await self._note_pipeline_problem(
-                merge_request, "⚠️ DAIV could not start the CI pipeline automatically. Please run it manually."
-            )
+            with site_settings.in_instance_default():
+                note = _("⚠️ DAIV could not start the CI pipeline automatically. Please run it manually.")
+            await self._note_pipeline_problem(merge_request, note)
 
     async def _create_bot_user_pipeline(
         self, merge_request: MergeRequest, pushed_sha: str | None, *, branch_only: bool
@@ -718,7 +717,7 @@ class GitChangePublisher:
         as_draft: bool = False,
         fallback_from_mr: MergeRequest | None = None,
         session_links: SessionLinks | None = None,
-        verification_report: str | None = None,
+        verification: VerificationOutcome | None = None,
     ) -> MergeRequest:
         """
         Update or create the merge request.
@@ -733,31 +732,21 @@ class GitChangePublisher:
             fallback_from_mr: The original MR whose protected source branch forced this fresh MR;
                 the description back-links to it so reviewers can trace the relationship.
             session_links: The session links; the description links to the session's merge request page.
-            verification_report: The before_publish report, Markdown with HTML blocks that goes below the description
-                unescaped; ``None`` for none.
+            verification: The run's verification outcome, reported below the description; ``None`` for none.
 
         Returns:
             The merge request.
         """
         assignee_id = await self._resolve_assignee_id()
-
-        return await sync_to_async(self.client.update_or_create_merge_request)(
-            repo_id=self.ctx.repository.slug,
-            source_branch=branch_name,
-            target_branch=target_branch,
-            labels=[BOT_LABEL],
-            title=repo_relative_text(title, repo_path=self.workspace.repo_path),
-            assignee_id=assignee_id,
-            as_draft=as_draft,
-            description=render_to_string(
+        with site_settings.in_instance_default():
+            report = VerificationReport(verification, new_merge_request=True).markdown() if verification else None
+            full_description = render_to_string(
                 "automation/issue_merge_request.txt",
                 {
                     "description": repo_relative_text(description, repo_path=self.workspace.repo_path),
                     "verification_report": (
-                        repo_relative_text(
-                            VerificationReport.section(verification_report), repo_path=self.workspace.repo_path
-                        )
-                        if verification_report
+                        repo_relative_text(VerificationReport.section(report), repo_path=self.workspace.repo_path)
+                        if report
                         else None
                     ),
                     "references_block": render_references_block(
@@ -769,7 +758,17 @@ class GitChangePublisher:
                     "fallback_from_mr": fallback_from_mr,
                     "session_url": session_links.merge_request if session_links else None,
                 },
-            ),
+            )
+
+        return await sync_to_async(self.client.update_or_create_merge_request)(
+            repo_id=self.ctx.repository.slug,
+            source_branch=branch_name,
+            target_branch=target_branch,
+            labels=[BOT_LABEL],
+            title=repo_relative_text(title, repo_path=self.workspace.repo_path),
+            assignee_id=assignee_id,
+            as_draft=as_draft,
+            description=full_description,
         )
 
     async def _refresh_verification_report(
@@ -778,7 +777,8 @@ class GitChangePublisher:
         """Replace the verification report DAIV wrote into ``merge_request``'s description with this run's. Logged, not
         raised, on failure: the changes are already pushed. Neither platform offers a conditional update, so an edit a
         person makes between the read and the write is lost, as with the related merge requests block."""
-        report = VerificationReport(verification, new_merge_request=False).markdown()
+        with site_settings.in_instance_default():
+            report = VerificationReport(verification, new_merge_request=False).markdown()
         if report is None:
             return
         try:
@@ -862,11 +862,13 @@ class GitChangePublisher:
             if existing is not None:
                 return
 
-            issue_url = self._build_issue_creation_url(context_file_name)
-            comment_body = render_to_string(
-                "automation/suggest_context_file.txt",
-                {"context_file_name": context_file_name, "bot_name": BOT_NAME, "issue_url": issue_url},
-            )
+            context = {
+                "context_file_name": context_file_name,
+                "bot_name": BOT_NAME,
+                "issue_url": self._build_issue_creation_url(context_file_name),
+            }
+            with site_settings.in_instance_default():
+                comment_body = render_to_string("automation/suggest_context_file.txt", context)
             await sync_to_async(self.client.create_merge_request_comment)(
                 self.ctx.repository.slug, merge_request.merge_request_id, comment_body
             )

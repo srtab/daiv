@@ -80,11 +80,12 @@ def _marker(run: Run) -> dict[str, Any] | None:
     # inbox ran included, store raw exception text and tracebacks in error_message (sessions.queue),
     # which must never be rendered verbatim. Fall those back to the generic sanitized message.
     if run.error_message in NEVER_RAN_MESSAGES:
-        message, aborted = gettext(run.error_message), True
+        message, aborted = run.error_message, True
     elif run.trigger_type == SessionOrigin.CHAT and run.is_cancelled:
         message, aborted = CANCELLED_BY_USER_MESSAGE, True
     elif run.failure_kind in ProviderFailureKind.values and not run.is_cancelled:
-        message, aborted = failure_message(run.failure_kind, run.failure_provider), False
+        text = failure_message(run.failure_kind, run.failure_provider)
+        return {"id": marker_id(run), "role": "run_status", "status": "failed", "message": text}
     elif run.trigger_type == SessionOrigin.CHAT:
         message = run.error_message if run.error_message in _CHAT_ERROR_MESSAGES else RUN_FAILED_MESSAGE
         # A user cancel and an interrupt (stale takeover / process shutdown) are neutral,
@@ -102,7 +103,7 @@ def _marker(run: Run) -> dict[str, Any] | None:
         message = RUN_FAILED_MESSAGE
         aborted = False
     status: RunStatusValue = "aborted" if aborted else "failed"
-    marker = {"id": marker_id(run), "role": "run_status", "status": status, "message": message}
+    marker = {"id": marker_id(run), "role": "run_status", "status": status, "message": gettext(message)}
     if message == CANCELLED_BY_USER_MESSAGE:
         marker["silent"] = True
     return marker

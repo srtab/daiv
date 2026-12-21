@@ -58,7 +58,7 @@ Context:
         {% if session.run_spend or session.run_spend_floor %}<span class="session-num hidden lg:inline" data-testid="session-cost">{% cost_text session.run_spend session.run_spend_floor %}</span>{% endif %}
         <span class="session-num session-age session-row__hint" title="{{ session.last_active_at|date:'DATETIME_FORMAT' }}">{{ session.last_active_at|short_age }}</span>
         {% if session.user %}
-        <span class="session-row__hint hidden sm:flex">{% include "accounts/_avatar.html" with user=session.user label="Owner" %}</span>
+        <span class="session-row__hint hidden sm:flex">{% include "accounts/_avatar.html" with user=session.user label=_("Owner") %}</span>
         {% elif session.external_username %}
         <span class="hidden text-[12px] text-text-faint sm:inline">{{ session.external_username }}</span>
         {% endif %}

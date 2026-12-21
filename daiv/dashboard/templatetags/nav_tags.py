@@ -38,7 +38,7 @@ def compact_time(moment: datetime) -> str:
     delta = moment - timezone.now()
     distance = abs(delta)
     if distance >= _WEEK:
-        return date_format(timezone.localtime(moment), "M j")
+        return date_format(timezone.localtime(moment), "MONTH_DAY_FORMAT")
     if distance >= timedelta(days=1):
         short = gettext("%(count)dd") % {"count": distance.days}
     elif distance >= timedelta(hours=1):

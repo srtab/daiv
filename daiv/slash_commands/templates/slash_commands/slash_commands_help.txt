@@ -1,10 +1,10 @@
-{% autoescape off %}### 🤖 {{ bot_name }} Slash Commands
+{% load i18n %}{% autoescape off %}### 🤖 {% blocktranslate %}{{ bot_name }} Slash Commands{% endblocktranslate %}
 
-| Command | Description |
+| {% translate "Command" %} | {% translate "Description" %} |
 |---------|-------------|
 {% for action in actions %}{{ action }}
 {% endfor %}
 
-You can **invoke slash commands**, either by:
-- Using the slash command: `{% if need_mention_to_invoke %}@{{ bot_username }} {% endif %}/command-name [arguments]`
-- Asking me to perform a task that matches the command's description (I'll automatically invoke the appropriate command){% endautoescape %}
+{% translate "You can **invoke slash commands**, either by:" %}
+- {% translate "Using the slash command:" %} `{% if need_mention_to_invoke %}@{{ bot_username }} {% endif %}{% translate "/command-name [arguments]" %}`
+- {% translate "Asking me to perform a task that matches the command's description (I'll automatically invoke the appropriate command)" %}{% endautoescape %}

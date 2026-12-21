@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load static %}
+{% load i18n static %}
 
-{% block title %}Sign in with email — DAIV{% endblock %}
+{% block title %}{% translate "Sign in with email" %} — DAIV{% endblock %}
 
 {% block meta_description %}{% endblock %}
 
@@ -15,11 +15,12 @@
         <!-- Logo -->
         <div class="animate-fade-up auth-logo">
             <img src="{% static 'accounts/img/logo.svg' %}" alt="DAIV" class="h-10">
-            <p class="auth-lede">Enter your email to sign in</p>
+            <p class="auth-lede">{% translate "Enter your email to sign in" %}</p>
         </div>
 
         <form method="post" class="animate-fade-up" style="animation-delay: 100ms">
             {% csrf_token %}
+            {{ redirect_field }}
             <div class="space-y-3">
                 {% for field in form %}
                 <div>
@@ -31,17 +32,17 @@
                            id="{{ field.id_for_label }}"
                            value="{{ field.value|default:'' }}"
                            {% if field.field.required %}required{% endif %}
-                           placeholder="you@company.com" class="py-3">
+                           placeholder="{% translate "you@company.com" %}" class="py-3">
                 </div>
                 {% endfor %}
                 <button type="submit" class="btn-accent w-full px-4 py-3">
-                    Send login code
+                    {% translate "Send login code" %}
                 </button>
             </div>
         </form>
 
         <p class="animate-fade-up mt-6 text-center text-[14px]" style="animation-delay: 180ms">
-            <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
+            <a href="{% url 'account_login' %}" class="auth-link">{% translate "Back to sign in" %}</a>
         </p>
     </div>
 </div>

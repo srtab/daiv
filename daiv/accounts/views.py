@@ -8,6 +8,8 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils import translation
+from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
 
@@ -17,6 +19,7 @@ from accounts.emails import send_welcome_email
 from accounts.filters import UserFilter
 from accounts.forms import (
     APIKeyCreateForm,
+    PreferencesForm,
     ServiceAccountAPIKeyCreateForm,
     ServiceAccountNameForm,
     UserCreateForm,
@@ -122,14 +125,14 @@ class APIKeyActions:
             key, prefix, hashed_key = APIKey.objects.key_generator.generate()
             APIKey.objects.create(user=user, name=name, prefix=prefix, hashed_key=hashed_key, expires_at=expires_at)
         except IntegrityError:
-            messages.error(self.request, "Failed to create API key due to a conflict. Please try again.")
+            messages.error(self.request, gettext("Failed to create API key due to a conflict. Please try again."))
             return
         except Exception:
             logger.exception("Unexpected error creating API key for user %s", user.pk)
-            messages.error(self.request, "An unexpected error occurred. Please try again.")
+            messages.error(self.request, gettext("An unexpected error occurred. Please try again."))
             return
         self.request.session["new_api_key"] = key
-        messages.success(self.request, f"API key '{name}' created.")
+        messages.success(self.request, gettext("API key '%(name)s' created.") % {"name": name})
 
     def report_invalid(self, form) -> None:
         for error in form.errors.values():
@@ -137,10 +140,10 @@ class APIKeyActions:
 
     def revoke(self, api_key: APIKey) -> None:
         if api_key.revoked:
-            messages.info(self.request, f"API key '{api_key.name}' was already revoked.")
+            messages.info(self.request, gettext("API key '%(name)s' was already revoked.") % {"name": api_key.name})
             return
         api_key.revoke()
-        messages.success(self.request, f"API key '{api_key.name}' revoked.")
+        messages.success(self.request, gettext("API key '%(name)s' revoked.") % {"name": api_key.name})
 
 
 class APIKeyCreateView(LoginRequiredMixin, View):
@@ -159,10 +162,27 @@ class APIKeyRevokeView(LoginRequiredMixin, View):
         qs = APIKey.objects.all() if request.user.is_admin else APIKey.objects.filter(user=request.user)
         api_key = qs.filter(pk=pk).first()
         if api_key is None:
-            messages.error(request, "API key not found.")
+            messages.error(request, gettext("API key not found."))
         else:
             APIKeyActions(request).revoke(api_key)
         return redirect("api_keys")
+
+
+class PreferencesView(LoginRequiredMixin, UpdateView):
+    """A person's own settings. The success message is built in the language just saved, as the reloaded page is."""
+
+    form_class = PreferencesForm
+    template_name = "accounts/preferences.html"
+    success_url = reverse_lazy("preferences")
+
+    def get_object(self, queryset=None):
+        return self.request.user
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        with translation.override(self.object.reader_language):
+            messages.success(self.request, gettext("Preferences saved."))
+        return response
 
 
 # ---------------------------------------------------------------------------
@@ -219,17 +239,23 @@ class UserCreateView(BreadcrumbMixin, AdminRequiredMixin, CreateView):
         login_url = self.request.build_absolute_uri(reverse("account_login"))
         email_sent = send_welcome_email(self.object, login_url)
         if email_sent:
-            messages.success(self.request, f"User '{self.object.email}' created. A welcome email has been sent.")
+            messages.success(
+                self.request,
+                gettext("User '%(email)s' created. A welcome email has been sent.") % {"email": self.object.email},
+            )
         else:
             messages.warning(
                 self.request,
-                f"User '{self.object.email}' created, but the welcome email could not be sent."
-                " Please notify the user manually.",
+                gettext(
+                    "User '%(email)s' created, but the welcome email could not be sent."
+                    " Please notify the user manually."
+                )
+                % {"email": self.object.email},
             )
         return response
 
     def get_breadcrumbs(self):
-        return [{"label": "Users", "url": reverse("user_list")}, {"label": "New user", "url": None}]
+        return [{"label": gettext("Users"), "url": reverse("user_list")}, {"label": gettext("New user"), "url": None}]
 
 
 class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
@@ -254,7 +280,10 @@ class ServiceAccountCreateView(BreadcrumbMixin, AdminRequiredMixin, FormView):
         return redirect("service_account_detail", pk=account.pk)
 
     def get_breadcrumbs(self):
-        return [{"label": "Users", "url": reverse("user_list")}, {"label": "Create service account", "url": None}]
+        return [
+            {"label": gettext("Users"), "url": reverse("user_list")},
+            {"label": gettext("Create service account"), "url": None},
+        ]
 
 
 class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, UpdateView):
@@ -264,7 +293,7 @@ class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, U
     form_class = UserUpdateForm
     template_name = "accounts/user_form.html"
     success_url = reverse_lazy("user_list")
-    success_message = "User '%(email)s' updated."
+    success_message = gettext_lazy("User '%(email)s' updated.")
 
     def get(self, request, *args, **kwargs):
         return self._service_account_redirect() or super().get(request, *args, **kwargs)
@@ -293,22 +322,21 @@ class UserUpdateView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, U
         return context
 
     def get_breadcrumbs(self):
-        return [{"label": "Users", "url": reverse("user_list")}, {"label": self.object.email, "url": None}]
+        return [{"label": gettext("Users"), "url": reverse("user_list")}, {"label": self.object.email, "url": None}]
 
 
 class UserDeleteView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, DeleteView):
     model = User
     template_name = "accounts/user_confirm_delete.html"
     success_url = reverse_lazy("user_list")
-    success_message = "User deleted."
 
     def post(self, request, *args, **kwargs):
         user = self.get_object()
         if user.pk == request.user.pk:
-            messages.error(request, "You cannot delete your own account.")
+            messages.error(request, gettext("You cannot delete your own account."))
             return redirect("user_list")
         if user.is_last_active_admin():
-            messages.error(request, "Cannot delete the last admin. Promote another user first.")
+            messages.error(request, gettext("Cannot delete the last admin. Promote another user first."))
             return redirect("user_list")
         return super().post(request, *args, **kwargs)
 
@@ -321,15 +349,19 @@ class UserDeleteView(BreadcrumbMixin, SuccessMessageMixin, AdminRequiredMixin, D
 
     def get_success_message(self, cleaned_data: dict) -> str:
         if self.object.is_service_account:
-            return f'Service account "{self.object.name}" deleted.'
-        return f"User '{self.object.email}' deleted."
+            return gettext('Service account "%(name)s" deleted.') % {"name": self.object.name}
+        return gettext("User '%(email)s' deleted.") % {"email": self.object.email}
 
     def get_breadcrumbs(self):
         if self.object.is_service_account:
             account = {"label": self.object.name, "url": reverse("service_account_detail", args=[self.object.pk])}
         else:
             account = {"label": self.object.email, "url": reverse("user_update", args=[self.object.pk])}
-        return [{"label": "Users", "url": reverse("user_list")}, account, {"label": "Delete", "url": None}]
+        return [
+            {"label": gettext("Users"), "url": reverse("user_list")},
+            account,
+            {"label": gettext("Delete"), "url": None},
+        ]
 
 
 class ServiceAccountAPIKeyCreateView(AdminRequiredMixin, View):
@@ -349,7 +381,7 @@ class ServiceAccountAPIKeyRevokeView(AdminRequiredMixin, View):
         account = get_object_or_404(User.objects.service_accounts(), pk=pk)
         api_key = APIKey.objects.filter(pk=key_pk, user=account).first()
         if api_key is None:
-            messages.error(request, "API key not found.")
+            messages.error(request, gettext("API key not found."))
         else:
             APIKeyActions(request).revoke(api_key)
         return redirect("service_account_detail", pk=account.pk)
@@ -389,7 +421,11 @@ class UserPasskeyRemoveView(AdminRequiredMixin, View):
             Authenticator, pk=authenticator_pk, user_id=user.pk, type=Authenticator.Type.WEBAUTHN
         )
         name = _remove_user_passkey(request, user, authenticator)
-        messages.success(request, f"Passkey '{name}' removed from '{user.email}'. The user has been notified.")
+        messages.success(
+            request,
+            gettext("Passkey '%(name)s' removed from '%(email)s'. The user has been notified.")
+            % {"name": name, "email": user.email},
+        )
         return redirect("user_update", pk=user.pk)
 
 
@@ -405,13 +441,16 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
             Authenticator.objects.filter(user_id=user.pk, type=Authenticator.Type.WEBAUTHN).order_by("created_at")
         )
         if not authenticators:
-            messages.info(request, f"'{user.email}' has no passkeys to remove.")
+            messages.info(request, gettext("'%(email)s' has no passkeys to remove.") % {"email": user.email})
             return redirect("user_update", pk=user.pk)
         # One notification per removed key; the recipient is resolved once, not once per key.
         email = EmailAddress.objects.get_primary_email(user) or user.email
         for authenticator in authenticators:
             _remove_user_passkey(request, user, authenticator, email=email)
-        messages.success(
-            request, f"Removed {len(authenticators)} passkey(s) from '{user.email}'. The user has been notified."
+        removed = ngettext(
+            "Removed %(count)d passkey from '%(email)s'. The user has been notified.",
+            "Removed %(count)d passkeys from '%(email)s'. The user has been notified.",
+            len(authenticators),
         )
+        messages.success(request, removed % {"count": len(authenticators), "email": user.email})
         return redirect("user_update", pk=user.pk)

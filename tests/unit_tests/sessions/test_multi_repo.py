@@ -277,6 +277,14 @@ async def test_a_hand_off_over_the_limit_is_refused_before_admission(member_user
     assert await Run.objects.acount() == 0
 
 
+async def test_a_hand_off_limit_of_one_is_named_in_the_singular(member_user, enqueue):
+    with (
+        patch("sessions.validators.site_settings", MagicMock(jobs_max_handoff_repositories=1)),
+        pytest.raises(AdmissionError, match=r"^At most 1 repository allowed per submission\.$"),
+    ):
+        await _submit_jobs(member_user, [RepoTarget("g/r0"), RepoTarget("g/r1")], shared=False, thread_id=None)
+
+
 async def test_a_shared_session_is_held_to_the_session_limit_not_the_hand_off_one(member_user, enqueue):
     admission = MagicMock(targets=[RepoTarget("g/r0")], agent_model="", agent_thinking_level="", mcp_overrides=None)
     with (

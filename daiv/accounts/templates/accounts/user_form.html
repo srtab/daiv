@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
-{% load icon_tags static %}
+{% load i18n icon_tags static %}
 
-{% block title %}{% if object %}Edit User{% else %}Create User{% endif %} — DAIV{% endblock %}
+{% block title %}{% if object %}{% translate "Edit User" %}{% else %}{% translate "Create User" %}{% endif %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-3xl{% endblock %}
 
@@ -11,9 +11,9 @@
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}Edit user{% else %}Create user{% endif %}</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit user" %}{% else %}{% translate "Create user" %}{% endif %}</h1>
     <p class="page-lede">
-        {% if object %}Update {{ object.email }}.{% else %}Add a new user to DAIV. They will receive a welcome email.{% endif %}
+        {% if object %}{% blocktranslate with email=object.email %}Update {{ email }}.{% endblocktranslate %}{% else %}{% translate "Add a new user to DAIV. They will receive a welcome email." %}{% endif %}
     </p>
 </div>
 
@@ -34,9 +34,9 @@
 
             <!-- Name -->
             <div>
-                <label for="id_name" class="field-label">Name</label>
+                <label for="id_name" class="field-label">{% translate "Name" %}</label>
                 <input type="text" name="name" id="id_name" value="{{ form.name.value|default:'' }}" maxlength="128"
-                       placeholder="Full name" class="mt-2">
+                       placeholder="{% translate "Full name" %}" class="mt-2">
                 {% if form.name.errors %}
                 <p class="field-error">{{ form.name.errors.0 }}</p>
                 {% endif %}
@@ -44,9 +44,9 @@
 
             <!-- Email -->
             <div class="mt-5">
-                <label for="id_email" class="field-label">Email <span class="text-status-fail">*</span></label>
+                <label for="id_email" class="field-label">{% translate "Email" %} <span class="text-status-fail">*</span></label>
                 <input type="email" name="email" id="id_email" value="{{ form.email.value|default:'' }}" required
-                       placeholder="user@example.com" class="mt-2">
+                       placeholder="{% translate "user@example.com" %}" class="mt-2">
                 {% if form.email.errors %}
                 <p class="field-error">{{ form.email.errors.0 }}</p>
                 {% endif %}
@@ -54,15 +54,15 @@
 
             <!-- Role -->
             <div class="mt-5">
-                <label for="id_role" class="field-label">Role</label>
+                <label for="id_role" class="field-label">{% translate "Role" %}</label>
                 <select name="role" id="id_role" class="mt-2">
-                    <option value="member" {% if form.role.value == 'member' or not form.role.value %}selected{% endif %}>Member</option>
-                    <option value="admin" {% if form.role.value == 'admin' %}selected{% endif %}>Admin</option>
+                    <option value="member" {% if form.role.value == 'member' or not form.role.value %}selected{% endif %}>{% translate "Member" %}</option>
+                    <option value="admin" {% if form.role.value == 'admin' %}selected{% endif %}>{% translate "Admin" %}</option>
                 </select>
                 {% if form.role.errors %}
                 <p class="field-error">{{ form.role.errors.0 }}</p>
                 {% endif %}
-                <p class="field-help">Admins can manage users. Members can access the dashboard, API keys, and MCP.</p>
+                <p class="field-help">{% translate "Admins can manage users. Members can access the dashboard, API keys, and MCP." %}</p>
             </div>
 
             {% if object %}
@@ -71,26 +71,26 @@
                 <label class="flex items-center gap-3 cursor-pointer">
                     <input type="hidden" name="is_active" value="false">
                     <input type="checkbox" name="is_active" value="true" {% if form.is_active.value %}checked{% endif %}>
-                    <span class="text-[14px] font-medium text-text-muted">Active</span>
+                    <span class="text-[14px] font-medium text-text-muted">{% translate "Active" %}</span>
                 </label>
                 {% if form.is_active.errors %}
                 <p class="field-error">{{ form.is_active.errors.0 }}</p>
                 {% endif %}
-                <p class="field-help">Inactive users cannot sign in.</p>
+                <p class="field-help">{% translate "Inactive users cannot sign in." %}</p>
             </div>
             {% endif %}
 
             <!-- Actions -->
             <div class="mt-8 flex items-center gap-3">
                 <button type="submit" class="btn-accent">
-                    {% if object %}Save changes{% else %}Create user{% endif %}
+                    {% if object %}{% translate "Save changes" %}{% else %}{% translate "Create user" %}{% endif %}
                 </button>
                 <a href="{% url 'user_list' %}" class="btn-secondary">
-                    Cancel
+                    {% translate "Cancel" %}
                 </a>
                 {% if object %}
                 <a href="{% url 'user_delete' object.pk %}" class="btn-danger-outline ml-auto">
-                    Delete user
+                    {% translate "Delete user" %}
                 </a>
                 {% endif %}
             </div>
@@ -101,19 +101,22 @@
           <div class="panel mt-6">
               <div class="flex items-center justify-between gap-4">
                   <div>
-                      <h2 class="text-base font-semibold text-text-strong">Passkeys</h2>
+                      <h2 class="text-base font-semibold text-text-strong">{% translate "Passkeys" %}</h2>
                       <p class="mt-1 text-sm text-text-muted">
+                          {% blocktranslate trimmed %}
                           Passkeys this user can sign in with. Removing one does not lock the user out —
                           email sign-in always remains available.
+                          {% endblocktranslate %}
                       </p>
                   </div>
                   {% if passkeys %}
                   <form method="post" action="{% url 'user_passkeys_reset' object.pk %}" class="shrink-0">
                       {% csrf_token %}
                       <button type="submit"
-                              onclick="return confirm('Remove all passkeys for \'{{ object.email|escapejs }}\'? The user will be notified by email.')"
+                              data-confirm="{% blocktranslate with email=object.email %}Remove all passkeys for '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
+                              onclick="return confirm(this.dataset.confirm)"
                               class="btn-danger-outline">
-                          Reset all
+                          {% translate "Reset all" %}
                       </button>
                   </form>
                   {% endif %}
@@ -126,19 +129,20 @@
                       <div class="min-w-0 flex-1">
                           <span class="text-[15px] font-medium text-text-strong">{{ passkey }}</span>
                           <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
-                              <span>Added {{ passkey.created_at|date:"M j, Y" }}</span>
+                              <span>{% blocktranslate with date=passkey.created_at|date:"DATE_FORMAT" %}Added {{ date }}{% endblocktranslate %}</span>
                               {% if passkey.last_used_at %}
                               <span>&middot;</span>
-                              <span>Last used {{ passkey.last_used_at|timesince }} ago</span>
+                              <span>{% blocktranslate with ago=passkey.last_used_at|timesince %}Last used {{ ago }} ago{% endblocktranslate %}</span>
                               {% endif %}
                           </div>
                       </div>
                       <form method="post" action="{% url 'user_passkey_remove' object.pk passkey.pk %}" class="shrink-0">
                           {% csrf_token %}
                           <button type="submit"
-                                  onclick="return confirm('Remove passkey \'{{ passkey|escapejs }}\' from \'{{ object.email|escapejs }}\'? The user will be notified by email.')"
+                                  data-confirm="{% blocktranslate with email=object.email %}Remove passkey '{{ passkey }}' from '{{ email }}'? The user will be notified by email.{% endblocktranslate %}"
+                                  onclick="return confirm(this.dataset.confirm)"
                                   class="btn-danger-outline btn-sm">
-                              Remove
+                              {% translate "Remove" %}
                           </button>
                       </form>
                   </div>
@@ -146,8 +150,8 @@
               </div>
               {% else %}
               <div class="empty-state empty-state--compact mt-4">
-                  <p class="empty-state__title">No passkeys.</p>
-                  <p class="empty-state__body">The user can add one under Security &rarr; Passkeys.</p>
+                  <p class="empty-state__title">{% translate "No passkeys." %}</p>
+                  <p class="empty-state__body">{% translate "The user can add one under Security &rarr; Passkeys." %}</p>
               </div>
               {% endif %}
           </div>

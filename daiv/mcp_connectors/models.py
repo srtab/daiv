@@ -10,6 +10,7 @@ from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
@@ -99,7 +100,7 @@ class MCPServer(TimeStampedModel):
     the 0002 migration and ignored thereafter."""
 
     class Source(models.TextChoices):
-        BUILTIN = "builtin", _("Built-in")
+        BUILTIN = "builtin", pgettext_lazy("server", "Built-in")
         CUSTOM = "custom", _("Custom")
 
     class Transport(models.TextChoices):
@@ -107,7 +108,7 @@ class MCPServer(TimeStampedModel):
         SSE = "sse", _("SSE")
 
     class FilterMode(models.TextChoices):
-        NONE = "none", _("None")
+        NONE = "none", pgettext_lazy("tool filter", "None")
         ALLOW = "allow", _("Allow only listed tools")
         BLOCK = "block", _("Block listed tools")
 
@@ -115,8 +116,8 @@ class MCPServer(TimeStampedModel):
         # Modes for entries in the JSON ``headers`` list (not a DB field): LITERAL stores the
         # value verbatim; ENV_REF stores an env-var name resolved at runtime. Single source of
         # truth for the mode strings shared by the form, services, and views.
-        LITERAL = "literal", "literal"
-        ENV_REF = "env_ref", "env_ref"
+        LITERAL = "literal", _("literal")
+        ENV_REF = "env_ref", _("env_ref")
 
     class Visibility(models.TextChoices):
         GLOBAL = "global", _("Global")

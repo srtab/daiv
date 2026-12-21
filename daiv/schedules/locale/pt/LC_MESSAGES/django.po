@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 02:53+0000\n"
+"POT-Creation-Date: 2026-12-20 19:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -67,6 +67,10 @@ msgstr "Todos os dias úteis"
 msgid "Every %(days)s"
 msgstr "Todas as %(days)s"
 
+#, python-brace-format
+msgid "{account}'s runs reach the subscribers on {account}'s page, so its schedules take no subscribers."
+msgstr "As execuções de {account} chegam aos subscritores na página de {account}, por isso os seus agendamentos não aceitam subscritores."
+
 msgid "This schedule already ran once. Duplicate it to run it again."
 msgstr "Este agendamento já foi executado uma vez. Duplique-o para o executar novamente."
 
@@ -93,6 +97,9 @@ msgstr "Relatar"
 
 msgid "No repository access"
 msgstr "Sem acesso ao repositório"
+
+msgid "Owner's default model unavailable"
+msgstr "Modelo predefinido do proprietário indisponível"
 
 msgid "Unexpected error"
 msgstr "Erro inesperado"
@@ -234,6 +241,9 @@ msgstr "erro de lançamento"
 msgid "dispatch error repositories"
 msgstr "repositórios do erro de lançamento"
 
+msgid "dispatch error model"
+msgstr "modelo do erro de despacho"
+
 msgid "muted"
 msgstr "silenciado"
 
@@ -268,11 +278,23 @@ msgid "Scheduled Jobs"
 msgstr "Tarefas Agendadas"
 
 #, python-brace-format
+msgid "{account} can't reach {repos}"
+msgstr "{account} não consegue aceder a {repos}"
+
+#, python-brace-format
 msgid "Couldn't confirm the owner's write access to {repos}"
 msgstr "Não foi possível confirmar o acesso de escrita do proprietário a {repos}"
 
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available"
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
+
 msgid "The last run couldn't start because of an unexpected error"
 msgstr "A última execução não arrancou devido a um erro inesperado"
+
+#, python-brace-format
+msgid "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a model on this schedule."
+msgstr "O modelo predefinido de {account}, {model}, já não está disponível. Escolha outro na página de {account} ou defina um modelo neste agendamento."
 
 msgid "DAIV tries again at the next scheduled time."
 msgstr "O DAIV volta a tentar na próxima hora agendada."
@@ -282,6 +304,9 @@ msgstr "Era um agendamento único, por isso não volta a tentar por si só. Para
 
 msgid "It's paused, so it won't try again until it's enabled."
 msgstr "Está em pausa, por isso não volta a tentar até ser ativado."
+
+msgid "ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)"
+msgstr "O run_at do agendamento ONCE já passou; não é possível rearmá-lo (use Duplicar)"
 
 msgid "description"
 msgstr "descrição"
@@ -316,8 +341,12 @@ msgstr "Data e hora"
 msgid "Cron expression"
 msgstr "Expressão cron"
 
+msgid "minute hour dom month dow"
+msgstr "minuto hora dia-do-mês mês dia-da-semana"
+
+msgctxt "schedule days"
 msgid "On"
-msgstr "Em"
+msgstr "Nos dias"
 
 #, python-format
 msgid "Times are in the instance’s time zone, %(zone)s."
@@ -329,6 +358,18 @@ msgstr "Este agendamento não pode ser executado. Não iniciou nenhuma execuçã
 
 msgid "This schedule can't run. It hasn't started any runs yet."
 msgstr "Este agendamento não pode ser executado. Ainda não iniciou nenhuma execução."
+
+#, python-format
+msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add them on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove them from this schedule below."
+msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-os na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-os deste agendamento abaixo."
+
+#, python-format
+msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add it on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove it from this schedule below."
+msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-o deste agendamento abaixo."
+
+#, python-format
+msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."
+msgstr "O modelo predefinido de %(account)s, %(model)s, já não está disponível. Escolha outro na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou defina um modelo neste agendamento."
 
 #, python-format
 msgid "DAIV couldn't confirm that the owner, %(owner)s, has write access to %(repos)s. Schedules run with their owner's repository permissions."
@@ -352,6 +393,15 @@ msgstr "Não será executado até o retomar."
 
 msgid "No runs to come."
 msgstr "Sem execuções previstas."
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Remove __LABEL__"
+msgstr "Remover __LABEL__"
 
 msgid "Subscribers"
 msgstr "Subscritores"
@@ -390,6 +440,9 @@ msgstr "Nenhum modelo corresponde à sua pesquisa."
 msgid "one run per repository · up to %(max)s"
 msgstr "uma execução por repositório · até %(max)s"
 
+msgid "Delete Schedule"
+msgstr "Eliminar Agendamento"
+
 msgid "Delete schedule"
 msgstr "Eliminar agendamento"
 
@@ -398,7 +451,7 @@ msgstr "Esta ação não pode ser anulada."
 
 #, python-format
 msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
-msgstr "Tem a certeza de que quer eliminar <strong>%(name)s</strong>?"
+msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
 
 #, python-format
 msgid "%(count)s repositories"
@@ -431,11 +484,8 @@ msgid_plural "%(counter)s repositories"
 msgstr[0] "%(counter)s repositório"
 msgstr[1] "%(counter)s repositórios"
 
-msgid "Duplicate"
-msgstr "Duplicar"
-
 msgid "Running"
-msgstr "Em execução"
+msgstr "A executar"
 
 msgid "Run now"
 msgstr "Executar agora"
@@ -460,9 +510,6 @@ msgstr "Tarefa"
 
 msgid "Every run of this schedule, once you save"
 msgstr "Todas as execuções deste agendamento, depois de guardar"
-
-msgid "Every schedule made from this template, once you save"
-msgstr "Todos os agendamentos criados a partir deste modelo, depois de guardar"
 
 msgid "Prompt"
 msgstr "Prompt"
@@ -490,6 +537,10 @@ msgstr "Uma execução destina-se a alterar o código, normalmente abrindo um me
 
 msgid "A run writes a report and never flags findings."
 msgstr "Uma execução escreve um relatório e nunca assinala resultados."
+
+#, python-format
+msgid "%(account)s's runs reach the subscribers on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>."
+msgstr "As execuções de %(account)s chegam aos subscritores na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a>."
 
 msgid "Mute notifications"
 msgstr "Silenciar notificações"
@@ -542,6 +593,9 @@ msgstr "A partir do modelo “%(template)s”"
 msgid "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save."
 msgstr "Não é possível retomar este agendamento. As suas definições podem ser inválidas: corrija-as e guarde."
 
+msgid "Delete Template"
+msgstr "Eliminar Modelo"
+
 msgid "Delete template"
 msgstr "Eliminar modelo"
 
@@ -552,20 +606,48 @@ msgstr "Esta ação não pode ser anulada. Os agendamentos existentes não são 
 msgid "Delete template <strong>%(name)s</strong>?"
 msgstr "Eliminar o modelo <strong>%(name)s</strong>?"
 
+msgid "Edit Template"
+msgstr "Editar Modelo"
+
+msgid "New Template"
+msgstr "Novo Modelo"
+
+msgid "Edit template"
+msgstr "Editar modelo"
+
+msgid "New template"
+msgstr "Novo modelo"
+
+#, python-format
+msgid "Update \"%(name)s\"."
+msgstr "Atualize \"%(name)s\"."
+
+msgid "Create a reusable schedule blueprint."
+msgstr "Crie um modelo reutilizável de agendamento."
+
+msgid "Description"
+msgstr "Descrição"
+
+msgid "Shown in the picker."
+msgstr "Mostrada no seletor."
+
+msgid "Every schedule made from this template, once you save"
+msgstr "Todos os agendamentos criados a partir deste modelo, depois de guardar"
+
 #, python-format
 msgid "Up to %(max)s repository. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
 msgid_plural "Up to %(max)s repositories. Repositories selected here pre-fill the schedule picker. Leave empty to let users choose."
 msgstr[0] "Até %(max)s repositório. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 msgstr[1] "Até %(max)s repositórios. Os repositórios selecionados aqui preenchem previamente o seletor do agendamento. Deixe vazio para permitir que os utilizadores escolham."
 
+msgid "Create template"
+msgstr "Criar modelo"
+
 msgid "Schedule templates"
 msgstr "Modelos de agendamento"
 
 msgid "Reusable blueprints that any user can start a schedule from."
 msgstr "Modelos reutilizáveis a partir dos quais qualquer utilizador pode iniciar um agendamento."
-
-msgid "New template"
-msgstr "Novo modelo"
 
 #, python-format
 msgid "Edit %(name)s"
@@ -578,15 +660,69 @@ msgstr "Eliminar %(name)s"
 msgid "No templates yet. Create one to share with your team."
 msgstr "Ainda não há modelos. Crie um para partilhar com a sua equipa."
 
-msgid "Picked in"
-msgstr "Escolhido em"
+#, python-format
+msgid "Schedule '%(name)s' created."
+msgstr "Agendamento '%(name)s' criado."
 
-msgid "Switched off in"
-msgstr "Desativado em"
+#, python-format
+msgid "Schedule '%(name)s' updated."
+msgstr "Agendamento '%(name)s' atualizado."
 
 #, python-format
 msgid "This schedule lists more repositories than the %(limit)s a schedule can take. Edit it to remove some, then pause or resume it."
 msgstr "Este agendamento lista mais repositórios do que os %(limit)s que um agendamento pode aceitar. Edite-o para remover alguns e depois pause-o ou retome-o."
+
+#, python-format
+msgid "Schedule '%(name)s' already ran once. Duplicate it to run it again."
+msgstr "O agendamento '%(name)s' já foi executado uma vez. Duplique-o para o executar novamente."
+
+#, python-format
+msgid "Schedule '%(name)s' was not triggered: %(cause)s"
+msgstr "O agendamento '%(name)s' não foi acionado: %(cause)s"
+
+#, python-format
+msgid "Failed to trigger schedule '%(name)s'. Please try again."
+msgstr "Não foi possível acionar o agendamento '%(name)s'. Tente novamente."
+
+#, python-format
+msgid "Schedule '%(name)s' triggered with failures: %(repos)s."
+msgstr "Agendamento '%(name)s' acionado com falhas: %(repos)s."
+
+#, python-format
+msgid "Schedule '%(name)s' triggered successfully."
+msgstr "Agendamento '%(name)s' acionado com sucesso."
+
+msgid "Switched off in"
+msgstr "Desativado em"
+
+msgid "Picked in"
+msgstr "Escolhido em"
+
+#, python-format
+msgid "You are no longer subscribed to '%(name)s'."
+msgstr "Deixou de estar subscrito a '%(name)s'."
+
+#, python-format
+msgid "Schedule '%(name)s' deleted."
+msgstr "Agendamento '%(name)s' eliminado."
+
+msgid "Templates"
+msgstr "Modelos"
+
+#, python-format
+msgid "Template '%(name)s' created."
+msgstr "Modelo '%(name)s' criado."
+
+#, python-format
+msgid "Template '%(name)s' updated."
+msgstr "Modelo '%(name)s' atualizado."
+
+#, python-format
+msgid "Template '%(name)s' deleted."
+msgstr "Modelo '%(name)s' eliminado."
+
+#~ msgid "Schedule deleted."
+#~ msgstr "Agendamento eliminado."
 
 #~ msgid "notify on"
 #~ msgstr "notificar em"
@@ -602,44 +738,3 @@ msgstr "Este agendamento lista mais repositórios do que os %(limit)s que um age
 
 #~ msgid "From template"
 #~ msgstr "A partir de modelo"
-
-#~ msgid "Create blank schedule"
-#~ msgstr "Criar agendamento em branco"
-
-#, python-brace-format
-msgid "{account} can't reach {repos}"
-msgstr "{account} não consegue aceder a {repos}"
-
-#, python-brace-format
-msgid "{account}'s runs reach the subscribers on {account}'s page, so its schedules take no subscribers."
-msgstr "As execuções de {account} chegam aos subscritores na página de {account}, por isso os seus agendamentos não aceitam subscritores."
-
-#, python-format
-msgid "%(account)s's runs reach the subscribers on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>."
-msgstr "As execuções de %(account)s chegam aos subscritores na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a>."
-
-#, python-format
-msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add them on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove them from this schedule below."
-msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-os na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-os deste agendamento abaixo."
-
-#, python-format
-msgid "%(account)s can't reach %(repos)s. A service account reaches only the repositories on its list that DAIV can reach. Add it on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or remove it from this schedule below."
-msgstr "%(account)s não consegue aceder a %(repos)s. Uma conta de serviço só acede aos repositórios da sua lista a que o DAIV consegue aceder. Adicione-o na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou remova-o deste agendamento abaixo."
-
-msgid "Owner's default model unavailable"
-msgstr "Modelo predefinido do proprietário indisponível"
-
-msgid "dispatch error model"
-msgstr "modelo do erro de despacho"
-
-#, python-brace-format
-msgid "{account}'s default model, {model}, is no longer available"
-msgstr "O modelo predefinido de {account}, {model}, já não está disponível"
-
-#, python-brace-format
-msgid "{account}'s default model, {model}, is no longer available. Pick another on {account}'s page, or set a model on this schedule."
-msgstr "O modelo predefinido de {account}, {model}, já não está disponível. Escolha outro na página de {account} ou defina um modelo neste agendamento."
-
-#, python-format
-msgid "%(account)s's default model, %(model)s, is no longer available. Pick another on <a href=\"%(account_url)s\" class=\"link\">%(account)s's page</a>, or set a model on this schedule."
-msgstr "O modelo predefinido de %(account)s, %(model)s, já não está disponível. Escolha outro na <a href=\"%(account_url)s\" class=\"link\">página de %(account)s</a> ou defina um modelo neste agendamento."

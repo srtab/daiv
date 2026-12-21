@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.utils import timezone
+from django.utils import timezone, translation
 
 import pytest
 
@@ -497,6 +497,20 @@ def test_job_frequency_summary(settings, fields, expected):
     settings.TIME_ZONE = "UTC"
 
     assert ScheduledJob(**fields).frequency_summary == expected
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"frequency": Frequency.WEEKDAYS, "time": time(9, 0)}, "09:00"),
+        ({"frequency": Frequency.ONCE, "run_at": datetime(2026, 12, 3, 14, 0, tzinfo=UTC)}, "03/12, 14:00"),
+    ],
+)
+def test_a_portuguese_frequency_summary_writes_its_date_day_first(settings, fields, expected):
+    settings.TIME_ZONE = "UTC"
+
+    with translation.override("pt"):
+        assert ScheduledJob(**fields).frequency_summary.endswith(expected)
 
 
 def test_job_repos_summary_counts_the_rest():

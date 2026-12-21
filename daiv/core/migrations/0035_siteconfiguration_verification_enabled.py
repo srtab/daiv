@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0033_site_configuration_time_zone")]
+    dependencies = [("core", "0034_site_configuration_language")]
 
     operations = [
         migrations.AddField(

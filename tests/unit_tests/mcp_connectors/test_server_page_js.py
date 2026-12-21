@@ -566,3 +566,12 @@ def test_one_hidden_status_line_announces_unsaved_changes(admin_client, admin_us
         "Unsaved changes",
         "",
     ]
+
+
+def test_the_tool_counts_are_written_in_the_pages_number_format():
+    names = [f"t{i}" for i in range(4000)]
+    init = {"toolNames": names, "filterMode": "allow", "filterItems": names[:1500]}
+
+    labels = _read("[toolsOnLabel, toolsFoundLabel, switchedOffLabel]", init, {})
+
+    assert labels == [["1,500 of 4,000 on", "4,000 tools found", "2,500 switched off"]]

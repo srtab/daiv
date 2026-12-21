@@ -2,6 +2,7 @@ import logging
 
 from django.contrib import messages
 from django.shortcuts import redirect
+from django.utils import translation
 from django.utils.translation import gettext as _
 
 from allauth.account.adapter import DefaultAccountAdapter
@@ -44,6 +45,16 @@ class AccountAdapter(DefaultAccountAdapter):
             messages.error(request, _("This account can't sign in."))
             return redirect("account_login")
         return super().pre_login(request, user, **kwargs)
+
+    def send_mail(self, template_prefix, email, context):
+        """Write the email in its reader's language: ``context["user"]``'s, else that of the user with the address,
+        else the instance default."""
+        from accounts.models import User
+
+        reader = context.get("user") or User.objects.filter(email__iexact=email).first()
+        language = reader.reader_language if reader is not None else site_settings.reader_language()
+        with translation.override(language):
+            super().send_mail(template_prefix, email, context)
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """

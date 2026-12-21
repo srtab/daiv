@@ -2,6 +2,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+from django.utils import translation
+
 import httpx
 import pytest
 from git import GitCommandError
@@ -21,6 +23,7 @@ from codebase.clients.checkout import CheckoutReport
 from codebase.repo_config import Checkout
 from tests.unit_tests.automation.agent.conftest import make_repo_handle
 from tests.unit_tests.conftest import FakeWorkspace, agent_settings
+from tests.unit_tests.translation_stub import catalog, shipped
 
 SETTINGS = agent_settings()
 
@@ -29,6 +32,7 @@ def _make_runtime(*, scope: Scope = Scope.ISSUE) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
+    runtime.context.replies_on_platform = False
     runtime.context.merge_request = None
     runtime.context.repository = Mock(slug="a/b")
     runtime.context.config = Mock(default_branch="main", checkout=Checkout())
@@ -63,6 +67,7 @@ def _build_runtime_for_prompt(*, scope: Scope = Scope.GLOBAL) -> Mock:
     runtime = Mock()
     runtime.context = Mock()
     runtime.context.scope = scope
+    runtime.context.replies_on_platform = False
     runtime.context.merge_request = None
     runtime.context.issue = None
     runtime.context.repository = Mock(slug="a/b")
@@ -228,6 +233,27 @@ class TestMergeRequestFromAFork:
         dispatched.assert_awaited_once_with(
             PUBLISH_RESULT_EVENT, publish_result_payload(status="not_published", repository="a/b")
         )
+
+    @pytest.mark.parametrize(
+        ("scope", "language"), [(Scope.MERGE_REQUEST, "pt"), (Scope.GLOBAL, "en")], ids=["platform", "web-chat"]
+    )
+    async def test_the_reply_is_in_the_instance_default_on_the_platform_and_english_in_web_chat(
+        self, dispatched, platform, portuguese_default, scope, language
+    ):
+        runtime = self._fork_runtime(platform)
+        runtime.context.scope = scope
+        noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
+        msgid = (
+            f"I didn't push these changes: this {noun} comes from a fork, and I never push to a {noun} from a fork, so "
+            f"nothing was committed or pushed. Apply the changes yourself, or ask me on a {noun} from a branch of this "
+            "repository."
+        )
+        mw = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=self._changed_workspace())
+
+        with catalog({msgid: "Não publiquei."}, code="pt"):
+            result = await mw.aafter_agent({"merge_request": None}, runtime)
+
+        assert result["messages"][0].content == {"pt": "Não publiquei.", "en": msgid}[language]
 
     @pytest.mark.parametrize(
         ("platform", "head_ref"),
@@ -503,7 +529,7 @@ class TestGitMiddleware:
             await middleware.aafter_agent({"merge_request": state_mr}, runtime)
 
         assert publisher.publish.await_args.kwargs["merge_request"] is (state_mr if keeps_mr else None)
-        assert [r.levelname for r in caplog.records] == levels
+        assert [r.levelname for r in caplog.records if r.name == "daiv.tools"] == levels
         if not keeps_mr:
             # The drop changes the run's outcome (a fresh MR instead of an update), so it must be
             # traceable to the MR and the ref that disagreed.
@@ -577,9 +603,9 @@ class TestGitMiddleware:
             "suspicious_paths": [],
         }
 
-    async def _publish_with(self, verification, *, created=False, published=True):
+    async def _publish_with(self, verification, *, created=False, published=True, scope=Scope.GLOBAL):
         mw = GitMiddleware(settings=SETTINGS, auto_commit_changes=True, workspace=FakeWorkspace())
-        runtime = _make_runtime(scope=Scope.GLOBAL)
+        runtime = _make_runtime(scope=scope)
         state = {"merge_request": None}
         if verification is not None:
             state["verification"] = verification
@@ -636,6 +662,21 @@ class TestGitMiddleware:
         assert message.content.startswith("### Verification\n")
         assert "- `make test` failed (exit 1)" in message.content
         assert "draft" not in message.content
+
+    @pytest.mark.parametrize(
+        ("scope", "language"), [(Scope.MERGE_REQUEST, "pt"), (Scope.GLOBAL, "en")], ids=["platform", "web-chat"]
+    )
+    async def test_the_report_reply_is_in_the_instance_default_on_the_platform_and_english_in_web_chat(
+        self, portuguese_default, scope, language
+    ):
+        pt = {"Verification": "Verificação"}
+
+        with catalog(pt, code="pt"), translation.override("en"):
+            _, result = await self._publish_with(self._verification("failed"), scope=scope)
+
+        [message] = result["messages"]
+        heading = {"pt": "Verificação", "en": "Verification"}[language]
+        assert message.content.startswith(f"### {heading}\n")
 
     @pytest.mark.parametrize(("created", "published"), [(True, True), (False, False)])
     async def test_after_agent_sends_no_report_reply_for_a_new_merge_request_or_nothing_published(
@@ -1179,6 +1220,7 @@ class TestGitMiddleware:
         runtime = Mock(
             context=SimpleNamespace(
                 scope=Scope.GLOBAL,
+                replies_on_platform=False,
                 merge_request=None,
                 issue=None,
                 repository=repository,
@@ -1608,6 +1650,39 @@ class TestExtraRepoPublish:
             f"I couldn't publish the changes in these repositories:\n- `g/mod`: {_SIBLING_ERROR.error}"
         )
 
+    @pytest.mark.parametrize(
+        ("scope", "replies_on_platform", "heading"),
+        [
+            (Scope.MERGE_REQUEST, False, "Não consegui publicar as alterações nestes repositórios:"),
+            (Scope.GLOBAL, True, "Não consegui publicar as alterações nestes repositórios:"),
+            (Scope.GLOBAL, False, "I couldn't publish the changes in these repositories:"),
+        ],
+        ids=["platform", "inbox-reply-on-the-platform", "web-chat"],
+    )
+    async def test_the_sibling_failure_list_is_in_the_instance_default_on_the_platform_and_english_in_web_chat(
+        self, portuguese_default, scope, replies_on_platform, heading
+    ):
+        mw = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace())
+        runtime = Mock(
+            context=RuntimeCtx(
+                bot_username="daiv",
+                repos=(make_repo_handle("g/app"), make_repo_handle("g/mod")),
+                scope=scope,
+                replies_on_platform=replies_on_platform,
+            )
+        )
+
+        with (
+            catalog(shipped("automation"), code="pt"),
+            patch("automation.agent.middlewares.git.apublish_extra_repos", AsyncMock(return_value=[_SIBLING_ERROR])),
+            patch("automation.agent.middlewares.git.GitChangePublisher") as main_cls,
+        ):
+            main_cls.return_value.publish = AsyncMock(return_value=PublishOutcome(merge_request=None, published=False))
+            result = await mw.aafter_agent({"merge_request": None}, runtime)
+
+        [notice] = result["messages"]
+        assert notice.content == f"{heading}\n- `g/mod`: {_SIBLING_ERROR.error}"
+
     async def test_a_turn_whose_siblings_all_published_adds_no_notice(self):
         mw = GitMiddleware(settings=SETTINGS, workspace=FakeWorkspace())
         published = RepoPublish(repo_id="g/mod", merge_request=None, published=True, current_ref="fix")
@@ -1968,11 +2043,15 @@ class TestKeptOutNotice:
         assert kept_out_notice(make_repo_handle("g/app"), KeptOut(), [], where="") is None
         assert kept_out_notice(make_repo_handle("g/app"), None, [], where="") is None
 
-    def test_a_pin_applied_or_left_gets_its_own_line(self):
+    @pytest.mark.parametrize(
+        ("git_platform", "noun"), [(GitPlatform.GITLAB, "merge request"), (GitPlatform.GITHUB, "pull request")]
+    )
+    def test_a_pin_applied_or_left_gets_its_own_line(self, git_platform, noun):
         from automation.agent.middlewares.git import kept_out_notice
         from codebase.clients.checkout import SubmoduleNote
 
         applied = _sub_handle("libs/core", "g/core", pinned="1a2b3c4d" + "0" * 32)
+        applied.client.git_platform = git_platform
         left = _sub_handle("libs/other", "g/other", note=SubmoduleNote.PIN_LEFT)
         root = replace(make_repo_handle("g/app"), submodules=(applied, left))
         pin = RepoPublish(
@@ -1987,7 +2066,7 @@ class TestKeptOutNotice:
         notice = kept_out_notice(root, None, [pin], where="")
 
         assert notice.split("\n\n") == [
-            "Updated the submodule `libs/core` to `1a2b3c4`, the commit its merge request in `g/core` was merged as.",
+            f"Updated the submodule `libs/core` to `1a2b3c4`, the commit its {noun} in `g/core` was merged as.",
             "Left the submodule `libs/other` as it is: this branch no longer records "
             "the commit DAIV pushed to `g/other`.",
         ]

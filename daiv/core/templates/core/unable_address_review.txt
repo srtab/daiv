@@ -1,6 +1,6 @@
-{% autoescape off %}{% if failure_message %}{{ failure_message }}{% else %}An unexpected error occurred while working on this {% if is_gitlab %}merge request{% else %}pull request{% endif %}.{% endif %}
+{% load i18n %}{% autoescape off %}{% if failure_message %}{{ failure_message }}{% elif is_gitlab %}{% translate "An unexpected error occurred while working on this merge request." %}{% else %}{% translate "An unexpected error occurred while working on this pull request." %}{% endif %}
 {% if draft_published %}
-To avoid losing progress, {{ bot_name }} committed the changes done so far.
+{% blocktranslate %}To avoid losing progress, {{ bot_name }} committed the changes done so far.{% endblocktranslate %}
 {% endif %}
 
-To have {{ bot_name }} resume, leave a new comment mentioning @{{ bot_username }}.{% endautoescape %}
+{% blocktranslate %}To have {{ bot_name }} resume, leave a new comment mentioning @{{ bot_username }}.{% endblocktranslate %}{% endautoescape %}

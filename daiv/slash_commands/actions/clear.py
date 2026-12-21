@@ -1,6 +1,8 @@
 import logging
 
 from django.conf import settings as django_settings
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from codebase.base import Scope
 from core.utils import generate_uuid
@@ -17,7 +19,7 @@ class ClearSlashCommand(SlashCommand):
     earlier context in the session's history.
     """
 
-    description: str = "Clear the conversation context and start fresh."
+    description = gettext_lazy("Clear the conversation context and start fresh.")
     resets_thread = True
 
     async def execute_for_agent(
@@ -41,7 +43,9 @@ class ClearSlashCommand(SlashCommand):
         elif self.scope == Scope.MERGE_REQUEST and merge_request_id is not None:
             thread_id = generate_uuid(f"{self.repo_id}:{self.scope.value}/{merge_request_id}")
         else:
-            return f"The /{self.command} command is only available for issues and merge requests."
+            return _("The %(command)s command is only available for issues and merge requests.") % {
+                "command": self.command_to_invoke
+            }
 
         from langgraph.checkpoint.redis import RedisSaver
 
@@ -49,7 +53,7 @@ class ClearSlashCommand(SlashCommand):
             with RedisSaver.from_conn_string(django_settings.DJANGO_REDIS_CHECKPOINT_URL) as checkpointer:
                 checkpointer.delete_thread(thread_id)
             logger.info("Thread %s deleted successfully via /%s command", thread_id, self.command)
-            return "✅ Conversation context cleared successfully. You can start a fresh conversation now."
+            return _("✅ Conversation context cleared successfully. You can start a fresh conversation now.")
         except Exception as e:
             logger.exception("Failed to delete thread %s via /%s command", thread_id, self.command)
-            return f"❌ Failed to clear conversation context: {e}"
+            return _("❌ Failed to clear conversation context: %(error)s") % {"error": e}

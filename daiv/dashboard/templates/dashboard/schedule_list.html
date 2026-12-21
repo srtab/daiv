@@ -1,7 +1,7 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}Scheduled Jobs — DAIV{% endblock %}
+{% block title %}{% translate "Scheduled Jobs" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
@@ -94,9 +94,10 @@
     {% endif %}
 </div>
 {% include "schedules/_template_gallery.html" %}
+{% translate "Cannot resume this schedule. Its schedule settings may be invalid: fix them and save." as toggle_error %}
 <script type="module">
     document.body.addEventListener('schedule-toggle-error', (event) => {
-        showToast(event.detail?.message || 'Cannot resume schedule — the cron configuration may be invalid. Edit the schedule to fix it.', 'error');
+        showToast(event.detail?.message || "{{ toggle_error|escapejs }}", 'error');
     });
 </script>
 {% endblock app_content %}

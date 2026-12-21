@@ -187,7 +187,11 @@ class NeedsYou:
                 at=account.default_model_failing_since,
                 account=Account(account.name),
                 time=_("since %(date)s")
-                % {"date": date_format(timezone.localtime(account.default_model_failing_since), "M j, H:i")},
+                % {
+                    "date": date_format(
+                        timezone.localtime(account.default_model_failing_since), "SHORT_DATETIME_FORMAT"
+                    )
+                },
             )
             for account in self._cant_run_accounts()
         ]
@@ -355,7 +359,7 @@ class NeedsYou:
     def _key_item(self, key: APIKey) -> NeedsYouItem:
         """A key's item: "Key expiring" with the days the key row counts, or "Key expired" since its expiry."""
         assert key.expires_at is not None  # alerting() keeps only keys that expire
-        params = {"key": key.name, "date": date_format(timezone.localtime(key.expires_at), "M j, Y")}
+        params = {"key": key.name, "date": date_format(timezone.localtime(key.expires_at), "DATE_FORMAT")}
         account = key.user.name
         url = reverse("service_account_detail", kwargs={"pk": key.user_id}) + "#api-keys"
         days = key.days_until_expiry(self.now)

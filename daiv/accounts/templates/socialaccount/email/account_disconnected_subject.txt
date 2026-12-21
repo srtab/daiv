@@ -1,0 +1,1 @@
+{% load i18n %}{% autoescape off %}{% translate "A third-party account was disconnected" %}{% endautoescape %}

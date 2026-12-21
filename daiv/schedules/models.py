@@ -9,8 +9,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
-from django.utils import dateformat, timezone
+from django.utils import timezone
 from django.utils.dates import WEEKDAYS, WEEKDAYS_ABBR
+from django.utils.formats import date_format, time_format
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from croniter import croniter
@@ -200,10 +202,10 @@ class _SummaryMixin:
             run_at = getattr(self, "run_at", None)
             if run_at is None:
                 return str(_("Once (pick a date)"))
-            return str(_("Once: %(when)s") % {"when": dateformat.format(timezone.localtime(run_at), "M j, H:i")})
+            return str(_("Once: %(when)s") % {"when": date_format(timezone.localtime(run_at), "SHORT_DATETIME_FORMAT")})
         if self.time is None:
             return str(Frequency(self.frequency).label)
-        at = self.time.strftime("%H:%M")
+        at = time_format(self.time)
         frequency = self.effective_frequency
         if frequency == Frequency.WEEKLY and self.days_of_week:
             return str(_("Weekly on %(days)s at %(time)s") % {"days": self.day_names, "time": at})
@@ -581,7 +583,7 @@ class ScheduledJob(_SummaryMixin, _RepoListMixin, TimeStampedModel):
             if self.run_at is None:
                 raise ValueError("ONCE frequency requires a run_at value")
             if self.run_at <= timezone.now() - RUN_AT_GRACE:
-                raise ValueError("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)")
+                raise ValueError(gettext("ONCE schedule run_at is in the past; cannot re-arm (use Duplicate)"))
             self.next_run_at = self.run_at
             return ["next_run_at"]
 

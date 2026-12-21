@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.db.utils import Error as DjangoDBError
+from django.utils.translation import gettext
 
 import yaml
 
@@ -315,13 +316,15 @@ class SkillPackage:
     def inspect(cls, stream: BinaryIO) -> SkillPackage:
         zip_bytes = stream.read()
         if len(zip_bytes) > MAX_ZIP_BYTES:
-            raise SkillValidationError(f"zip exceeds maximum size of {MAX_ZIP_BYTES} bytes", code="zip_too_large")
+            raise SkillValidationError(
+                gettext("zip exceeds maximum size of %(max)d bytes") % {"max": MAX_ZIP_BYTES}, code="zip_too_large"
+            )
         checksum = hashlib.sha256(zip_bytes).hexdigest()
 
         try:
             zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
         except zipfile.BadZipFile as err:
-            raise SkillValidationError("not a valid zip archive", code="bad_zip") from err
+            raise SkillValidationError(gettext("not a valid zip archive"), code="bad_zip") from err
 
         with zf:
             # __pycache__/*.pyc and similar hygiene noise routinely sneak into
@@ -330,7 +333,9 @@ class SkillPackage:
             # wants the rest of the zip, and the agent never reads bytecode.
             infos = [i for i in zf.infolist() if not i.is_dir() and not cls._is_noise(i)]
             if len(infos) > MAX_FILES:
-                raise SkillValidationError(f"zip has too many files (max {MAX_FILES})", code="too_many_files")
+                raise SkillValidationError(
+                    gettext("zip has too many files (max %(max)d)") % {"max": MAX_FILES}, code="too_many_files"
+                )
 
             total = 0
             for info in infos:
@@ -338,25 +343,31 @@ class SkillPackage:
                 total += info.file_size
                 if total > MAX_UNPACKED_BYTES:
                     raise SkillValidationError(
-                        f"unpacked total exceeds {MAX_UNPACKED_BYTES} bytes", code="unpacked_too_large"
+                        gettext("unpacked total exceeds %(max)d bytes") % {"max": MAX_UNPACKED_BYTES},
+                        code="unpacked_too_large",
                     )
 
             top_level = cls._single_top_level(infos)
             if not SKILL_NAME_RE.match(top_level):
                 raise SkillValidationError(
-                    f"top-level directory name '{top_level}' is not a valid skill slug", code="bad_skill_name"
+                    gettext("top-level directory name '%(name)s' is not a valid skill slug") % {"name": top_level},
+                    code="bad_skill_name",
                 )
 
             skill_md_path = f"{top_level}/SKILL.md"
             try:
                 skill_md_bytes = zf.read(skill_md_path)
             except KeyError as err:
-                raise SkillValidationError(f"missing {skill_md_path}", code="missing_skill_md") from err
+                raise SkillValidationError(
+                    gettext("missing %(path)s") % {"path": skill_md_path}, code="missing_skill_md"
+                ) from err
 
             try:
                 skill_md_text = skill_md_bytes.decode("utf-8")
             except UnicodeDecodeError as err:
-                raise SkillValidationError(f"{skill_md_path} is not valid UTF-8", code="bad_skill_md_encoding") from err
+                raise SkillValidationError(
+                    gettext("%(path)s is not valid UTF-8") % {"path": skill_md_path}, code="bad_skill_md_encoding"
+                ) from err
             frontmatter = cls._parse_frontmatter(skill_md_text)
             cls._require_frontmatter_fields(frontmatter, top_level)
 
@@ -379,19 +390,28 @@ class SkillPackage:
     def _check_entry(info: zipfile.ZipInfo) -> None:
         # Symlink check on unix-mode bits in external_attr (high 16 bits)
         if (info.external_attr >> 16) & 0o170000 == 0o120000:
-            raise SkillValidationError(f"symlinks are not permitted: {info.filename}", code="symlink")
+            raise SkillValidationError(
+                gettext("symlinks are not permitted: %(path)s") % {"path": info.filename}, code="symlink"
+            )
 
         name = info.filename
         if name.startswith("/") or (len(name) >= 2 and name[1] == ":"):
-            raise SkillValidationError(f"absolute paths are not permitted: {name}", code="unsafe_path")
+            raise SkillValidationError(
+                gettext("absolute paths are not permitted: %(path)s") % {"path": name}, code="unsafe_path"
+            )
 
         parts = name.split("/")
         if ".." in parts:
-            raise SkillValidationError(f"path traversal is not permitted: {name}", code="unsafe_path")
+            raise SkillValidationError(
+                gettext("path traversal is not permitted: %(path)s") % {"path": name}, code="unsafe_path"
+            )
 
         for part in parts:
             if part.startswith("."):
-                raise SkillValidationError(f"path contains hidden segment '{part}': {name}", code="hidden_path_part")
+                raise SkillValidationError(
+                    gettext("path contains hidden segment '%(segment)s': %(path)s") % {"segment": part, "path": name},
+                    code="hidden_path_part",
+                )
 
         leaf = parts[-1]
         suffix = ""
@@ -399,14 +419,21 @@ class SkillPackage:
             suffix = "." + leaf.rsplit(".", 1)[1].lower()
 
         if suffix not in ALLOWED_SUFFIXES:
-            raise SkillValidationError(f"file type not permitted: {name}", code="disallowed_suffix")
+            raise SkillValidationError(
+                gettext("file type not permitted: %(path)s") % {"path": name}, code="disallowed_suffix"
+            )
 
         # Depth = number of "/" in the path. "demo/foo.md" has depth 1.
         if name.count("/") > MAX_PATH_DEPTH:
-            raise SkillValidationError(f"path is nested too deeply: {name}", code="path_too_deep")
+            raise SkillValidationError(
+                gettext("path is nested too deeply: %(path)s") % {"path": name}, code="path_too_deep"
+            )
 
         if info.file_size > MAX_PER_FILE_BYTES:
-            raise SkillValidationError(f"file '{name}' exceeds {MAX_PER_FILE_BYTES} bytes", code="per_file_too_large")
+            raise SkillValidationError(
+                gettext("file '%(path)s' exceeds %(max)d bytes") % {"path": name, "max": MAX_PER_FILE_BYTES},
+                code="per_file_too_large",
+            )
 
     @staticmethod
     def _single_top_level(infos: list[zipfile.ZipInfo]) -> str:
@@ -415,12 +442,12 @@ class SkillPackage:
             head, sep, _ = info.filename.partition("/")
             if not sep:
                 raise SkillValidationError(
-                    "zip contains an entry at the root with no enclosing directory", code="no_top_level_dir"
+                    gettext("zip contains an entry at the root with no enclosing directory"), code="no_top_level_dir"
                 )
             roots.add(head)
         if len(roots) != 1:
             raise SkillValidationError(
-                "zip must contain exactly one top-level directory", code="multiple_top_level_dirs"
+                gettext("zip must contain exactly one top-level directory"), code="multiple_top_level_dirs"
             )
         return next(iter(roots))
 
@@ -428,15 +455,16 @@ class SkillPackage:
     def _parse_frontmatter(content: str) -> dict:
         match = FRONTMATTER_RE.match(content)
         if not match:
-            raise SkillValidationError("SKILL.md has no YAML frontmatter", code="missing_frontmatter")
+            raise SkillValidationError(gettext("SKILL.md has no YAML frontmatter"), code="missing_frontmatter")
         try:
             data = yaml.safe_load(match.group(1))
         except yaml.YAMLError as err:
             raise SkillValidationError(
-                f"SKILL.md frontmatter is not valid YAML: {err}", code="bad_frontmatter_yaml"
+                gettext("SKILL.md frontmatter is not valid YAML: %(error)s") % {"error": err},
+                code="bad_frontmatter_yaml",
             ) from err
         if not isinstance(data, dict):
-            raise SkillValidationError("SKILL.md frontmatter must be a mapping", code="bad_frontmatter_type")
+            raise SkillValidationError(gettext("SKILL.md frontmatter must be a mapping"), code="bad_frontmatter_type")
         return data
 
     @staticmethod
@@ -446,17 +474,20 @@ class SkillPackage:
         name = "" if raw_name is None else str(raw_name).strip()
         description = "" if raw_description is None else str(raw_description).strip()
         if not name:
-            raise SkillValidationError("SKILL.md frontmatter is missing 'name'", code="missing_name")
+            raise SkillValidationError(gettext("SKILL.md frontmatter is missing 'name'"), code="missing_name")
         if name != top_level:
             raise SkillValidationError(
-                f"SKILL.md frontmatter name '{name}' does not match top-level directory '{top_level}'",
+                gettext("SKILL.md frontmatter name '%(name)s' does not match top-level directory '%(directory)s'")
+                % {"name": name, "directory": top_level},
                 code="name_mismatch",
             )
         if not description:
-            raise SkillValidationError("SKILL.md frontmatter is missing 'description'", code="missing_description")
+            raise SkillValidationError(
+                gettext("SKILL.md frontmatter is missing 'description'"), code="missing_description"
+            )
         if len(description) > 1024:
             raise SkillValidationError(
-                "SKILL.md frontmatter 'description' exceeds 1024 characters", code="description_too_long"
+                gettext("SKILL.md frontmatter 'description' exceeds 1024 characters"), code="description_too_long"
             )
 
 
@@ -628,7 +659,9 @@ class SkillStorage:
         new_tree = self.root / pkg.name
         staged_tree = staged / pkg.name
         if not staged_tree.is_dir():
-            raise SkillStorageError(f"staged extraction did not produce '{pkg.name}/' top-level dir")
+            raise SkillStorageError(
+                gettext("staged extraction did not produce '%(name)s/' top-level dir") % {"name": pkg.name}
+            )
 
         ts = str(time.time_ns())
         old_tree_target = self.root / TRASH_DIR / f"{pkg.name}.{ts}"

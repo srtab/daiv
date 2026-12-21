@@ -14,13 +14,14 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from django_extensions.db.models import TimeStampedModel
 
 from automation.agent.references import ExternalRef, refs_from_stored  # noqa: TC001
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind, ThinkingLevelChoices
-from core.provider_failures import failure_message
+from core.provider_failures import stored_failure_message
 from sessions.artifacts import ArtifactKind, artifact_kind
 from sessions.executor.result import parse_agent_result
 from sessions.managers import (
@@ -767,9 +768,7 @@ class Run(models.Model):
         return f"{self.get_trigger_type_display()} on {self.repo_id} ({self.status})"
 
     def provider_failure_message(self) -> str | None:
-        if self.failure_kind not in ProviderFailureKind.values:
-            return None
-        return failure_message(self.failure_kind, self.failure_provider)
+        return stored_failure_message(self.failure_kind, self.failure_provider)
 
     def primary_merge_request_url(self) -> str | None:
         """The main repository's merge request URL, else the first one the run opened in another repository."""
@@ -1037,7 +1036,7 @@ class SessionArchive(models.Model):
 class MergeRequestState(models.TextChoices):
     """What an MR pill shows for a merge request: ``MergeRequestOwnership.state``, ``open`` for one DAIV doesn't own."""
 
-    OPEN = "open", _("Open")
+    OPEN = "open", pgettext_lazy("merge request state", "Open")
     DRAFT = "draft", _("Draft")
     MERGED = "merged", _("Merged")
     CLOSED = "closed", _("Closed")

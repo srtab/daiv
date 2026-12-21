@@ -1,4 +1,4 @@
-{% load avatar_tags i18n %}
+{% load avatar_tags i18n l10n %}
 <ul>
 {% for u in users %}
   {% user_initials u as u_initials %}
@@ -6,7 +6,7 @@
   <li>
     <button type="button"
             class="flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] text-text hover:bg-surface-3"
-            @click="addUser({ id: {{ u.pk }}, username: '{{ u.username|escapejs }}', name: '{{ u.name|default:''|escapejs }}', email: '{{ u.email|default:''|escapejs }}', initials: '{{ u_initials|escapejs }}', color_index: {{ u_color }} })">
+            @click="addUser({ id: {{ u.pk|unlocalize }}, username: '{{ u.username|escapejs }}', name: '{{ u.name|default:''|escapejs }}', email: '{{ u.email|default:''|escapejs }}', initials: '{{ u_initials|escapejs }}', color_index: {{ u_color|unlocalize }} })">
       {% include "accounts/_avatar.html" with user=u %}
       <span class="min-w-0 flex-1 truncate">
         <span class="block text-text-strong">{{ u.name|default:u.username }}</span>

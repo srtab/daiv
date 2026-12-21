@@ -20,6 +20,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.tasks.base import TaskResultStatus
 from django.urls import reverse
+from django.utils.translation import gettext as _
 
 from asgiref.sync import sync_to_async
 from django_tasks_db.models import DBTaskResult
@@ -305,12 +306,20 @@ class RunStarter:
 
         @sync_to_async
         def post() -> None:
-            url = RunStarter.session_url(thread_id)
-            mention = f"@{caller.username} " if caller.username else ""
-            reply(
-                f"{mention}This session is archived, so I won't act on this. Anyone who can run DAIV on "
-                f"this repository can unarchive it: {url}"
-            )
+            params = {"url": RunStarter.session_url(thread_id), "username": caller.username}
+            with site_settings.in_instance_default():
+                if caller.username:
+                    text = _(
+                        "@%(username)s This session is archived, so I won't act on this. Anyone who can run DAIV on "
+                        "this repository can unarchive it: %(url)s"
+                    )
+                else:
+                    text = _(
+                        "This session is archived, so I won't act on this. Anyone who can run DAIV on this repository "
+                        "can unarchive it: %(url)s"
+                    )
+                text %= params
+            reply(text)
 
         try:
             await post()

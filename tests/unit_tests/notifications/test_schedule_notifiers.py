@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.formats import date_format
 
 import pytest
 from notifications.channels.registry import enabled_channel_types
@@ -17,6 +16,8 @@ from notifications.schedule_notifiers import emit_schedule_dispatch_failed
 
 from accounts.models import Role, User
 from schedules.models import DispatchError, Frequency, ScheduledJob
+from tests.unit_tests.conftest import choose_language
+from tests.unit_tests.translation_stub import catalog, shipped
 
 pytestmark = pytest.mark.django_db
 
@@ -163,7 +164,7 @@ class TestPayload:
         assert ctx["repo_id"] == "sfr/rt-daily-report"
         assert ctx["repo_ids"] == ["sfr/rt-daily-report"]
         assert ctx["reason"] == "Couldn't confirm the owner's write access to sfr/rt-daily-report"
-        assert ctx["last_run"] == date_format(timezone.localtime(failing_schedule.last_run_at), "M j, H:i")
+        assert ctx["last_run"] == timezone.localtime(failing_schedule.last_run_at).strftime("%b %-d, %H:%M")
 
     def test_a_schedule_that_never_ran_says_so(self, failing_schedule):
         failing_schedule.last_run_at = None
@@ -246,3 +247,25 @@ class TestServiceAccountSchedule:
 
         assert deliver.call_args.args[0] == [newcomer]
         assert sorted(Notification.objects.values_list("recipient__username", flat=True)) == ["admin", "fay"]
+
+
+def test_a_portuguese_owner_reads_the_last_run_by_portuguese_conventions(failing_schedule, member_user):
+    choose_language(member_user, "pt")
+
+    with catalog({}, code="pt"):
+        emit_schedule_dispatch_failed(failing_schedule.pk)
+
+    last_run = timezone.localtime(failing_schedule.last_run_at)
+    assert Notification.objects.get().context["last_run"] == last_run.strftime("%d/%m, %H:%M")
+
+
+def test_a_portuguese_owner_is_told_in_portuguese(failing_schedule, member_user):
+    choose_language(member_user, "pt")
+    entries = shipped("notifications")
+
+    with catalog(entries, code="pt"):
+        emit_schedule_dispatch_failed(failing_schedule.pk)
+
+    notification = Notification.objects.get()
+    assert notification.language == "pt"
+    assert notification.subject == entries['Schedule "{name}" can\'t run'].format(name="RT Daily Report")

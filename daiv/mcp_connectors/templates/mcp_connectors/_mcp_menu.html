@@ -1,4 +1,4 @@
-{% load i18n icon_tags %}
+{% load i18n icon_tags l10n %}
 {% comment %}
 The composer's MCP servers trigger and menu: a popover above the composer box from 1100px, a bottom sheet below.
 
@@ -10,8 +10,6 @@ Parameters:
 - alt_subtitle (optional) — shown instead of `subtitle` while the Alpine expression `alt_when` is true.
 {% endcomment %}
 {% if mcp_server_groups %}
-{% translate "MCP servers, {count} on" as on_label %}
-{% translate "MCP servers, {count} on, changed from the defaults" as changed_label %}
 <div class="composer-sheet-anchor mcp-menu-anchor" x-cloak @keydown.escape.window.capture="closeMcpMenu()">
   <button type="button"
           x-ref="mcpTrigger"
@@ -19,10 +17,8 @@ Parameters:
           @click.stop="toggleMcpMenu()"
           :aria-expanded="sheet === 'mcp'"
           aria-haspopup="dialog"
-          data-on="{{ on_label }}"
-          data-changed="{{ changed_label }}"
-          :aria-label="mcpTriggerLabel($el.dataset)"
-          :title="mcpTriggerLabel($el.dataset)">
+          :aria-label="mcpTriggerLabel()"
+          :title="mcpTriggerLabel()">
     {% icon "plug" "h-3.5 w-3.5" %}
     <span x-text="mcpOnCount"></span>
     <span class="composer-trigger__dot" x-show="mcpDirty" x-cloak></span>
@@ -68,11 +64,10 @@ Parameters:
 
     <div class="mcp-menu__list scrollbar-thin">
       {% for group in mcp_server_groups %}
-      {% blocktranslate with total=group.rows|length asvar group_count %}{on} of {{ total }} on{% endblocktranslate %}
       <section class="mcp-menu__group" aria-label="{{ group.label }}" x-show="mcpGroupMatches({{ group.is_default|yesno:'true,false' }})">
         <h3 class="mcp-menu__label">
           {{ group.label }}
-          <span class="mcp-menu__count" x-text="'{{ group_count|escapejs }}'.replace('{on}', mcpGroupOnCount({{ group.is_default|yesno:'true,false' }}))"></span>
+          <span class="mcp-menu__count" x-text="mcpGroupCountLabel({{ group.is_default|yesno:'true,false' }}, {{ group.rows|length|unlocalize }})"></span>
         </h3>
         {% for row in group.rows %}
         {% with server=row.server %}

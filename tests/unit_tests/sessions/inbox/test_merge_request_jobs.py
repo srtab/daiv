@@ -8,13 +8,13 @@ from mcp_connectors.models import MCPServer
 from sessions.inbox.drain import Drain
 from sessions.inbox.merge_request_jobs import (
     ARCHIVED,
-    INTERRUPTED_NOTE,
     NOT_STARTED_ACCESS_DENIED,
     NOT_STARTED_BRANCH_GONE,
     NOT_STARTED_CLOSED,
     NOT_STARTED_MERGED,
     MergeRequestJobRefused,
     MergeRequestJobs,
+    restarted_note,
 )
 from sessions.inbox.next_runs import NextRuns
 from sessions.inbox.post import Inbox
@@ -34,11 +34,13 @@ from sessions.models import (
 from sessions.queue import dispatch_next_queued
 from sessions.review_entries import ReviewEntries
 
+from codebase.base import GitPlatform
 from core.constants import INTERRUPTED_MESSAGE
 from core.models import ProviderFailureKind
 from tests.unit_tests.mcp_connectors.helpers import only_servers
 from tests.unit_tests.sessions.conftest import amake_owned_merge_request
 from tests.unit_tests.sessions.inbox.conftest import mention_payload, post_merge_request_job
+from tests.unit_tests.translation_stub import catalog, shipped
 from tests.unit_tests.webhooks.conftest import make_db_task_result
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -285,7 +287,7 @@ class TestEndWithRun:
     @pytest.mark.parametrize(
         ("fields", "note"),
         [
-            ({"error_message": INTERRUPTED_MESSAGE, "task_result_id": None}, INTERRUPTED_NOTE),
+            ({"error_message": INTERRUPTED_MESSAGE, "task_result_id": None}, restarted_note("job")),
             ({"failure_kind": ProviderFailureKind.RATE_LIMITED, "failure_provider": "anthropic"}, "rate"),
         ],
         ids=["interrupted", "provider"],
@@ -376,3 +378,24 @@ class TestRunOptions:
         assert [ref.key for ref in options.references] == ["PROJ-0", "PROJ-1"]
         session = await Session.objects.aget(pk=owned.session_id)
         assert (session.mcp_overrides, session.external_refs) == ({"rt": "off"}, [{"key": "PROJ-0"}])
+
+
+@pytest.mark.usefixtures("portuguese_default")
+class TestPostedNote:
+    """A stop reason is stored as its English text and posted in the instance default, naming the platform's noun."""
+
+    PT = shipped("agent_sessions")
+
+    def test_it_is_translated_where_posted(self, platform):
+        noun = "merge request" if platform == GitPlatform.GITLAB else "pull request"
+
+        with catalog(self.PT, code="pt"):
+            posted = MergeRequestJobs.posted_note(NOT_STARTED_MERGED, platform)
+
+        assert posted == self.PT[f"This {noun} was merged before the job could start, so I didn't run it."]
+
+    def test_a_reason_without_a_portuguese_entry_is_posted_in_english(self):
+        with catalog({key: value for key, value in self.PT.items() if key != NOT_STARTED_MERGED}, code="pt"):
+            posted = MergeRequestJobs.posted_note(NOT_STARTED_MERGED, GitPlatform.GITLAB)
+
+        assert posted == NOT_STARTED_MERGED

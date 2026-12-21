@@ -81,7 +81,7 @@ from sessions.spend import build_session_spend
 from sessions.spend_ledger import DAIV_LABEL, DAIV_PERSON, SpendLedger
 from sessions.templatetags.session_tags import attach_merge_request_states
 from sessions.titling import MAX_TITLE_LENGTH
-from sessions.transcript_labels import transcript_icons, transcript_labels
+from sessions.transcript_icons import transcript_icons
 from sessions.validators import max_handoff_repositories
 from slash_commands.composer import composer_command_rows
 
@@ -619,7 +619,6 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
         ctx["slash_command_rows"] = composer_command_rows()
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA
         ctx["transcript_labels_payload"] = {
-            "labels": transcript_labels(),
             "icons": transcript_icons(),
             "show_raw": settings.DEBUG if show_raw is None else show_raw,
             "session_path": reverse("session_detail", args=["THREAD-ID"]).replace("THREAD-ID", "{thread_id}"),

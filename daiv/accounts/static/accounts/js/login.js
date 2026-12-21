@@ -18,7 +18,7 @@
         if (!el) return;
         var badge = document.createElement('span');
         badge.className = BADGE_CLS;
-        badge.textContent = 'Last used';
+        badge.textContent = gettext('Last used');
         el.classList.add('relative');
         el.appendChild(badge);
     }

@@ -1,8 +1,11 @@
-<!DOCTYPE html>
-<html lang="en" class="h-full">
+{% load i18n static %}<!DOCTYPE html>
+{% get_current_language as LANGUAGE_CODE %}<html lang="{{ LANGUAGE_CODE }}" class="h-full">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    {# First and not deferred: every inline, Alpine and deferred script reads its text from this catalog. #}
+    <script src="{% url 'javascript-catalog' lang=LANGUAGE_CODE version=build_info.sha_short|default:'dev' %}"></script>
+    <script src="{% static 'core/js/date-formats.js' %}"></script>
     {# Before first paint, or a collapsed or widened sidebar jumps; core/js/sidebar.js owns both from here. #}
     <script>try { var root = document.documentElement, width = parseInt(localStorage.getItem("daiv.sidebar.width"), 10); if (localStorage.getItem("daiv.sidebar") === "rail") root.dataset.sidebar = "rail"; if (width > 0) root.style.setProperty("--app-sidebar-chosen", width + "px"); } catch (e) {}</script>
     <title>{% block title %}DAIV{% endblock %}</title>
@@ -27,7 +30,6 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="preconnect" href="https://unpkg.com" crossorigin>
     {% block head_extra %}{% endblock %}
-    {% load static %}
     <link rel="preload" href="{% static 'fonts/geist/geist-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
     {% comment %}Ahead of the block: Alpine starts on the microtask after its own tag, so a

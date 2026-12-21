@@ -4,13 +4,14 @@ import logging
 from datetime import timedelta
 from uuid import UUID
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError
 from django.db.models import Count, Q
 from django.tasks import task
 from django.urls import NoReverseMatch
-from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils import timezone, translation
+from django.utils.translation import gettext_noop
 
 from asgiref.sync import sync_to_async
 from crontask import cron
@@ -78,13 +79,12 @@ def _deliver_notification(delivery_id: UUID) -> None:
     delivery.save(update_fields=["attempts", "last_attempted_at", "modified"])
 
     try:
-        channel = get_channel(delivery.channel_type)
+        with translation.override(delivery.notification.language or settings.LANGUAGE_CODE):
+            channel = get_channel(delivery.channel_type)
+            channel.send(delivery.notification, delivery)
     except UnknownChannelError as exc:
         delivery.mark_skipped(str(exc))
         return
-
-    try:
-        channel.send(delivery.notification, delivery)
     except UnrecoverableDeliveryError as exc:
         logger.warning("Unrecoverable failure delivering %s: %s", delivery_id, exc)
         delivery.mark_failed(str(exc))
@@ -211,14 +211,14 @@ async def classify_run_task(run_id: str) -> None:
                 await aneeds_you_changed(run.user_id)
 
     if run.status == RunStatus.FAILED and run.error_message in NEVER_RAN_MESSAGES:
-        await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=gettext(run.error_message), actionable=[])
+        await _persist(status=EnvelopeStatus.ALL_CLEAR, summary=run.error_message, actionable=[])
         return
 
     # Deterministic FAILED gating (AC5): a failed run is a tooling problem, decided before — and
     # without — any LLM call. Its prose report may be empty, so the summary comes from error_message.
     if run.status == RunStatus.FAILED:
         first_line = next((line.strip() for line in run.error_message.splitlines() if line.strip()), "")
-        summary = run.provider_failure_message() or first_line or gettext("Run failed.")
+        summary = run.provider_failure_message() or first_line or gettext_noop("Run failed.")
         await _persist(status=EnvelopeStatus.FAILED, summary=summary, actionable=[])
         return
 
@@ -228,7 +228,7 @@ async def classify_run_task(run_id: str) -> None:
         summary = question_lines(run.question)
         if not summary:
             logger.error("classify_run_task: run %s is waiting for input but has no question to show", run_id)
-            summary = gettext("Waiting for your answer.")
+            summary = gettext_noop("Waiting for your answer.")
         await _persist(status=EnvelopeStatus.NEEDS_INPUT, summary=summary, actionable=[])
         return
 

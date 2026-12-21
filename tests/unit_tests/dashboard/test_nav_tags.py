@@ -1,8 +1,7 @@
 from datetime import timedelta
 
 from django.template import Context, Template
-from django.utils import timezone
-from django.utils.formats import date_format
+from django.utils import timezone, translation
 
 import pytest
 from dashboard.templatetags.nav_tags import compact_time, repo_parts
@@ -51,7 +50,12 @@ class TestCompactTime:
     @pytest.mark.parametrize("days", [-10, 10])
     def test_a_week_or_more_away_shows_the_date(self, days):
         moment = timezone.now() + timedelta(days=days)
-        assert compact_time(moment) == date_format(timezone.localtime(moment), "M j")
+        assert compact_time(moment) == timezone.localtime(moment).strftime("%b %-d")
+
+    def test_a_portuguese_reader_sees_the_date_day_then_month(self):
+        moment = timezone.now() + timedelta(days=10)
+        with translation.override("pt"):
+            assert compact_time(moment) == timezone.localtime(moment).strftime("%d/%m")
 
 
 @pytest.mark.parametrize(

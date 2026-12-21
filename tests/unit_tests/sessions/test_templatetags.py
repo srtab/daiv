@@ -11,13 +11,14 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.staticfiles import finders
-from django.utils import timezone
+from django.utils import timezone, translation
 
 import pytest
 from sessions.artifacts import ArtifactKind
 from sessions.models import MergeRequestState
 from sessions.templatetags.session_tags import (
     artifact_icon,
+    cost_text,
     date_bucket,
     duration,
     format_cost,
@@ -30,6 +31,8 @@ from sessions.templatetags.session_tags import (
     short_timestamp,
     status_variant,
 )
+
+from tests.unit_tests.translation_stub import catalog, shipped
 
 
 @pytest.mark.parametrize(
@@ -50,6 +53,12 @@ from sessions.templatetags.session_tags import (
 )
 def test_duration(value, expected):
     assert duration(value) == expected
+
+
+@pytest.mark.parametrize(("value", "expected"), [(45, "45 s"), (125, "2 min 5 s"), (7325, "2 h 2 min")])
+def test_duration_reads_in_the_reader_language(value, expected):
+    with catalog(shipped("agent_sessions"), code="pt"):
+        assert duration(value) == expected
 
 
 @pytest.mark.parametrize(
@@ -73,6 +82,24 @@ def test_format_cost(value, expected):
 )
 def test_format_tokens(value, expected):
     assert format_tokens(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [
+        (lambda: format_cost(Decimal("1.234")), "$1,23"),
+        (lambda: format_cost(Decimal("1234.5")), "$1.234,50"),
+        (lambda: format_cost(Decimal("0.0042")), "$0,0042"),
+        (lambda: cost_text(None, False), "$0,00"),
+        (lambda: format_tokens(1234), "1,2k"),
+        (lambda: format_tokens(2_500_000), "2,5M"),
+        (lambda: format_tokens(999), "999"),
+        (lambda: duration(3_600_000 + 60), "1.000h 1m"),
+    ],
+)
+def test_a_portuguese_page_writes_costs_tokens_and_durations_by_portuguese_conventions(number, expected):
+    with translation.override("pt"):
+        assert number() == expected
 
 
 @pytest.mark.parametrize(
@@ -117,6 +144,11 @@ def test_date_bucket_older_returns_month_year():
     assert date_bucket(timezone.make_aware(datetime(2024, 3, 9, 12, 0))) == "March 2024"
 
 
+def test_a_portuguese_month_bucket_puts_de_before_the_year():
+    with translation.override("pt"):
+        assert date_bucket(timezone.make_aware(datetime(2024, 3, 9, 12, 0))).endswith(" de 2024")
+
+
 def test_date_bucket_none_returns_earlier():
     assert date_bucket(None) == "Earlier"
 
@@ -124,6 +156,11 @@ def test_date_bucket_none_returns_earlier():
 def test_short_timestamp_is_relative_today_and_a_date_before():
     assert short_timestamp(timezone.now()) == "now"
     assert short_timestamp(timezone.make_aware(datetime(2024, 3, 9, 12, 0))) == "Mar 9"
+
+
+def test_a_portuguese_short_timestamp_is_day_then_month():
+    with translation.override("pt"):
+        assert short_timestamp(timezone.make_aware(datetime(2024, 3, 9, 12, 0))) == "09/03"
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta
 
-from django.utils import timezone
+from django.utils import timezone, translation
 
 import pytest
 from dashboard.insights import Window, _bucket_starts, _change, _count_change, _relative_change, window_for
@@ -45,8 +45,12 @@ class TestWindow:
         assert window.list_params(bounded=True) == {"date_from": "2026-10-14", "date_to": "2026-10-20"}
 
     def test_label(self):
-        assert Window(date(2026, 10, 21), date(2026, 10, 27)).label == "21 Oct–27 Oct"
-        assert Window(date(2026, 10, 27), date(2026, 10, 27)).label == "27 Oct"
+        assert Window(date(2026, 10, 21), date(2026, 10, 27)).label == "Oct 21–Oct 27"
+        assert Window(date(2026, 10, 27), date(2026, 10, 27)).label == "Oct 27"
+
+    def test_a_portuguese_label_is_day_then_month(self):
+        with translation.override("pt"):
+            assert Window(date(2026, 10, 21), date(2026, 10, 27)).label == "21/10–27/10"
 
 
 class TestBucketStarts:
@@ -106,6 +110,11 @@ class TestChange:
     )
     def test_a_relative_move_is_a_multiple_once_the_figure_at_least_tripled(self, current, previous, amount):
         assert _relative_change(current, previous, text=str, better=None)["amount"] == amount
+
+    def test_a_portuguese_page_writes_its_changes_by_portuguese_conventions(self):
+        with translation.override("pt"):
+            assert _relative_change(35, 10)["amount"] == "3,5×"
+            assert _change(2500, 1234) == {"direction": "up", "amount": "1.266", "was": "1.234", "tone": "neutral"}
 
     @pytest.mark.parametrize(
         ("current", "previous", "relative"), [(28, 22, "27%"), (12, 15, "20%"), (66, 22, "3×"), (3, 0, ""), (7, 7, "")]

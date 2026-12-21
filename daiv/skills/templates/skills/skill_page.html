@@ -16,7 +16,7 @@ Context comes from `skills.pages.SkillPageMixin`.
     <div class="page-header__title">
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 class="text-2xl font-bold tracking-tight text-text-strong">{{ skill.name }}</h1>
-            {% if not skill.global_skill %}<span class="meta-pill">{% translate "Built-in" %}</span>{% endif %}
+            {% if not skill.global_skill %}<span class="meta-pill">{% translate "Built-in" context "skill" %}</span>{% endif %}
             <span class="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-text-faint" title="{% translate 'Lifetime invocations' %}">
                 {% icon "bolt" "h-3 w-3" %}
                 {% blocktranslate count counter=invocations_total %}{{ counter }} invocation{% plural %}{{ counter }} invocations{% endblocktranslate %}
@@ -31,7 +31,7 @@ Context comes from `skills.pages.SkillPageMixin`.
             {% else %}
             <span>{% translate "(unknown)" %}</span>
             {% endif %}
-            <span class="font-mono tabular-nums">&middot; {{ skill.global_skill.modified|date:"Y-m-d H:i" }} &middot; {{ skill.global_skill.size_bytes|filesizeformat }}</span>
+            <span class="font-mono tabular-nums">&middot; {{ skill.global_skill.modified|date:"DATETIME_FORMAT" }} &middot; {{ skill.global_skill.size_bytes|filesizeformat }}</span>
         </div>
         {% endif %}
     </div>

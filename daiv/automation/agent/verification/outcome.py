@@ -5,7 +5,10 @@ import re
 from html import escape
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
-from automation.agent.verification.checks import CHECK_TIMEOUT_SECONDS
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
+from automation.agent.verification.checks import CHECK_TIMEOUT_SECONDS, NOT_RUN
 
 if TYPE_CHECKING:
     from collections.abc import Container, Sequence
@@ -14,8 +17,8 @@ if TYPE_CHECKING:
 
 type VerificationStatus = Literal["passed", "failed", "not_verified", "not_configured"]
 
-SUSPICIOUS_PATHS_LINE = "Changed test, lint, CI or DAIV configuration files — please review: "
-_TIMED_OUT = f"timed out after {CHECK_TIMEOUT_SECONDS // 60} minutes"
+_TIMEOUT_MINUTES = CHECK_TIMEOUT_SECONDS // 60
+_TIMED_OUT = f"timed out after {_TIMEOUT_MINUTES} minutes"
 
 
 class CommandOutcome(TypedDict):
@@ -64,8 +67,8 @@ def code_span(text: str) -> str:
 
 class VerificationReport:
     """
-    The Markdown a run's verification outcome is published as, in a merge request description or DAIV's reply, and
-    the marked section of a description that holds it.
+    The Markdown a run's verification outcome is published as, in a merge request description or DAIV's reply, in the
+    active language, and the marked section of a description that holds it.
 
     Args:
         outcome: The run's verification outcome.
@@ -88,16 +91,24 @@ class VerificationReport:
             body = self._unconfigured_lines()
             if body is None:
                 return None
-            lines = ["### Verification", "", *body]
+            lines = [self._heading(), "", *body]
         else:
-            lines = ["### Verification", "", *map(self._bullet, outcome["commands"])]
+            lines = [self._heading(), "", *map(self._bullet, outcome["commands"])]
         if outcome["status"] == "failed":
             lines += ["", self._failed_line()]
         elif outcome["status"] == "not_verified":
-            lines += ["", f"Not verified: {outcome.get('reason', 'the checks could not be run')}"]
+            lines += ["", _("Not verified: %(reason)s") % {"reason": _(outcome.get("reason", NOT_RUN))}]
         if outcome["suspicious_paths"]:
-            lines += ["", SUSPICIOUS_PATHS_LINE + ", ".join(code_span(path) for path in outcome["suspicious_paths"])]
+            paths = ", ".join(code_span(path) for path in outcome["suspicious_paths"])
+            lines += [
+                "",
+                _("Changed test, lint, CI or DAIV configuration files — please review: %(paths)s") % {"paths": paths},
+            ]
         return "\n".join(lines)
+
+    @staticmethod
+    def _heading() -> str:
+        return "### " + _("Verification")
 
     @classmethod
     def section(cls, markdown: str) -> str:
@@ -111,14 +122,20 @@ class VerificationReport:
 
     @staticmethod
     def _bullet(command: CommandOutcome) -> str:
-        span = code_span(command["command"])
+        params = {"command": code_span(command["command"]), "code": command["exit_code"], "minutes": _TIMEOUT_MINUTES}
         if command["exit_code"] == 0:
-            return f"- {span} passed"
-        if command["already_failing"]:
-            return f"- {span} was already failing before this change"
-        if command["timed_out"]:
-            return f"- {span} {_TIMED_OUT}"
-        return f"- {span} failed (exit {command['exit_code']})"
+            line = _("%(command)s passed")
+        elif command["already_failing"]:
+            line = _("%(command)s was already failing before this change")
+        elif command["timed_out"]:
+            line = ngettext(
+                "%(command)s timed out after %(minutes)d minute",
+                "%(command)s timed out after %(minutes)d minutes",
+                _TIMEOUT_MINUTES,
+            )
+        else:
+            line = _("%(command)s failed (exit %(code)s)")
+        return "- " + line % params
 
     def _unconfigured_lines(self) -> list[str] | None:
         if "agent_check" not in self._outcome:
@@ -127,32 +144,37 @@ class VerificationReport:
         passed = check is not None and check["exit_code"] == 0
         if passed and not self._new_merge_request:
             return None
-        lines = ["No `before_publish` checks are configured for this repository.", ""]
+        lines = [_("No `before_publish` checks are configured for this repository."), ""]
         if check is None:
-            return [*lines, "The agent ran no test, linter or build after its final edit."]
-        result = "passed" if passed else f"failed (exit {check['exit_code']})"
-        lines.append(f"The agent's last check after its final edit, {code_span(check['command'])}, {result}.")
-        if passed:
-            entry = json.dumps(check["command"])
-            fence = "`" * max(3, _longest_backtick_run(entry) + 1)
-            lines += [
-                "",
-                "To have DAIV run it before publishing, add it to `.daiv.yml`:",
-                "",
-                f"{fence}yaml",
-                "hooks:",
-                "  before_publish:",
-                f"    - {entry}",
-                fence,
-            ]
+            return [*lines, _("The agent ran no test, linter or build after its final edit.")]
+        params = {"command": code_span(check["command"]), "code": check["exit_code"]}
+        if not passed:
+            failed = _("The agent's last check after its final edit, %(command)s, failed (exit %(code)s).")
+            return [*lines, failed % params]
+        lines.append(_("The agent's last check after its final edit, %(command)s, passed.") % params)
+        entry = json.dumps(check["command"])
+        fence = "`" * max(3, _longest_backtick_run(entry) + 1)
+        lines += [
+            "",
+            _("To have DAIV run it before publishing, add it to `.daiv.yml`:"),
+            "",
+            f"{fence}yaml",
+            "hooks:",
+            "  before_publish:",
+            f"    - {entry}",
+            fence,
+        ]
         return lines
 
     def _failed_line(self) -> str:
         rounds = self._outcome["rounds"]
-        line = "These checks still fail"
-        if rounds:
-            line += f" after {rounds} fix attempt{'s' if rounds != 1 else ''}"
-        return line + "."
+        if not rounds:
+            return _("These checks still fail.")
+        return ngettext(
+            "These checks still fail after %(count)d fix attempt.",
+            "These checks still fail after %(count)d fix attempts.",
+            rounds,
+        ) % {"count": rounds}
 
 
 def escape_tags(text: str) -> str:

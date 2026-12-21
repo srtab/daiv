@@ -9,6 +9,7 @@ from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.timesince import timesince
 
 import pytest
@@ -122,7 +123,7 @@ def test_replaced_skill_shows_last_upload_date(client, admin_user, storage, buil
     first_upload = timezone.now() - timedelta(days=400)
     GlobalSkill.objects.filter(name="demo").update(created=first_upload, modified=first_upload)
     skill = storage.replace(SkillPackage.inspect(io.BytesIO(data)), uploaded_by=admin_user)
-    last_upload = timezone.localtime(skill.modified).strftime("%Y-%m-%d %H:%M")
+    last_upload = date_format(timezone.localtime(skill.modified), "DATETIME_FORMAT")
     client.force_login(admin_user)
 
     listing = client.get(reverse("skills:list")).content.decode()

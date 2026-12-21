@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.unit_tests.jsdriver import requires_node, run_node
 from tests.unit_tests.test_template_comments import DAIV_DIR
 
@@ -63,6 +65,7 @@ const sandbox = {
     swapResults: (url, opts) => calls.swaps.push({ url, push: opts?.push ?? true, quiet: opts?.quiet ?? false }),
   }),
   document: {
+    documentElement: { lang: payload.lang },
     addEventListener: (name, fn) => { listeners[name] = fn; },
     getElementById: (id) => elements[id] ?? null,
   },
@@ -93,16 +96,27 @@ process.stdout.write(JSON.stringify({ result: result ?? null, calls }));
 """
 
 
-def _run(body: str, **payload) -> dict:
+def _run(body: str, lang: str = "en", **payload) -> dict:
     harness = HARNESS.replace("BODY", body)
     return run_node(
         harness,
         {
             "dropdown": (JS_DIR / "filter-dropdown.js").read_text(encoding="utf-8"),
             "filters": (JS_DIR / "session-filters.js").read_text(encoding="utf-8"),
+            "lang": lang,
             **payload,
         },
+        lang=lang,
     )
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected"), [("en", "Oct 1, 2026 – Dec 20, 2026"), ("pt", "01/10/2026 – 20/12/2026")]
+)
+def test_a_custom_range_reads_in_the_pages_date_format(lang, expected):
+    out = _run('bar.from = "2026-10-01"; bar.to = "2026-12-20"; return bar.timeLabel;', lang=lang)
+
+    assert out["result"] == expected
 
 
 def test_drilling_into_a_lazy_list_loads_it_as_its_own_request():

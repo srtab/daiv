@@ -13,6 +13,15 @@ document.addEventListener("alpine:init", () => {
     references: false,
   };
   const CI_TONES_WORST_FIRST = ["fail", "found", "attn", "clear"];
+  const LABELS = {
+    running: gettext("Running"),
+    queued: gettext("Queued"),
+    watching: gettext("Watching: %(state)s"),
+    watchOff: gettext("Off for this merge request"),
+    watchFailed: gettext("Couldn't change the CI watch; try again"),
+    summary: gettext("Repositories and merge requests"),
+    ci: gettext("CI"),
+  };
 
   const stored = (key) => {
     try {
@@ -197,8 +206,8 @@ document.addEventListener("alpine:init", () => {
       return this._running || this.waiting;
     },
     get status() {
-      if (this._running) return { variant: "running", label: config.labels.running };
-      if (this.waiting) return { variant: "queued", label: config.labels.queued };
+      if (this._running) return { variant: "running", label: LABELS.running };
+      if (this.waiting) return { variant: "queued", label: LABELS.queued };
       return this.latest;
     },
     canRetry(turn) {
@@ -274,11 +283,11 @@ document.addEventListener("alpine:init", () => {
     get summaryLabel() {
       const { main, more, mrIid, mrLabel, ci } = this.summary;
       const repositories = more ? `${main} +${more}` : main;
-      const parts = [repositories, mrIid ? `!${mrIid}` : mrLabel, ci && `${config.labels.ci}: ${ci}`].filter(Boolean);
-      return `${config.labels.summary}: ${parts.join(", ")}`;
+      const parts = [repositories, mrIid ? `!${mrIid}` : mrLabel, ci && `${LABELS.ci}: ${ci}`].filter(Boolean);
+      return `${LABELS.summary}: ${parts.join(", ")}`;
     },
     get repositoriesHeading() {
-      return this.repositoryRows.length === 1 ? config.labels.repository : config.labels.repositories;
+      return npgettext("session details section", "Repository", "Repositories", this.repositoryRows.length);
     },
     // A lone repository's section is labelled in the singular, so its count would only repeat that.
     get repositoriesSummary() {
@@ -337,15 +346,15 @@ document.addEventListener("alpine:init", () => {
     },
     _showTitle(title) {
       this.title = title;
-      document.title = `${title} — ${config.titleSuffix}`;
+      document.title = `${title} — ${gettext("DAIV Sessions")}`;
     },
     ciNote(item) {
       if (!item) return "";
       const key = ciKey(item);
       if (this.ciWatchDisabled[key]) return this.ciWatchDisabled[key];
       if (this.ciWatchError[key]) return this.ciWatchError[key];
-      if (!item.watch_enabled) return config.labels.watchOff;
-      return config.labels.watching.replace("{state}", item.label);
+      if (!item.watch_enabled) return LABELS.watchOff;
+      return interpolate(LABELS.watching, { state: item.label }, true);
     },
     async toggleCiWatch(item) {
       const key = ciKey(item);
@@ -368,7 +377,7 @@ document.addEventListener("alpine:init", () => {
         if (!res.ok) throw new Error(`CI watch toggle failed: ${res.status}`);
         this._setCi(data);
       } catch {
-        this.ciWatchError = { ...this.ciWatchError, [key]: config.labels.watchFailed };
+        this.ciWatchError = { ...this.ciWatchError, [key]: LABELS.watchFailed };
       } finally {
         this.ciWatchBusy = false;
       }
