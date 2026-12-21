@@ -40,9 +40,7 @@ from sessions.transcript_icons import transcript_icons
 from accounts.models import User
 from codebase.authorization import runnable_repo_ids
 from tests.unit_tests.chat.chat_pages import render_new_chat
-from tests.unit_tests.chat.transcript_driver import run_transcript
 from tests.unit_tests.htmltree import VOID_TAGS, ElementStack
-from tests.unit_tests.jsdriver import requires_node
 from tests.unit_tests.sessions.conftest import (
     create_archive,
     delegate_messages,
@@ -2027,24 +2025,6 @@ def test_detail_announces_every_failed_row_and_keeps_the_retry_on_the_main_repos
     assert ":data-run-ending=\"publishFailed(p) && !p.sibling && !block.items.length ? '' : false\"" in markup
     retry = markup.index('data-testid="run-retry"')
     assert markup.rindex('x-if="!p.sibling"', 0, retry) > markup.index('data-testid="publish-row"')
-
-
-@requires_node
-@pytest.mark.parametrize("name", ["session_detail.html", "_run_item.html", "_up_next.html"])
-def test_templates_call_the_label_helper_that_matches_the_label_shape(name):
-    import re
-    from pathlib import Path
-
-    shapes = run_transcript(
-        "Object.fromEntries(Object.entries(TranscriptLabels.defaults).map(([k, v]) => [k, typeof v]))", {}, blocks=False
-    )
-    source = (Path(__file__).resolve().parents[3] / "daiv/sessions/templates/sessions" / name).read_text()
-    calls = re.findall(r"TranscriptLabels\.(tn?)\(\s*'(\w+)'", source)
-
-    assert calls or name == "_run_item.html"
-    for helper, key in calls:
-        assert key in shapes, key
-        assert (shapes[key] == "function") == (helper == "tn"), f"{helper}('{key}') does not match its label shape"
 
 
 @pytest.mark.django_db

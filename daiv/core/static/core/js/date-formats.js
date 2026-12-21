@@ -16,7 +16,10 @@
     i: ["minute", "2-digit"],
   };
 
-  globalThis.namedDateFormat = function (name, lang, extra = {}) {
+  const lang = globalThis.document?.documentElement?.lang || "en";
+  globalThis.PAGE_LANG = lang;
+
+  globalThis.namedDateFormat = function (name, extra = {}) {
     const format = String(get_format(name));
     const options = {};
     for (let i = 0; i < format.length; i += 1) {

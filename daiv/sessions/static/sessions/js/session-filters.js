@@ -25,7 +25,7 @@ const { swapResults } = window.createResultsSwap("session-results", {
 });
 
 document.addEventListener("alpine:init", () => {
-    const dateFormat = namedDateFormat("DATE_FORMAT", document.documentElement?.lang || "en");
+    const dateFormat = namedDateFormat("DATE_FORMAT");
     // A `YYYY-MM-DD` param is a calendar day, so it is read as local midnight, not UTC's.
     const dayLabel = (value) => {
         const [year, month, day] = String(value).split("-").map(Number);

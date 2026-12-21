@@ -16,7 +16,7 @@
  * the Select all row without another request as the selection changes.
  */
 document.addEventListener("alpine:init", () => {
-    const NUMBER = new Intl.NumberFormat(document.documentElement?.lang || "en");
+    const NUMBER = new Intl.NumberFormat(PAGE_LANG);
 
     Alpine.data("promptBox", ({
         initialRepos = [],

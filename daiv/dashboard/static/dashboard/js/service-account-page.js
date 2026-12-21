@@ -347,7 +347,7 @@
         const repo = this.repositories.find((row) => row.repo_id === this.removing);
         if (!repo?.subscribers.length) return "";
         const names = repo.subscribers.map((person) => person.name);
-        const list = new Intl.ListFormat(document.documentElement?.lang || "en", { type: "conjunction" });
+        const list = new Intl.ListFormat(PAGE_LANG, { type: "conjunction" });
         return interpolate(this.labels.removalNote, { names: list.format(names) }, true);
       },
 
