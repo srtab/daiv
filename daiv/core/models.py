@@ -1149,7 +1149,8 @@ class Provider(models.Model):
         validators=[MinValueValidator(1)],
         help_text=_(
             "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use"
-            " the server's own limit. Some servers reject a cap above the model's context window."
+            " the server's own limit. It must fit the provider's smallest model: some servers reject a cap above a"
+            " model's output limit or context window."
         ),
     )
     response_timeout_seconds = models.PositiveIntegerField(

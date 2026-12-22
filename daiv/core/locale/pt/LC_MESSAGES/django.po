@@ -542,8 +542,8 @@ msgstr "Apenas considerado para fornecedores do tipo OpenAI. Envia o nível de r
 msgid "maximum output tokens"
 msgstr "máximo de tokens de saída"
 
-msgid "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. Some servers reject a cap above the model's context window."
-msgstr "Apenas considerado para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Deixe vazio para usar o limite do próprio servidor. Alguns servidores rejeitam um limite superior à janela de contexto do modelo."
+msgid "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. It must fit the provider's smallest model: some servers reject a cap above a model's output limit or context window."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Deixe vazio para usar o limite do próprio servidor. Tem de caber no modelo mais pequeno do fornecedor: alguns servidores rejeitam um valor superior ao limite de saída ou à janela de contexto de um modelo."
 
 msgid "response timeout (seconds)"
 msgstr "tempo limite de resposta (segundos)"

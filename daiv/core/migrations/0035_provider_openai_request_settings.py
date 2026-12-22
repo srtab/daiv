@@ -13,7 +13,7 @@ class Migration(migrations.Migration):
             name="max_output_tokens",
             field=models.PositiveIntegerField(
                 blank=True,
-                help_text="Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. Some servers reject a cap above the model's context window.",
+                help_text="Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. It must fit the provider's smallest model: some servers reject a cap above a model's output limit or context window.",
                 null=True,
                 validators=[django.core.validators.MinValueValidator(1)],
                 verbose_name="maximum output tokens",

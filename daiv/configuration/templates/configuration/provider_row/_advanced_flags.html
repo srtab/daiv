@@ -18,7 +18,7 @@
   <label class="field-label mb-1.5" for="id_{{ row.max_output_tokens.html_name }}">{% translate "Maximum output tokens" %}</label>
   {{ row.max_output_tokens }}
   {% if row.errors.max_output_tokens %}<p class="field-error">{{ row.errors.max_output_tokens.0 }}</p>{% endif %}
-  <p class="field-help">{% translate "OpenAI-typed providers only. Caps each reply, reasoning included. Empty = the server's own limit." %}</p>
+  <p class="field-help">{% translate "OpenAI-typed providers only. Caps each reply, reasoning included, so it must fit the provider's smallest model. Empty = the server's own limit." %}</p>
 </div>
 <div>
   <label class="field-label mb-1.5" for="id_{{ row.response_timeout_seconds.html_name }}">{% translate "Response timeout (seconds)" %}</label>

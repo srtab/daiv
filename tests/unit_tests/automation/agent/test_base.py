@@ -172,6 +172,11 @@ class TestGetModelKwargs:
         assert payload["max_completion_tokens"] == 64_000
         assert "max_tokens" not in payload
 
+    @pytest.mark.parametrize(("cap", "expected"), [(64_000, 32_768), (8_000, 8_000)])
+    def test_max_output_tokens_is_lowered_to_the_models_own_limit(self, cap, expected):
+        payload = self._compatible_payload("gpt-4.1", max_output_tokens=cap)
+        assert payload["max_completion_tokens"] == expected
+
     def test_request_settings_reach_the_responses_api(self):
         payload = self._compatible_payload(
             thinking_level=ThinkingLevelChoices.HIGH,
@@ -204,10 +209,13 @@ class TestGetModelKwargs:
         assert (kw["timeout"].read, kw["timeout"].connect) == (120.0, 10.0)
         assert "stream_chunk_timeout" not in kw
 
-    @pytest.mark.parametrize(("caller_timeout", "expected_read"), [(60, 60.0), (None, 300.0)])
-    def test_caller_timeout_wins_over_the_response_timeout(self, caller_timeout, expected_read):
+    @pytest.mark.parametrize(
+        ("caller_timeout", "expected_read", "expected_chunk"), [(60, 60.0, 120.0), (None, 300.0, 300.0)]
+    )
+    def test_caller_timeout_wins_over_the_response_timeout(self, caller_timeout, expected_read, expected_chunk):
         model = self._compatible_model(response_timeout_seconds=300, timeout=caller_timeout)
         assert model.request_timeout.read == expected_read
+        assert model.stream_chunk_timeout == expected_chunk
 
     @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
     @pytest.mark.parametrize(

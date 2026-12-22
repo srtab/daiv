@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     import openai
     from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_openai import ChatOpenAI
 
     from core.models import Provider
 
@@ -297,6 +298,14 @@ def _apply_request_timeout_and_retries(kw: dict, provider_type: ProviderType) ->
         kw["timeout"] = _resolve_request_timeout(provider_type, timeout)
 
 
+def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
+    """OpenAI rejects a request whose cap is above the model's own output limit, and the provider's cap goes to every
+    model on it. A model langchain has no profile for keeps the cap as set."""
+    limit = (chat_model.profile or {}).get("max_output_tokens")
+    if limit and chat_model.max_tokens:
+        chat_model.max_tokens = min(chat_model.max_tokens, limit)
+
+
 def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwargs) -> BaseChatModel:
     """
     Get the model instance to use for the agent.
@@ -321,7 +330,10 @@ def get_model(*, model: str, thinking_level: ThinkingLevel | None = None, **kwar
             # base-URL default). init_chat_model can't return a subclass, so instantiate
             # directly.
             return ChatOpenRouter(**model_kwargs)
-        return init_chat_model(**model_kwargs)
+        chat_model = init_chat_model(**model_kwargs)
+        if resolved.row.provider_type == ProviderType.OPENAI:
+            _lower_cap_to_model_limit(chat_model)
+        return chat_model
     except Exception:
         _close_insecure_http_clients(model_kwargs)
         raise
@@ -366,9 +378,8 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         kw["stream_usage"] = True
         if row.max_output_tokens:
             kw.setdefault("max_tokens", row.max_output_tokens)
-        if row.response_timeout_seconds:
-            if kw.get("timeout") is None:
-                kw["timeout"] = row.response_timeout_seconds
+        if row.response_timeout_seconds and kw.get("timeout") is None:
+            kw["timeout"] = row.response_timeout_seconds
             # langchain-openai's own 120 s limit on a stream would otherwise fire first.
             kw.setdefault("stream_chunk_timeout", float(row.response_timeout_seconds))
         _apply_openai_reasoning(
