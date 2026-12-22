@@ -1,0 +1,19 @@
+{% load i18n %}
+{% comment %}
+Asks before deleting a custom skill. Context: `name`. Open it with `showModal()` on `#delete-skill-<name>`.
+{% endcomment %}
+<dialog id="delete-skill-{{ name }}" class="confirm-dialog" aria-labelledby="delete-skill-{{ name }}-title"
+        aria-describedby="delete-skill-{{ name }}-body">
+    <h2 id="delete-skill-{{ name }}-title" class="confirm-dialog__title break-words">
+        {% blocktranslate %}Delete {{ name }}?{% endblocktranslate %}
+    </h2>
+    <p id="delete-skill-{{ name }}-body" class="confirm-dialog__body">
+        {% translate "The skill is moved to a recycle bin for 24 hours before being permanently removed." %}
+    </p>
+    <form id="delete-skill-{{ name }}-form" method="post" action="{% url 'skills:delete' name %}">{% csrf_token %}</form>
+    <form method="dialog" class="confirm-dialog__actions">
+        <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
+        <button type="submit" form="delete-skill-{{ name }}-form"
+                class="confirm-dialog__button confirm-dialog__button--danger">{% translate "Delete skill" %}</button>
+    </form>
+</dialog>
