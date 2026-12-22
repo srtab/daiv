@@ -65,6 +65,7 @@
         {% if not object.is_builtin %}
         <div class="relative" x-data="{ open: false }">
             <button type="button"
+                    x-ref="menuButton"
                     @click="open = !open"
                     :aria-expanded="open"
                     aria-label="{% translate 'More actions' %}"
@@ -72,11 +73,13 @@
                 {% icon "ellipsis-horizontal" "h-4 w-4" %}
             </button>
             <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
-                <a href="{% url 'mcp_connectors:delete' object.pk %}" class="card__menu-item card__menu-item--danger">
+                <a href="{% url 'mcp_connectors:delete' object.pk %}" class="card__menu-item card__menu-item--danger"
+                   @click.prevent="open = false; $refs.menuButton.focus(); document.getElementById('delete-server-{{ object.pk }}').showModal()">
                     {% icon "trash" "h-4 w-4 shrink-0" %}
                     {% translate "Delete" %}
                 </a>
             </div>
+            {% include "mcp_connectors/_delete_dialog.html" with server=object %}
         </div>
         {% endif %}
     </div>
