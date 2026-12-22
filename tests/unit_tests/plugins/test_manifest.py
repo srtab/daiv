@@ -232,10 +232,17 @@ class TestSkippedParts:
         assert names(manifest) == ["repo:b"]
         assert skipped(manifest) == [("command", "a", "commands/a.md", "Its frontmatter is larger than 64.0\xa0KB")]
 
-    def test_the_first_part_by_path_keeps_a_name(self):
-        manifest = read({"commands/a.md": skill(), "skills/z/SKILL.md": skill(name="a")})
-        assert names(manifest) == ["repo:a"]
-        assert skipped(manifest) == [("skill", "a", "skills/z/SKILL.md", "Another part is already named repo:a")]
+    def test_a_skill_keeps_a_name_over_a_command_and_the_first_by_path_over_another_skill(self):
+        manifest = read({
+            "commands/a.md": skill(),
+            "skills/y/SKILL.md": skill(name="a"),
+            "skills/z/SKILL.md": skill(name="a"),
+        })
+        assert [(part.name, part.path) for part in manifest.parts] == [("repo:a", "skills/y/SKILL.md")]
+        assert skipped(manifest) == [
+            ("skill", "a", "skills/z/SKILL.md", "Another part is already named repo:a"),
+            ("command", "a", "commands/a.md", "Another part is already named repo:a"),
+        ]
 
     def test_lists_every_kind_daiv_does_not_load(self):
         manifest = read(

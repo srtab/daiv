@@ -597,7 +597,10 @@ class ManifestReader:
         parts: dict[str, Part] = {}
         agents: set[str] = set()
         found = [*self._skill_files(plugin), *self._command_files(), *self._agent_files()]
-        for item in sorted(dict.fromkeys(found), key=lambda item: (item.path, item.default_name)):
+        # The first to claim a name keeps it, and Claude Code gives a skill's name priority over a command's.
+        for item in sorted(
+            dict.fromkeys(found), key=lambda item: (self.KIND_ORDER.index(item.kind), item.path, item.default_name)
+        ):
             self._check()
             name = item.default_name
             try:

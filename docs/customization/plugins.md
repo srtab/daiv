@@ -46,6 +46,7 @@ DAIV lists these parts under **Skipped** and installs the rest of the plugin:
 - Monitors and channels
 - The `bin/` directory
 - A skill, command or agent whose frontmatter is not valid or is larger than 64 KB, or whose name Claude Code does not allow
+- A command with the same name as a skill, and the second of two parts of one kind that share a name
 
 DAIV also refuses a plugin that declares a required `userConfig` option without a `default`, because it does not collect option values.
 
