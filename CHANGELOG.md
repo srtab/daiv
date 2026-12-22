@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Install a Claude Code plugin for yourself from a public git repository, on **Settings → Plugins**, after a review of what it adds and skips ([#2001](https://github.com/srtab/daiv/pull/2001))
 - Let each person choose English or Portuguese (Portugal) for DAIV's pages, emails and notifications in **Settings** → **Preferences**, and let admins set the language of everyone else, of the sign-in pages and of what DAIV posts on GitLab and GitHub in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`) ([#1991](https://github.com/srtab/daiv/pull/1991), [#1992](https://github.com/srtab/daiv/pull/1992), [#1993](https://github.com/srtab/daiv/pull/1993), [#1994](https://github.com/srtab/daiv/pull/1994))
 - Let admins set the time zone DAIV reads and shows times in, in **Configuration** → **General** or with `DAIV_TIME_ZONE` (default `Europe/Lisbon`) ([#1985](https://github.com/srtab/daiv/pull/1985))
 - Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
