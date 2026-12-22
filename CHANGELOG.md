@@ -68,9 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
-- Fix one failed `/code-review` detector ending in an empty or missing result: a detector now falls back to the main agent's model first, stops after 200 steps with a report of what it found, and says why when it has none ([#PRNUM](https://github.com/srtab/daiv/pull/PRNUM))
-- Fix a failing run hiding why its first model failed, by logging the error of each model DAIV gives up on ([#PRNUM](https://github.com/srtab/daiv/pull/PRNUM))
-- Fix a run failing when a model puts a number over 64 bits in a tool call ([#PRNUM](https://github.com/srtab/daiv/pull/PRNUM))
+- Fix one failed `/code-review` detector ending in an empty or missing result: a detector now falls back to the main agent's model first, stops after 200 steps with a report of what it found, and says why when it has none ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a failing run hiding why its first model failed, by logging the error of each model DAIV gives up on ([#2000](https://github.com/srtab/daiv/pull/2000))
+- Fix a run failing when a model puts a number over 64 bits in a tool call ([#2000](https://github.com/srtab/daiv/pull/2000))
 - Fix `Enter` in the model picker's search selecting a model that does not exist ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a run failing because a fallback model's provider is switched off or has no API key, even when the run's own model works ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))
