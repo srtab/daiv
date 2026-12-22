@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
+- Leave the temperature to the server, instead of sending `0`, when a thinking level is set and DAIV doesn't know the model on an OpenAI-typed provider as an OpenAI thinking model ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Keep a run that posted its result as a comment on a ticket, issue or merge request, or as a message, out of notifications and **Needs you**, unless it found issues ([#1983](https://github.com/srtab/daiv/pull/1983))
 - Start a session from the sidebar's first row or with `n`, open each list's page from its heading and a schedule from its name, and find your notification channels, API keys and passkeys under **Settings** ([#1974](https://github.com/srtab/daiv/pull/1974))
 - Pick a model from a short list that starts with the default and the models you used last, or search every provider's at once, with thinking levels named instead of shown as dots ([#1982](https://github.com/srtab/daiv/pull/1982))
@@ -48,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Let admins send the thinking level as `reasoning_effort` to self-hosted and other OpenAI-compatible models, with **Send reasoning effort** on the provider (off by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
+- Let admins cap the length of each reply from an OpenAI-typed provider, with **Maximum output tokens** (empty by default) ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Let each person choose English or Portuguese (Portugal) for DAIV's pages, emails and notifications in **Settings** → **Preferences**, and let admins set the language of everyone else, of the sign-in pages and of what DAIV posts on GitLab and GitHub in **Configuration** → **General** or with `DAIV_LANGUAGE` (default `en`) ([#1991](https://github.com/srtab/daiv/pull/1991), [#1992](https://github.com/srtab/daiv/pull/1992), [#1993](https://github.com/srtab/daiv/pull/1993), [#1994](https://github.com/srtab/daiv/pull/1994))
 - Let admins set the time zone DAIV reads and shows times in, in **Configuration** → **General** or with `DAIV_TIME_ZONE` (default `Europe/Lisbon`) ([#1985](https://github.com/srtab/daiv/pull/1985))
 - Let admins set how many repositories a hand-off, a job submission or a schedule takes, from 1 to 100 (default `20`), in **Configuration** → **Jobs** or with `DAIV_JOBS_MAX_HANDOFF_REPOSITORIES` ([#1984](https://github.com/srtab/daiv/pull/1984))
