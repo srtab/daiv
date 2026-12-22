@@ -5,13 +5,14 @@ import yaml
 from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from deepagents.middleware.subagents import CompiledSubAgent
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, TodoListMiddleware
+from langchain.agents.middleware import AgentMiddleware, TodoListMiddleware
 from langchain_core.messages import AIMessage
 
 # Runtime (not TYPE_CHECKING) imports: RunnableLambda inspects the signatures of the callables it
 # wraps (`accepts_config` -> `inspect.signature`), which evaluates their annotations, so `Runnable`
-# and `RunnableConfig` must resolve at runtime — see _guard_subagent_crash.
+# and `RunnableConfig` must resolve at runtime — see SubagentGuard.
 from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
+from langgraph.errors import GraphRecursionError
 from skills.constants import CODE_REVIEW_AGENTS_PATH, FRONTMATTER_RE
 
 from automation.agent.configured_models import ConfiguredModels
@@ -37,12 +38,16 @@ from automation.agent.middlewares.file_system import (
 from automation.agent.middlewares.git_platform import GitPlatformMiddleware
 from automation.agent.middlewares.logging import ToolCallLoggingMiddleware
 from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
+from automation.agent.middlewares.model_fallback import LoggedModelFallbackMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
+from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
+from automation.agent.middlewares.tool_args import ToolArgumentBoundsMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.prompts import WRITE_TODOS_SYSTEM_PROMPT
+from automation.agent.provider_errors import is_model_call_error
 from core.model_choice import EMPTY_CHOICE, ModelChoice, parse_model_choice
 
 if TYPE_CHECKING:
@@ -56,6 +61,8 @@ if TYPE_CHECKING:
     from automation.agent.workspace.base import Workspace
 
 logger = logging.getLogger("daiv.agent")
+
+DETECTOR_STEP_LIMIT = 200
 
 
 GENERAL_PURPOSE_DESCRIPTION = "General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. This agent has access to all tools as the main agent."  # noqa: E501
@@ -98,7 +105,7 @@ def _shared_subagent_middleware(
     """The middleware every subagent stack shares.
 
     Context summarization, loop-break detection, model fallback (when ``fallback_models`` is
-    given), tool-call logging, and tool-call patching, in that order. Each stack adds
+    given), tool-call logging, tool-call patching, and tool-argument bounds, in that order. Each stack adds
     ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
     each attempt's model, and after every middleware that rewrites the system prompt or the tools,
     which would drop the cache breakpoints it tags them with.
@@ -106,9 +113,10 @@ def _shared_subagent_middleware(
     return [
         build_summarization_middleware(model, backend),
         LoopBreakerMiddleware(terminal="error"),
-        *([ModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
+        *([LoggedModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
         ToolCallLoggingMiddleware(),
         PatchToolCallsMiddleware(),
+        ToolArgumentBoundsMiddleware(),
     ]
 
 
@@ -169,8 +177,8 @@ def _build_detector_middleware(
 
     The narrowest stack DAIV builds: a read-only filesystem restricted to ``READ_ONLY_FS_TOOLS``
     (detectors only read the canonical diff and surrounding code for context) plus the shared
-    subagent middleware. No sandbox, no git-platform middleware (detectors never post), no web
-    tools, and no ``TodoListMiddleware``.
+    subagent middleware and a step budget that ends on a report. No sandbox, no git-platform middleware
+    (detectors never post), no web tools, and no ``TodoListMiddleware``.
 
     Having no sandbox is what makes the read-only contract structural rather than prompt-level: with
     no shell reachable, a detector cannot mutate the shared workspace even if its charter is ignored
@@ -185,6 +193,7 @@ def _build_detector_middleware(
             _permissions=READ_ONLY_PERMISSIONS,
         ),
         *_shared_subagent_middleware(model, backend, fallback_models),
+        StepBudgetMiddleware(final_report=True),
         AnthropicPromptCachingMiddleware(),
     ]
 
@@ -220,7 +229,8 @@ def load_builtin_code_review_detectors(
 
     A detector's model and thinking level are each the first set of: its ``configured_models`` entry, its charter's
     ``model:`` / ``thinking_level:``, ``inherited`` (the code-review skill's resolved choice), the run's (see
-    ``ConfiguredModels.for_subagent``).
+    ``ConfiguredModels.for_subagent``). A detector not on the run's own model falls back to it before
+    ``fallback_models``.
     """
     configured_models = configured_models or ConfiguredModels("subagent")
     if not agents_dir.is_dir():
@@ -264,7 +274,10 @@ def load_builtin_code_review_detectors(
             failed.append(md_file.stem)
             continue
 
-        middleware = _build_detector_middleware(detector_model, backend, fallback_models)
+        detector_fallbacks = list(fallback_models or [])
+        if detector_model is not model:
+            detector_fallbacks.insert(0, model)
+        middleware = _build_detector_middleware(detector_model, backend, detector_fallbacks)
         detectors.append(
             _compile_subagent(
                 name=frontmatter["name"],
@@ -273,8 +286,8 @@ def load_builtin_code_review_detectors(
                 body=body,
                 middleware=middleware,
                 working_directory=working_directory,
-                # A detector that crashes must cost one dimension, not the whole review.
-                crash_guard=True,
+                # A detector that fails must cost one dimension, not the whole review.
+                guard_step_limit=DETECTOR_STEP_LIMIT,
             )
         )
         logger.info("Loaded code-review detector '%s' from %s", frontmatter["name"], md_file)
@@ -439,52 +452,74 @@ def _parse_subagent_frontmatter(content: str, file_path: str) -> tuple[dict, str
     return frontmatter, body
 
 
-def _guard_subagent_crash(runnable: Runnable, name: str) -> Runnable:
-    """Turn a subagent crash into an ``ERROR:`` report instead of aborting the parent run.
+class SubagentGuard:
+    """Runs a subagent within ``step_limit`` and turns any failure into an ``ERROR:`` report for the parent.
 
     deepagents' ``task`` tool awaits the subagent's ``ainvoke`` with no error handling, and
     ``create_agent`` builds its ``ToolNode`` without ``handle_tool_errors``, so whatever a subagent
-    raises — a ``GraphRecursionError`` from a loop ``LoopBreakerMiddleware`` missed (it only fires on
-    byte-identical consecutive calls), an exhausted ``ModelFallbackMiddleware`` chain, a sandbox
-    transport error — propagates out of the ToolNode and kills the whole parent run, discarding
-    every sibling detector's completed work.
+    raises — a ``GraphRecursionError``, an exhausted model fallback chain, a sandbox transport error —
+    propagates out of the ToolNode and kills the whole parent run, discarding every sibling detector's
+    completed work.
 
     Catching it here makes a crash look exactly like the LoopBreaker's ``terminal="error"`` path:
     deepagents forwards the last non-empty ``AIMessage`` text as the ``task`` result, and this one
     opens with ``ERROR:`` — the sentinel the code-review orchestrator classifies as a failed
     detector (an uncovered dimension, so the review is marked ``partial`` and the next run re-covers
-    the span) rather than a clean pass. That is what makes the skill's "if a detector's ``task`` call
-    errors, continue with the rest" contract enforceable.
+    the span) rather than a clean pass. A final reply without text gets the same report, because
+    deepagents would forward an earlier remark in its place. The report names the kind of failure only:
+    the exception goes to the log.
 
     ``BaseException`` is deliberately not caught: ``asyncio.CancelledError`` and ``KeyboardInterrupt``
     must stay fatal.
     """
 
-    def _failure(exc: Exception) -> dict:
-        # exc_info is passed explicitly rather than using logger.exception: this helper is called
-        # from the except blocks below, but ruff (LOG004) can only see that it is not itself one.
-        logger.error("Subagent '%s' crashed; returning it to the parent as a failed subagent", name, exc_info=exc)
-        return {
-            "messages": [
-                AIMessage(
-                    content=(f"ERROR: subagent '{name}' crashed and produced no report ({type(exc).__name__}: {exc}).")
-                )
-            ]
-        }
+    def __init__(self, runnable: Runnable, name: str, step_limit: int) -> None:
+        self._runnable = runnable
+        self._name = name
+        self._step_limit = step_limit
 
-    def _invoke(state: dict, config: RunnableConfig | None = None) -> dict:
+    def as_runnable(self) -> Runnable:
+        return RunnableLambda(self._invoke, afunc=self._ainvoke, name=f"{self._name}-guarded")
+
+    def _invoke(self, state: dict, config: RunnableConfig) -> dict:
         try:
-            return runnable.invoke(state, config)
+            return self._checked(self._runnable.invoke(state, self._limited(config)))
         except Exception as exc:
-            return _failure(exc)
+            return self._crashed(exc)
 
-    async def _ainvoke(state: dict, config: RunnableConfig | None = None) -> dict:
+    async def _ainvoke(self, state: dict, config: RunnableConfig) -> dict:
         try:
-            return await runnable.ainvoke(state, config)
+            return self._checked(await self._runnable.ainvoke(state, self._limited(config)))
         except Exception as exc:
-            return _failure(exc)
+            return self._crashed(exc)
 
-    return RunnableLambda(_invoke, afunc=_ainvoke, name=f"{name}-crash-guarded")
+    def _limited(self, config: RunnableConfig) -> RunnableConfig:
+        # Set on the call: the parent run's limit wins over one bound with ``with_config``.
+        return {**config, "recursion_limit": min(self._step_limit, config["recursion_limit"])}
+
+    def _checked(self, result: dict) -> dict:
+        last = result["messages"][-1]
+        if isinstance(last, AIMessage) and last.text.strip():
+            return result
+        logger.error(
+            "Subagent '%s' ended without a report (finish_reason=%s)",
+            self._name,
+            last.response_metadata.get("finish_reason") or last.response_metadata.get("stop_reason"),
+        )
+        return {**result, "messages": [*result["messages"], self._error("its final reply was empty")]}
+
+    def _crashed(self, exc: Exception) -> dict:
+        logger.error("Subagent '%s' crashed; returning it to the parent as a failed subagent", self._name, exc_info=exc)
+        if isinstance(exc, GraphRecursionError):
+            reason = "it reached its step limit"
+        elif is_model_call_error(exc):
+            reason = "a call to its model failed"
+        else:
+            reason = "an internal error stopped it"
+        return {"messages": [self._error(reason)]}
+
+    def _error(self, reason: str) -> AIMessage:
+        return AIMessage(content=f"ERROR: subagent '{self._name}' produced no report: {reason}.")
 
 
 def _compile_subagent(
@@ -496,7 +531,7 @@ def _compile_subagent(
     middleware: list,
     working_directory: str,
     tools: list[BaseTool] | None = None,
-    crash_guard: bool = False,
+    guard_step_limit: int | None = None,
 ) -> CompiledSubAgent:
     """Compile a system-prompt body + middleware stack into a ``CompiledSubAgent``.
 
@@ -505,9 +540,8 @@ def _compile_subagent(
     extra tools directly on the model (used by custom subagents to eagerly bind MCP tools when
     deferral is off); detectors pass none. This helper deliberately exposes no ``response_format``:
     both kinds of subagent are prose reporters, and a schema would force ``tool_choice="any"`` and
-    remove their natural text stop. ``crash_guard`` wraps the compiled graph so a raise becomes an
-    ``ERROR:`` report instead of aborting the parent run (see ``_guard_subagent_crash``); detectors
-    opt in because the review must survive one failed dimension.
+    remove their natural text stop. ``guard_step_limit`` wraps the compiled graph in a ``SubagentGuard``
+    with that limit; detectors opt in because the review must survive one failed dimension.
     """
     runnable = create_agent(
         model=model,
@@ -516,8 +550,11 @@ def _compile_subagent(
         middleware=middleware,
         name=name,
     )
-    if crash_guard:
-        runnable = _guard_subagent_crash(runnable, name)
+    for step_budget in middleware:
+        if isinstance(step_budget, StepBudgetMiddleware):
+            step_budget.bind(runnable)
+    if guard_step_limit is not None:
+        runnable = SubagentGuard(runnable, name, guard_step_limit).as_runnable()
     return CompiledSubAgent(name=name, description=description, runnable=runnable)
 
 

@@ -42,7 +42,7 @@ def _middleware(baseline: int | None = 0, steps_per_turn: int = 2, setup_steps: 
     middleware = StepBudgetMiddleware(warn_remaining_turns=20, finalize_remaining_turns=8)
     middleware.steps_per_turn = steps_per_turn
     middleware.setup_steps = setup_steps
-    middleware._baseline_step = baseline
+    middleware._budgets[""].baseline_step = baseline
     return middleware
 
 
@@ -159,7 +159,7 @@ class TestStepBudgetMiddleware:
             assert middleware._budget_reminder() is None  # consumed 450 → 50 remaining, still quiet
         with _patched_config(recursion_limit=500, step=937):
             assert middleware._budget_reminder() is not None  # consumed 470 → 30 remaining → warn
-        assert middleware._baseline_step == 467  # never re-anchored
+        assert middleware._budgets[""].baseline_step == 467  # never re-anchored
 
     def test_step_below_baseline_fails_safe_to_full_budget(self):
         # Defensive: if langgraph_step is ever observed below the captured baseline (the per-run
@@ -168,7 +168,7 @@ class TestStepBudgetMiddleware:
         middleware = _middleware(baseline=500)
         with _patched_config(recursion_limit=500, step=470):  # raw consumed would be -30
             assert middleware._budget_reminder() is None
-        assert middleware._baseline_step == 500
+        assert middleware._budgets[""].baseline_step == 500
 
     async def test_wrap_model_call_sends_and_saves_the_reminder(self):
         seen_requests = []

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from langchain.agents.middleware import AgentMiddleware
 from langgraph.config import get_config
 
+from automation.agent.chat_models import no_tool_calls_choice
 from automation.agent.middlewares.reminders import call_with_reminder
 
 if TYPE_CHECKING:
@@ -13,6 +16,7 @@ if TYPE_CHECKING:
 
     from langchain.agents.middleware import ModelRequest, ModelResponse
     from langchain.agents.middleware.types import ModelCallResult
+    from langchain_core.runnables import RunnableConfig
     from langgraph.pregel import Pregel
 
 logger = logging.getLogger("daiv.agent")
@@ -39,7 +43,24 @@ BUDGET_FINALIZE = (
     "</system-reminder>"
 )
 
-type Band = Literal["warn", "finalize"]
+BUDGET_FINAL_REPORT = (
+    "<system-reminder>"
+    "Step budget exhausted: this is your last reply and you cannot call tools in it. Write your final report now "
+    "from what you have already established, in the format you were given. If you have found nothing so far, do not "
+    "report a clean result, because your check is incomplete: reply "
+    "`ERROR: stopped at the step limit before finishing.`"
+    "</system-reminder>"
+)
+
+type Band = Literal["warn", "finalize", "final_report"]
+
+
+@dataclass
+class RunBudget:
+    """One run's consumption: the ``langgraph_step`` it started at and the bands already announced to it."""
+
+    baseline_step: int | None = None
+    sent_bands: set[Band] = field(default_factory=set)
 
 
 def _hook_nodes(graph: Pregel[Any, Any, Any, Any], hook: str) -> int:
@@ -72,23 +93,31 @@ class StepBudgetMiddleware(AgentMiddleware):
     there. ``create_daiv_agent`` binds per-run state (sandbox, checkpointer, context) into the
     middleware stack, so the agent — and this instance — is necessarily rebuilt per invocation;
     the baseline and the bands already sent thus reset each run without needing a graph node.
+    A subagent is built once per run and serves parallel ``task`` calls, so both are kept per
+    checkpoint namespace, which differs for each of them.
 
     The bands are measured in tool-call turns, from the graph shape ``bind`` reads off the built
     agent; until then no reminder is sent.
+
+    ``final_report`` forbids tool calls on the last model call that fits the limit, so the run ends on
+    a report of what it has instead of a ``GraphRecursionError``. The choice depends on the model
+    serving the call, so register such an instance after ``ModelFallbackMiddleware``.
     """
 
     def __init__(
-        self, warn_remaining_turns: int = WARN_REMAINING_TURNS, finalize_remaining_turns: int = FINALIZE_REMAINING_TURNS
+        self,
+        warn_remaining_turns: int = WARN_REMAINING_TURNS,
+        finalize_remaining_turns: int = FINALIZE_REMAINING_TURNS,
+        *,
+        final_report: bool = False,
     ):
         super().__init__()
         self.warn_remaining_turns = warn_remaining_turns
         self.finalize_remaining_turns = finalize_remaining_turns
+        self.final_report = final_report
         self.steps_per_turn: int | None = None
         self.setup_steps = 0
-        # Absolute ``langgraph_step`` this run started at, captured lazily on the first model
-        # call; consumption is then measured relative to it (see class docstring).
-        self._baseline_step: int | None = None
-        self._sent_bands: set[Band] = set()
+        self._budgets: defaultdict[str, RunBudget] = defaultdict(RunBudget)
 
     def bind(self, graph: Pregel[Any, Any, Any, Any]) -> None:
         """Read the turn cost from ``graph``: a turn runs the model and tools nodes plus every ``before_model`` and
@@ -104,9 +133,16 @@ class StepBudgetMiddleware(AgentMiddleware):
         if reminder is None:
             return await handler(request)
         band, text = reminder
+        if band == "final_report":
+            request = request.override(tool_choice=no_tool_calls_choice(request.model))
         response = await call_with_reminder(request, handler, text, kind="step_budget")
-        self._sent_bands.add(band)
+        self._budget(get_config()).sent_bands.add(band)
         return response
+
+    def _budget(self, config: RunnableConfig) -> RunBudget:
+        """The budget of the run ``config`` belongs to; its namespace is the model node's without the node itself."""
+        namespace = config.get("metadata", {}).get("langgraph_checkpoint_ns", "")
+        return self._budgets[namespace.rpartition("|")[0]]
 
     def _budget_reminder(self) -> tuple[Band, str] | None:
         """The band this superstep is in and its reminder, or ``None`` when far from the limit or already sent."""
@@ -118,13 +154,14 @@ class StepBudgetMiddleware(AgentMiddleware):
 
         # Anchor the budget to where THIS run started (see class docstring): the first model
         # call records the baseline, and remaining is measured from supersteps consumed since.
-        if self._baseline_step is None:
-            self._baseline_step = step
+        run = self._budget(config)
+        if run.baseline_step is None:
+            run.baseline_step = step
             if self.steps_per_turn is None:
                 logger.error("StepBudgetMiddleware was never bound to its graph; this run gets no budget reminders.")
         if self.steps_per_turn is None:
             return None
-        consumed = step - self._baseline_step
+        consumed = step - run.baseline_step
         if consumed < 0:
             # langgraph_step below the captured baseline means the per-run-rebuild invariant this
             # relies on has broken (see class docstring). Clamp so the budget reads as full rather
@@ -132,7 +169,7 @@ class StepBudgetMiddleware(AgentMiddleware):
             logger.warning(
                 "langgraph_step=%d is below the captured baseline=%d; treating run budget as full.",
                 step,
-                self._baseline_step,
+                run.baseline_step,
             )
             consumed = 0
 
@@ -142,13 +179,15 @@ class StepBudgetMiddleware(AgentMiddleware):
         turns = (remaining - self.setup_steps) // self.steps_per_turn
         budget = (limit - self.setup_steps) // self.steps_per_turn
         band: Band
-        if turns <= min(self.finalize_remaining_turns, budget // 4):
+        if self.final_report and turns <= 1:
+            band, template = "final_report", BUDGET_FINAL_REPORT
+        elif turns <= min(self.finalize_remaining_turns, budget // 4):
             band, template = "finalize", BUDGET_FINALIZE
         elif turns <= min(self.warn_remaining_turns, budget // 2):
             band, template = "warn", BUDGET_WARNING
         else:
             return None
-        if band in self._sent_bands:
+        if band in run.sent_bands:
             return None
 
         logger.info(

@@ -282,7 +282,16 @@ async def test_the_step_budget_is_bound_to_the_built_graph():
         built = await _build(_disk_workspace())
     [step_budget] = [m for m in _middleware(built) if isinstance(m, StepBudgetMiddleware)]
 
-    bind.assert_called_once_with(step_budget, built.create_deep_agent.return_value)
+    bind.assert_any_call(step_budget, built.create_deep_agent.return_value)
+
+
+async def test_the_main_stack_logs_failed_models_and_bounds_tool_arguments():
+    with patch("automation.agent.configured_models.get_model"):
+        built = await _build(_disk_workspace(), site_overrides={"agent_fallback_model_name": "fallback"})
+
+    names = [m.name for m in _middleware(built)]
+    assert "LoggedModelFallbackMiddleware" in names
+    assert "ToolArgumentBoundsMiddleware" in names
 
 
 async def test_ask_user_is_enabled_by_default():
