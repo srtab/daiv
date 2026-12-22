@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:39+0000\n"
+"POT-Creation-Date: 2026-12-22 23:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -22,6 +22,13 @@ msgstr ""
 msgid "“%(value)s” is not a network in CIDR notation, such as 10.20.0.0/16."
 msgstr "“%(value)s” não é uma rede em notação CIDR, como 10.20.0.0/16."
 
+msgid "Choose MiB or GiB."
+msgstr "Escolha MiB ou GiB."
+
+#, python-format
+msgid "Enter at least %(minimum)s MiB."
+msgstr "Introduza pelo menos %(minimum)s MiB."
+
 #, python-format
 msgid "Unsupported model: %(m)s."
 msgstr "Modelo não suportado: %(m)s."
@@ -33,6 +40,9 @@ msgstr "O fornecedor '%(s)s' está desativado. Ative-o na secção Fornecedores.
 #, python-format
 msgid "Provider '%(s)s' has no API key. Set it in the Providers section."
 msgstr "O fornecedor '%(s)s' não tem chave API. Defina-a na secção Fornecedores."
+
+msgid "Memory limit of each run's browser, separate from the environment's. At least 256 MiB."
+msgstr "Limite de memória do navegador de cada execução, independente do limite do ambiente. Pelo menos 256 MiB."
 
 msgid "Locked by environment variable"
 msgstr "Bloqueado por variável de ambiente"
@@ -257,6 +267,9 @@ msgstr "Adicionar cabeçalho"
 msgid "Saved with the rest of this page"
 msgstr "Guardado com o resto desta página"
 
+msgid "Unit"
+msgstr "Unidade"
+
 msgid "Clear"
 msgstr "Limpar"
 
@@ -326,15 +339,31 @@ msgstr "Faça a gestão das definições globais. Substituições por repositór
 msgid "Configuration sections"
 msgstr "Secções da configuração"
 
+msgid "Unsaved changes"
+msgstr "Alterações por guardar"
+
 #, python-format
 msgid "The sandbox service reports: %(clock_warning)s"
 msgstr "O serviço de sandbox indica: %(clock_warning)s"
 
-msgid "Save configuration"
-msgstr "Guardar configuração"
+msgid "Discard"
+msgstr "Descartar"
 
-msgid "Cancel"
-msgstr "Cancelar"
+msgid "Save changes"
+msgstr "Guardar alterações"
+
+msgid "Leave without saving?"
+msgstr "Sair sem guardar?"
+
+#, python-format
+msgid "Your changes to %(section)s will be lost."
+msgstr "As suas alterações em %(section)s serão perdidas."
+
+msgid "Keep editing"
+msgstr "Continuar a editar"
+
+msgid "Leave"
+msgstr "Sair"
 
 msgid "Models"
 msgstr "Modelos"
@@ -397,6 +426,12 @@ msgstr "Competência"
 
 msgid "Models saved."
 msgstr "Modelos guardados."
+
+#~ msgid "Save configuration"
+#~ msgstr "Guardar configuração"
+
+#~ msgid "Cancel"
+#~ msgstr "Cancelar"
 
 #~ msgctxt "switch"
 #~ msgid "Off"

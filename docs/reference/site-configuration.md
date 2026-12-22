@@ -13,7 +13,10 @@ You need an account with the **admin** role. Members do not see Site Configurati
 1. Sign in as an admin.
 2. Open `/dashboard/configuration/`. DAIV redirects you to the first group, **General**, at `/dashboard/configuration/general/`.
 3. Select a group. Each group is a page at `/dashboard/configuration/<group_key>/`, and an unknown key returns a 404.
-4. Change the fields, then select **Save configuration**. DAIV shows "Configuration saved."
+4. Change the fields. A bar at the bottom of the page shows **Unsaved changes**.
+5. Select **Save changes**. DAIV shows "Configuration saved." To go back to the saved values instead, select **Discard**.
+
+If you open another page while you have unsaved changes, DAIV asks before it drops them.
 
 Saving a group writes only that group's fields. A saved change takes effect immediately for the next read: the save commits in a transaction and clears the read cache when it commits. An agent run reads its settings once, when it starts, so a change applies from the next run. The read cache keeps a value for 5 minutes, which matters only for changes made outside this page, such as a direct database edit: they can take that long to appear.
 
@@ -33,7 +36,7 @@ The configuration has the following groups, organized by category.
 | **Web Search** | Agent tools | Turn the web search tool on or off, pick DuckDuckGo, Tavily or SearXNG, set the maximum results, store the Tavily API key, and set the SearXNG search URL and timeout. See [Set up SearXNG](#set-up-searxng). |
 | **Web Fetch** | Agent tools | Turn the web fetch tool on or off, choose the model that processes fetched pages, set the cache TTL, timeout and maximum content size, and define per-domain auth headers. |
 | **Internal networks** | Agent tools | Internal networks, one per line in CIDR notation, that web fetch and personal MCP servers may reach besides public addresses. Every member can then reach them through those tools. See [Internal networks](env-variables.md#internal-networks). |
-| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory and CPU limits. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
+| **Sandbox** | Runtime | Sandbox request timeout, the sandbox API key, and the [browser](../features/browser.md) switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the **Sandbox runtime** and any clock warning (see [Sandbox service status](../features/sandbox.md#sandbox-service-status)). |
 | **Jobs** | Runtime | Per-user rate limit for [Jobs API](../features/jobs-api.md) submissions (e.g. `20/hour`), how many repositories one shared session can hold (default `5`), and the [hand-off limit](env-variables.md#jobs-api): how many repositories one hand-off, job submission, schedule or schedule template can take (default `20`, from 1 to 100). |
 | **Pipeline Watch** | Runtime | Watch CI on merge requests DAIV publishes and try to fix failures, and how many fix attempts (at least 1) to spend on one merge request before handing back. |
 | **Rocket Chat** | Integrations | Offer Rocket.Chat as a notification channel, with the instance URL, the Rocket.Chat account's ID and auth token. |
@@ -107,7 +110,7 @@ Add a provider to use models from a server other than the four built-in provider
 4. In **Provider type**, choose the wire protocol the server speaks.
 5. In **Base URL**, enter the endpoint's URL.
 6. In **API key**, enter the key.
-7. Select **Save configuration**.
+7. Select **Save changes**.
 8. Use `<slug>:<model-name>` wherever a model is specified, with `<slug>` replaced by the slug and `<model-name>` by a model the endpoint serves.
 
 !!! warning
@@ -126,7 +129,7 @@ By default, web search uses DuckDuckGo. To send the agent's searches to a SearXN
 1. In **Configuration** → **Web Search**, set **Web search engine** to **SearXNG**.
 2. Enter the endpoint in **SearXNG search URL**.
 3. Optionally, set **SearXNG request timeout**, from 1 to 120 seconds. The default is 15 seconds.
-4. Select **Save configuration**.
+4. Select **Save changes**.
 
 Leave the Tavily API key as it is: SearXNG does not use it. The existing maximum results and web search switch apply to SearXNG too. To configure it from the environment instead, set `DAIV_WEB_SEARCH_ENGINE`, `DAIV_WEB_SEARCH_SEARXNG_URL` and `DAIV_WEB_SEARCH_SEARXNG_TIMEOUT_SECONDS`; see [Web search](env-variables.md#web-search).
 
@@ -152,7 +155,7 @@ OAuth login lets users sign in with their Git platform account. You need an OAut
 3. Enter the **OAuth client ID** and the **Auth Client Secret**. Enter both: DAIV rejects a save that sets only one.
 4. On GitLab, set **GitLab URL** to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set **GitLab server URL** to it. GitHub installs do not show these two fields.
 5. Optionally, turn on **Open social signup** to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.
-6. Select **Save configuration**.
+6. Select **Save changes**.
 
 The `CODEBASE_CLIENT` setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.
 
@@ -165,7 +168,7 @@ You need a bot token from [@BotFather](https://t.me/botfather), and a `DAIV_EXTE
 
 1. In **Configuration** → **Telegram**, turn on the toggle next to the group title. It is the **Enable Telegram** setting, and DAIV hides the group's other fields while it is off.
 2. Enter the token in **Telegram Bot Token**.
-3. Select **Save configuration**.
+3. Select **Save changes**.
 
 DAIV checks a typed token with Telegram when you save. It rejects a token Telegram refuses, and saves a token it could not check because Telegram was unreachable, with a warning, so an outage does not block an unrelated edit. The group then shows the bot username. Users connect their account from the notification channels page; see [Notifications](../features/notifications.md).
 
