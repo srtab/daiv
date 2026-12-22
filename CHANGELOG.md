@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Fix members reaching DAIV's internal network through personal MCP servers: a server whose host does not resolve, or resolves to a non-public address, is refused when it is saved, tested or loaded into a run ([#1914](https://github.com/srtab/daiv/pull/1914))
 - **Breaking:** Fix `web_fetch` reaching internal services through names, numeric addresses or redirects that lead to them: it now refuses every internal host, a host the worker can't resolve and a response over 10 MiB ([#1914](https://github.com/srtab/daiv/pull/1914))
+- Fix a run ending as if it were done, or running a half-written tool call, when a model's reply hits its output token limit: DAIV now asks once for a shorter reply, then stops and says so ([#1999](https://github.com/srtab/daiv/pull/1999))
 - Fix `Enter` in the model picker's search selecting a model that does not exist ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a run failing because a fallback model's provider is switched off or has no API key, even when the run's own model works ([#1982](https://github.com/srtab/daiv/pull/1982))
 - Fix a job that never ran, because its merge request was merged or closed first, showing as **Failed** in **Needs you**, in **Your week** and in a notification ([#1974](https://github.com/srtab/daiv/pull/1974))

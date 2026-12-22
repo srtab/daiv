@@ -95,7 +95,7 @@ These settings help with a model on an OpenAI-typed provider whose name DAIV doe
 
 - **Temperature:** with a thinking level set, DAIV sends no `temperature`, so the server's own default applies. Without a thinking level, it sends `temperature: 0`. Set the temperature the model's authors recommend for thinking as the server's default.
 - **Thinking level:** DAIV sends it as `reasoning_effort` only when **Send reasoning effort** is on for the provider. Check first that the server accepts the parameter and the level you use, because a model can support only some levels.
-- **Reply length:** **Maximum output tokens** caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer.
+- **Reply length:** **Maximum output tokens** caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer. When a reply of the agent is cut off, DAIV asks the model once for a shorter one. If that is cut off too, the agent stops and says so in its answer.
 - **Slow replies:** a busy server can take minutes to send the first token, and DAIV gives up after 120 seconds by default. **Response timeout (seconds)** makes DAIV wait longer for this provider only. When the server is really down, DAIV can also wait that much longer before it moves to a fallback model.
 
 The three fields are under **Advanced** on a saved provider. [Provider fields](../reference/site-configuration.md#provider-fields) describes them.
