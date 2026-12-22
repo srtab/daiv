@@ -89,6 +89,16 @@ Once the provider exists, reference its models with the slug as a prefix:
 
 Replace `<slug>` with the provider's slug and `<model-name>` with a model the endpoint serves. You can use this prefix anywhere a model is specified, including the `.daiv.yml` [model overrides](../customization/repository-config.md#model-overrides).
 
+### Request settings for a self-hosted thinking model
+
+These settings apply to a model on an OpenAI-typed provider whose name DAIV does not know as an OpenAI thinking model:
+
+- **Temperature:** with a thinking level set, DAIV sends no `temperature`, so the server's own default applies. Without a thinking level, it sends `temperature: 0`. Set the temperature the model's authors recommend for thinking as the server's default.
+- **Thinking level:** DAIV sends it as `reasoning_effort` only when **Send reasoning effort** is on for the provider. Check first that the server accepts the parameter and the level you use, because a model can support only some levels.
+- **Reply length:** **Maximum output tokens** caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer.
+
+Both fields are under **Advanced** on a saved provider. [Provider fields](../reference/site-configuration.md#provider-fields) describes them.
+
 ### Keep prompt caching on a self-hosted model
 
 The agent loads most of its tools on demand. On models listed in `DEFERRED_TOOLS_FROZEN_TOOLS_MODELS`, loading a tool keeps the provider's prompt cache. On any other model, the first use of each tool re-sends the conversation uncached.

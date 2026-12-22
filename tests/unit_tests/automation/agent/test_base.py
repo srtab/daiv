@@ -122,6 +122,89 @@ class TestGetModelKwargs:
         kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
         assert kw["use_responses_api"] is True
 
+    def _compatible_payload(self, model_name: str = "qwen4-35b", *, thinking_level=None, **row_fields) -> dict:
+        Provider.objects.create(
+            slug="vllm",
+            display_name="vLLM",
+            provider_type=ProviderType.OPENAI,
+            api_key="sk-v",
+            base_url="http://localhost:8000/v1",
+            **row_fields,
+        )
+        return get_model(model=f"vllm:{model_name}", thinking_level=thinking_level)._get_request_payload("hi")
+
+    def test_unknown_openai_model_with_thinking_uses_the_servers_temperature(self):
+        payload = self._compatible_payload(thinking_level=ThinkingLevelChoices.XHIGH)
+        assert "temperature" not in payload
+        assert "reasoning_effort" not in payload
+        assert "max_completion_tokens" not in payload
+
+    def test_unknown_openai_model_without_thinking_keeps_temperature_zero(self):
+        payload = self._compatible_payload(send_reasoning_effort=True)
+        assert payload["temperature"] == 0
+        assert "reasoning_effort" not in payload
+
+    @pytest.mark.parametrize(
+        ("thinking_level", "expected_effort"),
+        [
+            (ThinkingLevelChoices.MINIMAL, "low"),
+            (ThinkingLevelChoices.MEDIUM, "medium"),
+            (ThinkingLevelChoices.XHIGH, "xhigh"),
+        ],
+    )
+    def test_send_reasoning_effort_reaches_unknown_openai_models(self, thinking_level, expected_effort):
+        payload = self._compatible_payload(thinking_level=thinking_level, send_reasoning_effort=True)
+        assert payload["reasoning_effort"] == expected_effort
+        assert "temperature" not in payload
+
+    @pytest.mark.parametrize("send_reasoning_effort", [False, True])
+    def test_known_openai_model_ignores_send_reasoning_effort(self, send_reasoning_effort):
+        payload = self._compatible_payload(
+            "gpt-5.4", thinking_level=ThinkingLevelChoices.HIGH, send_reasoning_effort=send_reasoning_effort
+        )
+        assert payload["temperature"] == 1
+        assert payload["reasoning_effort"] == "high"
+
+    @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
+    @pytest.mark.parametrize("model_name", ["qwen4-35b", "gpt-5.4"])
+    def test_max_output_tokens_caps_every_reply(self, model_name, thinking_level):
+        payload = self._compatible_payload(model_name, thinking_level=thinking_level, max_output_tokens=64_000)
+        assert payload["max_completion_tokens"] == 64_000
+        assert "max_tokens" not in payload
+
+    def test_request_settings_reach_the_responses_api(self):
+        payload = self._compatible_payload(
+            thinking_level=ThinkingLevelChoices.HIGH,
+            use_responses_api=True,
+            send_reasoning_effort=True,
+            max_output_tokens=64_000,
+        )
+        assert payload["max_output_tokens"] == 64_000
+        assert payload["reasoning"] == {"effort": "high"}
+
+    @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
+    @pytest.mark.parametrize(
+        ("provider_type", "model_name"),
+        [
+            (ProviderType.ANTHROPIC, "claude-sonnet-4-6"),
+            (ProviderType.OPENROUTER, "z-ai/glm-5"),
+            (ProviderType.GOOGLE_GENAI, "gemini-2.5-pro"),
+        ],
+    )
+    def test_other_provider_types_ignore_the_openai_request_settings(self, provider_type, model_name, thinking_level):
+        row = Provider.objects.create(slug="other", display_name="O", provider_type=provider_type, api_key="k")
+        before = get_model_kwargs(resolved=parse_model_spec(f"other:{model_name}"), thinking_level=thinking_level)
+        row.send_reasoning_effort = True
+        row.max_output_tokens = 1_234
+        row.save()
+        Provider.invalidate_cache()
+        resolved = parse_model_spec(f"other:{model_name}")
+        assert resolved.row.max_output_tokens == 1_234
+        after = get_model_kwargs(resolved=resolved, thinking_level=thinking_level)
+        for kw in (before, after):
+            kw["timeout"] = str(kw["timeout"])
+        assert after == before
+
     def test_verify_ssl_disabled_injects_insecure_http_clients(self):
         import httpx
 

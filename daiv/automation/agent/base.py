@@ -147,9 +147,18 @@ def _apply_anthropic_thinking(kw: dict, thinking_level: ThinkingLevel | None, mo
         kw["thinking"] = {"type": "enabled", "budget_tokens": budget}
 
 
-def _apply_openai_reasoning(kw: dict, thinking_level: ThinkingLevel | None, model_name: str) -> None:
-    if thinking_level and model_name.startswith(OPENAI_THINKING_MODELS):
+def _apply_openai_reasoning(
+    kw: dict, thinking_level: ThinkingLevel | None, model_name: str, *, send_reasoning_effort: bool
+) -> None:
+    if not thinking_level:
+        return
+    if model_name.startswith(OPENAI_THINKING_MODELS):
         kw["temperature"] = 1
+        kw["reasoning_effort"] = _EFFORT_BY_LEVEL[thinking_level]
+        return
+    # A thinking model on a compatible server has its own recommended temperature, often not 0.
+    kw.pop("temperature", None)
+    if send_reasoning_effort:
         kw["reasoning_effort"] = _EFFORT_BY_LEVEL[thinking_level]
 
 
@@ -355,7 +364,11 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         # langchain-openai only defaults this on for OpenAI's own URL and client; without it a
         # streamed call to vLLM and most compatible servers returns no token usage at all.
         kw["stream_usage"] = True
-        _apply_openai_reasoning(kw, thinking_level, resolved.model_name)
+        if row.max_output_tokens:
+            kw.setdefault("max_tokens", row.max_output_tokens)
+        _apply_openai_reasoning(
+            kw, thinking_level, resolved.model_name, send_reasoning_effort=row.send_reasoning_effort
+        )
 
     elif row.provider_type == ProviderType.OPENROUTER:
         # OpenRouter is OpenAI-compatible over the wire, but constructed directly as a

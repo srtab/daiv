@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-22 18:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -532,6 +532,18 @@ msgstr "usar Responses API"
 
 msgid "Only honored for OpenAI-typed providers. Enable for servers that expose /v1/responses (real OpenAI, some hosted gateways). Disable for /v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
 msgstr "Apenas considerado para fornecedores do tipo OpenAI. Ative para servidores que expõem /v1/responses (OpenAI real, alguns gateways alojados). Desative para servidores apenas com /v1/chat/completions (vLLM, llama.cpp, a maioria das configurações LiteLLM)."
+
+msgid "send reasoning effort"
+msgstr "enviar esforço de raciocínio"
+
+msgid "Only honored for OpenAI-typed providers. Sends the thinking level as reasoning_effort for models DAIV does not know as OpenAI thinking models. Some servers reject the parameter."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Envia o nível de raciocínio como reasoning_effort para modelos que o DAIV não reconhece como modelos de raciocínio da OpenAI. Alguns servidores rejeitam o parâmetro."
+
+msgid "maximum output tokens"
+msgstr "máximo de tokens de saída"
+
+msgid "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use the server's own limit. Some servers reject a cap above the model's context window."
+msgstr "Apenas considerado para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Deixe vazio para usar o limite do próprio servidor. Alguns servidores rejeitam um limite superior à janela de contexto do modelo."
 
 msgid "verify TLS certificates"
 msgstr "verificar certificados TLS"

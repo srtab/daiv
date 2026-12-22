@@ -298,6 +298,15 @@ class TestPostSave:
                 f"row {idx} missing sort_order hidden input"
             )
 
+    def test_openai_request_settings_show_on_openai_rows_only(self, client, admin_user, group_url):
+        client.force_login(admin_user)
+        response = client.get(group_url("providers"))
+        rows = {form.instance.slug: form for form in response.context["providers_formset"].forms}
+        content = response.content.decode()
+        for name in ("send_reasoning_effort", "max_output_tokens"):
+            assert f'name="{rows["openai"][name].html_name}"' in content
+            assert f'name="{rows["anthropic"][name].html_name}"' not in content
+
     def test_renders_when_an_api_key_cannot_be_decrypted(self, client, admin_user, group_url):
         provider = _enable_seed_provider("anthropic")
         Provider.objects.filter(pk=provider.pk).update(_api_key_encrypted="not-a-fernet-token")

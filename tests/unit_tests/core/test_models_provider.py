@@ -165,6 +165,21 @@ def test_cached_carries_use_responses_api():
 
 
 @pytest.mark.django_db
+def test_cached_carries_reasoning_effort_and_output_cap():
+    Provider.objects.create(
+        slug="caps",
+        display_name="Caps",
+        provider_type=ProviderType.OPENAI,
+        api_key="k",
+        send_reasoning_effort=True,
+        max_output_tokens=64_000,
+    )
+    row = next(r for r in Provider.get_cached_rows() if r.slug == "caps")
+    assert row.send_reasoning_effort is True
+    assert row.max_output_tokens == 64_000
+
+
+@pytest.mark.django_db
 def test_cached_carries_verify_ssl_default_true():
     Provider.objects.create(slug="vrf", display_name="V", provider_type=ProviderType.OPENAI, api_key="k")
     row = next(r for r in Provider.get_cached_rows() if r.slug == "vrf")

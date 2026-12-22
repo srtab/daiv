@@ -1131,6 +1131,24 @@ class Provider(models.Model):
             " /v1/chat/completions-only servers (vLLM, llama.cpp, most LiteLLM setups)."
         ),
     )
+    send_reasoning_effort = models.BooleanField(
+        _("send reasoning effort"),
+        default=False,
+        help_text=_(
+            "Only honored for OpenAI-typed providers. Sends the thinking level as reasoning_effort for models"
+            " DAIV does not know as OpenAI thinking models. Some servers reject the parameter."
+        ),
+    )
+    max_output_tokens = models.PositiveIntegerField(
+        _("maximum output tokens"),
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text=_(
+            "Only honored for OpenAI-typed providers. Caps each reply, reasoning included. Leave empty to use"
+            " the server's own limit. Some servers reject a cap above the model's context window."
+        ),
+    )
     verify_ssl = models.BooleanField(
         _("verify TLS certificates"),
         default=True,
@@ -1225,6 +1243,8 @@ class Provider(models.Model):
         failure_model: str = ""
         failing_since: datetime | None = None
         last_failed_at: datetime | None = None
+        send_reasoning_effort: bool = False
+        max_output_tokens: int | None = None
 
         def active_failure_kind(self, now: datetime) -> str:
             if not self.failure_kind or self.last_failed_at is None:
@@ -1264,6 +1284,8 @@ class Provider(models.Model):
                     failure_model=row.failure_model,
                     failing_since=row.failing_since,
                     last_failed_at=row.last_failed_at,
+                    send_reasoning_effort=row.send_reasoning_effort,
+                    max_output_tokens=row.max_output_tokens,
                 )
             )
         return out

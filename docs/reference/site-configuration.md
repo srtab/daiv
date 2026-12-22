@@ -83,6 +83,8 @@ DAIV creates four built-in providers the first time it runs: `anthropic`, `opena
 | **Extra headers (JSON)** | A JSON object of additional request headers, for example `{"X-Foo": "bar"}`. Header values must be strings. Headers the agent manages itself take precedence. |
 | **Enabled** | Whether models can use the provider. Enabling a provider needs an API key. |
 | **Use Responses API** | Applies to OpenAI-typed providers only. Turn it on for servers that expose `/v1/responses`, and leave it off for servers that offer only `/v1/chat/completions`, such as most vLLM, llama.cpp and LiteLLM setups. |
+| **Send reasoning effort** | Off by default. Applies to OpenAI-typed providers only. Sends the thinking level as `reasoning_effort` to models whose name DAIV does not know as an OpenAI thinking model. The ones it knows get the level with this off too. The level goes out as `low`, `medium`, `high` or `xhigh`, with `minimal` sent as `low`. Leave it off for a server that rejects the parameter. |
+| **Maximum output tokens** | Empty by default, which leaves the limit to the server. Applies to OpenAI-typed providers only. Caps each reply of every model on the provider, reasoning included. It goes out as `max_completion_tokens`, or as `max_output_tokens` with **Use Responses API** on. Some servers reject a cap above the model's context window. |
 | **Verify TLS certificates** | On by default. Applies to OpenAI- and OpenRouter-typed providers only: for the others, DAIV warns that turning it off has no effect. |
 
 A model field anywhere in the configuration is rejected on save when its provider is disabled or has no API key, with a message that points you to the **Providers** group.

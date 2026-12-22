@@ -299,6 +299,42 @@ def test_form_persists_use_responses_api_flag():
 
 
 @pytest.mark.django_db
+def test_form_persists_reasoning_effort_and_output_cap():
+    form = ProviderForm(data=_data(send_reasoning_effort="on", max_output_tokens="64000"))
+    assert form.is_valid(), form.errors
+    saved = form.save()
+    saved.refresh_from_db()
+    assert saved.send_reasoning_effort is True
+    assert saved.max_output_tokens == 64_000
+
+
+@pytest.mark.django_db
+def test_form_clears_reasoning_effort_and_output_cap():
+    provider = Provider.objects.create(
+        slug="myprov",
+        display_name="My",
+        provider_type=ProviderType.OPENAI,
+        api_key="k",
+        send_reasoning_effort=True,
+        max_output_tokens=64_000,
+    )
+    form = ProviderForm(data=_data(max_output_tokens=""), instance=provider)
+    assert form.is_valid(), form.errors
+    saved = form.save()
+    saved.refresh_from_db()
+    assert saved.send_reasoning_effort is False
+    assert saved.max_output_tokens is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["0", "-1", "lots"])
+def test_form_rejects_an_output_cap_that_is_not_positive(bad):
+    form = ProviderForm(data=_data(max_output_tokens=bad))
+    assert not form.is_valid()
+    assert "max_output_tokens" in form.errors
+
+
+@pytest.mark.django_db
 def test_form_persists_verify_ssl_disabled():
     """Unchecking the box stores ``verify_ssl=False`` (admin opted out of TLS verification)."""
     form = ProviderForm(data=_data())  # _data omits verify_ssl → unchecked

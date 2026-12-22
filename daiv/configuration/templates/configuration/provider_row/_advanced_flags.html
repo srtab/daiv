@@ -7,6 +7,19 @@
   </label>
   <p class="field-help">{% translate "OpenAI-typed providers only. Enable for servers exposing /v1/responses; disable for /v1/chat/completions-only servers." %}</p>
 </div>
+<div>
+  <label class="flex items-center gap-2 text-[13px] text-text">
+    {{ row.send_reasoning_effort }}
+    <span>{% translate "Send reasoning effort" %}</span>
+  </label>
+  <p class="field-help">{% translate "OpenAI-typed providers only. Sends the thinking level as reasoning_effort for models DAIV does not know as OpenAI thinking models. Leave off if the server rejects the parameter." %}</p>
+</div>
+<div>
+  <label class="field-label mb-1.5" for="id_{{ row.max_output_tokens.html_name }}">{% translate "Maximum output tokens" %}</label>
+  {{ row.max_output_tokens }}
+  {% if row.errors.max_output_tokens %}<p class="field-error">{{ row.errors.max_output_tokens.0 }}</p>{% endif %}
+  <p class="field-help">{% translate "OpenAI-typed providers only. Caps each reply, reasoning included. Empty = the server's own limit." %}</p>
+</div>
 {% endif %}
 <div>
   <label class="flex items-center gap-2 text-[13px] text-text">

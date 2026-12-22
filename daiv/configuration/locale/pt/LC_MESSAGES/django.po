@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:39+0000\n"
+"POT-Creation-Date: 2026-12-22 18:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -130,6 +130,12 @@ msgstr "Cabeçalhos extra (JSON)"
 
 msgid "Use Responses API"
 msgstr "Usar Responses API"
+
+msgid "Send reasoning effort"
+msgstr "Enviar esforço de raciocínio"
+
+msgid "Maximum output tokens"
+msgstr "Máximo de tokens de saída"
 
 msgid "Verify TLS certificates"
 msgstr "Verificar certificados TLS"
@@ -313,6 +319,12 @@ msgstr "O slug é definido na criação; elimine e volte a adicionar para o alte
 
 msgid "OpenAI-typed providers only. Enable for servers exposing /v1/responses; disable for /v1/chat/completions-only servers."
 msgstr "Apenas para fornecedores do tipo OpenAI. Ative para servidores que expõem /v1/responses; desative para servidores apenas com /v1/chat/completions."
+
+msgid "OpenAI-typed providers only. Sends the thinking level as reasoning_effort for models DAIV does not know as OpenAI thinking models. Leave off if the server rejects the parameter."
+msgstr "Apenas para fornecedores do tipo OpenAI. Envia o nível de raciocínio como reasoning_effort para modelos que o DAIV não reconhece como modelos de raciocínio da OpenAI. Deixe desativado se o servidor rejeitar o parâmetro."
+
+msgid "OpenAI-typed providers only. Caps each reply, reasoning included. Empty = the server's own limit."
+msgstr "Apenas para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Vazio = o limite do próprio servidor."
 
 msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Insecure — prefer mounting the CA into the daiv containers."
 msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Inseguro — prefira montar a CA nos contentores do daiv."
