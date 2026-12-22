@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, cast
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.shortcuts import redirect
+from django.urls import reverse
+from django.utils.translation import gettext
+from django.views import View
+from django.views.generic import TemplateView
+
+from core.mixins import Breadcrumb, BreadcrumbMixin
+from plugins.forms import PluginSourceForm
+from plugins.manifest import Manifest
+from plugins.models import Plugin
+from plugins.pages import VersionPage
+from plugins.reasons import Code, PluginRefusedError, Reason
+from plugins.services import Fetch, FetchStatus, PluginService
+from plugins.sources import GitSource
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from accounts.models import User
+
+
+class PersonMixin(LoginRequiredMixin):
+    request: HttpRequest
+
+    @property
+    def person(self) -> User:
+        """Who is signed in, whose plugins every view works on."""
+        return cast("User", self.request.user)
+
+
+class FetchResponses:
+    """What the views answer about a fetch."""
+
+    @staticmethod
+    def started(fetch: Fetch) -> JsonResponse:
+        return JsonResponse({
+            "source": fetch.source.label,
+            "status_url": reverse("plugins:fetch", args=[fetch.id]),
+            "cancel_url": reverse("plugins:fetch_cancel", args=[fetch.id]),
+        })
+
+    @staticmethod
+    def refusal(state: Mapping[str, Any] | None) -> str:
+        """Why the fetch was refused, in the reader's language; one the cache no longer holds has expired."""
+        if state is None:
+            return str(Reason.of(Code.REVIEW_EXPIRED))
+        return str(Reason.from_dict(state["reason"])) if "reason" in state else ""
+
+    @staticmethod
+    def refused_url(fetch: Fetch) -> str:
+        """The source form, filled in with the fetch's source and refusal."""
+        return f"{reverse('plugins:install')}?fetch={fetch.id}"
+
+
+class PluginListView(PersonMixin, TemplateView):
+    template_name = "plugins/list.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        plugins = Plugin.objects.owned_by(self.person)
+        return super().get_context_data(plugins=[(plugin, VersionPage.of(plugin)) for plugin in plugins], **kwargs)
+
+
+class PluginInstallView(BreadcrumbMixin, PersonMixin, TemplateView):
+    """The source form. A POST starts the review's fetch and answers where to follow it.
+
+    With ``?fetch=<id>``, from a refused install, the form is filled in with that fetch's source and refusal.
+    """
+
+    http_method_names = ["get", "post"]
+    template_name = "plugins/install.html"
+
+    def get_breadcrumbs(self) -> list[Breadcrumb]:
+        return [
+            Breadcrumb(label=gettext("Plugins"), url=reverse("plugins:list")),
+            Breadcrumb(label=gettext("Install plugin"), url=None),
+        ]
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        initial, refusal = {}, ""
+        if fetch_id := self.request.GET.get("fetch"):
+            state = Fetch(self.person.pk, fetch_id).read()
+            initial = state["source"] if state else {}
+            refusal = FetchResponses.refusal(state)
+        return super().get_context_data(form=PluginSourceForm(initial=initial), refusal=refusal, **kwargs)
+
+    def post(self, request: HttpRequest) -> JsonResponse:
+        form = PluginSourceForm(request.POST)
+        if not form.is_valid():
+            return JsonResponse({"errors": {name: errors[0] for name, errors in form.errors.items()}}, status=400)
+        try:
+            fetch = PluginService(self.person).start_review(form.source())
+        except PluginRefusedError as refused:
+            return JsonResponse({"refusal": str(refused.reason)}, status=400)
+        return FetchResponses.started(fetch)
+
+
+class PluginReviewView(BreadcrumbMixin, PersonMixin, TemplateView):
+    """What a finished fetch found. A POST, the page's **Install**, starts the second fetch and answers where to
+    follow it."""
+
+    http_method_names = ["get", "post"]
+    template_name = "plugins/review.html"
+
+    def get_breadcrumbs(self) -> list[Breadcrumb]:
+        return [
+            Breadcrumb(label=gettext("Plugins"), url=reverse("plugins:list")),
+            Breadcrumb(label=gettext("Install plugin"), url=reverse("plugins:install")),
+            Breadcrumb(label=gettext("Review"), url=None),
+        ]
+
+    def get(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
+        state = Fetch(self.person.pk, fetch_id).read()
+        if state is None or state["status"] != FetchStatus.REVIEWED:
+            expired = Fetch.refuse(self.person.pk, Fetch.NO_SOURCE, Reason.of(Code.REVIEW_EXPIRED))
+            return redirect(FetchResponses.refused_url(expired))
+        page = VersionPage(Manifest.from_dict(state["manifest"]), GitSource(**state["source"]), state["commit"])
+        return self.render_to_response(self.get_context_data(page=page, token=state["token"], fetch_id=fetch_id))
+
+    def post(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
+        try:
+            fetch = PluginService(self.person).start_install(request.POST.get("token", ""))
+        except PluginRefusedError as refused:
+            fetch = Fetch.refuse(self.person.pk, self._posted_source(request), refused.reason)
+        return FetchResponses.started(fetch)
+
+    @staticmethod
+    def _posted_source(request: HttpRequest) -> GitSource:
+        """The source the review showed, only to fill in the source form again: the token no longer vouches for it."""
+        form = PluginSourceForm(request.POST)
+        try:
+            return form.source() if form.is_valid() else Fetch.NO_SOURCE
+        except PluginRefusedError:
+            return Fetch.NO_SOURCE
+
+
+class PluginFetchView(PersonMixin, View):
+    """How a fetch is going, for the page that follows it."""
+
+    http_method_names = ["get"]
+
+    def get(self, request: HttpRequest, fetch_id: str) -> JsonResponse:
+        fetch = Fetch(self.person.pk, fetch_id)
+        state = fetch.read()
+        match state:
+            case {"status": FetchStatus.RUNNING}:
+                return JsonResponse({"status": "running"})
+            case {"status": FetchStatus.REVIEWED, "manifest": {"name": name}}:
+                url = reverse("plugins:review", args=[fetch.id])
+                return JsonResponse({"status": "done", "name": name, "url": url})
+            case {"status": FetchStatus.INSTALLED}:
+                return JsonResponse({"status": "done", "url": reverse("plugins:installed", args=[fetch.id])})
+        return JsonResponse({
+            "status": "refused",
+            "refusal": FetchResponses.refusal(state),
+            "url": FetchResponses.refused_url(fetch),
+        })
+
+
+class PluginFetchCancelView(PersonMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
+        Fetch(self.person.pk, fetch_id).cancel()
+        return HttpResponse(status=204)
+
+
+class PluginInstalledView(PersonMixin, View):
+    """Where a finished install lands: says so once, then opens the plugin's page."""
+
+    http_method_names = ["get"]
+
+    def get(self, request: HttpRequest, fetch_id: str) -> HttpResponse:
+        fetch = Fetch(self.person.pk, fetch_id)
+        state = fetch.read()
+        if state is None or state["status"] != FetchStatus.INSTALLED:
+            return redirect("plugins:list")
+        fetch.forget()
+        plugin = Plugin.objects.owned_get(self.person, state["plugin_id"])
+        messages.success(
+            request, gettext("Installed %(name)s. Runs that start from now on can use it.") % {"name": plugin.name}
+        )
+        return redirect("plugins:detail", pk=plugin.pk)
+
+
+class PluginDetailView(BreadcrumbMixin, PersonMixin, TemplateView):
+    template_name = "plugins/detail.html"
+
+    def get_breadcrumbs(self) -> list[Breadcrumb]:
+        return [
+            Breadcrumb(label=gettext("Plugins"), url=reverse("plugins:list")),
+            Breadcrumb(label=self.plugin.name, url=None),
+        ]
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        self.plugin = Plugin.objects.owned_get(self.person, self.kwargs["pk"])
+        page = VersionPage.of(self.plugin)
+        return super().get_context_data(
+            plugin=self.plugin, page=page, current_group=page.group(self.request.GET.get("parts", "")), **kwargs
+        )
+
+
+class PluginRemoveView(PersonMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        plugin = Plugin.objects.owned_get(self.person, pk)
+        PluginService(self.person).remove(plugin)
+        messages.success(request, gettext("Removed %(name)s.") % {"name": plugin.name})
+        return redirect("plugins:list")

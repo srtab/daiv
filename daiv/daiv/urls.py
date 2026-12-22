@@ -51,6 +51,7 @@ urlpatterns = [
     path("dashboard/schedules/", include("schedules.urls")),
     path("dashboard/memory/", include("memory.urls", namespace="memory")),
     path("dashboard/skills/", include((skills_patterns, skills_urls.app_name), namespace="skills")),
+    path("dashboard/plugins/", include("plugins.urls", namespace="plugins")),
     path("dashboard/mcp-servers/", include("mcp_connectors.urls", namespace="mcp_connectors")),
     path("codebase/", include("codebase.urls")),
     path("api/", api.urls),

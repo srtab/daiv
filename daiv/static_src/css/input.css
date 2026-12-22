@@ -6995,6 +6995,35 @@ html {
   }
 }
 
+/* -- Plugins -------------------------------------------------------------- */
+
+@layer components {
+  .plugin-source { @apply mt-4 grid gap-4 sm:grid-cols-2; }
+  .plugin-source__field { @apply min-w-0; }
+  .plugin-source__field--wide { @apply sm:col-span-2; }
+  .plugin-source:disabled .plugin-source__field { @apply opacity-60; }
+  .plugin-progress { @apply mt-2 break-all font-mono text-[13px] tabular-nums text-text-muted; }
+
+  .plugin-head__about { @apply mt-1 break-words text-[13px] text-text-muted; }
+  .plugin-count { @apply font-mono text-[13px] font-normal text-text-muted; }
+  .plugin-group { @apply mt-5 text-[13px] font-semibold text-text-strong; }
+
+  .plugin-parts { @apply mt-3 border-t border-border; }
+  .plugin-part { @apply border-b border-border py-2.5; }
+  .plugin-part__head { @apply flex flex-wrap items-center gap-2; }
+  .plugin-part__name { @apply min-w-0 font-mono text-[13px] break-all text-text-strong; }
+  .plugin-part__desc { @apply mt-0.5 line-clamp-2 text-[13px] break-words text-text-muted; }
+  .plugin-tokens { @apply mt-4 flex items-center gap-2 text-[13px] text-text-muted; }
+
+  .plugin-skipped { @apply @container mt-3 border-t border-border text-[13px] text-text-muted; }
+  .plugin-skipped__row {
+    @apply grid gap-x-4 gap-y-0.5 border-b border-border py-2.5 last:border-b-0 @lg:grid-cols-3;
+  }
+  .plugin-skipped__part { @apply min-w-0 break-words text-text; }
+  .plugin-skipped__path { @apply min-w-0 font-mono break-all; }
+  .plugin-skipped__reason { @apply min-w-0 break-words; }
+}
+
 /* -- Accounts and sign-in ------------------------------------------------ */
 
 @layer components {

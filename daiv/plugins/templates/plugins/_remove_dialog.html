@@ -1,0 +1,15 @@
+{% load i18n l10n %}
+<dialog x-ref="removeDialog" class="confirm-dialog" aria-labelledby="remove-plugin-{{ plugin.pk|unlocalize }}-title"
+        aria-describedby="remove-plugin-{{ plugin.pk|unlocalize }}-body">
+    <h2 id="remove-plugin-{{ plugin.pk|unlocalize }}-title" class="confirm-dialog__title">
+        {% blocktranslate with name=plugin.name %}Remove {{ name }}?{% endblocktranslate %}
+    </h2>
+    <p id="remove-plugin-{{ plugin.pk|unlocalize }}-body" class="confirm-dialog__body">
+        {% translate "Runs that start from now on won’t load it or its MCP servers. Runs already going keep it until they finish. Its options are deleted." %}
+    </p>
+    <form method="post" action="{% url 'plugins:remove' plugin.pk %}" class="confirm-dialog__actions">
+        {% csrf_token %}
+        <button type="button" class="confirm-dialog__button" autofocus @click="$refs.removeDialog.close()">{% translate "Cancel" %}</button>
+        <button type="submit" class="confirm-dialog__button confirm-dialog__button--danger">{% translate "Remove" %}</button>
+    </form>
+</dialog>

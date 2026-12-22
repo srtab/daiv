@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+from django.contrib.messages import get_messages
+from django.urls import reverse
+
+import pytest
+from bs4 import BeautifulSoup
+from plugins.models import Plugin
+from plugins.reasons import Code, Reason
+from plugins.services import Fetch, FetchStatus
+from plugins.sources import GitSource
+
+from tests.unit_tests.plugins.helpers import COMMIT, FULL_PLUGIN, install, plugin_json, read, skill
+
+pytestmark = pytest.mark.django_db
+
+SOURCE = GitSource(url="https://example.com/owner/repo.git", ref="main", subdirectory="plugins/x")
+LIST = reverse("plugins:list")
+INSTALL = reverse("plugins:install")
+
+
+def soup(response) -> BeautifulSoup:
+    assert response.status_code == 200
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def text(element) -> str:
+    return " ".join(element.get_text(" ").split())
+
+
+def reviewed(user, files=FULL_PLUGIN) -> Fetch:
+    """A fetch that finished with a review of ``files``."""
+    fetch = Fetch.start(user.pk, SOURCE)
+    fetch.finish(FetchStatus.REVIEWED, commit=COMMIT, manifest=read(files).as_dict(), token="signed")  # noqa: S106
+    return fetch
+
+
+def review_page(client, user, files=FULL_PLUGIN) -> BeautifulSoup:
+    return soup(client.get(reverse("plugins:review", args=[reviewed(user, files).id])))
+
+
+@pytest.mark.parametrize("name", ["list", "install"])
+def test_asks_a_visitor_to_sign_in(client, name):
+    assert client.get(reverse(f"plugins:{name}")).status_code == 302
+
+
+class TestList:
+    def test_offers_to_install_the_first_plugin(self, member_client):
+        page = soup(member_client.get(LIST))
+        empty = page.select_one(".empty-state")
+        assert text(empty) == "No plugins yet Install one from a git repository. Install plugin"
+        assert empty.select_one("a")["href"] == INSTALL
+
+    def test_lists_only_the_persons_own_plugins(self, member_client, member_user, admin_user):
+        plugin = install(member_user, subdirectory="plugins/x")
+        install(admin_user, plugin_json(name="other"))
+        [row] = soup(member_client.get(LIST)).select(".mcp-row")
+        assert row.select_one(".schedule-row__link")["href"] == reverse("plugins:detail", args=[plugin.pk])
+        assert text(row.select_one(".schedule-row__main")) == "hookify 1.2.0 · github.com/owner/repo/plugins/x"
+        assert text(row.select_one(".schedule-row__status")) == "11 parts"
+
+
+class TestSourceForm:
+    def test_tells_a_member_it_installs_for_them(self, member_client, admin_client):
+        assert "It installs for you only." in text(soup(member_client.get(INSTALL)))
+        assert "It installs for you only." not in text(soup(admin_client.get(INSTALL)))
+
+    def test_its_refusal_can_take_focus_as_soon_as_it_shows(self, member_client):
+        """Alpine shows an ``x-show`` element a frame late, when focus has already missed it."""
+        notice = soup(member_client.get(INSTALL)).select_one("[data-testid=plugin-refusal-notice]")
+        assert notice[":hidden"] == "!refusal"
+        assert notice["tabindex"] == "-1"
+        assert "x-show" not in notice.attrs
+
+    def test_its_fields_take_as_much_as_the_form_does(self, member_client):
+        fields = soup(member_client.get(INSTALL)).select("fieldset input")
+        assert [field["maxlength"] for field in fields] == ["2048", "255", "1024"]
+
+    def test_a_field_error_and_a_refusal_answer_apart(self, member_client):
+        response = member_client.post(INSTALL, {"url": "not a url"})
+        assert response.status_code == 400
+        assert response.json() == {"errors": {"url": "Enter an https, ssh or git@host:path URL."}}
+        response = member_client.post(INSTALL, {"url": "ssh://git@example.com/p.git"})
+        assert response.status_code == 400
+        assert response.json() == {"refusal": "Use an https git repository URL."}
+
+    def test_starts_a_fetch_the_page_follows_to_its_review(self, member_client, git_server):
+        git_server.repository().commit(plugin_json())
+        started = member_client.post(INSTALL, {"url": git_server.url()}).json()
+        assert started["source"] == f"git.example.com:{git_server.port}/p"
+        state = member_client.get(started["status_url"]).json()
+        assert (state["status"], state["name"]) == ("done", "hookify")
+        assert text(soup(member_client.get(state["url"])).select_one("h1")) == "Review hookify"
+
+    def test_fills_in_a_refused_fetch(self, member_client, member_user):
+        fetch = Fetch.refuse(member_user.pk, SOURCE, Reason.of(Code.REVIEW_EXPIRED))
+        page = soup(member_client.get(INSTALL, {"fetch": fetch.id}))
+        assert {field["name"]: field["value"] for field in page.select("fieldset input")} == SOURCE.as_dict()
+        assert "This review expired. Fetch the plugin again." in page.select_one("#plugin-refusal").string
+
+    def test_a_fetch_nobody_knows_leaves_it_empty(self, member_client):
+        page = soup(member_client.get(INSTALL, {"fetch": "nope"}))
+        assert {field["value"] for field in page.select("fieldset input")} == {""}
+
+
+class TestFetch:
+    def test_says_how_it_is_going(self, member_client, member_user):
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        url = reverse("plugins:fetch", args=[fetch.id])
+        assert member_client.get(url).json() == {"status": "running"}
+        fetch.finish(FetchStatus.REFUSED, reason=Reason.of(Code.NOT_FOUND).as_dict())
+        assert member_client.get(url).json() == {
+            "status": "refused",
+            "refusal": "Not found. Check the URL, or ask for access to the repository.",
+            "url": f"{INSTALL}?fetch={fetch.id}",
+        }
+
+    def test_one_the_cache_no_longer_holds_has_expired(self, member_client):
+        state = member_client.get(reverse("plugins:fetch", args=["nope"])).json()
+        assert (state["status"], state["refusal"]) == ("refused", "This review expired. Fetch the plugin again.")
+
+    def test_only_its_person_can_cancel_it(self, member_client, admin_client, member_user):
+        fetch = Fetch.start(member_user.pk, SOURCE)
+        url = reverse("plugins:fetch_cancel", args=[fetch.id])
+        admin_client.post(url)
+        assert not fetch.is_cancelled()
+        assert member_client.post(url).status_code == 204
+        assert fetch.is_cancelled()
+
+
+class TestReview:
+    def test_shows_what_the_plugin_is_and_where_it_comes_from(self, member_client, member_user):
+        page = review_page(member_client, member_user)
+        assert text(page.select_one(".page-header")) == (
+            "Review hookify 1.2.0 Writes hooks By Ana · https://example.com/hookify"
+        )
+        source = text(page.select_one("[aria-labelledby=plugin-source-title]"))
+        for part in (SOURCE.url, "main", COMMIT, "plugins/x"):
+            assert part in source
+
+    def test_lists_parts_by_kind_with_their_flags(self, member_client, member_user):
+        adds = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-adds-title]")
+        assert [text(title) for title in adds.select("h3")] == ["Skills 10", "Commands 1"]
+        skills, commands = adds.select(".plugin-parts")
+        rows = [text(row) for row in skills.select("li")]
+        assert rows[0] == "/hookify:s0 Skill 0"
+        assert rows[8:] == ["/hookify:s8 Hidden from the model Hidden", "/hookify:s9 Not in the / list Unlisted"]
+        assert [":hidden" in row.attrs for row in skills.select("li")] == [False] * 8 + [True] * 2
+        assert text(adds.select_one("button")) == "Show all 10"
+        assert len(adds.select("button")) == 1
+        assert text(commands) == "/hookify:list Lists rules"
+
+    def test_lists_skipped_parts_with_their_reasons(self, member_client, member_user):
+        skipped = review_page(member_client, member_user).select_one("[aria-labelledby=plugin-skipped-title]")
+        assert "DAIV installs the rest. These parts don’t load." in text(skipped)
+        assert [text(row) for row in skipped.select("li")] == [
+            "Agent checker agents/checker.md DAIV doesn’t load agents yet",
+            "Hooks hooks/hooks.json DAIV doesn’t run hooks",
+            "MCP server local .claude-plugin/plugin.json Only HTTP and SSE MCP servers are supported",
+            "MCP server remote .claude-plugin/plugin.json DAIV doesn’t load MCP servers from plugins yet",
+            "LSP server py .claude-plugin/plugin.json DAIV doesn’t support LSP servers",
+        ]
+
+    def test_a_plugin_that_adds_nothing_can_still_be_installed(self, member_client, member_user):
+        page = review_page(member_client, member_user, plugin_json() | {"hooks/hooks.json": "{}"})
+        assert text(page.select_one("[data-testid=plugin-nothing-loads]")) == (
+            "Nothing in hookify loads in DAIV. Every part is skipped."
+        )
+        assert page.select_one("[data-testid=plugin-tokens]") is None
+        assert "disabled" not in page.select_one(".save-bar button").attrs
+
+    def test_shows_the_plugins_text_as_text(self, member_client, member_user):
+        files = plugin_json(
+            description="<script>alert(1)</script>", homepage="javascript:alert(1)", author={"name": "<b>x</b>"}
+        ) | {"commands/a.md": skill("<img src=x onerror=alert(1)>")}
+        page = review_page(member_client, member_user, files)
+        content = page.select_one("main")
+        assert "<script>alert(1)</script>" in content.get_text()
+        assert content.select("img, b") == []
+        assert not any("javascript" in link["href"] for link in content.select("a[href]"))
+        assert "javascript:alert(1)" in content.get_text()
+
+    def test_an_unknown_or_another_persons_review_goes_back_to_the_source_form(
+        self, member_client, admin_user, member_user
+    ):
+        for fetch_id in ("nope", reviewed(admin_user).id):
+            response = member_client.get(reverse("plugins:review", args=[fetch_id]), follow=True)
+            assert response.redirect_chain[-1][0].startswith(INSTALL)
+            assert "This review expired" in response.content.decode()
+
+
+class TestInstall:
+    def test_opens_the_plugins_page_with_a_toast(self, member_client, git_server):
+        git_server.repository().commit(plugin_json())
+        started = member_client.post(INSTALL, {"url": git_server.url()}).json()
+        review_url = member_client.get(started["status_url"]).json()["url"]
+        token = soup(member_client.get(review_url)).select_one("input[name=token]")["value"]
+
+        started = member_client.post(review_url, {"token": token}).json()
+        state = member_client.get(started["status_url"]).json()
+        response = member_client.get(state["url"])
+        assert response["Location"] == reverse("plugins:detail", args=[Plugin.objects.get().pk])
+        assert [str(message) for message in get_messages(response.wsgi_request)] == [
+            "Installed hookify. Runs that start from now on can use it."
+        ]
+        assert member_client.get(state["url"])["Location"] == LIST
+
+    def test_a_token_that_is_not_valid_fills_in_the_source_form(self, member_client, member_user):
+        url = reverse("plugins:review", args=[reviewed(member_user).id])
+        started = member_client.post(url, {"token": "altered"} | SOURCE.as_dict()).json()
+        state = member_client.get(started["status_url"]).json()
+        assert state["status"] == "refused"
+        page = soup(member_client.get(state["url"]))
+        assert {field["name"]: field["value"] for field in page.select("fieldset input")} == SOURCE.as_dict()
+        assert "This review expired" in page.select_one("#plugin-refusal").string
+        assert not Plugin.objects.exists()
+
+
+class TestDetail:
+    def test_shows_the_installed_version(self, member_client, member_user):
+        plugin = install(member_user, ref="main", subdirectory="plugins/x")
+        page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
+        assert text(page.select_one(".schedule-head__meta")) == "Personal · 1.2.0 · 10 skills · 1 command"
+        assert [text(tab) for tab in page.select(".segmented-nav__item")] == ["Skills 10", "Commands 1"]
+        assert text(page.select_one("[data-testid=plugin-tokens]")).startswith("Its skills add")
+        assert "DAIV doesn’t run hooks" in text(page.select_one("[aria-labelledby=plugin-skipped-title]"))
+        rail = text(page.select_one(".schedule-page__rail"))
+        for part in (
+            "https://github.com/owner/repo.git",
+            "main",
+            COMMIT,
+            "plugins/x",
+            "Loads only in runs you start.",
+            "Writes hooks",
+            "By Ana",
+        ):
+            assert part in rail
+
+    def test_a_tab_shows_its_kind(self, member_client, member_user):
+        plugin = install(member_user)
+        page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk]), {"parts": "command"}))
+        assert text(page.select_one(".plugin-parts")) == "/hookify:list Lists rules"
+        assert text(page.select_one(".segmented-nav [aria-current]")) == "Commands 1"
+
+    def test_only_kinds_the_plugin_adds_get_a_tab(self, member_client, member_user):
+        plugin = install(member_user, plugin_json() | {"commands/a.md": skill()})
+        page = soup(member_client.get(reverse("plugins:detail", args=[plugin.pk])))
+        assert [text(tab) for tab in page.select(".segmented-nav__item")] == ["Commands 1"]
+
+    def test_another_persons_plugin_is_not_found(self, member_client, admin_client, member_user):
+        plugin = install(member_user)
+        assert admin_client.get(reverse("plugins:detail", args=[plugin.pk])).status_code == 404
+        assert admin_client.post(reverse("plugins:remove", args=[plugin.pk])).status_code == 404
+        assert Plugin.objects.filter(pk=plugin.pk).exists()
+
+
+class TestRemove:
+    @pytest.mark.parametrize("where", ["list", "detail"])
+    def test_asks_first_with_cancel_focused(self, member_client, member_user, where):
+        plugin = install(member_user)
+        url = LIST if where == "list" else reverse("plugins:detail", args=[plugin.pk])
+        dialog = soup(member_client.get(url)).select_one("main dialog.confirm-dialog")
+        assert text(dialog.select_one("h2")) == "Remove hookify?"
+        assert text(dialog.select_one("p")) == (
+            "Runs that start from now on won’t load it or its MCP servers. Runs already going keep it until they "
+            "finish. Its options are deleted."
+        )
+        assert text(dialog.select_one("[autofocus]")) == "Cancel"
+        assert dialog.select_one("form")["action"] == reverse("plugins:remove", args=[plugin.pk])
+
+    def test_removes_it_and_says_so_on_the_list(self, member_client, member_user):
+        plugin = install(member_user)
+        response = member_client.post(reverse("plugins:remove", args=[plugin.pk]))
+        assert response["Location"] == LIST
+        assert [str(message) for message in get_messages(response.wsgi_request)] == ["Removed hookify."]
+        assert not Plugin.objects.exists()

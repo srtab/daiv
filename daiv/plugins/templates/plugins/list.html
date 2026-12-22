@@ -1,0 +1,48 @@
+{% extends "base_app.html" %}
+{% load i18n icon_tags static %}
+
+{% block title %}{% translate "Plugins" %} — DAIV{% endblock %}
+
+{% block container_width %}max-w-6xl{% endblock %}
+
+{% block app_content %}
+<div class="page-header">
+    <div class="page-header__title">
+        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Plugins" %}</h1>
+        <p class="page-lede">{% translate "Claude Code plugins add skills, commands, agents and MCP servers to runs. Global ones load in everyone’s runs; personal ones only in their owner’s." %}</p>
+    </div>
+    {% if plugins %}
+    <div class="page-header__actions">
+        <a href="{% url 'plugins:install' %}" class="btn-accent gap-2">
+            {% icon "plus" "h-4 w-4" %}
+            {% translate "Install plugin" %}
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+{% if plugins %}
+<section class="panel-list mt-8" aria-label="{% translate 'Plugins' %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=plugins|length %}{{ counter }} plugin{% plural %}{{ counter }} plugins{% endblocktranslate %}
+        </p>
+    </div>
+    <div>
+        {% for plugin, page in plugins %}
+        {% include "plugins/_plugin_row.html" %}
+        {% endfor %}
+    </div>
+</section>
+{% else %}
+<div class="empty-state mt-8">
+    <div class="empty-state__icon">{% icon "cube" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No plugins yet" %}</p>
+    <p class="empty-state__body">{% translate "Install one from a git repository." %}</p>
+    <a href="{% url 'plugins:install' %}" class="btn-accent mt-5 gap-2">
+        {% icon "plus" "h-4 w-4" %}
+        {% translate "Install plugin" %}
+    </a>
+</div>
+{% endif %}
+{% endblock app_content %}
