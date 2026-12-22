@@ -299,17 +299,20 @@ def test_form_persists_use_responses_api_flag():
 
 
 @pytest.mark.django_db
-def test_form_persists_reasoning_effort_and_output_cap():
-    form = ProviderForm(data=_data(send_reasoning_effort="on", max_output_tokens="64000"))
+def test_form_persists_openai_request_settings():
+    form = ProviderForm(
+        data=_data(send_reasoning_effort="on", max_output_tokens="64000", response_timeout_seconds="300")
+    )
     assert form.is_valid(), form.errors
     saved = form.save()
     saved.refresh_from_db()
     assert saved.send_reasoning_effort is True
     assert saved.max_output_tokens == 64_000
+    assert saved.response_timeout_seconds == 300
 
 
 @pytest.mark.django_db
-def test_form_clears_reasoning_effort_and_output_cap():
+def test_form_clears_openai_request_settings():
     provider = Provider.objects.create(
         slug="myprov",
         display_name="My",
@@ -317,21 +320,24 @@ def test_form_clears_reasoning_effort_and_output_cap():
         api_key="k",
         send_reasoning_effort=True,
         max_output_tokens=64_000,
+        response_timeout_seconds=300,
     )
-    form = ProviderForm(data=_data(max_output_tokens=""), instance=provider)
+    form = ProviderForm(data=_data(max_output_tokens="", response_timeout_seconds=""), instance=provider)
     assert form.is_valid(), form.errors
     saved = form.save()
     saved.refresh_from_db()
     assert saved.send_reasoning_effort is False
     assert saved.max_output_tokens is None
+    assert saved.response_timeout_seconds is None
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("field", ["max_output_tokens", "response_timeout_seconds"])
 @pytest.mark.parametrize("bad", ["0", "-1", "lots"])
-def test_form_rejects_an_output_cap_that_is_not_positive(bad):
-    form = ProviderForm(data=_data(max_output_tokens=bad))
+def test_form_rejects_a_request_limit_that_is_not_positive(field, bad):
+    form = ProviderForm(data=_data(**{field: bad}))
     assert not form.is_valid()
-    assert "max_output_tokens" in form.errors
+    assert field in form.errors
 
 
 @pytest.mark.django_db

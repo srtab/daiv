@@ -366,6 +366,11 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
         kw["stream_usage"] = True
         if row.max_output_tokens:
             kw.setdefault("max_tokens", row.max_output_tokens)
+        if row.response_timeout_seconds:
+            if kw.get("timeout") is None:
+                kw["timeout"] = row.response_timeout_seconds
+            # langchain-openai's own 120 s limit on a stream would otherwise fire first.
+            kw.setdefault("stream_chunk_timeout", float(row.response_timeout_seconds))
         _apply_openai_reasoning(
             kw, thinking_level, resolved.model_name, send_reasoning_effort=row.send_reasoning_effort
         )

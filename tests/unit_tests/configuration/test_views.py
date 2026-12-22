@@ -303,7 +303,7 @@ class TestPostSave:
         response = client.get(group_url("providers"))
         rows = {form.instance.slug: form for form in response.context["providers_formset"].forms}
         content = response.content.decode()
-        for name in ("send_reasoning_effort", "max_output_tokens"):
+        for name in ("send_reasoning_effort", "max_output_tokens", "response_timeout_seconds"):
             assert f'name="{rows["openai"][name].html_name}"' in content
             assert f'name="{rows["anthropic"][name].html_name}"' not in content
 

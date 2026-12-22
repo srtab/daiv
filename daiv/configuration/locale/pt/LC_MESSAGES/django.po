@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 18:59+0000\n"
+"POT-Creation-Date: 2026-12-22 20:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -136,6 +136,9 @@ msgstr "Enviar esforço de raciocínio"
 
 msgid "Maximum output tokens"
 msgstr "Máximo de tokens de saída"
+
+msgid "Response timeout (seconds)"
+msgstr "Tempo limite de resposta (segundos)"
 
 msgid "Verify TLS certificates"
 msgstr "Verificar certificados TLS"
@@ -325,6 +328,9 @@ msgstr "Apenas para fornecedores do tipo OpenAI. Envia o nível de raciocínio c
 
 msgid "OpenAI-typed providers only. Caps each reply, reasoning included. Empty = the server's own limit."
 msgstr "Apenas para fornecedores do tipo OpenAI. Limita cada resposta, incluindo o raciocínio. Vazio = o limite do próprio servidor."
+
+msgid "OpenAI-typed providers only. How long to wait for the server to start or continue a reply. Empty = the model request timeout. A higher value also delays the fallback model when the server is down."
+msgstr "Apenas para fornecedores do tipo OpenAI. Quanto tempo esperar que o servidor comece ou continue uma resposta. Vazio = o tempo limite dos pedidos ao modelo. Um valor mais alto também atrasa o modelo de recurso quando o servidor está em baixo."
 
 msgid "Disable only for self-hosted endpoints behind an internal/self-signed CA. Insecure — prefer mounting the CA into the daiv containers."
 msgstr "Desative apenas para endpoints auto-alojados por detrás de uma CA interna/autoassinada. Inseguro — prefira montar a CA nos contentores do daiv."

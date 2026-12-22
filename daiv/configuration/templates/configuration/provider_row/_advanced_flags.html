@@ -20,6 +20,12 @@
   {% if row.errors.max_output_tokens %}<p class="field-error">{{ row.errors.max_output_tokens.0 }}</p>{% endif %}
   <p class="field-help">{% translate "OpenAI-typed providers only. Caps each reply, reasoning included. Empty = the server's own limit." %}</p>
 </div>
+<div>
+  <label class="field-label mb-1.5" for="id_{{ row.response_timeout_seconds.html_name }}">{% translate "Response timeout (seconds)" %}</label>
+  {{ row.response_timeout_seconds }}
+  {% if row.errors.response_timeout_seconds %}<p class="field-error">{{ row.errors.response_timeout_seconds.0 }}</p>{% endif %}
+  <p class="field-help">{% translate "OpenAI-typed providers only. How long to wait for the server to start or continue a reply. Empty = the model request timeout. A higher value also delays the fallback model when the server is down." %}</p>
+</div>
 {% endif %}
 <div>
   <label class="flex items-center gap-2 text-[13px] text-text">

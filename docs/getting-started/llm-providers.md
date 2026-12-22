@@ -91,13 +91,14 @@ Replace `<slug>` with the provider's slug and `<model-name>` with a model the en
 
 ### Request settings for a self-hosted thinking model
 
-These settings apply to a model on an OpenAI-typed provider whose name DAIV does not know as an OpenAI thinking model:
+These settings help with a model on an OpenAI-typed provider whose name DAIV does not know as an OpenAI thinking model:
 
 - **Temperature:** with a thinking level set, DAIV sends no `temperature`, so the server's own default applies. Without a thinking level, it sends `temperature: 0`. Set the temperature the model's authors recommend for thinking as the server's default.
 - **Thinking level:** DAIV sends it as `reasoning_effort` only when **Send reasoning effort** is on for the provider. Check first that the server accepts the parameter and the level you use, because a model can support only some levels.
 - **Reply length:** **Maximum output tokens** caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer.
+- **Slow replies:** a busy server can take minutes to send the first token, and DAIV gives up after 120 seconds by default. **Response timeout (seconds)** makes DAIV wait longer for this provider only. When the server is really down, DAIV can also wait that much longer before it moves to a fallback model.
 
-Both fields are under **Advanced** on a saved provider. [Provider fields](../reference/site-configuration.md#provider-fields) describes them.
+The three fields are under **Advanced** on a saved provider. [Provider fields](../reference/site-configuration.md#provider-fields) describes them.
 
 ### Keep prompt caching on a self-hosted model
 

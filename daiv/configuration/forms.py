@@ -908,6 +908,7 @@ class ProviderForm(forms.ModelForm):
     use_responses_api = _BooleanCheckboxField(label=_("Use Responses API"), required=False)
     send_reasoning_effort = _BooleanCheckboxField(label=_("Send reasoning effort"), required=False)
     max_output_tokens = forms.IntegerField(label=_("Maximum output tokens"), required=False, min_value=1)
+    response_timeout_seconds = forms.IntegerField(label=_("Response timeout (seconds)"), required=False, min_value=1)
     # Model default is True (verification on); mirror that as the form initial so a
     # brand-new row in the UI starts secure unless the admin explicitly opts out.
     verify_ssl = _BooleanCheckboxField(label=_("Verify TLS certificates"), required=False, initial=True)
@@ -925,6 +926,7 @@ class ProviderForm(forms.ModelForm):
             "use_responses_api",
             "send_reasoning_effort",
             "max_output_tokens",
+            "response_timeout_seconds",
             "verify_ssl",
             "sort_order",
         )

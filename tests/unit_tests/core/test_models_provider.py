@@ -165,7 +165,7 @@ def test_cached_carries_use_responses_api():
 
 
 @pytest.mark.django_db
-def test_cached_carries_reasoning_effort_and_output_cap():
+def test_cached_carries_openai_request_settings():
     Provider.objects.create(
         slug="caps",
         display_name="Caps",
@@ -173,10 +173,12 @@ def test_cached_carries_reasoning_effort_and_output_cap():
         api_key="k",
         send_reasoning_effort=True,
         max_output_tokens=64_000,
+        response_timeout_seconds=300,
     )
     row = next(r for r in Provider.get_cached_rows() if r.slug == "caps")
     assert row.send_reasoning_effort is True
     assert row.max_output_tokens == 64_000
+    assert row.response_timeout_seconds == 300
 
 
 @pytest.mark.django_db

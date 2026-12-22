@@ -182,6 +182,33 @@ class TestGetModelKwargs:
         assert payload["max_output_tokens"] == 64_000
         assert payload["reasoning"] == {"effort": "high"}
 
+    def _compatible_model(self, *, response_timeout_seconds, **kwargs):
+        Provider.objects.create(
+            slug="slow",
+            display_name="Slow",
+            provider_type=ProviderType.OPENAI,
+            api_key="sk-s",
+            base_url="http://localhost:8000/v1",
+            response_timeout_seconds=response_timeout_seconds,
+        )
+        return get_model(model="slow:qwen4-35b", **kwargs)
+
+    def test_response_timeout_sets_the_request_and_the_stream_limit(self):
+        model = self._compatible_model(response_timeout_seconds=300)
+        assert (model.request_timeout.read, model.request_timeout.connect) == (300.0, 10.0)
+        assert model.stream_chunk_timeout == 300.0
+
+    def test_empty_response_timeout_keeps_both_defaults(self):
+        self._enable_seed("openai", "sk-o")
+        kw = get_model_kwargs(resolved=parse_model_spec("openai:gpt-5.4"))
+        assert (kw["timeout"].read, kw["timeout"].connect) == (120.0, 10.0)
+        assert "stream_chunk_timeout" not in kw
+
+    @pytest.mark.parametrize(("caller_timeout", "expected_read"), [(60, 60.0), (None, 300.0)])
+    def test_caller_timeout_wins_over_the_response_timeout(self, caller_timeout, expected_read):
+        model = self._compatible_model(response_timeout_seconds=300, timeout=caller_timeout)
+        assert model.request_timeout.read == expected_read
+
     @pytest.mark.parametrize("thinking_level", [None, ThinkingLevelChoices.HIGH])
     @pytest.mark.parametrize(
         ("provider_type", "model_name"),
@@ -196,10 +223,12 @@ class TestGetModelKwargs:
         before = get_model_kwargs(resolved=parse_model_spec(f"other:{model_name}"), thinking_level=thinking_level)
         row.send_reasoning_effort = True
         row.max_output_tokens = 1_234
+        row.response_timeout_seconds = 300
         row.save()
         Provider.invalidate_cache()
         resolved = parse_model_spec(f"other:{model_name}")
         assert resolved.row.max_output_tokens == 1_234
+        assert resolved.row.response_timeout_seconds == 300
         after = get_model_kwargs(resolved=resolved, thinking_level=thinking_level)
         for kw in (before, after):
             kw["timeout"] = str(kw["timeout"])

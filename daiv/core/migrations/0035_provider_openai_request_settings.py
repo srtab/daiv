@@ -21,11 +21,33 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="provider",
+            name="response_timeout_seconds",
+            field=models.PositiveIntegerField(
+                blank=True,
+                help_text="Only honored for OpenAI-typed providers. How long to wait for the server to start or continue a reply. Leave empty to use the model request timeout. A higher value also delays the fallback model when the server is down.",
+                null=True,
+                validators=[django.core.validators.MinValueValidator(1)],
+                verbose_name="response timeout (seconds)",
+            ),
+        ),
+        migrations.AddField(
+            model_name="provider",
             name="send_reasoning_effort",
             field=models.BooleanField(
                 default=False,
                 help_text="Only honored for OpenAI-typed providers. Sends the thinking level as reasoning_effort for models DAIV does not know as OpenAI thinking models. Some servers reject the parameter.",
                 verbose_name="send reasoning effort",
+            ),
+        ),
+        migrations.AlterField(
+            model_name="siteconfiguration",
+            name="model_request_timeout_seconds",
+            field=models.PositiveIntegerField(
+                blank=True,
+                help_text="Per-request timeout for LLM API calls, in seconds. Applies to every provider without a response timeout of its own.",
+                null=True,
+                validators=[django.core.validators.MinValueValidator(1)],
+                verbose_name="model request timeout",
             ),
         ),
     ]
