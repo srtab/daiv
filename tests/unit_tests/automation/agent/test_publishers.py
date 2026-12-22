@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call, patch
 from urllib.parse import parse_qs, urlparse
 
+from django.utils import translation
+
 import pytest
 from git import GitCommandError
 from gitlab.exceptions import GitlabError
@@ -32,6 +34,8 @@ from automation.agent.publishers import (
 )
 from automation.agent.references import ExternalRef
 from automation.agent.session_links import SessionLinks
+from automation.agent.verification.checks import OUT_OF_TIME
+from automation.agent.verification.outcome import VerificationReport
 from automation.agent.workspace.git_manager import (
     CommitResult,
     GitPushPermissionError,
@@ -363,6 +367,32 @@ class TestCreateMergeRequestDescription:
         await publisher._create_merge_request("feature", "Title", "Body", target_branch="master")
 
         assert publisher.client.update_or_create_merge_request.call_args.kwargs["target_branch"] == "master"
+
+    async def test_verification_report_is_rendered_as_markdown_after_the_description(self):
+        publisher = _publisher_no_issue()
+        outcome = {
+            "status": "failed",
+            "commands": [
+                {
+                    "command": 'pytest /workspace/repo/tests/test_a.py -k "x"',
+                    "exit_code": 1,
+                    "timed_out": False,
+                    "already_failing": False,
+                }
+            ],
+            "rounds": 2,
+            "suspicious_paths": [],
+        }
+
+        await publisher._create_merge_request(
+            "feature", "Title", "Fixes <b>bold</b>", target_branch="main", verification=outcome
+        )
+
+        description = publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
+        assert description.startswith("Fixes <b>bold</b>\n\n<!-- daiv:verification -->\n\n### Verification\n")
+        assert '- `pytest tests/test_a.py -k "x"` failed (exit 1)' in description
+        assert "&quot;" not in description
+        assert "after 2 fix attempts.\n\n<!-- /daiv:verification -->\n\n---\n" in description
 
     async def test_title_and_description_are_repo_relative(self):
         publisher = _publisher_no_issue()
@@ -1041,6 +1071,121 @@ class TestPublishSessionLinks:
 
         assert gm.commit_all.await_args.args[0] == "msg"
         assert create_mr.await_args.kwargs["session_links"] is None
+
+
+_FAILED = {
+    "status": "failed",
+    "commands": [{"command": "make test", "exit_code": 1, "timed_out": False, "already_failing": False}],
+    "rounds": 2,
+    "suspicious_paths": [],
+}
+_PASSED = {
+    "status": "passed",
+    "commands": [{"command": "make test", "exit_code": 0, "timed_out": False, "already_failing": False}],
+    "rounds": 2,
+    "suspicious_paths": [],
+}
+
+
+class TestPublishVerification:
+    async def test_report_reaches_a_new_merge_request_apart_from_the_description(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()) as create_mr,
+            patch.object(publisher, "_suggest_context_file"),
+        ):
+            await publisher.publish(merge_request=None, verification=_FAILED)
+
+        assert create_mr.await_args.args[2] == "Body"
+        assert create_mr.await_args.kwargs["verification"] == _FAILED
+
+    async def test_report_replaces_the_one_in_an_existing_merge_requests_description(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        old_report = VerificationReport(_FAILED, new_merge_request=True).markdown()
+        old = f"Body\n\n{VerificationReport.section(old_report)}\n\n---\nfooter"
+        publisher.client.get_merge_request.return_value = make_merge_request(description=old)
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()):
+            await publisher.publish(merge_request=make_merge_request(), verification=_PASSED)
+
+        new_report = VerificationReport(_PASSED, new_merge_request=False).markdown()
+        new = f"Body\n\n{VerificationReport.section(new_report)}\n\n---\nfooter"
+        publisher.client.update_merge_request.assert_called_once_with("owner/repo", 42, description=new)
+
+    async def test_an_existing_description_without_a_report_is_left_alone(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        publisher.client.get_merge_request.return_value = make_merge_request(description="Written by a person")
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()):
+            await publisher.publish(merge_request=make_merge_request(), verification=_PASSED)
+
+        publisher.client.update_merge_request.assert_not_called()
+
+    async def test_a_failed_report_update_is_logged_not_raised(self, caplog):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        publisher.client.get_merge_request.side_effect = RuntimeError("API down")
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()):
+            outcome = await publisher.publish(merge_request=make_merge_request(), verification=_PASSED)
+
+        assert outcome.published is True
+        assert "Could not update the verification report on MR !42" in caplog.text
+
+    async def test_no_report_leaves_an_existing_merge_request_alone(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        not_configured = {"status": "not_configured", "commands": [], "rounds": 0, "suspicious_paths": []}
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()):
+            await publisher.publish(merge_request=make_merge_request(), verification=not_configured)
+
+        publisher.client.get_merge_request.assert_not_called()
+
+    async def test_outcome_flags_a_created_merge_request(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()),
+            patch.object(publisher, "_suggest_context_file"),
+        ):
+            created = await publisher.publish(merge_request=None)
+            pushed = await publisher.publish(merge_request=make_merge_request(source_branch="feature"))
+
+        assert created.created_merge_request is True
+        assert pushed.created_merge_request is False
+
+    async def test_a_protected_branch_fallback_counts_as_created(self):
+        publisher = _publisher_no_issue()
+        publisher.client.is_branch_protected.return_value = True
+        _use_git_manager(publisher, _fake_git_manager())
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            patch.object(publisher, "_create_merge_request", return_value=make_merge_request()),
+            patch.object(publisher, "_suggest_context_file"),
+        ):
+            outcome = await publisher.publish(merge_request=make_merge_request(source_branch="feature"))
+
+        assert outcome.created_merge_request is True
+
+    async def test_as_draft_leaves_an_existing_draft_merge_request_alone(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        draft = make_merge_request(source_branch="feature", draft=True)
+
+        with patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()):
+            outcome = await publisher.publish(merge_request=draft, as_draft=True)
+
+        publisher.client.update_merge_request.assert_not_called()
+        assert outcome.merge_request is draft
 
 
 class TestPublishSuggestsContextFile:
@@ -2831,3 +2976,34 @@ class TestPostsInTheInstanceDefault:
         body = publisher.client.create_merge_request_comment.call_args.args[2]
         assert self.PT["Tip: Add an `%(context_file_name)s` file"] % {"context_file_name": "AGENTS.md"} in body
         assert self.PT["Create an issue to track this"] in body
+
+    async def test_the_verification_report_in_a_new_merge_request(self):
+        publisher = _publisher_no_issue()
+        outcome = {"status": "not_verified", "commands": [], "rounds": 0, "suspicious_paths": [], "reason": OUT_OF_TIME}
+
+        with catalog(self.PT, code="pt"), translation.override("en"):
+            await publisher._create_merge_request(
+                "feature", "Title", "Body", target_branch="main", verification=outcome
+            )
+
+        description = publisher.client.update_or_create_merge_request.call_args.kwargs["description"]
+        assert f"### {self.PT['Verification']}" in description
+        assert self.PT["Not verified: %(reason)s"] % {"reason": self.PT[OUT_OF_TIME]} in description
+
+    async def test_the_refreshed_verification_report(self):
+        publisher = _publisher_no_issue()
+        _use_git_manager(publisher, _fake_git_manager())
+        old = f"Body\n\n{VerificationReport.section('### Verification')}\n\n---\nfooter"
+        publisher.client.get_merge_request.return_value = make_merge_request(description=old)
+
+        with (
+            patch.object(publisher, "_diff_to_metadata", return_value=_metadata_stub()),
+            catalog(self.PT, code="pt"),
+            translation.override("en"),
+        ):
+            await publisher.publish(merge_request=make_merge_request(), verification=_FAILED)
+
+        description = publisher.client.update_merge_request.call_args.kwargs["description"]
+        still_failing = self.PT["These checks still fail after %(count)d fix attempts."] % {"count": 2}
+        assert self.PT["%(command)s failed (exit %(code)s)"] % {"command": "`make test`", "code": 1} in description
+        assert still_failing in description

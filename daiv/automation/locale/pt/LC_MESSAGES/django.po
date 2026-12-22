@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-21 01:30+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -149,9 +149,6 @@ msgstr "**Referências:**"
 msgid "**Merge first** (submodules this merge request points at):"
 msgstr "**Fazer merge primeiro** (submódulos para os quais este merge request aponta):"
 
-msgid "**Recorded by**:"
-msgstr "**Registado por**:"
-
 msgid "**Related merge requests** (same DAIV session):"
 msgstr "**Merge requests relacionados** (mesma sessão do DAIV):"
 
@@ -160,6 +157,9 @@ msgstr "**Fazer merge primeiro** (submódulos para os quais este pull request ap
 
 msgid "**Related pull requests** (same DAIV session):"
 msgstr "**Pull requests relacionados** (mesma sessão do DAIV):"
+
+msgid "**Recorded by**:"
+msgstr "**Registado por**:"
 
 #, python-format
 msgid "Provider '%(slug)s' is disabled. Enable it or pick a model from another provider."
@@ -175,6 +175,79 @@ msgstr "Não foi indicado nenhum modelo de agente, não há predefinição do si
 
 msgid "No agent model specified and no system default is configured. Pass `agent_model` explicitly, or ask an administrator to set the system default."
 msgstr "Não foi indicado nenhum modelo de agente e não há predefinição do sistema configurada. Indique `agent_model` explicitamente ou peça a um administrador que defina a predefinição do sistema."
+
+msgid "the repository could not be read to run the checks"
+msgstr "não foi possível ler o repositório para executar as verificações"
+
+msgid "the checks used up their 30 minutes for this run"
+msgstr "as verificações esgotaram os 30 minutos que tinham para esta execução"
+
+msgid "the checks could not be run"
+msgstr "não foi possível executar as verificações"
+
+msgid "could not set the changes aside to re-check the starting code"
+msgstr "não foi possível pôr as alterações de parte para voltar a verificar o código inicial"
+
+msgid "the sandbox could not be reached to run the checks"
+msgstr "não foi possível contactar a sandbox para executar as verificações"
+
+msgid "the sandbox returned no result for a check"
+msgstr "a sandbox não devolveu nenhum resultado para uma verificação"
+
+#, python-format
+msgid "Not verified: %(reason)s"
+msgstr "Não verificado: %(reason)s"
+
+#, python-format
+msgid "Changed test, lint, CI or DAIV configuration files — please review: %(paths)s"
+msgstr "Ficheiros de configuração de testes, lint, CI ou do DAIV alterados — reveja-os: %(paths)s"
+
+msgid "Verification"
+msgstr "Verificação"
+
+#, python-format
+msgid "%(command)s passed"
+msgstr "%(command)s passou"
+
+#, python-format
+msgid "%(command)s was already failing before this change"
+msgstr "%(command)s já falhava antes desta alteração"
+
+#, python-format
+msgid "%(command)s timed out after %(minutes)d minute"
+msgid_plural "%(command)s timed out after %(minutes)d minutes"
+msgstr[0] "%(command)s excedeu o tempo limite ao fim de %(minutes)d minuto"
+msgstr[1] "%(command)s excedeu o tempo limite ao fim de %(minutes)d minutos"
+
+#, python-format
+msgid "%(command)s failed (exit %(code)s)"
+msgstr "%(command)s falhou (código de saída %(code)s)"
+
+msgid "No `before_publish` checks are configured for this repository."
+msgstr "Não há verificações `before_publish` configuradas para este repositório."
+
+msgid "The agent ran no test, linter or build after its final edit."
+msgstr "O agente não executou nenhum teste, linter ou build depois da sua última edição."
+
+#, python-format
+msgid "The agent's last check after its final edit, %(command)s, passed."
+msgstr "A última verificação do agente depois da sua última edição, %(command)s, passou."
+
+#, python-format
+msgid "The agent's last check after its final edit, %(command)s, failed (exit %(code)s)."
+msgstr "A última verificação do agente depois da sua última edição, %(command)s, falhou (código de saída %(code)s)."
+
+msgid "To have DAIV run it before publishing, add it to `.daiv.yml`:"
+msgstr "Para o DAIV a executar antes de publicar, adicione-a ao `.daiv.yml`:"
+
+msgid "These checks still fail."
+msgstr "Estas verificações continuam a falhar."
+
+#, python-format
+msgid "These checks still fail after %(count)d fix attempt."
+msgid_plural "These checks still fail after %(count)d fix attempts."
+msgstr[0] "Estas verificações continuam a falhar após %(count)d tentativa de correção."
+msgstr[1] "Estas verificações continuam a falhar após %(count)d tentativas de correção."
 
 msgid "Automation"
 msgstr "Automação"

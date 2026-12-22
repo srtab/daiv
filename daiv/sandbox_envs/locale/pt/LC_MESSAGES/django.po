@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-21 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -109,6 +109,10 @@ msgstr "Introduza um valor de CPU ou volte à predefinição."
 msgid "Network is On but the egress policy permits nothing. Add at least one allowed host, set the default to allow, or switch Network to Off."
 msgstr "A rede está Ligada mas a política de egress não permite nada. Adicione pelo menos um host permitido, defina a predefinição como allow ou desligue a rede."
 
+#, python-format
+msgid "At most %(max)d commands."
+msgstr "No máximo %(max)d comandos."
+
 msgid "Existing egress secrets could not be decrypted. Re-enter all credential values before saving, or restore DAIV_ENCRYPTION_KEY."
 msgstr "Não foi possível desencriptar os segredos de egress existentes. Volte a introduzir todos os valores de credencial antes de guardar, ou restaure a DAIV_ENCRYPTION_KEY."
 
@@ -135,6 +139,12 @@ msgstr "memória (bytes)"
 
 msgid "CPUs"
 msgstr "CPUs"
+
+msgid "before publish commands"
+msgstr "comandos antes de publicar"
+
+msgid "Commands every repository using this environment runs before DAIV publishes, unless its .daiv.yml declares its own. One per line."
+msgstr "Comandos que cada repositório que usa este ambiente executa antes de o DAIV publicar, a não ser que o seu .daiv.yml declare os seus próprios. Um por linha."
 
 msgid "repo ids"
 msgstr "repo ids"
@@ -407,6 +417,18 @@ msgstr "Predefinição do serviço"
 
 msgid "The sandbox service's own CPU limit applies (DAIV_SANDBOX_DEFAULT_CPUS)."
 msgstr "Aplica-se o limite de CPUs do próprio serviço de sandbox (DAIV_SANDBOX_DEFAULT_CPUS)."
+
+msgid "Before publish commands"
+msgstr "Comandos antes de publicar"
+
+msgid "No commands"
+msgstr "Sem comandos"
+
+msgid "Inherits commands from the global default."
+msgstr "Herda os comandos da predefinição global."
+
+msgid "Leave empty to run none."
+msgstr "Deixe vazio para não executar nenhum."
 
 msgid "Save"
 msgstr "Guardar"

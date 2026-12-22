@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-21 01:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -175,6 +175,12 @@ msgstr "máximo de tentativas da vigilância de pipelines"
 
 msgid "How many fix attempts to spend on one merge request before handing back."
 msgstr "Quantas tentativas de correção gastar num merge request antes de o devolver."
+
+msgid "verification enabled"
+msgstr "verificação ativada"
+
+msgid "Run each repository's before_publish checks before publishing, and remind the agent to test when none are declared."
+msgstr "Executar as verificações before_publish de cada repositório antes de publicar, e lembrar o agente de testar quando não houver nenhuma declarada."
 
 msgid "Model for generating commit messages and PR descriptions from diffs."
 msgstr "Modelo para gerar mensagens de commit e descrições de PR a partir de diffs."
