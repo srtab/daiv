@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Update every outdated Python dependency, among them croniter 8, langchain 1.7, langsmith 0.18, mcp 2.4, uvicorn 0.58 and ag-ui-langgraph 0.2; `httpx` stays on 0.28 because `pytest-httpx` does not yet support 0.29
+- Bump direct, dev and transitive dependencies to their latest versions, including `croniter` 8, `langchain` 1.7, `langsmith` 0.18, `mcp` 2.4, `uvicorn` 0.58 and `ag-ui-langgraph` 0.2; `httpx` stays on 0.28 until `pytest-httpx` supports 0.29 ([#1997](https://github.com/srtab/daiv/pull/1997))
 - **Breaking:** Require daiv-sandbox 1.0 or later: **Configuration → Sandbox** warns while the sandbox service reports an older version, though runs still start, and shows the sandbox's runtime and any clock warning ([#1966](https://github.com/srtab/daiv/pull/1966))
 - **Breaking:** Let only accounts with write access to a repository trigger DAIV by labelling an issue or mentioning DAIV, unless its `allowed_usernames` lists them, and no longer start a run when a labelled GitHub issue is reopened ([#1916](https://github.com/srtab/daiv/pull/1916))
 - Keep a run that posted its result as a comment on a ticket, issue or merge request, or as a message, out of notifications and **Needs you**, unless it found issues ([#1983](https://github.com/srtab/daiv/pull/1983))
