@@ -104,11 +104,18 @@ DAIV posts each review as a single comment on the pull request — findings grou
 severity (Critical / Important / Suggestions), open questions for the author, and, when
 there are Critical or Important findings, a short list of recommended actions. Reviews
 **stack**: a re-review posts a new report covering only the commits since the previous one
-(after a force-push, the next report covers the full change again and says so). If a review
-could not cover one of its dimensions — say the security detector failed — the report says
-so, and the next review re-covers that span rather than treating it as done. A review
+(after a force-push, the next report covers the full change again and says so). A review
 requested when nothing has changed since the last one answers with a one-line "already
-reviewed" note instead of a fresh report.
+reviewed" note instead of a fresh report, unless the last report left a dimension out.
+
+When a detector fails, DAIV runs it once more. If it fails again, the report names its
+dimension, such as security, after "Review unavailable for". The next `/code-review`
+completes that dimension, even without new commits: DAIV reviews every commit the dimension
+has not covered, up to the head commit, or the whole pull request when no report covered it.
+The new report names the dimensions it completed and leaves out findings an earlier report
+already lists. A dimension that fails again stays named, and DAIV tries it again only when
+another review is requested. When every dimension of a review fails, DAIV says the review
+could not be completed instead of posting a report.
 
 Each report carries a hidden marker with its number and the commit it reviewed, and DAIV
 counts only the reports its own account posted. The re-review scope comes from those reports,
@@ -128,7 +135,7 @@ While DAIV runs `/code-review` on a pull request, the commit it reviews shows a 
 | waits to start | `pending` | queued | Review queued |
 | runs | `running` | in progress | Review in progress |
 | posted its report | `success` | `success` | Review completed |
-| found no commits since the last review | `success` | `success` | Already reviewed: no new commits |
+| found no commits since the last review, and no dimension to complete | `success` | `success` | Already reviewed: no new commits |
 | was stopped | `skipped` | `neutral` | Review stopped |
 | failed | `skipped` | `neutral` | Review failed |
 | asked a question | `skipped` | `neutral` | Review waiting for an answer |
