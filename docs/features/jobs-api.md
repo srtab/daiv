@@ -471,7 +471,7 @@ Store `DAIV_URL` and `DAIV_API_KEY` as CI/CD variables in your GitLab project se
 
 ### Review every push to a merge request
 
-These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers only the commits since the previous one; see [Review reports](pull-request-assistant.md#review-reports). Replace `https://daiv.example.com` with DAIV's address.
+These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers the commits since the previous one; see [Review reports](pull-request-assistant.md#review-reports). Replace `https://daiv.example.com` with DAIV's address.
 
 In GitLab CI:
 
