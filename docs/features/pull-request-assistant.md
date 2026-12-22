@@ -109,13 +109,14 @@ requested when nothing has changed since the last one answers with a one-line "a
 reviewed" note instead of a fresh report, unless the last report left a dimension out.
 
 When a detector fails, DAIV runs it once more. If it fails again, the report names its
-dimension, such as security, after "Review unavailable for". The next `/code-review`
-completes that dimension, even without new commits: DAIV reviews every commit the dimension
-has not covered, up to the head commit, or the whole pull request when no report covered it.
-The new report names the dimensions it completed and leaves out findings an earlier report
-already lists. A dimension that fails again stays named, and DAIV tries it again only when
-another review is requested. When every dimension of a review fails, DAIV says the review
-could not be completed instead of posting a report.
+dimension and the commit its gap starts from, such as "Review unavailable for: security
+(since 1a2b3c4)". The next `/code-review` closes that gap, even without new commits: it
+starts from the commit the report names, or from the pull request's base when the report
+names none, and says which dimensions it completed. Because it covers commits that were
+already reviewed in other dimensions, it can repeat a finding from an earlier report. A
+dimension that fails again stays named, and DAIV tries it again only when another review is
+requested. When every dimension of a review fails, DAIV says the review could not be
+completed instead of posting a report.
 
 Each report carries a hidden marker with its number and the commit it reviewed, and DAIV
 counts only the reports its own account posted. The re-review scope comes from those reports,
