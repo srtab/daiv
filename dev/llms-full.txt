@@ -2007,7 +2007,9 @@ DAIV keeps its context across the mentions on one pull request. Each new mention
 
 ## Review reports
 
-DAIV posts each review as a single comment on the pull request — findings grouped by severity (Critical / Important / Suggestions), open questions for the author, and, when there are Critical or Important findings, a short list of recommended actions. Reviews **stack**: a re-review posts a new report covering only the commits since the previous one (after a force-push, the next report covers the full change again and says so). If a review could not cover one of its dimensions — say the security detector failed — the report says so, and the next review re-covers that span rather than treating it as done. A review requested when nothing has changed since the last one answers with a one-line "already reviewed" note instead of a fresh report.
+DAIV posts each review as a single comment on the pull request — findings grouped by severity (Critical / Important / Suggestions), open questions for the author, and, when there are Critical or Important findings, a short list of recommended actions. Reviews **stack**: a re-review posts a new report covering only the commits since the previous one (after a force-push, the next report covers the full change again and says so). A review requested when nothing has changed since the last one answers with a one-line "already reviewed" note instead of a fresh report, unless the last report left a dimension out.
+
+When a detector fails, DAIV runs it once more. If it fails again, the report names its dimension and the commit its gap starts from, such as "Review unavailable for: security (since 1a2b3c4)". The next `/code-review` closes that gap, even without new commits: it starts from the commit the report names, or from the pull request's base when the report names none, and says which dimensions it completed. Because it covers commits that were already reviewed in other dimensions, it can repeat a finding from an earlier report. A dimension that fails again stays named, and DAIV tries it again only when another review is requested. When every dimension of a review fails, DAIV says the review could not be completed instead of posting a report.
 
 Each report carries a hidden marker with its number and the commit it reviewed, and DAIV counts only the reports its own account posted. The re-review scope comes from those reports, not from the conversation, so `@daiv /clear` does not reset it. If you delete DAIV's earlier reports, the next review covers the whole pull request again.
 
@@ -2019,17 +2021,17 @@ To review every push without a comment, run `/code-review` from CI through the j
 
 While DAIV runs `/code-review` on a pull request, the commit it reviews shows a `daiv/code-review` entry among the pull request's checks: a commit status on GitLab, a check run on GitHub. Every `/code-review` on a pull request gets one, whether it came from the jobs API, the MCP endpoint or a mention. The entry links to the review's run on its session page, unless the repository turned [`session_link`](https://docs.daivagent.com/dev/customization/repository-config/#repository-settings) off.
 
-| The review                             | GitLab status | GitHub check | Description                                              |
-| -------------------------------------- | ------------- | ------------ | -------------------------------------------------------- |
-| waits to start                         | `pending`     | queued       | Review queued                                            |
-| runs                                   | `running`     | in progress  | Review in progress                                       |
-| posted its report                      | `success`     | `success`    | Review completed                                         |
-| found no commits since the last review | `success`     | `success`    | Already reviewed: no new commits                         |
-| was stopped                            | `skipped`     | `neutral`    | Review stopped                                           |
-| failed                                 | `skipped`     | `neutral`    | Review failed                                            |
-| asked a question                       | `skipped`     | `neutral`    | Review waiting for an answer                             |
-| never started                          | `skipped`     | `neutral`    | Review did not start, followed by why when DAIV said why |
-| waited while you pushed                | `skipped`     | `neutral`    | Superseded by a review of a newer commit                 |
+| The review                                                           | GitLab status | GitHub check | Description                                              |
+| -------------------------------------------------------------------- | ------------- | ------------ | -------------------------------------------------------- |
+| waits to start                                                       | `pending`     | queued       | Review queued                                            |
+| runs                                                                 | `running`     | in progress  | Review in progress                                       |
+| posted its report                                                    | `success`     | `success`    | Review completed                                         |
+| found no commits since the last review, and no dimension to complete | `success`     | `success`    | Already reviewed: no new commits                         |
+| was stopped                                                          | `skipped`     | `neutral`    | Review stopped                                           |
+| failed                                                               | `skipped`     | `neutral`    | Review failed                                            |
+| asked a question                                                     | `skipped`     | `neutral`    | Review waiting for an answer                             |
+| never started                                                        | `skipped`     | `neutral`    | Review did not start, followed by why when DAIV said why |
+| waited while you pushed                                              | `skipped`     | `neutral`    | Superseded by a review of a newer commit                 |
 
 No outcome is a failure, so the entry never fails a pipeline or a required check.
 
@@ -3444,7 +3446,7 @@ Store `DAIV_URL` and `DAIV_API_KEY` as CI/CD variables in your GitLab project se
 
 ### Review every push to a merge request
 
-These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers only the commits since the previous one; see [Review reports](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-reports). Replace `https://daiv.example.com` with DAIV's address.
+These CI jobs ask DAIV to run `/code-review` on the pipeline's merge request at every push, with the pipeline's [CI identity token](#ci-identity-tokens), so you store no DAIV key. Each review is posted on the merge request and covers the commits since the previous one; see [Review reports](https://docs.daivagent.com/dev/features/pull-request-assistant/#review-reports). Replace `https://daiv.example.com` with DAIV's address.
 
 In GitLab CI:
 

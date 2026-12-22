@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
   
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
   
@@ -2128,11 +2128,18 @@
 severity (Critical / Important / Suggestions), open questions for the author, and, when
 there are Critical or Important findings, a short list of recommended actions. Reviews
 <strong>stack</strong>: a re-review posts a new report covering only the commits since the previous one
-(after a force-push, the next report covers the full change again and says so). If a review
-could not cover one of its dimensions — say the security detector failed — the report says
-so, and the next review re-covers that span rather than treating it as done. A review
+(after a force-push, the next report covers the full change again and says so). A review
 requested when nothing has changed since the last one answers with a one-line "already
-reviewed" note instead of a fresh report.</p>
+reviewed" note instead of a fresh report, unless the last report left a dimension out.</p>
+<p>When a detector fails, DAIV runs it once more. If it fails again, the report names its
+dimension and the commit its gap starts from, such as "Review unavailable for: security
+(since 1a2b3c4)". The next <code>/code-review</code> closes that gap, even without new commits: it
+starts from the commit the report names, or from the pull request's base when the report
+names none, and says which dimensions it completed. Because it covers commits that were
+already reviewed in other dimensions, it can repeat a finding from an earlier report. A
+dimension that fails again stays named, and DAIV tries it again only when another review is
+requested. When every dimension of a review fails, DAIV says the review could not be
+completed instead of posting a report.</p>
 <p>Each report carries a hidden marker with its number and the commit it reviewed, and DAIV
 counts only the reports its own account posted. The re-review scope comes from those reports,
 not from the conversation, so <code>@daiv /clear</code> does not reset it. If you delete DAIV's earlier
@@ -2170,7 +2177,7 @@ reports, the next review covers the whole pull request again.</p>
 <td>Review completed</td>
 </tr>
 <tr>
-<td>found no commits since the last review</td>
+<td>found no commits since the last review, and no dimension to complete</td>
 <td><code>success</code></td>
 <td><code>success</code></td>
 <td>Already reviewed: no new commits</td>
@@ -2275,7 +2282,7 @@ reports, the next review covers the whole pull request again.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 18:24:38 UTC">December 5, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 21:27:47 UTC">December 22, 2026</span>
   </span>
 
     

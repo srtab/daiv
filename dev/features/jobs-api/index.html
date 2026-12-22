@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
   
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/extra.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
   
@@ -2931,7 +2931,7 @@
 </code></pre></div></td></tr></table></div>
 <p>Store <code>DAIV_URL</code> and <code>DAIV_API_KEY</code> as CI/CD variables in your GitLab project settings, and turn on <strong>Mask variable</strong> and <strong>Protect variable</strong> for the API key.</p>
 <h3 id="review-every-push-to-a-merge-request">Review every push to a merge request</h3>
-<p>These CI jobs ask DAIV to run <code>/code-review</code> on the pipeline's merge request at every push, with the pipeline's <a href="#ci-identity-tokens">CI identity token</a>, so you store no DAIV key. Each review is posted on the merge request and covers only the commits since the previous one; see <a href="../pull-request-assistant/#review-reports">Review reports</a>. Replace <code>https://daiv.example.com</code> with DAIV's address.</p>
+<p>These CI jobs ask DAIV to run <code>/code-review</code> on the pipeline's merge request at every push, with the pipeline's <a href="#ci-identity-tokens">CI identity token</a>, so you store no DAIV key. Each review is posted on the merge request and covers the commits since the previous one; see <a href="../pull-request-assistant/#review-reports">Review reports</a>. Replace <code>https://daiv.example.com</code> with DAIV's address.</p>
 <p>In GitLab CI:</p>
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">YAML</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-13-1"> 1</a></span>
 <span class="normal"><a href="#__codelineno-13-2"> 2</a></span>
@@ -3029,7 +3029,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 15:40:10 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 18:56:40 UTC">December 22, 2026</span>
   </span>
 
     
