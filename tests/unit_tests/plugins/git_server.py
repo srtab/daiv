@@ -163,6 +163,7 @@ class GitServer:
             )
         )
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
         context.load_cert_chain(self.ca_file, key_file)
         return context
 
@@ -175,7 +176,7 @@ class GitServer:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if server.redirect_to:
                     self.send_response(301)
-                    self.send_header("Location", f"{server.redirect_to}{self.path}")
+                    self.send_header("Location", server.redirect_to)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return

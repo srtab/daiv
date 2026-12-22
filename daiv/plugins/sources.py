@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("daiv.plugins")
 
-_URL_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
-_SCP_URL = re.compile(r"[^\s@:/]+@[^\s@:/]+:[^\s]+")
+_URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://[^\s]+", re.IGNORECASE)
+_SCP_URL = re.compile(r"^[^\s@:/]+@[^\s@:/]+:[^\s]+")
 _HOST = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*")
 _NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)")
 _CONTROL = re.compile(r"[\x00-\x20\x7f]")
