@@ -568,6 +568,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#request-settings-for-a-self-hosted-thinking-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Request settings for a self-hosted thinking model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#keep-prompt-caching-on-a-self-hosted-model" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1692,6 +1703,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#request-settings-for-a-self-hosted-thinking-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Request settings for a self-hosted thinking model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#keep-prompt-caching-on-a-self-hosted-model" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1911,6 +1933,15 @@
 <div class="highlight"><table class="highlighttable"><tr><th colspan="2" class="filename"><span class="filename">Text Only</span></th></tr><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-1-1">1</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1"></a>&lt;slug&gt;:&lt;model-name&gt;
 </code></pre></div></td></tr></table></div>
 <p>Replace <code>&lt;slug&gt;</code> with the provider's slug and <code>&lt;model-name&gt;</code> with a model the endpoint serves. You can use this prefix anywhere a model is specified, including the <code>.daiv.yml</code> <a href="../../customization/repository-config/#model-overrides">model overrides</a>.</p>
+<h3 id="request-settings-for-a-self-hosted-thinking-model">Request settings for a self-hosted thinking model</h3>
+<p>These settings help with a model on an OpenAI-typed provider whose name DAIV does not know as an OpenAI thinking model:</p>
+<ul>
+<li><strong>Temperature:</strong> with a thinking level set, DAIV sends no <code>temperature</code>, so the server's own default applies. Without a thinking level, it sends <code>temperature: 0</code>. Set the temperature the model's authors recommend for thinking as the server's default.</li>
+<li><strong>Thinking level:</strong> DAIV sends it as <code>reasoning_effort</code> only when <strong>Send reasoning effort</strong> is on for the provider. Check first that the server accepts the parameter and the level you use, because a model can support only some levels.</li>
+<li><strong>Reply length:</strong> <strong>Maximum output tokens</strong> caps each reply, so a model that keeps generating stops at the cap. Reasoning counts toward it, so leave room for both the reasoning and the answer. When a reply of the agent is cut off, DAIV asks the model once for a shorter one. If that is cut off too, the agent stops and says so in its answer.</li>
+<li><strong>Slow replies:</strong> a busy server can take minutes to send the first token, and DAIV gives up after 120 seconds by default. <strong>Response timeout (seconds)</strong> makes DAIV wait longer for this provider only. When the server is really down, DAIV can also wait that much longer before it moves to a fallback model.</li>
+</ul>
+<p>The three fields are under <strong>Advanced</strong> on a saved provider. <a href="../../reference/site-configuration/#provider-fields">Provider fields</a> describes them.</p>
 <h3 id="keep-prompt-caching-on-a-self-hosted-model">Keep prompt caching on a self-hosted model</h3>
 <p>The agent loads most of its tools on demand. On models listed in <code>DEFERRED_TOOLS_FROZEN_TOOLS_MODELS</code>, loading a tool keeps the provider's prompt cache. On any other model, the first use of each tool re-sends the conversation uncached.</p>
 <p>Before you add a self-hosted model to that list, check that it can call a tool it only saw in a <code>tool_search</code> result: run <code>tests/integration_tests/test_deferred_tools_frozen.py</code> against it, using the command in that file's docstring. List the model name without your provider slug, for example <code>qwen3-coder</code> for <code>vllm:qwen3-coder</code>. If it can't, list it in <code>DEFERRED_TOOLS_DISPATCH_TOOLS_MODELS</code> instead: it then runs loaded tools through a <code>call_tool</code> tool, which also keeps the cache. <a href="../../reference/env-variables/">Environment variables</a> describes both settings.</p>
@@ -1936,7 +1967,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 00:14:47 UTC">December 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 22:50:01 UTC">December 22, 2026</span>
   </span>
 
     

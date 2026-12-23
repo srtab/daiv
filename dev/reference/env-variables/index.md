@@ -424,10 +424,10 @@ The main agent handles issue addressing, pull request assistance and all interac
 
 These bound every LLM API call, whatever the provider: the main agent, subagents, and the model-backed tasks (titling, memory, commit/PR writer, web fetch). Without them a stalled provider can block a run indefinitely.
 
-| Variable                             | Description                                                                          | Default |
-| ------------------------------------ | ------------------------------------------------------------------------------------ | ------- |
-| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`.                      | `120`   |
-| `DAIV_MODEL_MAX_RETRIES`             | Retries for a failed LLM API call before the error propagates (`0` disables retries) | `2`     |
+| Variable                             | Description                                                                                                                                                                                                                                                                                                                                                                  | Default |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `DAIV_MODEL_REQUEST_TIMEOUT_SECONDS` | Per-request timeout for LLM API calls, in seconds. Minimum `1`. On OpenAI- and OpenRouter-typed providers, opening a streamed reply, retries included, has to fit in this time, or in 120 seconds if that is longer. An OpenAI-typed provider can override it with its own [response timeout](https://docs.daivagent.com/dev/reference/site-configuration/#provider-fields). | `120`   |
+| `DAIV_MODEL_MAX_RETRIES`             | Retries for a failed LLM API call before the error propagates (`0` disables retries)                                                                                                                                                                                                                                                                                         | `2`     |
 
 ### Jobs API
 
