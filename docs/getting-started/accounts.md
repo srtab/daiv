@@ -65,7 +65,7 @@ DAIV emails a one-time code that signs a user in without a password. Admin-creat
 2. Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.
 3. Enter the code and select **Verify & sign in**.
 
-Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings.
+Without an SMTP server, set `EMAIL_BACKEND` to `django.core.mail.backends.console.EmailBackend` and read the code from the app's log with `docker compose logs app`. [Environment variables](../reference/env-variables.md#authentication) lists the email settings. When DAIV can't reach the mail server, the sign-in page says so for any address. When the server refuses the email, for example because it needs a username and password, the page asks for the code as usual, so that nobody can tell which addresses have an account. The app's log holds the error in both cases.
 
 ### Sign in with GitHub or GitLab
 
@@ -82,6 +82,8 @@ To turn on Git platform sign-in, [create the OAuth app](#create-the-oauth-app), 
 A passkey is Touch ID, Face ID, Windows Hello or a security key. After a user signs in, they add one in the sidebar, under **Settings** → **You** → **Passkeys**. On the login page they then select **Sign in with a passkey**. Email sign-in stays available, so a lost passkey does not lock the user out.
 
 Before a user adds, renames or removes a passkey, DAIV asks them to confirm who they are with an emailed code, with their password if they have one, or with a passkey they already have. A confirmation lasts 5 minutes. A user whose GitLab account has an unconfirmed email address must sign in with an email code once before they can manage passkeys.
+
+DAIV sends the code only to the email address on the user's DAIV account, never to a second address on their GitHub account or one an admin replaced. The code needs working email: when DAIV can't send it, the page says so and the app's log holds the error. A user with a password or a passkey can confirm with that instead.
 
 ### Create the OAuth app
 
@@ -160,7 +162,7 @@ DAIV emails the user a welcome message with a sign-in link. The new account has 
 2. Change **Name**, **Email**, **Role** or **Active**. Change **Role** to promote a member to admin or demote an admin to member.
 3. Select **Save changes**.
 
-After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, or to match a Git platform account that has not signed in before.
+After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, to confirm access to passkeys, or to match a Git platform account that has not signed in before. A code DAIV already sent to the old address stops working.
 
 DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.
 
@@ -172,7 +174,7 @@ Deactivate a user when you may want to restore their access later.
 2. Clear **Active**.
 3. Select **Save changes**.
 
-An inactive user cannot sign in, and their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
+An inactive user cannot sign in, and DAIV links no Git platform account to them. Their API keys and MCP tokens stop working at once, not at the next sync. DAIV keeps their history and the runs they own.
 
 ### Delete a user
 

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
+from django.core.mail import mailers
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
@@ -14,6 +15,7 @@ from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
+from allauth.account import views as account_views
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
@@ -39,6 +41,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+CODE_NOT_SENT = gettext_lazy(
+    "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+)
 
 PICKER_USERS_LIMIT = 10
 PICKER_USERS_MIN_QUERY = 2
@@ -465,3 +471,65 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
         )
         messages.success(request, removed % {"count": len(authenticators), "email": user.email})
         return redirect("user_update", pk=user.pk)
+
+
+class SignInCodeMixin:
+    """Returns to the sign-in page, saying so, when the mail server can't be reached. It checks for every address, or
+    the answer would tell which have an account."""
+
+    def form_valid(self, form):
+        try:
+            with mailers.default:
+                pass
+        except OSError:
+            logger.exception("Failed to reach the mail server to send a sign-in code")
+            messages.error(self.request, CODE_NOT_SENT)
+            return redirect(self.passthrough_next_url(reverse("account_login")))
+        return super().form_valid(form)
+
+
+class LoginView(SignInCodeMixin, account_views.LoginView):
+    pass
+
+
+class RequestLoginCodeView(SignInCodeMixin, account_views.RequestLoginCodeView):
+    pass
+
+
+class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeView):
+    """allauth's page, which says so when the code can't be emailed."""
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except OSError:
+            logger.exception("Failed to email user pk=%s a code to confirm access", self.request.user.pk)
+            form.add_error(None, CODE_NOT_SENT)
+            return self.form_invalid(form)
+
+
+class CurrentAddressCodeMixin:
+    """Refuses a code whose address is no longer the account's; allauth would accept it until it expires."""
+
+    request_url_name: str
+
+    def form_valid(self, form):
+        user = self._process.user
+        if user and self._process.state["email"].lower() != user.email.lower():
+            self._process.abort()
+            # Signed out, the message would tell whoever reads the old mailbox that the account moved to another.
+            if self.request.user.is_authenticated:
+                messages.error(
+                    self.request,
+                    gettext("Your account's email address changed, so that code no longer works. Get a new one."),
+                )
+            return redirect(self.passthrough_next_url(reverse(self.request_url_name)))
+        return super().form_valid(form)
+
+
+class ConfirmLoginCodeView(CurrentAddressCodeMixin, account_views.ConfirmLoginCodeView):
+    request_url_name = "account_request_login_code"
+
+
+class ConfirmReauthenticationCodeView(CurrentAddressCodeMixin, account_views.ConfirmReauthenticationCodeView):
+    request_url_name = "account_request_reauthentication_code"

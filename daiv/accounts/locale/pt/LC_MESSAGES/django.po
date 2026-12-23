@@ -20,6 +20,9 @@ msgstr ""
 msgid "This account can't sign in."
 msgstr "Esta conta não pode autenticar-se."
 
+msgid "Your account is deactivated. Ask an admin to activate it."
+msgstr "A sua conta está desativada. Peça a um administrador para a ativar."
+
 #, python-format
 msgid "DAIV can't reach %(repo_id)s, so %(name)s can't list it."
 msgstr "O DAIV não consegue chegar a %(repo_id)s, por isso %(name)s não o pode listar."
@@ -308,9 +311,6 @@ msgstr "Confirme a sua identidade com um código enviado por email antes de alte
 #, python-format
 msgid "DAIV will send the code to <strong>%(email)s</strong>."
 msgstr "O DAIV vai enviar o código para <strong>%(email)s</strong>."
-
-msgid "Send the code to"
-msgstr "Enviar o código para"
 
 msgid "Send code"
 msgstr "Enviar código"
@@ -901,6 +901,9 @@ msgstr "Início de sessão cancelado"
 msgid "You cancelled the sign in process."
 msgstr "Cancelou o processo de início de sessão."
 
+msgid "DAIV couldn't send the code. Try again later, or ask an admin to check DAIV's email settings."
+msgstr "O DAIV não conseguiu enviar o código. Tente de novo mais tarde ou peça a um administrador para verificar as definições de email do DAIV."
+
 msgid "Failed to create API key due to a conflict. Please try again."
 msgstr "Não foi possível criar a chave API devido a um conflito. Tente novamente."
 
@@ -970,6 +973,9 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
+msgid "Your account's email address changed, so that code no longer works. Get a new one."
+msgstr "O endereço de email da sua conta mudou, por isso esse código já não funciona. Peça um novo."
 
 #~ msgid "User deleted."
 #~ msgstr "Utilizador eliminado."
