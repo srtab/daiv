@@ -616,7 +616,7 @@ class SessionDetailView(LoginRequiredMixin, DetailView):
             ComposerServers.chat_context(self.request.user, session.mcp_overrides if session is not None else {})
         )
 
-        ctx["slash_command_rows"] = composer_command_rows()
+        ctx["slash_command_rows"] = composer_command_rows(self.request.user)
         show_raw = sessions_settings.SHOW_RAW_TOOL_DATA
         ctx["transcript_labels_payload"] = {
             "icons": transcript_icons(),

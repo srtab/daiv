@@ -12,6 +12,7 @@ import math
 import posixpath
 import re
 import unicodedata
+from collections.abc import Mapping  # noqa: TC003
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -27,7 +28,7 @@ from plugins.conf import settings
 from plugins.reasons import Code, PluginRefusedError, Reason
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator
 
     from django.utils.functional import _StrPromise
 
@@ -211,9 +212,9 @@ class _Text:
 
     @classmethod
     def is_name(cls, name: str) -> bool:
-        """Whether Claude Code can load ``name``: not empty, without spaces, ``@``, ``:``, separators, control or
-        bidirectional-formatting characters."""
-        return bool(name) and not any(
+        """Whether Claude Code can load ``name``: not empty nor a relative directory, without spaces, ``@``, ``:``,
+        separators, control or bidirectional-formatting characters."""
+        return name not in ("", ".", "..") and not any(
             char in "@:/\\" or char.isspace() or char in cls._BIDI or unicodedata.category(char) in ("Cc", "Cs")
             for char in name
         )

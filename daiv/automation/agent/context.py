@@ -15,6 +15,7 @@ from django.conf import settings
 
 from asgiref.sync import sync_to_async
 from git import Repo
+from plugins.runs import RunPlugin  # noqa: TC002
 from sandbox_envs.spec import SandboxSpec  # noqa: TC002
 
 from automation.agent.constants import EXTRA_REPOS_PATH, REPO_PATH
@@ -229,6 +230,8 @@ class RuntimeCtx:
     acting_user_id: int | None = None
     """The DAIV user who triggered this run, when known; outside issue-scoped runs, the new merge request's
     assignee. ``None`` for webhook-triggered runs (issue/MR labels)."""
+    plugins: tuple[RunPlugin, ...] = ()
+    """The run's plugin set, resolved when it started."""
     replies_on_platform: bool = False
     """Whether DAIV posts this run's reply on GitLab or GitHub though its scope is not an issue or a merge request: a
     session-inbox run that took a mention, a merge request job, or the CI failure of a session with no DAIV user."""
@@ -571,6 +574,7 @@ async def set_runtime_ctx(
     offline: bool = False,
     sandbox_spec: SandboxSpec,
     acting_user_id: int | None = None,
+    plugins: tuple[RunPlugin, ...] = (),
     references: Sequence[ExternalRef] | None = None,
     fallback_ref_on_missing: bool = False,
     repo_client: RepoClient | None = None,
@@ -592,6 +596,7 @@ async def set_runtime_ctx(
         offline: Whether to use the cached configuration or to fetch it from the repository.
         sandbox_spec: The run's sandbox (:func:`sandbox_envs.services.build_sandbox_spec`).
         acting_user_id: DAIV user id that triggered the run.
+        plugins: The run's plugin set (:meth:`plugins.runs.RunPlugin.for_user`).
         references: Caller-declared external references, from ``Session.external_refs``.
         fallback_ref_on_missing: When True, a clone that fails because ``ref`` no longer exists on
             the remote (a merged-and-deleted branch) retries on the repository default branch
@@ -670,6 +675,7 @@ async def set_runtime_ctx(
                     references, scope=scope, issue=issue, git_platform=repo_client.git_platform
                 ),
                 acting_user_id=acting_user_id,
+                plugins=plugins,
                 replies_on_platform=replies_on_platform,
             )
             token = runtime_ctx.set(ctx)

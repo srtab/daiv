@@ -174,9 +174,9 @@
     return Array.isArray(stored) ? stored.filter((n) => typeof n === "string") : null;
   };
 
-  // Menu-while-token form of the backend bare-command parser (slash_commands/parser.py):
-  // a space or newline after the token breaks the match and closes the menu.
-  const SLASH_TOKEN_RE = /^\s*\/([a-z0-9-]*)$/;
+  // Menu-while-token form of the backend bare-command parser (slash_commands/parser.py): a space
+  // or newline closes the menu, while a plugin's "<plugin>:<name>" may hold any other character.
+  const SLASH_TOKEN_RE = /^\s*\/([^\s@/\\]*)$/;
 
   // Shape-filtered like loadMcpSelection: a row without a name would throw inside the
   // getters the menu, its $watch and its x-for all read, rather than degrade to no menu.
@@ -517,7 +517,7 @@
     _announceOpen: null,
     // Which composer surface is open: "" | "mcp" | "context" | "progress" (the drawer). One at a time.
     sheet: "",
-    // "/" autocomplete: slash commands + global skills, server-rendered into the page.
+    // "/" autocomplete: its rows are server-rendered into the page.
     slashCatalog: loadSlashCatalog(),
     slashDismissed: false,
     slashIndex: 0,

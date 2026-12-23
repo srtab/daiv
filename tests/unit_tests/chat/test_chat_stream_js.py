@@ -1855,3 +1855,25 @@ process.stdout.write(JSON.stringify([
 )
 def test_transcript_times_follow_the_pages_language(lang, catalog, expected):
     assert run_chat_stream(TIMES_BODY, {}, lang=lang, catalog=catalog) == expected
+
+
+SLASH_BODY = """
+const chat = registry.chat({ endpoint: "/api/chat" });
+chat.slashCatalog = payload.names.map((name) => ({ name, kind: "skill", description: "" }));
+process.stdout.write(JSON.stringify(payload.drafts.map((draft) => {
+  chat.draftMessage = draft;
+  return chat.slashMatches.map((row) => row.name);
+})));
+"""
+
+
+def test_the_slash_menu_follows_a_plugins_prefix():
+    names = ["help", "demo:hello", "demo:db:migrate", "Équipe.x:olá", "other:demo"]
+
+    matches = run_chat_stream(
+        SLASH_BODY,
+        {"names": names, "drafts": ["/demo:", "/demo:db:", "/équipe.x:", "/demo: x", "/demo/hello"]},
+        extra_globals=GLOBALS,
+    )
+
+    assert matches == [["demo:hello", "demo:db:migrate"], ["demo:db:migrate"], ["Équipe.x:olá"], [], []]

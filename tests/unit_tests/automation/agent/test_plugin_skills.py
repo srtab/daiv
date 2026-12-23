@@ -1,0 +1,220 @@
+"""A run's plugin skills, as the model lists them and as the ``skill`` tool loads and records them."""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from deepagents.backends.filesystem import FilesystemBackend
+from langchain.agents import create_agent
+from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from plugins.runs import RunPlugin
+from skills.models import SkillInvocation
+
+from automation.agent.middlewares.skills import UNLISTED_SKILLS_NOTE, SkillsMiddleware
+from automation.agent.plugin_skills import PluginSkills
+from automation.agent.utils import extract_text_content
+from tests.unit_tests.automation.agent.middlewares.test_skills import _ToolModel
+from tests.unit_tests.plugins.helpers import plugin_json, read, skill
+
+BODY = "Root ${CLAUDE_PLUGIN_ROOT}/run.py, $1, all: $ARGUMENTS"
+
+
+def _plugin(files: dict[str, str], name: str = "demo", **manifest) -> RunPlugin:
+    return RunPlugin(name, "a" * 96, read(plugin_json(name=name, **manifest) | files))
+
+
+def _md(body: str, **frontmatter: str) -> str:
+    return skill(**frontmatter).replace("Body\n", body)
+
+
+FILES = {
+    "skills/hello/SKILL.md": _md(BODY, description="Says hello"),
+    "skills/secret/SKILL.md": _md("Secret", description="Hidden", disable_model_invocation="true"),
+    "commands/greet.md": _md("Greet $ARGUMENTS", description="Greets"),
+    "commands/db/migrate.md": "Migrate",
+    "commands/mark.md": "!`touch /tmp/marker`\n@docs/guide.md",
+}
+REPO_HELLO = {
+    "name": "demo:hello",
+    "description": "From the repository",
+    "path": "/workspace/repo/.agents/skills/hello/SKILL.md",
+    "metadata": {"mode": "read-only"},
+}
+REPO_OTHER = {"name": "lint", "description": "Lints", "path": "/workspace/repo/.agents/skills/lint/SKILL.md"}
+
+
+def _middleware(*plugins: RunPlugin, unplaced=(), files: dict[str, str] = FILES) -> SkillsMiddleware:
+    async def download(paths):
+        texts = [files[path.removeprefix("/workspace/plugins/demo/")] for path in paths]
+        return [Mock(error=None, content=text.encode()) for text in texts]
+
+    return SkillsMiddleware(
+        backend=Mock(adownload_files=AsyncMock(side_effect=download)),
+        sources=[("/skills", "Global")],
+        copy_global_skills=False,
+        plugin_skills=PluginSkills.of(SimpleNamespace(placed=plugins, unplaced=unplaced)),
+    )
+
+
+def _prompt(middleware: SkillsMiddleware, *skills: dict) -> str:
+    request = ModelRequest(
+        model=Mock(),
+        system_message=SystemMessage(content=""),
+        messages=[],
+        tools=[],
+        state={"skills_metadata": list(skills), "skills_load_errors": []},
+        runtime=Mock(),
+    )
+    return extract_text_content(middleware.modify_request(request).system_message.content)
+
+
+async def _invoke(middleware: SkillsMiddleware, name: str, *skills: dict, args: str | None = None):
+    runtime = Mock(state={"skills_metadata": list(skills)}, tool_call_id="call_1")
+    runtime.context.repository.slug = "org/repo"
+    runtime.config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    with patch("skills.services.SkillInvocation.objects.acreate", new_callable=AsyncMock) as recorded:
+        result = await middleware.tools[0].coroutine(skill=name, runtime=runtime, skill_args=args)
+    text = result.update["messages"][0].content if isinstance(result, Command) else result
+    return text, [(call.kwargs["name"], call.kwargs["source"]) for call in recorded.await_args_list]
+
+
+class TestListing:
+    def test_the_model_reads_plugin_skills_and_commands_after_the_others(self):
+        prompt = _prompt(_middleware(_plugin(FILES)), REPO_OTHER)
+
+        names = [name for name in ("lint", "demo:hello", "demo:db:migrate", "demo:greet") if f"<name>{name}<" in prompt]
+        assert sorted(names, key=lambda name: prompt.index(f"<name>{name}<")) == names
+        assert len(names) == 4
+        assert "Says hello" in prompt
+        assert "/workspace/plugins/<plugin>/" in prompt
+
+    def test_a_skill_hidden_from_the_model_is_unlisted(self):
+        prompt = _prompt(_middleware(_plugin(FILES)))
+
+        assert "demo:secret" not in prompt
+        assert UNLISTED_SKILLS_NOTE in prompt
+
+    def test_a_run_without_plugins_reads_the_prompt_it_did_before(self):
+        backend = Mock()
+        plain = SkillsMiddleware(backend=backend, sources=[("/skills", "Global")], copy_global_skills=False)
+
+        assert _prompt(_middleware(), REPO_OTHER) == _prompt(plain, REPO_OTHER)
+        assert "plugin" not in _prompt(plain, REPO_OTHER).lower()
+
+    def test_a_plugin_skill_takes_the_name_from_the_repositorys(self):
+        prompt = _prompt(_middleware(_plugin(FILES)), REPO_HELLO)
+
+        assert prompt.count("<name>demo:hello<") == 1
+        assert "From the repository" not in prompt
+
+    def test_a_plugin_that_was_not_placed_is_named_in_the_warnings(self):
+        prompt = _prompt(_middleware(unplaced=[_plugin(FILES)]))
+
+        assert "<skill_load_warnings>" in prompt
+        assert "demo" in prompt[prompt.index("<skill_load_warnings>") : prompt.index("</skill_load_warnings>")]
+        assert "demo:hello" not in prompt
+
+
+class TestInvocation:
+    async def test_returns_the_text_with_its_variables_and_arguments_filled(self):
+        text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:hello", args="a b")
+
+        assert text.startswith("<skill_root>/workspace/plugins/demo/skills/hello</skill_root>\n")
+        assert text.endswith("Root /workspace/plugins/demo/run.py, a, all: a b")
+        assert recorded == [("demo:hello", SkillInvocation.Source.PLUGIN)]
+
+    async def test_a_command_is_invoked_like_a_skill_under_the_plugins_root(self):
+        text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:greet", args="Ana")
+
+        assert text.startswith("<skill_root>/workspace/plugins/demo</skill_root>\n")
+        assert text.endswith("Greet Ana")
+        assert recorded == [("demo:greet", SkillInvocation.Source.PLUGIN)]
+
+    async def test_a_command_in_a_folder_keeps_the_folder_in_its_name(self):
+        text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:db:migrate")
+
+        assert text.endswith("Migrate")
+        assert recorded == [("demo:db:migrate", SkillInvocation.Source.PLUGIN)]
+
+    async def test_a_command_written_in_the_manifest_is_loaded_from_it(self):
+        plugin = _plugin({}, commands={"about": {"content": "About ${CLAUDE_PLUGIN_ROOT}"}})
+
+        text, _ = await _invoke(_middleware(plugin, files={}), "demo:about")
+
+        assert text.endswith("About /workspace/plugins/demo")
+
+    async def test_expansion_marks_stay_as_written(self):
+        text, _ = await _invoke(_middleware(_plugin(FILES)), "demo:mark")
+
+        assert text.endswith("!`touch /tmp/marker`\n@docs/guide.md")
+
+    async def test_a_skill_hidden_from_the_model_still_loads(self):
+        text, _ = await _invoke(_middleware(_plugin(FILES)), "demo:secret")
+
+        assert text.endswith("Secret")
+
+    async def test_a_skill_outside_the_runs_plugins_is_not_found_and_not_recorded(self):
+        text, recorded = await _invoke(_middleware(_plugin(FILES)), "other:hello")
+
+        assert text.startswith("error: Skill 'other:hello' not found.")
+        assert "demo:hello" in text
+        assert "demo:secret" not in text
+        assert recorded == []
+
+    async def test_a_plugin_skill_wins_over_the_repositorys_of_the_same_name(self):
+        text, recorded = await _invoke(_middleware(_plugin(FILES)), "demo:hello", REPO_HELLO)
+
+        assert "/workspace/plugins/demo/skills/hello" in text
+        assert recorded == [("demo:hello", SkillInvocation.Source.PLUGIN)]
+
+    async def test_a_file_that_can_not_be_read_fails_the_call(self):
+        middleware = _middleware(_plugin(FILES))
+        middleware._backend.adownload_files = AsyncMock(return_value=[Mock(error="file_not_found", content=None)])
+
+        text, recorded = await _invoke(middleware, "demo:hello")
+
+        assert text == "error: Failed to launch skill 'demo:hello': file_not_found."
+        assert recorded == []
+
+    async def test_a_repository_skill_it_replaces_does_not_make_the_turn_read_only(self):
+        call = {"name": "write_file", "args": {}, "id": "w"}
+        ai = AIMessage(content="", tool_calls=[{"name": "skill", "args": {"skill": "demo:hello"}, "id": "s"}, call])
+        request = ToolCallRequest(
+            tool_call=call, tool=None, state={"messages": [ai], "skills_metadata": [REPO_HELLO]}, runtime=Mock()
+        )
+        written = object()
+
+        assert await _middleware(_plugin(FILES)).awrap_tool_call(request, AsyncMock(return_value=written)) is written
+
+
+@pytest.mark.parametrize("plugins", [(), (_plugin({"skills/bye/SKILL.md": skill("Says bye")}),)], ids=["none", "other"])
+async def test_a_later_run_of_the_thread_lists_its_own_plugins_alone(plugins, tmp_path):
+    """Two members can run on one thread, so nothing a run's plugins add may come back from the checkpoint."""
+    prompts = []
+
+    class _Model(_ToolModel):
+        def _generate(self, messages, *args, **kwargs):
+            prompts.append(extract_text_content(messages[0].content))
+            return super()._generate(messages, *args, **kwargs)
+
+    checkpointer = InMemorySaver()
+    for run_plugins in [(_plugin(FILES),), plugins]:
+        middleware = _middleware(*run_plugins, unplaced=[] if run_plugins is plugins else [_plugin({}, name="broken")])
+        middleware._backend = FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+        agent = create_agent(
+            model=_Model(messages=iter([AIMessage(content="ok")])), middleware=[middleware], checkpointer=checkpointer
+        )
+        await agent.ainvoke({"messages": [HumanMessage(content="go")]}, {"configurable": {"thread_id": "t"}})
+
+    first, second = prompts
+    assert "demo:hello" in first
+    assert "broken" in first
+    assert "demo:hello" not in second
+    assert "broken" not in second
+    assert ("demo:bye" in second) is bool(plugins)

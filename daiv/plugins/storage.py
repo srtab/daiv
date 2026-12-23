@@ -10,6 +10,7 @@ from django.core.files.storage import default_storage
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from plugins.sources import PluginFile
 
@@ -34,6 +35,22 @@ class PluginArchive:
                 info.mode = 0o755 if files[path].executable else 0o644
                 tar.addfile(info, io.BytesIO(files[path].content))
         return cls(buffer.getvalue())
+
+    @classmethod
+    def load(cls, digest: str) -> Self:
+        """The stored archive ``digest`` names.
+
+        Raises :class:`ValueError` when the store holds other content under that name.
+        """
+        with default_storage.open(cls.key(digest)) as file:
+            archive = cls(file.read())
+        if archive.digest != digest:
+            raise ValueError(f"The stored plugin archive {digest} holds other content")
+        return archive
+
+    def extract(self, directory: Path) -> None:
+        with tarfile.open(fileobj=io.BytesIO(self.content)) as tar:
+            tar.extractall(directory, filter="data")
 
     @staticmethod
     def key(digest: str) -> str:

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping  # noqa: TC003
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.template.defaultfilters import filesizeformat
 from django.utils.formats import number_format
@@ -10,9 +11,6 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext_lazy
 
 from plugins.conf import settings
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 
 class Code(StrEnum):
