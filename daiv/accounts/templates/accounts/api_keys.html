@@ -65,7 +65,6 @@
         </p>
     </div>
     <div>
-        {% translate "Owner" as owner_title %}
         {% for row in key_rows %}
         {% include "accounts/_api_key_row.html" with key=row.key %}
         {% endfor %}

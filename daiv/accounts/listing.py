@@ -1,23 +1,22 @@
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
 
+from django.db.models import Case, Count, Value, When
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext, pgettext
 
 from accounts.managers import EXPIRES_SOON_DAYS
-from accounts.models import APIKey
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from datetime import datetime
 
     from django.db.models import QuerySet
 
-    from accounts.models import User
+    from accounts.models import APIKey
 
 KeyBucket = Literal["active", "expiring", "owner_inactive", "expired", "revoked"]
 
@@ -40,44 +39,37 @@ class APIKeyRow:
 
 
 class APIKeyList:
-    """The API keys page as ``viewer`` sees it: their own keys, or everyone's when an admin asks for ``SCOPE_ALL``."""
+    """The state of each of ``keys`` on the API keys page, in the rows and in the counts above them."""
 
-    SCOPE_MINE = "mine"
-    SCOPE_ALL = "all"
-
-    def __init__(self, viewer: User, *, scope: str = "", now: datetime | None = None):
-        self.viewer = viewer
-        self.scope = self.SCOPE_ALL if viewer.is_admin and scope == self.SCOPE_ALL else self.SCOPE_MINE
-        self.now = now or timezone.now()
-
-    def keys(self) -> QuerySet[APIKey]:
-        keys = APIKey.objects.select_related("user").order_by("revoked", "-created")
-        return keys if self.scope == self.SCOPE_ALL else keys.filter(user=self.viewer)
-
-    def scope_counts(self) -> dict[str, int]:
-        return {
-            self.SCOPE_MINE: APIKey.objects.filter(user=self.viewer).count(),
-            self.SCOPE_ALL: APIKey.objects.count(),
-        }
+    def __init__(self, keys: QuerySet[APIKey]):
+        self.keys = keys
+        self.now = timezone.now()
 
     def summary(self) -> dict[str, int]:
-        """How many of the listed keys, on every page, are in each state."""
-        keys = self.keys().only("revoked", "expires_at", "user__is_active")
-        counts = Counter(self.state(key).bucket for key in keys)
-        return {"total": counts.total(), **counts}
+        """How many of the keys, on every page, are in each bucket ``state`` puts them in."""
+        bucket = Case(
+            When(revoked=True, then=Value("revoked")),
+            When(expires_at__lte=self.now, then=Value("expired")),
+            When(user__is_active=False, then=Value("owner_inactive")),
+            When(expires_at__lte=self.now + timedelta(days=EXPIRES_SOON_DAYS), then=Value("expiring")),
+            default=Value("active"),
+        )
+        counts = dict(self.keys.order_by().values_list(bucket).annotate(count=Count("pk")))
+        return {"total": sum(counts.values()), **counts}
 
-    def rows(self, keys: Iterable[APIKey]) -> list[APIKeyRow]:
-        return [APIKeyRow(key=key, state=self.state(key)) for key in keys]
+    def rows(self, page: Iterable[APIKey]) -> list[APIKeyRow]:
+        return [APIKeyRow(key=key, state=self.state(key)) for key in page]
 
     def state(self, key: APIKey) -> KeyState:
-        days_left = key.days_until_expiry(self.now)
-        if key.revoked:
+        expiry = key.expiry_state(self.now)
+        if expiry == "revoked":
             return KeyState("revoked", "pending", _("Revoked"))
-        if days_left == 0:
+        if expiry == "expired":
             return KeyState("expired", "failed", _("Expired"))
         if not key.user.is_active:
             return KeyState("owner_inactive", "pending", _("Owner inactive"))
-        if days_left is not None and days_left <= EXPIRES_SOON_DAYS:
+        if expiry == "expiring":
+            days_left = key.days_until_expiry(self.now) or 0
             label = ngettext("Expires in %(count)d day", "Expires in %(count)d days", days_left) % {"count": days_left}
             return KeyState("expiring", "waiting", label)
         return KeyState("active", "success", pgettext("API key", "Active"))

@@ -31,11 +31,7 @@
             {% endif %}
         </div>
         <div class="mcp-row__tools">{{ row.tools_label }}</div>
-        <div class="mcp-row__state{% if row.state.tone == 'failed' %} mcp-row__state--fail{% elif row.state.tone == 'waiting' %} mcp-row__state--warn{% endif %}"
-             title="{{ row.state.label }}">
-            <span class="status-dot status-dot-{{ row.state.tone }}"></span>
-            <span class="truncate">{{ row.state.label }}</span>
-        </div>
+        {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}
     </div>
 
     <div class="schedule-row__actions">

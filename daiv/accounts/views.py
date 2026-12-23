@@ -10,15 +10,14 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import translation
-from django.utils.functional import cached_property
 from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
-from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
+from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
-from accounts.filters import UserFilter
+from accounts.filters import APIKeyFilter, UserFilter
 from accounts.forms import (
     APIKeyCreateForm,
     PreferencesForm,
@@ -98,30 +97,25 @@ class ServiceAccountSubscriberPickerView(AdminRequiredMixin, TemplateView):
         return context
 
 
-class APIKeyListView(LoginRequiredMixin, ListView):
+class APIKeyListView(LoginRequiredMixin, FilterView):
     model = APIKey
+    filterset_class = APIKeyFilter
     template_name = "accounts/api_keys.html"
     context_object_name = "api_keys"
     paginate_by = 25
-
-    @cached_property
-    def key_list(self) -> APIKeyList:
-        return APIKeyList(self.request.user, scope=self.request.GET.get("scope", ""))
-
-    def get_queryset(self):
-        return self.key_list.keys()
+    strict = False
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         is_admin = self.request.user.is_admin
+        key_list = APIKeyList(self.filterset.qs)
         context.update(
             new_key=self.request.session.pop("new_api_key", None),
-            form=APIKeyCreateForm(),
             is_admin=is_admin,
-            scope=self.key_list.scope,
-            scope_counts=self.key_list.scope_counts() if is_admin else None,
-            summary=self.key_list.summary(),
-            key_rows=self.key_list.rows(context["api_keys"]),
+            scope=self.filterset.selected_scope,
+            scope_counts=self.filterset.scope_counts() if is_admin else None,
+            summary=key_list.summary(),
+            key_rows=key_list.rows(context["api_keys"]),
         )
         return context
 
@@ -234,12 +228,11 @@ class UserListView(AdminRequiredMixin, FilterView):
 
     def get_context_data(self, **kwargs):
         matches = self.filterset.qs
-        search_query = self.filterset.cleaned("q")
         context = super().get_context_data(**{**kwargs, "object_list": self._with_access_counts(matches)})
         context.update(
-            search_query=search_query,
+            search_query=self.filterset.cleaned("q"),
             current_role=self.filterset.cleaned("role"),
-            role_counts=User.objects.all().search(search_query).role_counts(),
+            role_counts=self.filterset.qs_without_role.role_counts(),
             summary=matches.status_counts(),
         )
         return context

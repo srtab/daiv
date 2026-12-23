@@ -10,7 +10,7 @@
 {% endblock breadcrumb %}
 
 {% block app_content %}
-<div class="page-header"{% if object %} x-data="{ open: false }"{% endif %}>
+<div class="page-header">
     <div class="page-header__title">
         <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% if object %}{% translate "Edit user" %}{% else %}{% translate "Create user" %}{% endif %}</h1>
         <p class="page-lede break-words">
@@ -18,7 +18,7 @@
         </p>
     </div>
     {% if object %}
-    <div class="relative" @keydown.escape="open = false; $refs.menuToggle.focus()">
+    <div class="relative" x-data="{ open: false }" @keydown.escape="open = false; $refs.menuToggle.focus()">
         <button type="button" x-ref="menuToggle"
                 @click="open = !open"
                 :aria-expanded="open"
@@ -33,8 +33,8 @@
                 {% translate "Delete user" %}
             </a>
         </div>
+        {% include "accounts/_delete_user_dialog.html" with account=object name=object.name|default:object.email %}
     </div>
-    {% include "accounts/_delete_user_dialog.html" with account=object name=object.name|default:object.email %}
     {% endif %}
 </div>
 
@@ -134,8 +134,7 @@
                       </button>
                       {% url 'user_passkeys_reset' object.pk as reset_url %}
                       {% blocktranslate asvar reset_title with email=object.email %}Remove all passkeys for {{ email }}?{% endblocktranslate %}
-                      {% translate "Remove all" as reset_label %}
-                      {% include "accounts/_confirm_dialog.html" with dialog_id="reset-passkeys" title=reset_title body=notified action=reset_url confirm_label=reset_label %}
+                      {% include "core/_confirm_dialog.html" with dialog_id="reset-passkeys" title=reset_title body=notified action=reset_url confirm_label=_("Remove all") %}
                   </div>
                   {% endif %}
               </div>
@@ -162,9 +161,8 @@
                           </button>
                           {% url 'user_passkey_remove' object.pk passkey.pk as remove_url %}
                           {% blocktranslate asvar remove_title with email=object.email %}Remove passkey '{{ passkey }}' from {{ email }}?{% endblocktranslate %}
-                          {% translate "Remove" as remove_label %}
                           {% with position=forloop.counter|stringformat:"d" %}
-                          {% include "accounts/_confirm_dialog.html" with dialog_id="remove-passkey-"|add:position title=remove_title body=notified action=remove_url confirm_label=remove_label %}
+                          {% include "core/_confirm_dialog.html" with dialog_id="remove-passkey-"|add:position title=remove_title body=notified action=remove_url confirm_label=_("Remove") %}
                           {% endwith %}
                       </div>
                   </div>

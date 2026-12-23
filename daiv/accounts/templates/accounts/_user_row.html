@@ -23,11 +23,11 @@
             <span class="truncate">{% if u.is_service_account %}{% translate "Service account" %}{% else %}{{ u.get_role_display }}{% endif %}</span>
         </div>
         {% if not u.is_active %}
-        <div class="mcp-row__state"><span class="status-dot status-dot-pending"></span>{% translate "Inactive" %}</div>
+        {% include "core/_row_state.html" with tone="pending" label=_("Inactive") %}
         {% elif u.cant_run %}
-        <div class="mcp-row__state mcp-row__state--fail"><span class="status-dot status-dot-failed"></span>{% translate "Can't run" %}</div>
+        {% include "core/_row_state.html" with tone="failed" label=_("Can't run") %}
         {% else %}
-        <div class="mcp-row__state"><span class="status-dot status-dot-success"></span>{% translate "Active" %}</div>
+        {% include "core/_row_state.html" with tone="success" label=_("Active") %}
         {% endif %}
     </div>
 

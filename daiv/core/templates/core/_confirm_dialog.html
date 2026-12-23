@@ -1,8 +1,7 @@
 {% load i18n %}
 {% comment %}
-Asks before a destructive POST. Opened with ``$refs.confirmDialog.showModal()``, so each one needs an ``x-data`` element
-of its own around it and its opener. Takes ``dialog_id``, ``title``, ``body``, ``action`` (the URL posted to),
-``confirm_label`` and an optional ``next`` posted along.
+Its opener calls ``$refs.confirmDialog.showModal()``, so each dialog needs an ``x-data`` element of its own around both.
+Takes ``dialog_id``, ``title``, ``body``, ``action`` (the URL posted to), ``confirm_label`` and an optional ``next``.
 {% endcomment %}
 <dialog id="{{ dialog_id }}" x-ref="confirmDialog" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title"
         aria-describedby="{{ dialog_id }}-body">

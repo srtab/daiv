@@ -13,15 +13,11 @@
     <div class="schedule-row__status">
         {% if scope == "all" %}
         <div class="mcp-row__owner">
-            {% include "accounts/_avatar.html" with user=key.user label=owner_title %}
+            {% include "accounts/_avatar.html" with user=key.user label=_("Owner") %}
             <span class="truncate">{% if key.user_id == request.user.id %}{% translate "You" %}{% else %}{{ key.user.name|default:key.user.email }}{% endif %}</span>
         </div>
         {% endif %}
-        <div class="mcp-row__state{% if row.state.tone == 'failed' %} mcp-row__state--fail{% elif row.state.tone == 'waiting' %} mcp-row__state--warn{% endif %}"
-             title="{{ row.state.label }}">
-            <span class="status-dot status-dot-{{ row.state.tone }}"></span>
-            <span class="truncate">{{ row.state.label }}</span>
-        </div>
+        {% include "core/_row_state.html" with tone=row.state.tone label=row.state.label %}
     </div>
 
     <div class="schedule-row__actions">

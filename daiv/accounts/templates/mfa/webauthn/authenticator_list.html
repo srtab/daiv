@@ -59,9 +59,8 @@
                 {% url 'mfa_remove_webauthn' authenticator.pk as remove_url %}
                 {% blocktranslate asvar remove_title with name=authenticator %}Remove passkey '{{ name }}'?{% endblocktranslate %}
                 {% translate "You won't be able to sign in with it afterwards. You can always sign in with a one-time email code." as remove_body %}
-                {% translate "Remove" as remove_label %}
                 {% with position=forloop.counter|stringformat:"d" %}
-                {% include "accounts/_confirm_dialog.html" with dialog_id="remove-passkey-"|add:position title=remove_title body=remove_body action=remove_url confirm_label=remove_label %}
+                {% include "core/_confirm_dialog.html" with dialog_id="remove-passkey-"|add:position title=remove_title body=remove_body action=remove_url confirm_label=_("Remove") %}
                 {% endwith %}
             </div>
         </div>
