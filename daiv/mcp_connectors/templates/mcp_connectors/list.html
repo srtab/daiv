@@ -76,9 +76,6 @@
         {% endfor %}
     </div>
 </section>
-{% for row in server_rows %}
-{% if row.can_manage and not row.server.is_builtin %}{% include "mcp_connectors/_delete_dialog.html" with server=row.server %}{% endif %}
-{% endfor %}
 {% include "core/_pagination.html" %}
 {% elif narrowed %}
 <div class="empty-state empty-state--compact mt-4">

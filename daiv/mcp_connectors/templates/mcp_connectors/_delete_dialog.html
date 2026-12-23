@@ -1,19 +1,10 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting an MCP server. Context: `server`. Open it with `showModal()` on `#delete-server-<pk>`.
+Asks before deleting an MCP server. Context: `server`. `core/_delete_dialog.html` says how to open it.
 {% endcomment %}
-<dialog id="delete-server-{{ server.pk }}" class="confirm-dialog" aria-labelledby="delete-server-{{ server.pk }}-title"
-        aria-describedby="delete-server-{{ server.pk }}-body">
-    <h2 id="delete-server-{{ server.pk }}-title" class="confirm-dialog__title break-words">
-        {% blocktranslate with name=server.name %}Delete {{ name }}?{% endblocktranslate %}
-    </h2>
-    <p id="delete-server-{{ server.pk }}-body" class="confirm-dialog__body">
-        {% translate "This permanently removes the server and its stored headers. This cannot be undone." %}
-    </p>
-    <form id="delete-server-{{ server.pk }}-form" method="post" action="{% url 'mcp_connectors:delete' server.pk %}">{% csrf_token %}</form>
-    <form method="dialog" class="confirm-dialog__actions">
-        <button type="submit" value="cancel" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
-        <button type="submit" form="delete-server-{{ server.pk }}-form"
-                class="confirm-dialog__button confirm-dialog__button--danger">{% translate "Delete" %}</button>
-    </form>
-</dialog>
+{% url 'mcp_connectors:delete' server.pk as action %}
+{% translate "This permanently removes the server and its stored headers. This cannot be undone." as body %}
+{% translate "Delete" as confirm_label %}
+{% with pk=server.pk|stringformat:"s" %}
+{% include "core/_delete_dialog.html" with dialog_id="delete-server-"|add:pk name=server.name %}
+{% endwith %}

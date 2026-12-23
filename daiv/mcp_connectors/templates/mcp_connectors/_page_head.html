@@ -74,7 +74,7 @@
             </button>
             <div x-show="open" @click.outside="open = false" x-cloak data-surface class="card__menu-panel top-full">
                 <a href="{% url 'mcp_connectors:delete' object.pk %}" class="card__menu-item card__menu-item--danger"
-                   @click.prevent="open = false; $refs.menuButton.focus(); document.getElementById('delete-server-{{ object.pk }}').showModal()">
+                   @click.prevent="open = false; $refs.menuButton.focus(); $refs.deleteDialog.showModal()">
                     {% icon "trash" "h-4 w-4 shrink-0" %}
                     {% translate "Delete" %}
                 </a>

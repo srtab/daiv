@@ -163,8 +163,8 @@ def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin
 
     delete_url = reverse("skills:delete", args=["demo"])
     link = soup.select_one(f'a[href="{delete_url}"]')
-    assert "getElementById('delete-skill-demo').showModal()" in link["@click.prevent"]
-    dialog = soup.select_one("dialog#delete-skill-demo")
+    assert "$refs.deleteDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="deleteDialog"]')
     assert "recycle bin for 24 hours" in dialog.select_one(".confirm-dialog__body").get_text()
     assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
     form = dialog.select_one('form[method="post"]')

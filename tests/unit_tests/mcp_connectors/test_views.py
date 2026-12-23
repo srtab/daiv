@@ -1940,8 +1940,8 @@ def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(admin_client,
 
     delete_url = reverse("mcp_connectors:delete", args=[g.pk])
     link = soup.select_one(f'a[href="{delete_url}"]')
-    assert f"getElementById('delete-server-{g.pk}').showModal()" in link["@click.prevent"]
-    dialog = soup.select_one(f"dialog#delete-server-{g.pk}")
+    assert "$refs.deleteDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="deleteDialog"]')
     assert "its stored headers" in dialog.select_one(".confirm-dialog__body").get_text()
     assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
     form = dialog.select_one('form[method="post"]')

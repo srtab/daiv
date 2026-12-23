@@ -21,12 +21,13 @@
                         {% translate "Download zip" %}
                     </a>
                     <a href="{% url 'skills:delete' skill.name %}"
-                       @click.prevent="open = false; $refs.menuButton.focus(); document.getElementById('delete-skill-{{ skill.name }}').showModal()"
+                       @click.prevent="open = false; $refs.menuButton.focus(); $refs.deleteDialog.showModal()"
                        class="card__menu-item card__menu-item--danger">
                         {% icon "trash" "h-4 w-4 shrink-0" %}
                         {% translate "Delete" %}
                     </a>
                 </div>
+                {% include "skills/_delete_dialog.html" with name=skill.name %}
             </div>
 
             <span class="card__title flex items-center gap-1.5">
@@ -63,9 +64,6 @@
         </div>
         {% endfor %}
     </div>
-    {% for skill in custom_skills %}
-    {% include "skills/_delete_dialog.html" with name=skill.name %}
-    {% endfor %}
     {% else %}
     <div class="empty-state">
         <div class="empty-state__icon">{% icon "puzzle-piece" "h-6 w-6 text-text-muted" %}</div>

@@ -600,6 +600,9 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
 fade in (see [Motion](#motion)).
 
+A delete that posts to an endpoint includes `core/_delete_dialog.html`, which joins the danger button to
+its own POST form; `skills/_delete_dialog.html` is an example.
+
 ### Page Header
 
 Every page title with actions at its top right is a `.page-header` holding exactly two

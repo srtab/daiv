@@ -2048,7 +2048,7 @@ html {
     }
   }
   .confirm-dialog__title {
-    @apply text-[15px] font-semibold text-text-strong;
+    @apply break-words text-[15px] font-semibold text-text-strong;
   }
   .confirm-dialog__body {
     @apply mt-2 text-[13px] text-text-muted;
