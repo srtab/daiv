@@ -2149,7 +2149,7 @@
 <li>A paused schedule works out its next run in the new zone when you resume it.</li>
 </ul>
 <h2 id="manage-schedules">Manage schedules</h2>
-<p>The <strong>Scheduled Jobs</strong> page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run and paused; a running schedule also counts as active.</p>
+<p>The <strong>Schedules</strong> page lists your schedules, one row each. Above the rows, a line counts them and says how many are running, active, can't run, paused and finished. A finished schedule is a one-off that has run. A running schedule also counts under its other state, usually active.</p>
 <p>Each row shows, from left to right:</p>
 <ul>
 <li>An icon for the schedule's intent: a magnifying glass for <strong>Watch &amp; find</strong>, brackets for <strong>Do &amp; change</strong> and a document for <strong>Report</strong>.</li>
@@ -2221,7 +2221,7 @@
 </div>
 <ol>
 <li>In the schedule's menu (<strong>⋯</strong>), on its row or at the top of its page, select <strong>Delete</strong>.</li>
-<li>On the confirmation page, select <strong>Delete schedule</strong>.</li>
+<li>In the dialog that asks you to confirm, select <strong>Delete schedule</strong>.</li>
 </ol>
 <h2 id="when-a-schedule-cant-run">When a schedule can't run</h2>
 <p>A scheduled run can fail to start. Most often, DAIV could not confirm that the schedule's owner has write access to one of its repositories, because schedules run with their owner's repository permissions. It can also be an unexpected error, including every repository in the batch failing to start. When that happens:</p>
@@ -2290,8 +2290,8 @@
 <p>You need at least one template; an admin creates them. Then:</p>
 <ol>
 <li>Open the template gallery from the <strong>Schedules</strong> page, with <strong>From template</strong> or, on an empty list, <strong>Start from template</strong>. On the create page, use <strong>Browse templates</strong> at the top.</li>
-<li>Search for a template. Each card shows its name, frequency, default repositories and description, and you can expand it for the full detail.</li>
-<li>Select <strong>Use</strong> on the template you want. If the create page has unsaved changes, DAIV asks <code>Discard your current changes and apply this template?</code> so you do not lose work.</li>
+<li>Search for a template. Each card shows its name, model, frequency, default repositories and description.</li>
+<li>Select <strong>Use</strong> on the template you want. If the create page has unsaved changes, DAIV asks before it replaces them: select <strong>Use template</strong> to go on, or <strong>Cancel</strong> to keep them.</li>
 <li>Adjust the pre-filled fields, then select <strong>Create schedule</strong>.</li>
 </ol>
 <h3 id="create-a-schedule-template">Create a schedule template</h3>
@@ -2299,15 +2299,19 @@
 <ol>
 <li>In the sidebar, select <strong>Settings</strong> → <strong>Schedule templates</strong>.</li>
 <li>Select <strong>New template</strong>.</li>
-<li>Fill in the <strong>Name</strong> and an optional <strong>Description</strong>, then the same settings as a schedule. Repositories are optional and take up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>: leave them empty to let people choose when they create the schedule.</li>
+<li>Fill in the name at the top and an optional <strong>Description</strong>, then the same cards as on <a href="#the-schedule-page">the schedule page</a>. The sandbox environment, MCP servers and subscribers are picked in each schedule, so a template has none. Repositories are optional and take up to the <a href="../../reference/env-variables/#jobs-api">hand-off limit</a>: leave them empty to let people choose when they create the schedule.</li>
 <li>Select <strong>Create template</strong>.</li>
 </ol>
+<p><strong>Schedule templates</strong> lists the templates, one row each, with its frequency, repositories, model and who created it. Select a row to edit the template, or <strong>Use</strong> to start a schedule from it.</p>
 <h3 id="delete-a-schedule-template">Delete a schedule template</h3>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>Deleting a template removes it from the gallery and cannot be undone. Schedules made from it are unchanged.</p>
 </div>
-<p>Open the template and select <strong>Delete template</strong>, then confirm with <strong>Delete template</strong>.</p>
+<ol>
+<li>In the template's menu (<strong>⋯</strong>), on its row in <strong>Settings</strong> → <strong>Schedule templates</strong> or at the top of its page, select <strong>Delete</strong>.</li>
+<li>In the dialog that asks you to confirm, select <strong>Delete template</strong>.</li>
+</ol>
 
 
 
@@ -2330,7 +2334,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 21:35:07 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 23, 2026 00:03:49 UTC">December 23, 2026</span>
   </span>
 
     
