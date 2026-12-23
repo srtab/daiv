@@ -33,6 +33,7 @@ from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddlewa
 from automation.agent.middlewares.step_budget import StepBudgetMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
 from automation.agent.middlewares.tool_media import ToolMediaMiddleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.prompts import AGENTS_MEMORY_SYSTEM_PROMPT
 from automation.agent.questions import ASK_USER_QUESTION_TOOL_NAME
 from automation.agent.session_links import SessionLinks
@@ -275,6 +276,14 @@ async def test_the_empty_reply_retry_runs_inside_the_reminder_middlewares():
     retry = middleware.index(ensure_non_empty_response)
     assert middleware.index(loop_breaker) < retry
     assert middleware.index(step_budget) < retry
+
+
+async def test_the_cut_off_reply_retry_runs_inside_the_empty_reply_retry():
+    middleware = _middleware(await _build(_disk_workspace()))
+    [truncated] = [m for m in middleware if isinstance(m, TruncatedResponseMiddleware)]
+
+    assert truncated.terminal == "finalize"
+    assert middleware.index(ensure_non_empty_response) < middleware.index(truncated)
 
 
 async def test_the_step_budget_is_bound_to_the_built_graph():

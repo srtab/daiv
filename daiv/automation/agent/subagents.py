@@ -40,6 +40,7 @@ from automation.agent.middlewares.loop_breaker import LoopBreakerMiddleware
 from automation.agent.middlewares.prompt_cache import AnthropicPromptCachingMiddleware
 from automation.agent.middlewares.sandbox import BASH_TOOL_NAME, SandboxMiddleware
 from automation.agent.middlewares.summarization import build_summarization_middleware
+from automation.agent.middlewares.truncated_response import TruncatedResponseMiddleware
 from automation.agent.middlewares.web_fetch import WebFetchMiddleware
 from automation.agent.middlewares.web_search import WebSearchMiddleware
 from automation.agent.prompts import WRITE_TODOS_SYSTEM_PROMPT
@@ -98,7 +99,7 @@ def _shared_subagent_middleware(
     """The middleware every subagent stack shares.
 
     Context summarization, loop-break detection, model fallback (when ``fallback_models`` is
-    given), tool-call logging, and tool-call patching, in that order. Each stack adds
+    given), tool-call logging, tool-call patching, and the cut-off reply retry, in that order. Each stack adds
     ``AnthropicPromptCachingMiddleware`` after these, so the fallback wraps it and caching re-runs for
     each attempt's model, and after every middleware that rewrites the system prompt or the tools,
     which would drop the cache breakpoints it tags them with.
@@ -109,6 +110,7 @@ def _shared_subagent_middleware(
         *([ModelFallbackMiddleware(*fallback_models)] if fallback_models else []),
         ToolCallLoggingMiddleware(),
         PatchToolCallsMiddleware(),
+        TruncatedResponseMiddleware(terminal="error"),
     ]
 
 
