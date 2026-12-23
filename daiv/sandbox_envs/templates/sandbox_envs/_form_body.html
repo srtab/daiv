@@ -91,16 +91,7 @@
                     <input type="text" x-model="row.name" placeholder="NAME"
                            class="flex-1 font-mono"
                            :class="rowError(i) ? 'border-status-fail' : ''">
-                    <div class="relative min-w-0 flex-1">
-                        <span x-show="row.has_existing_value && !row.value" x-cloak class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-faint">
-                            {% icon "lock-closed" "h-3.5 w-3.5" %}
-                        </span>
-                        <input x-model="row.value"
-                               :type="row.is_secret ? 'password' : 'text'"
-                               :placeholder="row.has_existing_value ? '{% translate 'keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
-                               :class="{ '!pl-9': row.has_existing_value && !row.value }"
-                               class="w-full">
-                    </div>
+                    {% include "sandbox_envs/_stored_value_input.html" with item="row" type="row.is_secret ? 'password' : 'text'" %}
                     <label class="toggle-switch" :title="row.is_secret ? '{% translate "Secret"|escapejs %}' : '{% translate "Plain"|escapejs %}'">
                         <input type="checkbox" x-model="row.is_secret" class="toggle-switch__input">
                         <span class="toggle-switch__track"></span>
@@ -239,15 +230,7 @@
                            class="mt-2 font-mono text-xs text-text-faint">GET, HEAD, OPTIONS</p>
                         <div x-show="h.showCredential" x-cloak class="mt-2 flex items-center gap-2">
                             <input type="text" x-model="h.header" placeholder="Authorization" class="flex-1 font-mono">
-                            <div class="relative min-w-0 flex-1">
-                                <span x-show="h.has_existing_value && !h.value" x-cloak class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-text-faint">
-                                    {% icon "lock-closed" "h-3.5 w-3.5" %}
-                                </span>
-                                <input type="password" x-model="h.value"
-                                       :placeholder="h.has_existing_value ? '{% translate 'keep existing'|escapejs %}' : '{% translate 'value'|escapejs %}'"
-                                       :class="{ '!pl-9': h.has_existing_value && !h.value }"
-                                       class="w-full">
-                            </div>
+                            {% include "sandbox_envs/_stored_value_input.html" with item="h" type="'password'" %}
                         </div>
                         <p x-show="hostError(i)" x-cloak class="mt-1 text-xs text-status-fail" x-text="hostError(i)"></p>
                     </div>
@@ -376,7 +359,7 @@
 
     <div class="flex items-center gap-3 border-t border-border pt-5">
         <button type="submit" class="btn-accent">{% translate "Save" %}</button>
-        <button type="button" @click="$dispatch('close-env-drawer')" class="btn-secondary">{% translate "Cancel" %}</button>
+        <button type="button" @click="requestClose()" class="btn-secondary">{% translate "Cancel" %}</button>
         {% if show_delete %}
         <button type="button"
                 @click="$dispatch('confirm-env-delete', { url: '{% url 'sandbox_envs:delete' object.id %}' })"
@@ -385,5 +368,4 @@
         </button>
         {% endif %}
     </div>
-    {% include "sandbox_envs/_env_paste_overlay.html" %}
 </form>

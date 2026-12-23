@@ -97,6 +97,7 @@ document.addEventListener("alpine:init", () => {
             this._opener = document.activeElement;
             this.open = true;
             this.text = "";
+            this.mode = "merge";
             this.parsed = {entries: [], invalidLines: []};
             this.$nextTick(() => window.drawerFocus.whenShown(this.$refs.text));
         },

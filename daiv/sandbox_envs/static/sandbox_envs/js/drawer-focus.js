@@ -28,9 +28,10 @@
             (event.shiftKey ? stops.at(-1) : stops[0]).focus();
         },
 
-        /** The open drawer nested in `panel`, or `panel` itself. */
-        topLayer(panel) {
-            return [...panel.querySelectorAll("[aria-modal='true']")].find(shown) ?? panel;
+        /** The drawer on top among those in `root`: the last one shown, or the first while none is. */
+        topLayer(root) {
+            const drawers = [...root.querySelectorAll("[aria-modal='true']")];
+            return drawers.findLast(shown) ?? drawers[0];
         },
     };
 })();

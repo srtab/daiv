@@ -6035,7 +6035,7 @@ html {
   }
   .env-pill__scope-tag--user,
   .env-popover__scope-tag--user { @apply text-text; }
-  .env-pill__caret { @apply text-[10px] opacity-50 ml-px; }
+  .env-pill__caret { @apply ml-px h-2.5 w-2.5 shrink-0 opacity-50; }
 
   /* `_env_picker.html` variant="field": the pill's popover behind a select-like trigger. */
   .env-field {

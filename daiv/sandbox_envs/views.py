@@ -24,8 +24,8 @@ logger = logging.getLogger("daiv.sandbox_envs")
 
 
 def _redirect_with_open(action: str, env_id=None):
-    """Redirect to the list with ``?open=<action>[:<id>]`` so the list template's
-    inline Alpine init can auto-open the drawer for deep links."""
+    """Redirect to the list with ``?open=<action>[:<id>]`` which the list
+    template's script reads to open the drawer or the delete dialog for deep links."""
     suffix = f"{action}:{env_id}" if env_id else action
     return redirect(f"{reverse('sandbox_envs:list')}?open={suffix}")
 

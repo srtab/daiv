@@ -1,10 +1,11 @@
 {% extends "base_app.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% translate "Sandbox environments" %} — DAIV{% endblock %}
 
 {% block head_extra %}
 {% include "sandbox_envs/_scripts.html" %}
+<script defer src="{% static 'sandbox_envs/js/env-delete-dialog.js' %}"></script>
 {% endblock head_extra %}
 
 {% block container_width %}max-w-6xl{% endblock %}

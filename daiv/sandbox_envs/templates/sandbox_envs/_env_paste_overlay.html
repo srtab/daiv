@@ -1,7 +1,7 @@
 {% load i18n icon_tags %}
 <div x-data="envPasteOverlay()"
-     data-env-paste
      @open-env-paste.window="onOpen()"
+     @open-env-drawer.window="open = false"
      @keydown.escape.window="if (open) close()"
      x-show="open"
      x-cloak

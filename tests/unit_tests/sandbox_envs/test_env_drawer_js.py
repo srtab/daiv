@@ -15,25 +15,16 @@ import vm from "node:vm";
 
 const { source, steps } = JSON.parse(readFileSync(0, "utf8"));
 const components = {};
-const listeners = {};
 const out = {};
 
-const fields = [
-  { name: "csrfmiddlewaretoken", value: "t1" },
-  { name: "name", value: "dev" },
-  { name: "env-paste-mode", value: "merge", overlay: true },
-  { name: "", value: "", typed: true },
-  { name: "", value: "", typed: true, overlay: true },
-];
-const field = (name) => ({
-  token: fields[0], name: fields[1], pasteMode: fields[2], draft: fields[3], pasteText: fields[4],
-}[name]);
-for (const f of fields) {
-  f.matches = () => !!f.typed;
-  f.closest = () => (f.overlay ? {} : null);
-}
+const fields = {
+  token: { name: "csrfmiddlewaretoken", value: "t1" },
+  name: { name: "name", value: "dev" },
+  draft: { name: "", value: "", typed: true },
+};
+for (const f of Object.values(fields)) f.matches = () => !!f.typed;
 const form = {
-  elements: fields,
+  elements: Object.values(fields),
   querySelector: () => null,
   requestSubmit: () => { out.resubmitted = true; },
 };
@@ -51,16 +42,14 @@ const sandbox = {
   Alpine: { data: (name, factory) => (components[name] = factory) },
   FormData: class { constructor(f) { return f.elements.filter((e) => e.name).map((e) => [e.name, e.value]); } },
   htmx: { ajax: () => { out.loads = (out.loads ?? 0) + 1; return Promise.resolve(); } },
-  addEventListener: (name, cb) => { listeners[name] = cb; },
-  removeEventListener: () => {},
-  drawerFocus: { whenShown: () => {}, topLayer: (p) => (nested ? {} : p) },
+  drawerFocus: { whenShown: () => {}, topLayer: () => (nested ? {} : panel) },
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(readFileSync(source, "utf8"), sandbox);
 
 const drawer = components.envDrawer();
-drawer.$el = { addEventListener: () => {} };
+drawer.$root = {};
 drawer.$nextTick = (cb) => cb();
 drawer.$refs = {
   panel,
@@ -68,21 +57,20 @@ drawer.$refs = {
   skeleton: { content: { cloneNode: () => ({}) } },
   discardDialog: { showModal: () => { out.asked = true; modal = true; }, close: () => { modal = false; } },
 };
-drawer.init();
 drawer.openDrawer({ mode: "edit", url: "/edit/" });
 const settle = (verb) => drawer.onSettle({ detail: { requestConfig: { verb } } });
 
 const act = {
   load: () => settle("get"),
   rejected: () => settle("post"),
-  type: ([name, value]) => { field(name).value = value; },
+  type: ([name, value]) => { fields[name].value = value; },
   close: () => drawer.requestClose(),
   escape: () => drawer.onEscape({ preventDefault: () => { out.prevented = true; } }),
   discard: () => drawer.discard(),
-  saved: () => listeners["env-updated"](),
+  saved: () => drawer.close(),
   nested: () => { nested = true; },
   retry: () => drawer.retry(),
-  unload: () => listeners.beforeunload({ preventDefault: () => { out.unloadWarned = true; } }),
+  unload: () => drawer.onUnload({ preventDefault: () => { out.unloadWarned = true; } }),
 };
 for (const [name, arg] of steps) act[name](arg);
 process.stdout.write(JSON.stringify({ ...out, open: drawer.open }));
@@ -124,10 +112,8 @@ def test_a_change_put_back_is_no_change():
     assert "asked" not in result
 
 
-def test_the_paste_overlay_and_the_csrf_token_are_not_changes():
-    steps = [("type", ("token", "t2")), ("type", ("pasteMode", "replace")), ("type", ("pasteText", "A=1"))]
-
-    assert "asked" not in _drive("load", *steps, "close")
+def test_a_new_csrf_token_is_no_change():
+    assert "asked" not in _drive("load", ("type", ("token", "t2")), "close")
 
 
 def test_a_form_sent_back_with_errors_still_counts_as_changed():

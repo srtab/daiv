@@ -1,7 +1,12 @@
 {% load i18n icon_tags %}
 <div x-data="envDrawer()"
      @open-env-drawer.window="openDrawer($event.detail)"
-     @close-env-drawer.window="requestClose()"
+     @env-created.window="close()"
+     @env-updated.window="close()"
+     @env-deleted.window="close()"
+     @beforeunload.window="onUnload($event)"
+     @htmx:after-request="error = !$event.detail.successful"
+     @htmx:after-settle="onSettle($event)"
      @keydown.escape.window="onEscape($event)"
      @keydown.tab.window="onTab($event)"
      x-show="open"
@@ -57,6 +62,8 @@
             </template>
         </div>
     </aside>
+
+    {% include "sandbox_envs/_env_paste_overlay.html" %}
 
     <dialog x-ref="discardDialog" class="confirm-dialog" aria-labelledby="env-discard-title"
             aria-describedby="env-discard-body">

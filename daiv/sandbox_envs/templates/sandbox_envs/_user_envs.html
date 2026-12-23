@@ -1,23 +1,7 @@
 {% load i18n icon_tags %}
-<div id="user-envs" class="mt-3"
-     hx-get="{% url 'sandbox_envs:list' %}"
-     hx-trigger="env-created from:body, env-updated from:body, env-deleted from:body"
-     hx-select="#user-envs"
-     hx-target="this"
-     hx-swap="outerHTML">
+<div id="user-envs" class="mt-3">
     {% if user_envs %}
-    <div class="panel-list">
-        <div class="list-summary">
-            <p class="label-caps text-text-muted">
-                {% blocktranslate count counter=user_envs|length %}{{ counter }} environment{% plural %}{{ counter }} environments{% endblocktranslate %}
-            </p>
-        </div>
-        <div>
-            {% for env in user_envs %}
-            {% include "sandbox_envs/_env_row.html" with can_manage=True %}
-            {% endfor %}
-        </div>
-    </div>
+    {% include "sandbox_envs/_env_list.html" with envs=user_envs can_manage=True %}
     {% else %}
     <div class="empty-state empty-state--compact">
         <div class="empty-state__icon">{% icon "sandbox" "h-6 w-6 text-text-muted" %}</div>

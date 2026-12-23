@@ -3,22 +3,18 @@
  *
  * Event contract (all on window):
  *   open-env-drawer  {detail: {mode: 'create'|'edit', url: string}} → opens; lazy-loads the form via HTMX
- *   close-env-drawer                                                → closes, asking first when there are unsaved changes
  *   env-created / env-updated / env-deleted                         → closes without asking; the host page refreshes
  *
- * Every way of closing goes through requestClose(). Unsaved changes are the difference between the form now and
- * the form as it loaded, so a form the server sent back with errors still counts as changed.
+ * Every way the user closes it goes through requestClose(). Unsaved changes are the difference between the form now
+ * and the form as it loaded, so a form the server sent back with errors still counts as changed.
  */
 document.addEventListener("alpine:init", () => {
-    const IGNORED = new Set(["csrfmiddlewaretoken", "env-paste-mode"]);
     const TYPED = "input:not([type='checkbox'], [type='radio'], [type='hidden'])";
 
     /** What the form holds, with the text typed in fields that are only submitted once added or named. */
     function formSnapshot(form) {
-        const entries = [...new FormData(form)].filter(([name]) => !IGNORED.has(name));
-        const unnamed = [...form.elements].filter(
-            (el) => !el.name && el.value && el.matches(TYPED) && !el.closest("[data-env-paste]"),
-        );
+        const entries = [...new FormData(form)].filter(([name]) => name !== "csrfmiddlewaretoken");
+        const unnamed = [...form.elements].filter((el) => !el.name && el.value && el.matches(TYPED));
         return JSON.stringify([entries, unnamed.map((el) => el.value)]);
     }
 
@@ -33,27 +29,6 @@ document.addEventListener("alpine:init", () => {
         editSubtitle: gettext("Edit without leaving this page."),
         _loaded: null,
         _opener: null,
-        _listeners: [],
-
-        init() {
-            this.$el.addEventListener("htmx:afterRequest", (e) => {
-                this.error = !e.detail.successful;
-            });
-            this.$el.addEventListener("htmx:afterSettle", (e) => this.onSettle(e));
-            this._listen("beforeunload", (e) => {
-                if (this.isDirty()) e.preventDefault();
-            });
-            ["env-created", "env-updated", "env-deleted"].forEach((name) => this._listen(name, () => this.close()));
-        },
-
-        destroy() {
-            this._listeners.forEach(([name, handler]) => window.removeEventListener(name, handler));
-        },
-
-        _listen(name, handler) {
-            window.addEventListener(name, handler);
-            this._listeners.push([name, handler]);
-        },
 
         openDrawer({mode = "create", url} = {}) {
             this._opener = document.activeElement;
@@ -93,11 +68,14 @@ document.addEventListener("alpine:init", () => {
 
         isDirty() {
             const form = this._form();
-            return this.open && !!form && this._loaded !== null && formSnapshot(form) !== this._loaded;
+            return !!form && this._loaded !== null && formSnapshot(form) !== this._loaded;
+        },
+
+        onUnload(event) {
+            if (this.isDirty()) event.preventDefault();
         },
 
         requestClose() {
-            if (!this.open) return;
             if (this.isDirty()) this.$refs.discardDialog.showModal();
             else this.close();
         },
@@ -124,12 +102,12 @@ document.addEventListener("alpine:init", () => {
 
         onTab(event) {
             if (!this.open || document.querySelector("dialog:modal")) return;
-            window.drawerFocus.trapTab(event, window.drawerFocus.topLayer(this.$refs.panel));
+            window.drawerFocus.trapTab(event, window.drawerFocus.topLayer(this.$root));
         },
 
         _covered() {
             return !!document.querySelector("dialog:modal")
-                || window.drawerFocus.topLayer(this.$refs.panel) !== this.$refs.panel;
+                || window.drawerFocus.topLayer(this.$root) !== this.$refs.panel;
         },
 
         _form() {
