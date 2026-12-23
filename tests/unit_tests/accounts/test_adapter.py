@@ -313,21 +313,12 @@ def _refusals(caplog, account) -> list[logging.LogRecord]:
 class TestAccountAdapterPreLogin:
     """Every sign-in flow reaches ``pre_login``, which refuses a service account."""
 
-    def test_email_code_sign_in_is_refused(self, client, service_account, caplog):
-        from allauth.account.models import EmailAddress
-
+    def test_no_email_code_is_sent_for_a_service_account(self, client, service_account):
         EmailAddress.objects.create(user=service_account, email="rt@example.com", verified=True, primary=True)
+
         client.post(reverse("account_request_login_code"), {"email": "rt@example.com"})
-        code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", mail.outbox[-1].body).group()
 
-        with caplog.at_level(logging.WARNING, logger="accounts.adapter"):
-            response = client.post(reverse("account_confirm_login_code"), {"code": code})
-
-        assert response.status_code == 302
-        assert response.url == reverse("account_login")
-        assert "_auth_user_id" not in client.session
-        assert len(_refusals(caplog, service_account)) == 1
-        assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
+        assert mail.outbox == []
 
     def test_passkey_sign_in_is_refused(self, client, service_account, caplog):
         from allauth.mfa.models import Authenticator
@@ -346,6 +337,7 @@ class TestAccountAdapterPreLogin:
         assert response.url == reverse("account_login")
         assert "_auth_user_id" not in client.session
         assert len(_refusals(caplog, service_account)) == 1
+        assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
 
     def test_a_person_still_signs_in_by_email_code(self, client, member_user, caplog):
         from allauth.account.models import EmailAddress

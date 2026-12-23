@@ -61,7 +61,7 @@ The login page is at `/accounts/login/`. A user signs in with any of these metho
 
 DAIV emails a one-time code that signs a user in without a password. Admin-created users and the first admin use this method.
 
-1. On the login page, enter your email address and select **Continue with email**.
+1. On the login page, enter the email address of your DAIV account and select **Continue with email**. DAIV sends no code to any other address.
 2. Read the code in the email DAIV sends. The code expires after 5 minutes and accepts 3 attempts.
 3. Enter the code and select **Verify & sign in**.
 
@@ -160,7 +160,7 @@ DAIV emails the user a welcome message with a sign-in link. The new account has 
 2. Change **Name**, **Email**, **Role** or **Active**. Change **Role** to promote a member to admin or demote an admin to member.
 3. Select **Save changes**.
 
-After you change **Email**, DAIV no longer accepts the old address for sign-in by email code.
+After you change **Email**, DAIV no longer accepts the old address for sign-in by email code, or to match a Git platform account that has not signed in before.
 
 DAIV keeps at least one active admin. You cannot deactivate your own account, and you cannot demote or delete the last active admin: promote another user first.
 

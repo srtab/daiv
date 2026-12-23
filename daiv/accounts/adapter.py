@@ -1,6 +1,7 @@
 import logging
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import redirect
 from django.utils import translation
 from django.utils.translation import gettext as _
@@ -57,9 +58,13 @@ class AccountAdapter(DefaultAccountAdapter):
         return methods
 
     def _ensure_verified_email(self, user):
-        """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed."""
+        """Trust ``user.email`` as sign-in by code already does, unless the git platform reported it unconfirmed. An
+        account that had the address before loses it."""
         email = user.email.lower()
-        if not EmailAddress.objects.filter(email=email, verified=True).exists():
+        if EmailAddress.objects.filter(user=user, email=email).exists():
+            return
+        with transaction.atomic():
+            EmailAddress.objects.filter(email=email, verified=True).delete()
             EmailAddress.objects.get_or_create(
                 user=user,
                 email=email,
@@ -83,11 +88,13 @@ class AccountAdapter(DefaultAccountAdapter):
             super().send_mail(template_prefix, email, context)
 
     def _user_with_address(self, email):
-        """The user who verified ``email``, whom sign-in by code prefers too, else the one whose account has it."""
+        """The user whose account address is ``email``, else the one who verified it as another address."""
         from accounts.models import User
 
+        if user := User.objects.by_email(email):
+            return user
         address = EmailAddress.objects.filter(email__iexact=email, verified=True).select_related("user").first()
-        return address.user if address else User.objects.filter(email__iexact=email).first()
+        return address.user if address else None
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """
@@ -105,6 +112,20 @@ class AccountAdapter(DefaultAccountAdapter):
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
+    def authenticate_by_email(self, sociallogin):
+        """Match only the address on a user's account. allauth prefers any verified ``EmailAddress``, which may be one
+        an admin has since given to someone else."""
+        from accounts.models import User
+
+        for address in sociallogin.email_addresses:
+            if (
+                address.verified
+                and self.can_authenticate_by_email(sociallogin, address.email)
+                and (user := User.objects.by_email(address.email))
+            ):
+                return user, address.email
+        return None
+
     def save_user(self, request, sociallogin, form=None):
         """
         Assign admin role to the first user created via social login (bootstrapping).

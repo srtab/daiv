@@ -860,13 +860,34 @@ class TestPasskeyReauthenticationByCode:
         client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
         assert client.get(reverse("mfa_add_webauthn")).url.startswith(reverse("account_request_reauthentication_code"))
 
-    def test_an_address_another_user_verified_is_not_taken_over(self, passwordless_user, member_user):
-        EmailAddress.objects.create(user=member_user, email=passwordless_user.email, verified=True)
+    def test_an_address_left_on_its_former_account_moves_to_the_users(self, passwordless_user, member_user):
+        EmailAddress.objects.create(user=member_user, email=passwordless_user.email, verified=True, primary=True)
         client = Client()
         client.force_login(passwordless_user)
+        request_page = client.get(reverse("mfa_add_webauthn"), follow=True)
 
-        assert client.get(reverse("mfa_add_webauthn")).status_code == 403
-        assert not EmailAddress.objects.filter(user=passwordless_user).exists()
+        landed = self._confirm_with_code(client, request_page)
+
+        assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
+        assert EmailAddress.objects.get(email=passwordless_user.email).user == passwordless_user
+
+    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    def test_a_leftover_address_signs_in_the_user_who_has_it_now(self, passwordless_user, member_user, url, field):
+        EmailAddress.objects.create(user=member_user, email=passwordless_user.email, verified=True, primary=True)
+        client = Client()
+
+        client.post(reverse(url), {field: passwordless_user.email})
+        client.post(reverse("account_confirm_login_code"), {"code": self._emailed_code()})
+
+        assert client.session["_auth_user_id"] == str(passwordless_user.pk)
+
+    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    def test_an_address_that_is_not_the_accounts_gets_no_code(self, passwordless_user, url, field):
+        EmailAddress.objects.create(user=passwordless_user, email="former@test.com", verified=True)
+
+        Client().post(reverse(url), {field: "former@test.com"})
+
+        assert mail.outbox == []
 
     def test_after_an_admin_changes_the_address_codes_go_only_to_the_new_one(
         self, admin_client, client_signed_in_by_code, passwordless_user

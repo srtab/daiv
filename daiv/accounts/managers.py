@@ -44,6 +44,13 @@ class UserQuerySet(models.QuerySet["User"]):
         holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
         return self.filter(holds, is_active=True).order_by("username")
 
+    def by_email(self, email: str) -> User | None:
+        """The user whose account address is ``email``, ignoring case: the only address that signs anyone in."""
+        email = email.lower()
+        # Compared again here: the database also equates look-alike letters, such as "ı" and "i".
+        matches = [user for user in self.filter(email__iexact=email) if user.email.lower() == email]
+        return min(matches, key=lambda user: user.email != email, default=None)
+
     def role_counts(self) -> dict[str, int]:
         """How many users each choice of the Users page's role filter lists, ``all`` included."""
         return self.aggregate(
@@ -77,6 +84,9 @@ class UserManager(DjangoUserManager["User"]):
 
     def active_admins(self) -> UserQuerySet:
         return self.get_queryset().active_admins()
+
+    def by_email(self, email: str) -> User | None:
+        return self.get_queryset().by_email(email)
 
     def create_service_account(self, name: str) -> User:
         """A service account named ``name``, which no password signs in. Raises ``IntegrityError`` when another one

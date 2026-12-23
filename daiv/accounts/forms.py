@@ -10,11 +10,32 @@ from django.utils.html import format_html
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from allauth.account.forms import LoginForm, RequestLoginCodeForm
+
 from accounts.models import APIKey, Role, User
 from core.languages import LanguageSelect, is_shipped, language_choices, own_name
 from core.site_settings import site_settings
 
 ENTER_A_NAME = _("Enter a name.")
+
+
+class AccountEmailLoginForm(LoginForm):
+    """The login page's form, which sends a code only to the address on a user's account."""
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not self.errors:
+            self.user = User.objects.filter(is_active=True).by_email(cleaned_data["login"])
+        return cleaned_data
+
+
+class AccountEmailRequestLoginCodeForm(RequestLoginCodeForm):
+    """``AccountEmailLoginForm`` for the page that asks only for a code."""
+
+    def clean_email(self):
+        email = super().clean_email()
+        self._user = User.objects.filter(is_active=True).by_email(email)
+        return email
 
 
 class APIKeyCreateForm(forms.ModelForm):
@@ -74,7 +95,7 @@ class ServiceAccountNameForm(forms.Form):
 
 class UserEmailForm(forms.ModelForm):
     def clean_email(self):
-        """Lowercased: allauth looks up only the lowercase address when someone signs in by code."""
+        """Lowercased: the unique constraint tells ``New@`` and ``new@`` apart, though either signs the user in."""
         return self.cleaned_data["email"].lower()
 
 
@@ -126,7 +147,7 @@ class UserUpdateForm(UserEmailForm):
 
     @transaction.atomic
     def save(self, commit=True):
-        """Forget the replaced address too: a verified ``EmailAddress`` would keep signing its holder in by code."""
+        """Forget the replaced address too: a verified ``EmailAddress`` would keep getting codes that confirm access."""
         from allauth.account.models import EmailAddress
 
         user = super().save(commit)
