@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 CLAUDE_MAX_TOKENS = 16_384
 
+# langchain-openai's own default, which cuts a stream whatever the request timeout is.
+_STREAM_CHUNK_TIMEOUT_DEFAULT = 120
+
 
 class _ClaudeModel(NamedTuple):
     native: str
@@ -288,6 +291,9 @@ def _apply_request_timeout_and_retries(kw: dict, provider_type: ProviderType) ->
     A caller's own ``timeout`` / ``max_retries`` win, but an explicit ``None`` counts as unset so
     no caller can reintroduce the unbounded default. A caller's numeric timeout is shaped like the
     default, so it cannot opt an OpenAI-family model back into the process-wide client.
+
+    A longer timeout raises langchain-openai's stream limit with it. A shorter one leaves that limit alone: opening a
+    stream, retries included, has to fit in it, so lowering it would leave no time for a retry.
     """
     if kw.get("max_retries") is None:
         kw["max_retries"] = site_settings.model_max_retries
@@ -296,6 +302,8 @@ def _apply_request_timeout_and_retries(kw: dict, provider_type: ProviderType) ->
         timeout = site_settings.model_request_timeout_seconds
     if isinstance(timeout, int | float):
         kw["timeout"] = _resolve_request_timeout(provider_type, timeout)
+        if provider_type in HTTPX_CLIENT_PROVIDER_TYPES and timeout > _STREAM_CHUNK_TIMEOUT_DEFAULT:
+            kw.setdefault("stream_chunk_timeout", timeout)
 
 
 def _lower_cap_to_model_limit(chat_model: ChatOpenAI) -> None:
@@ -380,8 +388,6 @@ def get_model_kwargs(*, resolved: ResolvedProvider, thinking_level: ThinkingLeve
             kw.setdefault("max_tokens", row.max_output_tokens)
         if row.response_timeout_seconds and kw.get("timeout") is None:
             kw["timeout"] = row.response_timeout_seconds
-            # langchain-openai's own 120 s limit on a stream would otherwise fire first.
-            kw.setdefault("stream_chunk_timeout", row.response_timeout_seconds)
         _apply_openai_reasoning(
             kw, thinking_level, resolved.model_name, send_reasoning_effort=row.send_reasoning_effort
         )

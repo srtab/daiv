@@ -12,6 +12,7 @@ from automation.agent.provider_clients import OPENROUTER_BASE_URL
 from automation.agent.provider_health import ProviderHealthCallback
 from core.constants import ModelName
 from core.models import Provider, ProviderType, ThinkingLevelChoices
+from core.site_settings import site_settings
 
 if TYPE_CHECKING:
     import httpx
@@ -574,6 +575,17 @@ class TestGetModelKwargs:
             assert (kw["timeout"].read, kw["timeout"].connect) == (120.0, 10.0)
         else:
             assert kw["timeout"] == 120.0
+
+    @pytest.mark.parametrize(("site_timeout", "expected_chunk"), [(600, 600.0), (60, 120.0)])
+    @pytest.mark.parametrize("provider_type", [ProviderType.OPENAI, ProviderType.OPENROUTER])
+    def test_a_longer_site_timeout_raises_the_stream_limit(
+        self, monkeypatch, provider_type, site_timeout, expected_chunk
+    ):
+        monkeypatch.setattr(site_settings, "model_request_timeout_seconds", site_timeout)
+        Provider.objects.create(slug="other", display_name="O", provider_type=provider_type, api_key="k")
+        model = get_model(model="other:some-model")
+        assert model.request_timeout.read == float(site_timeout)
+        assert model.stream_chunk_timeout == expected_chunk
 
     def test_caller_timeout_and_retries_take_precedence(self):
         self._enable_seed("openai", "sk-o")
