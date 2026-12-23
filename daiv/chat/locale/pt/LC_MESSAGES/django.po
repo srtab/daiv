@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 20:15+0000\n"
+"POT-Creation-Date: 2026-12-22 23:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,6 +91,15 @@ msgstr "Bloqueado para esta conversa"
 
 msgid "Progress"
 msgstr "Progresso"
+
+msgid "Completed"
+msgstr "Concluída"
+
+msgid "In progress"
+msgstr "Em curso"
+
+msgid "Pending"
+msgstr "Pendente"
 
 msgid "Files changed"
 msgstr "Ficheiros alterados"
@@ -184,6 +193,3 @@ msgstr "Uma delegação aceita até %(max)s repositórios."
 
 #~ msgid "Session context"
 #~ msgstr "Contexto da sessão"
-
-#~ msgid "Sending…"
-#~ msgstr "A enviar…"

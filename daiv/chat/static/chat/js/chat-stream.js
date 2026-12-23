@@ -1546,11 +1546,9 @@
       return file.fromPath ? `${shown}: ${file.fromPath} → ${file.path}` : `${shown}: ${file.path}`;
     },
 
-    todoIcon(status) {
-      const s = (status || "pending").toLowerCase();
-      if (s === "completed") return "✓";
-      if (s === "in_progress") return "▸";
-      return "·";
+    todoStatus(todo) {
+      const status = (todo.status || "pending").toLowerCase();
+      return ["completed", "in_progress"].includes(status) ? status : "pending";
     },
 
     // ---------- User actions ------------------------------------------

@@ -15,8 +15,12 @@ decides whether it shows and what the bar says; open is ``sheet === 'progress'``
       {# Not redundant nesting: `.chat-todo` has no type of its own, `.chat-todos` supplies it. #}
       <div class="chat-todos">
         <template x-for="t in latestTodos" :key="t.content">
-          <div class="chat-todo" :class="`chat-todo--${(t.status||'pending').toLowerCase()}`">
-            <span class="chat-todo__icon" x-text="todoIcon(t.status)"></span>
+          <div class="chat-todo" :class="`chat-todo--${todoStatus(t)}`">
+            <span class="chat-todo__icon">
+              <span x-show="todoStatus(t) === 'completed'" class="inline-flex" role="img" aria-label="{% translate 'Completed' %}">{% icon "check" "h-3 w-3" %}</span>
+              <span x-show="todoStatus(t) === 'in_progress'" class="inline-flex" role="img" aria-label="{% translate 'In progress' %}">{% icon "play" "h-3 w-3" %}</span>
+              <span x-show="todoStatus(t) === 'pending'" class="status-dot status-dot-pending h-1 w-1" role="img" aria-label="{% translate 'Pending' %}"></span>
+            </span>
             <span x-text="t.content"></span>
           </div>
         </template>
