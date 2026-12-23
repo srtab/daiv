@@ -56,6 +56,29 @@ class TestNotificationListView:
         response = member_client.get(UPDATES)
         assert "Secret" not in response.content.decode()
 
+    def test_the_unread_filter_belongs_to_updates_only(self, member_client):
+        filter_link = '[data-testid="updates-filter"] a[href="?tab=updates&unread=1"]'
+
+        updates = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
+        needs_you = BeautifulSoup(member_client.get("/dashboard/notifications/").content, "html.parser")
+
+        assert updates.select_one(filter_link)
+        assert not needs_you.select_one('[data-testid="updates-filter"]')
+
+    def test_the_header_links_to_the_notification_channels(self, member_client):
+        soup = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
+
+        link = soup.select_one(".page-header").find("a", href=reverse("user_channels"))
+        assert link.get_text(strip=True) == "Notification channels"
+
+    def test_an_unread_row_has_a_labelled_muted_dot(self, member_client, member_user):
+        _notification(member_user, "one")
+
+        soup = BeautifulSoup(member_client.get(UPDATES).content, "html.parser")
+
+        dot = soup.select_one('[data-notification-row] [aria-label="Unread"]')
+        assert "bg-text-muted" in dot["class"]
+
     def test_rows_show_their_outcome(self, member_client, member_user):
         Notification.objects.create(
             recipient=member_user, event_type=EventType.PIPELINE_WATCH_EXHAUSTED, subject="s", body="b", link_url="/"
