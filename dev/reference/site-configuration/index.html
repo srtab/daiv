@@ -1954,8 +1954,10 @@
 <li>Sign in as an admin.</li>
 <li>Open <code>/dashboard/configuration/</code>. DAIV redirects you to the first group, <strong>General</strong>, at <code>/dashboard/configuration/general/</code>.</li>
 <li>Select a group. Each group is a page at <code>/dashboard/configuration/&lt;group_key&gt;/</code>, and an unknown key returns a 404.</li>
-<li>Change the fields, then select <strong>Save configuration</strong>. DAIV shows "Configuration saved."</li>
+<li>Change the fields. A bar at the bottom of the page shows <strong>Unsaved changes</strong>.</li>
+<li>Select <strong>Save changes</strong>. DAIV shows "Configuration saved." To go back to the saved values instead, select <strong>Discard</strong>.</li>
 </ol>
+<p>If you open another page while you have unsaved changes, DAIV asks before it drops them.</p>
 <p>Saving a group writes only that group's fields. A saved change takes effect immediately for the next read: the save commits in a transaction and clears the read cache when it commits. An agent run reads its settings once, when it starts, so a change applies from the next run. The read cache keeps a value for 5 minutes, which matters only for changes made outside this page, such as a direct database edit: they can take that long to appear.</p>
 <h2 id="setting-groups">Setting groups</h2>
 <p>The configuration has the following groups, organized by category.</p>
@@ -2021,7 +2023,7 @@
 <tr>
 <td><strong>Sandbox</strong></td>
 <td>Runtime</td>
-<td>Sandbox request timeout, the sandbox API key, and the <a href="../../features/browser/">browser</a> switch with its memory and CPU limits. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the <strong>Sandbox runtime</strong> and any clock warning (see <a href="../../features/sandbox/#sandbox-service-status">Sandbox service status</a>).</td>
+<td>Sandbox request timeout, the sandbox API key, and the <a href="../../features/browser/">browser</a> switch with its memory limit, in MiB or GiB, and its CPU limit. The page also shows what the sandbox service reports: a warning while it is older than daiv-sandbox 1.0, the <strong>Sandbox runtime</strong> and any clock warning (see <a href="../../features/sandbox/#sandbox-service-status">Sandbox service status</a>).</td>
 </tr>
 <tr>
 <td><strong>Jobs</strong></td>
@@ -2168,7 +2170,7 @@
 <li>In <strong>Provider type</strong>, choose the wire protocol the server speaks.</li>
 <li>In <strong>Base URL</strong>, enter the endpoint's URL.</li>
 <li>In <strong>API key</strong>, enter the key.</li>
-<li>Select <strong>Save configuration</strong>.</li>
+<li>Select <strong>Save changes</strong>.</li>
 <li>Use <code>&lt;slug&gt;:&lt;model-name&gt;</code> wherever a model is specified, with <code>&lt;slug&gt;</code> replaced by the slug and <code>&lt;model-name&gt;</code> by a model the endpoint serves.</li>
 </ol>
 <div class="admonition warning">
@@ -2191,7 +2193,7 @@
 </li>
 <li>Enter the endpoint in <strong>SearXNG search URL</strong>.</li>
 <li>Optionally, set <strong>SearXNG request timeout</strong>, from 1 to 120 seconds. The default is 15 seconds.</li>
-<li>Select <strong>Save configuration</strong>.</li>
+<li>Select <strong>Save changes</strong>.</li>
 </ul>
 <p>Leave the Tavily API key as it is: SearXNG does not use it. The existing maximum results and web search switch apply to SearXNG too. To configure it from the environment instead, set <code>DAIV_WEB_SEARCH_ENGINE</code>, <code>DAIV_WEB_SEARCH_SEARXNG_URL</code> and <code>DAIV_WEB_SEARCH_SEARXNG_TIMEOUT_SECONDS</code>; see <a href="../env-variables/#web-search">Web search</a>.</p>
 <p>DAIV sends a <code>GET</code> request with <code>q</code> and <code>format=json</code> and does not follow redirects, so enter the final endpoint. Chat, GitLab and GitHub runs and other agent entry points share the web search tool, and the model decides when to call it. DAIV itself makes the request, so it does not need an opening in a sandbox environment's egress policy. DAIV keeps HTTPS certificate verification on. A failed search reaches the agent as a tool failure, not as an empty result.</p>
@@ -2210,7 +2212,7 @@
 <li>Enter the <strong>OAuth client ID</strong> and the <strong>Auth Client Secret</strong>. Enter both: DAIV rejects a save that sets only one.</li>
 <li>On GitLab, set <strong>GitLab URL</strong> to the address your users' browsers open. If DAIV reaches GitLab at a different address, such as one inside a Docker network, set <strong>GitLab server URL</strong> to it. GitHub installs do not show these two fields.</li>
 <li>Optionally, turn on <strong>Open social signup</strong> to let anyone who authenticates through the Git platform create an account. When it is off, only users an admin created can sign in.</li>
-<li>Select <strong>Save configuration</strong>.</li>
+<li>Select <strong>Save changes</strong>.</li>
 </ol>
 <p>The <code>CODEBASE_CLIENT</code> setting decides which fields the group shows and which provider DAIV offers. DAIV creates no accounts through standard email signup, which is off.</p>
 <h2 id="set-up-telegram">Set up Telegram</h2>
@@ -2222,7 +2224,7 @@
 <ol>
 <li>In <strong>Configuration</strong> → <strong>Telegram</strong>, turn on the toggle next to the group title. It is the <strong>Enable Telegram</strong> setting, and DAIV hides the group's other fields while it is off.</li>
 <li>Enter the token in <strong>Telegram Bot Token</strong>.</li>
-<li>Select <strong>Save configuration</strong>.</li>
+<li>Select <strong>Save changes</strong>.</li>
 </ol>
 <p>DAIV checks a typed token with Telegram when you save. It rejects a token Telegram refuses, and saves a token it could not check because Telegram was unreachable, with a warning, so an outage does not block an unrelated edit. The group then shows the bot username. Users connect their account from the notification channels page; see <a href="../../features/notifications/">Notifications</a>.</p>
 <h2 id="telegram-derived-values">Telegram derived values</h2>

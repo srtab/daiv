@@ -26,7 +26,7 @@ The browser needs daiv-sandbox 1.0 or later, and a sandbox environment with a ba
 
 1. As an administrator, in the sidebar select **Settings** → **Configuration** → **Sandbox**.
 1. Turn on **Browser**.
-1. Select **Save configuration**.
+1. Select **Save changes**.
 1. Select **Settings** → **Sandbox environments**, and select **Edit** next to the environment your web repositories use.
 1. Set **Browser** to **On**.
 1. Save the environment.

@@ -30,7 +30,7 @@ Set up a provider before DAIV's first start. You need an API key from the provid
 1. In DAIV's `.env` file, set the provider's variable to the key. Alternatively, mount a Docker secret named after the variable in lowercase.
 1. Start DAIV.
 
-A provider whose key was not set at the first start begins disabled. To set up a provider on a running install, open **Configuration** → **Providers**, set the provider's **API key**, turn on **Enabled**, and select **Save configuration**. Saving a key does not enable a disabled provider. [Providers](https://docs.daivagent.com/dev/reference/site-configuration/#providers) describes the fields.
+A provider whose key was not set at the first start begins disabled. To set up a provider on a running install, open **Configuration** → **Providers**, set the provider's **API key**, turn on **Enabled**, and select **Save changes**. Saving a key does not enable a disabled provider. [Providers](https://docs.daivagent.com/dev/reference/site-configuration/#providers) describes the fields.
 
 ## Model specs
 
