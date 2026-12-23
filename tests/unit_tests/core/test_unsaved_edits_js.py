@@ -38,16 +38,19 @@ process.stdout.write(JSON.stringify(seen));
 """
 
 # A control is what a form reset would leave (`rendered`) and what it holds now; `bound` is what Alpine writes over it.
+# As in Firefox, a detached form doesn't own a control that has a `form` attribute.
 EARLY_HARNESS = """
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const { source, controls, steps } = JSON.parse(readFileSync(0, "utf8"));
-const control = (spec) => ({ ...spec, cloneNode: () => control(spec) });
+const control = (spec) => ({
+  ...spec, cloneNode: () => control(spec), removeAttribute(name) { delete this[name]; },
+});
 const elements = controls.map((spec) => control({ checked: false, ...spec }));
 const resettable = () => ({
   elements: [],
-  append(copy) { this.elements.push(copy); },
+  append(copy) { if (!copy.form) this.elements.push(copy); },
   reset() { for (const el of this.elements) Object.assign(el, el.rendered); },
 });
 const sandbox = {
@@ -58,7 +61,7 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(source, "utf8"), sandbox);
 const page = sandbox.window.unsavedEdits({ ignored: ["q"] });
 page.$el = new EventTarget();
-page.$refs = { form: { elements } };
+page.$refs = controls.length ? { form: { elements } } : {};
 page._trackEdits();
 for (const el of elements) Object.assign(el, el.bound);
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -123,6 +126,16 @@ def test_an_edit_made_before_the_page_started_is_unsaved_until_it_is_undone():
 
     steps = [{"image": "b"}, {"timeout": "600"}, {"image": "a"}]
     assert _dirty_when_started_with(*controls, steps=steps) == [True, True, True, False]
+
+
+def test_a_control_outside_its_form_is_tracked():
+    name = {"name": "name", "form": "schedule-form", "value": "saved", "rendered": {"value": "saved"}}
+
+    assert _dirty_when_started_with(name, steps=[{"name": "typed"}, {"name": "saved"}]) == [False, True, False]
+
+
+def test_a_page_without_a_form_starts_clean():
+    assert _dirty_when_started_with(steps=[{}]) == [False, False]
 
 
 def test_a_box_ticked_before_the_page_started_is_unsaved():

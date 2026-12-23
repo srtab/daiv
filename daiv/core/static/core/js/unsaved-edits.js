@@ -20,7 +20,10 @@
   /** Whether `control` holds something else than the server rendered, as the browser's own form reset works it out. */
   const isEdited = (control) => {
     const form = document.createElement("form");
-    form.append(control.cloneNode(true));
+    const copy = control.cloneNode(true);
+    // Firefox gives a detached control that has a `form` attribute no form at all.
+    copy.removeAttribute("form");
+    form.append(copy);
     form.reset();
     const [rendered] = form.elements;
     return control.value !== rendered.value || control.checked !== rendered.checked;
@@ -32,6 +35,8 @@
     _editedEarly: new Set(),
 
     _trackEdits() {
+      // A page its viewer may only read has no form.
+      if (!this.$refs.form) return;
       // A re-rendered rejected save holds edits the server never stored: it stays dirty.
       if (this.dirty) return;
       const early = this._editedControls().map((control) => [control, control.value, control.checked]);
