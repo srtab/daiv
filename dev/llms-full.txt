@@ -2349,7 +2349,7 @@ In both cases DAIV consolidates only if the last attempt was longer ago than the
 
 ## Read a repository's memory
 
-**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows whether the repository has a document (**Document** or **No document**), when it was last consolidated, how many observations are pending and how many exist in total. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**.
+**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**.
 
 Select a repository to open its page:
 
@@ -5857,7 +5857,7 @@ You cannot delete a built-in skill.
 
 1. On the **Skills** page, find the skill under **Custom skills**.
 2. Open its card menu and select **Delete**.
-3. Select **Delete skill**.
+3. In the dialog, select **Delete skill**.
 
 ## Run a skill on another model
 
@@ -6069,8 +6069,8 @@ DAIV removes the server and its stored headers permanently, and the form never s
 
 1. In the sidebar, select **Settings** → **MCP servers**.
 1. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
-1. Select **Delete**.
-1. On the confirmation page, select **Delete**.
+1. Open the **More actions** menu and select **Delete**.
+1. In the dialog, select **Delete**.
 1. Select **Add server**.
 1. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
 1. Select **Create server**.

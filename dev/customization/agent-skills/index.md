@@ -304,7 +304,7 @@ You cannot delete a built-in skill.
 
 1. On the **Skills** page, find the skill under **Custom skills**.
 2. Open its card menu and select **Delete**.
-3. Select **Delete skill**.
+3. In the dialog, select **Delete skill**.
 
 ## Run a skill on another model
 

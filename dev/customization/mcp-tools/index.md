@@ -185,8 +185,8 @@ DAIV removes the server and its stored headers permanently, and the form never s
 
 1. In the sidebar, select **Settings** → **MCP servers**.
 1. Select the server that the list marks **Shadowed by global**, and note its settings. Have its header values from your own records, because the form never shows them.
-1. Select **Delete**.
-1. On the confirmation page, select **Delete**.
+1. Open the **More actions** menu and select **Delete**.
+1. In the dialog, select **Delete**.
 1. Select **Add server**.
 1. Enter a **Name** that no global server uses, then re-enter the other settings and headers (see [Add a server](#add-a-server)).
 1. Select **Create server**.

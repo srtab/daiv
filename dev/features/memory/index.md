@@ -43,7 +43,7 @@ In both cases DAIV consolidates only if the last attempt was longer ago than the
 
 ## Read a repository's memory
 
-**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows whether the repository has a document (**Document** or **No document**), when it was last consolidated, how many observations are pending and how many exist in total. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**.
+**Memory**, in the sidebar's **Settings** menu under **Agent setup**, lists the repositories you can read that have memory activity. Each row shows how many observations the repository has in total, when it was last consolidated, how many observations are pending, and whether it has a document (**Document** or **No document**). The line above the rows counts the repositories listed, with and without a document. Search by repository name, or filter by **All**, **Document**, **No document** or **Pending**.
 
 Select a repository to open its page:
 
