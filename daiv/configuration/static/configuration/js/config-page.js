@@ -26,6 +26,9 @@
       init() {
         // A re-rendered rejected save holds edits the server never stored: it stays dirty.
         if (!this.dirty) document.addEventListener("alpine:initialized", () => this._trackEdits(), { once: true });
+        this.$watch("dirty", (dirty) => {
+          if (dirty) this.$nextTick(() => this._revealFocus());
+        });
         document.addEventListener("click", (event) => this._guardLink(event));
         window.addEventListener("submit", (event) => {
           if (!event.defaultPrevented && event.target === this.$refs.form) this._leaving = true;
@@ -48,6 +51,12 @@
 
       _serialize() {
         return JSON.stringify([...new FormData(this.$refs.form)].filter(([name]) => !isTransient(name)));
+      },
+
+      // The bar can rise over the field being typed in.
+      _revealFocus() {
+        const { activeElement } = document;
+        if (this.$refs.form.contains(activeElement)) activeElement.scrollIntoView({ block: "nearest" });
       },
 
       _guardLink(event) {

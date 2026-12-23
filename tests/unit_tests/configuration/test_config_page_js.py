@@ -41,8 +41,11 @@ const link = (href, extra = {}) => ({
 let submitted = 0;
 let asked = 0;
 const discardLink = link("https://daiv.test/config/agent/");
+let watcher;
+page.$watch = (key, fn) => { watcher = fn; };
+page.$nextTick = (fn) => fn();
 page.$refs = {
-  form: { ...target(), submit: () => { submitted += 1; } },
+  form: { ...target(), submit: () => { submitted += 1; }, contains: (el) => Boolean(el?.inForm) },
   leaveDialog: { showModal: () => { asked += 1; } },
   discard: discardLink,
 };
@@ -147,6 +150,21 @@ def test_a_submit_that_does_not_save_the_page_keeps_the_guard(submit):
 )
 def test_a_click_that_keeps_the_page_open_asks_nothing(act):
     assert _run(f"{act}; out(asked);", dirty=True) == 0
+
+
+@pytest.mark.parametrize(
+    ("in_form", "dirty", "scrolled"),
+    [("true", "true", [{"block": "nearest"}]), ("false", "true", []), ("true", "false", [])],
+    ids=["a-field", "elsewhere", "undone"],
+)
+def test_the_bar_does_not_rise_over_the_focused_field(in_form, dirty, scrolled):
+    body = f"""
+const calls = [];
+document.activeElement = {{ inForm: {in_form}, scrollIntoView: (options) => calls.push(options) }};
+watcher({dirty});
+out(calls);
+"""
+    assert _run(body) == scrolled
 
 
 def test_clearing_a_secret_submits_the_form_marked():
