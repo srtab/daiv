@@ -520,6 +520,24 @@ class TestConfirmLoginCodePage:
         assert landed.status_code == 200
         assert landed.request["PATH_INFO"] == reverse("account_login")
 
+    def test_a_code_typed_in_lowercase_signs_in(self):
+        from allauth.account.models import EmailAddress
+
+        user = User.objects.create_user(username="lower", email="lower@test.com", password="x")  # noqa: S106
+        EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
+        client = Client()
+        client.post(reverse("account_request_login_code"), {"email": user.email})
+        code = re.search(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b", mail.outbox[-1].body).group()
+
+        field = BeautifulSoup(client.get(reverse("account_confirm_login_code")).content, "html.parser").select_one(
+            "input[name=code]"
+        )
+        client.post(reverse("account_confirm_login_code"), {"code": code.lower()})
+
+        assert (field["inputmode"], field["autocapitalize"]) == ("text", "characters")
+        assert field["autocomplete"] == "one-time-code"
+        assert client.session["_auth_user_id"] == str(user.pk)
+
 
 @pytest.mark.django_db
 class TestSignInPagesInTheInstanceDefault:

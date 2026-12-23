@@ -24,7 +24,7 @@
             </div>
             <h2 class="empty-state__title">{% translate "Check your email" %}</h2>
             <p class="empty-state__body">
-                {% blocktranslate trimmed %}We sent a login code to your inbox.<br>Enter it below to continue.{% endblocktranslate %}
+                {% blocktranslate trimmed %}We sent a sign-in code to your inbox.<br>Enter it below to continue.{% endblocktranslate %}
             </p>
         </div>
 
@@ -42,7 +42,8 @@
                            value="{{ field.value|default:'' }}"
                            {% if field.field.required %}required{% endif %}
                            autocomplete="one-time-code"
-                           inputmode="numeric"
+                           inputmode="text"
+                           autocapitalize="characters"
                            placeholder="{% translate "Enter code" %}"
                            class="py-3.5 text-center font-mono text-lg font-semibold tracking-[0.3em] tabular-nums">
                 </div>
