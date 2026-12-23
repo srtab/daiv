@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:38+0000\n"
+"POT-Creation-Date: 2026-12-23 09:43+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -41,6 +41,12 @@ msgstr "Contas"
 
 msgid "You've been invited"
 msgstr "Recebeu um convite"
+
+msgid "Mine"
+msgstr "As minhas"
+
+msgid "Everyone"
+msgstr "Todos"
 
 msgid "Service account"
 msgstr "Conta de serviço"
@@ -86,6 +92,25 @@ msgstr "Usado nas páginas do DAIV, nas datas e números, e nos emails e notific
 #, python-format
 msgid "Instance default — %(language)s"
 msgstr "Predefinição da instância — %(language)s"
+
+msgid "Revoked"
+msgstr "Revogada"
+
+msgid "Expired"
+msgstr "Expirada"
+
+msgid "Owner inactive"
+msgstr "Proprietário inativo"
+
+#, python-format
+msgid "Expires in %(count)d day"
+msgid_plural "Expires in %(count)d days"
+msgstr[0] "Expira em %(count)d dia"
+msgstr[1] "Expira em %(count)d dias"
+
+msgctxt "API key"
+msgid "Active"
+msgstr "Ativa"
 
 msgid "Admin"
 msgstr "Administrador"
@@ -165,7 +190,7 @@ msgstr "Introduza o código"
 msgid "Check your email"
 msgstr "Verifique o seu email"
 
-msgid "We sent a login code to your inbox.<br>Enter it below to continue."
+msgid "We sent a sign-in code to your inbox.<br>Enter it below to continue."
 msgstr "Enviámos um código de autenticação para a sua caixa de entrada.<br>Introduza-o abaixo para continuar."
 
 msgid "Verify &amp; sign in"
@@ -174,8 +199,8 @@ msgstr "Verificar e iniciar sessão"
 msgid "Back to sign in"
 msgstr "Voltar ao início de sessão"
 
-msgid "Sign-In Code"
-msgstr "Código de Autenticação"
+msgid "Sign-in code"
+msgstr "Código de autenticação"
 
 msgid "Enter the code below in your open browser window to complete sign-in."
 msgstr "Introduza o código abaixo na janela do navegador para concluir a autenticação."
@@ -189,8 +214,8 @@ msgstr "O seu código de autenticação DAIV é:"
 msgid "Enter this code in your open browser window to complete sign-in."
 msgstr "Introduza este código na janela do navegador para concluir a autenticação."
 
-msgid "Your DAIV Sign-In Code"
-msgstr "O Seu Código de Autenticação DAIV"
+msgid "Your DAIV sign-in code"
+msgstr "O seu código de autenticação DAIV"
 
 msgid "Sign in"
 msgstr "Iniciar sessão"
@@ -255,7 +280,7 @@ msgstr "Iniciar sessão com email"
 msgid "Enter your email to sign in"
 msgstr "Introduza o seu email para iniciar sessão"
 
-msgid "Send login code"
+msgid "Send sign-in code"
 msgstr "Enviar código de autenticação"
 
 msgid "Sign up closed"
@@ -266,6 +291,44 @@ msgstr "O registo está fechado"
 
 msgid "Accounts on this instance are created by an administrator. Please reach out to your admin to request access."
 msgstr "As contas nesta instância são criadas por um administrador. Contacte o seu administrador para pedir acesso."
+
+#, python-format
+msgid "Expired %(date)s"
+msgstr "Expirou a %(date)s"
+
+#, python-format
+msgid "Expires %(date)s"
+msgstr "Expira a %(date)s"
+
+#, python-format
+msgid "Created %(ago)s ago"
+msgstr "Criada há %(ago)s"
+
+msgid "Owner"
+msgstr "Proprietário"
+
+msgid "You"
+msgstr "Eu"
+
+#, python-format
+msgid "More actions for %(name)s"
+msgstr "Mais ações para %(name)s"
+
+msgid "Revoke"
+msgstr "Revogar"
+
+#, python-format
+msgid "This permanently removes %(name)s, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name."
+msgstr "Isto remove permanentemente %(name)s, as suas chaves API, os seus servidores MCP, os seus agendamentos e a sua lista de repositórios com os respetivos subscritores. As suas sessões ficam sem proprietário. Os seus registos de gastos ficam, com o seu nome."
+
+msgid "Delete service account"
+msgstr "Eliminar conta de serviço"
+
+msgid "This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name."
+msgstr "Isto remove permanentemente a conta do utilizador, as suas chaves API e os seus restantes dados. Os seus registos de gastos ficam, com o seu nome."
+
+msgid "Delete user"
+msgstr "Eliminar utilizador"
 
 msgid "Your new API key"
 msgstr "A sua nova chave API"
@@ -280,11 +343,66 @@ msgid "Copied!"
 msgstr "Copiado!"
 
 #, python-format
+msgid "Revoke key '%(name)s'?"
+msgstr "Revogar a chave '%(name)s'?"
+
+msgid "DAIV rejects it at once, so anything that uses it stops working. This cannot be undone."
+msgstr "O DAIV rejeita-a de imediato, pelo que tudo o que a usa deixa de funcionar. Esta ação não pode ser anulada."
+
+#, python-format
 msgid "%(name)s (service account)"
 msgstr "%(name)s (conta de serviço)"
 
 msgid "No users found."
 msgstr "Nenhum utilizador encontrado."
+
+#, python-format
+msgid "Open %(name)s"
+msgstr "Abrir %(name)s"
+
+#, python-format
+msgid "%(counter)s repository"
+msgid_plural "%(counter)s repositories"
+msgstr[0] "%(counter)s repositório"
+msgstr[1] "%(counter)s repositórios"
+
+msgid "No repositories"
+msgstr "Sem repositórios"
+
+#, python-format
+msgid "%(counter)s API key"
+msgid_plural "%(counter)s API keys"
+msgstr[0] "%(counter)s chave API"
+msgstr[1] "%(counter)s chaves API"
+
+msgid "No API keys"
+msgstr "Sem chaves API"
+
+#, python-format
+msgid "Created %(date)s"
+msgstr "Criada a %(date)s"
+
+#, python-format
+msgid "Joined %(ago)s ago"
+msgstr "Aderiu há %(ago)s"
+
+msgid "Inactive"
+msgstr "Inativo"
+
+msgid "Can't run"
+msgstr "Não pode executar"
+
+msgid "Active"
+msgstr "Ativo"
+
+msgid "Manage"
+msgstr "Gerir"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "API keys"
+msgstr "Chaves API"
 
 msgid "Create and manage keys for programmatic access."
 msgstr "Crie e faça a gestão de chaves para acesso programático."
@@ -292,32 +410,44 @@ msgstr "Crie e faça a gestão de chaves para acesso programático."
 msgid "Create a new key"
 msgstr "Criar uma nova chave"
 
+msgid "Key name"
+msgstr "Nome da chave"
+
 msgid "Key name (e.g. CI/CD, local dev)"
 msgstr "Nome da chave (p. ex. CI/CD, desenvolvimento local)"
 
 msgid "Create key"
 msgstr "Criar chave"
 
-msgid "Revoked"
-msgstr "Revogada"
-
-msgid "Prefix:"
-msgstr "Prefixo:"
+msgid "Whose keys"
+msgstr "De quem são as chaves"
 
 #, python-format
-msgid "Created %(ago)s ago"
-msgstr "Criada há %(ago)s"
+msgid "%(counter)s key"
+msgid_plural "%(counter)s keys"
+msgstr[0] "%(counter)s chave"
+msgstr[1] "%(counter)s chaves"
 
 #, python-format
-msgid "Expires %(date)s"
-msgstr "Expira a %(date)s"
+msgctxt "API key"
+msgid "%(count)s active"
+msgstr "%(count)s ativas"
 
 #, python-format
-msgid "Revoke key '%(name)s'? This cannot be undone."
-msgstr "Revogar a chave '%(name)s'? Esta ação não pode ser anulada."
+msgid "%(count)s expiring soon"
+msgstr "%(count)s a expirar em breve"
 
-msgid "Revoke"
-msgstr "Revogar"
+#, python-format
+msgid "%(count)s expired"
+msgstr "%(count)s expiradas"
+
+#, python-format
+msgid "%(count)s with an inactive owner"
+msgstr "%(count)s com proprietário inativo"
+
+#, python-format
+msgid "%(count)s revoked"
+msgstr "%(count)s revogadas"
 
 msgid "No API keys yet."
 msgstr "Ainda não há chaves API."
@@ -393,18 +523,6 @@ msgstr "Dê-lhe o nome da integração, por exemplo RT."
 msgid "Next you add the repositories it may work on, its API keys and, if it needs them, its own MCP servers. It never gets an email, a role or a password."
 msgstr "A seguir, adicione os repositórios em que pode trabalhar, as suas chaves API e, se precisar, os seus próprios servidores MCP. Nunca recebe um email, uma função nem uma palavra-passe."
 
-msgid "Delete Service Account"
-msgstr "Eliminar Conta de Serviço"
-
-msgid "Delete User"
-msgstr "Eliminar Utilizador"
-
-msgid "Delete service account"
-msgstr "Eliminar conta de serviço"
-
-msgid "Delete user"
-msgstr "Eliminar utilizador"
-
 msgid "This action cannot be undone."
 msgstr "Esta ação não pode ser anulada."
 
@@ -413,21 +531,8 @@ msgid "Delete <strong>%(name)s</strong>?"
 msgstr "Eliminar <strong>%(name)s</strong>?"
 
 #, python-format
-msgid "This permanently removes %(name)s, its API keys, its MCP servers, its schedules and its repository list with its subscribers. Its sessions stay without an owner. Its spend records stay, under its name."
-msgstr "Isto remove permanentemente %(name)s, as suas chaves API, os seus servidores MCP, os seus agendamentos e a sua lista de repositórios com os respetivos subscritores. As suas sessões ficam sem proprietário. Os seus registos de gastos ficam, com o seu nome."
-
-#, python-format
 msgid "Are you sure you want to delete <strong>%(name)s</strong>?"
 msgstr "Tem a certeza de que pretende eliminar <strong>%(name)s</strong>?"
-
-msgid "This will permanently remove the user account, their API keys, and their other data. Their spend records stay, under their name."
-msgstr "Isto remove permanentemente a conta do utilizador, as suas chaves API e os seus restantes dados. Os seus registos de gastos ficam, com o seu nome."
-
-msgid "Edit User"
-msgstr "Editar Utilizador"
-
-msgid "Create User"
-msgstr "Criar Utilizador"
 
 msgid "Edit user"
 msgstr "Editar utilizador"
@@ -441,6 +546,9 @@ msgstr "Atualize %(email)s."
 
 msgid "Add a new user to DAIV. They will receive a welcome email."
 msgstr "Adicione um novo utilizador ao DAIV. Receberá um email de boas-vindas."
+
+msgid "More actions"
+msgstr "Mais ações"
 
 msgid "Name"
 msgstr "Nome"
@@ -460,9 +568,6 @@ msgstr "Função"
 msgid "Admins can manage users. Members can access the dashboard, API keys, and MCP."
 msgstr "Os administradores podem gerir utilizadores. Os membros podem aceder ao painel, às chaves API e ao MCP."
 
-msgid "Active"
-msgstr "Ativo"
-
 msgid "Inactive users cannot sign in."
 msgstr "Os utilizadores inativos não podem iniciar sessão."
 
@@ -475,12 +580,18 @@ msgstr "Chaves de acesso"
 msgid "Passkeys this user can sign in with. Removing one does not lock the user out — email sign-in always remains available."
 msgstr "Chaves de acesso com que este utilizador pode iniciar sessão. Remover uma não bloqueia o utilizador — o início de sessão por email continua sempre disponível."
 
-#, python-format
-msgid "Remove all passkeys for '%(email)s'? The user will be notified by email."
-msgstr "Remover todas as chaves de acesso de '%(email)s'? O utilizador será notificado por email."
+msgid "They can still sign in with an email code. DAIV notifies them by email."
+msgstr "O utilizador continua a poder iniciar sessão com um código por email. O DAIV notifica-o por email."
 
 msgid "Reset all"
 msgstr "Repor tudo"
+
+#, python-format
+msgid "Remove all passkeys for %(email)s?"
+msgstr "Remover todas as chaves de acesso de %(email)s?"
+
+msgid "Remove all"
+msgstr "Remover todas"
 
 #, python-format
 msgid "Added %(date)s"
@@ -491,17 +602,21 @@ msgid "Last used %(ago)s ago"
 msgstr "Usada pela última vez há %(ago)s"
 
 #, python-format
-msgid "Remove passkey '%(passkey)s' from '%(email)s'? The user will be notified by email."
-msgstr "Remover a chave de acesso '%(passkey)s' de '%(email)s'? O utilizador será notificado por email."
+msgid "Remove passkey %(passkey)s"
+msgstr "Remover a chave de acesso %(passkey)s"
 
 msgid "Remove"
 msgstr "Remover"
 
+#, python-format
+msgid "Remove passkey '%(passkey)s' from %(email)s?"
+msgstr "Remover a chave de acesso '%(passkey)s' de %(email)s?"
+
 msgid "No passkeys."
 msgstr "Sem chaves de acesso."
 
-msgid "The user can add one under Security &rarr; Passkeys."
-msgstr "O utilizador pode adicionar uma em Segurança &rarr; Chaves de acesso."
+msgid "The user can add one under Settings &rarr; You &rarr; Passkeys."
+msgstr "O utilizador pode adicionar uma em Definições &rarr; Pessoal &rarr; Chaves de acesso."
 
 msgid "Users"
 msgstr "Utilizadores"
@@ -509,8 +624,11 @@ msgstr "Utilizadores"
 msgid "Manage who has access to DAIV, and the service accounts integrations run as."
 msgstr "Faça a gestão de quem tem acesso ao DAIV e das contas de serviço com que as integrações correm."
 
-msgid "Search by name or email..."
-msgstr "Pesquisar por nome ou email..."
+msgid "Search users"
+msgstr "Pesquisar utilizadores"
+
+msgid "Search by name or email"
+msgstr "Pesquisar por nome ou email"
 
 msgid "Kind"
 msgstr "Tipo"
@@ -518,43 +636,23 @@ msgstr "Tipo"
 msgid "All"
 msgstr "Todos"
 
-msgid "Inactive"
-msgstr "Inativo"
-
-msgid "Can't run"
-msgstr "Não pode executar"
+#, python-format
+msgid "%(counter)s user"
+msgid_plural "%(counter)s users"
+msgstr[0] "%(counter)s utilizador"
+msgstr[1] "%(counter)s utilizadores"
 
 #, python-format
-msgid "%(counter)s repository"
-msgid_plural "%(counter)s repositories"
-msgstr[0] "%(counter)s repositório"
-msgstr[1] "%(counter)s repositórios"
-
-msgid "No repositories"
-msgstr "Sem repositórios"
+msgid "%(count)s active"
+msgstr "%(count)s ativos"
 
 #, python-format
-msgid "%(counter)s API key"
-msgid_plural "%(counter)s API keys"
-msgstr[0] "%(counter)s chave API"
-msgstr[1] "%(counter)s chaves API"
-
-msgid "No API keys"
-msgstr "Sem chaves API"
+msgid "%(count)s can't run"
+msgstr "%(count)s não podem executar"
 
 #, python-format
-msgid "Created %(date)s"
-msgstr "Criada a %(date)s"
-
-#, python-format
-msgid "Joined %(ago)s ago"
-msgstr "Aderiu há %(ago)s"
-
-msgid "Manage"
-msgstr "Gerir"
-
-msgid "Edit"
-msgstr "Editar"
+msgid "%(count)s inactive"
+msgstr "%(count)s inativos"
 
 msgid "No service accounts yet."
 msgstr "Ainda não há contas de serviço."
@@ -565,8 +663,8 @@ msgstr "Crie uma para cada integração que chama o DAIV."
 msgid "No users match your search."
 msgstr "Nenhum utilizador corresponde à sua pesquisa."
 
-msgid "No users yet."
-msgstr "Ainda não há utilizadores."
+msgid "Clear filters"
+msgstr "Limpar filtros"
 
 msgid "A new passkey was added"
 msgstr "Foi adicionada uma nova chave de acesso"
@@ -671,6 +769,10 @@ msgstr "Ainda não usada"
 
 msgid "Rename"
 msgstr "Mudar o nome"
+
+#, python-format
+msgid "Remove passkey '%(name)s'?"
+msgstr "Remover a chave de acesso '%(name)s'?"
 
 msgid "No passkeys yet."
 msgstr "Ainda não há chaves de acesso."
@@ -836,6 +938,7 @@ msgid "Removed %(count)d passkey from '%(email)s'. The user has been notified."
 msgid_plural "Removed %(count)d passkeys from '%(email)s'. The user has been notified."
 msgstr[0] "Removida %(count)d chave de acesso de '%(email)s'. O utilizador foi notificado."
 msgstr[1] "Removidas %(count)d chaves de acesso de '%(email)s'. O utilizador foi notificado."
+
 
 #~ msgid "User deleted."
 #~ msgstr "Utilizador eliminado."

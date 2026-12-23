@@ -23,6 +23,7 @@ T = TypeVar("T", bound="APIKey")
 SERVICE_ACCOUNT_Q = models.Q(kind="service")
 PERSON_Q = models.Q(kind="person")
 ACTIVE_ADMIN_Q = models.Q(role="admin", is_active=True)
+CANT_RUN_Q = SERVICE_ACCOUNT_Q & models.Q(is_active=True, default_model_failing_since__isnull=False)
 EXPIRES_SOON_DAYS = 14
 
 
@@ -42,6 +43,24 @@ class UserQuerySet(models.QuerySet["User"]):
         """Active users whose username, email or name holds ``query``, by username, as the user pickers list them."""
         holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
         return self.filter(holds, is_active=True).order_by("username")
+
+    def role_counts(self) -> dict[str, int]:
+        """How many users each choice of the Users page's role filter lists, ``all`` included."""
+        return self.aggregate(
+            all=models.Count("pk"),
+            admin=models.Count("pk", filter=PERSON_Q & models.Q(role="admin")),
+            member=models.Count("pk", filter=PERSON_Q & models.Q(role="member")),
+            service=models.Count("pk", filter=SERVICE_ACCOUNT_Q),
+        )
+
+    def status_counts(self) -> dict[str, int]:
+        """How many users are in each state a row shows, as ``User.is_active`` and ``User.cant_run`` tell them."""
+        counts = self.aggregate(
+            total=models.Count("pk"),
+            inactive=models.Count("pk", filter=models.Q(is_active=False)),
+            cant_run=models.Count("pk", filter=CANT_RUN_Q),
+        )
+        return {**counts, "active": counts["total"] - counts["inactive"] - counts["cant_run"]}
 
 
 class UserManager(DjangoUserManager["User"]):

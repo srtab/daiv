@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}
-Asks before deleting an MCP server. Context: `server`. `core/_delete_dialog.html` says how to open it.
+Asks before deleting an MCP server. Context: `server`. `core/_confirm_dialog.html` says how to open it.
 {% endcomment %}
 {% url 'mcp_connectors:delete' server.pk as action %}
 {% translate "This permanently removes the server and its stored headers. This cannot be undone." as body %}

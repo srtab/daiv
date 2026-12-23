@@ -1,4 +1,5 @@
 import logging
+from typing import TYPE_CHECKING
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,12 +12,12 @@ from django.urls import reverse, reverse_lazy
 from django.utils import translation
 from django.utils.translation import gettext, gettext_lazy, ngettext
 from django.views import View
-from django.views.generic import CreateView, DeleteView, FormView, ListView, TemplateView, UpdateView
+from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
-from accounts.filters import UserFilter
+from accounts.filters import APIKeyFilter, UserFilter
 from accounts.forms import (
     APIKeyCreateForm,
     PreferencesForm,
@@ -25,11 +26,16 @@ from accounts.forms import (
     UserCreateForm,
     UserUpdateForm,
 )
+from accounts.listing import APIKeyList
 from accounts.models import APIKey, User
 from accounts.subscribers import RepositorySubscribers
 from codebase.base import normalize_repo_id
 from codebase.models import ServiceAccountRepository
 from core.mixins import AdminRequiredMixin, BreadcrumbMixin
+from core.utils import safe_next
+
+if TYPE_CHECKING:
+    from accounts.managers import UserQuerySet
 
 logger = logging.getLogger(__name__)
 
@@ -91,23 +97,26 @@ class ServiceAccountSubscriberPickerView(AdminRequiredMixin, TemplateView):
         return context
 
 
-class APIKeyListView(LoginRequiredMixin, ListView):
+class APIKeyListView(LoginRequiredMixin, FilterView):
     model = APIKey
+    filterset_class = APIKeyFilter
     template_name = "accounts/api_keys.html"
     context_object_name = "api_keys"
     paginate_by = 25
-
-    def get_queryset(self):
-        qs = super().get_queryset().order_by("revoked", "-created")
-        if self.request.user.is_admin:
-            return qs.select_related("user")
-        return qs.filter(user=self.request.user)
+    strict = False
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["new_key"] = self.request.session.pop("new_api_key", None)
-        context["form"] = APIKeyCreateForm()
-        context["is_admin"] = self.request.user.is_admin
+        is_admin = self.request.user.is_admin
+        key_list = APIKeyList(self.filterset.qs)
+        context.update(
+            new_key=self.request.session.pop("new_api_key", None),
+            is_admin=is_admin,
+            scope=self.filterset.selected_scope,
+            scope_counts=self.filterset.scope_counts() if is_admin else None,
+            summary=key_list.summary(),
+            key_rows=key_list.rows(context["api_keys"]),
+        )
         return context
 
 
@@ -165,7 +174,7 @@ class APIKeyRevokeView(LoginRequiredMixin, View):
             messages.error(request, gettext("API key not found."))
         else:
             APIKeyActions(request).revoke(api_key)
-        return redirect("api_keys")
+        return redirect(safe_next(request, reverse("api_keys")))
 
 
 class PreferencesView(LoginRequiredMixin, UpdateView):
@@ -200,7 +209,8 @@ class UserListView(AdminRequiredMixin, FilterView):
     # Invalid URL params (e.g. ?role=bogus) drop silently instead of blanking the list.
     strict = False
 
-    def get_queryset(self):
+    @staticmethod
+    def _with_access_counts(users: UserQuerySet) -> UserQuerySet:
         usable = Q(api_keys__in=APIKey.objects.get_usable_keys())
         # A subquery, not a second Count: joining another relation would multiply the key count.
         listed = (
@@ -212,18 +222,19 @@ class UserListView(AdminRequiredMixin, FilterView):
             .annotate(count=Count("pk"))
             .values("count")
         )
-        return (
-            super()
-            .get_queryset()
-            .annotate(usable_key_count=Count("api_keys", filter=usable), repository_count=Coalesce(Subquery(listed), 0))
+        return users.annotate(
+            usable_key_count=Count("api_keys", filter=usable), repository_count=Coalesce(Subquery(listed), 0)
         )
 
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        form = context["filter"].form
-        cleaned = form.cleaned_data if form.is_valid() else {}
-        context["search_query"] = cleaned.get("q") or ""
-        context["current_role"] = cleaned.get("role") or ""
+        matches = self.filterset.qs
+        context = super().get_context_data(**{**kwargs, "object_list": self._with_access_counts(matches)})
+        context.update(
+            search_query=self.filterset.cleaned("q"),
+            current_role=self.filterset.cleaned("role"),
+            role_counts=self.filterset.qs_without_role.role_counts(),
+            summary=matches.status_counts(),
+        )
         return context
 
 

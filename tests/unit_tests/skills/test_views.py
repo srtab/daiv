@@ -163,13 +163,13 @@ def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(client, admin
 
     delete_url = reverse("skills:delete", args=["demo"])
     link = soup.select_one(f'a[href="{delete_url}"]')
-    assert "$refs.deleteDialog.showModal()" in link["@click.prevent"]
-    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="deleteDialog"]')
+    assert "$refs.confirmDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="confirmDialog"]')
     assert "recycle bin for 24 hours" in dialog.select_one(".confirm-dialog__body").get_text()
     assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
     form = dialog.select_one('form[method="post"]')
     assert form["action"] == delete_url
-    assert dialog.select_one(".confirm-dialog__button--danger")["form"] == form["id"]
+    assert form.select_one(".confirm-dialog__button--danger").get("formmethod") is None
 
 
 @pytest.mark.django_db

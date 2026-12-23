@@ -587,7 +587,8 @@ icon takes `empty-state__icon--fail`. The signed-out pages use the same `__icon`
 
 A small yes/no question before a destructive action, on the native `<dialog>` opened with
 `showModal()`, which gives the focus trap, `Esc` and the inert page for free. Classes are in
-`input.css`; the session page's Archive (`sessions/_session_topbar.html`) is the reference:
+`input.css`. A dialog whose action is a plain POST includes `core/_confirm_dialog.html`; one
+that runs a script follows the session page's Archive (`sessions/_session_topbar.html`):
 
 ```html
 <dialog id="…" class="confirm-dialog" aria-labelledby="…-title" aria-describedby="…-body">
@@ -603,8 +604,8 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
 fade in (see [Motion](#motion)).
 
-A delete that posts to an endpoint includes `core/_delete_dialog.html`, which joins the danger button to
-its own POST form; `skills/_delete_dialog.html` is an example.
+A delete includes `core/_delete_dialog.html`, the same dialog asking "Delete *name*?";
+`skills/_delete_dialog.html` is an example.
 
 ### Page Header
 
@@ -1340,8 +1341,7 @@ inline, Alpine and deferred script can call `gettext`, `ngettext`, `pgettext`, `
   must translate the same everywhere, in the same shape (`gettext` or `ngettext`). Where it can't,
   give it a context with `pgettext` or `npgettext`.
 - **Templates mark what they render.** A template marks only its own markup and Alpine expressions.
-  Text for an inline script goes through `{% translate … as name %}` and `|escapejs`; text for
-  `confirm()` sits in a `data-confirm` attribute that the handler reads.
+  Text for an inline script goes through `{% translate … as name %}` and `|escapejs`.
 - **Pass `PAGE_LANG` to every `Intl` and `toLocale*` call**, never the browser's language. Numbers
   use `Intl.NumberFormat(PAGE_LANG)` and relative times `Intl.RelativeTimeFormat(PAGE_LANG)`.
 - **Dates use named formats.** In a template, `|date:"DATE_FORMAT"` (or `DATETIME_FORMAT`,

@@ -8,12 +8,13 @@ from django.utils.translation import gettext_lazy as _
 import django_filters
 
 from accounts.models import User
+from core.filters import ParamFilterSet
 from mcp_connectors.models import MCPServer
 
 SCOPE_CHOICES = (("global", _("Global")), ("personal", _("Personal")))
 
 
-class MCPServerFilter(django_filters.FilterSet):
+class MCPServerFilter(ParamFilterSet):
     """The single server list's query: what the viewer may see, narrowed by ``q``, ``scope``
     and (admins only) ``owner``. A member's URL search never reaches a global server's URL."""
 
@@ -47,13 +48,6 @@ class MCPServerFilter(django_filters.FilterSet):
         if self.owner_user is None:
             return queryset
         return queryset.global_or_owned_by(self.owner_user)
-
-    def cleaned(self, name: str) -> str:
-        """``name``'s cleaned value, kept when another parameter is invalid; "" when absent or invalid."""
-        if not self.is_bound:
-            return ""
-        self.form.is_valid()
-        return self.form.cleaned_data.get(name) or ""
 
     @cached_property
     def owner_user(self) -> User | None:

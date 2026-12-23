@@ -21,7 +21,7 @@
                         {% translate "Download zip" %}
                     </a>
                     <a href="{% url 'skills:delete' skill.name %}"
-                       @click.prevent="open = false; $refs.menuButton.focus(); $refs.deleteDialog.showModal()"
+                       @click.prevent="open = false; $refs.menuButton.focus(); $refs.confirmDialog.showModal()"
                        class="card__menu-item card__menu-item--danger">
                         {% icon "trash" "h-4 w-4 shrink-0" %}
                         {% translate "Delete" %}

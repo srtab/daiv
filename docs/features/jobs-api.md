@@ -41,9 +41,9 @@ Replace `<username>` with the username of the key's owner. The command prints th
 !!! warning
     Revoking a key cannot be undone. The key stops authenticating immediately on every API surface, so any script or client that uses it fails until you give it another key.
 
-To stop a key from working, select **Revoke** next to it on the **API keys** page.
+To stop a key from working, open the menu on its row on the **API keys** page, select **Revoke**, then select **Revoke** in the dialog.
 
-Admins see every user's keys; other users see their own.
+The page lists your own keys. Admins can select **Everyone** to see every user's keys.
 
 ## Authenticate a request
 

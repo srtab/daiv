@@ -2121,9 +2121,18 @@ class TestServiceAccountDetailView:
             "[x-data^=serviceAccountPage] dialog[x-ref=deactivateDialog] .confirm-dialog__button--danger"
         )
         assert danger["@click"] == "$el.closest('dialog').close(); setActive(false)"
-        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
-        assert revoke["onclick"] == "return confirm(this.dataset.confirm)"
-        assert revoke["data-confirm"].endswith("? This cannot be undone.")
+        revoke = soup.select_one("[data-testid=api-key-row] dialog.confirm-dialog")
+        assert revoke.h2.get_text() == "Revoke key 'RT production'?"
+        assert revoke.form["action"] == reverse(
+            "service_account_api_key_revoke", args=[service_account.pk, APIKey.objects.get().pk]
+        )
+
+    def test_delete_asks_on_the_page_and_posts_to_the_delete_page(self, admin_client, service_account):
+        soup = BeautifulSoup(_service_account_page(admin_client, service_account).content, "html.parser")
+
+        delete = soup.select_one("dialog#delete-user")
+        assert delete.form["action"] == reverse("user_delete", args=[service_account.pk])
+        assert delete.h2.get_text() == "Delete RT?"
 
     def test_every_name_copy_follows_a_rename(self, admin_client, service_account):
         response = _service_account_page(admin_client, service_account)
@@ -2134,7 +2143,7 @@ class TestServiceAccountDetailView:
             "RT",
             "$el.textContent = $event.detail.name",
         )
-        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 16
+        assert len(soup.select("[x-data^=serviceAccountPage] span[x-text='saved']")) == 18
         assert soup.select_one("[x-data^=serviceAccountPage] #id_key_name")[":placeholder"] == "keyPlaceholder"
 
     def test_shows_no_role_or_email_field(self, admin_client, service_account):

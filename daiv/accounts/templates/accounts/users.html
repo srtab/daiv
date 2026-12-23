@@ -17,98 +17,67 @@
     </div>
 </div>
 
-<!-- Search & filter -->
-<div class="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-    <form method="get" class="flex-1 sm:max-w-sm">
+<div class="filter-toolbar mt-8">
+    <form method="get" role="search" class="mcp-list__search">
+        <span class="filter-search__icon">{% icon "magnifying-glass" "h-4 w-4" %}</span>
+        <label for="user-search" class="sr-only">{% translate "Search users" %}</label>
+        <input type="text" id="user-search" name="q" value="{{ search_query }}" class="filter-search"
+               placeholder="{% translate 'Search by name or email' %}">
         {% if current_role %}<input type="hidden" name="role" value="{{ current_role }}">{% endif %}
-        <input type="text" name="q" value="{{ search_query }}"
-               placeholder="{% translate 'Search by name or email...' %}" aria-label="{% translate 'Search by name or email...' %}">
     </form>
-    <nav aria-label="{% translate "Kind" %}" class="segmented-nav self-start sm:self-auto">
-        <a href="?{% if search_query %}q={{ search_query|urlencode }}{% endif %}"
-           class="segmented-nav__item"{% if not current_role %} aria-current="page"{% endif %}>
-            {% translate "All" %}
+    <nav class="segmented-nav" aria-label="{% translate "Kind" %}">
+        <a href="{% querystring role=None page=None %}" class="segmented-nav__item"{% if not current_role %} aria-current="page"{% endif %}>
+            {% translate "All" %}<span class="segmented-nav__count">{{ role_counts.all }}</span>
         </a>
-        <a href="?role=admin{% if search_query %}&q={{ search_query|urlencode }}{% endif %}"
-           class="segmented-nav__item"{% if current_role == 'admin' %} aria-current="page"{% endif %}>
-            {% translate "Admin" %}
+        <a href="{% querystring role='admin' page=None %}" class="segmented-nav__item"{% if current_role == 'admin' %} aria-current="page"{% endif %}>
+            {% translate "Admin" %}<span class="segmented-nav__count">{{ role_counts.admin }}</span>
         </a>
-        <a href="?role=member{% if search_query %}&q={{ search_query|urlencode }}{% endif %}"
-           class="segmented-nav__item"{% if current_role == 'member' %} aria-current="page"{% endif %}>
-            {% translate "Member" %}
+        <a href="{% querystring role='member' page=None %}" class="segmented-nav__item"{% if current_role == 'member' %} aria-current="page"{% endif %}>
+            {% translate "Member" %}<span class="segmented-nav__count">{{ role_counts.member }}</span>
         </a>
-        <a href="?role=service{% if search_query %}&q={{ search_query|urlencode }}{% endif %}"
-           class="segmented-nav__item"{% if current_role == 'service' %} aria-current="page"{% endif %}>
-            {% translate "Service account" %}
+        <a href="{% querystring role='service' page=None %}" class="segmented-nav__item"{% if current_role == 'service' %} aria-current="page"{% endif %}>
+            {% translate "Service account" %}<span class="segmented-nav__count">{{ role_counts.service }}</span>
         </a>
     </nav>
 </div>
 
-<!-- User list -->
-<div class="mt-6">
-    {% if users %}
-    <div class="divide-y divide-border overflow-hidden panel-list">
-        {% for u in users %}
-        <div class="flex items-center justify-between px-6 py-4 {% if not u.is_active %}opacity-50{% endif %}" data-testid="user-row">
-            <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-3">
-                    {% if u.is_service_account %}
-                    <span class="text-[15px] font-medium text-text-strong">{{ u.name }}</span>
-                    <span class="meta-pill inline-flex items-center gap-1.5">{% icon "cpu-chip" "h-3.5 w-3.5" %}{% translate "Service account" %}</span>
-                    {% else %}
-                    <span class="text-[15px] font-medium text-text-strong">{{ u.name|default:u.email }}</span>
-                    {% if u.role == 'admin' %}
-                    <span class="meta-pill">{% translate "Admin" %}</span>
-                    {% else %}
-                    <span class="meta-pill text-text-muted">{% translate "Member" %}</span>
-                    {% endif %}
-                    {% endif %}
-                    {% if not u.is_active %}
-                    <span class="status-badge status-badge-failed">{% translate "Inactive" %}</span>
-                    {% elif u.cant_run %}
-                    <span class="status-badge status-badge-failed">{% translate "Can't run" %}</span>
-                    {% endif %}
-                </div>
-                <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
-                    {% if u.is_service_account %}
-                    <span>{% if u.repository_count %}{% blocktranslate count counter=u.repository_count %}{{ counter }} repository{% plural %}{{ counter }} repositories{% endblocktranslate %}{% else %}{% translate "No repositories" %}{% endif %}</span>
-                    <span>&middot;</span>
-                    <span>{% if u.usable_key_count %}{% blocktranslate count counter=u.usable_key_count %}{{ counter }} API key{% plural %}{{ counter }} API keys{% endblocktranslate %}{% else %}{% translate "No API keys" %}{% endif %}</span>
-                    <span>&middot;</span>
-                    <span>{% blocktranslate with date=u.date_joined|date:"DATE_FORMAT" %}Created {{ date }}{% endblocktranslate %}</span>
-                    {% else %}
-                    <span>{{ u.email }}</span>
-                    <span>&middot;</span>
-                    <span>{% blocktranslate with ago=u.date_joined|timesince %}Joined {{ ago }} ago{% endblocktranslate %}</span>
-                    {% endif %}
-                </div>
-            </div>
-            {% if u.is_service_account %}
-            <a href="{% url 'service_account_detail' u.pk %}" class="btn-secondary btn-sm">{% translate "Manage" %}</a>
-            {% else %}
-            <a href="{% url 'user_update' u.pk %}"
-               class="btn-secondary btn-sm">
-                {% translate "Edit" %}
-            </a>
+{% if users %}
+<section class="panel-list mt-4" aria-label="{% translate "Users" %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=summary.total %}{{ counter }} user{% plural %}{{ counter }} users{% endblocktranslate %}
+        </p>
+        <p class="list-summary__counts">
+            {% if summary.active %}
+            <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.active %}{{ count }} active{% endblocktranslate %}</span>
             {% endif %}
-        </div>
-        {% endfor %}
-    </div>
-    {% include "core/_pagination.html" %}
-    {% elif current_role == 'service' and not search_query %}
-    <div class="empty-state">
-        <div class="empty-state__icon">{% icon "cpu-chip" "h-6 w-6 text-text-muted" %}</div>
-        <p class="empty-state__title">{% translate "No service accounts yet." %}</p>
-        <p class="empty-state__body">{% translate "Create one for each integration that calls DAIV." %}</p>
-        <a href="{% url 'service_account_create' %}" class="btn-secondary mt-5">{% translate "Create service account" %}</a>
-    </div>
-    {% else %}
-    <div class="empty-state">
-        <div class="empty-state__icon">{% icon "users" "h-6 w-6 text-text-muted" %}</div>
-        <p class="empty-state__title">
-            {% if search_query or current_role %}{% translate "No users match your search." %}{% else %}{% translate "No users yet." %}{% endif %}
+            {% if summary.cant_run %}
+            <span class="list-summary__count"><span class="status-dot status-dot-failed"></span>{% blocktranslate with count=summary.cant_run %}{{ count }} can't run{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.inactive %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.inactive %}{{ count }} inactive{% endblocktranslate %}</span>
+            {% endif %}
         </p>
     </div>
-    {% endif %}
+    <div>
+        {% for u in users %}
+        {% include "accounts/_user_row.html" %}
+        {% endfor %}
+    </div>
+</section>
+{% include "core/_pagination.html" %}
+{% elif current_role == 'service' and not search_query %}
+<div class="empty-state mt-4">
+    <div class="empty-state__icon">{% icon "cpu-chip" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No service accounts yet." %}</p>
+    <p class="empty-state__body">{% translate "Create one for each integration that calls DAIV." %}</p>
+    <a href="{% url 'service_account_create' %}" class="btn-secondary mt-5">{% translate "Create service account" %}</a>
 </div>
+{% else %}
+<div class="empty-state empty-state--compact mt-4">
+    <div class="empty-state__icon">{% icon "magnifying-glass" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No users match your search." %}</p>
+    <a href="{% url 'user_list' %}" class="btn-secondary btn-sm mt-4">{% translate "Clear filters" %}</a>
+</div>
+{% endif %}
 {% endblock app_content %}

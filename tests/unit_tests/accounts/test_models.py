@@ -7,6 +7,7 @@ from django.utils import timezone
 
 import pytest
 
+from accounts.managers import CANT_RUN_Q
 from accounts.models import APIKey, Kind, Role, User
 
 
@@ -126,7 +127,10 @@ class TestAccountDefaults:
         service_account.is_active = is_active
         service_account.default_model_failing_since = timezone.now() if failing else None
 
+        service_account.save()
+
         assert service_account.cant_run is expected
+        assert User.objects.filter(CANT_RUN_Q).exists() is expected
 
 
 @pytest.mark.django_db
