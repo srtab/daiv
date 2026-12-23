@@ -81,15 +81,21 @@ class AccountAdapter(DefaultAccountAdapter):
 
     def send_mail(self, template_prefix, email, context):
         """Write the email in its reader's language: ``context["user"]``'s, else that of the user confirming access
-        or signing in, else the instance default."""
+        or signing in, else the instance default. A sign-in code the mail server refuses is only logged: an error
+        would tell which addresses have an account."""
         from accounts.models import User
 
         reader = context.get("user") or (
             context["request"].user if context.get("reauthentication") else User.objects.by_email(email)
         )
         language = reader.reader_language if reader is not None else site_settings.reader_language()
-        with translation.override(language):
-            super().send_mail(template_prefix, email, context)
+        try:
+            with translation.override(language):
+                super().send_mail(template_prefix, email, context)
+        except OSError:
+            if template_prefix != "account/email/login_code" or context["reauthentication"]:
+                raise
+            logger.exception("Failed to email a sign-in code to user pk=%s", reader and reader.pk)
 
     def send_notification_mail(self, template_prefix, user, context=None, email=None):
         """

@@ -16,8 +16,6 @@ from django.views import View
 from django.views.generic import CreateView, DeleteView, FormView, TemplateView, UpdateView
 
 from allauth.account import views as account_views
-from allauth.account.views._authentication_by_code import BaseConfirmAuthenticationCodeView
-from allauth.mfa.webauthn.views import AddWebAuthnView
 from django_filters.views import FilterView
 
 from accounts.emails import send_welcome_email
@@ -475,19 +473,9 @@ class UserPasskeysResetView(AdminRequiredMixin, View):
         return redirect("user_update", pk=user.pk)
 
 
-class AddPasskeyView(AddWebAuthnView):
-    """allauth's page, which refuses a user while any ``EmailAddress`` of theirs is unverified: only the one on their
-    account counts here."""
-
-    def dispatch(self, request, *args, **kwargs):
-        if request.user.is_authenticated:
-            request.user.forget_other_addresses()
-        return super().dispatch(request, *args, **kwargs)
-
-
 class SignInCodeMixin:
-    """Returns to the sign-in page, saying so, when the mail server can't be reached. A code it refuses is only logged:
-    the answer is the one an address without an account gets, or it would tell which addresses have one."""
+    """Returns to the sign-in page, saying so, when the mail server can't be reached. It checks for every address, or
+    the answer would tell which have an account."""
 
     def form_valid(self, form):
         try:
@@ -497,12 +485,7 @@ class SignInCodeMixin:
             logger.exception("Failed to reach the mail server to send a sign-in code")
             messages.error(self.request, CODE_NOT_SENT)
             return redirect(self.passthrough_next_url(reverse("account_login")))
-        try:
-            return super().form_valid(form)
-        except OSError:
-            logger.exception("Failed to email a sign-in code to user pk=%s", form.user and form.user.pk)
-            form.user = form._user = None
-            return super().form_valid(form)
+        return super().form_valid(form)
 
 
 class LoginView(SignInCodeMixin, account_views.LoginView):
@@ -525,31 +508,28 @@ class RequestReauthenticationCodeView(account_views.RequestReauthenticationCodeV
             return self.form_invalid(form)
 
 
-class CurrentAddressCodeView(BaseConfirmAuthenticationCodeView):
-    """Drops a pending code once its address is no longer the account's; allauth would accept it until it expires.
-
-    A base listed after allauth's view, whose ``dispatch`` loads the code before calling this one.
-    """
+class CurrentAddressCodeMixin:
+    """Refuses a code whose address is no longer the account's; allauth would accept it until it expires."""
 
     request_url_name: str
 
-    def dispatch(self, request, *args, **kwargs):
-        user, sent_to = self._process.user, self._process.state.get("email", "")
-        if user and sent_to.lower() != (user.email or "").lower():
+    def form_valid(self, form):
+        user = self._process.user
+        if user and self._process.state["email"].lower() != user.email.lower():
             self._process.abort()
-            # Signed out, the message would tell whoever typed the address that an account had it.
-            if request.user.is_authenticated:
+            # Signed out, the message would tell whoever reads the old mailbox that the account moved to another.
+            if self.request.user.is_authenticated:
                 messages.error(
-                    request,
+                    self.request,
                     gettext("Your account's email address changed, so that code no longer works. Get a new one."),
                 )
             return redirect(self.passthrough_next_url(reverse(self.request_url_name)))
-        return super().dispatch(request, *args, **kwargs)
+        return super().form_valid(form)
 
 
-class ConfirmLoginCodeView(account_views.ConfirmLoginCodeView, CurrentAddressCodeView):
+class ConfirmLoginCodeView(CurrentAddressCodeMixin, account_views.ConfirmLoginCodeView):
     request_url_name = "account_request_login_code"
 
 
-class ConfirmReauthenticationCodeView(account_views.ConfirmReauthenticationCodeView, CurrentAddressCodeView):
+class ConfirmReauthenticationCodeView(CurrentAddressCodeMixin, account_views.ConfirmReauthenticationCodeView):
     request_url_name = "account_request_reauthentication_code"

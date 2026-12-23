@@ -7,7 +7,6 @@ from allauth.urls import build_provider_urlpatterns
 
 from accounts.socialaccount import oauth2_callback, oauth2_login
 from accounts.views import (
-    AddPasskeyView,
     ConfirmLoginCodeView,
     ConfirmReauthenticationCodeView,
     LoginView,
@@ -52,7 +51,6 @@ urlpatterns = [
         "mfa/",
         include([
             path("", RedirectView.as_view(pattern_name="mfa_list_webauthn", permanent=False), name="mfa_index"),
-            path("webauthn/add/", AddPasskeyView.as_view(), name="mfa_add_webauthn"),
             path("", include("allauth.mfa.urls")),
         ]),
     ),

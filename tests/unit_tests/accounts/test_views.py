@@ -25,10 +25,14 @@ from accounts.models import APIKey, Kind, Role, User
 from codebase.base import GitPlatform
 from codebase.conf import settings as codebase_settings
 from codebase.models import RepositoryAccess, ServiceAccountRepository
-from tests.unit_tests.conftest import choose_language, emailed_code, sign_in_by_code
+from tests.unit_tests.conftest import choose_language, create_passkey, emailed_code, sign_in_by_code
 from tests.unit_tests.htmltree import TextByTestId
 from tests.unit_tests.sessions.conftest import make_run, subscribe
 from tests.unit_tests.translation_stub import catalog, shipped
+
+on_both_sign_in_pages = pytest.mark.parametrize(
+    ("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")]
+)
 
 
 @pytest.fixture
@@ -53,12 +57,6 @@ def _create_api_key(user, name="test-key"):
     key, prefix, hashed_key = gen.generate()
     api_key = APIKey.objects.create(user=user, name=name, prefix=prefix, hashed_key=hashed_key)
     return api_key, key
-
-
-def _create_passkey(user, name="My key"):
-    return Authenticator.objects.create(
-        user=user, type=Authenticator.Type.WEBAUTHN, data={"name": name, "credential": {}}
-    )
 
 
 def _submit_form(client, page, form, **values):
@@ -460,7 +458,7 @@ class TestUserUpdateView:
             assert poked == {member_user.pk, admin_user.pk}
 
     def test_deleting_and_removing_passkeys_each_ask_in_a_dialog(self, admin_client, member_user):
-        passkey = _create_passkey(member_user, name="O'Brien's <key>")
+        passkey = create_passkey(member_user, name="O'Brien's <key>")
 
         page = admin_client.get(reverse("user_update", args=[member_user.pk]))
 
@@ -474,7 +472,7 @@ class TestUserUpdateView:
         }
 
     def test_passkeys_in_context(self, admin_client, member_user):
-        _create_passkey(member_user, name="alice-key")
+        create_passkey(member_user, name="alice-key")
         response = admin_client.get(reverse("user_update", kwargs={"pk": member_user.pk}))
         assert response.status_code == 200
         assert "alice-key" in response.content.decode()
@@ -591,7 +589,7 @@ class TestPasskeyLogin:
         # alternative sign-in method here, not a second factor.
         EmailAddress.objects.create(user=member_user, email=member_user.email, verified=True, primary=True)
         if with_passkey:
-            _create_passkey(member_user)
+            create_passkey(member_user)
 
         response = sign_in_by_code(Client(), member_user.email)
 
@@ -679,7 +677,7 @@ class TestPasskeyManagementPages:
         assert reverse("account_login") in response.url
 
     def test_list_shows_own_passkeys(self, member_client, member_user):
-        _create_passkey(member_user, name="alice-key")
+        create_passkey(member_user, name="alice-key")
         response = member_client.get(reverse("mfa_list_webauthn"))
         assert response.status_code == 200
         content = response.content.decode()
@@ -689,7 +687,7 @@ class TestPasskeyManagementPages:
     def test_removing_one_asks_in_a_dialog_and_links_the_page_that_asks_without_a_script(
         self, member_client, member_user
     ):
-        url = reverse("mfa_remove_webauthn", args=[_create_passkey(member_user, name="alice-key").pk])
+        url = reverse("mfa_remove_webauthn", args=[create_passkey(member_user, name="alice-key").pk])
 
         soup = BeautifulSoup(member_client.get(reverse("mfa_list_webauthn")).content, "html.parser")
 
@@ -756,7 +754,7 @@ class TestPasskeyReauthenticationByCode:
         assert 'id="mfa_webauthn_add"' in landed.content.decode()
 
     def test_a_suspended_removal_resumes_after_the_code(self, client_signed_in_by_code, passwordless_user):
-        passkey = _create_passkey(passwordless_user)
+        passkey = create_passkey(passwordless_user)
         request_page = client_signed_in_by_code.post(reverse("mfa_remove_webauthn", args=[passkey.pk]), follow=True)
         assert Authenticator.objects.filter(pk=passkey.pk).exists()
 
@@ -766,7 +764,7 @@ class TestPasskeyReauthenticationByCode:
         assert not Authenticator.objects.filter(pk=passkey.pk).exists()
 
     def test_a_cancelled_removal_is_not_replayed(self, client_signed_in_by_code, passwordless_user):
-        passkey = _create_passkey(passwordless_user)
+        passkey = create_passkey(passwordless_user)
         remove_url = reverse("mfa_remove_webauthn", args=[passkey.pk])
         client_signed_in_by_code.post(remove_url, follow=True)
         client_signed_in_by_code.get(reverse("mfa_list_webauthn"))
@@ -801,14 +799,6 @@ class TestPasskeyReauthenticationByCode:
         self._submit(client_signed_in_by_code, request_page)
         assert mail.outbox[-1].to == [passwordless_user.email]
 
-    def test_an_unverified_second_address_does_not_stop_a_passkey(self, client_signed_in_by_code, passwordless_user):
-        EmailAddress.objects.create(user=passwordless_user, email=f"second-{passwordless_user.email}")
-
-        request_page = client_signed_in_by_code.get(reverse("mfa_add_webauthn"), follow=True)
-
-        landed = self._confirm_with_code(client_signed_in_by_code, request_page)
-        assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
-
     def test_the_added_notice_goes_to_the_accounts_address(self, client_signed_in_by_code, passwordless_user):
         former = f"former-{passwordless_user.email}"
         EmailAddress.objects.create(user=passwordless_user, email=former, verified=True, primary=True)
@@ -827,7 +817,7 @@ class TestPasskeyReauthenticationByCode:
         assert mail.outbox[-1].to == [passwordless_user.email]
 
     def _change_address(self, admin_client, user, email):
-        admin_client.post(
+        return admin_client.post(
             reverse("user_update", args=[user.pk]),
             {"name": "", "email": email, "role": Role.MEMBER, "is_active": "true"},
         )
@@ -865,6 +855,18 @@ class TestPasskeyReauthenticationByCode:
         assert "_auth_user_id" not in client.session
         assert not any("address changed" in str(message) for message in get_messages(response.wsgi_request))
 
+    def test_a_replaced_address_is_answered_like_one_without_an_account(self, admin_client, passwordless_user):
+        old = passwordless_user.email
+        known, unknown = Client(), Client()
+        known.post(reverse("account_request_login_code"), {"email": old})
+        unknown.post(reverse("account_request_login_code"), {"email": "nobody@test.com"})
+        self._change_address(admin_client, passwordless_user, f"new-{old}")
+
+        for client in (known, unknown):
+            response = client.post(reverse("account_confirm_login_code"), {"code": "WRONG"})
+            assert response.status_code == 200
+            assert response.context["form"].errors == {"code": ["Incorrect code."]}
+
     def test_a_code_still_works_after_an_edit_that_keeps_the_address(self, admin_client, passwordless_user):
         client = Client()
         client.post(reverse("account_request_login_code"), {"email": passwordless_user.email.upper()})
@@ -877,7 +879,7 @@ class TestPasskeyReauthenticationByCode:
     def test_a_code_that_cannot_be_emailed_says_so_and_can_be_retried(
         self, client_signed_in_by_code, passwordless_user, caplog
     ):
-        passkey = _create_passkey(passwordless_user)
+        passkey = create_passkey(passwordless_user)
         remove_url = reverse("mfa_remove_webauthn", args=[passkey.pk])
         request_page = client_signed_in_by_code.post(remove_url, follow=True)
 
@@ -897,7 +899,7 @@ class TestPasskeyReauthenticationByCode:
         assert not Authenticator.objects.filter(pk=passkey.pk).exists()
 
     @pytest.mark.parametrize("known", [True, False], ids=["an account's", "no one's"])
-    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    @on_both_sign_in_pages
     def test_a_sign_in_code_that_cannot_be_emailed_says_so_for_any_address(
         self, passwordless_user, url, field, known, caplog
     ):
@@ -920,7 +922,7 @@ class TestPasskeyReauthenticationByCode:
         sign_in_by_code(client, passwordless_user.email)
         assert client.session["_auth_user_id"] == str(passwordless_user.pk)
 
-    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    @on_both_sign_in_pages
     def test_a_refused_sign_in_code_does_not_tell_which_addresses_have_an_account(
         self, passwordless_user, url, field, caplog
     ):
@@ -936,13 +938,13 @@ class TestPasskeyReauthenticationByCode:
                 "django.core.mail.backends.locmem.EmailBackend.send_messages",
                 side_effect=SMTPSenderRefused(530, b"Authentication required", "noreply@daiv.dev"),
             ),
-            caplog.at_level(logging.ERROR, logger="accounts.views"),
+            caplog.at_level(logging.ERROR, logger="accounts.adapter"),
         ):
             known, unknown = answer(passwordless_user.email), answer("nobody@test.com")
 
         assert known == unknown
         assert known[0] == [(f"{reverse('account_confirm_login_code')}?next=%2Fdashboard%2Fsessions%2F", 302)]
-        assert [record.getMessage() for record in caplog.records if record.name == "accounts.views"] == [
+        assert [record.getMessage() for record in caplog.records if record.name == "accounts.adapter"] == [
             f"Failed to email a sign-in code to user pk={passwordless_user.pk}"
         ]
 
@@ -959,7 +961,7 @@ class TestPasskeyReauthenticationByCode:
         assert response.url == reverse("account_login")
         assert "_auth_user_id" not in client.session
 
-    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    @on_both_sign_in_pages
     def test_a_deactivated_user_gets_no_code(self, passwordless_user, url, field):
         User.objects.filter(pk=passwordless_user.pk).update(is_active=False)
 
@@ -1013,7 +1015,7 @@ class TestPasskeyReauthenticationByCode:
         assert landed.request["PATH_INFO"] == reverse("mfa_add_webauthn")
         assert EmailAddress.objects.get(email=passwordless_user.email).user == passwordless_user
 
-    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    @on_both_sign_in_pages
     def test_a_leftover_address_signs_in_the_user_who_has_it_now(self, passwordless_user, member_user, url, field):
         EmailAddress.objects.create(user=member_user, email=passwordless_user.email, verified=True, primary=True)
         client = Client()
@@ -1023,7 +1025,7 @@ class TestPasskeyReauthenticationByCode:
 
         assert client.session["_auth_user_id"] == str(passwordless_user.pk)
 
-    @pytest.mark.parametrize(("url", "field"), [("account_login", "login"), ("account_request_login_code", "email")])
+    @on_both_sign_in_pages
     def test_an_address_that_is_not_the_accounts_gets_no_code(self, passwordless_user, url, field):
         EmailAddress.objects.create(user=passwordless_user, email="former@test.com", verified=True)
 
@@ -1063,10 +1065,7 @@ class TestPasskeyReauthenticationByCode:
         admin_client.raise_request_exception = False
 
         with patch("django.db.models.query.QuerySet.delete", side_effect=DatabaseError):
-            response = admin_client.post(
-                reverse("user_update", args=[passwordless_user.pk]),
-                {"name": "", "email": f"new-{old}", "role": Role.MEMBER, "is_active": "true"},
-            )
+            response = self._change_address(admin_client, passwordless_user, f"new-{old}")
 
         passwordless_user.refresh_from_db()
         assert response.status_code == 500
@@ -1076,7 +1075,7 @@ class TestPasskeyReauthenticationByCode:
 @pytest.mark.django_db
 class TestUserPasskeyRemoveView:
     def test_admin_removes_user_passkey(self, admin_client, member_user):
-        passkey = _create_passkey(member_user, name="alice-key")
+        passkey = create_passkey(member_user, name="alice-key")
         response = admin_client.post(reverse("user_passkey_remove", args=[member_user.pk, passkey.pk]))
         assert response.status_code == 302
         assert not Authenticator.objects.filter(pk=passkey.pk).exists()
@@ -1087,13 +1086,13 @@ class TestUserPasskeyRemoveView:
 
     def test_removal_scoped_to_target_user(self, admin_client, admin_user, member_user):
         # An authenticator of another user cannot be deleted via the wrong user URL.
-        passkey = _create_passkey(member_user, name="alice-key")
+        passkey = create_passkey(member_user, name="alice-key")
         response = admin_client.post(reverse("user_passkey_remove", args=[admin_user.pk, passkey.pk]))
         assert response.status_code == 404
         assert Authenticator.objects.filter(pk=passkey.pk).exists()
 
     def test_non_admin_cannot_remove(self, member_client, member_user):
-        passkey = _create_passkey(member_user, name="alice-key")
+        passkey = create_passkey(member_user, name="alice-key")
         response = member_client.post(reverse("user_passkey_remove", args=[member_user.pk, passkey.pk]))
         assert response.status_code == 403
         assert Authenticator.objects.filter(pk=passkey.pk).exists()
@@ -1102,8 +1101,8 @@ class TestUserPasskeyRemoveView:
 @pytest.mark.django_db
 class TestUserPasskeysResetView:
     def test_admin_resets_all_user_passkeys(self, admin_client, member_user):
-        _create_passkey(member_user, name="key-1")
-        _create_passkey(member_user, name="key-2")
+        create_passkey(member_user, name="key-1")
+        create_passkey(member_user, name="key-2")
         response = admin_client.post(reverse("user_passkeys_reset", args=[member_user.pk]))
         assert response.status_code == 302
         assert not Authenticator.objects.filter(user=member_user).exists()
@@ -1124,7 +1123,7 @@ class TestUserPasskeysResetView:
 
         signals.authenticator_removed.connect(receiver, weak=False)
         try:
-            _create_passkey(member_user)
+            create_passkey(member_user)
             admin_client.post(reverse("user_passkeys_reset", args=[member_user.pk]))
         finally:
             signals.authenticator_removed.disconnect(receiver)

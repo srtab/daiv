@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from accounts.adapter import AccountAdapter, SocialAccountAdapter
 from accounts.models import Role, User
 from codebase.base import GitPlatform
-from tests.unit_tests.conftest import choose_language, sign_in_by_code
+from tests.unit_tests.conftest import choose_language, create_passkey, sign_in_by_code, sign_in_by_passkey
 from tests.unit_tests.translation_stub import catalog, shipped
 
 
@@ -320,17 +320,8 @@ class TestAccountAdapterPreLogin:
         assert mail.outbox == []
 
     def test_passkey_sign_in_is_refused(self, client, service_account, caplog):
-        from allauth.mfa.models import Authenticator
-
-        passkey = Authenticator.objects.create(
-            user=service_account, type=Authenticator.Type.WEBAUTHN, data={"name": "RT key", "credential": {}}
-        )
-
-        with (
-            patch("allauth.mfa.webauthn.forms.LoginWebAuthnForm.clean_credential", return_value=passkey),
-            caplog.at_level(logging.WARNING, logger="accounts.adapter"),
-        ):
-            response = client.post(reverse("mfa_login_webauthn"), {"credential": '{"id": "rt-key"}'})
+        with caplog.at_level(logging.WARNING, logger="accounts.adapter"):
+            response = sign_in_by_passkey(client, create_passkey(service_account))
 
         assert response.status_code == 302
         assert response.url == reverse("account_login")
@@ -339,16 +330,11 @@ class TestAccountAdapterPreLogin:
         assert "This account can't sign in." in [str(message) for message in get_messages(response.wsgi_request)]
 
     def test_a_deactivated_users_passkey_is_refused(self, client, member_user):
-        from allauth.mfa.models import Authenticator
-
-        passkey = Authenticator.objects.create(
-            user=member_user, type=Authenticator.Type.WEBAUTHN, data={"name": "Laptop", "credential": {}}
-        )
+        passkey = create_passkey(member_user)
         member_user.is_active = False
         member_user.save(update_fields=["is_active"])
 
-        with patch("allauth.mfa.webauthn.forms.LoginWebAuthnForm.clean_credential", return_value=passkey):
-            response = client.post(reverse("mfa_login_webauthn"), {"credential": '{"id": "laptop"}'})
+        response = sign_in_by_passkey(client, passkey)
 
         assert response.url == reverse("account_login")
         assert "_auth_user_id" not in client.session
