@@ -1092,6 +1092,10 @@ msgstr "%(count)s não podem executar"
 msgid "%(count)s paused"
 msgstr "%(count)s em pausa"
 
+#, python-format
+msgid "%(count)s finished"
+msgstr "%(count)s terminados"
+
 msgid "Last 14 runs:"
 msgstr "Últimas 14 execuções:"
 
@@ -1109,6 +1113,9 @@ msgstr "Sem execução"
 
 msgid "No scheduled jobs yet. Create one to automate agent runs."
 msgstr "Ainda não há tarefas agendadas. Crie uma para automatizar execuções do agente."
+
+msgid "No schedules yet. Create one to automate agent runs."
+msgstr "Ainda não há agendamentos. Crie um para automatizar execuções do agente."
 
 msgid "Start from template"
 msgstr "Começar a partir de um modelo"
