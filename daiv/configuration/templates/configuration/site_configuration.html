@@ -5,9 +5,13 @@
 
 {% block container_width %}max-w-6xl{% endblock %}
 
+{% block main_padding_bottom %}pb-4{% endblock %}
+
 {% block alpine_plugins %}
 <script defer src="{% static 'core/js/django-formset.js' %}"></script>
 <script defer src="{% static 'configuration/js/config-section-picker.js' %}"></script>
+<script defer src="{% static 'core/js/unsaved-edits.js' %}"></script>
+<script defer src="{% static 'configuration/js/config-page.js' %}"></script>
 {# All model_name settings render the shared agent picker, so load the bundle on every group. #}
 <script defer src="{% static 'automation/js/agent-picker.js' %}"></script>
 {% if active_group.key == "providers" %}
@@ -49,7 +53,7 @@
         {% endfor %}
     </aside>
 
-    <div class="min-w-0 space-y-8">
+    <div class="min-w-0">
         {% block group_content %}{% endblock %}
     </div>
 </div>

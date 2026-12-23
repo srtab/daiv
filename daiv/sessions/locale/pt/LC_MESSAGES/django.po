@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:41+0000\n"
+"POT-Creation-Date: 2026-12-22 23:14+0000\n"
 "PO-Revision-Date: 2026-07-08 09:00+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -34,44 +34,6 @@ msgid "Repository not found or not accessible: %(repos)s."
 msgid_plural "Repositories not found or not accessible: %(repos)s."
 msgstr[0] "Repositório não encontrado ou inacessível: %(repos)s."
 msgstr[1] "Repositórios não encontrados ou inacessíveis: %(repos)s."
-
-msgid "Batch %(id)s"
-msgstr "Lote %(id)s"
-
-msgid "Clear batch filter"
-msgstr "Limpar filtro de lote"
-
-msgid "files"
-msgstr "ficheiros"
-
-msgid "All steps done"
-msgstr "Todos os passos concluídos"
-
-msgid "Stopped at: {step}"
-msgstr "Parada em: {step}"
-
-msgid "tool"
-msgstr "ferramenta"
-
-msgid "tools"
-msgstr "ferramentas"
-
-msgid "filtered to"
-msgstr "filtrado para"
-
-msgid "not synced yet"
-msgstr "ainda não sincronizado"
-
-#, python-format
-msgid ""
-"This session tracks CI on !%(iid)s (%(state)s). It gets a transcript once "
-"DAIV runs a fix or someone comments on the merge request."
-msgstr ""
-"Esta sessão acompanha a CI em !%(iid)s (%(state)s). Terá uma transcrição "
-"quando o DAIV executar uma correção ou alguém comentar o merge request."
-
-msgid "Waiting in queue"
-msgstr "À espera na fila"
 
 msgid "Markdown"
 msgstr "Markdown"
@@ -1566,14 +1528,11 @@ msgstr "Abrir a página de %(account)s"
 msgid "What are we building today?"
 msgstr "O que vamos construir hoje?"
 
-msgid "Agent Sessions"
-msgstr "Sessões do Agente"
-
 msgid "Agent sessions"
 msgstr "Sessões do agente"
 
-msgid "Every agent thread across jobs, schedules, webhooks, and chat."
-msgstr "Todos os processos do agente em tarefas, agendamentos, webhooks e chat."
+msgid "Every session across jobs, schedules, webhooks, and chat."
+msgstr "Todas as sessões em tarefas, agendamentos, webhooks e chat."
 
 #, python-format
 msgid "%(seconds)ds"
@@ -1629,14 +1588,14 @@ msgstr "%(count)d meses"
 msgid "%(count)dy"
 msgstr "%(count)d a"
 
-msgid "At least one repository is required."
-msgstr "É necessário pelo menos um repositório."
-
 #, python-format
 msgid "At most %(limit)d repository allowed per submission."
 msgid_plural "At most %(limit)d repositories allowed per submission."
 msgstr[0] "É permitido no máximo %(limit)d repositório por submissão."
 msgstr[1] "São permitidos no máximo %(limit)d repositórios por submissão."
+
+msgid "At least one repository is required."
+msgstr "É necessário pelo menos um repositório."
 
 msgid "Each entry must be an object with keys 'repo_id' and 'ref'."
 msgstr "Cada entrada tem de ser um objeto com as chaves 'repo_id' e 'ref'."
@@ -1669,6 +1628,43 @@ msgstr "Sem execuções"
 
 msgid "Auto"
 msgstr "Automático"
+
+#~ msgid "Batch %(id)s"
+#~ msgstr "Lote %(id)s"
+
+#~ msgid "Clear batch filter"
+#~ msgstr "Limpar filtro de lote"
+
+#~ msgid "files"
+#~ msgstr "ficheiros"
+
+#~ msgid "All steps done"
+#~ msgstr "Todos os passos concluídos"
+
+#~ msgid "Stopped at: {step}"
+#~ msgstr "Parada em: {step}"
+
+#~ msgid "tool"
+#~ msgstr "ferramenta"
+
+#~ msgid "tools"
+#~ msgstr "ferramentas"
+
+#~ msgid "filtered to"
+#~ msgstr "filtrado para"
+
+#~ msgid "not synced yet"
+#~ msgstr "ainda não sincronizado"
+
+#, python-format
+#~ msgid "This session tracks CI on !%(iid)s (%(state)s). It gets a transcript once DAIV runs a fix or someone comments on the merge request."
+#~ msgstr "Esta sessão acompanha a CI em !%(iid)s (%(state)s). Terá uma transcrição quando o DAIV executar uma correção ou alguém comentar o merge request."
+
+#~ msgid "Waiting in queue"
+#~ msgstr "À espera na fila"
+
+#~ msgid "Agent Sessions"
+#~ msgstr "Sessões do Agente"
 
 #~ msgid "Fix it"
 #~ msgstr "Corrigir"

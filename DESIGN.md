@@ -386,7 +386,9 @@ The front matter's `typography` scale names these roles (`body`, `data`, `label-
 - **Content width — `container_width` tier system.** `base_app.html` exposes a
   `{% block container_width %}` whose allowed values are `max-w-3xl` (narrow),
   `max-w-6xl` (default), `max-w-screen-2xl` (wide), or `max-w-none` (fluid). Pick
-  the tier per page; don't hard-code arbitrary widths.
+  the tier per page; don't hard-code arbitrary widths. The pages under Settings › **You** all take
+  `max-w-6xl`, so the title stays put between them; cards that would stretch sit in an inner, left-aligned
+  `max-w-3xl`.
 - **Horizontal padding**: `px-4`, `sm:px-(--app-content-gutter)` (1.5rem) — the shell's own gutter, which the bottom sheets inset by
 - **Responsive breakpoints**: mobile-first; `sm:` (640px), `lg:` (1024px), `xl:` (1280px).
   The app shell itself reflows at **768px** (`md:` — sidebar → sheet + slim top
@@ -482,7 +484,8 @@ Defined as Tailwind `@layer components` classes in `input.css`:
 ```
 
 All buttons share `rounded-xl px-5 py-2.5 text-[15px]`, a `--motion-fast` transition and `active:scale-[0.98]`;
-`btn-sm` makes them `rounded-lg px-3 py-1.5 text-[13px]`. Smaller pieces: `btn-icon` (an icon
+`btn-sm` makes them `rounded-lg px-3 py-1.5 text-[13px]`. Every one has a 1px border, transparent on the
+filled ones, so buttons side by side are the same height. Smaller pieces: `btn-icon` (an icon
 button), `btn-ghost-dashed` (an add-row action) and `.link` for an inline link.
 
 ### Cards
@@ -541,7 +544,7 @@ What is particular to it:
   a link inside a sentence.
 - **Landmarks.** Every public page extends `dashboard/landing_base.html`, which holds the nav, the
   `<main id="main-content">` and the footer; pages fill its `landing_head` and `main` blocks. The nav opens
-  with a `.skip-link` to `#main-content`, shown only on focus in the sign-in chip's style (`.landing-signin`),
+  with a `.skip-link` to `#main-content`, shown only on focus, in the sign-in chip's style,
   and sits in the sticky `<header class="landing-header">`.
 - **Search basics.** Every page in the sitemap has one `<title>` and one `<h1>`, a meta description of
   at most 130 characters (search snippets are cut near there), a canonical and `og:url` equal to its
@@ -599,6 +602,9 @@ A small yes/no question before a destructive action, on the native `<dialog>` op
 
 Cancel takes the initial focus, so `Enter` never confirms by accident. The dialog and its backdrop
 fade in (see [Motion](#motion)).
+
+A delete that posts to an endpoint includes `core/_delete_dialog.html`, which joins the danger button to
+its own POST form; `skills/_delete_dialog.html` is an example.
 
 ### Page Header
 
@@ -1042,7 +1048,8 @@ wordmark and a teal New session `+`) that is the only nav entry point on a phone
   the same page, whose Workspace card **Mode** picks Chat or Hand off; the old `session_new` and `runs:agent_run_new`
   URLs redirect there, the latter with Hand off preselected (`?mode=handoff`).
 - **Page bars and side columns.** A page that needs a bar above its scrolling `<main>` or a column beside it
-  overrides `{% block app_body %}` and renders its own single `<main>` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
+  overrides `{% block app_body %}` and renders its own single `<main id="main-content">` (the session page's top bar and sidebar do). Keep that `<main>` the only one: chat scrolling and the sticky composer look it up.
+- **Skip link.** The first thing Tab reaches is the public pages' `.skip-link`, to the page's `#main-content`.
 - **Only the lists scroll.** The `<aside>` and `<nav>` carry no `overflow` — the scroller
   inside the `<nav>` does — so the fixed rows, the cog and the account chip stay pinned and
   the account menu can open past the rail's edge without being clipped.
@@ -1098,6 +1105,9 @@ the viewer may stop the run, a `btn-secondary btn-sm` Stop. Above the bar the dr
 bottom edge. When a reply runs as the viewer on a service account's session, `.chat-dock__note` says so
 above the composer: 12px in `text-faint`.
 
+The MCP trigger, the text, the model and Send share one row. Below `sm` the text takes a row of its own above
+them, and its placeholder stays on one line.
+
 - **MCP servers menu.** `mcp_connectors/_mcp_menu.html`, shared with the schedule page: a `.composer-trigger`
   pill at the composer's left edge, the `plug` icon and how many servers are on in `font-mono`, with a dot once
   that differs from the defaults. It opens `.mcp-menu` on the `.composer-sheet` container: a 380px popover from
@@ -1124,7 +1134,8 @@ Use the `.prose-dark` component class for rendered markdown inside dark containe
 ```
 
 Defined in `input.css` under `@layer components`. Handles headings, lists, links (`accent`, as
-every link), code blocks (`ground` wells), blockquotes, tables, and horizontal rules.
+every link), code blocks (`ground` wells), blockquotes, tables, and horizontal rules. Long paths and
+names break rather than widen the page; code blocks and tables scroll in their own box.
 
 ## Do's and Don'ts
 
@@ -1163,6 +1174,9 @@ Icons are SVGs rendered via a CSS-mask technique for easy theming with `currentC
 ### Available Icons
 
 See `daiv/core/static/core/img/icons/` — the filename (without `.svg`) is the icon name.
+
+A section has one icon wherever it appears: `plug` for MCP servers, `puzzle-piece` for Skills, `light-bulb`
+for Memory. Never type a character (✓, ▲, ▸) where an icon belongs.
 
 ### Icon Container Pattern
 

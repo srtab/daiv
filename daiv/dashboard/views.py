@@ -143,6 +143,11 @@ class PrivacyContactView(View):
         return _MailtoRedirect(f"mailto:{landing.PRIVACY_CONTACT}")
 
 
+def permission_denied(request, exception):
+    """Django's default 403 handler, plus the public footer's links."""
+    return render(request, "403.html", _footer_context(), status=403)
+
+
 def page_not_found(request, exception):
     """Django's default 404 handler, plus the public footer's links; signed out when the user can't be read."""
     try:

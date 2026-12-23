@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from mcp_connectors.models import MCPServer
 
 from accounts.models import Role
@@ -286,7 +287,7 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
     """Edit GET renders each stored header as a server-rendered (``data-initial``)
     row with the header name shown, and blanks the literal value so the stored
     secret is never echoed into the HTML. A blanked literal value input carries a
-    "keep existing" placeholder so the empty box reads as "stored", not "unset".
+    "Keep existing value" placeholder so the empty box reads as "stored", not "unset".
     An ``env_ref`` value is not a secret: it is shown verbatim and gets no such
     placeholder.
     """
@@ -307,13 +308,13 @@ def test_edit_get_renders_existing_headers_blanked_and_marked(client, admin_user
     assert "Authorization" in body
     assert "Bearer super-secret" not in body  # literal value blanked, not leaked
     # The blanked literal advertises that a value is stored; the env_ref name shows verbatim.
-    assert "keep existing" in body
+    assert "Keep existing value" in body
     assert "MY_TOKEN" in body
     # The placeholder lands on a header value input (the blanked literal), and only there:
     # the env_ref value input, which shows its name, is not marked.
     value_inputs = re.findall(r"<input[^>]*\bname=\"headers-\d+-value\"[^>]*>", body)
     assert len(value_inputs) == 2
-    assert sum("keep existing" in tag for tag in value_inputs) == 1
+    assert sum("Keep existing value" in tag for tag in value_inputs) == 1
     # Header values are secret-ish: browser autofill/save is disabled on every value input.
     assert all('autocomplete="off"' in tag for tag in value_inputs)
 
@@ -1927,6 +1928,25 @@ def test_builtin_row_has_no_delete(admin_client):
     assert reverse("mcp_connectors:set_status", args=[builtin.pk]) in body
     assert reverse("mcp_connectors:delete", args=[builtin.pk]) not in body
     assert reverse("mcp_connectors:delete", args=[custom.pk]) in body
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("page", ["list", "detail"])
+def test_delete_asks_in_a_dialog_that_posts_to_the_delete_endpoint(admin_client, page):
+    g = _global(name="doomed")
+    _global(name="kept")
+    url = reverse("mcp_connectors:list") if page == "list" else _detail(g)
+    soup = BeautifulSoup(admin_client.get(url).content, "html.parser")
+
+    delete_url = reverse("mcp_connectors:delete", args=[g.pk])
+    link = soup.select_one(f'a[href="{delete_url}"]')
+    assert "$refs.deleteDialog.showModal()" in link["@click.prevent"]
+    dialog = link.find_parent(attrs={"x-data": True}).select_one('dialog[x-ref="deleteDialog"]')
+    assert "its stored headers" in dialog.select_one(".confirm-dialog__body").get_text()
+    assert dialog.select_one("[autofocus]").get_text(strip=True) == "Cancel"
+    form = dialog.select_one('form[method="post"]')
+    assert form["action"] == delete_url
+    assert dialog.select_one(".confirm-dialog__button--danger")["form"] == form["id"]
 
 
 @pytest.mark.django_db
