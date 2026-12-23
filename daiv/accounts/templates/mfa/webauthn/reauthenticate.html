@@ -1,20 +1,9 @@
-{% extends "base_app.html" %}
+{% extends "account/reauthenticate_base.html" %}
 {% load i18n icon_tags %}
 
-{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
+{% block reauthentication_lede %}{% translate "Confirm it's you with your passkey before changing your security settings." %}{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
-
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
-        <p class="page-lede">
-            {% translate "Confirm it's you with your passkey before changing your security settings." %}
-        </p>
-    </div>
-</div>
-
+{% block reauthentication_form %}
 <form method="post" action="{% url 'mfa_reauthenticate_webauthn' %}"
       class="panel mt-8">
     {% csrf_token %}
@@ -34,9 +23,9 @@
         <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
+{% endblock reauthentication_form %}
 
-{% include "account/_reauthentication_alternatives.html" %}
-
+{% block reauthentication_scripts %}
 {% include "mfa/webauthn/snippets/scripts.html" %}
 {{ js_data|json_script:"js_data" }}
 <script data-allauth-onload="allauth.webauthn.forms.authenticateForm" type="application/json">{
@@ -47,4 +36,4 @@
     }
 }
 </script>
-{% endblock app_content %}
+{% endblock reauthentication_scripts %}

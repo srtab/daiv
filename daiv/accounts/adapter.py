@@ -6,6 +6,8 @@ from django.utils import translation
 from django.utils.translation import gettext as _
 
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.authentication import get_authentication_records
+from allauth.account.models import EmailAddress
 from allauth.core.exceptions import SignupClosedException
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialApp
@@ -53,19 +55,17 @@ class AccountAdapter(DefaultAccountAdapter):
         return super().get_reauthentication_methods(user)
 
     def _record_email_proven_by_code(self, user):
-        from allauth.account.authentication import get_authentication_records
-        from allauth.account.models import EmailAddress
-
-        proven = {
-            (record.get("email") or "").lower()
+        if any(
+            record["method"] == "code" and record["email"].lower() == user.email.lower()
             for record in get_authentication_records(self.request, user)
-            if record["method"] == "code"
-        }
-        email = (getattr(user, "email", "") or "").lower()
-        if email and email in proven:
-            has_primary = EmailAddress.objects.filter(user=user, primary=True).exists()
+        ):
             EmailAddress.objects.get_or_create(
-                email=email, defaults={"user": user, "verified": True, "primary": not has_primary}
+                email=user.email.lower(),
+                defaults={
+                    "user": user,
+                    "verified": True,
+                    "primary": lambda: EmailAddress.objects.get_primary(user) is None,
+                },
             )
 
     def send_mail(self, template_prefix, email, context):

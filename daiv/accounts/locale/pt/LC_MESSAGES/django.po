@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:18+0000\n"
+"POT-Creation-Date: 2026-12-23 09:40+0000\n"
 "PO-Revision-Date: 2026-04-04 22:34+0100\n"
 "Last-Translator: \n"
 "Language-Team: Portuguese <pt@li.org>\n"
@@ -159,9 +159,6 @@ msgstr "Não consegue ler %(repo)s"
 msgid "%(email)s · read-only"
 msgstr "%(email)s · só leitura"
 
-msgid "Other ways to confirm"
-msgstr "Outras formas de confirmar"
-
 msgid "Enter code"
 msgstr "Introduza o código"
 
@@ -176,9 +173,6 @@ msgstr "Verificar e iniciar sessão"
 
 msgid "Back to sign in"
 msgstr "Voltar ao início de sessão"
-
-msgid "Confirm access"
-msgstr "Confirmar acesso"
 
 #, python-format
 msgid "Enter the code DAIV sent to %(email)s."
@@ -267,6 +261,12 @@ msgstr "Introduza a sua palavra-passe antes de alterar as definições de segura
 
 msgid "Password"
 msgstr "Palavra-passe"
+
+msgid "Confirm access"
+msgstr "Confirmar acesso"
+
+msgid "Other ways to confirm"
+msgstr "Outras formas de confirmar"
 
 msgid "Sign in with email"
 msgstr "Iniciar sessão com email"

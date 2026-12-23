@@ -1,20 +1,9 @@
-{% extends "base_app.html" %}
+{% extends "account/reauthenticate_base.html" %}
 {% load i18n icon_tags %}
 
-{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
+{% block reauthentication_lede %}{% blocktranslate %}Enter the code DAIV sent to {{ email }}.{% endblocktranslate %}{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
-
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
-        <p class="page-lede">
-            {% blocktranslate %}Enter the code DAIV sent to {{ email }}.{% endblocktranslate %}
-        </p>
-    </div>
-</div>
-
+{% block reauthentication_form %}
 <form method="post" action="{% url 'account_confirm_reauthentication_code' %}"
       class="panel mt-8">
     {% csrf_token %}
@@ -42,4 +31,4 @@
         <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
-{% endblock app_content %}
+{% endblock reauthentication_form %}

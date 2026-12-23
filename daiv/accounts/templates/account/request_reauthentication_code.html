@@ -1,20 +1,9 @@
-{% extends "base_app.html" %}
+{% extends "account/reauthenticate_base.html" %}
 {% load i18n icon_tags %}
 
-{% block title %}{% translate "Confirm access" %} — DAIV{% endblock %}
+{% block reauthentication_lede %}{% translate "Confirm it's you with a code sent by email before changing your security settings." %}{% endblock %}
 
-{% block container_width %}max-w-3xl{% endblock %}
-
-{% block app_content %}
-<div class="page-header">
-    <div class="page-header__title">
-        <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "Confirm access" %}</h1>
-        <p class="page-lede">
-            {% translate "Confirm it's you with a code sent by email before changing your security settings." %}
-        </p>
-    </div>
-</div>
-
+{% block reauthentication_form %}
 <form method="post" action="{% url 'account_request_reauthentication_code' %}"
       class="panel mt-8">
     {% csrf_token %}
@@ -26,19 +15,13 @@
     {% endif %}
     {% with recipients=form.recipient.field.choices %}
     {% if recipients|length == 1 %}
-    {% with email=recipients.0.0 %}
-    <input type="hidden" name="{{ form.recipient.html_name }}" value="{{ email }}">
+    <input type="hidden" name="{{ form.recipient.html_name }}" value="{{ recipients.0.0 }}">
     <p class="break-words text-[14px] text-text">
-        {% blocktranslate trimmed %}DAIV will send the code to <strong>{{ email }}</strong>.{% endblocktranslate %}
+        {% blocktranslate trimmed with email=recipients.0.0 %}DAIV will send the code to <strong>{{ email }}</strong>.{% endblocktranslate %}
     </p>
-    {% endwith %}
     {% else %}
     <label for="{{ form.recipient.auto_id }}" class="field-label mb-1.5">{% translate "Send the code to" %}</label>
-    <select name="{{ form.recipient.html_name }}" id="{{ form.recipient.auto_id }}" class="w-full">
-        {% for value, label in recipients %}
-        <option value="{{ value }}"{% if value == form.recipient.value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-    </select>
+    {{ form.recipient }}
     {% endif %}
     {% endwith %}
     {{ redirect_field }}
@@ -47,6 +30,4 @@
         <a href="{% url 'mfa_list_webauthn' %}" class="btn-secondary">{% translate "Cancel" %}</a>
     </div>
 </form>
-
-{% include "account/_reauthentication_alternatives.html" %}
-{% endblock app_content %}
+{% endblock reauthentication_form %}
