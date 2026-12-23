@@ -1,0 +1,17 @@
+{% load i18n %}
+{% comment %}
+Asks before a destructive POST. Opened with ``$refs.confirmDialog.showModal()``, so each one needs an ``x-data`` element
+of its own around it and its opener. Takes ``dialog_id``, ``title``, ``body``, ``action`` (the URL posted to),
+``confirm_label`` and an optional ``next`` posted along.
+{% endcomment %}
+<dialog id="{{ dialog_id }}" x-ref="confirmDialog" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title"
+        aria-describedby="{{ dialog_id }}-body">
+    <h2 id="{{ dialog_id }}-title" class="confirm-dialog__title break-words">{{ title }}</h2>
+    <p id="{{ dialog_id }}-body" class="confirm-dialog__body break-words">{{ body }}</p>
+    <form method="post" action="{{ action }}" class="confirm-dialog__actions">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <button type="submit" formmethod="dialog" class="confirm-dialog__button" autofocus>{% translate "Cancel" %}</button>
+        <button type="submit" class="confirm-dialog__button confirm-dialog__button--danger">{{ confirm_label }}</button>
+    </form>
+</dialog>

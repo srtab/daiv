@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 import django_filters
@@ -22,13 +21,17 @@ class UserFilter(django_filters.FilterSet):
         fields: list[str] = []
 
     def filter_search(self, queryset, name, value):
-        value = (value or "").strip()
-        if not value:
-            return queryset
-        return queryset.filter(Q(name__icontains=value) | Q(email__icontains=value))
+        return queryset.search(value)
 
     def filter_role(self, queryset, name, value):
         """Service accounts have the member role, so Member lists people only."""
         if value == SERVICE_ACCOUNT_FILTER:
             return queryset.service_accounts()
         return queryset.people().filter(role=value)
+
+    def cleaned(self, name: str) -> str:
+        """``name``'s cleaned value, kept when another parameter is invalid; "" when absent or invalid."""
+        if not self.is_bound:
+            return ""
+        self.form.is_valid()
+        return self.form.cleaned_data.get(name) or ""

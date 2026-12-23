@@ -142,7 +142,7 @@ Use this path when OAuth login is off. The [`bootstrap_admin`](../reference/mana
 
 ## Manage users
 
-Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts).
+Admins manage users under **Admin** → **Users**, at `/accounts/users/`. The list searches by name or email address and filters by role or to [service accounts](#service-accounts), with a count beside each filter. Each row shows the user's role and whether the account is **Active** or **Inactive**. Select a row to open the user.
 
 ### Create a user
 
@@ -203,7 +203,7 @@ A service account gets no notifications: the people who hear its runs get them i
 
 They get the [notifications](../features/notifications.md#what-produces-a-notification) of its runs and of the runs of the [schedules it owns](../features/scheduled-jobs.md#subscribers), a batch summary over the runs they hear, and the notices that DAIV [paused](../features/sessions.md#the-session-inbox) one of its sessions or that the [CI watch](../features/pipeline-watch.md#notifications) gave up on one of its merge requests. Every active admin gets the notice that one of its schedules [can't run](../features/scheduled-jobs.md#when-a-schedule-cant-run). Its sessions show in their [Needs you](../features/sessions.md#home), and its session's page tells an admin who heard it as an admin **You got this as an admin.** DAIV fixes who hears a run when the run ends: someone subscribed, promoted or given access later does not hear it, and someone unsubscribed or demoted later still gets its notifications. Only a [waiting question](#when-a-waiting-question-moves-to-the-admins) changes hands afterwards, in **Needs you**.
 
-Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows a **Service account** pill in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
+Only admins manage service accounts. Under **Admin** → **Users**, a service account's row shows **Service account** in place of the role, and how many repositories it lists, how many API keys it can use and when it was created in place of an email. The **Service account** filter lists only service accounts, and the **Member** filter lists only people.
 
 ### Create a service account
 
@@ -217,7 +217,7 @@ DAIV opens the service account's page. Add the repositories it may work on there
 
 ### Rename a service account
 
-1. Under **Admin** → **Users**, select **Manage** on the service account's row.
+1. Under **Admin** → **Users**, open the menu on the service account's row and select **Manage**.
 2. In the title of its page, change the name.
 3. Press **Enter**, or leave the field.
 
@@ -355,7 +355,7 @@ Every signed-in user, member or admin, has these pages. All but **Home** are und
 | **Passkeys** | `/accounts/mfa/` | Add and remove the passkeys you sign in with. |
 | **Preferences** | `/accounts/preferences/` | Choose the language of DAIV's pages, emails and notifications for you. See [Choose your language](#choose-your-language). |
 
-API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [MCP endpoint](../features/mcp-endpoint.md). A member sees only their own keys, and an admin sees every user's keys in the list.
+API keys authenticate calls to the [Jobs API](../features/jobs-api.md) and the [MCP endpoint](../features/mcp-endpoint.md). The list shows your own keys, each with its state: **Active**, **Expires in** and the days left in its last 14 days, **Expired** or **Revoked**. A member sees only their own keys. An admin can select **Everyone** to list every user's keys with their owners, where **Owner inactive** marks a key DAIV rejects because its owner is deactivated, and **Mine** to go back.
 
 ### Choose your language
 

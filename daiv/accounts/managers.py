@@ -43,6 +43,30 @@ class UserQuerySet(models.QuerySet["User"]):
         holds = models.Q(username__icontains=query) | models.Q(email__icontains=query) | models.Q(name__icontains=query)
         return self.filter(holds, is_active=True).order_by("username")
 
+    def search(self, term: str) -> UserQuerySet:
+        """Users whose name or email holds ``term``, as the Users page searches them; everyone when it is blank."""
+        term = term.strip()
+        return self.filter(models.Q(name__icontains=term) | models.Q(email__icontains=term)) if term else self
+
+    def role_counts(self) -> dict[str, int]:
+        """How many users each choice of the Users page's role filter lists, ``all`` included."""
+        return self.aggregate(
+            all=models.Count("pk"),
+            admin=models.Count("pk", filter=PERSON_Q & models.Q(role="admin")),
+            member=models.Count("pk", filter=PERSON_Q & models.Q(role="member")),
+            service=models.Count("pk", filter=SERVICE_ACCOUNT_Q),
+        )
+
+    def status_counts(self) -> dict[str, int]:
+        """How many users are in each state a row shows, as ``User.is_active`` and ``User.cant_run`` tell them."""
+        failing = SERVICE_ACCOUNT_Q & models.Q(is_active=True, default_model_failing_since__isnull=False)
+        counts = self.aggregate(
+            total=models.Count("pk"),
+            inactive=models.Count("pk", filter=models.Q(is_active=False)),
+            cant_run=models.Count("pk", filter=failing),
+        )
+        return {**counts, "active": counts["total"] - counts["inactive"] - counts["cant_run"]}
+
 
 class UserManager(DjangoUserManager["User"]):
     use_in_migrations = True

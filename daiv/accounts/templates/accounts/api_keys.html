@@ -1,82 +1,82 @@
 {% extends "base_app.html" %}
 {% load i18n icon_tags static %}
 
-{% block title %}{% translate "API Keys" %} — DAIV{% endblock %}
+{% block title %}{% translate "API keys" %} — DAIV{% endblock %}
 
 {% block container_width %}max-w-6xl{% endblock %}
 
 {% block app_content %}
 <div>
-    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "API Keys" %}</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-text-strong">{% translate "API keys" %}</h1>
     <p class="page-lede">{% translate "Create and manage keys for programmatic access." %}</p>
 </div>
 
-        {% if new_key %}
-        {% include "accounts/_new_api_key.html" with spacing="mt-8" %}
-        {% endif %}
+{% if new_key %}
+{% include "accounts/_new_api_key.html" with spacing="mt-8" %}
+{% endif %}
 
-        <!-- Create new key -->
-        <form method="post" action="{% url 'api_key_create' %}"
-              class="panel mt-8">
-            {% csrf_token %}
-            <h2 class="text-base font-semibold text-text-strong">{% translate "Create a new key" %}</h2>
-            <div class="mt-4 flex items-center gap-3">
-                <input type="text" name="name" required maxlength="128"
-                       placeholder="{% translate "Key name (e.g. CI/CD, local dev)" %}" class="flex-1">
-                <button type="submit" class="btn-accent shrink-0">
-                    {% translate "Create key" %}
-                </button>
-            </div>
-        </form>
+<form method="post" action="{% url 'api_key_create' %}" class="panel mt-8">
+    {% csrf_token %}
+    <h2 class="schedule-card__title">{% translate "Create a new key" %}</h2>
+    <div class="mt-4 flex items-center gap-3">
+        <input type="text" name="name" required maxlength="128" aria-label="{% translate "Key name" %}"
+               placeholder="{% translate "Key name (e.g. CI/CD, local dev)" %}" class="min-w-0 flex-1">
+        <button type="submit" class="btn-accent shrink-0">
+            {% translate "Create key" %}
+        </button>
+    </div>
+</form>
 
-        <!-- Key list -->
-        <div class="mt-6">
-            {% if api_keys %}
-            <div class="divide-y divide-border overflow-hidden panel-list">
-                {% for key in api_keys %}
-                <div class="flex items-center justify-between px-6 py-4 {% if key.revoked %}opacity-50{% endif %}">
-                    <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-3">
-                            <span class="text-[15px] font-medium text-text-strong">{{ key.name }}</span>
-                            {% if key.revoked %}
-                            <span class="status-badge status-badge-failed">{% translate "Revoked" %}</span>
-                            {% endif %}
-                        </div>
-                        <div class="mt-1 flex items-center gap-3 text-sm text-text-muted">
-                            {% if is_admin %}
-                            <span>{{ key.user.name|default:key.user.email }}</span>
-                            <span>&middot;</span>
-                            {% endif %}
-                            <span>{% translate "Prefix:" %} <code class="text-text">{{ key.prefix }}...</code></span>
-                            <span>&middot;</span>
-                            <span>{% blocktranslate with ago=key.created|timesince %}Created {{ ago }} ago{% endblocktranslate %}</span>
-                            {% if key.expires_at %}
-                            <span>&middot;</span>
-                            <span>{% blocktranslate with date=key.expires_at|date:"DATE_FORMAT" %}Expires {{ date }}{% endblocktranslate %}</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    {% if not key.revoked %}
-                    <form method="post" action="{% url 'api_key_revoke' key.pk %}">
-                        {% csrf_token %}
-                        <button type="submit"
-                                data-confirm="{% blocktranslate with name=key.name %}Revoke key '{{ name }}'? This cannot be undone.{% endblocktranslate %}"
-                                onclick="return confirm(this.dataset.confirm)"
-                                class="btn-danger-outline btn-sm">
-                            {% translate "Revoke" %}
-                        </button>
-                    </form>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
-            {% include "core/_pagination.html" %}
-            {% else %}
-            <div class="empty-state">
-                <div class="empty-state__icon">{% icon "key" "h-6 w-6 text-text-muted" %}</div>
-                <p class="empty-state__title">{% translate "No API keys yet." %}</p>
-                <p class="empty-state__body">{% translate "Create one above to get started." %}</p>
-            </div>
+{% if is_admin %}
+<div class="filter-toolbar mt-8">
+    <nav class="segmented-nav" aria-label="{% translate "Whose keys" %}">
+        <a href="{% querystring scope=None page=None %}" class="segmented-nav__item"{% if scope == "mine" %} aria-current="page"{% endif %}>
+            {% translate "Mine" %}<span class="segmented-nav__count">{{ scope_counts.mine }}</span>
+        </a>
+        <a href="{% querystring scope='all' page=None %}" class="segmented-nav__item"{% if scope == "all" %} aria-current="page"{% endif %}>
+            {% translate "Everyone" %}<span class="segmented-nav__count">{{ scope_counts.all }}</span>
+        </a>
+    </nav>
+</div>
+{% endif %}
+
+{% if api_keys %}
+<section class="panel-list {% if is_admin %}mt-4{% else %}mt-8{% endif %}" aria-label="{% translate "API keys" %}">
+    <div class="list-summary">
+        <p class="label-caps text-text-muted">
+            {% blocktranslate count counter=summary.total %}{{ counter }} key{% plural %}{{ counter }} keys{% endblocktranslate %}
+        </p>
+        <p class="list-summary__counts">
+            {% if summary.active %}
+            <span class="list-summary__count"><span class="status-dot status-dot-success"></span>{% blocktranslate with count=summary.active context "API key" %}{{ count }} active{% endblocktranslate %}</span>
             {% endif %}
-        </div>
+            {% if summary.expiring %}
+            <span class="list-summary__count"><span class="status-dot status-dot-waiting"></span>{% blocktranslate with count=summary.expiring %}{{ count }} expiring soon{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.expired %}
+            <span class="list-summary__count"><span class="status-dot status-dot-failed"></span>{% blocktranslate with count=summary.expired %}{{ count }} expired{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.owner_inactive %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.owner_inactive %}{{ count }} with an inactive owner{% endblocktranslate %}</span>
+            {% endif %}
+            {% if summary.revoked %}
+            <span class="list-summary__count"><span class="status-dot status-dot-pending"></span>{% blocktranslate with count=summary.revoked %}{{ count }} revoked{% endblocktranslate %}</span>
+            {% endif %}
+        </p>
+    </div>
+    <div>
+        {% translate "Owner" as owner_title %}
+        {% for row in key_rows %}
+        {% include "accounts/_api_key_row.html" with key=row.key %}
+        {% endfor %}
+    </div>
+</section>
+{% include "core/_pagination.html" %}
+{% else %}
+<div class="empty-state {% if is_admin %}mt-4{% else %}mt-8{% endif %}">
+    <div class="empty-state__icon">{% icon "key" "h-6 w-6 text-text-muted" %}</div>
+    <p class="empty-state__title">{% translate "No API keys yet." %}</p>
+    <p class="empty-state__body">{% translate "Create one above to get started." %}</p>
+</div>
+{% endif %}
 {% endblock app_content %}

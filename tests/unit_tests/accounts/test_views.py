@@ -58,6 +58,12 @@ def _create_passkey(user, name="My key"):
     )
 
 
+def _nav(response, label):
+    """The segmented nav named ``label``: each item's text, and whether it is the current one."""
+    items = BeautifulSoup(response.content, "html.parser").select(f"nav[aria-label='{label}'] a")
+    return [(item.get_text(strip=True), item.has_attr("aria-current")) for item in items]
+
+
 @pytest.mark.django_db
 class TestAPIKeyListView:
     def test_member_sees_only_own_keys(self, logged_in_client, user, other_user):
@@ -71,39 +77,66 @@ class TestAPIKeyListView:
         assert len(keys) == 1
         assert keys[0].name == "alice-key"
 
-    def test_admin_sees_all_keys(self, other_user):
-        admin = User.objects.create_user(
-            username="admin",
-            email="admin@test.com",
-            password="testpass123",  # noqa: S106
-            role=Role.ADMIN,
-        )
-        _create_api_key(admin, name="admin-key")
+    def test_a_member_asking_for_everyones_keys_still_gets_their_own_and_no_switch(
+        self, logged_in_client, user, other_user
+    ):
+        _create_api_key(user, name="alice-key")
         _create_api_key(other_user, name="bob-key")
 
-        client = Client()
-        client.force_login(admin)
-        response = client.get(reverse("api_keys"))
-        assert response.status_code == 200
+        response = logged_in_client.get(reverse("api_keys"), {"scope": "all"})
 
-        keys = response.context["api_keys"]
-        assert len(keys) == 2
-        assert {k.name for k in keys} == {"admin-key", "bob-key"}
-        assert response.context["is_admin"] is True
+        assert [key.name for key in response.context["api_keys"]] == ["alice-key"]
+        assert response.context["summary"]["total"] == 1
+        assert "bob-key" not in response.content.decode()
+        assert _nav(response, "Whose keys") == []
+
+    @pytest.mark.parametrize("query", [{}, {"scope": "mine"}, {"scope": "bogus"}])
+    def test_an_admin_lands_on_their_own_keys(self, admin_client, admin_user, other_user, query):
+        _create_api_key(admin_user, name="admin-key")
+        _create_api_key(other_user, name="bob-key")
+
+        response = admin_client.get(reverse("api_keys"), query)
+
+        assert [key.name for key in response.context["api_keys"]] == ["admin-key"]
+        assert _nav(response, "Whose keys") == [("Mine1", True), ("Everyone2", False)]
+
+    def test_an_admin_can_switch_to_everyones_keys_with_their_owners(self, admin_client, admin_user, other_user):
+        _create_api_key(admin_user, name="admin-key")
+        _create_api_key(other_user, name="bob-key")
+
+        response = admin_client.get(reverse("api_keys"), {"scope": "all"})
+
+        assert _nav(response, "Whose keys") == [("Mine1", False), ("Everyone2", True)]
+        soup = BeautifulSoup(response.content, "html.parser")
+        owners = {
+            row.select_one(".schedule-row__name").get_text(): row.select(".mcp-row__owner span")[-1].get_text()
+            for row in soup.select("[data-testid=api-key-row]")
+        }
+        assert owners == {"admin-key": "You", "bob-key": "bob@test.com"}
 
     def test_revoke_asks_in_the_readers_language_naming_the_key_as_written(self, logged_in_client, user):
-        _create_api_key(user, name="O'Brien's <key>")
+        api_key, _ = _create_api_key(user, name="O'Brien's <key>")
         choose_language(user, "pt")
-        entries = {
-            "Revoke key '%(name)s'? This cannot be undone.": "Revogar a chave '%(name)s'? Não pode ser desfeito."
-        }
 
-        with catalog(entries, code="pt"):
+        with catalog({"Revoke key '%(name)s'?": "Revogar a chave '%(name)s'?"}, code="pt"):
             soup = BeautifulSoup(logged_in_client.get(reverse("api_keys")).content, "html.parser")
 
-        revoke = soup.select_one("form[action*='/revoke'] button[type=submit]")
-        assert revoke["data-confirm"] == "Revogar a chave 'O'Brien's <key>'? Não pode ser desfeito."
-        assert revoke["onclick"] == "return confirm(this.dataset.confirm)"
+        dialog = soup.select_one("[data-testid=api-key-row] dialog")
+        assert dialog.h2.get_text() == "Revogar a chave 'O'Brien's <key>'?"
+        assert dialog.form["action"] == reverse("api_key_revoke", args=[api_key.pk])
+        cancel, revoke = dialog.select("button")
+        assert (cancel["formmethod"], cancel.has_attr("autofocus")) == ("dialog", True)
+        assert (revoke["type"], revoke.get("formmethod")) == ("submit", None)
+
+    def test_a_revoked_key_has_no_menu(self, logged_in_client, user):
+        api_key, _ = _create_api_key(user)
+        api_key.revoke()
+
+        row = BeautifulSoup(logged_in_client.get(reverse("api_keys")).content, "html.parser").select_one(
+            "[data-testid=api-key-row]"
+        )
+
+        assert row.select("button, dialog") == []
 
     def test_a_portuguese_reader_reads_the_expiry_day_first(self, logged_in_client, user):
         api_key, _ = _create_api_key(user)
@@ -165,6 +198,20 @@ class TestAPIKeyRevokeView:
         api_key.refresh_from_db()
         assert api_key.revoked
 
+    @pytest.mark.parametrize(
+        ("next_url", "lands_on"),
+        [
+            ("/accounts/api-keys/?scope=all&page=2", "/accounts/api-keys/?scope=all&page=2"),
+            ("https://evil.example.com/", "/accounts/api-keys/"),
+        ],
+    )
+    def test_revoke_returns_to_the_list_it_was_asked_from(self, logged_in_client, user, next_url, lands_on):
+        api_key, _ = _create_api_key(user)
+
+        response = logged_in_client.post(reverse("api_key_revoke", args=[api_key.pk]), {"next": next_url})
+
+        assert response.url == lands_on
+
     def test_cannot_revoke_other_users_key(self, logged_in_client, other_user):
         api_key, _ = _create_api_key(other_user, name="bob-key")
 
@@ -217,12 +264,42 @@ class TestUserListView:
         response = member_client.get(reverse("user_list"))
         assert response.status_code == 403
 
-    def test_search_input_has_aria_label_and_translated_placeholder(self, admin_client):
-        response = admin_client.get(reverse("user_list"))
-        assert response.status_code == 200
-        html = response.content.decode()
-        assert 'aria-label="Search by name or email..."' in html
-        assert 'placeholder="Search by name or email..."' in html
+    def test_each_filter_counts_what_it_lists_under_the_search(
+        self, admin_client, admin_user, member_user, service_account
+    ):
+        assert _nav(admin_client.get(reverse("user_list")), "Kind") == [
+            ("All3", True),
+            ("Admin1", False),
+            ("Member1", False),
+            ("Service account1", False),
+        ]
+        assert _nav(admin_client.get(reverse("user_list"), {"q": "member@", "role": "admin"}), "Kind") == [
+            ("All1", False),
+            ("Admin0", True),
+            ("Member1", False),
+            ("Service account0", False),
+        ]
+
+    def test_summary_counts_each_state_once(self, admin_client, admin_user, member_user, service_account):
+        User.objects.filter(pk=member_user.pk).update(is_active=False)
+        User.objects.filter(pk=service_account.pk).update(default_model_failing_since=timezone.now())
+        User.objects.create(
+            username="service_off",
+            name="Off",
+            kind=Kind.SERVICE,
+            is_active=False,
+            default_model_failing_since=timezone.now(),
+        )
+
+        summary = admin_client.get(reverse("user_list")).context["summary"]
+
+        assert summary == {"total": 4, "active": 1, "inactive": 2, "cant_run": 1}
+
+    def test_an_invalid_role_keeps_the_search(self, admin_client, admin_user, member_user):
+        response = admin_client.get(reverse("user_list"), {"q": "member@", "role": "bogus"})
+
+        assert response.context["search_query"] == "member@"
+        assert list(response.context["users"]) == [member_user]
 
     def test_anonymous_redirected_to_login(self):
         response = Client().get(reverse("user_list"))
@@ -818,7 +895,7 @@ class TestUserListViewServiceAccounts:
         accent = html.index(f'href="{reverse("user_create")}" class="btn-accent"')
         assert secondary < accent
 
-    def test_service_account_row_shows_its_pill_keys_and_creation_date(
+    def test_service_account_row_shows_its_kind_keys_and_creation_date(
         self, admin_client, member_user, service_account
     ):
         _create_api_key(service_account)
@@ -827,11 +904,11 @@ class TestUserListViewServiceAccounts:
 
         rows = _user_rows(response)
         created = service_account.date_joined.strftime("%b %-d, %Y")
-        assert rows["RT"] == f"RT Service account No repositories · 1 API key · Created {created} Manage"
+        assert rows["RT"] == f"RT No repositories · 1 API key · Created {created} Service account Active Manage"
         assert "Member" not in rows["RT"]
         assert "None" not in rows["RT"]
         assert f'href="{reverse("service_account_detail", args=[service_account.pk])}"' in response.content.decode()
-        assert rows["member@test.com"].startswith("member@test.com Member member@test.com")
+        assert rows["ME"] == "ME member@test.com Joined 0 minutes ago Member Active Edit"
 
     def test_key_count_counts_only_keys_that_still_work(self, admin_client, service_account):
         _create_api_key(service_account, name="working")
@@ -846,14 +923,15 @@ class TestUserListViewServiceAccounts:
     def test_service_account_with_no_usable_key(self, admin_client, service_account):
         assert "No API keys" in _user_rows(admin_client.get(reverse("user_list")))["RT"]
 
-    def test_inactive_service_account_shows_the_inactive_badge(self, admin_client, service_account):
+    def test_inactive_service_account_shows_inactive(self, admin_client, service_account):
         service_account.is_active = False
         service_account.save(update_fields=["is_active"])
 
-        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith("RT Service account Inactive")
+        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].endswith("Service account Inactive Manage")
 
     @pytest.mark.parametrize(
-        ("is_active", "expected"), [(True, "RT Service account Can't run"), (False, "RT Service account Inactive No")]
+        ("is_active", "expected"),
+        [(True, "Service account Can't run Manage"), (False, "Service account Inactive Manage")],
     )
     def test_a_failing_default_model_shows_cant_run_only_while_active(
         self, admin_client, service_account, is_active, expected
@@ -862,16 +940,17 @@ class TestUserListViewServiceAccounts:
             is_active=is_active, default_agent_model="off:model-x", default_model_failing_since=timezone.now()
         )
 
-        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].startswith(expected)
+        assert _user_rows(admin_client.get(reverse("user_list")))["RT"].endswith(expected)
 
     @pytest.mark.parametrize("expires_in", [timedelta(days=3), timedelta(days=-3)], ids=["expiring", "expired"])
-    def test_an_alerting_key_adds_no_badge_to_its_row(self, admin_client, service_account, expires_in):
+    def test_an_alerting_key_leaves_its_row_active(self, admin_client, service_account, expires_in):
         api_key, _ = _create_api_key(service_account)
         APIKey.objects.filter(pk=api_key.pk).update(expires_at=timezone.now() + expires_in)
 
         row = _user_rows(admin_client.get(reverse("user_list")))["RT"]
 
-        assert row.startswith("RT Service account No repositories")
+        assert row.startswith("RT No repositories")
+        assert row.endswith("Service account Active Manage")
 
     def test_service_account_filter_lists_only_service_accounts(self, admin_client, admin_user, service_account):
         response = admin_client.get(reverse("user_list"), {"role": "service"})
@@ -911,9 +990,9 @@ class TestUserListViewRepositoryCount:
 
         rows = _user_rows(admin_client.get(reverse("user_list")))
 
-        assert rows["RT"].startswith("RT Service account 3 repositories · 2 API keys · Created")
-        assert rows["Jira"].startswith("Jira Service account 1 repository · No API keys · Created")
-        assert rows["Ops"].startswith("Ops Service account No repositories · No API keys · Created")
+        assert rows["RT"].startswith("RT 3 repositories · 2 API keys · Created")
+        assert rows["Jira"].startswith("Jira 1 repository · No API keys · Created")
+        assert rows["Ops"].startswith("Ops No repositories · No API keys · Created")
 
 
 @pytest.mark.django_db
