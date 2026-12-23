@@ -335,6 +335,57 @@ def test_create_post_rejected_repo_ids_render_as_field_error(client, user, repo_
     assert not SandboxEnvironment.objects.filter(name="b").exists()
 
 
+@pytest.mark.parametrize(
+    ("fields", "error", "focusable"),
+    [
+        ({"cpu_mode": "custom"}, "id_env_cpus_error", "input[x-model=cpuValue]"),
+        ({"memory_mode": "custom"}, "id_env_memory_value_error", "input[x-model=memValue]"),
+        ({"network_choice": "on"}, "id_env_network_choice_error", "[role=radiogroup]"),
+        ({"repo_ids_json": '["bad"]'}, "id_env_repo_ids_json_error", "input[x-model=draft]"),
+        ({"base_image": ""}, "id_env_base_image_error", "input[name=base_image]"),
+    ],
+    ids=["cpus", "memory", "network", "repositories", "base-image"],
+)
+def test_a_rejected_field_ties_its_control_to_its_error(client, user, fields, error, focusable):
+    client.force_login(user)
+    submitted = {"name": "dev", "scope": "user", "base_image": "python:3.14"} | fields
+
+    page = client.post(reverse("sandbox_envs:create"), submitted, HTTP_HX_REQUEST="true")
+
+    soup = BeautifulSoup(page.content, "html.parser")
+    assert [message["id"] for message in soup.select(".field-error")] == [error]
+    (control,) = soup.select(f'[aria-describedby~="{error}"]')
+    assert control in soup.select(focusable)
+    assert control["aria-invalid"] == "true"
+
+
+def test_a_custom_resource_left_blank_stays_custom_when_the_save_is_rejected(client, user):
+    client.force_login(user)
+
+    page = client.post(
+        reverse("sandbox_envs:create"),
+        {"name": "dev", "scope": "user", "base_image": "python:3.14", "cpu_mode": "custom", "memory_mode": "default"},
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert "cpuMode: 'custom'" in page.text
+    assert "memMode: 'default'" in page.text
+
+
+def test_a_resubmitted_form_replaces_the_errors_about_the_whole_form(client, user):
+    """htmx swaps only the form, so a message outside it would stay and pile up."""
+    SandboxEnvironment.objects.create(user=user, scope=Visibility.USER, name="taken", base_image="python:3.14")
+    client.force_login(user)
+
+    page = client.post(
+        reverse("sandbox_envs:create"),
+        {"name": "taken", "scope": "user", "base_image": "python:3.14"},
+        HTTP_HX_REQUEST="true",
+    )
+
+    assert BeautifulSoup(page.content, "html.parser").select_one(".notice--fail").find_parent("form")
+
+
 @pytest.mark.django_db
 def test_edit_global_default_sets_is_default_form_true(client, admin):
     SandboxEnvironment.objects.filter(scope=Visibility.GLOBAL).delete()
@@ -763,3 +814,11 @@ def test_a_portuguese_reader_reads_the_network_switch_as_a_switch(client, user):
 
     switch = BeautifulSoup(resp.content, "html.parser").select_one("input[name=network_choice][value=on]").parent
     assert switch.get_text(strip=True) == "Ligado"
+
+
+def test_the_drawer_locks_its_form_while_a_save_runs(client, user):
+    client.force_login(user)
+
+    soup = BeautifulSoup(client.get(reverse("sandbox_envs:list")).content, "html.parser")
+
+    assert soup.select_one("aside[aria-labelledby=env-drawer-title] [x-ref=body]")[":inert"] == "saving"

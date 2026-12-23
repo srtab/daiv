@@ -881,6 +881,11 @@ right over a `.drawer-backdrop`, `--motion-slow` in and `--motion-fast` out; it 
 a `max-w-*` utility. Inside it: `__head` (holding `__title`, `__lede` and the `__close` button),
 then `__body`, the part that scrolls.
 
+While the environment drawer saves, its form is `inert` and dimmed (`.results--loading`) and the drawer
+can't be closed. A rejected save scrolls to the first visible error and focuses the control whose
+`aria-describedby` names it, so a control written by hand carries what Django puts on its own widgets:
+`sandbox_envs/_invalid_attrs.html` on the control, `sandbox_envs/_field_error.html` for the message.
+
 ### Toast Messages
 
 Notifications in a `.toast-stack` at the top right: a `.toast` (`core/_toast.html`) on `surface-2`
@@ -1238,7 +1243,8 @@ CSS writes `var(--motion-base) var(--ease-enter)`; a template writes
   (`[data-busy]`; an icon-only `.btn-icon` swaps its icon for it) after `--loading-delay`. A
   native submit that never leaves the page lets go after 10 seconds. An HTMX request from a form
   or button is marked until its request ends, and a repeat non-GET request is dropped meanwhile.
-  A form opts out with `data-no-busy`.
+  A form opts out with `data-no-busy`, and a button that posts nothing (`formmethod="dialog"`) is
+  never held.
 - **Loops mean "still running"** and nothing else: a running step's label shimmers
   (`.shimmer-text`), live dots pulse (`pulse-dot`), spinners turn.
 

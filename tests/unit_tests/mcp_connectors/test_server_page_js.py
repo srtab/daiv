@@ -177,7 +177,7 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const source of payload.sources) vm.runInContext(readFileSync(source, "utf8"), sandbox);
 page = sandbox.window.mcpServerPage(payload.init);
-page.$refs = { form: {} };
+page.$refs = { form: { elements: [] } };
 page.$nextTick = (callback) => queueMicrotask(callback);
 if (payload.track) page._baseline = page._serialize();
 for (const step of payload.steps) {
@@ -406,6 +406,7 @@ page = sandbox.window.mcpServerPage(payload.init);
 page.$el = new EventTarget();
 page.$refs = {
   form: {
+    elements: [],
     requestSubmit: () => submits.push("requestSubmit"),
     submit: () => submits.push("submit"),
     querySelector: (selector) => ({ focus: () => focused.push(selector) }),

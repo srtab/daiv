@@ -1,0 +1,2 @@
+{% comment %}Marks a hand-written control of `field` as Django marks the widgets it renders. A `fieldset` takes no `aria-invalid`: pass `describe_only=True`.{% endcomment %}
+{% if field.errors %}{% if not describe_only %}aria-invalid="true" {% endif %}aria-describedby="{{ field.auto_id }}_error"{% endif %}

@@ -36,7 +36,7 @@ let formState = "saved";
 const page = components.schedulePage(payload.config);
 page.$watch = (key, fn) => { watchers[key] = fn; };
 page.$el = { addEventListener: (type, fn) => { (handlers[type] ??= []).push(fn); } };
-page.$refs = { form: {} };
+page.$refs = { form: { elements: [] } };
 page._serialize = () => formState;
 const fire = async (type) => {
   for (const fn of handlers[type] ?? []) fn();
