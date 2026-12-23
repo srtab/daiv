@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 20:23+0000\n"
+"POT-Creation-Date: 2026-12-23 00:24+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -592,6 +592,13 @@ msgstr "O DAIV requer o daiv-sandbox 1.0 ou posterior, e o serviço de sandbox i
 
 msgid "Breadcrumb"
 msgstr "Navegação estrutural"
+
+#, python-format
+msgid "Delete %(name)s?"
+msgstr "Eliminar %(name)s?"
+
+msgid "Cancel"
+msgstr "Cancelar"
 
 msgid "Set by environment variable"
 msgstr "Definido por variável de ambiente"
